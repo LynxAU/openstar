@@ -55,6 +55,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `world_window`: the `WorldFixedWindow`s that hang from units (nameplates): `SetUnit`, `IsOnScreen`, and their placing each frame through the host's `WorldView`.
 - `dash`: the player's evade dash and knockdown break: the client's checks, 0x00DE / 0x015C and `DashCastSuccess` / `DashCastFail`.
 - `ui_event`, `combat_log`: the Apollo events those messages raise (`CombatLog*`, `DamageOrHealingDone`, `SpellCastFailed`, buff and CC events).
+- `hit`: the damage and healing on its way to a unit: its number, combat-log entry and flash wait for the missile or the swing, timed by the host (`Units::time_hits`).
 - `ui_throttle`: the UI manager's throttled events (`UpdateInventory`, `PlayerCurrencyChanged`, `AccountCurrencyChanged`, `MoneyTradeLimitChanged`, `Group_Updated`, `PersonaUpdateCharacterStats`, `UpdateRewardProperties`), asked for with `Units::request_event` and fired by `Units::set_clock`.
 - `death`: the local player's death state, its `ShowResurrectDialog` / `UpdateResurrectDialog` events and its resurrect requests.
 - `gamelib`: `GameLib` over that store, and a drag's item location, `DragDropDataToItemLocation` / `ItemLocationToDragDropData`.

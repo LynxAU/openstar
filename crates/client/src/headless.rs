@@ -42,6 +42,7 @@ use openstar_protocol::commands::{
 use openstar_protocol::wire::{AnyMessage, ClientUnitCommands, TargetUnitChanged};
 use openstar_vfs::FileSystem;
 
+use crate::cast_anim::CastAnimations;
 use crate::config::DataConfig;
 use crate::lua_host::{load_ui_resources, VfsFiles};
 use crate::nav_worker::{Planner, Told, Way};
@@ -292,6 +293,10 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
     let mut session = Session::new(handle, Rc::clone(&units), Rc::clone(&info));
     session.zones = fs.clone().map(crate::world::ZoneProbe::new);
     session.planner = fs.clone().map(Planner::new);
+    if let (Some(fs), true) = (&fs, opts.ui) {
+        session.casts = Some(CastAnimations::new(Arc::clone(fs), false));
+        units.host_times_hits();
+    }
 
     // The console variables and their settings files: `Machine.ini` and `User.ini` first, then the Options
     // screen's environment, which the client builds once at startup (FUN_140042520) and whose documents are ready
@@ -416,8 +421,34 @@ struct Session {
     failures: Vec<String>,
     /// The terrain zone under our unit, read each loop (`None` without game data).
     zones: Option<crate::world::ZoneProbe>,
+    /// The casts as the window client follows them, for how long a hit is on its way to its unit. `None` without the
+    /// addons, who alone hear of it.
+    casts: Option<CastAnimations>,
     /// The scripted cinematics: nothing is shown of them, but the server is told what a client that shows them tells it.
     director: cinematic::Director,
+}
+
+/// The units as points, with no figures: a hit that waits for its caster's animation waits for nothing here.
+struct PointStage<'a> {
+    player: Option<(u32, (glam::Vec3, f32))>,
+    positions: &'a HashMap<u32, [f32; 3]>,
+    fallbacks: HashMap<u16, u16>,
+}
+
+impl crate::cast_anim::Stage for PointStage<'_> {
+    fn weapon_class(&self, _: u32) -> u32 {
+        0
+    }
+    fn place(&self, unit: u32) -> Option<(glam::Vec3, f32)> {
+        let own = self.player.filter(|&(id, _)| id == unit).map(|(_, place)| place);
+        own.or_else(|| self.positions.get(&unit).map(|&at| (at.into(), 0.0)))
+    }
+    fn player(&self) -> Option<u32> {
+        self.player.map(|(id, _)| id)
+    }
+    fn fallbacks(&self) -> &HashMap<u16, u16> {
+        &self.fallbacks
+    }
 }
 
 /// How a walk goes to its goal.
@@ -502,6 +533,7 @@ impl Session {
             verify: None,
             failures: Vec::new(),
             zones: None,
+            casts: None,
             director: cinematic::Director::default(),
         }
     }
@@ -582,6 +614,9 @@ impl Session {
                 self.units.change_world(cw.world_id);
                 self.zone_report = ZoneReport::default();
                 self.positions.clear();
+                if let Some(casts) = &mut self.casts {
+                    casts.clear();
+                }
                 self.cast_target = 0;
             }
             NetEvent::PlayerUnit(u) => {
@@ -665,9 +700,21 @@ impl Session {
                 if !self.units.apply(&m) {
                     log::trace!("net: {} (0x{:04X})", m.name(), m.opcode());
                 }
+                self.follow_cast(&m);
             }
         }
         Ok(())
+    }
+
+    /// Times the hits of the message `units` just took ([`Units::time_hits`]) and drops what else the casts show.
+    fn follow_cast(&mut self, m: &AnyMessage) {
+        let Some(casts) = &mut self.casts else { return };
+        let place = self.unit.map(|unit| (unit, (self.position.into(), self.yaw)));
+        let stage = PointStage { player: place, positions: &self.positions, fallbacks: HashMap::new() };
+        casts.on_message(m, &self.units, &stage);
+        // This also takes the tables once they are read.
+        casts.take(&stage, true);
+        drop((casts.take_effects(), casts.take_sounds(), casts.take_missiles()));
     }
 
     /// The main loop: events, commands, movement, UI timers.

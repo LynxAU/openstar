@@ -387,6 +387,12 @@ impl SpellMissiles {
         rows.iter().filter(|r| r.in_phase(phase)).cloned().collect()
     }
 
+    /// The row in `spell4_id`'s first missile slot, whatever its type: what its impacts reckon with
+    /// ([`arrival_ms`](Self::arrival_ms)).
+    pub fn first(&self, spell4_id: u32) -> Option<&MissileRow> {
+        self.spells.get(&spell4_id)?.first.as_deref()
+    }
+
     /// `Spell4.missileSpeed` of `spell4_id`, m/s, 0 without one: the client does not fly by it, but it tells how long
     /// a record of `0x07F4.missiles[]` would be given for a distance.
     pub fn missile_speed(&self, spell4_id: u32) -> f32 {
@@ -1000,6 +1006,10 @@ mod tests {
         let spells = SpellMissiles::from_rows([(1, vec![late], 0.0), (2, vec![], 0.0)]);
         assert_eq!(spells.arrival_ms(1, Some(10.0)), 40 + 1 + 80);
         assert_eq!(spells.arrival_ms(1, None), 41, "a unit there is not");
+        // The five units a real client's Telekinetic Strike hit: 252, 263, 264, 290 and 315 ms with the 233 of the swing.
+        let strike = SpellMissiles::from_rows([(1, vec![MissileRow { delay_ms: 0, ..sword.clone() }], 0.0)]);
+        let off = [2.13, 3.51, 4.02, 6.95, 10.16];
+        assert_eq!(off.map(|m| strike.arrival_ms(1, Some(m))), [18, 29, 33, 56, 82]);
         assert_eq!(spells.arrival_ms(1, Some(0.0)), 0);
         assert_eq!((spells.arrival_ms(2, Some(9.0)), spells.arrival_ms(3, Some(9.0))), (0, 0), "no missile");
         // One launched as the cast starts does not wait for its birth.

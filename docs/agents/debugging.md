@@ -117,6 +117,8 @@ The renderer can be checked without anyone looking at the screen:
   asked for before it is there waits for it, and with no way the walk is straight and says so. The walker is a point set on the
   grid's floors: it is not stopped by anything, and does not jump. `move` and `forward` are always straight.
   `bar <slot>` presses and releases an action bar slot's key, `innate` the class innate's.
+  With the addons, damage numbers wait for the spell's missile as in the window; there are no figures, so what waits for a
+  caster's animation does not (`RUST_LOG=info,openstar::cast_anim=debug,openstar_lua::hit=debug` tells each wait).
   `--roster` runs character list commands before the world (`crates/client/src/roster.rs`): `list`, `create <race>
   <class> <male|female> <exile|dominion> <path> [novice|expert|50] <First Last>` with default looks, `rename <First Last>
   = <First Last>` and `delete <First Last>` (at once, without asking). Each prints the server's answer and the list;

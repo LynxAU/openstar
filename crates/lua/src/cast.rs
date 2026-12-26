@@ -136,6 +136,8 @@ pub enum CombatEvent {
         target: u32,
         tick: bool,
         reflected: bool,
+        /// `SpellEffectInfo.delay_ms`, 0 for a tick or a reflection.
+        delay_ms: u32,
         damage: DamageDescription,
     },
     /// The cast missed a unit (0x07FB with result 0: the miss floater).
@@ -309,6 +311,7 @@ impl Units {
                         target: m.target_unit_id,
                         tick: true,
                         reflected: false,
+                        delay_ms: 0,
                         damage: d.clone(),
                     });
                 }
@@ -323,6 +326,7 @@ impl Units {
                     target: m.target_unit_id,
                     tick: false,
                     reflected: true,
+                    delay_ms: 0,
                     damage: m.damage.clone(),
                 });
             }
@@ -571,6 +575,7 @@ fn add_target(
                 target: t.unit_id,
                 tick: false,
                 reflected: false,
+                delay_ms: e.delay_ms,
                 damage: d.clone(),
             });
         }

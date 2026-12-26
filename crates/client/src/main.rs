@@ -1340,7 +1340,8 @@ impl App {
             game.on_net_event(&ev);
             // The animations follow the casts the units now have.
             if let (Some(session), NetEvent::Message(m)) = (&mut self.world, &ev) {
-                session.on_spell_message(m, &game.units);
+                let scene = self.gfx.as_ref().and_then(|gfx| gfx.scene());
+                session.on_spell_message(m, &game.units, scene);
             }
         }
         if let (Some(p), Some(in_world), NetEvent::Message(m)) = (probe, in_world, &ev) {

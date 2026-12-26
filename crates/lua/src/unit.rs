@@ -301,6 +301,8 @@ pub struct Units {
     clock: Cell<u32>,
     /// Combat events since the host last drained them.
     pub(crate) events: RefCell<Vec<CombatEvent>>,
+    /// The damage and healing on its way ([`crate::hit`]).
+    pub(crate) hits: RefCell<crate::hit::Hits>,
     /// The properties a newly registered unit starts from (`UnitProperty2.defaultValue`).
     defaults: UnitProperties,
     pub(crate) units: RefCell<HashMap<u32, UnitState>>,
@@ -1118,6 +1120,7 @@ impl Units {
             pending: RefCell::new(HashMap::new()),
             clock: Cell::new(0),
             events: RefCell::new(Vec::new()),
+            hits: RefCell::default(),
             defaults,
             units: RefCell::new(HashMap::new()),
             player: Cell::new(None),
@@ -1463,6 +1466,7 @@ impl Units {
 
     pub fn set_clock(&self, ms: u32) {
         self.clock.set(ms);
+        self.land_hits();
         self.expire_ready_check();
         self.expire_world_removal();
         self.expire_pending_game();
@@ -1491,12 +1495,6 @@ impl Units {
     /// The combat events since the last call.
     pub fn drain_events(&self) -> Vec<CombatEvent> {
         std::mem::take(&mut *self.events.borrow_mut())
-    }
-
-    /// Whether `Spell4Effects` row `effect_id` damages a unit's health: effect types 8, 12 and 33, the damage
-    /// types of [`Units::log_effect`] but 138, which damages shields alone.
-    pub fn effect_damages(&self, effect_id: u32) -> bool {
-        matches!(self.effect_timings.get(effect_id).effect_type, 8 | 12 | 33)
     }
 
     /// Cast `casting_id`, if it is in flight.
@@ -1563,6 +1561,7 @@ impl Units {
         self.drop_csi();
         self.units.borrow_mut().clear();
         self.casts.borrow_mut().clear();
+        self.hits.borrow_mut().clear();
         self.buffs.borrow_mut().clear();
         self.pending.borrow_mut().clear();
         self.vending.borrow_mut().stock.clear();

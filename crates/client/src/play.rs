@@ -696,6 +696,9 @@ impl cast_anim::Stage for WorldStage<'_> {
     fn passes(&self, unit: u32, id: u32) -> bool {
         self.units.is_some_and(|u| u.check_prerequisite(unit, id) == Some(true))
     }
+    fn event_ms(&self, delay: &crate::scene::EventDelay, seed: u16) -> Option<f32> {
+        self.scene?.event_delay_ms(delay, seed, self.player)
+    }
     fn rolling(&self, unit: u32) -> bool {
         let state = if Some(unit) == self.player { self.state } else { self.entities.state(unit) };
         state & (STATE_ROLL | STATE_ROLL_BACK | STATE_ROLL_RECOVERY) != 0
@@ -841,6 +844,8 @@ struct WorldStage<'a> {
     fallbacks: &'a HashMap<u16, u16>,
     areas: &'a HashMap<TileId, Arc<Area>>,
     units: Option<&'a Units>,
+    /// The scene the units are drawn in, for what waits on their animations as a message comes.
+    scene: Option<&'a crate::scene::Scene>,
 }
 
 impl WorldSession {
@@ -1246,8 +1251,8 @@ impl WorldSession {
     }
 
     /// Take a message for the units' animations, once `units` has applied it: the cast it starts and whether a unit
-    /// is dead are read from there.
-    pub fn on_spell_message(&mut self, m: &AnyMessage, units: &openstar_lua::Units) {
+    /// is dead are read from there. `scene` tells when a hit falls in its caster's animation.
+    pub fn on_spell_message(&mut self, m: &AnyMessage, units: &openstar_lua::Units, scene: Option<&crate::scene::Scene>) {
         self.entities.follow_deaths(m, units);
         let stage = WorldStage {
             entities: &self.entities,
@@ -1258,11 +1263,13 @@ impl WorldSession {
             fallbacks: &self.fallbacks,
             areas: &self.areas,
             units: Some(units),
+            scene,
         };
         self.casts.on_message(m, units, &stage);
         self.unit_effects.on_message(m);
         self.telegraphs.on_message(m, units);
-        self.highlights.on_events(&units.drain_events(), units);
+        // Nothing here reads them.
+        drop(units.drain_events());
         let now = self.cinematic_now();
         self.cutscene.on_message(m, now);
         match m {
@@ -1548,6 +1555,9 @@ impl WorldSession {
             let looked_through = self.cutscene.view.is_none() && self.camera.first_person();
             scene.set_world_passes_off(director.passes_off());
             scene.hide_world_player(looked_through || director.hides(player.unwrap_or(0), true));
+            if let Some(units) = units {
+                self.highlights.on_landed(&units.drain_landed(), units);
+            }
             self.highlights.tick(dt, units, self.entities.positions().map(|(unit, ..)| unit));
             // What the effects on the units did to their colours on the last frame.
             let over = player.map_or(StateValue::DEFAULT, |p| self.spell_fx.overlay(p));
@@ -1731,6 +1741,7 @@ impl WorldSession {
                 fallbacks: &self.fallbacks,
                 areas: &self.areas,
                 units,
+                scene: None,
             };
             if let Some(units) = units {
                 self.loot.start_effects(units, &mut self.casts, &stage);

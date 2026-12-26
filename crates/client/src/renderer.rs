@@ -498,7 +498,6 @@ impl GfxContext {
         }
     }
 
-    /// The scene, for changes that only add to what it draws (or none).
     /// The picture's width over its height.
     pub fn aspect(&self) -> f32 {
         self.extent.width as f32 / self.extent.height.max(1) as f32
@@ -509,6 +508,12 @@ impl GfxContext {
         self.extent.height as f32
     }
 
+    /// The scene, to read.
+    pub fn scene(&self) -> Option<&Scene> {
+        self.scene.as_ref()
+    }
+
+    /// The scene, for changes that only add to what it draws (or none).
     pub fn scene_mut(&mut self) -> Option<&mut Scene> {
         self.scene.as_mut()
     }

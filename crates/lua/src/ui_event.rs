@@ -27,6 +27,7 @@ use mlua::{IntoLua, Lua, MultiValue, Value};
 use crate::buff::{Buff, LuaSpell};
 use crate::cast::CombatEvent;
 use crate::death::DeathState;
+use crate::hit::Hit;
 use crate::item::LuaItem;
 use crate::unit::{LuaUnit, Units};
 use crate::unit_presence::Departed;
@@ -355,14 +356,35 @@ impl Units {
         for e in events {
             match e {
                 CombatEvent::CastRefused { spell4_id, reason, .. } => self.cast_failed(*spell4_id, *reason),
-                CombatEvent::Damage { spell4_id, effect_id, caster, target, reflected, damage, .. } => {
+                CombatEvent::Damage { casting_id, spell4_id, effect_id, caster, target, tick, reflected, delay_ms, damage } => {
                     // 0x07F6 goes through FUN_14053f3f0, which gives the clone effect type 8 and makes no
                     // combat-log entry (0x0247 kind 5 logs a reflect).
+                    let involved = self.number_shows(*caster, *target);
+                    if *reflected {
+                        if involved {
+                            self.damage_or_healing(*spell4_id, 8, *caster, *target, damage);
+                        }
+                        continue;
+                    }
                     let effect = self.effect_timings.get(*effect_id);
-                    let kind = if *reflected { 8 } else { effect.effect_type };
-                    self.damage_or_healing(*spell4_id, kind, *caster, *target, damage);
-                    if !*reflected {
-                        self.log_effect(*spell4_id, kind, *caster, *target, damage, effect.tick_ms > 0);
+                    let hit = Hit {
+                        casting_id: *casting_id,
+                        spell4_id: *spell4_id,
+                        effect_id: *effect_id,
+                        caster: *caster,
+                        target: *target,
+                        delay_ms: *delay_ms,
+                        by_missile: effect.by_missile(),
+                        effect_type: effect.effect_type,
+                        periodic: effect.tick_ms > 0,
+                        involved,
+                        damage: damage.clone(),
+                    };
+                    // FUN_14053f340 hands the handler no delay for a tick.
+                    if *tick {
+                        self.hit_lands(&hit);
+                    } else if effect.shows_number() {
+                        self.hit_comes(hit);
                     }
                 }
                 CombatEvent::Missed { spell4_id, caster, target, .. } => {
@@ -445,16 +467,21 @@ impl Units {
         self.fire("SpellCastFailed", args);
     }
 
+    /// Whether the number of what `caster` does to `target` is shown: one of them is the local player (the same test at
+    /// `0x1405d7b88` for damage, `0x1405d8380` for healing). **PROVISIONAL**: the client also counts the unit it controls
+    /// and the player's pets.
+    fn number_shows(&self, caster: u32, target: u32) -> bool {
+        self.player().is_some_and(|p| p == caster || p == target)
+    }
+
     /// `FUN_1405d79f0` / `FUN_1405d8350` -> `FUN_140563930` -> `FUN_140563ad0` -> `FUN_140429630`:
     /// `DamageOrHealingDone("UUiiiibS")` = caster, target, damage type (4 for effect 10, 5 for 118), amount
     /// (`adjusted_damage`, 0 for effect 138), shield, absorption, critical, spell name. Only for a damage or heal
-    /// effect between units that involve the local player, and never for result 0 (`Avoid`).
+    /// effect, once it reaches the unit ([`crate::hit`]), and never for result 0 (`Avoid`).
     ///
-    /// **PROVISIONAL**: the client also counts the unit it controls and the player's pets as involved; it delays the
-    /// event by the effect's delay; it scales the amounts for a target with flag 8 at `unit + 0x24`; and effect 118
-    /// on a unit with Shield Overload fires `SpellCastFailed` instead. None of those states is kept here. The heal
-    /// handler's own involvement test is taken to be the damage handler's.
-    fn damage_or_healing(
+    /// **PROVISIONAL**: the client scales the amounts for a target with flag 8 at `unit + 0x24`, and effect 118 on a
+    /// unit with Shield Overload fires `SpellCastFailed` instead. Neither state is kept here.
+    pub(crate) fn damage_or_healing(
         &self,
         spell4_id: u32,
         effect_type: u32,
@@ -464,10 +491,6 @@ impl Units {
     ) {
         let heal = HEAL_EFFECTS.contains(&effect_type);
         if !heal && !DAMAGE_EFFECTS.contains(&effect_type) {
-            return;
-        }
-        let Some(player) = self.player() else { return };
-        if caster != player && target != player {
             return;
         }
         if d.combat_result == 0 {

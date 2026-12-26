@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use glam::Vec3;
 use openstar_lua::openstar_rules::highlight::{hit_strength, Highlight};
 use openstar_lua::openstar_rules::{CombatUnit, Formulas};
-use openstar_lua::{CombatEvent, Units};
+use openstar_lua::{Landed, Units};
 
 /// Whether `unit` pulses (`unit + 0x35c0`, `FUN_1404792b0`): the activation row that stands for it has its flag at
 /// `+0x08`, as the spell, path and collect rows have.
@@ -42,22 +42,16 @@ impl Highlights {
         Highlights { units: HashMap::new(), held }
     }
 
-    /// Flash the units `events` damage.
+    /// Flash the units that damage reached (`FUN_14045e9e0`, called with the effect's delay over by `FUN_1405642c0`): the
+    /// player's own unit whoever hits it, another one only when the player does.
     ///
-    /// **PROVISIONAL**: the client's writer of the flash's strength was not read. Each damage effect that reaches a
-    /// unit's health flashes it (not a heal, an avoided hit or one a shield takes whole), when its message arrives
-    /// rather than after the effect's delay, at the strength `FUN_14045e9e0` gives its `adjusted_damage`.
-    pub fn on_events(&mut self, events: &[CombatEvent], units: &Units) {
-        for e in events {
-            let CombatEvent::Damage { effect_id, target, reflected, damage, .. } = e else { continue };
-            if damage.combat_result == 0 || !(*reflected || units.effect_damages(*effect_id)) {
-                continue;
-            }
-            let max = units.get(*target).map_or(0, |u| u.max_health());
-            let strength = hit_strength(units.formulas(), damage.adjusted_damage, max);
-            if strength > 0.0 {
-                self.units.entry(*target).or_default().hit(strength);
-            }
+    /// **PROVISIONAL**, not done: with it the client shakes the camera for the player's own unit (`Cam_Shake_Wound`), and
+    /// lays effect 0xFC over one in stealth.
+    pub fn on_landed(&mut self, landed: &[Landed], units: &Units) {
+        let Some(player) = units.player() else { return };
+        for hit in landed.iter().filter(|h| h.target == player || h.caster == player) {
+            let Some(max) = units.get(hit.target).map(|u| u.max_health()) else { continue };
+            self.units.entry(hit.target).or_default().hit(hit_strength(units.formulas(), hit.raw_damage, max));
         }
     }
 
@@ -104,30 +98,15 @@ impl Highlights {
 mod tests {
     use super::*;
     use openstar_lua::openstar_rules::unit::prop;
-    use openstar_lua::openstar_rules::{EffectTiming, EffectTimings, UnitProperties};
+    use openstar_lua::openstar_rules::UnitProperties;
     use openstar_lua::UnitState;
-    use openstar_protocol::wire::DamageDescription;
 
-    const DAMAGE: u32 = 1;
-    const HEAL: u32 = 2;
-
-    fn damage(effect_id: u32, target: u32, amount: u32, combat_result: u8) -> CombatEvent {
-        CombatEvent::Damage {
-            casting_id: 1,
-            spell4_id: 1,
-            effect_id,
-            caster: 9,
-            target,
-            tick: false,
-            reflected: false,
-            damage: DamageDescription { adjusted_damage: amount, combat_result, ..Default::default() },
-        }
+    fn hit(caster: u32, target: u32, raw_damage: u32) -> Landed {
+        Landed { caster, target, raw_damage }
     }
 
     fn units() -> Units {
-        let effect = |effect_type| EffectTiming { effect_type, ..Default::default() };
-        let timings = EffectTimings::from_effects([(DAMAGE, effect(8)), (HEAL, effect(10))]);
-        let units = Units::new(Formulas::default()).with_effect_timings(timings);
+        let units = Units::new(Formulas::default());
         let mut props = UnitProperties::zeroed();
         props.set(prop::BASE_HEALTH, 1000.0);
         for id in [1, 2] {
@@ -141,7 +120,7 @@ mod tests {
     fn damage_flashes_the_unit_it_reaches() {
         let units = units();
         let mut h = Highlights::default();
-        h.on_events(&[damage(DAMAGE, 1, 500, 2), damage(DAMAGE, 2, 500, 2)], &units);
+        h.on_landed(&[hit(9, 1, 500), hit(1, 2, 500)], &units);
         assert_eq!(h.player(Some(1)), Vec3::splat(0.5));
         assert_eq!(h.other(2), Vec3::new(1.0, 0.0, 0.0));
         // It fades away.
@@ -153,12 +132,13 @@ mod tests {
     }
 
     #[test]
-    fn heals_avoided_hits_and_unknown_units_do_not_flash() {
+    fn others_fights_and_unknown_units_do_not_flash() {
         let units = units();
         let mut h = Highlights::default();
-        h.on_events(&[damage(HEAL, 2, 500, 2), damage(DAMAGE, 2, 500, 0), damage(DAMAGE, 2, 0, 2)], &units);
-        h.on_events(&[damage(DAMAGE, 7, 500, 2)], &units);
+        h.on_landed(&[hit(9, 2, 500), hit(1, 7, 500)], &units);
         assert!(h.units.is_empty());
+        h.on_landed(&[hit(1, 2, 0)], &units);
+        assert!(h.other(2).x > 0.3, "no less than the row's third percentage: {}", h.other(2));
     }
 
     #[test]

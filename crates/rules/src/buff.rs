@@ -122,8 +122,8 @@ pub struct EffectTiming {
     /// `Spell4Effects.durationTime` in ms: the effect's own duration (the effect's `vtable + 0x48` reads it,
     /// `0x1405da950`). **PROVISIONAL**: some effect classes have their own `vtable + 0x48`, not read here.
     pub duration_ms: u32,
-    /// `Spell4Effects.flags`: bit 1 (`& 2`) never runs out; bit 0 (`& 1`) is read by `FUN_140718120` for the
-    /// node's start delay, which no rule here uses.
+    /// `Spell4Effects.flags`: bit 1 (`& 2`) never runs out ([`forever`](Self::forever)); bit 0 (`& 1`) waits for the
+    /// spell's missile ([`by_missile`](Self::by_missile)).
     pub flags: u32,
     /// `Spell4Effects.effectType` (`Spell.CodeEnumSpellEffectType`): which effect class handles it, e.g. 8 / 12 /
     /// 33 / 138 damage and 10 / 118 heals (`spell-effects.md`).
@@ -136,6 +136,17 @@ impl EffectTiming {
     /// `Spell4Effects.flags & 2`: the effect lasts until the server removes it.
     pub fn forever(&self) -> bool {
         self.flags & 2 != 0
+    }
+
+    /// `Spell4Effects.flags & 1`: its number waits for the spell's missile, where any other waits for the `Hit` event of
+    /// the caster's animation (`FUN_1405d77a0`).
+    pub fn by_missile(&self) -> bool {
+        self.flags & 1 != 0
+    }
+
+    /// Whether it shows a number of damage (`FUN_1405d79f0`: 8, 12, 33, 138) or healing (`FUN_1405d8350`: 10, 118).
+    pub fn shows_number(&self) -> bool {
+        matches!(self.effect_type, 8 | 12 | 33 | 138 | 10 | 118)
     }
 }
 
