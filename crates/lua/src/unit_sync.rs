@@ -19,8 +19,12 @@ use crate::cast::CombatEvent;
 use crate::ui_event::EventArg;
 use crate::unit::{stat, UnitState, Units};
 
-/// `PlayerHealth.flags`: the health is lost for want of breath.
+/// `PlayerHealth.flags`: the health is lost by a fall, or for want of breath.
+const HEALTH_FALLS: u32 = 0x40;
 const HEALTH_SUFFOCATES: u32 = 0x200;
+/// `GameLib.CodeEnumDamageType` `Fall` and `Suffocate`.
+const DAMAGE_FALL: i64 = 6;
+const DAMAGE_SUFFOCATE: i64 = 7;
 
 impl Units {
     /// Applies `msg` if it is a unit, spell or combat message; returns whether it was one. The Apollo events the
@@ -99,16 +103,30 @@ impl Units {
             // FUN_1403da0b0: only for the local player.
             AnyMessage::PlayerHealth(m) => {
                 if Some(m.unit_id) == self.player() {
-                    let mut most = 0;
+                    let (mut most, mut had) = (0, 0);
                     self.update(m.unit_id, |u| {
-                        u.health = m.health;
+                        had = std::mem::replace(&mut u.health, m.health);
                         most = u.max_health();
                     });
-                    // Out of breath: the breath bar flashes. PROVISIONAL: the damage floater that goes with it (of type 7) is
-                    // not shown.
+                    // Out of breath: the breath bar flashes.
                     if m.flags & HEALTH_SUFFOCATES != 0 {
                         let left = f64::from(m.health) / f64::from(most.max(1));
                         self.fire("Breath_FlashEvent", vec![EventArg::Float(left)]);
+                    }
+                    // What a fall or the want of breath took shows as damage from nobody. Its "UUiiibS" is one short of a
+                    // spell's ([`Units::damage_or_healing`]): the false stands where the absorption does there.
+                    let lost = i64::from(had) - i64::from(m.health);
+                    if m.flags & (HEALTH_FALLS | HEALTH_SUFFOCATES) != 0 && lost > 0 {
+                        let kind = if m.flags & HEALTH_SUFFOCATES != 0 { DAMAGE_SUFFOCATE } else { DAMAGE_FALL };
+                        self.fire("DamageOrHealingDone", vec![
+                            EventArg::Nil,
+                            self.unit_arg(m.unit_id),
+                            EventArg::Int(kind),
+                            EventArg::Int(lost),
+                            EventArg::Int(0),
+                            EventArg::Bool(false),
+                            EventArg::Str(String::new()),
+                        ]);
                     }
                 }
             }

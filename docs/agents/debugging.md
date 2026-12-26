@@ -220,6 +220,8 @@ The renderer can be checked without anyone looking at the screen:
   posted for them, the fight's combat and difficulty states, the UI sounds asked for and what the engine could not do. `OPENSTAR_WORLD` plays its zone's sound too.
 - `RUST_LOG=info,move=debug` logs the player's slides on steep ground (where each starts and ends, the face's
   normal and the speed); `move=trace` also logs the walk's position, velocity and ground normal every frame.
+- `RUST_LOG=info,figure=trace` logs the player's figure every frame: its place, velocity, mode and state, how it lies in the
+  water (`spec/rules/swimming.md` §6) and the camera's yaw and pitch, to set beside a measurement of the real client.
 - `cargo run --release -p openstar-audio --example render_event -- <Patch dir> <event name or hash> [<seconds>] [<out.wav>] [<second>:<state event> ...]`
   plays an event of `SoundEvent.tbl`, or writes it to a WAV file (outside the repository) and prints its loudness.
   State events (`4:Set_State_Zone_Mood_02`) are posted on the way, to hear music change over, and states set by number

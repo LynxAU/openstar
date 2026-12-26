@@ -13,6 +13,7 @@ use openstar_rules::CombatUnit;
 use crate::combat_state::Cooldown;
 use crate::targeting::PlayerMotion;
 use crate::unit::{UnitState, Units};
+use crate::vehicle::KIND_MOUNT;
 
 /// Unit kinds: a creature, a player, a ghost.
 const KIND_CREATURE: u32 = 0;
@@ -36,6 +37,10 @@ const JUMPING: State = (0x200, [171, 170, 172, 173]);
 const IN_STEALTH: State = (0x010, [65, 66, 114, 115]);
 const FALLING: State = (0x004, [310, 309, 311, 312]);
 const SPRINTING: State = (0x400, [314, 313, 315, 316]);
+
+/// `GameFormula.tbl` 1173, `datafloat0`: how deep in the water a mount is still called, 1 m without the row
+/// (`FUN_14039a040`).
+const MOUNT_DEPTH_FORMULA: u32 = 1173;
 
 /// The conditions a button's own check leaves out (the failure list's `+0x1c`, `FUN_1405c8ec0`): steering and riding.
 /// A press gets the player off first, so the bar stays lit on a mount.
@@ -125,6 +130,16 @@ impl Units {
             let must = value & bit != 0;
             (self.is_in(unit, bit) != must).then_some(results[of + usize::from(must)])
         })
+    }
+
+    /// 279 for a mount's spell (one with an effect of type 36) of a player on foot in water that is over their feet by more
+    /// than `GameFormula` 1173 (`0x14039a135`), before all else is asked. The press is not sent. **PROVISIONAL**: only the
+    /// spells with a mount's tag are known here, not the nine others with such an effect.
+    pub(crate) fn mount_in_water(&self, spell4_id: u32) -> Option<u16> {
+        let depth = self.player_motion.get().depth;
+        let deep = depth > 0.0 && depth > self.formulas().float(MOUNT_DEPTH_FORMULA, 0, 1.0);
+        let refused = deep && self.mounts.effects.contains_key(&spell4_id) && self.player_ridden(&[KIND_MOUNT]).is_none();
+        refused.then_some(SWIMMING.1[0])
     }
 
     /// The caster's states and crowd control (`FUN_1403afb10`): the first state that refuses, else the first crowd
@@ -239,6 +254,9 @@ impl Units {
     /// and costs are listed, for the button, and the press goes out all the same.
     pub(crate) fn press_failure(&self, spell4_id: u32) -> Option<u16> {
         let (spell, player) = (self.spells.get(spell4_id)?, self.player()?);
+        if let Some(f) = self.mount_in_water(spell4_id) {
+            return Some(f);
+        }
         if self.out_of_charges(spell) {
             return Some(rules::NO_CHARGES);
         }

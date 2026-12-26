@@ -13,6 +13,7 @@ use openstar_lua::openstar_wire::{
     AbilityCharges, ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemAdd,
     ItemLocation, ItemRecord, RegisterWorldUnit, SpellCooldown, SpellFinishWithReason, SpellStart,
 };
+use openstar_lua::collectibles::{MountData, MountEffect};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
 use openstar_lua::targeting::PlayerMotion;
 use openstar_lua::{CcEntry, ClientRequest, GameInfo, GameLib, LuaRuntime, Units};
@@ -103,6 +104,8 @@ impl Bar {
         let units = Rc::new(
             Units::new(Formulas::from_rows([]))
                 .with_spells(spells)
+                // Strike also calls a mount (its effect of type 36), for the depth of water that refuses one.
+                .with_mounts(MountData { effects: HashMap::from([(STRIKE.1, MountEffect::default())]), ..Default::default() })
                 .with_class_resources(HashMap::from([(MEDIC, [5, 18, 18, 18, 18, 18, 0, 16])]))
                 .with_prerequisites(HashMap::from([(IN_STEALTH, stealth)])),
         );
@@ -323,6 +326,28 @@ fn how_the_player_moves_darkens_what_wants_them_still() {
     assert_eq!(look(PlayerMotion { moving: true, ..of() }), (true, false));
     assert_eq!(look(PlayerMotion { jumping: true, in_air: true, ..of() }), (true, false));
     assert_eq!(look(PlayerMotion { in_air: true, ..of() }), (true, false));
+}
+
+/// `FUN_14039a040`: a mount is not called in water more than a metre over the feet (`GameFormula` 1173), and the press is
+/// not sent.
+#[test]
+fn a_mount_is_refused_in_deep_water() {
+    let bar = Bar::new();
+    let look = |depth| {
+        bar.units.set_player_motion(PlayerMotion { swimming: depth > 1.2, depth, ..Default::default() });
+        bar.look("Strike")
+    };
+    assert_eq!([look(0.0), look(0.9), look(1.5)], [LIT, LIT, DARK]);
+    bar.units.drain_requests();
+    let press = || {
+        bar.units.action_bar_key(0, true, Default::default(), 0);
+        bar.units.drain_requests().len()
+    };
+    assert_eq!(press(), 0);
+    // It is none of another spell's business.
+    assert_eq!(bar.look("Bolster"), LIT);
+    look(0.9);
+    assert_eq!(press(), 1);
 }
 
 #[test]

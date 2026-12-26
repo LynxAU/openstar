@@ -27,7 +27,7 @@ pub(super) struct Swimming {
     /// The unit's middle and draught, and whether its legs play what is laid down to swim ([`Scene::unit_afloat`]).
     pub extent: Extent,
     pub lies: bool,
-    /// How the figure lies, and how far it is drawn above where it is.
+    /// How the figure lies, and how far it is drawn above where it is while the server moves it.
     pub lie: Lie,
     pub lift: f32,
     /// For how long nothing it touches has been in its way (controller `+0xac`).
@@ -111,6 +111,8 @@ impl WorldSession {
     /// Swim for `dt` toward the velocity `wanted`. `launch` is the speed a leap out of the water adds.
     pub(super) fn swim(&mut self, wanted: Vec3, drive: &Drive, launch: f32, dt: f32) {
         let extent = self.swimming.extent;
+        // It stands on nothing, also where it was put into the water as if on the ground, or a leap would end at once.
+        self.body = Body { position: self.body.position, fall_speed: self.body.fall_speed, ..Default::default() };
         let mut left = dt;
         let mut v = Vec3::new(self.velocity.x, self.body.fall_speed, self.velocity.z);
         while left > 1e-6 {
@@ -122,6 +124,11 @@ impl WorldSession {
                 v.y += launch;
                 (self.swimming.on, self.jump) = (false, false);
                 (self.jumping, self.double_jumped, self.jumped_at) = (true, false, Instant::now());
+                // It moves at once, as one in the air: the water takes nothing off its weight in this frame (`0x1403a51e4`).
+                let (next, by) = swim::swim_step(v.to_array(), [0.0; 3], [0.0; 3], (-drive.gravity, AIR_DRAG), 1.0, h);
+                v = Vec3::from_array(next);
+                let world = WorldTriangles { areas: &self.areas, props: &self.collision };
+                self.mover.swim(&mut self.body, &mut v, Vec3::from_array(by) * h, &world);
                 break;
             }
             let to = swim::steer(wanted.to_array(), feet.y, &water, &extent, self.jump && drive.jumps, drive.gravity);
@@ -196,7 +203,8 @@ impl WorldSession {
         motion
     }
 
-    /// Ease the figure back to standing up straight on land, and keep it off the bottom in the water.
+    /// Ease the figure back to standing up straight on land. In the water one that the server moves is kept off the bottom,
+    /// not the player that moves itself (`0x1405b54c1`: unit `+0xd58`), which lies on it.
     pub(super) fn settle_figure(&mut self, dt: f32) {
         if !self.swimming.on {
             self.swimming.lie.ease(Lie::default(), dt);
@@ -204,8 +212,9 @@ impl WorldSession {
                 return;
             }
         }
-        let ground = self.swimming.on.then(|| self.depth(self.position, self.swimming.extent.middle).ground);
-        self.swimming.lift = swim::lift(self.swimming.lift, self.position.y, ground, self.swimming.on, dt);
+        let lifted = self.swimming.on && !self.has_control();
+        let ground = lifted.then(|| self.depth(self.position, self.swimming.extent.middle).ground);
+        self.swimming.lift = swim::lift(self.swimming.lift, self.position.y, ground, lifted, dt);
         if self.swimming.lift < 1e-3 {
             self.swimming.lift = 0.0;
         }

@@ -1220,9 +1220,11 @@ impl WorldSession {
     pub fn player_motion(&self) -> PlayerMotion {
         let running = self.motion == Motion::Run || self.steering.is_some() && self.move_input;
         let moving = self.steering.is_some() && self.move_input || !matches!(self.motion, Motion::Stand);
+        let surface = self.water_at(self.position + Vec3::Y * self.swimming.extent.middle);
         PlayerMotion {
             jumping: self.jumping,
             swimming: self.swimming.on,
+            depth: surface.map_or(0.0, |y| (y - self.position.y).max(0.0)),
             running,
             in_air: self.state & 0x4 != 0,
             moving,
@@ -1512,6 +1514,20 @@ impl WorldSession {
         };
         self.go_along(units);
         drop(walk_span);
+        log::trace!(
+            target: "figure",
+            "t {} at {:?} v {:?} mode {} state {:x} pitch {:.4} lay {:.4} lift {:.4} camera {:.4} {:.4}",
+            self.started.elapsed().as_millis(),
+            self.position.to_array(),
+            [self.velocity.x, self.body.fall_speed, self.velocity.z],
+            self.swimming.mode(),
+            self.state,
+            self.swimming.lie.pitch,
+            self.swimming.lie.lay,
+            self.swimming.lift,
+            self.camera.facing(),
+            self.camera.pitch()
+        );
         let stream_span = crate::frame_profile::span("tick: stream");
         self.stream(gfx, units);
         self.drop_offline_loot(units);

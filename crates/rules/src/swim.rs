@@ -245,8 +245,8 @@ impl Lie {
     }
 }
 
-/// How far a swimmer is drawn above where it is: at least a metre off the ground below (`+0x1324`, `0x1405b555d`). It goes
-/// up at once and comes down with [`TURN_RATE`].
+/// How far a swimmer that the server moves is drawn above where it is: at least a metre off the ground below (`+0x1324`,
+/// `0x1405b555d`). It goes up at once and comes down with [`TURN_RATE`]. The player that moves itself is not lifted.
 pub fn lift(shown: f32, feet: f32, ground: Option<f32>, swims: bool, dt: f32) -> f32 {
     let to = ground.filter(|_| swims).map_or(0.0, |g| (1.0 + g - feet).max(0.0));
     if to >= shown { to } else { to + (shown - to) * (-dt * std::f32::consts::LN_2 * TURN_RATE).exp() }
@@ -369,6 +369,30 @@ mod tests {
         assert!((v[0] - 6.0).abs() < 0.05, "{v:?}");
         let (feet, v) = swim(-1.6, [0.0, -30.0, 0.0], [0.0; 3], 4.0);
         assert!((-12.5..-8.0).contains(&feet) && v[1].abs() < 0.1, "{feet} {v:?}");
+    }
+
+    /// The highest the feet of a male Aurin come over the surface after a leap from `feet` with the climb `v`, in frames of
+    /// `dt`: the frame of the leap in the air with all its weight, the next as one that wades (`0x1403a51e4`).
+    fn leap(mut feet: f32, v: f32, dt: f32) -> f32 {
+        let (e, water, g) = (Extent::new(0.897, 1.149, None, 1.0), Water::still(0.0), 25.6);
+        let mut v = [0.0, v + 11.96, 0.0];
+        let (mut wading, mut top) = (Wading::DRY, f32::MIN);
+        while v[1] > 0.0 {
+            let (next, by) = swim_step(v, [0.0; 3], [0.0; 3], (-g * wading.weight, wading.drag), 1.0, dt);
+            (v, feet) = (next, feet + by[1] * dt);
+            top = top.max(feet);
+            wading = Wading::new(feet, -20.0, &water, &e);
+        }
+        top
+    }
+
+    #[test]
+    fn a_leap_goes_as_high_as_the_real_clients() {
+        // Its feet were 0.989 and 0.973 m over the surface after two taps, and 4.203 m after the jump key was held from 9 m
+        // down, at 32 frames a second (real-client capture of 2026-12-26). With shorter frames it is a little less.
+        assert!((leap(-1.149, 0.0, 0.0312) - 0.98).abs() < 0.03, "{}", leap(-1.149, 0.0, 0.0312));
+        assert!((leap(-1.756, 9.16, 0.0312) - 4.2).abs() < 0.2, "{}", leap(-1.756, 9.16, 0.0312));
+        assert!((leap(-1.149, 0.0, 0.008) - 0.85).abs() < 0.03, "{}", leap(-1.149, 0.0, 0.008));
     }
 
     #[test]

@@ -118,7 +118,7 @@ pub fn target_action(action: u32, down: bool) -> Option<TargetAction> {
 }
 
 /// What the player's character is doing, for the context's movement bits.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PlayerMotion {
     /// `unit + 0x1b8` 1.
     pub sitting: bool,
@@ -132,6 +132,8 @@ pub struct PlayerMotion {
     pub moving: bool,
     /// `unit + 0x1088` 1.
     pub swimming: bool,
+    /// How far the water's surface (`unit + 0x17d0`) is over its feet, 0 out of the water.
+    pub depth: f32,
     /// `unit + 0x1320` 4.
     pub running: bool,
     /// `unit + 0x1320` 5.
