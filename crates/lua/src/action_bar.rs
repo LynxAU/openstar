@@ -295,8 +295,8 @@ impl Units {
     /// queue of `queue_max_ms`. The press asks it before it sends, and the shortcut's refresh (`FUN_1405c8ec0`) for
     /// the button's display.
     ///
-    /// Asked are the charges, what [`Units::caster_failures`] does and the caster's prerequisite
-    /// (`Spell4.prerequisiteIdCasterCast`; an Esper's innate asks for combat).
+    /// Asked are the depth of water for a mount ([`Units::mount_in_water`]), the charges, what [`Units::caster_failures`]
+    /// does and the caster's prerequisite (`Spell4.prerequisiteIdCasterCast`; an Esper's innate asks for combat).
     ///
     /// **PROVISIONAL**: the target and its range are left to the server here, since the client picks a target or walks up
     /// to it before it refuses (`FUN_14055bdc0`, `FUN_140559500`); the button's own check
@@ -305,6 +305,9 @@ impl Units {
         let (Some(spell), Some(player)) = (self.spells.get(spell4_id), self.player()) else {
             return CastCheck::default();
         };
+        if let Some(f) = self.mount_in_water(spell4_id) {
+            return CastCheck { failures: vec![f], queued: false };
+        }
         if self.out_of_charges(spell) {
             return CastCheck { failures: vec![openstar_rules::cast_rules::NO_CHARGES], queued: false };
         }

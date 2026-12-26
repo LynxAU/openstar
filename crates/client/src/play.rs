@@ -1215,9 +1215,11 @@ impl WorldSession {
     pub fn player_motion(&self) -> PlayerMotion {
         let running = self.motion == Motion::Run || self.steering.is_some() && self.move_input;
         let moving = self.steering.is_some() && self.move_input || !matches!(self.motion, Motion::Stand);
+        let surface = self.water_at(self.position + Vec3::Y * self.swimming.extent.middle);
         PlayerMotion {
             jumping: self.jumping,
             swimming: self.swimming.on,
+            depth: surface.map_or(0.0, |y| (y - self.position.y).max(0.0)),
             running,
             in_air: self.state & 0x4 != 0,
             moving,
