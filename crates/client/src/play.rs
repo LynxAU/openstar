@@ -2336,8 +2336,12 @@ impl WorldSession {
         // once (`FUN_1403a25c0`, spec/rules/key-bindings.md §6.7). Otherwise it is dropped, not kept for later.
         let (launch, airtime) = jump_launch(drive.jump_height, drive.gravity);
         if swims {
+            if let Some(units) = units {
+                units.set_on_road(false);
+            }
             return self.swim_on(dt, (ahead, side, rise), speed, (launch, airtime), &drive, cc, (faced, dead, ours));
         }
+        let speed = speed * self.road(units);
         let mut jumped = false;
         // What it jumps from need not hold it: a slide refuses it only once that has gone on for half a second (state
         // 0x20), or while it carries the figure up. Just off the ground the jump waits for it: the controller adds the
@@ -2542,6 +2546,29 @@ impl WorldSession {
             (None, true) => Motion::Jump,
             _ => motion,
         }
+    }
+
+    /// How much faster the figure goes for the road it is on ([`locomotion::road_factor`]), 1 off one and in combat. The
+    /// player's buff for it follows.
+    ///
+    /// **PROVISIONAL**: the client asks the scene for the ground under the unit, what is nearest of the terrain and the
+    /// props; what it has for a prop was not read. A figure that stands on one, a bridge say, is taken to be on no road.
+    fn road(&self, units: Option<&openstar_lua::Units>) -> f32 {
+        let Some(units) = units else { return 1.0 };
+        let fights = self.steering.or(self.unit).and_then(|id| units.get(id).map(|u| u.in_combat)).unwrap_or(false);
+        let on = self.on_road() && !fights;
+        units.set_on_road(on);
+        if on { locomotion::road_factor(units.formulas(), self.steering.is_some()) } else { 1.0 }
+    }
+
+    fn on_road(&self) -> bool {
+        /// How far over the terrain the figure still stands on it, m.
+        const NEAR: f32 = 0.5;
+        let Vec3 { x, y, z } = self.body.position;
+        let Some((id, tile)) = area::tile_at(x, z).and_then(|id| Some((id, self.areas.get(&id)?))) else { return false };
+        let (x, z) = (x - area::tile_origin(id.0), z - area::tile_origin(id.1));
+        tile.ground_flags(x, z) & area::GROUND_ROAD != 0
+            && (!self.body.grounded || tile.height_at(x, z).is_some_and(|ground| y - ground < NEAR))
     }
 
     /// The units that swim keep off the bottom ([`Entities::set_floors`]).

@@ -293,6 +293,8 @@ pub struct Units {
     pub(crate) buffs: RefCell<HashMap<u32, Vec<Buff>>>,
     /// The next buff id (`DAT_140c1e664`).
     pub(crate) next_buff_id: Cell<u32>,
+    /// The buff of the road the player is on, with their unit ([`Units::set_on_road`]).
+    pub(crate) road_buff: Cell<Option<(u32, u32)>>,
     /// Casts in flight by `casting_id` (`DAT_140c65b70 + 0x7a0`).
     pub(crate) casts: RefCell<HashMap<u32, Cast>>,
     /// Casts the local player asked for, by client cast id, until the server answers (0x07FD / 0x07FC).
@@ -1116,6 +1118,7 @@ impl Units {
             tooltip_data: Default::default(),
             buffs: RefCell::new(HashMap::new()),
             next_buff_id: Cell::new(1),
+            road_buff: Cell::new(None),
             casts: RefCell::new(HashMap::new()),
             pending: RefCell::new(HashMap::new()),
             clock: Cell::new(0),
@@ -1563,6 +1566,7 @@ impl Units {
         self.casts.borrow_mut().clear();
         self.hits.borrow_mut().clear();
         self.buffs.borrow_mut().clear();
+        self.road_buff.set(None);
         self.pending.borrow_mut().clear();
         self.vending.borrow_mut().stock.clear();
         self.loot.borrow_mut().clear();

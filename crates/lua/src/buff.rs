@@ -19,6 +19,10 @@ use crate::cast::{CastTarget, CombatEvent};
 use crate::ui_event::EventArg;
 use crate::unit::{units, LuaUnit, Units};
 
+/// The `GameFormula` row that names the spell of a road's buff, and the spell without it (`FUN_1403a0980`).
+const ROAD_BUFF_FORMULA: u32 = 0x43c;
+const ROAD_BUFF_SPELL: u32 = 0x19f8;
+
 /// One buff entry on a unit (`CBuff`, 0x60 bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Buff {
@@ -127,6 +131,38 @@ impl Units {
             n.buff = Some(id);
             n.started_ms = now;
         });
+        self.events.borrow_mut().push(CombatEvent::BuffAdded { unit, buff_id: id, spell4_id });
+        self.queue_buff("BuffAdded", unit, id);
+    }
+
+    /// The player goes on a road out of combat, or no longer does (each frame, `FUN_1403a0b80` / `FUN_1403a0c50`): their
+    /// buff for it, of the spell in `GameFormula` 0x43C `dataint0` (6648), that no cast stands behind and never runs out
+    /// (made in `FUN_1403a0980`). Nothing without that spell.
+    pub fn set_on_road(&self, on: bool) {
+        let player = self.player().filter(|_| on);
+        // It goes with its unit.
+        let there = |&(unit, id): &(u32, u32)| self.with_buff(unit, id, |_| ()).is_some();
+        let shown = self.road_buff.get().filter(there);
+        if shown.map(|(unit, _)| unit) == player {
+            return;
+        }
+        if let Some((unit, id)) = shown {
+            self.remove_buff(unit, id);
+        }
+        self.road_buff.set(None);
+        let spell4_id = self.formulas().int(ROAD_BUFF_FORMULA, 0, ROAD_BUFF_SPELL);
+        let (Some(unit), Some(spell)) = (player, self.spells.get(spell4_id)) else { return };
+        let id = self.next_buff_id.get();
+        self.next_buff_id.set(id.wrapping_add(1));
+        let [on_caster, ..] = spell.icon_text_ids;
+        let text_id = if self.spell_text(on_caster).is_empty() { spell.description_text_id } else { on_caster };
+        let class = class::BENEFICIAL | class::BUFF_NON_DISPELLABLE;
+        let b = Buff {
+            id, spell4_id, target: unit, caster: 0, count: 1, started_ms: 0, duration_ms: buff::FOREVER, text_id, class,
+            casting_ids: Vec::new(),
+        };
+        self.buffs.borrow_mut().entry(unit).or_default().insert(0, b);
+        self.road_buff.set(Some((unit, id)));
         self.events.borrow_mut().push(CombatEvent::BuffAdded { unit, buff_id: id, spell4_id });
         self.queue_buff("BuffAdded", unit, id);
     }

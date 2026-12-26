@@ -254,7 +254,7 @@ The client has **two** gear-speed functions with a critical distinction `[code]`
      S_5 \text{ (Sprint Fwd)} &= \max(1.5 \cdot R,\; W)
      \end{aligned}$$
 - **`FUN_1405b45e0(unit, mode, gear)` — Effective Controller Speed (used by `FUN_1403a25c0` local player movement):**
-  Clamps `gear == 5 -> 4` (local sprint uses `GameFormula 1072` `1.12x` foot / `1.07x` mount multiplier in `FUN_1403a25c0` instead of `1.5x`), mirrors owner speed $\times$ `GameFormula 1279` (`datafloat0 = 1.0`) for out-of-combat pets (`unit_kind` `24`/`25`) at gears `0, 4, 5`, multiplies by rider `prop[191]` (`MountSpeedMultiplier`, `rider + 0xbbc`) when `unit_kind == 7` (Mount), and finally multiplies by **`prop[100]` (`Move Speed Multiplier`, `unit + 0x8e4`, `0x5c4 + 100 * 8`)** `[code][table]`.
+  Clamps `gear == 5 -> 4` (a road's `GameFormula 1072` `1.12x` foot / `1.07x` mount multiplier in `FUN_1403a25c0` does not change the gear), mirrors owner speed $\times$ `GameFormula 1279` (`datafloat0 = 1.0`) for out-of-combat pets (`unit_kind` `24`/`25`) at gears `0, 4, 5`, multiplies by rider `prop[191]` (`MountSpeedMultiplier`, `rider + 0xbbc`) when `unit_kind == 7` (Mount), and finally multiplies by **`prop[100]` (`Move Speed Multiplier`, `unit + 0x8e4`, `0x5c4 + 100 * 8`)** `[code][table]`.
   - **Implication for snared / hasted units:** Because `FUN_1405b5070` calls **`FUN_1405b4780` (unbuffed)** rather than `FUN_1405b45e0`, a heavily snared player or creature whose actual move speed drops below the `Walk -> Run` cutoff automatically downshifts from `gear 4` (Run) to `gear 3` (Walk), while a heavily hasted unit upshifts into `gear 5` (Sprint)!
 
 ### 4.2 Exact Gear Search Algorithm & Speed Cutoffs (`FUN_1405b5070`) `[code][table]`

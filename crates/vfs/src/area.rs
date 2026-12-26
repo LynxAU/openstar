@@ -60,7 +60,7 @@
 //! Of the later fields, bits 13 (colour map) and 17 (blend map) are read
 //! (kept as their DXT blocks), and bits 28 (four `WorldZone` ids) and 16 (a
 //! 64 × 64 byte map choosing among them, `(byte >> 3) & 3`, for
-//! [`TerrainCell::zone_at`]); the rest are not. The client parses a cell in
+//! [`TerrainCell::zone_at`], and marking roads, [`GROUND_ROAD`]); the rest are not. The client parses a cell in
 //! `FUN_1402e4ec0` from a per-bit size table (`DAT_140c4134c`); with it the
 //! fields of bits 0..31 plus a trailing list of tagged sub-chunks (`PROP`,
 //! `WAtG`, `curD`, `wbsP`) add up to each cell's size exactly (33 479 cells
@@ -124,6 +124,8 @@ const FLAG_ZONE_MAP: u32 = 1 << 16;
 const FLAG_ZONES: u32 = 1 << 28;
 /// Samples along each side of a cell's zone map (bit 16): one every half unit.
 pub const ZONE_MAP_SIDE: usize = 64;
+/// The zone map's bit for a road, on which a player out of combat goes faster (`0x1403a453c`).
+pub const GROUND_ROAD: u8 = 0x01;
 /// Sizes of the fields of flags 0..31, from the client's per-bit table
 /// (`DAT_140c4134c`, read by `FUN_1402e4ec0`). A field's offset is the sum of
 /// the sizes of the set flags below it.
@@ -353,17 +355,19 @@ impl TerrainCell {
     }
 
     /// The `WorldZone.tbl` id at cell-local `(lx, lz)` in units (`0..32`), 0 for none: the slot the zone map
-    /// names at the half-unit sample the point falls in, or slot 0 without a map. The tile query behind the
-    /// unit's zone (`FUN_140388a30` flag 0x2000, the tile's own query with flag 0x80) samples at
-    /// `floor(frac * 64)` of the 32-unit cell, clamped to 63. **PROVISIONAL**: the tile's sampling function
-    /// itself (a virtual call) is not traced; the flooring is taken from the same query's water-map path
-    /// (`FUN_140387910`).
+    /// names at the half-unit sample the point falls in ([`ground_flags`](Self::ground_flags)), or slot 0 without a
+    /// map (`FUN_140388a30` flag 0x2000, the tile's own query with flag 0x80).
     pub fn zone_at(&self, lx: f32, lz: f32) -> u32 {
-        let Some(ids) = self.zone_ids else { return 0 };
-        let Some(map) = self.zone_map.as_ref() else { return ids[0] };
+        self.zone_ids.map_or(0, |ids| ids[((self.ground_flags(lx, lz) >> 3) & 3) as usize])
+    }
+
+    /// The zone map's byte at cell-local `(lx, lz)`, 0 without a map: what the ground there does ([`GROUND_ROAD`]), and
+    /// the zone's slot in bits 3 and 4. The scene's query for the ground under a unit samples it at `trunc(frac * 64)`
+    /// of the 32-unit cell (`FUN_140387780`) and leaves it in the unit's `+0x1778`.
+    pub fn ground_flags(&self, lx: f32, lz: f32) -> u8 {
+        let Some(map) = self.zone_map.as_ref() else { return 0 };
         let sample = |c: f32| ((c / CELL_SIZE * ZONE_MAP_SIDE as f32).floor().max(0.0) as usize).min(ZONE_MAP_SIDE - 1);
-        let b = map[sample(lz) * ZONE_MAP_SIDE + sample(lx)];
-        ids[((b >> 3) & 3) as usize]
+        map[sample(lz) * ZONE_MAP_SIDE + sample(lx)]
     }
 
     /// The height of the water at world `(x, z)`, the highest sheet of it; `None` where there is none
@@ -426,12 +430,22 @@ impl Area {
     /// The `WorldZone.tbl` id at tile-local `(lx, lz)` ([`TerrainCell::zone_at`]); 0 outside the tile or where no
     /// cell names one.
     pub fn zone_at(&self, lx: f32, lz: f32) -> u32 {
+        self.cell_at(lx, lz).map_or(0, |(c, x, z)| c.zone_at(x, z))
+    }
+
+    /// The ground's flags at tile-local `(lx, lz)` ([`TerrainCell::ground_flags`]); 0 outside the tile or without a cell.
+    pub fn ground_flags(&self, lx: f32, lz: f32) -> u8 {
+        self.cell_at(lx, lz).map_or(0, |(c, x, z)| c.ground_flags(x, z))
+    }
+
+    /// The cell at tile-local `(lx, lz)`, and the place in it.
+    fn cell_at(&self, lx: f32, lz: f32) -> Option<(&TerrainCell, f32, f32)> {
         let tile = CELL_SIZE * CELLS_PER_SIDE as f32;
         if !(0.0..tile).contains(&lx) || !(0.0..tile).contains(&lz) {
-            return 0;
+            return None;
         }
         let (cx, cz) = ((lx / CELL_SIZE) as usize, (lz / CELL_SIZE) as usize);
-        self.cell(cx, cz).map_or(0, |c| c.zone_at(lx - cx as f32 * CELL_SIZE, lz - cz as f32 * CELL_SIZE))
+        self.cell(cx, cz).map(|c| (c, lx - cx as f32 * CELL_SIZE, lz - cz as f32 * CELL_SIZE))
     }
 }
 
@@ -1422,6 +1436,7 @@ mod tests {
         assert_eq!(cell.zone_at(20.2, 1.7), 33);
         assert_eq!(cell.zone_at(19.9, 1.7), 11);
         assert_eq!(cell.zone_at(32.0, 32.0), 11, "the far edge clamps to the last sample");
+        assert_eq!((cell.ground_flags(20.2, 1.7), cell.ground_flags(19.9, 1.7)), ((2 << 3) | 0x87, 0));
         let area = Area { props: Vec::new(), cells: vec![cell.clone()] };
         assert_eq!(area.zone_at(32.0 + 20.2, 1.7), 33);
         assert_eq!(area.zone_at(1.0, 1.0), 0, "no cell there");

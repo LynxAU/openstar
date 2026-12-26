@@ -122,6 +122,13 @@ pub const GEAR_IDLE: u8 = 2;
 /// `0x140b6d840`: how far toward the next gear's speed a move must be to shift into it.
 const GEAR_WEIGHTS: [f32; 6] = [0.75, 0.10, 0.0, 0.10, 0.50, 0.75];
 
+/// How much faster a player out of combat moves on a road (`FUN_1403a25c0`, `0x1403a453c`): `GameFormula` 1072
+/// `datafloat0` on foot, `datafloat01` with what they ride. A dash and a knockdown break are sped up as a run is; in the
+/// water and in flight there is no road.
+pub fn road_factor(formulas: &crate::Formulas, rides: bool) -> f32 {
+    if rides { formulas.float(1072, 1, 1.1) } else { formulas.float(1072, 0, 1.1) }
+}
+
 /// Each gear's reference speed from the walk and run speeds (`FUN_1405b4780`).
 pub fn gear_speeds(walk: f32, run: f32) -> [f32; 6] {
     [(0.5 * run).max(walk), walk, 0.0, walk, run.max(walk), (1.5 * run).max(walk)]

@@ -2,8 +2,8 @@
 //! dashes, how fast and how long, and the `SetState` bits it moves under (`FUN_14039eff0`, `FUN_14039f600`,
 //! `FUN_1403a25c0`).
 //!
-//! **PROVISIONAL**: a spaceship's dashes (`GameFormula` 419..422 `dataint01`, sideways only) are not modelled, nor the
-//! 1.12 of `GameFormula` 1072, whose condition (unit `+0x1778` bit 0) nothing read sets.
+//! **PROVISIONAL**: a spaceship's dashes (`GameFormula` 419..422 `dataint01`, sideways only) are not modelled. A road
+//! speeds a dash up as it does a run ([`crate::locomotion::road_factor`]).
 
 use std::collections::HashMap;
 
