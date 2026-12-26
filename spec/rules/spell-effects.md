@@ -373,6 +373,11 @@ effect classes are applied by `FUN_1405d77a0`, which works out the wait and hand
   client's `cast_anim.rs` (`hit_wait_ms`) for how long.
 - `FUN_140563930(world, delay_ms, payload)` schedules `FUN_140563ad0` after `delay_ms` (or calls it immediately when `delay_ms` is 0) `[code]`.
 - **Relevance filter** (tested by the handlers as the message comes, `0x1405d7b88` and `0x1405d8380`): fires Apollo event `DamageOrHealingDone(unitCaster, unitTarget, eDamageType, nDamageAmount, nShieldDamaged, nAbsorptionAmount, bCritical)` (`FUN_140429630`) **only** when the caster, target, or either unit's pet owner (`unit + 0x2b0`) is the local player (`*(world + 0x78)`) or locally controlled unit (`*(world + 0x6490)`), and `combat_result != 0` (`Avoid`) `[code]`.
+- **No filter by what the target is** `[code]`: from the damage handlers over the floater's native (`FUN_140750ce0`) to the combat log's
+  gates and emitters (`FUN_1403c2ee0`, `FUN_14060b170`, `FUN_14060bd50`) nothing reads the target's display or UI flags but
+  bit 0x8 of the first (scaled) and `NoGib`. A unit no nameplate or mouse shows, as `Creature2` 40526 (`flags` 0x6093, `uiFlags`
+  0x2F, `Legion's Way Shooting Range Invisible Target 1 - ...`), has its number and its log line like any other when the server
+  names it in 0x07F4. A cast sends the player's target at most (0x009A, 0x04DB): whom an area hits is the server's.
 
 ### 3.3 Damage & Heal Subtypes, Shield-Heal Split, & `FloatText.lua` Presentation `[code][lua]`
 

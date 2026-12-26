@@ -407,7 +407,7 @@ pub struct Window {
     pub sizing_max: (f32, f32),
     pub styles: HashSet<String>,
     /// Every attribute of the form node it came from.
-    pub attrs: Arc<HashMap<String, String>>,
+    pub attrs: Arc<crate::form::Attrs>,
     /// A running `TransitionMove`.
     pub transition: Option<Transition>,
 }
@@ -658,7 +658,8 @@ pub enum EventArg {
 
 struct Slot {
     generation: u32,
-    window: Option<Window>,
+    /// Apart, so that the slots do not move the windows about as they grow.
+    window: Option<Box<Window>>,
     /// Queued in [`WindowTree::dirty`] for the next layout.
     layout_dirty: bool,
     /// The layout pass that last placed this window (see [`WindowTree::layout`]).
@@ -838,8 +839,16 @@ impl WindowTree {
         self.tip.advance(dt);
         let now = self.time;
         let mut moved = Vec::new();
+        // The windows with an auto-fade style, and those with opacities that may be on their way.
+        let (mut auto, mut fading) = (Vec::new(), Vec::new());
         for (index, slot) in self.slots.iter_mut().enumerate() {
-            let Some(w) = slot.window.as_mut() else { continue };
+            let Some(w) = slot.window.as_deref_mut() else { continue };
+            let id = WindowId { index: index as u32, generation: slot.generation };
+            if w.auto_fade != 0 {
+                auto.push(id);
+            } else if w.fade.is_some() {
+                fading.push(id);
+            }
             if let Some(m) = w.matrix.as_mut() {
                 m.advance(now, dt);
             }
@@ -861,12 +870,12 @@ impl WindowTree {
             if f >= 1.0 {
                 w.transition = None;
             }
-            moved.push(WindowId { index: index as u32, generation: slot.generation });
+            moved.push(id);
         }
         for id in moved {
             self.mark(id);
         }
-        self.update_fades();
+        self.update_fades(auto, &fading);
         self.scroll_repeat(dt);
     }
 
@@ -885,20 +894,13 @@ impl WindowTree {
 
     /// The auto-fade styles and `UseParentOpacity`, then every fade's values at the tree's time (`FUN_1400c88f0`;
     /// [`crate::fade`]).
-    fn update_fades(&mut self) {
+    fn update_fades(&mut self, mut auto: Vec<WindowId>, fading: &[WindowId]) {
         use crate::fade::*;
         let now = self.time;
         let (mx, my) = self.mouse;
-        let mut auto = Vec::new();
-        for (index, slot) in self.slots.iter().enumerate() {
-            let Some(w) = slot.window.as_ref() else { continue };
-            if w.auto_fade != 0 {
-                auto.push(WindowId { index: index as u32, generation: slot.generation });
-            }
-        }
         // Parents before children, so a `UseParentOpacity` child copies its parent's value of this frame.
         auto.sort_by_key(|id| self.depth(*id));
-        for id in auto {
+        for &id in &auto {
             if !self.is_visible(id) {
                 continue;
             }
@@ -923,8 +925,8 @@ impl WindowTree {
                 f.frame.hold(now, p.frame.value(now));
             }
         }
-        for slot in self.slots.iter_mut() {
-            if let Some(w) = slot.window.as_mut() {
+        for &id in auto.iter().chain(fading) {
+            if let Some(w) = self.get_mut_unlaid(id) {
                 w.sync_fade(now);
             }
         }
@@ -985,13 +987,13 @@ impl WindowTree {
 
     pub fn get(&self, id: WindowId) -> Option<&Window> {
         let s = self.slots.get(id.index as usize)?;
-        (s.generation == id.generation).then_some(s.window.as_ref()).flatten()
+        (s.generation == id.generation).then_some(s.window.as_deref()).flatten()
     }
 
     /// Mutable access for what layout does not read (opacity).
     pub(crate) fn get_mut_unlaid(&mut self, id: WindowId) -> Option<&mut Window> {
         let s = self.slots.get_mut(id.index as usize)?;
-        (s.generation == id.generation).then_some(s.window.as_mut()).flatten()
+        (s.generation == id.generation).then_some(s.window.as_deref_mut()).flatten()
     }
 
     /// Mutable access; queues the window for the next layout.
@@ -1004,7 +1006,7 @@ impl WindowTree {
             s.layout_dirty = true;
             self.dirty.push(id);
         }
-        s.window.as_mut()
+        s.window.as_deref_mut()
     }
 
     /// Hang a window from a place of the world: (x, y, depth) on the screen. A shown window whose point moved is
@@ -1068,7 +1070,7 @@ impl WindowTree {
     /// Every live window.
     pub(crate) fn windows(&self) -> impl Iterator<Item = (WindowId, &Window)> {
         self.slots.iter().enumerate().filter_map(|(index, slot)| {
-            Some((WindowId { index: index as u32, generation: slot.generation }, slot.window.as_ref()?))
+            Some((WindowId { index: index as u32, generation: slot.generation }, slot.window.as_deref()?))
         })
     }
 
@@ -1076,7 +1078,7 @@ impl WindowTree {
     /// ActionBarButton's shortcut icon).
     pub fn for_each_window_mut(&mut self, mut f: impl FnMut(WindowId, &mut Window)) {
         for (index, slot) in self.slots.iter_mut().enumerate() {
-            if let Some(w) = slot.window.as_mut() {
+            if let Some(w) = slot.window.as_deref_mut() {
                 f(WindowId { index: index as u32, generation: slot.generation }, w);
             }
         }
@@ -1138,7 +1140,7 @@ impl WindowTree {
     fn alloc(&mut self, w: Window) -> WindowId {
         if let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
-            slot.window = Some(w);
+            slot.window = Some(Box::new(w));
             slot.layout_dirty = false;
             WindowId {
                 index,
@@ -1147,7 +1149,7 @@ impl WindowTree {
         } else {
             self.slots.push(Slot {
                 generation: 1,
-                window: Some(w),
+                window: Some(Box::new(w)),
                 layout_dirty: false,
                 layout_pass: 0,
             });
@@ -1707,7 +1709,7 @@ impl WindowTree {
     }
 
     fn slot_mut(&mut self, id: WindowId) -> &mut Window {
-        self.slots[id.index as usize].window.as_mut().unwrap()
+        self.slots[id.index as usize].window.as_deref_mut().unwrap()
     }
 
     /// The rect `id` would have, for queries between layouts.
@@ -1988,7 +1990,7 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
     w.content_id = a("ContentId").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     w.events = node.events.clone();
     w.handler = handler;
-    w.attrs = Arc::new(node.attrs.clone());
+    w.attrs = Arc::clone(&node.attrs);
 
     match class {
         // PROVISIONAL: the `ActionConfirmButton` is taken as a push button (its forms give it `Base` and
@@ -2460,7 +2462,7 @@ mod tests {
         let snapshot = |tree: &WindowTree| -> Vec<(Rect, Rect, ScrollBar, f32)> {
             tree.slots
                 .iter()
-                .filter_map(|s| s.window.as_ref())
+                .filter_map(|s| s.window.as_deref())
                 .map(|w| (w.rect, w.client, w.vbar, w.vscroll))
                 .collect()
         };

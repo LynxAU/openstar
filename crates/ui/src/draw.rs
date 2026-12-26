@@ -25,9 +25,9 @@ pub enum TexRef {
     MapTile(Arc<str>),
     /// The picture the client renders of a costume window's model ([`crate::costume`]), as big as the window and with
     /// premultiplied colour, cut out by `mask`'s alpha.
-    Preview { id: PreviewId, mask: Option<PreviewMask> },
+    Preview { id: PreviewId, mask: Option<Box<PreviewMask>> },
     /// The picture a movie is at ([`crate::movie`]).
-    Movie(MoviePicture),
+    Movie(Box<MoviePicture>),
 }
 
 /// What cuts a [`TexRef::Preview`] out: the alpha of the texels of `src` in `texture`, stretched over the window.
@@ -149,6 +149,9 @@ pub struct DrawList {
     mask: Option<Vec<(f32, f32)>>,
     /// The corners of the turned quads by their index in `quads`, in rising order ([`corners`](Self::corners)).
     turned: Vec<(usize, Vec<Corner>)>,
+    /// Kept for [`sort`](Self::sort): the quads as they were, and the order they go in.
+    unsorted: Vec<Quad>,
+    order: Vec<u128>,
     alpha_mask: Option<Arc<AlphaMask>>,
     /// The quads with an alpha mask, as `turned` ([`alpha_mask`](Self::alpha_mask)).
     masked: Vec<(usize, Arc<AlphaMask>)>,
@@ -221,6 +224,11 @@ impl DrawList {
         Some(&self.turned[at].1)
     }
 
+    /// Whether what follows is drawn where it says, without a [`Transform`].
+    pub fn is_plain(&self) -> bool {
+        self.transform.is_none()
+    }
+
     /// The depth the next quads get. A window puts back the one it started at when it is done.
     pub fn depth(&self) -> Depth {
         self.current
@@ -249,20 +257,29 @@ impl DrawList {
 
     /// Put the quads added since the last call in the order they are drawn in.
     pub fn sort(&mut self) {
-        let keys = std::mem::take(&mut self.keys);
-        if keys.is_sorted() {
+        if self.keys.is_sorted() {
+            self.keys.clear();
             return;
         }
-        let first = self.quads.len() - keys.len();
-        let added = self.quads.split_off(first);
-        let mut added: Vec<_> = keys.into_iter().zip(added).enumerate().collect();
-        added.sort_by_key(|(_, (k, _))| *k);
+        let first = self.quads.len() - self.keys.len();
+        // Only the keys are sorted, each with its quad's place, which also keeps equal ones in order: with many nameplates
+        // there are thousands of quads, and moving them about took longer than making them.
+        let mut order = std::mem::take(&mut self.order);
+        order.clear();
+        order.extend(self.keys.drain(..).zip(0u32..).map(|((d, pass), old)| {
+            // `i32`'s order as an unsigned number.
+            let depth = d.depth as u32 ^ 1 << 31;
+            u128::from(d.layer) << 96 | u128::from(depth) << 64 | (pass as u128) << 32 | u128::from(old)
+        }));
+        // The stable sort makes use of the runs that are in order already, and there are many.
+        order.sort();
+        let was = |key: &u128| *key as u32 as usize;
         let last = self.turned.last().map(|t| t.0).max(self.masked.last().map(|m| m.0));
         let last = last.max(self.greyed.last().map(|g| g.0));
         if last.is_some_and(|i| i >= first) {
-            let mut to = vec![0; added.len()];
-            for (new, (old, _)) in added.iter().enumerate() {
-                to[*old] = first + new;
+            let mut to = vec![0; order.len()];
+            for (new, key) in order.iter().enumerate() {
+                to[was(key)] = first + new;
             }
             self.turned.iter_mut().filter(|t| t.0 >= first).for_each(|t| t.0 = to[t.0 - first]);
             self.turned.sort_by_key(|t| t.0);
@@ -271,7 +288,18 @@ impl DrawList {
             self.greyed.iter_mut().filter(|g| g.0 >= first).for_each(|g| g.0 = to[g.0 - first]);
             self.greyed.sort_by_key(|g| g.0);
         }
-        self.quads.extend(added.into_iter().map(|(_, (_, q))| q));
+        let mut unsorted = std::mem::take(&mut self.unsorted);
+        if first == 0 {
+            std::mem::swap(&mut unsorted, &mut self.quads);
+        } else {
+            unsorted.extend(self.quads.drain(first..));
+        }
+        self.quads.extend(order.iter().map(|key| {
+            let left = Quad { dst: Rect::default(), src: Rect::default(), tile: None, tex: TexRef::Glyphs, color: [0.0; 4] };
+            std::mem::replace(&mut unsorted[was(key)], left)
+        }));
+        unsorted.clear();
+        (self.unsorted, self.order) = (unsorted, order);
     }
 
     /// Add `q`, transformed ([`push_transform`](Self::push_transform)) and clipped to `clip`, which is on the screen,

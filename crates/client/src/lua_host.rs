@@ -242,6 +242,8 @@ pub struct LuaHost {
     models: Option<Rc<StageModels>>,
     /// Where the mouse is, and when and where its left button last went down on the stage.
     mouse: Option<(f32, f32)>,
+    /// The tree the mouse went to last frame, by [`WindowTree::id`].
+    mouse_tree: Option<u32>,
     pressed: Option<(Instant, (f32, f32))>,
     /// `OPENSTAR_DRIVEN=1`: the window is driven by messages posted to it, so the real mouse leaving it is nothing.
     driven: bool,
@@ -323,6 +325,7 @@ impl LuaHost {
             stage,
             models,
             mouse: None,
+            mouse_tree: None,
             pressed: None,
             driven: std::env::var_os("OPENSTAR_DRIVEN").is_some(),
             files: fs.as_ref().map(|fs| Rc::new(VfsFiles(Arc::clone(fs)))),
@@ -1221,6 +1224,18 @@ impl LuaHost {
         // The Options screen over the rest while it is open.
         if let Some(options) = self.options.as_ref().filter(|o| o.visible()) {
             options.tree.borrow_mut().draw(&mut res, &mut self.draw);
+        }
+        drop(tree);
+        // A screen that opens or closes under a mouse that lies still: the one that has it now is told where it is, or a
+        // click would go to what was under it when that one had it last (Switch Character for Exit Game).
+        let options = self.options.as_ref().filter(|o| o.visible()).map(|o| &o.tree);
+        let store = self.store.as_ref().filter(|s| s.visible()).map(|s| &s.tree);
+        let under = options.or(store).unwrap_or(&self.tree);
+        let id = under.borrow().id();
+        if self.mouse_tree.replace(id).is_some_and(|had| had != id) && self.held_mouse.is_none() {
+            if let Some((x, y)) = self.mouse {
+                under.borrow_mut().mouse_move(x, y);
+            }
         }
     }
 

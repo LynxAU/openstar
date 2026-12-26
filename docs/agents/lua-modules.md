@@ -110,7 +110,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `friendship`: The character friends, ignores, rivals and friend invites from 0x03BE / 0x03B5 / 0x03C3 / 0x03CB / 0x03CA / 0x03BA / 0x03BB, `FriendshipLib.GetList` / `GetById` / `GetInviteList` / `GetInviteById` / `IsLoaded` / `IsLocked`, the account friends and invites from 0x03A3 / 0x03B0 / 0x039F / 0x03A0 with `GetAccountById` / `GetAccountInviteById`, the `AddByName` / `Remove` / `RespondToInvite` requests, and the note, type, lock, account-invite, display-name, private-note and residence setters.
 - `galactic_archive`: The Galactic Archive's articles from 0x0104 / 0x0102, `GalacticArchiveArticle.GetArticles` and the article and entry objects.
 - `game_command`: The game commands of `GameLib.GetGameCommand`.
-- `game_exit`: The exit manager's logout countdown from 0x0092, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp` and `ExitNow` with 0x00BF / 0x00C0.
+- `game_exit`: The exit manager's logout countdown from 0x0092 and its end, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp` and `ExitNow` with 0x00BF / 0x00C0.
 - `gc_bar`: The world's 36 built-in shortcuts (`GCBar`) an `ActionBarButton` can show.
 - `generic_error`: The `GenericError` event of 0x0106, 0x0110 and 0x056A and of the client's own refusals, with the two code-to-text tables (`Units::generic_error`, `Units::item_error`).
 - `generic_unlock`: The generic unlocks from 0x0981..0x0985, `GameLib.GetUnlocksForType` and `GameLib.ConfirmPartialUnlock` with its 0x0400 request.

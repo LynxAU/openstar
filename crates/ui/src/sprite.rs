@@ -46,6 +46,7 @@
 //! top left, cutting the last tile (the byte at frame `+0x38` in
 //! FUN_140100010, `spec/rules/sprites.md`). [`piece_source`] is the choice.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -313,6 +314,8 @@ pub struct SpriteLibrary {
     /// Each sheet's lower-case sprite name → sprite, in the order the sheets were first loaded; the last one that
     /// has a bare name wins ([`get`](Self::get)).
     order: Vec<HashMap<String, Arc<Sprite>>>,
+    /// What [`get`](Self::get) gave for each name as it was asked for, since the last sheet was read.
+    found: RefCell<HashMap<String, Option<Arc<Sprite>>>>,
 }
 
 impl SpriteLibrary {
@@ -322,6 +325,7 @@ impl SpriteLibrary {
 
     /// Sheet `sheet`'s sprites, a new sheet added after the others.
     fn sheet_mut(&mut self, sheet: &str) -> &mut HashMap<String, Arc<Sprite>> {
+        self.found.get_mut().clear();
         let next = self.order.len();
         let i = *self.sheets.entry(sheet.to_ascii_lowercase()).or_insert(next);
         if i == next {
@@ -533,6 +537,15 @@ impl SpriteLibrary {
     /// **PROVISIONAL** (what fills the client's map is not read): of the sheets that have a bare name the last one
     /// loaded wins, and [`SHOWN_AS`] is the one name known to be another sheet's sprite.
     pub fn get(&self, full: &str) -> Option<Arc<Sprite>> {
+        if let Some(found) = self.found.borrow().get(full) {
+            return found.clone();
+        }
+        let sprite = self.look_up(full);
+        self.found.borrow_mut().insert(full.to_owned(), sprite.clone());
+        sprite
+    }
+
+    fn look_up(&self, full: &str) -> Option<Arc<Sprite>> {
         let full = full.trim();
         let mut key = full.to_ascii_lowercase();
         if key == SHOWN_AS.0 && self.sheets.contains_key("crb_chatlogsprites") {
@@ -897,6 +910,8 @@ mod tests {
         assert_eq!(&*s.frames[0].texture, "UI/Icon/Skill/Warrior/Bulwark.tex");
         assert_eq!(s.frames[0].x, [0.0, 0.0, 64.0, 64.0, 64.0, 64.0]);
         assert!(lib.get("IconSprites:icon_skillwarrior_atomic_slash").is_some());
+        // One that was not there when it was first asked for is once its files are read.
+        assert!(lib.get("Icon_MapNode_Vendor").is_none());
 
         assert_eq!(lib.add_folder("IconSprites", node, ["Map_Quest.tex", "Vendor.tex"]), 1);
         assert_eq!(&*lib.get("Icon_MapNode_Map_Quest").unwrap().frames[0].texture, "q.tex");

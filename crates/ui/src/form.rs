@@ -19,19 +19,45 @@
 //! `<zzControl>` (disabled by the designers) are ignored.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
+
+/// An element's attributes by name.
+pub type Attrs = HashMap<String, String, BuildHasherDefault<AttrHasher>>;
+
+/// FNV-1a. A window looks some sixty attributes up in its form's as it is made, and the addons make windows by the hundred
+/// when units come into view: the default hasher took a fifth of the time that takes.
+#[derive(Debug, Clone, Copy)]
+pub struct AttrHasher(u64);
+
+impl Default for AttrHasher {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for AttrHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FormNode {
     /// `Class` attribute as written (`Window`, `Button`, `Grid`, ...).
     pub class: String,
     pub name: String,
-    /// Every attribute, by name as written.
-    pub attrs: HashMap<String, String>,
+    /// Every attribute, by name as written; the windows made of the node share them.
+    pub attrs: Arc<Attrs>,
     /// `(event, function)` pairs in document order.
     pub events: Vec<(String, String)>,
-    pub pixies: Vec<HashMap<String, String>>,
-    pub columns: Vec<HashMap<String, String>>,
+    pub pixies: Vec<Attrs>,
+    pub columns: Vec<Attrs>,
     pub children: Vec<FormNode>,
 }
 
@@ -97,7 +123,7 @@ fn loose_comments(xml: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-fn attrs_of(n: &roxmltree::Node) -> HashMap<String, String> {
+fn attrs_of(n: &roxmltree::Node) -> Attrs {
     n.attributes()
         .map(|a| (a.name().to_owned(), a.value().to_owned()))
         .collect()
@@ -108,7 +134,7 @@ fn parse_node(n: &roxmltree::Node) -> FormNode {
     let mut node = FormNode {
         class: attrs.get("Class").cloned().unwrap_or_else(|| "Window".into()),
         name: attrs.get("Name").cloned().unwrap_or_default(),
-        attrs,
+        attrs: Arc::new(attrs),
         ..FormNode::default()
     };
     for c in n.children().filter(roxmltree::Node::is_element) {

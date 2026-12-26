@@ -1484,6 +1484,7 @@ impl Units {
         self.update_loot_units();
         self.update_vacuum();
         self.update_walk_over();
+        self.update_exit();
     }
 
     /// The messages Lua calls asked to send since the last call, in order.
