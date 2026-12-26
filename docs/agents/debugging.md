@@ -123,6 +123,8 @@ The renderer can be checked without anyone looking at the screen:
   <class> <male|female> <exile|dominion> <path> [novice|expert|50] <First Last>` with default looks, `rename <First Last>
   = <First Last>` and `delete <First Last>` (at once, without asking). Each prints the server's answer and the list;
   alone they end the run, with `--char` or `--cmd` it goes on into the world.
+  `camp [<character>]` leaves the world for the character list as the Options screen's button does, its countdown to the end, and
+  enters it again with that character: the whole way round of 0x00BF, 0x0092, 0x00C0, 0x0594 and 0x07E0.
   `csi [start|yes|no|down|up|pick <n>|cancel]` shows or plays the client-side interaction a cast opened (a terminal's confirmation).
   `dash [forward|back|left|right]` dashes, or breaks a knockdown, and waits for its end.
   `click <x> <y> [<x2> <y2>]` presses and releases the left mouse button on the in-game UI (laid out at 1920x1080

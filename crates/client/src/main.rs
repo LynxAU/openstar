@@ -303,8 +303,6 @@ struct App {
     after_error: AfterError,
     /// Whether the STS server can be reached: the servers asked about, the answers to come and the last one.
     sts_watch: Option<(String, std::sync::mpsc::Receiver<bool>, bool)>,
-    /// Close at the end of the frame.
-    quit: bool,
     /// The last input, and the last 0x0241.
     input_at: std::time::Instant,
     kept_alive_at: std::time::Instant,
@@ -388,7 +386,6 @@ impl App {
             session: SessionData::default(),
             after_error: AfterError::Login(None),
             sts_watch: None,
-            quit: false,
             input_at: std::time::Instant::now(),
             kept_alive_at: std::time::Instant::now(),
             server_picker,
@@ -741,10 +738,6 @@ impl App {
             // comes with the characters, or with this.
             AnyMessage::QueueStatus(_) if screen == Screen::Login => self.wait_for_characters(),
             AnyMessage::LeaveWorld(m) if self.world.is_some() => {
-                if self.game.as_ref().is_some_and(|g| g.units.quits(true)) {
-                    self.quit = true;
-                    return;
-                }
                 let failure = openstar_net::Failure::left_world(m.to_character_select, m.reason.into());
                 self.leave_world();
                 match failure {
@@ -1021,7 +1014,7 @@ impl App {
                 // The action bar's debounce timers (`openstar_lua::action_bar`).
                 let bar = openstar_lua::action_bar::ActionBarSettings::read(self.lua.cvars());
                 game.units.action_bar_tick(bar, self.world_input.now_ms());
-                if game.units.quits(false) {
+                if game.units.quits() {
                     event_loop.exit();
                 }
                 for r in game.units.drain_requests() {
@@ -1173,9 +1166,6 @@ impl App {
             self.lua.set_servers(&line);
         }
         self.keep_alive();
-        if self.quit {
-            event_loop.exit();
-        }
     }
 
     fn handle_action(&mut self, action: PreGameAction, event_loop: &ActiveEventLoop) {
@@ -1979,8 +1969,11 @@ fn login_keeping_messages(cfg: &ServerConfig, email: &str, password: &str) -> an
     println!("connecting to {}:{} as {email}", cfg.host, cfg.port);
     let handle = openstar_net::connect(cfg.clone());
     handle.submit_credentials(email.to_string(), password.to_string());
+    await_characters(handle)
+}
 
-    // Pump events until characters arrive, the session fails, or we time out.
+/// Pump events until characters arrive, the session fails, or we time out.
+fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut messages = Vec::new();
     let mut server_time = None;

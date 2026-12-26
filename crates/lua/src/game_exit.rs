@@ -8,6 +8,12 @@
 //! `PlayerCampCancel`; otherwise it sets the end to now + the time, the pending event to the request (1 when there
 //! is none), clears the confirmed flag, keeps the info and fires `PlayerCampStart`.
 //!
+//! The server only starts and cancels the countdown: its end is the client's to see. The in-game UI's frame
+//! (`FUN_14053a990`, `0x14053abd7`) runs the manager's update (`+0x08`, `FUN_14054ef20`, [`Units::update_exit`]): a
+//! countdown to camp that is over sends 0x00C0, which has the server take the player out of the world (0x0594), but waits
+//! for the player's answer while a customer survey is pending; a countdown to quit waits for the player's answer whatever the
+//! time, and with it the client closes (`PostQuitMessage(0)`).
+//!
 //! `GetGameExitInfo` gives `{ fTimeRemaining, ePendingEvent, bConfirmed, tSignatureBonuses = { nXp, nElderPoints,
 //! tCurrencies, tAccountCurrencies } }`: the seconds left (`0x14054f0d0`, 0 once passed), and from the info the
 //! signature bonuses: `nXp` its first word, a `Game.Money` of currency type `i` for each non-zero amount of the 15
@@ -42,7 +48,7 @@ pub struct ExitState {
     pub end: u32,
     /// `+0x20`.
     pub info: Option<LogoutInfo>,
-    /// `ExitNow` posted `WM_QUIT`.
+    /// `WM_QUIT` was posted: the client closes.
     pub quit: bool,
 }
 
@@ -103,12 +109,23 @@ impl Units {
         }
     }
 
-    /// Whether the player left for good: `ExitNow`, or a countdown to quit that ended.
-    ///
-    /// **PROVISIONAL**: that the client closes when 0x0594 ends a countdown to quit; `FUN_1403b6a80` does not show it.
-    pub fn quits(&self, left_world: bool) -> bool {
-        let e = self.game_exit.borrow();
-        e.quit || (left_world && e.requested == QUIT)
+    /// The manager's update, each frame in the world (`FUN_14054ef20`, module docs).
+    pub(crate) fn update_exit(&self) {
+        let (pending, confirmed, end) = {
+            let e = self.game_exit.borrow();
+            (e.pending, e.confirmed, e.end)
+        };
+        let over = self.clock().wrapping_sub(end) as i32 >= 0;
+        match pending {
+            CAMP if over && (confirmed || self.surveys.borrow().pending.is_empty()) => self.confirm_exit(),
+            QUIT if confirmed => self.game_exit.borrow_mut().quit = true,
+            _ => {}
+        }
+    }
+
+    /// Whether the client is to close: a countdown to quit was confirmed, or `ExitNow` called.
+    pub fn quits(&self) -> bool {
+        self.game_exit.borrow().quit
     }
 
     /// `0x14054f0d0`: the seconds until the countdown ends, 0 with none or once passed.
@@ -218,8 +235,49 @@ mod tests {
         assert_eq!(sent(&u).matches("LogoutConfirm(").count(), 1);
         u.cancel_exit();
         assert!(sent(&u).contains("start: false"));
-        assert!(!u.quits(true));
-        u.request_exit(QUIT);
-        assert!(u.quits(true) && !u.quits(false));
+        assert!(!u.quits());
+    }
+
+    #[test]
+    fn the_client_ends_the_countdown() {
+        let u = Units::new(openstar_rules::Formulas::from_rows([]));
+        let confirms = |u: &Units| {
+            let requests = u.drain_requests();
+            requests.iter().filter(|r| matches!(r, ClientRequest::LogoutConfirm(_))).count()
+        };
+        let start = |what, time_remaining_ms| {
+            u.request_exit(what);
+            u.logout_update(&LogoutUpdate { time_remaining_ms, cancel: false, info: LogoutInfo::default() });
+        };
+        u.set_clock(1000);
+        start(CAMP, 30_000);
+        u.set_clock(30_999);
+        assert_eq!(confirms(&u), 0);
+        u.set_clock(31_000);
+        u.set_clock(31_010);
+        assert_eq!(confirms(&u), 1, "once");
+        assert!(!u.quits());
+
+        // While a survey waits for its answers the player ends it.
+        *u.game_exit.borrow_mut() = ExitState::default();
+        let survey = crate::customer_survey::CustomerSurvey { survey_id: 1, object_id: 2 };
+        u.surveys.borrow_mut().pending.push(survey);
+        start(CAMP, 0);
+        u.set_clock(40_000);
+        assert_eq!(confirms(&u), 0);
+        u.confirm_exit();
+        assert_eq!(confirms(&u), 1);
+
+        // Quitting is up to the player, before the time is over or after it.
+        *u.game_exit.borrow_mut() = ExitState::default();
+        u.surveys.borrow_mut().pending.clear();
+        start(QUIT, 1000);
+        u.set_clock(50_000);
+        assert_eq!(confirms(&u), 0);
+        assert!(!u.quits());
+        u.confirm_exit();
+        assert!(!u.quits());
+        u.set_clock(50_010);
+        assert!(u.quits() && confirms(&u) == 1);
     }
 }
