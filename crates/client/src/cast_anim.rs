@@ -293,6 +293,8 @@ pub enum EffectCommand {
     Stop { cast: u32 },
     /// All it plays ends, what has a duration of its own too.
     End { cast: u32 },
+    /// All it plays goes at once, but for what lasts until then and has a death, which it plays.
+    Cut { cast: u32 },
 }
 
 /// One cause of a crowd-control state on a unit and what it plays (the record `FUN_14045d440` adds, whose `+0x30..`
@@ -467,10 +469,11 @@ impl CastAnimations {
     /// Show the crowd-control states `unit` is in: the effects of each cause that is new start, those of each that is
     /// gone end (`FUN_14045d440`; 0x0880).
     ///
-    /// The state's effects end two ways (`FUN_14045d9c0`): on a unit that rolls out of the knockdown by the handle's
-    /// `+0x28(0, 1)`, on any other by its `+0x20`. **PROVISIONAL**: neither was read. The second ends them as a cast's
-    /// do, those with a duration of their own too; the first is taken to drop them at once, so that the figure rolls
-    /// and does not get up.
+    /// The state's effects end two ways (`FUN_14045d9c0`), by their handles' `+0x20` or, on a unit that rolls out of the
+    /// knockdown, `+0x28(0, 1)`. The first has a sequence go on to its death (`FUN_14071aa90`) and a model that lasts
+    /// until its cast ends do so too, where one with a time of its own plays on (`FUN_14071c1e0`). The second takes a
+    /// sequence off at once, so that the figure rolls and does not get up (`FUN_14071ab20`), and a model but for one that
+    /// lasts and has a death, which it plays (`FUN_14071c2e0`).
     fn sync_cc(&mut self, unit: u32, units: &Units, stage: &dyn Stage) {
         let now = units.get(unit).map(|u| u.cc.clone()).unwrap_or_default();
         let is = |p: &CcPlay, state, instance_id| p.unit == unit && (p.state, p.instance_id) == (state, instance_id);
@@ -481,7 +484,7 @@ impl CastAnimations {
             if !keep {
                 commands.push(if rolling { ActionCommand::Cut { cast: p.key } } else { ActionCommand::End { cast: p.key } });
                 sounds.push(CastSound::Stop { cast: p.key });
-                effects.push(EffectCommand::End { cast: p.key });
+                effects.push(if rolling { EffectCommand::Cut { cast: p.key } } else { EffectCommand::Stop { cast: p.key } });
             }
             keep
         });
@@ -1269,7 +1272,7 @@ mod tests {
             let mut take = |m: AnyMessage| {
                 units.apply(&m);
                 casts.on_message(&m, &units, &stage);
-                let ended = |c: &EffectCommand| matches!(c, EffectCommand::End { .. });
+                let ended = |c: &EffectCommand| matches!(c, EffectCommand::Stop { .. });
                 let ends: Vec<_> = casts.take_effects().into_iter().filter(ended).collect();
                 (casts.cc.iter().map(|p| (p.instance_id, p.key)).collect::<Vec<_>>(), ends)
             };
@@ -1294,7 +1297,7 @@ mod tests {
             assert_eq!(take(go(6, 71)), (vec![first, second], vec![]));
             // One cause goes and the other plays on.
             let gone = UnitCCStateRemove { unit_id: unit, effect_instance_id: 70, ..Default::default() };
-            let end = |(_, cast)| vec![EffectCommand::End { cast }];
+            let end = |(_, cast)| vec![EffectCommand::Stop { cast }];
             assert_eq!(take(AnyMessage::UnitCCStateRemove(gone)), (vec![second], end(first)));
             let gone = UnitDestroy { unit_id: unit, ..Default::default() };
             assert_eq!(take(AnyMessage::UnitDestroy(gone)), (vec![], end(second)));

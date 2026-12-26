@@ -201,7 +201,7 @@ lasting ones, which wait for the unit's model and for its `prerequisiteId` (`FUN
 
 Openstar takes the unit it controls for the one with `+0xd58` 0 (**PROVISIONAL**: that flag is not kept, so the player's
 figure while the server moves it stays on channel 5). A state that starts on a unit not drawn yet gets its models once it
-is, but not its sequence (**PROVISIONAL**: what the client does then was not read).
+is, but not its sequence, as in the client ([0x0880](../protocol/0x0880-UnitCCStateRemove.md)).
 
 ## 4. Which bones it moves
 

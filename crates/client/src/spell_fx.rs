@@ -515,6 +515,10 @@ impl SpellEffects {
                 EffectCommand::End { cast } => {
                     self.effects.retain_mut(|e| e.cast != cast || e.run.as_mut().is_some_and(Run::end));
                 }
+                // `FUN_14071c2e0(0, 1)`.
+                EffectCommand::Cut { cast } => self.effects.retain_mut(|e| {
+                    e.cast != cast || e.play.duration_ms.is_none() && e.run.as_mut().is_some_and(Run::end)
+                }),
             }
         }
     }
@@ -950,6 +954,19 @@ pub(crate) mod tests {
         let mut plain = Life::new(&ModelPlay { birth: false, ..play(None) }, &m);
         assert_eq!(plain.advance(100.0, &m), Some(1100));
         assert!(!plain.end(&m));
+    }
+
+    /// A crowd-control state's effects: one that lasts with it, one of its own time, one still to start.
+    #[test]
+    fn what_ends_leaves_a_timed_effect_and_what_is_cut_does_not() {
+        for (command, left) in [(EffectCommand::Stop { cast: 1 }, 2), (EffectCommand::Cut { cast: 1 }, 1)] {
+            let mut fx = SpellEffects { loader: FxLoader::idle(), effects: Vec::new(), plays: 0, overlays: HashMap::new() };
+            fx.add(1, play(None), 0.0, 0, None);
+            fx.add(1, play(Some(5000)), 0.0, 0, None);
+            fx.add(2, play(Some(5000)), 0.0, 0, None);
+            fx.apply(vec![command], |_, _| None);
+            assert_eq!(fx.effects.len(), left);
+        }
     }
 
     pub(crate) fn play(duration_ms: Option<u32>) -> ModelPlay {
