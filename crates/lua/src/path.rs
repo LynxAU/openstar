@@ -38,6 +38,7 @@ use crate::host::CVar;
 use crate::module::ApiModule;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
+use crate::vehicle::{KIND_MOUNT, KIND_VEHICLE};
 
 /// A unit's path before 0x08B8 sets it (`unit + 0x3700`).
 pub const NO_PATH: u32 = 0x7fff_ffff;
@@ -366,8 +367,8 @@ impl Units {
     /// (`FUN_14056f9f0`).
     ///
     /// `FUN_140398470` needs a local player that is not dead (`unit + 0x250`) and is grounded (`unit + 0x1070 &
-    /// 0x100`), swimming (`unit + 0x1088 == 1`) or on a unit of kind 7 or 3 (the unit `player + 0xc0` names).
-    /// **PROVISIONAL**: none of the movement states are kept, so a living player always counts as grounded.
+    /// 0x100`: neither off the ground nor in the water), swimming (`unit + 0x1088 == 1`) or on a unit of kind 7 or 3 (the
+    /// unit `player + 0xc0` names).
     ///
     /// The Scientist's action (`FUN_140571200`) sends 0x015F with the scanbot out, else 0x0180 with
     /// `from_action` 1. As in the client, a Scientist with no scanbot out sends 0x0180 twice: once from the toggle
@@ -380,7 +381,9 @@ impl Units {
         if p.active == SCIENTIST && p.scanbot == 0 {
             self.toggle_scanbot(profile);
         }
-        let can_act = self.player().and_then(|id| self.get(id)).is_some_and(|u| !u.dead);
+        let motion = self.player_motion.get();
+        let stands = !motion.in_air || motion.swimming || self.player_ridden(&[KIND_MOUNT, KIND_VEHICLE]).is_some();
+        let can_act = stands && self.player().and_then(|id| self.get(id)).is_some_and(|u| !u.dead);
         if !can_act {
             return;
         }

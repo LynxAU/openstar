@@ -11,6 +11,7 @@ use openstar_lua::openstar_wire::{
 };
 use openstar_lua::openstar_wire::{RegisterUnitEntries88, RegisterUnitEntries88Body, RegisterUnitEntries88Tag0};
 use openstar_lua::path::{PATH_LEVEL_TEXT, PATH_XP_TEXT};
+use openstar_lua::targeting::PlayerMotion;
 use openstar_lua::{AccountItemLib, LuaRuntime, LuaUnit, PlayerPathLib, UnitLib, Units};
 
 const PLAYER: u32 = 0x10;
@@ -380,8 +381,12 @@ fn the_path_action_deploys_and_scans() {
     rt.eval("t", "PlayerPathLib.PathAction()").unwrap();
     assert_eq!(requests(&units), [SUMMON_3, SUMMON_3_ACTION]);
     units.apply(&AnyMessage::ScanBotState(ScanBotState { deployed: 1, cooldown_ms: 0 }));
-    rt.eval("t", "PlayerPathLib.PathAction()").unwrap();
-    assert_eq!(requests(&units), [SCAN]);
+    // Not in the air, but in the water (`FUN_140398470`).
+    for (in_air, swimming, sent) in [(false, false, 1), (true, false, 0), (false, true, 1)] {
+        units.set_player_motion(PlayerMotion { in_air, swimming, ..Default::default() });
+        rt.eval("t", "PlayerPathLib.PathAction()").unwrap();
+        assert_eq!(requests(&units), &[SCAN][..sent]);
+    }
     units.apply(&AnyMessage::ScanBotState(ScanBotState { deployed: 0, cooldown_ms: 0 }));
     units.update(PLAYER, |u| u.dead = true);
     rt.eval("t", "PlayerPathLib.PathAction()").unwrap();
