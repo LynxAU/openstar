@@ -61,6 +61,7 @@ mod stage;
 mod stealth;
 mod spell_fx;
 mod spell_missile;
+mod ui_bench;
 mod ui_movie;
 mod ui_render;
 mod ui_zone_map;
@@ -1802,6 +1803,11 @@ fn main() -> anyhow::Result<()> {
     // offline.
     if let Some(i) = args.iter().position(|a| a == "--texture-memory") {
         return texture_report::run(Arc::new(FileSystem::mount(data_cfg.resolve_data_dir())?), &args[i + 1..]);
+    }
+    // Dev tool: `--ui-bench <units> [<frames>] [<Creature2 id>,...]` times the in-game UI with that many units in view
+    // (`ui_bench.rs`), offline and with no window.
+    if let Some(i) = args.iter().position(|a| a == "--ui-bench") {
+        return ui_bench::run(Arc::new(FileSystem::mount(data_cfg.resolve_data_dir())?), &args[i + 1..]);
     }
     // Dev tool: `--dump-movie [<BinkMovie.tbl id or path>]` prints what a movie's header says (`movies.rs`), offline.
     if let Some(i) = args.iter().position(|a| a == "--dump-movie") {

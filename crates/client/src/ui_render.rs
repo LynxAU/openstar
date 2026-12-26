@@ -138,7 +138,11 @@ pub struct UiRenderer {
     sampler: vk::Sampler,
     pool: vk::DescriptorPool,
     atlas: Option<Tex>,
-    atlas_generation: u64,
+    /// The rows of the glyph atlas the GPU does not have yet, the first and past the last; the buffer that has them for this
+    /// frame's [`copy`](Self::copy); and each slot's buffers, freed as `retired` is.
+    atlas_stale: Option<(u32, u32)>,
+    atlas_next: Option<GpuBuffer>,
+    atlas_staging: [Vec<GpuBuffer>; FRAMES_IN_FLIGHT],
     textures: HashMap<Arc<str>, TexState>,
     /// Those of `textures` there was no memory for, and since when.
     short: Vec<(Arc<str>, Instant)>,
@@ -162,6 +166,8 @@ pub struct UiRenderer {
     looked: f32,
     used: LastUse<Arc<str>>,
     draws: Vec<Draw>,
+    /// The frame's vertices, kept for their memory: with many nameplates there are megabytes.
+    built: Vec<UiVertex>,
 }
 
 impl UiRenderer {
@@ -276,7 +282,9 @@ impl UiRenderer {
             sampler,
             pool,
             atlas: None,
-            atlas_generation: u64::MAX,
+            atlas_stale: None,
+            atlas_next: None,
+            atlas_staging: Default::default(),
             textures: HashMap::new(),
             short: Vec::new(),
             requests,
@@ -292,6 +300,7 @@ impl UiRenderer {
             looked: 0.0,
             used: LastUse::default(),
             draws: Vec::new(),
+            built: Vec::new(),
         })
     }
 
@@ -330,13 +339,15 @@ impl UiRenderer {
         self.receive_textures(queue, command_pool);
         self.movies.prepare(&self.device, &self.allocator, slot, movies)?;
 
-        let dirty = atlas.take_dirty();
-        if dirty || self.atlas.is_none() || self.atlas_generation != atlas.generation() {
-            // Should it fail, the next frame tries again.
-            self.atlas_generation = u64::MAX;
-            self.upload_atlas(queue, command_pool, atlas)?;
-            self.atlas_generation = atlas.generation();
+        for b in std::mem::take(&mut self.atlas_staging[slot]) {
+            self.free_buffer(b);
         }
+        if let Some((first, end)) = atlas.take_dirty() {
+            let (f, e) = self.atlas_stale.unwrap_or((first, end));
+            self.atlas_stale = Some((f.min(first), e.max(end)));
+        }
+        // Should it fail, the next frame tries again.
+        self.upload_atlas(queue, command_pool, atlas)?;
         let Some(atlas_tex) = &self.atlas else {
             return Ok(());
         };
@@ -344,7 +355,11 @@ impl UiRenderer {
         let (atlas_set, atlas_view) = (atlas_tex.set, atlas_tex.view);
 
         // Build vertices, batching consecutive quads with the same texture.
-        let mut verts: Vec<UiVertex> = Vec::with_capacity(list.quads.len() * 6);
+        let mut verts = std::mem::take(&mut self.built);
+        verts.clear();
+        verts.reserve(list.quads.len() * 6);
+        // The last texture looked up, as many quads in a row have the same.
+        let mut last: Option<(&Arc<str>, vk::DescriptorSet, vk::ImageView, f32, f32)> = None;
         self.draws.clear();
         self.zone_map.trim(&self.device, &self.allocator, slot, |p| {
             list.quads.iter().any(|q| matches!(&q.tex, TexRef::ZoneMap(m) if Arc::ptr_eq(m, p)))
@@ -458,8 +473,16 @@ impl UiRenderer {
                         continue;
                     }
                 },
+                TexRef::Texture(path) if last.is_some_and(|l| Arc::ptr_eq(l.0, path)) => {
+                    let (_, set, view, w, h) = last.unwrap();
+                    (set, view, w, h, Kind::Colour)
+                }
                 TexRef::Texture(path) => match self.textures.get(path) {
-                    Some(TexState::Ready(t)) => (t.set, t.view, t.width as f32, t.height as f32, Kind::Colour),
+                    Some(TexState::Ready(t)) => {
+                        let (w, h) = (t.width as f32, t.height as f32);
+                        last = Some((path, t.set, t.view, w, h));
+                        (t.set, t.view, w, h, Kind::Colour)
+                    }
                     Some(_) => continue,
                     None => {
                         self.request(path);
@@ -584,12 +607,34 @@ impl UiRenderer {
             .and_then(|a| a.mapped_slice_mut())
             .ok_or_else(|| anyhow!("ui vertex buffer not host-visible"))?;
         slice[..bytes.len()].copy_from_slice(bytes);
+        self.built = verts;
         Ok(())
     }
 
     /// Record the copies [`draw`](Self::draw) needs done, outside of any rendering.
     pub fn copy(&mut self, cb: vk::CommandBuffer) {
         self.movies.copy(&self.device, cb, self.slot);
+        let (Some(t), Some((first, end))) = (&self.atlas, self.atlas_stale) else { return };
+        let Some(rows) = self.atlas_next.take() else { return };
+        self.atlas_stale = None;
+        let (copying, sampled) = (vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+        let (transfer, fragment) = (vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::FRAGMENT_SHADER);
+        let (write, read) = (vk::AccessFlags::TRANSFER_WRITE, vk::AccessFlags::SHADER_READ);
+        let d = &self.device;
+        // The frame before this one, on the same queue, may still sample it: the first barrier waits for that.
+        texture_barrier(d, cb, t.image, color_range(), sampled, copying, read, write, fragment, transfer);
+        let region = vk::BufferImageCopy::default()
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+            .image_offset(vk::Offset3D { x: 0, y: first as i32, z: 0 })
+            .image_extent(vk::Extent3D { width: t.width, height: end - first, depth: 1 });
+        unsafe { d.cmd_copy_buffer_to_image(cb, rows.buffer, t.image, copying, &[region]) };
+        texture_barrier(d, cb, t.image, color_range(), copying, sampled, write, read, transfer, fragment);
+        self.atlas_staging[self.slot].push(rows);
     }
 
     /// Record the draws inside an active colour-only rendering pass.
@@ -751,28 +796,28 @@ impl UiRenderer {
         }
     }
 
+    /// Bring the atlas's texture up to date: made whole the first time, then by the rows that changed, in this frame's own
+    /// commands ([`copy`](Self::copy)). A name with a letter not seen yet comes with most units that come into view, and
+    /// sending the whole atlas by itself and waiting for the GPU held up each such frame.
     fn upload_atlas(&mut self, queue: vk::Queue, pool: vk::CommandPool, atlas: &GlyphAtlas) -> Result<()> {
-        match &self.atlas {
-            Some(t) if t.width == atlas.width && t.height == atlas.height => {
-                let image = t.image;
-                self.copy_to_image(queue, pool, image, atlas.width, atlas.height, atlas.pixels(), false)
-            }
-            _ => {
-                let t = self.create_texture(
-                    queue,
-                    pool,
-                    atlas.width,
-                    atlas.height,
-                    vk::Format::R8_UNORM,
-                    atlas.pixels(),
-                )?;
-                // The other frame in flight may still sample the old one. It stays until there is a new one: the sets that
-                // go by its own are let go of as they are no longer drawn.
-                let old = self.atlas.replace(t);
-                self.retired[self.slot].extend(old);
-                Ok(())
-            }
+        // One a frame that was not drawn left behind: its rows are still stale.
+        if let Some(b) = self.atlas_next.take() {
+            self.free_buffer(b);
         }
+        if self.atlas.as_ref().is_none_or(|t| (t.width, t.height) != (atlas.width, atlas.height)) {
+            let (w, h) = (atlas.width, atlas.height);
+            let t = self.create_texture(queue, pool, w, h, vk::Format::R8_UNORM, atlas.pixels())?;
+            // The other frame in flight may still sample the old one. It stays until there is a new one: the sets that
+            // go by its own are let go of as they are no longer drawn.
+            let old = self.atlas.replace(t);
+            self.retired[self.slot].extend(old);
+            self.atlas_stale = None;
+        }
+        let Some((first, end)) = self.atlas_stale else { return Ok(()) };
+        let rows = &atlas.pixels()[(first * atlas.width) as usize..(end * atlas.width) as usize];
+        let usage = vk::BufferUsageFlags::TRANSFER_SRC;
+        self.atlas_next = Some(upload_buffer(&self.device, &self.allocator, rows, usage, "ui.staging")?);
+        Ok(())
     }
 
     fn create_texture(
@@ -814,7 +859,7 @@ impl UiRenderer {
         })
         .inspect_err(|_| unsafe { device.destroy_image(image, None) })?;
         unsafe { device.bind_image_memory(image, allocation.memory(), allocation.offset())? };
-        if let Err(e) = self.copy_to_image(queue, pool, image, width, height, pixels, true) {
+        if let Err(e) = self.copy_to_image(queue, pool, image, width, height, pixels) {
             unsafe { device.destroy_image(image, None) };
             let _ = self.allocator.lock().unwrap().free(allocation);
             return Err(e);
@@ -875,7 +920,6 @@ impl UiRenderer {
 
     /// Copy `pixels` into `image` through a staging buffer and a one-time
     /// submit, leaving it shader-readable.
-    #[allow(clippy::too_many_arguments)]
     fn copy_to_image(
         &self,
         queue: vk::Queue,
@@ -884,7 +928,6 @@ impl UiRenderer {
         width: u32,
         height: u32,
         pixels: &[u8],
-        fresh: bool,
     ) -> Result<()> {
         let device = &self.device;
         let staging = upload_buffer(
@@ -906,29 +949,16 @@ impl UiRenderer {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
-            let (old, src_access, src_stage) = if fresh {
-                (
-                    vk::ImageLayout::UNDEFINED,
-                    vk::AccessFlags::empty(),
-                    vk::PipelineStageFlags::TOP_OF_PIPE,
-                )
-            } else {
-                (
-                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                    vk::AccessFlags::SHADER_READ,
-                    vk::PipelineStageFlags::FRAGMENT_SHADER,
-                )
-            };
             texture_barrier(
                 device,
                 cb,
                 image,
                 color_range(),
-                old,
+                vk::ImageLayout::UNDEFINED,
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                src_access,
+                vk::AccessFlags::empty(),
                 vk::AccessFlags::TRANSFER_WRITE,
-                src_stage,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
                 vk::PipelineStageFlags::TRANSFER,
             );
             let region = vk::BufferImageCopy::default()
@@ -1010,6 +1040,9 @@ impl Drop for UiRenderer {
             self.free_tex(t);
         }
         for (buf, _) in self.vertices.iter_mut().filter_map(Option::take).collect::<Vec<_>>() {
+            self.free_buffer(buf);
+        }
+        for buf in self.atlas_staging.iter_mut().flat_map(std::mem::take).chain(self.atlas_next.take()).collect::<Vec<_>>() {
             self.free_buffer(buf);
         }
         self.zone_map.destroy(&self.device, &self.allocator);

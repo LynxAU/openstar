@@ -2943,7 +2943,7 @@ impl WorldView for SceneView<'_> {
 /// Where a place of the world is on a screen of `size` pixels (`FUN_1406c2fc0`, `spec/rules/nameplate-placement.md`
 /// §2.3 step 6): the clip position over |w|, so a place behind the camera still has one, with a negative depth. It is
 /// on the screen in front of the camera and inside the viewport.
-fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]) -> ScreenPoint {
+pub(crate) fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]) -> ScreenPoint {
     let clip = view_proj * Vec3::from_array(at).extend(1.0);
     let p = clip.truncate() / clip.w.abs().max(f32::MIN_POSITIVE);
     let (x, y) = ((p.x + 1.0) * 0.5 * size.0, (1.0 - p.y) * 0.5 * size.1);

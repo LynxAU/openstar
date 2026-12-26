@@ -99,6 +99,10 @@ The renderer can be checked without anyone looking at the screen:
   runs one in the Options screen's environment each time it opens, e.g. to pick
   a page for a capture (`crates/client/src/options_ui.rs`). F8 toggles the dev log
   (`OPENSTAR_LOG_OVERLAY=1` opens it at startup).
+- `openstar --ui-bench <units> [<frames>] [<Creature2 id>,...]` times the in-game UI's frame with that many units in view, offline and
+  with no window (`crates/client/src/ui_bench.rs`): the stock addons, their nameplates moving, up to the draw list. It prints the frame
+  that made the units, the second after it and the steady frames; `OPENSTAR_FRAME_PROFILE` adds the phases, and an
+  `OPENSTAR_LUA_SCRIPT` can turn on nameplates the options hold back, or call the part of an addon to be timed each frame.
 - `openstar --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [look <x> <y> <z>]...
   [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the

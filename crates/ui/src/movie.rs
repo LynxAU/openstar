@@ -177,13 +177,13 @@ pub(crate) fn draw_movie(tree: u32, id: WindowId, w: &Window, m: &MovieData, opa
             dst: w.client,
             src: Rect::new(0.0, 0.0, size.0, size.1),
             tile: None,
-            tex: TexRef::Movie(MoviePicture {
+            tex: TexRef::Movie(Box::new(MoviePicture {
                 id,
                 size,
                 keep_aspect: m.keep_aspect,
                 overlay: texture(&m.overlay),
                 mask: texture(&m.mask),
-            }),
+            })),
             color: [1.0, 1.0, 1.0, opacity],
         },
         clip,
