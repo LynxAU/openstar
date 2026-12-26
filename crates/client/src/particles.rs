@@ -1217,9 +1217,10 @@ impl FxModel {
         lights.pose_in(At { main: time.max(0.0) as u32, layers }, root, skin).at(world, glam::Vec4::ONE).collect()
     }
 
-    /// Decode the textures of the model's own mesh, when it has one. Heavy: off the render thread.
+    /// Decode the textures of the model's own mesh, when it has one, and of its glow on what it hangs on. Heavy: off the
+    /// render thread.
     pub fn decode_mesh_textures(&mut self, fs: std::sync::Arc<openstar_vfs::FileSystem>) {
-        if self.has_mesh() {
+        if self.has_mesh() || self.model.glows_on_holder() {
             self.mesh_textures = Some(crate::world::DecodedTextures::decode_all(fs, std::slice::from_ref(&self.model)));
         }
     }
@@ -1283,8 +1284,7 @@ impl FxModel {
     /// [`FxModel::skin_values`] as they show on the model's own submeshes while it hangs on a unit. A skin of its whole
     /// model goes on the list of the model it hangs on then (`FUN_140300fd0`, from `0x140304900`), and a visual effect's
     /// model takes none from there: `FUN_14071c0b0` makes it with flag 1, at which the walk up its parents stops
-    /// (`FUN_140310f70`, `0x140311306`). So it is off here: Stealth's sheets of light are not to have the glow that is the
-    /// character's. The unit's own model does not get it yet (`spec/rules/spell-animation.md` §5.2).
+    /// (`FUN_140310f70`, `0x140311306`). So it is off here, and on the unit instead ([`FxModel::holder_skin_values`]).
     pub fn held_skin_values(&self, layers: &[Layer]) -> Vec<SkinValue> {
         let mut values = self.skin_values(layers);
         for (value, skin) in values.iter_mut().zip(&self.model.skins) {
@@ -1293,6 +1293,22 @@ impl FxModel {
             }
         }
         values
+    }
+
+    /// [`FxModel::skin_values`] as they show on the unit the model hangs on: its glows of a whole model, the others off.
+    /// `None` when all are. `item`: it hangs on an item the unit holds, whose alone a skin of scope 1 is (left out).
+    /// **PROVISIONAL**: a dissolve of a whole model is left out too.
+    pub fn holder_skin_values(&self, layers: &[Layer], item: bool) -> Option<Vec<SkinValue>> {
+        if !self.model.glows_on_holder() {
+            return None;
+        }
+        let mut values = self.skin_values(layers);
+        for (value, skin) in values.iter_mut().zip(&self.model.skins) {
+            if !skin.glows_on_holder() || (item && skin.scope != 0) {
+                value.value = 0.0;
+            }
+        }
+        values.iter().any(|v| v.value != 0.0).then_some(values)
     }
 
     /// Whether an emitter spawns on the mesh of the model the effect is attached to (shapes 10 and 11).

@@ -152,6 +152,8 @@ pub(super) struct WorldView {
     player_hangs: Option<(u32, u16)>,
     /// The colour added to the player's figure ([`crate::highlight`]).
     player_added: Vec3,
+    /// The unit the player's own figure stands for, as of the last [`Scene::set_unit_glows`].
+    player_unit: Option<u32>,
     /// The colour it is multiplied by ([`UnitDraw::tint`]).
     player_tint: Vec3,
     /// How see-through it is, 1 for not ([`crate::stealth`]).
@@ -195,6 +197,8 @@ pub(super) struct WorldView {
     retired: Vec<(usize, UnitPose)>,
     /// The spell effect models' own meshes, by model path: their index in `meshes` (`None`: failed).
     effect_models: HashMap<Arc<str>, Option<usize>>,
+    /// The effects' glows on the units they hang on ([`Scene::set_unit_glows`]).
+    unit_glows: Vec<UnitGlow>,
     /// Each playing effect's pose of its model's mesh, by play id ([`EffectMeshDraw::id`]).
     effect_poses: HashMap<u64, EffectPose>,
     /// Poses of effects gone, freed once no frame in flight can still read them: frames left, pose.
@@ -329,6 +333,16 @@ pub struct UnitDraw {
     pub attached: Option<(u32, u16)>,
     /// The guid of the map's prop it stands for ([`crate::entities::Entities::bind_props`]).
     pub prop: Option<u64>,
+}
+
+/// The glow a playing effect gives the unit it hangs on (`spec/rules/spell-animation.md` §5.2).
+#[derive(Debug, Clone)]
+pub struct UnitGlow {
+    pub unit: u32,
+    /// The effect's [`EffectMeshDraw::id`]; it is drawn this frame too.
+    pub effect: u64,
+    /// Its model's skins as they show on the unit ([`crate::particles::FxModel::holder_skin_values`]).
+    pub skins: Vec<crate::particles::SkinValue>,
 }
 
 /// A spell effect model's own mesh to draw this frame ([`crate::spell_fx`]), posed by its play.
@@ -778,6 +792,7 @@ impl Scene {
             passes_off: 0,
             player_hangs: None,
             player_added: Vec3::ZERO,
+            player_unit: None,
             player_tint: Vec3::ONE,
             player_opacity: 1.0,
             units: Vec::new(),
@@ -799,6 +814,7 @@ impl Scene {
             events: Vec::new(),
             retired: Vec::new(),
             effect_models: HashMap::new(),
+            unit_glows: Vec::new(),
             effect_poses: HashMap::new(),
             retired_effects: Vec::new(),
             retired_meshes: Vec::new(),
@@ -1634,6 +1650,14 @@ impl Scene {
         }
     }
 
+    /// Draw these effects' glows over the units they hang on this frame, after [`Scene::set_effect_meshes`]. `player` is
+    /// the unit the player's own figure stands for.
+    pub fn set_unit_glows(&mut self, glows: Vec<UnitGlow>, player: Option<u32>) {
+        if let Some(w) = &mut self.world {
+            (w.unit_glows, w.player_unit) = (glows, player);
+        }
+    }
+
     /// Draw the spell effect models' own meshes `draws` this frame: each model's mesh is uploaded the first time one
     /// plays (its textures were decoded on the effects' loader thread), and each play poses it with a skin buffer of
     /// its own, freed once the play is gone and no frame in flight reads it.
@@ -1701,7 +1725,7 @@ impl Scene {
     /// Upload an effect model's own mesh, skinned, with its textures as decoded on the loader thread; its index in
     /// the world's meshes, `None` when it fails.
     fn upload_effect_model(&mut self, d: &EffectMeshDraw) -> Option<usize> {
-        let model = d.fx.model();
+        let model = &*effect_mesh(d.fx.model());
         let textures = d.fx.mesh_textures()?;
         let skins: usize = model.submeshes.iter().map(|sm| model.submesh_skins(sm).count()).sum();
         let pool = self.model_pool(sets_needed(model) + skins as u32)?;
@@ -1971,6 +1995,15 @@ impl WorldView {
                 light.extend(items.map(|i| (i, Vec4::new(1.0, colour.x, colour.y, colour.z))));
             }
         };
+        // The effects' glows, over the items of the units they hang on, with their skins' values.
+        let mut glowing: Vec<(std::ops::Range<usize>, vk::DescriptorSet, crate::particles::SkinValue)> = Vec::new();
+        let glow = |to: &mut Vec<_>, items: std::ops::Range<usize>, unit: u32| {
+            for g in self.unit_glows.iter().filter(|g| g.unit == unit) {
+                let Some(mesh) = self.effect_poses.get(&g.effect).map(|p| &self.meshes[p.mesh].mesh) else { continue };
+                let skins = g.skins.iter().enumerate().filter(|(_, s)| s.value != 0.0);
+                to.extend(skins.filter_map(|(i, &s)| Some((items.clone(), mesh.glow_set(i)?, s))));
+            }
+        };
         let mut outlined = Vec::new();
         let is_marked = |unit: u32| marked.0.contains(&unit);
         // The player's character, culled as on the stage (`Scene::frame`).
@@ -1985,6 +2018,9 @@ impl WorldView {
             tint(&mut added, 0..items.len(), self.player_added, None);
             coloured(&mut prop_light, 0..items.len(), self.player_tint);
             fade(&mut faded, 0..items.len(), self.player_opacity);
+            if let Some(unit) = self.player_unit {
+                glow(&mut glowing, 0..items.len(), unit);
+            }
             if marked.1.is_some_and(is_marked) {
                 outlined.extend(0..items.len());
             }
@@ -2077,6 +2113,7 @@ impl WorldView {
                 coloured(&mut prop_light, first..items.len(), u.tint);
             }
             fade(&mut faded, first..items.len(), u.opacity);
+            glow(&mut glowing, first..items.len(), u.unit);
             in_room(first..items.len(), places.rooms.at(over_feet(u.world)));
         }
         // The humanoid units' figures, drawn like the player's.
@@ -2102,6 +2139,7 @@ impl WorldView {
             tint(&mut added, first..items.len(), u.added, u.outline);
             coloured(&mut prop_light, first..items.len(), u.tint);
             fade(&mut faded, first..items.len(), u.opacity);
+            glow(&mut glowing, first..items.len(), u.unit);
             in_room(first..items.len(), places.rooms.at(over_feet(u.world)));
             if is_marked(u.unit) {
                 outlined.extend(first..items.len());
@@ -2130,7 +2168,7 @@ impl WorldView {
         }
         overlay.end = items.len();
         let (skies, clouds, sky_fog) = (self.skies.meshes(), self.skies.cloud_draws(), self.skies.fog_mesh());
-        let (lighting_set, submeshes) = {
+        let (lighting_set, submeshes, glows) = {
             let mut lighting = self.lighting.lock().unwrap();
             let mut worlds: Vec<Mat4> = items
                 .iter()
@@ -2145,6 +2183,12 @@ impl WorldView {
                 .chain(stated.iter().map(|(item, states)| (*item, &**states, [].as_slice())))
                 .map(|(item, states, skins)| item_draw(item, states, skins, &mut worlds, capacity))
                 .collect();
+            let glows = glowing.into_iter().map(|(items, set, skin)| {
+                let room = worlds.len() < capacity;
+                worlds.extend(room.then(|| skin_block(&skin)));
+                GlowDraw { items, set, block: if room { worlds.len() as u32 } else { 0 } }
+            });
+            let glows = glows.collect();
             lighting.fog = fog;
             lighting.clouds = if clouds.is_empty() {
                 CloudBlock::NONE
@@ -2158,10 +2202,10 @@ impl WorldView {
             self.tell_lights(places, &numbers, &lighting);
             let looks = ItemLooks { added: &added, props: &prop_light, rooms: &item_rooms, opacity: &faded };
             let offset = lighting.write(&self.light, shadow.as_ref().map(|s| &s.fit), &worlds, &looks, slot);
-            ((lighting.set, offset), submeshes)
+            ((lighting.set, offset), submeshes, glows)
         };
         Frame {
-            camera, items, ground, overlay, marked: outlined, faded: faded.into_iter().map(|(i, _)| i).collect(), submeshes, skies, clouds, sky_fog, shadow, lighting_set,
+            camera, items, ground, overlay, marked: outlined, faded: faded.into_iter().map(|(i, _)| i).collect(), submeshes, glows, skies, clouds, sky_fog, shadow, lighting_set,
             near: WORLD_NEAR, far: far_plane, fog,
         }
     }

@@ -103,6 +103,7 @@ client_functions:
   - FUN_140300fd0
   - FUN_140305c20
   - FUN_140566350
+  - FUN_14025c730
 ---
 
 # Spell animations
@@ -769,14 +770,19 @@ edge. The hand turns white from the wrist down as it lifts and is gone about 780
 of the client.
 
 **PROVISIONAL:**
-- a skin that covers the model an effect hangs on (`+0x0C` 0 or 1) is not drawn here while the effect hangs on a unit: the
-  unit's own submeshes do not get it yet (Stealth's `Stalker_Stealth_Activate_01_GRY.m3` and its shimmer on the body);
+- a glow that covers the model an effect hangs on (`+0x0C` 0 or 1) is drawn over every submesh of the unit, its gear too, as
+  blend 3 and by the opacity the unit is drawn with (whether that weighs it was not read). A dissolve of that kind, and a
+  glow of `+0x0C` 1 on an item the unit holds, are left out;
 - what a track with no keys leaves, set in `FUN_140300fd0`: value and row 0, the mask's red channel at scale 1 and
   offset 0, a neutral colour at full strength;
 - the ramp is held at its ends (sampler `s13` was not traced).
 
-Openstar draws them on the spell effect models only, and leaves out kind 3. Props, structures and creatures have
-skins too.
+Openstar draws them on the spell effect models and, from those, on the units they hang on (`Scene::draw_unit_glows`), and
+leaves out kind 3. Props, structures and creatures have skins too.
+
+Stealth is the example: `Stalker_Stealth_Activate_01_GRY.m3` has two such glows, both with row 1 of
+`Stealth_Thin_BLU_ramp.tex` `[data]`. Cyan circuits run over the body for the first 0.2 s, fade, and light it whole from
+about 0.45 to 0.8 s, in our client and in the real one alike `[capture]`; the real one's are brighter.
 
 ### 5.3 Bones that face the camera
 
@@ -833,6 +839,34 @@ and white is black and red in the real client `[capture]`.
 Openstar: `FxModel::overlay`, `SpellEffects::overlay`; the scene multiplies the unit's lit colour by it as it does a building's prop's,
 from the frame after. **PROVISIONAL**, not done: the distortion and the rim on a unit, and an effect on an item model (it colours only
 that item).
+
+### 5.5 Decals: materials of type 2
+
+A material's `+0x08` is its type, and `FUN_140310f70` sorts the submeshes by it, not by the blend: 2 (or a render state whose
+`+0x36` has bit 0) goes to a renderer of its own (`0x14032af00`, which hands it to `FUN_14025c730`), as a **decal**
+`[code]`. 793 submeshes of the 4305 models under `Art\FX` are of that type `[data]`.
+
+The submesh is not drawn. Its first three vertices give the frame `[code]`:
+
+- they are flat in the model's x and z; the box is what they and the submesh's others span there, by -4 to 4 along y, placed
+  by the bone of its first vertex. One of a determinant under 1e-5 is left out;
+- for each pixel of the box `DecalPS.ps_4_0.sho` rebuilds from the depth the point in view there, and reads the first two
+  layers at the texture coordinates the three vertices give its x and z (each layer with its set and animation);
+- the opacity is layer 0's, times the state's, times `sat((4 - |y|) / 2)`, times the weights the material's flags give the
+  surface's slope: `0x400` what faces up, `0x800` the sides, `0x1000` what faces down;
+- the glow goes to the G-buffer's emissive and the rest to its colour, both by that opacity.
+
+**What it lies on** is in the flags (`+0x0C`) `[code]`: the opaque pass wants one of `0x20`, `0x80`, `0x100` and `0x200`, the
+translucent one `0x20`, the water's `0x40`, and the stencil is compared with the ones set. Most have `0x1ca0`. **PROVISIONAL**:
+`0x200` is the units: `Shadow_Smoke_PlayerDecalOnly_PPL.m3` has `0x1e00` `[data]`; what writes the stencil was not read, nor
+which of the other bits is the land, the props or the creatures.
+
+The two quads of `Stalker_Stealth_Activate_01_GRY.m3` have `0x1e00` as well `[data]`: a light that sweeps over the character
+while it is still opaque, and no sheets in the air; the real client shows none `[capture]`.
+
+**PROVISIONAL**, Openstar: decals on units alone (`0x3a0` masked is `0x200`) are not drawn at all, so the light they throw on
+the unit is missing. All others are drawn as the flat meshes they are in the file: right on level ground, but they do not
+follow a slope or a step.
 
 ## 6. Effect models in the world (type 6)
 

@@ -72,7 +72,7 @@ pub use telegraphs::{TelegraphDraw, TelegraphStyle};
 pub use water_pass::SceneTargets;
 use prop_play::PropPlay;
 pub(crate) use world_view::{leaning, WORLD_NEAR};
-pub use world_view::{terrain_vertices, EffectMeshDraw, PickShape, TerrainVertices, UnitDraw};
+pub use world_view::{terrain_vertices, EffectMeshDraw, PickShape, TerrainVertices, UnitDraw, UnitGlow};
 pub(crate) use upload::{shutdown as shutdown_uploads, submit as submit_uploads, wait_idle as wait_uploads};
 
 /// The scene's shader, its fog included (`scene/fog.rs`).
@@ -450,6 +450,49 @@ enum DrawSkin {
     Dissolve(usize),
     /// The draw is the glow over the submesh and nothing else.
     Glow(usize),
+}
+
+/// `model` as its own mesh is built for the effects. What the client lays on units alone is left out
+/// ([`openstar_vfs::m3::Material::is_decal_on_units`]): its sheet is not there to be seen. **PROVISIONAL**: the light it
+/// throws on them is not drawn, and the other decals are, as the flat sheets they are in the file. One with a glow for the
+/// unit it hangs on gets a point more, which is never drawn, so that the glow has a material set ([`Mesh::glow_set`])
+/// even when the model has no mesh.
+fn effect_mesh(model: &Model) -> std::borrow::Cow<'_, Model> {
+    let on_units = |sm: &openstar_vfs::m3::Submesh| {
+        sm.index_count != 0 && sm.material.and_then(|i| model.materials.get(i)).is_some_and(|m| m.is_decal_on_units())
+    };
+    if !model.glows_on_holder() && !model.submeshes.iter().any(on_units) {
+        return std::borrow::Cow::Borrowed(model);
+    }
+    let mut made = model.clone();
+    for (sm, _) in made.submeshes.iter_mut().zip(&model.submeshes).filter(|(_, sm)| on_units(sm)) {
+        sm.index_count = 0;
+    }
+    if model.glows_on_holder() {
+        let (start_vertex, start_index) = (made.vertices.len() as u32, made.indices.len() as u32);
+        made.vertices.push(openstar_vfs::m3::Vertex {
+            position: [0.0; 3], normal: [0.0, 1.0, 0.0], tangent: [0.0; 3], bitangent: [0.0; 3], uv0: [0.0; 2], uv1: [0.0; 2],
+            bone_indices: [0; 4], bone_weights: [1.0, 0.0, 0.0, 0.0], colour: [128, 128, 128, 255],
+            blend_weights: [255, 0, 0, 0], sway: 0,
+        });
+        made.indices.extend([0; 3]);
+        made.materials.push(openstar_vfs::m3::Material { layers: vec![Default::default()], ..Default::default() });
+        let material = Some(made.materials.len() - 1);
+        made.submeshes.push(openstar_vfs::m3::Submesh {
+            start_index, index_count: 3, start_vertex, vertex_count: 1, material, group_id: -1, anatomy_id: 0,
+            geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0, layer_uv_sets: [3; 4],
+            skin: None,
+        });
+    }
+    std::borrow::Cow::Owned(made)
+}
+
+impl Mesh {
+    /// The material set of a draw of the model's glow `skin`, which holds its mask and ramp.
+    fn glow_set(&self, skin: usize) -> Option<vk::DescriptorSet> {
+        let draws = [&self.additive_draws, &self.alpha_draws, &self.opaque_draws, &self.modulate_draws];
+        draws.into_iter().flatten().find(|d| d.skin == Some(DrawSkin::Glow(skin))).map(|d| d.material_set)
+    }
 }
 
 /// The images of set 2: the layers' four colour maps and four mask maps, then a skin's mask and ramp.
@@ -1245,6 +1288,8 @@ struct Pipelines {
     faded_decal: vk::Pipeline,
     faded_alpha: vk::Pipeline,
     faded_additive: vk::Pipeline,
+    /// The glow of an effect over the unit it hangs on ([`Scene::draw_unit_glows`]), with [`Scene::glow_layout`].
+    unit_glow: vk::Pipeline,
 }
 
 /// How [`Scene::draw_mesh`] draws a mesh.
@@ -1500,6 +1545,8 @@ pub struct Scene {
 
     pipelines: Pipelines,
     pipeline_layout: vk::PipelineLayout,
+    /// [`Scene::pipeline_layout`] with a fifth set, the material of the effect whose glow is drawn on a unit.
+    glow_layout: vk::PipelineLayout,
     set_layout: vk::DescriptorSetLayout,
     skin_set_layout: vk::DescriptorSetLayout,
     material_set_layout: vk::DescriptorSetLayout,
@@ -1898,6 +1945,14 @@ impl Scene {
             )?
         };
 
+        let glow_sets = [set_layout, skin_set_layout, material_set_layout, lighting_set_layout, material_set_layout];
+        let glow_layout = unsafe {
+            device.create_pipeline_layout(
+                &vk::PipelineLayoutCreateInfo::default().set_layouts(&glow_sets).push_constant_ranges(&push_ranges),
+                None,
+            )?
+        };
+
         // scene = depth test on (opaque writes depth); sky = no depth at all.
         let biased = |depth_test: bool, depth_write: bool, blend: Blend, bias: f32| {
             build_pipeline(
@@ -1947,6 +2002,10 @@ impl Scene {
             faded_decal: faded(c"fs_faded_solid", Blend::Alpha, DECAL_BIAS)?,
             faded_alpha: faded(c"fs_faded_alpha", Blend::Alpha, 0.0)?,
             faded_additive: faded(c"fs_faded_additive", Blend::Additive, 0.0)?,
+            unit_glow: build_pipeline(
+                device, glow_layout, vs_module, (fs_module, c"fs_unit_glow"), color_format, depth_format, true, false, 0.0,
+                blend_state(Blend::Additive),
+            )?,
         };
         let shadow_pass = shadow_pass::ShadowPass::new(device, allocator, pipeline_layout, vs_module, fs_module)?;
         let clutter_pass = clutter_pass::ClutterPass::new(
@@ -2013,6 +2072,7 @@ impl Scene {
             command_pool,
             pipelines,
             pipeline_layout,
+            glow_layout,
             set_layout,
             skin_set_layout,
             material_set_layout,
@@ -2561,6 +2621,9 @@ impl Scene {
                         submeshes, Pass::Own,
                     );
                 }
+                if blend == Blend::Additive && part.has(false, false) && part != Part::Overlay {
+                    self.draw_unit_glows(cb, &mut bound, frame, &placed);
+                }
                 if blend == Blend::Opaque && part.has_clutter() {
                     mark("gpu opaque");
                     self.draw_clutter(cb, frame, view_proj);
@@ -2597,6 +2660,41 @@ impl Scene {
                     cb, bound, mesh, mvp, Some((eye, forward)), LEGACY_LIGHT, false, cull, blend, item as u32, skin,
                     submeshes, pass,
                 );
+            }
+        }
+    }
+
+    /// Draw the effects' glows over the units they hang on ([`Frame::glows`]), `placed` as [`Scene::draw`] has it: each
+    /// submesh of the unit once more, with the effect's skin and no light. **PROVISIONAL**: all as blend 3, which the
+    /// skins that cover a whole model have but for a few.
+    unsafe fn draw_unit_glows(&self, cb: vk::CommandBuffer, bound: &mut Bound, frame: &Frame, placed: &[(Mat4, Vec3, Vec3)]) {
+        for glow in frame.glows.iter().filter(|g| g.block != 0) {
+            for item in glow.items.clone() {
+                let ((mesh, _, cull, skin), (mvp, eye, forward)) = (frame.items[item], placed[item]);
+                let submeshes = frame.submeshes.iter().find(|d| d.item == item);
+                bound.mesh(self, cb, mesh, skin);
+                bound.pipeline(self, cb, self.pipelines.unit_glow);
+                let graphics = vk::PipelineBindPoint::GRAPHICS;
+                self.device.cmd_bind_descriptor_sets(cb, graphics, self.glow_layout, 4, &[glow.set], &[0]);
+                let draws = [&mesh.opaque_draws, &mesh.alpha_draws, &mesh.additive_draws, &mesh.modulate_draws];
+                for d in draws.into_iter().flatten().filter(|d| d.layered && !matches!(d.skin, Some(DrawSkin::Glow(_)))) {
+                    let state = match submeshes.map(|s| s.submeshes.get(d.submesh as usize).copied().flatten()) {
+                        Some(None) => continue,
+                        Some(Some(s)) => s.state,
+                        None => 0,
+                    };
+                    bound.push(self, cb, &PushConstants {
+                        mvp: mvp.to_cols_array(),
+                        light_dir: [glow.block as f32, 0.0, 0.0, 0.0],
+                        tint: [1.0; 4],
+                        params: [eye.x, eye.y, eye.z, item as f32],
+                        glow: [forward.x, forward.y, forward.z, state as f32],
+                    });
+                    bound.cull(self, cb, if d.two_sided { vk::CullModeFlags::NONE } else { cull });
+                    bound.set(self, cb, 0, d.descriptor_set, None);
+                    bound.set(self, cb, 2, d.material_set, Some(self.slot as u32 * mesh.material_stride));
+                    bound.draw(self, cb, d);
+                }
             }
         }
     }
@@ -2940,6 +3038,16 @@ struct ItemDraw {
     skins: Vec<u32>,
 }
 
+/// The glow of an effect over the unit it hangs on ([`Frame::glows`]).
+struct GlowDraw {
+    /// The unit's items.
+    items: std::ops::Range<usize>,
+    /// The effect's material set, which holds the glow's mask and ramp.
+    set: vk::DescriptorSet,
+    /// One more than the index in set 3's `worlds` of its block ([`skin_block`]), 0 when there was no room.
+    block: u32,
+}
+
 /// How one submesh of an item is drawn ([`Frame::submeshes`]).
 #[derive(Debug, Clone, Copy)]
 struct SubmeshDraw {
@@ -3045,6 +3153,8 @@ pub struct Frame<'a> {
     /// Per-submesh draws of some items, by item (the spell effect models' render states, `EffectMeshDraw::states`):
     /// `None` leaves a submesh undrawn.
     submeshes: Vec<ItemDraw>,
+    /// The effects' glows over the units they hang on.
+    glows: Vec<GlowDraw>,
     /// The skies' meshes, then the clouds (their set-3 matrices follow the items'), then the fog laid over both.
     skies: Vec<&'a Mesh>,
     clouds: Vec<skies::CloudDraw<'a>>,
@@ -3265,10 +3375,12 @@ impl Drop for Scene {
                 self.pipelines.faded_decal,
                 self.pipelines.faded_alpha,
                 self.pipelines.faded_additive,
+                self.pipelines.unit_glow,
             ] {
                 self.device.destroy_pipeline(p, None);
             }
             self.device.destroy_pipeline_layout(self.pipeline_layout, None);
+            self.device.destroy_pipeline_layout(self.glow_layout, None);
         }
     }
 }
@@ -6096,6 +6208,36 @@ mod tests {
         // Without 150, the first sequence.
         assert_eq!(ItemPlay::new(&[seq(5, 300, 400)], 0.0).map(|p| p.time(150.0, 0.0)), Some(350));
         assert_eq!(ItemPlay::new(&[], 0.0), None);
+    }
+
+    #[test]
+    fn what_lies_on_units_alone_is_no_sheet_and_a_glow_for_them_has_a_material() {
+        use openstar_vfs::m3::{Material, Skin, Submesh};
+        let submesh = |start_index, material| Submesh {
+            start_index, index_count: 3, start_vertex: 0, vertex_count: 3, material: Some(material), group_id: -1,
+            anatomy_id: 0, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0,
+            layer_uv_sets: [3; 4], skin: None,
+        };
+        // The flags of Stealth's sheets, and of most decals.
+        let material = |flags| Material { type_id: Material::DECAL, flags, ..Default::default() };
+        let mut model = Model {
+            indices: vec![0; 6],
+            submeshes: vec![submesh(0, 0), submesh(3, 1)],
+            materials: vec![material(0x1e00), material(0x1ca0)],
+            ..Default::default()
+        };
+        let counts = |m: &Model| effect_mesh(m).submeshes.iter().map(|s| s.index_count).collect::<Vec<_>>();
+        assert_eq!(counts(&model), [0, 3]);
+        // A glow of the whole model adds the point it is made with, whose material no other submesh has.
+        model.skins = vec![Skin { kind: Skin::GLOW, scope: 0, mask: Some(0), ..Default::default() }];
+        let made = effect_mesh(&model);
+        assert_eq!((counts(&model), made.submeshes[2].material), (vec![0, 3, 3], Some(2)));
+        assert_eq!(made.indices[made.submeshes[2].start_index as usize..].len(), 3);
+        // One of a group stays the model's own.
+        model.skins[0].scope = Skin::OF_GROUP;
+        assert_eq!(counts(&model), [0, 3]);
+        model.submeshes.remove(0);
+        assert!(matches!(effect_mesh(&model), std::borrow::Cow::Borrowed(_)));
     }
 
     #[test]

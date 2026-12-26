@@ -1886,6 +1886,7 @@ impl WorldSession {
                 meshes.extend(sky_meshes);
                 scene.set_particles(particles);
                 scene.set_effect_meshes(meshes);
+                scene.set_unit_glows(self.spell_fx.take_glows(), player);
                 scene.set_screen_effects(self.screen_fx.tick(dt, units));
                 let size = 2.0 * scene.clutter_settings().distance;
                 let movers = self.entities.positions().map(|(unit, at, _)| (unit, at));

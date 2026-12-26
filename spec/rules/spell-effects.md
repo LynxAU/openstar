@@ -347,6 +347,9 @@ effect classes are applied by `FUN_1405d77a0`, which works out the wait and hand
   - **clear**: the time of the model event 2 (`ModelEvent.tbl` `Hit`) in the caster's cast animation (the primary effect's sequence, `cast +
     0x58`, fitted to the caster's weapon and mode by `FUN_140470540`, with the cast's seed), nothing when it has none. So the number of a
     sword's blow comes as the blow lands, not as the message does.
+  A hit that comes through a proxy has no such wait: Relentless Strikes' damage is spell 70033, whose visual group has no primary
+  caster effect, so `cast + 0x58` stays 0. The server times it instead, by the proxy effect's `delayTime` (266 ms on 32078, whose
+  own `Hit` event is at 267 ms) `[table][data]`; its message came 277 ms after the 0x07F4, and the number is due at once.
 - **What waits.** The unit's flash (`FUN_1405642c0` -> `FUN_14045e9e0`, damage only; [unit-highlight.md](unit-highlight.md) §4), the floating
   number (`FUN_140563930`) and the combat-log entry (`FUN_140563a00`), each on a timer of its own of the same length, started in that
   order. With no wait each is done on the spot. The unit's health does not wait (it is a message of its own), nor do the kill's voice

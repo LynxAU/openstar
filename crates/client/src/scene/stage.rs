@@ -825,6 +825,7 @@ impl Scene {
             overlay: 0..0,
             marked,
             submeshes,
+            glows: Vec::new(),
             skies,
             clouds: Vec::new(),
             sky_fog: None,
