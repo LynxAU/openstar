@@ -694,6 +694,8 @@ struct Entity {
     steered: Option<Steered>,
     /// The unit it rides, whose place is its own.
     rides: Option<u32>,
+    /// What its run is multiplied by in stealth ([`Entities::set_stealthed`]), `None` out of it.
+    stealth_run: Option<f32>,
     /// How much larger it is for the race of who rides it ([`Entities::fit_vehicles`]), `None` for its own size.
     fit: Option<f32>,
     /// What it is drawn with ([`DisplayTables::dressed`]), empty until asked for and after [`Entity::undress`].
@@ -980,6 +982,13 @@ impl Entities {
         }
     }
 
+    /// Say how much slower each unit in stealth runs ([`locomotion::stealth_factor`]), for the next [`Entities::tick`].
+    pub fn set_stealthed(&mut self, factor: impl Fn(u32) -> Option<f32>) {
+        for (&unit, e) in self.units.iter_mut() {
+            e.stealth_run = factor(unit);
+        }
+    }
+
     /// Size each vehicle by the race of the rider `by` names, `None` for one that keeps its own (`FUN_14047a940`).
     pub fn fit_vehicles(&mut self, by: impl Fn(u32) -> Option<u32>) {
         let Some(tables) = &self.tables else { return };
@@ -1074,7 +1083,11 @@ impl Entities {
             e.advance(now, dt.max(0.0));
             let swims = e.mode == MODE_SWIM;
             let speeds = speeds.and_then(|(land, water)| if swims { water } else { land }.get(&e.display_id)).copied();
-            let speeds = speeds.unwrap_or(if swims { PLAYER_WATER_SPEEDS } else { locomotion::PLAYER_LAND_SPEEDS });
+            // Stealth slows only what has no display's speeds (`FUN_1405b4780`).
+            let speeds = speeds.unwrap_or_else(|| {
+                let (walk, run) = if swims { PLAYER_WATER_SPEEDS } else { locomotion::PLAYER_LAND_SPEEDS };
+                (walk, run * e.stealth_run.unwrap_or(1.0))
+            });
             if let Some(at) = e.position.filter(|_| swims || e.lift != 0.0) {
                 e.lift = swim::lift(e.lift, at.y, e.floor, swims, dt.max(0.0));
                 if e.lift < 1e-3 {

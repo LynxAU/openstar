@@ -114,6 +114,11 @@ impl WorldSession {
         let board = steered.and_then(|v| units.unit_vehicle(v)).is_some_and(UnitVehicle::is_hoverboard);
         let (half, height) = if board { hoverboard_box(units.formulas()) } else { (PLAYER_HALF_WIDTH, PLAYER_HEIGHT) };
         self.mover = Mover { gravity: self.mover.gravity, pull: self.mover.pull, ..Mover::new(half, height) };
+        if steered.is_none() && self.stealths.hides(player) {
+            let factor = locomotion::stealth_factor(units.formulas(), true);
+            self.drive_by.run *= factor;
+            self.drive_by.water.1 *= factor;
+        }
     }
 
     /// Put the mover at `at`, standing.

@@ -1,4 +1,5 @@
-//! The units in stealth as [`crate::scene`] draws them: see-through ([`openstar_rules::stealth`], driven by 0x08F5).
+//! The units in stealth as [`crate::scene`] draws them: see-through ([`openstar_rules::stealth`], driven by 0x08F5), and
+//! crouched ([`Stealths::hides`], [`openstar_rules::locomotion::stance_sequence`]).
 //!
 //! **PROVISIONAL**, not drawn: the distortion of what is behind the unit ([`Look::distortion`], the client's distortion
 //! pass, `spec/rules/spell-animation.md` §5.1).
@@ -6,6 +7,7 @@
 //! `OPENSTAR_WORLD_STEALTH=1` holds the offline player in stealth, to capture it.
 //!
 //! [`openstar_rules::stealth`]: openstar_lua::openstar_rules::stealth
+//! [`openstar_rules::locomotion::stance_sequence`]: openstar_lua::openstar_rules::locomotion::stance_sequence
 //! [`Look::distortion`]: openstar_lua::openstar_rules::stealth::Look
 
 use std::collections::HashMap;
@@ -78,6 +80,11 @@ impl Stealths {
     /// The opacity `unit` is drawn with.
     pub fn opacity(&self, unit: u32) -> f32 {
         self.units.get(&unit).map_or(1.0, |h| h.opacity)
+    }
+
+    /// Whether `unit` is in stealth or going into it (`+0x54` above 1), not on its way out.
+    pub fn hides(&self, unit: u32) -> bool {
+        self.units.get(&unit).is_some_and(|h| !h.stealth.leaving())
     }
 
     /// Forget every unit (a world change).
