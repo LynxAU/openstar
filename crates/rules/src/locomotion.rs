@@ -35,13 +35,17 @@
 //! - **Ready** (`FUN_140482370`, `FUN_14046e720`): in combat, or while a sheath bit an action cleared is still clear
 //!   ([`SHEATHE_DELAY_MS`]), the legs play the combat sequences instead ([`ready_sequence`], [`ready_one_shot`]).
 //!
+//! - **In stealth** (unit `+0x54` above 1, `FUN_14046ecc0`, `FUN_14046e720`, `FUN_14046cdc0`): it stands, moves and lands
+//!   crouched ([`stance_sequence`]), and a unit without a display of its own runs slower ([`stealth_factor`]). Moving,
+//!   stealth comes before the ready stance, and standing after it.
+//!
 //! - **The held turn** ([`BodyTurn`], §5.2): a unit standing still turns its facing over legs that stay where they
 //!   are. Past a quarter turn, or after 2 s past 60°, the feet shuffle round; the chest follows the facing meanwhile by
 //!   a pose laid over the stand ([`look_pose`]). A ready unit moving on a diagonal has its chest turned back to the
 //!   facing by another ([`diagonal_twist`]).
 //!
-//! **PROVISIONAL**: the stealth sequences, the other modes (hover, fly; [`crate::swim`] has swimming) and the mount and
-//! hoverboard scale are not applied; a landing into the walk gear (3) plays no one-shot, the spec naming none;
+//! **PROVISIONAL**: the other modes (hover, fly; [`crate::swim`] has swimming) and the
+//! hoverboard's scale are not applied; a landing into the walk gear (3) plays no one-shot, the spec naming none;
 //! moving off into a strafe plays no start. The body's turn eases at `exp(−dt · ln 2 · 32)`. Of the held turn, the landing one-shots do not put off the turn back, and `world + 0x6360`, an emote's
 //! stand (`+0x1314`) and the aim at a target (`+0x1354`) are not modelled.
 
@@ -94,6 +98,18 @@ pub const SEQ_JUMP_LAND_COMBAT: u16 = 160;
 pub const SEQ_JUMP_LAND_RUN_COMBAT: u16 = 7673;
 pub const SEQ_JUMP_LAND_BACKWARDS_COMBAT: u16 = 7833;
 
+/// `Default_Stealth_Stand`, `Default_Stealth_Run` and what else a unit in stealth plays. Of the players' bodies those of the
+/// Granok and the Chua have none, and fall back to the plain ones.
+pub const SEQ_STEALTH_STAND: u16 = 5642;
+pub const SEQ_STEALTH_RUN: u16 = 5643;
+pub const SEQ_STEALTH_WALK_BACKWARDS: u16 = 5644;
+pub const SEQ_STEALTH_WALK: u16 = 7796;
+pub const SEQ_STEALTH_SPRINT: u16 = 7797;
+pub const SEQ_STEALTH_JUMP_LAND: u16 = 7802;
+pub const SEQ_STEALTH_JUMP_LAND_RUN: u16 = 7803;
+pub const SEQ_STEALTH_JUMP_LAND_BACKWARDS: u16 = 7804;
+pub const SEQ_STEALTH_JUMP_LAND_SPRINT: u16 = 7863;
+
 /// `Default_ShuffleLeft` / `Default_ShuffleRight`: the feet step round under a body turned past its limit.
 pub const SEQ_SHUFFLE_LEFT: u16 = 606;
 pub const SEQ_SHUFFLE_RIGHT: u16 = 607;
@@ -127,6 +143,12 @@ const GEAR_WEIGHTS: [f32; 6] = [0.75, 0.10, 0.0, 0.10, 0.50, 0.75];
 /// water and in flight there is no road.
 pub fn road_factor(formulas: &crate::Formulas, rides: bool) -> f32 {
     if rides { formulas.float(1072, 1, 1.1) } else { formulas.float(1072, 0, 1.1) }
+}
+
+/// What the run of a unit with no `Creature2DisplayInfo` row is multiplied by while it is in stealth (`FUN_1405b4780`,
+/// `GameFormula` 747): `datafloat0` for a player or a ghost, `datafloat01` for any other. Its walk is its race's.
+pub fn stealth_factor(formulas: &crate::Formulas, player: bool) -> f32 {
+    if player { formulas.float(747, 0, 0.9) } else { formulas.float(747, 1, 0.6) }
 }
 
 /// Each gear's reference speed from the walk and run speeds (`FUN_1405b4780`).
@@ -182,10 +204,31 @@ pub fn ready_sequence(sequence: u16) -> u16 {
     }
 }
 
-/// The one-shot a unit ready to fight plays for `sequence`: the combat landings, and no start into a move
-/// (`FUN_14046cdc0`, states `0x1a..0x25`).
-pub fn ready_one_shot(sequence: u16) -> Option<u16> {
-    (!matches!(sequence, SEQ_WALK_START | SEQ_RUN_START | SEQ_SPRINT_START)).then(|| ready_sequence(sequence))
+/// What a unit plays for the plain `sequence`, `ready` to fight and in stealth or not. In stealth its moves and the landings
+/// into one are the stealth's, ready or not (`FUN_14046ecc0`; `FUN_14046cdc0`, states 0x1c, 0x1f and 0x22), while the stand
+/// and the landing into it are only when it is not ready (`FUN_14046e720`, `0x14046ec42`; states 0x18 to 0x1a). There is no
+/// jump, strafe or dash of its own.
+pub fn stance_sequence(sequence: u16, ready: bool, stealthed: bool) -> u16 {
+    match sequence {
+        SEQ_RUN if stealthed => SEQ_STEALTH_RUN,
+        SEQ_WALK if stealthed => SEQ_STEALTH_WALK,
+        SEQ_SPRINT if stealthed => SEQ_STEALTH_SPRINT,
+        SEQ_WALK_BACKWARDS if stealthed => SEQ_STEALTH_WALK_BACKWARDS,
+        SEQ_JUMP_LAND_RUN if stealthed => SEQ_STEALTH_JUMP_LAND_RUN,
+        SEQ_JUMP_LAND_SPRINT if stealthed => SEQ_STEALTH_JUMP_LAND_SPRINT,
+        SEQ_JUMP_LAND_BACKWARDS if stealthed => SEQ_STEALTH_JUMP_LAND_BACKWARDS,
+        id if ready => ready_sequence(id),
+        SEQ_STAND if stealthed => SEQ_STEALTH_STAND,
+        SEQ_JUMP_LAND if stealthed => SEQ_STEALTH_JUMP_LAND,
+        id => id,
+    }
+}
+
+/// The one-shot such a unit plays for `sequence`: its landings, and, ready or in stealth, no start into a move
+/// (`FUN_14046cdc0`, states `0x18..0x25`).
+pub fn stance_one_shot(sequence: u16, ready: bool, stealthed: bool) -> Option<u16> {
+    let start = matches!(sequence, SEQ_WALK_START | SEQ_RUN_START | SEQ_SPRINT_START);
+    (!(start && (ready || stealthed))).then(|| stance_sequence(sequence, ready, stealthed))
 }
 
 /// What a unit's legs are doing, as `FUN_14046cdc0` tells its animation states apart.
@@ -581,8 +624,32 @@ mod tests {
     fn a_ready_unit_plays_the_combat_sequences() {
         let moves = [150, 152, 153, 154, 282, 159, 266, 7852, 7805, 7544, 167].map(ready_sequence);
         assert_eq!(moves, [151, 7669, 7671, 7672, 7670, 160, 7673, 7673, 7833, 7544, 167]);
-        assert_eq!([1589, 7851, 5614].map(ready_one_shot), [None; 3]);
-        assert_eq!([159, 166].map(ready_one_shot), [Some(160), Some(166)]);
+        let one_shot = |id| stance_one_shot(id, true, false);
+        assert_eq!([1589, 7851, 5614].map(one_shot), [None; 3]);
+        assert_eq!([159, 166].map(one_shot), [Some(160), Some(166)]);
+    }
+
+    #[test]
+    fn a_unit_in_stealth_stands_moves_and_lands_crouched() {
+        const PLAIN: [u16; 11] = [150, 152, 153, 154, 282, 159, 266, 7852, 7805, 7544, 167];
+        let crouched = [5642, 5643, 7796, 5644, 7797, 7802, 7803, 7863, 7804, 7544, 167];
+        assert_eq!(PLAIN.map(|id| stance_sequence(id, false, true)), crouched);
+        // In a fight it moves so all the same, but stands and lands in its ready stance.
+        let fighting = [151, 5643, 7796, 5644, 7797, 160, 7803, 7863, 7804, 7544, 167];
+        assert_eq!(PLAIN.map(|id| stance_sequence(id, true, true)), fighting);
+        assert_eq!(PLAIN.map(|id| stance_sequence(id, false, false)), PLAIN);
+        assert_eq!([1589, 7851, 5614, 159].map(|id| stance_one_shot(id, false, true)), [None, None, None, Some(7802)]);
+        assert_eq!(stance_one_shot(1589, false, false), Some(1589));
+        assert_eq!([7424, 7426].map(|id| stance_one_shot(id, false, true)), [Some(7424), Some(7426)]);
+    }
+
+    #[test]
+    fn stealth_slows_the_run_and_its_cut_offs() {
+        let f = crate::Formulas::default();
+        assert_eq!((stealth_factor(&f, true), stealth_factor(&f, false)), (0.9, 0.6));
+        let s = gear_speeds(PLAYER_LAND_SPEEDS.0, PLAYER_LAND_SPEEDS.1 * stealth_factor(&f, true));
+        // 7.2 m/s, and half as much again with the server's sprint.
+        assert_eq!((gear(&s, 0.0, 3.0), gear(&s, 0.0, 7.2), gear(&s, 0.0, 10.8)), (3, 4, 5));
     }
 
     #[test]

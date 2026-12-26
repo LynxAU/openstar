@@ -72,7 +72,7 @@ use crate::renderer::GfxContext;
 use crate::scene::{ModelCue, Scene, UnitDraw, WeaponSequences, WeaponUse, SHEATH_SEQUENCES};
 use openstar_lua::openstar_rules::dash::{STATE_ROLL, STATE_ROLL_BACK, STATE_ROLL_RECOVERY};
 use openstar_lua::openstar_rules::death::SEQ_DEATH;
-use openstar_lua::openstar_rules::locomotion::{self, ready_one_shot, ready_sequence, BodyTurn, Stance, TurnPose};
+use openstar_lua::openstar_rules::locomotion::{self, stance_one_shot, stance_sequence, BodyTurn, Stance, TurnPose};
 use openstar_lua::openstar_rules::spell_visual::locomotion_class;
 use openstar_lua::openstar_rules::swim::STATE_IN_WATER;
 use openstar_lua::openstar_rules::vehicle::Drive;
@@ -408,6 +408,8 @@ const WEAPON_CLASSES: u32 = 10;
 /// How a unit's legs play a motion's sequences.
 struct Legs<'a> {
     ready: bool,
+    /// In stealth: it goes crouched, with its weapon drawn.
+    stealthed: bool,
     weapon: u32,
     /// How the unit moves (`SetMode`): one that swims has sequences of its own.
     mode: u32,
@@ -416,20 +418,27 @@ struct Legs<'a> {
 }
 
 impl Legs<'_> {
-    /// What to play for `id`, best first: ready, its combat sequence as the weapon has it, before `id` itself.
+    /// What to play for `id`, best first: ready or in stealth, that stance's sequence as the weapon has it, before `id`
+    /// itself.
     fn chain(&self, id: u16) -> Vec<u16> {
         let plain = sequence_chain(self.fallbacks, self.casts.sequence(id, self.mode, 0));
-        if !self.ready {
+        if self.plain() {
             return plain;
         }
-        let mut chain = sequence_chain(self.fallbacks, self.casts.sequence(ready_sequence(id), self.mode, self.weapon));
+        let own = stance_sequence(id, self.ready, self.stealthed);
+        let mut chain = sequence_chain(self.fallbacks, self.casts.sequence(own, self.mode, self.weapon));
         chain.extend(plain);
         chain
     }
 
-    /// The same for a one-shot, empty for one a ready unit skips.
+    /// The same for a one-shot, empty for one the stance skips.
     fn one_shot(&self, id: u16) -> Vec<u16> {
-        if self.ready && ready_one_shot(id).is_none() { Vec::new() } else { self.chain(id) }
+        if stance_one_shot(id, self.ready, self.stealthed).is_none() { Vec::new() } else { self.chain(id) }
+    }
+
+    /// Whether it plays the plain sequences.
+    fn plain(&self) -> bool {
+        !self.ready && !self.stealthed
     }
 }
 
@@ -1613,6 +1622,16 @@ impl WorldSession {
                 self.entities.set_riders(|unit| {
                     units.and_then(|u| u.get(unit).map(|u| u.riding.0)).filter(|&vehicle| vehicle != 0)
                 });
+                self.entities.fit_vehicles(|vehicle| {
+                    let units = units?;
+                    let rider = units.unit_vehicle(vehicle)?.fits(&units.get(vehicle)?.seats)?;
+                    units.get(rider).filter(|r| r.riding.0 == vehicle).map(|_| rider)
+                });
+                self.entities.set_stealthed(|unit| {
+                    let units = units.filter(|_| self.stealths.hides(unit))?;
+                    let player = units.get(unit).is_some_and(|u| crate::telegraph::PLAYER_KINDS.contains(&u.kind));
+                    Some(locomotion::stealth_factor(units.formulas(), player))
+                });
                 self.bind_props();
                 self.entities.tick();
                 // Each unit's loop, its one-shot and the stand's blend, as the player's figure plays them.
@@ -1634,6 +1653,7 @@ impl WorldSession {
                     let sequences = if held != 0 && stands { vec![held, SEQ_STAND] } else { p.sequences };
                     let legs = Legs {
                         ready: fighting || ready(units, p.unit, scene.unit_ready(p.unit, player)),
+                        stealthed: self.stealths.hides(p.unit),
                         weapon: class,
                         mode: self.entities.mode(p.unit),
                         casts: &self.casts,
@@ -1648,7 +1668,8 @@ impl WorldSession {
                         legs_class: sequences.first().map_or(1, |&id| locomotion_class(id)),
                         one_shot: p.one_shot.map(|(id, _)| legs.one_shot(id)).unwrap_or_default(),
                         replay: p.one_shot.is_some_and(|(_, replay)| replay),
-                        blend_ms: p.stopped.then_some(self.stand_blend_ms).flatten(),
+                        // Into the plain stand alone (`FUN_14046cdc0`, state 0x28).
+                        blend_ms: (p.stopped && legs.plain()).then_some(self.stand_blend_ms).flatten(),
                         death: p.death.map(|id| death_chain(&self.fallbacks, id)).unwrap_or_default(),
                         held: p.held,
                         weapon: weapon_use(units, p.unit, class, &self.sheath_sequences, offline),
@@ -1661,6 +1682,7 @@ impl WorldSession {
                             && !self.cutscene.director.hides(p.unit, self.entities.is_player(p.unit)),
                         acts: p.actor.is_some(),
                         attached: p.actor.and_then(|a| a.attached).or(hangs).or(p.hangs),
+                        rides: hangs.is_some(),
                         prop: p.prop,
                     }
                 });
@@ -1677,6 +1699,7 @@ impl WorldSession {
             let class = player.map_or(0, |p| self.entities.weapon_class(p));
             let legs = Legs {
                 ready: fighting || player.is_some_and(|p| scene.unit_ready(p, player) || ready(units, p, false)),
+                stealthed: player.is_some_and(|p| self.stealths.hides(p)),
                 weapon: class,
                 mode: if self.steering.is_some() { 0 } else { self.swimming.mode() },
                 casts: &self.casts,
@@ -1691,7 +1714,11 @@ impl WorldSession {
                 let (motion, one_shot, stopped) = self.entities.legs(ride.vehicle)?;
                 Some(ride.legs(units.vehicles(), motion, one_shot, stopped))
             });
-            let base = riding.as_ref().map_or(vec![self.motion.sequence()], |r| r.loops.clone());
+            // **PROVISIONAL**: out of stealth a run this fast plays the plain run still, where the client's gear would have it
+            // sprint too.
+            let sprints = legs.stealthed && self.sprints();
+            let legs_play = if sprints && self.motion == Motion::Run { locomotion::SEQ_SPRINT } else { self.motion.sequence() };
+            let base = riding.as_ref().map_or(vec![legs_play], |r| r.loops.clone());
             let chain: Vec<u16> = base.iter().flat_map(|&id| legs.chain(id)).collect();
             // Starting to run from standing plays Default_Run_Start first; the
             // stop back to standing blends over GameFormula's time. A jump
@@ -1709,12 +1736,14 @@ impl WorldSession {
                 (Motion::Stand, Motion::Run) => Some(SEQ_RUN_START),
                 (w, Motion::Jump) if w != Motion::Jump => Some(SEQ_JUMP_START),
                 (Motion::Jump, Motion::Stand) => Some(SEQ_JUMP_LAND),
+                (Motion::Jump, Motion::Run) if sprints => Some(locomotion::SEQ_JUMP_LAND_SPRINT),
                 (Motion::Jump, Motion::Run) => Some(SEQ_JUMP_LAND_RUN),
+                (Motion::Jump, Motion::Backward) if legs.stealthed => Some(locomotion::SEQ_JUMP_LAND_BACKWARDS),
                 _ => None,
             };
             let dashed = matches!(was, Motion::Dash(_));
             let lead_in = match lead_in {
-                Some(id) if legs.ready || dashed => {
+                Some(id) if !legs.plain() || dashed => {
                     legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
                 }
                 plain => plain,
@@ -1728,9 +1757,10 @@ impl WorldSession {
                 _ => lead_in,
             };
             let changed = self.ride.is_some() != ride.is_some();
-            // Only coming to a stand blends over that time (state 0x28); the ready stance and the plain stand
-            // trade places over their own.
-            let blend = (self.motion == Motion::Stand && was != Motion::Stand && !cc.no_move && !dashed && !changed && !self.swimming.on)
+            // Only coming to the plain stand blends over that time (state 0x28); it and the other stands trade places over
+            // their own.
+            let stops = self.motion == Motion::Stand && was != Motion::Stand && legs.plain();
+            let blend = (stops && !cc.no_move && !dashed && !changed && !self.swimming.on)
                 .then_some(self.stand_blend_ms)
                 .flatten();
             let death = self.entities.player_death();
@@ -2565,6 +2595,13 @@ impl WorldSession {
         }
     }
 
+    /// Whether the figure's run is in the sprint's gear ([`locomotion::gear`]), by the server's sprint or anything else that
+    /// speeds it up.
+    fn sprints(&self) -> bool {
+        let speeds = locomotion::gear_speeds(self.drive_by.walk, self.drive_by.run);
+        locomotion::gear(&speeds, 0.0, self.move_target.length()) == 5
+    }
+
     /// How much faster the figure goes for the road it is on ([`locomotion::road_factor`]), 1 off one and in combat. The
     /// player's buff for it follows.
     ///
@@ -3029,7 +3066,8 @@ mod tests {
     fn a_ready_unit_falls_back_to_the_plain_sequences() {
         let casts = CastAnimations::without_tables();
         let fallbacks = HashMap::from([(7669, 152), (153, 152)]);
-        let legs = |ready| Legs { ready, weapon: 9, mode: 0, casts: &casts, fallbacks: &fallbacks };
+        let stance = |ready, stealthed| Legs { ready, stealthed, weapon: 9, mode: 0, casts: &casts, fallbacks: &fallbacks };
+        let legs = |ready| stance(ready, false);
         assert_eq!(legs(false).chain(SEQ_STAND), [150]);
         assert_eq!(legs(true).chain(SEQ_STAND), [151, 150]);
         assert_eq!(legs(true).chain(SEQ_RUN), [7669, 152, 152]);
@@ -3037,6 +3075,11 @@ mod tests {
         assert!(legs(true).one_shot(SEQ_RUN_START).is_empty());
         assert_eq!(legs(false).one_shot(SEQ_RUN_START), [1589]);
         assert_eq!(legs(true).one_shot(SEQ_JUMP_LAND), [160, 159]);
+        // In stealth, for a body with none of its sequences too.
+        let hidden = |ready| stance(ready, true);
+        assert_eq!((hidden(false).chain(SEQ_STAND), hidden(true).chain(SEQ_STAND)), (vec![5642, 150], vec![151, 150]));
+        assert_eq!((hidden(false).chain(SEQ_RUN), hidden(true).chain(SEQ_RUN)), (vec![5643, 152], vec![5643, 152]));
+        assert!(hidden(false).one_shot(SEQ_RUN_START).is_empty() && !hidden(false).plain());
     }
 
     #[test]

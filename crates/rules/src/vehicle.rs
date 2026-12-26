@@ -25,6 +25,10 @@ pub mod vehicle_type {
 
 /// `UnitVehicle.flags` bits the client reads (`spec/rules/vehicles.md` §2.4).
 const FLAG_NO_JUMP: u32 = 0x100;
+/// With nobody in the pilot's seat its first rider's race sizes it.
+const FLAG_FITS_ANY: u32 = 0x2000;
+/// Its pilot's race does not size it.
+const FLAG_FITS_NO_PILOT: u32 = 0x8000;
 const FLAG_DOUBLE_JUMP: u32 = 0x4_0000;
 const FLAG_SKIMS_WATER: u32 = 0x8_0000;
 
@@ -76,6 +80,15 @@ impl UnitVehicle {
     pub fn skims_water(&self) -> bool {
         matches!(self.kind, vehicle_type::HOVERBOARD | vehicle_type::GLIDER | vehicle_type::STARSHIP)
             || self.flags & FLAG_SKIMS_WATER != 0
+    }
+
+    /// Which of `riders`, by seat type, seat and unit in the order they got on, has a race that sizes it
+    /// (`Race.mountScaleMale` / `mountScaleFemale`, `FUN_14047a940`), `None` for its own size.
+    pub fn fits(&self, riders: &[(u32, u32, u32)]) -> Option<u32> {
+        match riders.iter().find(|r| (r.0, r.1) == (SEAT_PILOT, 0)) {
+            Some(pilot) => (self.flags & FLAG_FITS_NO_PILOT == 0).then_some(pilot.2),
+            None => riders.first().filter(|_| self.flags & FLAG_FITS_ANY != 0).map(|r| r.2),
+        }
     }
 
     /// Whether it can jump, and once more in the air (`FUN_14039e210`).
@@ -317,6 +330,13 @@ impl Drive {
     }
 }
 
+/// Half the width and the height of the box the client moves a hoverboard in, the same as a player on foot (world
+/// `+0x6ff0`, `GameFormula` 1059, `0x1403a25c0`'s start; anything else ridden has row 1060's). It rides on water no
+/// deeper than half that height over its feet.
+pub fn hoverboard_box(formulas: &crate::Formulas) -> (f32, f32) {
+    (formulas.float(1059, 0, 0.2535), formulas.float(1059, 1, 1.9286))
+}
+
 /// How soon after the last 0x01AF another may go out, ms (`FUN_14039e400`).
 pub const DISEMBARK_WAIT_MS: u32 = 3000;
 
@@ -345,6 +365,16 @@ mod tests {
         assert!(!bike.jumps() && !bike.double_jumps() && !bike.skims_water());
         // `UnitVehicle` 1, a mount that jumps twice by its flag.
         assert!(UnitVehicle { kind: 0, flags: 0x40440, ..Default::default() }.double_jumps());
+    }
+
+    #[test]
+    fn a_vehicle_has_the_size_of_its_pilots_race() {
+        let (pilot, passenger) = ((SEAT_PILOT, 0, 7), (SEAT_PASSENGER, 0, 8));
+        assert_eq!(hoverboard().fits(&[passenger, pilot]), Some(7));
+        assert_eq!((hoverboard().fits(&[passenger]), hoverboard().fits(&[])), (None, None));
+        let with = |flags| UnitVehicle { flags, ..Default::default() };
+        assert_eq!((with(0x8000).fits(&[pilot]), with(0x2000).fits(&[passenger, pilot])), (None, Some(7)));
+        assert_eq!((with(0x2000).fits(&[passenger]), with(0xa000).fits(&[passenger])), (Some(8), Some(8)));
     }
 
     #[test]

@@ -377,7 +377,7 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
 2. **Tight-Space / Indoor Ceiling Capsule Check (`FUN_14039e4d0`, `[code]`):**
    - Immediately upon attachment (`0x086F`) to a `kind == 7` mount, expands the collision capsule (skipped when `vehicleTypeEnum == 4` Hoverboard) and fires 5 vertical clearance raycasts; if obstructed, auto-sends `0x01AF`.
 3. **Deep-Water Submersion (`FUN_1403a25c0`, `[code]`):**
-   - When a `kind == 7` mount with **`vehicleTypeEnum != 4`** enters `Swim` mode, `FUN_1403a25c0` auto-sends `0x01AF`. Hoverboards (`vt == 4`, `flags & 0x80000`) skim across water surfaces without dismounting.
+   - No mount is got off by the water: one that does not ride over it swims with its rider, and the `0x01AF` at the end of `FUN_1403a25c0` is for a mount wedged between what it touches ([swimming.md](swimming.md) §7). Hoverboards (`vt == 4`, `flags & 0x80000`) skim across it ([vehicles.md](vehicles.md) §2.6).
 
 ---
 
