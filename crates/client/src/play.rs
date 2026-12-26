@@ -129,6 +129,8 @@ const DEFAULT_INTERVAL: Duration = Duration::from_millis(125);
 /// loading screen allows more.
 const UPLOAD_BUDGET: Duration = Duration::from_millis(6);
 const LOADING_UPLOAD_BUDGET: Duration = Duration::from_millis(60);
+/// What other uploads may have taken of a frame for a figure still to be uploaded in it.
+const UPLOAD_SLACK: Duration = Duration::from_millis(1);
 /// The loading screen gives up waiting for the props after this long.
 const LOADING_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -467,6 +469,8 @@ pub struct WorldSession {
     models_uploaded: usize,
     /// Humanoid units' assembled figures and creature units' held items waiting for upload, by key.
     figures: VecDeque<(String, entities::Assembled)>,
+    /// How long the last figure took to upload.
+    figure_took: Duration,
     /// The tiles that must arrive before the loading screen goes.
     spawn_tiles: Vec<TileId>,
     loading: bool,
@@ -893,6 +897,7 @@ impl WorldSession {
             models: VecDeque::new(),
             models_uploaded: 0,
             figures: VecDeque::new(),
+            figure_took: Duration::ZERO,
             loading: true,
             loading_since: now,
             server_ready: offline,
@@ -2165,6 +2170,10 @@ impl WorldSession {
         // Held items wait for their creature's model, which places them.
         let mut waiting = Vec::new();
         while start.elapsed() < budget {
+            // A figure takes as long as the whole budget: one that comes on top of other uploads waits for the next frame.
+            if !self.loading && start.elapsed() + self.figure_took > budget && start.elapsed() > UPLOAD_SLACK {
+                break;
+            }
             let Some((key, assembled)) = self.figures.pop_front() else { break };
             let t = Instant::now();
             let Some(scene) = gfx.scene_mut() else { continue };
@@ -2172,6 +2181,7 @@ impl WorldSession {
             match assembled {
                 entities::Assembled::Figure(costume, textures, animator) => {
                     scene.world_add_character(key.clone(), &costume, &textures, animator);
+                    self.figure_took = t.elapsed();
                 }
                 entities::Assembled::Held { model, pieces, textures } => {
                     if !scene.world_add_held(key.clone(), &model, &pieces, &textures) {

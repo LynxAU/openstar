@@ -49,6 +49,9 @@ pub(super) struct Keeping {
     pub gone: Gone,
 }
 
+/// The keys of the models and of the buildings that what is near of the map is drawn with.
+pub(super) type NearUses = (HashSet<Arc<str>>, HashSet<Arc<str>>);
+
 type Unused = (Vec<GpuImage>, Vec<vk::DescriptorSet>);
 
 /// Images and descriptor sets nothing draws with any more, until no frame in flight can be drawing with them either.
@@ -186,26 +189,11 @@ impl WorldView {
     /// Let go of what nothing has used for `keep` seconds at `now`.
     fn let_go(&mut self, now: f32, keep: f32) {
         // The map's props and buildings, and the units.
-        let mut models: HashSet<Arc<str>> = HashSet::new();
-        let mut buildings: HashSet<Arc<str>> = HashSet::new();
-        let mut use_model = |key: &str| {
-            if let Some((key, _)) = self.models.get_key_value(key) {
-                if !models.contains(key) {
-                    models.insert(key.clone());
-                }
-            }
-        };
-        let near = |id: &u32| self.near.as_ref().is_none_or(|ids| ids.contains(id));
-        self.props.iter().filter(|(id, _)| near(id)).for_each(|(_, p)| use_model(&p.path));
-        for (_, b) in self.placed_buildings.iter().filter(|(id, _)| near(id)) {
-            if buildings.contains(b.key.as_str()) {
-                continue;
-            }
-            buildings.insert(b.key.as_str().into());
-            let Some(building) = self.buildings.get(&b.key) else { continue };
-            building.parts.iter().for_each(|p| use_model(&p.model));
-            building.rooms.iter().for_each(|r| use_model(&r.model));
-        }
+        let near = self.near_uses.take().filter(|_| self.placements.is_some());
+        let near = near.unwrap_or_else(|| self.look_near());
+        let (mut models, buildings) = near.clone();
+        self.near_uses = Some(near);
+        let mut use_model = |key: &str| models.extend(self.models.get_key_value(key).map(|(key, _)| key.clone()));
         let (mut figures, mut held) = (HashSet::new(), HashSet::new());
         for u in &self.units {
             use_model(&u.key);
@@ -248,6 +236,29 @@ impl WorldView {
             self.retired_images.extend(image.map(|image| (FRAMES_IN_FLIGHT + 1, image)));
         }
         self.keeping.gone.keys.extend(models.into_iter().chain(buildings).chain(figures).chain(held));
+    }
+
+    /// What the props and buildings that are near are drawn with.
+    fn look_near(&self) -> NearUses {
+        let (mut models, mut buildings): NearUses = Default::default();
+        // A path is looked up once, the next props that have it are known by where its string is.
+        let mut seen: HashSet<*const u8> = HashSet::new();
+        let mut use_model = |key: &Arc<str>| {
+            if seen.insert(key.as_ptr()) {
+                models.extend(self.models.get_key_value(key).map(|(key, _)| key.clone()));
+            }
+        };
+        let near = |id: &u32| self.near.as_ref().is_none_or(|ids| ids.contains(id));
+        self.props.iter().filter(|(id, _)| near(id)).for_each(|(_, p)| use_model(&p.path));
+        for (_, b) in self.placed_buildings.iter().filter(|(id, _)| near(id)) {
+            if !buildings.insert(b.key.as_str().into()) {
+                continue;
+            }
+            let Some(building) = self.buildings.get(&b.key) else { continue };
+            building.parts.iter().for_each(|p| use_model(&p.model));
+            building.rooms.iter().for_each(|r| use_model(&r.model));
+        }
+        (models, buildings)
     }
 
     /// Have what came out short of memory, or not at all, made once more. What did so twice stays as it is until it is let
