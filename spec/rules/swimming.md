@@ -1,6 +1,6 @@
 ---
 title: "Swimming: the player's controller in the water, how a swimmer's body lies, wading, and what is heard"
-status: derived
+status: verified
 date: 2026-12-26
 client_functions:
   - FUN_1403a25c0
@@ -44,8 +44,7 @@ related_opcodes:
 A unit swims while its movement mode (unit `+0x1088`, `SetMode`) is 1. The client decides that for the unit the player
 moves, every frame, and tells the server; for any other unit it is told. The water itself, and how it is asked for, is
 in [water.md](water.md) §7. `g` is the unit's gravity, 32 m/s² without properties
-([key-bindings.md](key-bindings.md) §6.7). Of this only the look of a unit that floats without moving and
-the breath bar beside it have been compared with the running client (a screenshot of 2026-12-23).
+([key-bindings.md](key-bindings.md) §6.7). What has been measured on the running client is in §10; the rest is read from the code.
 
 ## 1. A unit's two heights
 
@@ -108,7 +107,9 @@ Then the water has its say, with `top = feet + draught` (`0x1403a4c97` to `0x140
 **Leaping out** (`0x1403a4e7e` to `0x1403a4f68`): with a jump asked for, the surface less than two middles over the feet and a
 vertical speed not below 0, the unit gets the jump's launch speed on top of its own, and is in the air: mode 0, state `0x40`. The
 flag stays set while the key is held, so holding it from the deep rises, and leaps once near the surface. It is refused, as on land,
-for half an air time after the last jump. `[code]`
+for half an air time after the last jump. That frame moves the unit as one in the air, with its whole weight and land's drag
+(`0x1403a51e4`); from the next on it wades (§5) until its feet are out. `[code]` So a leap from where it floats takes the feet
+about a metre over the surface, and one at the end of a climb with the key held about four. `[capture]`
 
 ## 4. What bears it up (`0x1403a4f7c` to `0x1403a5116`)
 
@@ -147,8 +148,9 @@ runner is slowed. `[code]`
   also turned a quarter down on its front (`+0x130c`). `[code]` `[data]` The players' `Default_Swim_Run` (161) and its like are made
   upright and have it; 162 and 163 have not.
 - Yaw, pitch and this ease by `exp(−8 ln2 dt)`, a quarter of land's rate, and turn round the **middle**. `[code]`
-- **Off the bottom.** A swimmer is shown at least 1 m above the ground (`+0x1324`): up at once, down eased at the same rate. This is the
-  `+1.0 m` of [locomotion.md](locomotion.md) §3.2: a least height, not an offset. `[code]`
+- **Off the bottom.** A swimmer that the server moves (unit `+0xd58`, `0x1405b54c1`) is shown at least 1 m above the ground
+  (`+0x1324`): up at once, down eased at the same rate. This is the `+1.0 m` of [locomotion.md](locomotion.md) §3.2: a least height, not
+  an offset. The player that moves itself has `+0xd58` 0 and no lift: it swims along the bottom with its feet on it. `[code]` `[capture]`
 - **Sequences.** `ModelSequenceByMode.modelSequenceIdSwim` first, then the seat's and the weapon's (`FUN_1401db470`): stand
   150 → 163, run 152 → 161, walk 153 → 1143, back 154 → 162, ready 151 → 1141, combat runs → 7701. `[table]` There are neither
   starts and stops nor landings (state `0x80`). `[code]`
@@ -162,7 +164,7 @@ has the yaw alone (`0x1403a61e8`). Other clients work the body's pitch out of th
 player (`FUN_140466490`); 0x092F with flag `0x200` fires `Breath_FlashEvent(health / most)`. The client measures none itself. `[code]`
 
 **Mounting** in water: with state `0x200`, on foot, and the surface more than `GameFormula` 1173 (1 m) over the feet,
-`FUN_14039a040` refuses a spell with an effect of type 36 as `Spell4CastResult` 0x117. `[code]`
+`FUN_14039a040` refuses a spell with an effect of type 36 as `Spell4CastResult` 0x117, before it asks anything else. `[code]`
 The client sends no 0x01AF for a mount that swims: what makes it send one at the end of `FUN_1403a25c0` (`0x1403a6360`, controller
 `+0xd4`) is a mount wedged between what it touches, not the water. `[code]`
 
@@ -190,9 +192,46 @@ What rides over water has its own four rows (`UnitVehicle`, `FUN_14047d3d0` and 
 ## 9. In Openstar
 
 `openstar_rules::swim` has §2 to §6 and the depths of steps, `client/src/play/swim.rs` the player, `entities.rs` the others,
-`water.rs` the current. Built: §1 to §8 but for the wakes and the refused mount. What differs:
+`water.rs` the current. Built: §1 to §8 but for the wakes. What differs:
 
 - The step is cut into pieces of at most 1/60 s. The client takes one a frame.
 - Other units pitch in mode 1 alone, not whenever state `0x80` says so: what flies stays level. **PROVISIONAL**
 - A slide down steep ground does not know that it is under water. **PROVISIONAL**
+- A mount is not scaled by its rider's `Race.mountScaleMale` / `mountScaleFemale` ([creature-presentation.md](creature-presentation.md)
+  §2.4), so an Aurin's (0.7) floats 2.14 m deep instead of 1.50.
 - The ground is looked for down to 200 m, and water over more is deep. The client gives the step up where it finds none.
+
+## 10. Measured
+
+Real-client capture of 2026-12-26: a male Aurin of level 50 (middle 0.897, draught 1.149, gravity 25.6 by its properties) in
+Thermock Lake (world 51, the surface at y -952.535), at about 32 frames a second. Its own values were read each frame. Openstar was
+driven the same way at the same places, with a character of the same body. `[capture]`
+
+| What | Real client | Openstar |
+|---|---|---|
+| Swims with a move held from | 0.908 m over the feet | 0.904 m |
+| Stands without one in | 1.038 m | 0.931 m, the deepest tried |
+| Floats with the surface over the feet by | 1.149 m | 1.149 m |
+| Carried by the lake, hands off | to and fro along z every 23.1 s, up to 1.00 m/s, over 6 to 8 m | every 23.0 s, up to 0.96 m/s, over 5 to 7 m |
+| Still, metres down | neither rises nor sinks | the same |
+| Looking 44° down, and 46° | along the surface; dives as asked | the same |
+| Ahead, backward, by a run | 8.96, 4.55 m/s (`prop[100]` 1.5) | 8.97, 4.53 m/s |
+| Ahead, backward, walking | 2.31, 2.29 m/s | not measured |
+| A leap: the feet over the surface | 0.97 to 1.19 m | 0.92 to 0.98 m |
+| The same, the key held from 9 m down | 4.20 m | 3.77 m |
+| With the key still held | it leaps once, then stays at the surface | the same |
+| Falling in from 21 m over it | 7.7 m under | 6.6 m under |
+| From a standstill to lying, 0.2, 0.4, 0.6 s on | 1.01, 1.37, 1.50 rad | 1.04, 1.40, 1.51 rad |
+| Breath (the server's) | falls by 0.80 a second in mode 1, at the surface too; full at once out of it; not touched by wading | the same messages |
+
+The leaps and the fall are as the rules give them for the length of a frame: the step moves by the velocity 0.05 s ahead, so longer frames
+go further. 32 a second give 1.00 and 4.20 m, 120 give 0.85 and 3.75 m. `[code]`
+
+The splashes, strokes, steps and the change of the ambience as the eye goes under came in the same order from both (`SoundEvent` 61244,
+61245, 65454, 65451, 4034, 4538, 4546, 4355, 4376, 4377). Pitching the camera through the level moves the eye from one side of the surface to the
+other without cutting it. `[capture]`
+
+A ground mount ridden into the lake swims there with its rider (mode 1, 11.1 m/s, the Grinder afloat 1.50 m deep) and keeps it, and no
+0x01AF is sent. `[capture]`
+
+Not measured: a river's current, a waterfall, the refusal of a mount, and how another player's figure lies.
