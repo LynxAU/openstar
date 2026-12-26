@@ -713,7 +713,8 @@ meshes and units that collide.
 - Shape (`FUN_1407b6330`): an upright ellipsoid fitted in the unit's box
   (+0x20 min, +0x30 max): vertical radius = half the box height, both
   horizontal radii = the mean of the X and Z half-widths, centred at the
-  box's mid-height. Which box the units pass in is not traced.
+  box's mid-height. The box of the unit the player moves is `GameFormula` 1059 on foot and on a hoverboard, 1.6 m wide
+  and 2.6 high, and 1060 on any other vehicle (`FUN_1403a25c0`'s start; `spec/rules/vehicles.md` §2.6).
 - Move (slot +0x28, `FUN_1407ba850(dt)`): up to 64 collide-and-slide
   iterations over the step. The triangles around the path are cached
   (`FUN_1407b64c0`), turned into contact planes in the ellipsoid's unit
@@ -742,7 +743,7 @@ The step's threshold is the share of the wanted move that plain sliding got
 taken only when it gains at least as much as sliding would. Each step phase
 is a straight move to the first hit, not a slide.
 
-Not traced yet: the unit code that fills the mover's box and position and
+Not traced yet: the unit code that fills the mover's position and
 calls it each frame, gravity and falling, the slope limit values, and the
 props' "has collision" answer.
 

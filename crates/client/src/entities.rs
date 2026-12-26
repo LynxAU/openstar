@@ -182,6 +182,8 @@ pub struct DisplayTables {
     pub water_speeds: HashMap<u32, (f32, f32)>,
     /// `Creature2DisplayInfo.hitRadius` by id.
     pub hit_radii: HashMap<u32, f32>,
+    /// `Race.mountScaleMale` / `mountScaleFemale` by id: the size of what one of that race rides.
+    pub mount_scales: HashMap<u8, [f32; 2]>,
     /// `Creature2` id → its `(creature2DisplayGroupId, creature2OutfitGroupId)`, for a creature shown by its id alone
     /// ([`Entities::look`]).
     pub creature_groups: HashMap<u32, (u32, u32)>,
@@ -296,6 +298,12 @@ impl DisplayTables {
                         DisplayModel { path: asset, scale: t.f32(r, scale), mesh_keys, items: display_items(), textures };
                     out.displays.insert(t.u32(r, id), model);
                 }
+            }
+        }
+        if let Some(t) = crate::units::table(fs, crate::units::RACE) {
+            let columns = ["ID", "mountScaleMale", "mountScaleFemale"];
+            if let Some([id, male, female]) = crate::units::columns(&t, crate::units::RACE, columns) {
+                out.mount_scales = (0..t.row_count).map(|r| (t.u32(r, id) as u8, [t.f32(r, male), t.f32(r, female)])).collect();
             }
         }
         let emotes = crate::units::table(fs, crate::units::EMOTES).zip(crate::units::table(fs, EMOTE_TRANSITIONS));
@@ -686,6 +694,8 @@ struct Entity {
     steered: Option<Steered>,
     /// The unit it rides, whose place is its own.
     rides: Option<u32>,
+    /// How much larger it is for the race of who rides it ([`Entities::fit_vehicles`]), `None` for its own size.
+    fit: Option<f32>,
     /// What it is drawn with ([`DisplayTables::dressed`]), empty until asked for and after [`Entity::undress`].
     dressed: OnceCell<Dressed>,
 }
@@ -967,6 +977,21 @@ impl Entities {
     pub fn set_riders(&mut self, rides: impl Fn(u32) -> Option<u32>) {
         for (&unit, e) in self.units.iter_mut() {
             e.rides = rides(unit);
+        }
+    }
+
+    /// Size each vehicle by the race of the rider `by` names, `None` for one that keeps its own (`FUN_14047a940`).
+    pub fn fit_vehicles(&mut self, by: impl Fn(u32) -> Option<u32>) {
+        let Some(tables) = &self.tables else { return };
+        let look = |rider: u32| {
+            let e = if Some(rider) == self.player { &self.player_look } else { self.units.get(&rider)? };
+            tables.mount_scales.get(&e.race).map(|scales| scales[usize::from(e.sex != 0)])
+        };
+        let fits: Vec<(u32, Option<f32>)> = self.units.keys().map(|&unit| (unit, by(unit).and_then(look))).collect();
+        for (unit, fit) in fits {
+            if let Some(e) = self.units.get_mut(&unit) {
+                e.fit = fit;
+            }
         }
     }
 
@@ -1603,14 +1628,17 @@ impl Entities {
     /// known or before the tables are read.
     pub fn reach(&self, unit: u32) -> Option<f32> {
         let e = self.units.get(&unit)?;
-        Some(self.tables.as_ref()?.reach(e.creature_id, e.display_id))
+        let fit = e.fit.unwrap_or(1.0);
+        Some(self.tables.as_ref()?.reach(e.creature_id, e.display_id) * fit * fit)
     }
 
     /// The units' hit radii (`FUN_1403ad690`: the display's `hitRadius` at the unit's size, once), for how far a unit
     /// is from the player; none before the tables are read.
     pub fn hit_radii(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
         let tables = self.tables.as_ref();
-        self.units.iter().filter_map(move |(&unit, e)| Some((unit, tables?.hit_radius(e.creature_id, e.display_id))))
+        self.units.iter().filter_map(move |(&unit, e)| {
+            Some((unit, tables?.hit_radius(e.creature_id, e.display_id) * e.fit.unwrap_or(1.0)))
+        })
     }
 
     /// Whether the display tables are read.
@@ -1618,10 +1646,10 @@ impl Entities {
         self.tables.is_some()
     }
 
-    /// `unit`'s size ([`DisplayTables::size`]), `None` as for [`reach`](Self::reach).
+    /// `unit`'s size ([`DisplayTables::size`], by its rider's race), `None` as for [`reach`](Self::reach).
     pub fn size(&self, unit: u32) -> Option<f32> {
         let e = self.units.get(&unit)?;
-        Some(self.tables.as_ref()?.size(e.creature_id, e.display_id))
+        Some(self.tables.as_ref()?.size(e.creature_id, e.display_id) * e.fit.unwrap_or(1.0))
     }
 
     /// Picks up the display tables once they are read; true when they just arrived.
@@ -1720,7 +1748,7 @@ impl Entities {
                     scale = 1.0;
                 }
                 let held = dressed.held.as_ref().map(|(key, _)| key.clone());
-                let size = (scale * e.size.unwrap_or(1.0)).max(0.001);
+                let size = (scale * e.size.unwrap_or(1.0) * e.fit.unwrap_or(1.0)).max(0.001);
                 let world = if e.lie.is_none() && e.lift == 0.0 {
                     Mat4::from_scale_rotation_translation(
                         Vec3::splat(size),
@@ -2250,6 +2278,7 @@ mod tests {
             // A pistol.
             item_types: HashMap::from([(9000, 0x2d)]),
             hit_radii: HashMap::from([(21312, 0.8)]),
+            mount_scales: HashMap::from([(1, [0.85, 0.85]), (4, [0.7, 0.75])]),
             objects: HashSet::from([9000, 9100]),
             creature_groups: HashMap::from([(500, (1, 0)), (501, (2, 3))]),
             display_groups: HashMap::from([(1, Group(vec![(1, 21312)])), (2, Group(vec![(1, 32799)]))]),
@@ -2294,6 +2323,24 @@ mod tests {
         assert_eq!(e.place(id + 1).unwrap().0, Vec3::ZERO, "not where the player stands");
         assert!(e.place_actor(&double, 35, &HashMap::from([((35, 4, 1), "Rig.m3".to_string())])));
         assert!(e.models().iter().any(|j| j.path == "Rig.m3"));
+    }
+
+    #[test]
+    fn a_mount_has_the_size_of_its_riders_race() {
+        let mut e = Entities::with_tables(tables());
+        e.on_net_event(&register(7, 21312, [0.0; 3]));
+        let sizes = |e: &Entities| (e.size(7).unwrap(), e.placements()[0].world.to_scale_rotation_translation().0.x);
+        let near = |(size, drawn): (f32, f32), to: f32| (size - to).abs() < 1e-5 && (drawn - to).abs() < 1e-5;
+        assert!(near(sizes(&e), 3.0));
+        // The player, an Aurin woman.
+        e.player = Some(1);
+        (e.player_look.race, e.player_look.sex) = (4, 1);
+        e.fit_vehicles(|unit| (unit == 7).then_some(1));
+        assert!(near(sizes(&e), 2.25));
+        assert!((e.reach(7).unwrap() - 0.8 * 2.25 * 2.25).abs() < 1e-5);
+        // Nobody known rides it.
+        e.fit_vehicles(|unit| (unit == 7).then_some(99));
+        assert!(near(sizes(&e), 3.0));
     }
 
     #[test]

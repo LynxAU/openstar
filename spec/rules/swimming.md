@@ -197,8 +197,6 @@ What rides over water has its own four rows (`UnitVehicle`, `FUN_14047d3d0` and 
 - The step is cut into pieces of at most 1/60 s. The client takes one a frame.
 - Other units pitch in mode 1 alone, not whenever state `0x80` says so: what flies stays level. **PROVISIONAL**
 - A slide down steep ground does not know that it is under water. **PROVISIONAL**
-- A mount is not scaled by its rider's `Race.mountScaleMale` / `mountScaleFemale` ([creature-presentation.md](creature-presentation.md)
-  §2.4), so an Aurin's (0.7) floats 2.14 m deep instead of 1.50.
 - The ground is looked for down to 200 m, and water over more is deep. The client gives the step up where it finds none.
 
 ## 10. Measured
@@ -232,6 +230,6 @@ The splashes, strokes, steps and the change of the ambience as the eye goes unde
 other without cutting it. `[capture]`
 
 A ground mount ridden into the lake swims there with its rider (mode 1, 11.1 m/s, the Grinder afloat 1.50 m deep) and keeps it, and no
-0x01AF is sent. `[capture]`
+0x01AF is sent. `[capture]` In Openstar it floats 1.495 m deep.
 
 Not measured: a river's current, a waterfall, the refusal of a mount, and how another player's figure lies.

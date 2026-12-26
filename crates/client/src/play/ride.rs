@@ -2,7 +2,7 @@
 //! play there, and the vehicle the player steers, which the walk then moves in place of the figure (`FUN_1403a25c0` moves
 //! the controlled unit, world `+0x6490`).
 //!
-//! **PROVISIONAL**, not done: a vehicle's own collision box (the hoverboard has the player's), the air domain of the flying
+//! **PROVISIONAL**, not done: the collision box of any vehicle but a hoverboard, the air domain of the flying
 //! ones and the glider's, the leaning into a turn (`unit + 0x1328`), and the water's
 //! ripples under a board (`UnitVehicle.waterSurfaceEffectId*`).
 
@@ -10,7 +10,7 @@ use super::*;
 use crate::collision::{Triangle, TriangleSource};
 use openstar_lua::openstar_rules::locomotion::Motion as Legs;
 use openstar_lua::openstar_rules::vehicle::{
-    Drive, UnitVehicle, SEQ_BOARD_DISMOUNT, SEQ_BOARD_MOUNT, SEQ_BOARD_STAND_STOP, SEQ_MOUNT_DISMOUNT,
+    hoverboard_box, Drive, UnitVehicle, SEQ_BOARD_DISMOUNT, SEQ_BOARD_MOUNT, SEQ_BOARD_STAND_STOP, SEQ_MOUNT_DISMOUNT,
 };
 use openstar_lua::openstar_rules::{CombatUnit, Vehicles};
 use openstar_lua::vehicle::KIND_MOUNT;
@@ -111,6 +111,9 @@ impl WorldSession {
                 Drive { water: self.entities.water_speeds(v), ..drive }
             }
         };
+        let board = steered.and_then(|v| units.unit_vehicle(v)).is_some_and(UnitVehicle::is_hoverboard);
+        let (half, height) = if board { hoverboard_box(units.formulas()) } else { (PLAYER_HALF_WIDTH, PLAYER_HEIGHT) };
+        self.mover = Mover { gravity: self.mover.gravity, pull: self.mover.pull, ..Mover::new(half, height) };
     }
 
     /// Put the mover at `at`, standing.
@@ -157,18 +160,17 @@ impl TriangleSource for OverWater<'_> {
     fn triangles_in_box(&self, min: Vec3, max: Vec3, out: &mut Vec<Triangle>) {
         self.world.triangles_in_box(min, max, out);
         let Some(y) = self.level.filter(|y| (min.y..=max.y).contains(y)) else { return };
-        // Past the box, so that no edge of it is met. Facing up: what is under the water goes through it.
-        let (lo, hi) = (min - Vec3::splat(4.0), max + Vec3::splat(4.0));
-        let corner = |x, z| Vec3::new(x, y, z);
-        let [a, b, c, d] = [corner(lo.x, lo.z), corner(lo.x, hi.z), corner(hi.x, hi.z), corner(hi.x, lo.z)];
-        out.extend([[a, b, c], [a, c, d]]);
+        // One triangle well past the box, facing up: what is under the water goes through it. Two would have their common
+        // edge under the middle of what asks, in the way of every step it takes.
+        let (centre, reach) = ((min + max) * 0.5, (max - min).max_element() * 4.0 + 8.0);
+        let corner = |x: f32, z: f32| Vec3::new(centre.x + x * reach, y, centre.z + z * reach);
+        out.push([corner(-1.0, -1.0), corner(0.0, 1.0), corner(1.0, -1.0)]);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collision::Mover;
 
     fn board() -> Ride {
         let row = UnitVehicle { kind: 4, flags: 0x80c40, seats: [vec![4], vec![], vec![]] };
@@ -220,6 +222,60 @@ mod tests {
             mover.advance(&mut body, Vec3::X * 0.4, 1.0 / 60.0, &world);
         }
         assert!(body.grounded && (body.position.y - 1.0).abs() < 0.03, "{body:?}");
+    }
+
+    /// A lake bed under the water, falling away as a shore does.
+    struct Shore {
+        level: f32,
+        at: Vec3,
+        depth: f32,
+        slope: f32,
+    }
+
+    impl TriangleSource for Shore {
+        fn triangles_in_box(&self, min: Vec3, max: Vec3, out: &mut Vec<Triangle>) {
+            let bed = |x: f32, z: f32| Vec3::new(x, self.level - self.depth - (x - self.at.x) * self.slope, z);
+            let (areas, props) = (HashMap::new(), CollisionWorld::default());
+            let world = WorldTriangles { areas: &areas, props: &props };
+            OverWater { world, level: Some(self.level) }.triangles_in_box(min, max, out);
+            // Cells of 2 m, as the terrain has them.
+            let cells = |a: f32, b: f32| (a / 2.0).floor() as i32..=(b / 2.0).floor() as i32;
+            for i in cells(min.x, max.x) {
+                for j in cells(min.z, max.z) {
+                    let (x, z) = (i as f32 * 2.0, j as f32 * 2.0);
+                    let [a, b, c, d] = [bed(x, z), bed(x, z + 2.0), bed(x + 2.0, z + 2.0), bed(x + 2.0, z)];
+                    out.extend([[a, b, c], [a, c, d]]);
+                }
+            }
+        }
+    }
+
+    /// Not one step of it may be lost, at any frame rate: two triangles of water met under the middle of the board, and
+    /// their common edge stood in its way (seen live 2026-12-26). Far from the origin, where a place is rounded to half a
+    /// millimetre.
+    #[test]
+    fn a_board_called_in_shallow_water_sets_off_without_a_hitch() {
+        // The client's box for it, of the shipped table. The board is called in water up to 1 m deep.
+        let mover = Mover::new(0.8, 2.6);
+        for depth in [0.05, 0.15, 0.5, 1.0] {
+            for (dt, to) in [(1.0 / 120.0, Vec3::X), (1.0 / 60.0, Vec3::X), (1.0 / 35.0, Vec3::new(0.6, 0.0, 0.8))] {
+                let at = Vec3::new(4181.0127, -952.5347 - depth, -639.93524);
+                let shore = Shore { level: -952.5347, at, depth, slope: 0.15 };
+                let mut body = Body { position: at, grounded: true, ..Default::default() };
+                for _ in 0..(1.0 / dt) as u32 {
+                    mover.advance(&mut body, Vec3::ZERO, dt, &shore);
+                }
+                let mut speed = 0.0f32;
+                while speed < 19.0 {
+                    speed += 40.0 * dt;
+                    let before = body.position;
+                    mover.advance(&mut body, to * speed * dt, dt, &shore);
+                    let went = (body.position - before).dot(to);
+                    assert!(went > speed * dt * 0.8, "{depth} deep, {dt} s: {went} at {speed} m/s");
+                    assert!((body.position.y - shore.level).abs() < 0.02 && body.grounded, "{depth} deep: {body:?}");
+                }
+            }
+        }
     }
 
     #[test]

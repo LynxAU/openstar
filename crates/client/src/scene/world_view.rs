@@ -331,6 +331,8 @@ pub struct UnitDraw {
     pub acts: bool,
     /// The unit it hangs on and the attachment point it hangs from, which places it instead of `world`.
     pub attached: Option<(u32, u16)>,
+    /// It rides that unit: it keeps the size it has in `world`, whatever that one's.
+    pub rides: bool,
     /// The guid of the map's prop it stands for ([`crate::entities::Entities::bind_props`]).
     pub prop: Option<u64>,
 }
@@ -2564,7 +2566,8 @@ impl WorldView {
     }
 
     /// Place the units that hang on another at its attachment point as it was just posed (`FUN_140459330`): the point's own
-    /// turn is theirs. One whose unit is not there or lacks the point stays where it was.
+    /// turn is theirs, and so is its size, but for a rider's, who has their own on whatever they ride (`FUN_1405b5070`
+    /// divides it by the platform's, `0x110c`). One whose unit is not there or lacks the point stays where it was.
     fn place_attached(&mut self) {
         let point = |w: &Self, parent: u32, id: u16| {
             let pose = w.poses.get(&parent)?;
@@ -2573,11 +2576,12 @@ impl WorldView {
             Some(pose.world * anim.point(&pose.skin, id, (0, 0), [true; 2])?)
         };
         if let Some(at) = self.player_hangs.and_then(|(parent, id)| point(self, parent, id)) {
-            self.player = Some(at);
+            self.player = Some(at_size(at, 1.0));
         }
         for i in 0..self.units.len() {
             let Some((parent, id)) = self.units[i].attached else { continue };
-            let place = point(self, parent, id);
+            let own = self.units[i].rides.then(|| self.units[i].world.x_axis.truncate().length());
+            let place = point(self, parent, id).map(|at| own.map_or(at, |size| at_size(at, size)));
             let unit = self.units[i].unit;
             if let (Some(place), Some(pose)) = (place, self.poses.get_mut(&unit)) {
                 pose.world = place;
@@ -2617,6 +2621,12 @@ impl WorldView {
     pub(super) fn post_process(&self) -> PostProcess {
         self.light.post
     }
+}
+
+/// The place `at` for something of `size`, whatever the size of what has the place.
+fn at_size(at: Mat4, size: f32) -> Mat4 {
+    let axis = |v: glam::Vec4| (v.truncate().normalize_or_zero() * size).extend(0.0);
+    Mat4::from_cols(axis(at.x_axis), axis(at.y_axis), axis(at.z_axis), at.w_axis)
 }
 
 /// The place that tells what room something standing at `world` is in: a little over its feet, which are on the floor.

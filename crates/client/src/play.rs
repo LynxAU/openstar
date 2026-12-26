@@ -1613,6 +1613,11 @@ impl WorldSession {
                 self.entities.set_riders(|unit| {
                     units.and_then(|u| u.get(unit).map(|u| u.riding.0)).filter(|&vehicle| vehicle != 0)
                 });
+                self.entities.fit_vehicles(|vehicle| {
+                    let units = units?;
+                    let rider = units.unit_vehicle(vehicle)?.fits(&units.get(vehicle)?.seats)?;
+                    units.get(rider).filter(|r| r.riding.0 == vehicle).map(|_| rider)
+                });
                 self.bind_props();
                 self.entities.tick();
                 // Each unit's loop, its one-shot and the stand's blend, as the player's figure plays them.
@@ -1661,6 +1666,7 @@ impl WorldSession {
                             && !self.cutscene.director.hides(p.unit, self.entities.is_player(p.unit)),
                         acts: p.actor.is_some(),
                         attached: p.actor.and_then(|a| a.attached).or(hangs).or(p.hangs),
+                        rides: hangs.is_some(),
                         prop: p.prop,
                     }
                 });
