@@ -233,6 +233,13 @@ impl WindowTree {
         }
     }
 
+    /// Look again which window has the mouse, which has not moved: one may have come up or gone under it. The client walks
+    /// its windows for it once a frame, after it drew them (`FUN_14003e110` and `0x1403ebfa0`, both by `0x1400e6e80`), so a
+    /// press finds what is there now: the Enter Game that shows with the characters, where it was pressed before.
+    pub fn refresh_hover(&mut self) {
+        self.update_hover();
+    }
+
     pub fn mouse_move(&mut self, x: f32, y: f32) {
         self.mouse = (x, y);
         self.tip.mouse_moved();
@@ -1234,6 +1241,31 @@ mod tests {
         // Inner reaches below P, but P does not have the mouse there.
         assert_eq!(name(&tree, 50.0, 150.0), None);
         assert_eq!(name(&tree, 150.0, 50.0).as_deref(), Some("Free"));
+    }
+
+    #[test]
+    fn a_window_that_comes_up_under_a_resting_mouse_takes_the_press() {
+        let doc = FormDoc::parse(
+            r#"<Forms><Form Name="P" RAnchorOffset="100" BAnchorOffset="100">
+                <Control Class="Button" Name="Enter" Visible="0" RAnchorOffset="100" BAnchorOffset="100"/>
+            </Form></Forms>"#,
+        )
+        .unwrap();
+        let res = UiResources::empty();
+        let mut tree = WindowTree::default();
+        let form = tree.create_form(&doc.forms[0], Parent::Default, None, &res);
+        tree.layout(&res);
+        tree.mouse_move(50.0, 50.0);
+        let enter = tree.find_child(form, "Enter").unwrap();
+        tree.get_mut(enter).unwrap().shown = true;
+        tree.layout(&res);
+        assert_eq!(tree.hover(), Some(form));
+        tree.refresh_hover();
+        assert_eq!(tree.hover(), Some(enter));
+        names(&mut tree);
+        tree.mouse_button(MouseButton::Left, true);
+        tree.mouse_button(MouseButton::Left, false);
+        assert!(names(&mut tree).iter().any(|(e, w)| e == "ButtonSignal" && w == "Enter"));
     }
 
     #[test]

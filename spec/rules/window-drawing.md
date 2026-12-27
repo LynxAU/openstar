@@ -119,6 +119,8 @@ when the window has `NoClip` (flag bit 16) and its second argument is 0. In `FUN
 and text, and the children with `RelativeToClient` (bit 8), are clipped to the client rect as well. The children of a
 `NoClip` window are clipped to it.
 
+The walk that finds the window with the mouse (`FUN_1400d0f30`) is made once a frame, after the drawing (`FUN_14003e110` for the screens before the world, `0x1403ebfa0` in it), so a window that comes up under a resting mouse has it `[code]`.
+
 ## 5. Depth
 
 What covers what is decided by layer and then by depth, not by the order windows are drawn in alone. Each picture is kept with
