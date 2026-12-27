@@ -98,15 +98,15 @@ pub struct SkyFog {
 
 impl Default for SkyFog {
     /// What the client takes for a sky without the tracks (`FUN_1407d3560`): the console variables' values at
-    /// `0x140c55f80`, `0x140c55fe0`, `0x140c56040` and `0x140c560a0`, and grey for the horizon. The light and the
-    /// bands are 0.
+    /// `0x140c55f80`, `0x140c55fe0`, `0x140c56040` and `0x140c560a0`, and grey with an alpha of 1 for the horizon
+    /// (`0x1401a4017`). The light and the bands are 0.
     fn default() -> SkyFog {
         SkyFog {
             start: 50.0,
             end: 700.0,
             cloud_fog: 0.5,
             sky_fog: 0.0,
-            horizon: [0.5; 4],
+            horizon: [0.5, 0.5, 0.5, 1.0],
             sh: [[0.0; 3]; SH_COEFFICIENTS],
             gradient: Gradient::default(),
             liquids: [Liquid::default(); LIQUIDS],

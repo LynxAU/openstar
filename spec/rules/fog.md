@@ -161,7 +161,6 @@ water the eye is in fills `+0x2C0` / `+0x2C4` (seen from above) and `+0x2C8` / `
 `vfs::sky::fog` reads the tracks, `scene/fog.rs` makes the constants and `fog.wgsl` has the shader's part. Built: §1, §3, §4
 and §5; the fog of the water (§6) is in [water.md](water.md) §8. What differs:
 
-- A sky without the horizon's track has 0.5 for its alpha too, where the client has 1, so its fog over the sky is half as dense.
 - There is no fog map. Each pixel works out the map's value for its own direction, and `lod.fogMapSize` has nothing to
   change. The two cannot be told apart by eye: the map holds a function that is straight between the dome's rings, so reading
   it back with linear filtering is off only where two bands meet. `[measured]` Computed for the 1211 skies with a gradient at
