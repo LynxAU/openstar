@@ -308,11 +308,13 @@ impl Drive {
         }
     }
 
-    /// The same on ground with the flags `ground` of its zone map ([`locomotion::ground_gravity`]): less gravity, and as
-    /// much more grip.
+    /// The same on ground with the flags `ground` of its zone map: less gravity and as much more grip
+    /// ([`locomotion::ground_gravity`]), and no more grip than ground to be slid off leaves ([`locomotion::ground_grip`]).
     pub fn over(self, ground: u8) -> Drive {
         let share = locomotion::ground_gravity(ground);
-        Drive { gravity: self.gravity * share, grip: self.grip / share, ..self }
+        // The grip is the unit's own over its normalised gravity; the ground's cap stands in for its own.
+        let most = locomotion::ground_grip(ground) * GRAVITY / self.gravity;
+        Drive { gravity: self.gravity * share, grip: self.grip.min(most) / share, ..self }
     }
 
     /// Gravity as it has it where it is, the water bearing some of its weight.
@@ -399,7 +401,19 @@ mod tests {
         assert_eq!(Drive::ON_FOOT.over(0x04).gravity, 16.0);
         // Halon Ring has both.
         assert_eq!(Drive::ON_FOOT.over(0x86).gravity, 8.0);
-        assert_eq!(Drive::ON_FOOT.over(0x99), Drive::ON_FOOT);
+        assert_eq!(Drive::ON_FOOT.over(0x19), Drive::ON_FOOT);
+    }
+
+    #[test]
+    fn ground_to_be_slid_off_leaves_a_quarter_of_the_grip() {
+        // The real client's frictions there were 0.3724 and 0.3125 for a player of gravity 0.8: the tangents of 50 and 45
+        // degrees times 0.3125.
+        let player = Drive { gravity: 25.6, grip: 1.25, ..Drive::ON_FOOT };
+        assert_eq!(Drive::ON_FOOT.over(0x80).grip, 0.25);
+        assert!((player.over(0x88).grip - 0.3125).abs() < 1e-6);
+        assert_eq!(player.over(0x88).gravity, 25.6);
+        // A unit with less grip of its own keeps that.
+        assert_eq!(Drive { grip: 0.1, ..Drive::ON_FOOT }.over(0x80).grip, 0.1);
     }
 
     #[test]

@@ -92,10 +92,10 @@ impl Ground {
         for (tile, mut area) in fresh.into_iter().zip(areas).filter_map(|(t, a)| Some((t, a?))) {
             self.props.add_tile(tile, &area);
             wanted.extend(area.props.iter().filter_map(BuildingRef::of).filter(|b| self.buildings.insert(b.key())));
-            // Only the heights are read from here on.
+            // Only the heights and the ground's flags are read from here on.
             area.props = Vec::new();
             for c in &mut area.cells {
-                (c.blend_map, c.colour_map, c.zone_map, c.blend_detail, c.clutter_map) = (None, None, None, None, None);
+                (c.blend_map, c.colour_map, c.blend_detail, c.clutter_map) = (None, None, None, None);
                 c.water = Vec::new();
             }
             self.areas.insert(tile, Arc::new(area));
