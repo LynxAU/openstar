@@ -245,8 +245,8 @@ pub(crate) fn add_user_text_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             // The validator stops at a terminator.
             let wide: Vec<u16> = text.to_string_lossy().encode_utf16().take_while(|&c| c != 0).collect();
             // With a filter class below 3 a valid text is also run through the word filter
-            // (`DAT_140c65890`'s second method, built from `WordFilter.tbl`). **PROVISIONAL**: no filter is
-            // loaded, so every word passes.
+            // (`DAT_140c65890`'s second method, built from `WordFilter.tbl`). Not done: `crate::word_filter` has
+            // it, but only the chat asks it, so every word passes here.
             Ok(bound_in(lua, kind).is_some_and(|max| is_valid(&wide, kind, max)))
         })?,
     )?;

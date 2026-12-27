@@ -97,7 +97,8 @@ into the colour, which was not looked at.
 ### 3.3 The pass (`FUN_14035eff0`) `[code]`
 
 The terrain renderer runs it when the draw's parameters name a marked model (`renderer + 0x240`, the parameters'
-`+0x120`). `renderer + 0x200` is the colour of §3.2.
+`+0x120`), in the scene's state 7 (`0x1403605f4..0x140360606`): right after the telegraphs' two passes (state 6), and before the
+bloom and the grade ([post-process.md](post-process.md) §2). `renderer + 0x200` is the colour of §3.2.
 
 1. **The mask.** With the stencil test set to reference 0x40 under read and write masks 0x40
    (`device + 0x1a8(0x40, 0x40, 0x40)`, function argument 2 to `+0x1b0`), a full-screen quad of opaque white

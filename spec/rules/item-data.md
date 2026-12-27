@@ -31,6 +31,7 @@ client_functions:
   - FUN_1403b5400
   - FUN_14040c610
   - FUN_1404445d0
+  - FUN_140444550
   - FUN_14040c310
   - FUN_14040d3d0
   - FUN_14040db30
@@ -65,7 +66,10 @@ client_functions:
 
 How the client's `Item` Lua library describes an item: the record it builds from `Item2.tbl`, the userdata the
 scripts hold, and the getters over both. Prices, durability cost and item power are in `money-and-loot.md` §2 and
-§4. Implemented in `crates/lua/src/item.rs`.
+§4.
+
+**In Openstar**: `crates/lua/src/item.rs` (§1 to §5), `item_tooltip.rs` (§7) and `crates/rules/src/item.rs` (§6). Template
+items use their own row (§3), and §7.1 ends with what its tooltips leave out.
 
 ## 1. The library `[code]`
 
@@ -84,7 +88,8 @@ Library functions:
 | `GetDataFromId(id)` | `0x140416000` | a data reference, nil for an unknown id |
 | `GetItemFromInventoryLoc(id)` | `0x140416080` | the instance at location `id >> 8 & 0xff`, slot `id & 0xff`, looked up in containers `0, 1, 2, 10, 5, 8, 9`; nothing when empty |
 | `GetPropertyName(id)` | `0x1404190f0` | `UnitProperty2.localizedTextId` (`+0x1c`) as text; nil for a negative or unknown id |
-| `GetVirtualItems`, `CanCombineInEldanForge` | `0x1404165e0`, `0x140417300` | not read |
+| `GetVirtualItems` | `0x1404165e0` | a table per virtual item held with a count, from its `VirtualItem` row (`FUN_140416130`): `strName`, `strFlavor`, `nCount`, `strIcon`, `eType`, and its owner: `queOwner` (quests), `pmOwner` (path missions, `FUN_140570660`), `clgOwner` (challenges, `FUN_14048d3d0`) or `peoOwner` (public events, `FUN_1405f6560`). Openstar lists the quests' alone |
+| `CanCombineInEldanForge` | `0x140417300` | not read |
 
 Enums: `CodeEnumItem2Category`, `CodeEnumItem2Family`, `CodeEnumItemDetailedTooltip`, `CodeEnumItemQuality`,
 `CodeEnumItemType` (1 `ArmorArcaneChest` .. 496 `Toy`), `CodeEnumItemUpdateReason`, `CodeEnumLootItemType`,
@@ -136,10 +141,12 @@ The display (`+0x184`) is `Item2.itemDisplayId` (row `+0x28`), and the icon (`+0
 the first with the item's `itemSourceId` (not 0) and `item2TypeId` whose `itemMinLevel..=itemMaxLevel` holds its
 `powerLevel`, its `itemDisplayId` or `icon`; there is none when `flags & 0x4000` (`FUN_1404445d0`,
 `FUN_140444f60`). For a template item with no display of its own the template row's `itemDisplayId` is tried first
-`[unproven]`.
+(`0x140444973`).
 
-Template items (`Item2.flags & 0x4000`) take most fields from another row chosen through `GameFormula` `0x4be`
-and the character (`FUN_140444550`) `[unproven]`; Openstar uses the item's own row.
+Template items (`Item2.flags & 0x4000`) take most fields from another `Item2` row, `GameFormula[0x4be].dataint0` (74201
+`[table]`). Their own row keeps the id, the family, category and type, `powerLevel` and the display. The record fails
+(`0x80004005`) when the map at the caller's object `+0x58` does not have the template's id (`FUN_140444550`). What that map
+holds is not read `[unproven]`. Openstar uses the item's own row for all of it.
 
 The levels block (`FUN_14040c610`): `[0]` quality, `+4` item level (`powerLevel`), `+8` required level,
 `+0xc` effective level (the item level unless `Item2.flags & 8`, which uses a level from context), `+0x14` item
@@ -174,15 +181,11 @@ ItemAdd (location 4 is the ability list, not an item; an ItemAdd replaces what h
 ItemRemove, 0x017F ItemStackCount, 0x00CA ItemCharges, 0x01A7 ItemDurability and 0x0569 ItemMove change them by
 guid; unknown guids are ignored.
 
-**Checked on the test server (2026-12-14, Openstar headless):** a level 3 character's 7 equipped items arrived in
-0x025E at location 0 with durability 0.70; `GetSlotName` gave "Chest", "Legs", "Shoulder", "Hands" and "Primary
-Weapon" for slots 0, 1, 3, 5 and 16; item level 2 gave `GetMaxDurability` 22 and `GetDurability` 15.
-
 ## 6. An item's stats (`FUN_14040c310`) `[code][table]`
 
 The levels block holds at most 15 properties, ids at `+0x94` and values at `+0xd0`. `FUN_14040e610` adds a value to a
 property, ignoring one within 0x54 float steps of 0; PvP Offense (0x30) or Defense (0x31) sets the block's flag 1.
-The curves are in `money-and-loot.md` §2. Implemented in `crates/rules/src/item.rs`.
+The curves are in `money-and-loot.md` §2.
 
 1. The item's power (`+0x14`) is its budget points (`FUN_14040f660`: the rune, gear or own-quality curve) times the
    `armorModifier` of its type's `ItemSlot`. Runes (family 0x21) and category 0x8f take no slot.
@@ -193,7 +196,7 @@ The curves are in `money-and-loot.md` §2. Implemented in `crates/rules/src/item
 3. By slot it then gets weapon and support power, armour and health, or a shield's capacity, mitigation, regeneration
    and reboot time.
 
-**Checked on the test server (2026-12-18):** a level 2 light chest piece has 150 health (`60 * 2 * 1.25`), 37.5 armour
+For example, a level 2 light chest piece has 150 health (`60 * 2 * 1.25`), 37.5 armour
 (`20 * 2 * 1.25 * 0.75`) and 9 assault rating (`3.6 * 2 * 1.25`), and a level 2 shield 450 capacity (`225 * 2`).
 
 ## 7. What a tooltip reads `[code]`
@@ -241,8 +244,8 @@ fails and has a text; a rune's `arAllowedSlots`; `nQuestMinLevel`; `strSpecialFa
   bonus with `bIsActive`.
 - `bGrantsGenericUnlock`, `bAccountUnlock` (scope 0) and `arUnlocks` for `genericUnlockSetId`; `tAdditive`.
 
-`[unproven]` / not modelled: `nPrimeTier` and `bScalable` (levels flag 8), the random and crafted stats an instance
-picked, the return timer, disabled runes, `arTradeskillReqs`, `tCatalyst`, `strMaterialCategory`, `arImbuements`.
+Not built in Openstar: `nPrimeTier` and `bScalable` (levels flag 8), the random and crafted stats an instance
+picked, disabled runes, `arTradeskillReqs`, `tCatalyst`, `strMaterialCategory`, `arImbuements`.
 
 ### 7.2 Other item methods
 

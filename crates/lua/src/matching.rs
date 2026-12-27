@@ -1113,8 +1113,8 @@ impl Units {
     /// Quirk kept from the binary: the last outcome starts as `bVeteran` (`EBX` at `0x14076c908`), so when no entry
     /// leads to a request and `bVeteran` is true the result is 0 although nothing was sent.
     ///
-    /// **PROVISIONAL**: how `FUN_14001fec0` orders entries the comparator holds equal is not read; they keep their
-    /// order (a stable sort).
+    /// Entries the comparator holds equal keep their order: `FUN_14001fec0` takes the lower index first
+    /// (`0x14001ffa8`), as a stable sort does.
     pub fn queue_for_match(&self, mut entries: Vec<MatchEntry>, opts: QueueOptions, as_group: bool) -> u32 {
         if entries.len() > 1 {
             entries.sort_by(entry_order);

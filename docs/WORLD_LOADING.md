@@ -1,68 +1,57 @@
 # World loading: how the server tells the client what to load
 
-What the client is told after 0x07DD CharacterSelect, and how it turns that
-into files to load. Status: **walkable world**. 0x00AD WorldEntryPrepare is
-decoded by `openstar-wire`, turned into `protocol::ChangeWorld` and reaches the
-client as `NetEvent::ChangeWorld`; `net` answers with 0x00F2 WorldLoaded. The
-windowed client then streams and draws the world, and the player's
-character walks in it with animation and collision (below, "Windowed client
-in the world"). The headless client (`openstar --headless`) enters the world,
-moves the player, tracks the units around it and casts; that was verified
-against the test server. The windowed client does not draw other entities
-yet.
+What the client is told after 0x07DD CharacterSelect, how it turns that into
+files to load, and what Openstar makes of them: terrain, props, buildings,
+the other units, the player's animation and collision.
 
-Older notes call the messages by the client's internal names
-(`ServerChangeWorld` = 0x00AD, `ServerEntityCreate` = 0x0262,
-`ClientEnteredWorld` = 0x00F2, ...); the code uses the spec's names, given
-next to them in the table below.
+The messages have the spec's names here, as in the code.
 
 ## The short answer
 
 The server sends only a **world id** and a **spawn position**
-(`ServerChangeWorld`). Everything else (map folder, loading screen, tiles,
+(0x00AD WorldEntryPrepare). Everything else (map folder, loading screen, tiles,
 water settings, splines) the client derives from its own data, mainly
 `DB\World.tbl`. The server never names a file.
 
-## Wire: what arrives after ClientCharacterSelect
+## Wire: what arrives after 0x07DD CharacterSelect
 
-Source: [`spec/protocol/_WORLD-ENTRY.md`](../spec/protocol/_WORLD-ENTRY.md) (the
-client's load state machine `FUN_1403e8000`, the world dispatcher and the
-world send helper), which is the authority on the order; this is a summary.
-All are wrapped in 0x03DC with the session cipher. What the client needs, in
-order (the client's names, then the spec's, which the code uses):
+[`spec/protocol/_WORLD-ENTRY.md`](../spec/protocol/_WORLD-ENTRY.md) has the
+client's load state machine (`FUN_1403e8000`) and is the authority on the order; this is a summary.
+All are wrapped in 0x03DC with the session cipher. What the client needs, in order:
 
 | Packet | What it carries |
 |---|---|
-| `ServerChangeWorld` (0x00AD, [WorldEntryPrepare](../spec/protocol/0x00AD-WorldEntryPrepare.md)) | world id (15 bits), position x/y/z, yaw, pitch (5 × f32, continuing the bit stream) |
-| `ServerEntityCreate` (0x0262, [RegisterWorldUnit](../spec/protocol/0x0262-RegisterWorldUnit.md)) | the player's own unit |
-| `ServerPlayerChanged` (0x019B, [AssignLocalPlayer](../spec/protocol/0x019B-AssignLocalPlayer.md)) | "this unit is you" |
-| `ServerPlayerCreate` (0x025E, [CharacterInitialize](../spec/protocol/0x025E-CharacterInitialize.md)) | inventory, money, xp, reputations; first entry only. Fires the Lua `CharacterCreated` event (`0x1403b5f80`) |
-| `ServerInstanceSettings` (0x00F1, [WorldSettings](../spec/protocol/0x00F1-WorldSettings.md)) | difficulty / prime level / flags / movement send interval. **The loading screen waits for this**: its handler `FUN_1403b67e0` sets world+0x6420 |
-| `ServerMovementControl` (0x0636, [SetControlledUnit](../spec/protocol/0x0636-SetControlledUnit.md)) | movement control |
+| [0x00AD WorldEntryPrepare](../spec/protocol/0x00AD-WorldEntryPrepare.md) | world id (15 bits), position x/y/z and two more f32s, which neither handler reads and Openstar takes for yaw and pitch (**PROVISIONAL**) |
+| [0x0262 RegisterWorldUnit](../spec/protocol/0x0262-RegisterWorldUnit.md) | the player's own unit |
+| [0x019B AssignLocalPlayer](../spec/protocol/0x019B-AssignLocalPlayer.md) | "this unit is you" |
+| [0x025E CharacterInitialize](../spec/protocol/0x025E-CharacterInitialize.md) | inventory, money, xp, reputations; first entry only. Fires the Lua `CharacterCreated` event (`0x1403b5f80`) |
+| [0x00F1 WorldSettings](../spec/protocol/0x00F1-WorldSettings.md) | difficulty / prime level / flags / movement send interval. **The loading screen waits for this**: its handler `FUN_1403b67e0` sets world+0x6420 |
+| [0x0636 SetControlledUnit](../spec/protocol/0x0636-SetControlledUnit.md) | movement control |
 
 Other messages a server sends around these (character flags, time of day,
 path, housing, titles, abilities, quests, reward properties, tradeskills,
 residence) are not among the load flags the client waits on.
 
-The client loads, then sends `ClientEnteredWorld` (0x00F2, empty). The server
+The client loads, then sends 0x00F2 WorldLoaded with the zone the player is in. The server
 then joins the player to the zone, sends nearby entities, and finally
-`ServerPlayerEnteredWorld` (0x0061) dismisses the loading screen.
+0x0061 WorldEntered dismisses the loading screen.
 
-`ServerLoadingScreen` (0x083C, empty) shows the loading screen for the current
-world without the ChangeWorld teardown (same-world teleports): handler
-`FUN_14043e580` ([`0x083C`](../spec/protocol/0x083C-WorldSessionResetTrigger.md)).
+[0x083C WorldSessionResetTrigger](../spec/protocol/0x083C-WorldSessionResetTrigger.md) (empty) shows the loading
+screen for the current world without the teardown of 0x00AD (same-world teleports): handler `FUN_14043e580`.
 **PROVISIONAL**: the same-world-teleport use is not confirmed.
 
-## Client: ServerChangeWorld handler, `FUN_1403b6de0`
+In Openstar the generated codec decodes 0x00AD, `net` turns it into `protocol::ChangeWorld` and
+`NetEvent::ChangeWorld`, and answers with 0x00F2 at once (`ARCHITECTURE.md`, "Protocol and login").
 
-Confirmed by decompiling `WildStar64.exe`. The packet struct is
-`{u32 world_id, f32 x, f32 y, f32 z, …}`.
+## Client: the 0x00AD handler, `FUN_1403b6de0`
+
+From `WildStar64.exe`; [`0x00AD`](../spec/protocol/0x00AD-WorldEntryPrepare.md) has what it clears in full. The packet
+struct is `{u32 world_id, f32 x, f32 y, f32 z, …}`.
 
 1. Tears down world-bound state: fires Lua `PendingWorldRemovalCancel`, clears
-   entity lists, many subsystem resets (`FUN_1403b7f50` clears the Ability items,
-   **PROVISIONAL**).
+   entity lists, many subsystem resets.
 2. Logs the world id and position (`FUN_1401a3130(5, 2, …)`).
-3. Sets `+0x6424 = 2` (loading state, **PROVISIONAL**).
+3. Sets `+0x6424 = 2`, the world's difficulty as none.
 4. **`FUN_1403e70d0(this, world_id, &pos)`** loads the world (below).
 5. If the client is not already on the Game screen (`this+0x28 != 4`), it builds
    a 0x500-byte loading-screen object for the world id (`FUN_1400360f0`) and
@@ -84,14 +73,14 @@ Confirmed by decompiling `WildStar64.exe`. The packet struct is
 5. Unless World.tbl `flags & 1`, it also opens `<name>_Low` (the low-detail
    tiles: `<stem>_Low.<zz><xx>.area`).
 6. Creates the 0x1860-byte world/terrain object (`FUN_140351a20`,
-   `FUN_140353720`) and registers four callbacks on it (`FUN_14043e900`,
-   `FUN_14043e960`, `FUN_1406134b0`, `FUN_14043ecb0`, **PROVISIONAL**: likely tile
-   loaded/unloaded notifications).
-7. Reads **GameFormula** rows 0x423 and 0x424 (built-in defaults if the rows are
-   missing) into world constants at +0x7000 and +0x7020. Their meaning is unknown.
-8. Stores the World.tbl row (+0x7258) and the spawn position (+0x7260). This is
-   where tile streaming starts from (**PROVISIONAL**: the streaming loop is not
-   traced yet).
+   `FUN_140353720`) and registers four callbacks on it: `FUN_14043e900` (a prop is bound to the unit that stands for it,
+   `spec/rules/doors-and-barriers.md`), `FUN_14043e960` (a prop with an `ActivePropId` streams in,
+   `spec/rules/phasing.md`), `FUN_1406134b0` and `FUN_14043ecb0` (**PROVISIONAL**: likely of the same kind).
+7. Reads **GameFormula** rows 0x423 and 0x424 (1059 and 1060; built-in defaults if the rows are
+   missing) into the world at +0x6ff0 and +0x7010: the boxes the player's mover is fitted in, on foot and on a
+   hoverboard, and on any other vehicle (`spec/rules/vehicles.md` §2.6).
+8. Stores the World.tbl row (+0x7258) and the spawn position (+0x7260), the first point tiles are streamed around
+   ("Tile streaming" below).
 9. `FUN_1403e5c80` loads the selection-ring models (`UI\Interface\Selection.m3`
    and three `Art\FX\UI\Selection\…` models).
 
@@ -103,6 +92,9 @@ Uses the World.tbl row: **`screenPath`** (+0x18) is the background texture and
 `Art\Prop\Character_Creation\Loading\PRP_Loading_Temp_000.m3`. It also loads
 `UI\Textures\UI_CRB_LoadingProgress.tex`, `UI_CRB_LoadingTipBack.tex`,
 `UI\Cursors\Hourglass.tex` and Trebuchet MS 10.
+
+Openstar shows the `screenPath` picture with a progress bar of its own; the 3D model and the client's progress and tip
+textures are not drawn (`WorldSession::loading_draw_list`).
 
 ## Data: World.tbl
 
@@ -130,7 +122,7 @@ ID=1559 assetPath=Map\CharacterSelectionLighting chunkBounds=880,920,905,1010
   NewCentral rules out the swapped order (its bounds' first pair /16 is
   59–78.9, outside its z tiles 42–76). All six start spawns below also fall
   inside their world's bounds. The reading code in the client is not traced, so
-  whether the max is inclusive is **PROVISIONAL**.
+  whether the max is inclusive is **PROVISIONAL**. Openstar logs the bounds and loads every tile in range.
 
 ## Data: `<name>.map`
 
@@ -173,100 +165,61 @@ table):
 The heights, the tile naming and the world coordinates line up. Northern Wilds
 probably stands on a structure.
 
-## What Openstar has
-
-- `world.rs` resolves the World.tbl row (`world::WorldDef`) for any world id,
-  and `vfs::area` reads its `.area` tiles' props and terrain cells
-  (`area::load_tile`, `area::terrain_height`); `backdrop.rs` uses the same path
-  for the PreGame world (1559).
-- `openstar --dump-spawn <world> <x> <y> <z>` reports a position's tile, terrain
-  height and `chunkBounds`; `--dump-change-world` prints the same for the
-  server's spawn.
-- 0x00AD is decoded by the generated codec (layout in
-  [`0x00AD-WorldEntryPrepare.md`](../spec/protocol/0x00AD-WorldEntryPrepare.md),
-  decoded from the test server on the wire, see "Headless client"; not checked
-  against a capture of the original servers); `net` emits
-  `NetEvent::ChangeWorld` and answers with 0x00F2; the client keeps the last
-  one in `LoginState::world`.
-- Units: 0x0262 RegisterWorldUnit and the unit, spell and ability messages
-  after it feed the `Units` store in `openstar-lua` (`unit_sync`, `cast`,
-  `ability`, `combat_state`), which the Lua `Unit` class reads. The headless
-  client lists them (`units near`, `combat`).
-
 ## Headless client: world entry and movement, verified
 
 `openstar --headless` (`crates/client/src/headless.rs`) logs in, selects a
 character, enters the world, loads the in-game addons into a Lua state (no
 window) and takes movement commands from stdin, `--cmd "a; b"` or
-`--script <file>`. `help` lists them.
+`--script <file>`. `help` lists them; `docs/agents/debugging.md` has the options.
 
 ```sh
 OPENSTAR_EMAIL=... OPENSTAR_PASSWORD=... \
   openstar --headless --host 127.0.0.1 --verify 5   # exit code 1 if a check fails
 ```
 
-Verified against the test server (on localhost, 2026-12-13):
+Verified against the test server (on localhost, 2026-12-13 and 2026-12-14):
 
-- `ServerChangeWorld` decodes (world 990 at the character list's position), then
-  `ServerPlayerChanged` names our unit and `ServerMovementControl` gives it to us.
-  The net thread acks every `ServerMovementControl` with 0x0635 + ticket, as the
+- 0x00AD decodes (world 990 at the character list's position), then
+  0x019B names our unit and 0x0636 gives it to us.
+  The net thread acks every 0x0636 with 0x0635 and its token, as the
   client does (`0x14057a630`; `_WORLD-ENTRY.md` steps 8-9).
-- `ClientEntityCommand` (0x0637: time u32, count u32, then 5-bit command ids and
+- 0x0637 ClientUnitCommands (time u32, count u32, then 5-bit command ids and
   their models) with `SetPosition` and `SetRotation` moves the player: the
-  server's `!where` chat command (a `ClientChat` line, answered by a System
-  `ServerChat`) returns exactly the position we walked to, and the next login
+  server's `!where` chat command, answered on the System channel,
+  returns exactly the position we walked to, and the next login
   starts there (the position is saved).
 - Facing: `yaw = atan2(-dx, -dz)` (`FUN_1401b3170`,
   [`0x00DE-Dash.md`](../spec/protocol/0x00DE-Dash.md)), sent as
   `SetRotation (yaw, pitch, roll)`. Yaw 0 faces −z.
-- We send at `ServerInstanceSettings.client_entity_send_update_interval` (125 ms; the client clamps it to 25..1000 ms,
+- We send at 0x00F1's `movement_send_interval_ms` (125 ms; the client clamps it to 25..1000 ms,
   [`0x0070`](../spec/protocol/0x0070-MovementSendIntervalUpdate.md)) and walk at
   7 m/s, which the test server accepts.
-- Not exercised live: a server's movement correction (the local test server
-  accepted a 60 m/s walk). The client handles the
-  correction (a `ServerEntityCommand` for our unit with `SetPosition` between two
-  `ServerMovementControl`s), which is covered by unit tests only.
+- Casting: `cast <index>` sends 0x009A CastAbilitySlot, `press <index>` 0x04DB AbilityButton down and up, and the server
+  answers both with 0x07FD / 0x07FF. The abilities are the location-4 records of 0x025E with the tiers of 0x01A0, and the
+  `Spell4` id a cast binds to is the one `Spell4.tbl` gives (`spell4BaseIdBaseSpell` + `tierIndex`). Damage (0x0937), a
+  refusal (0x07FC reason 158), a stopped cast (reason 257), a stun that interrupts the target's cast (0x087F state 0,
+  reason 34), Vulnerability with its timer (state 9), a cooldown (0x0804) and the target tagged by us (0x093E) came
+  through as `CombatEvent`s. Faction-219 creatures took no damage and a faction-218 one (Creature2 52367) did, as
+  `Faction2Relationship.tbl` has it (`spec/rules/creature-presentation.md` §3.4).
 
-Casting (on the test server, 2026-12-14): `abilities` lists the ability list
-the server gave (the location-4 records of 0x025E, tiers from 0x01A0),
-`target nearest` / `approach` pick and walk up to a unit, and `cast <index>`
-sends 0x009A CastAbilitySlot (`press <index>`: 0x04DB AbilityButton down and
-up). The server answers both with 0x07FD / 0x07FF, and the `Spell4` id the
-cast binds to matches the one resolved from `Spell4.tbl` (`spell4BaseIdBaseSpell`
-+ `tierIndex`). Hostility follows `Faction2Relationship.tbl` (the unit's
-faction from 0x0262 `+0xd4` against the players' parent faction 165, level 0 =
-hostile, 10 = friendly; **PROVISIONAL**, read from this result rather than the
-binary): the faction-219 creatures near the spawn are friendly
-and took no damage, while a faction-218 creature (Creature2 52367) did.
-Against it, ability 23148's chained spell 38767 hit six times for 11 and
-0x0937 took its health from 452 to 386; its own spell 54518 showed a cast bar
-and hit us through our shield, and a refusal (0x07FC reason 158) and a stopped
-cast (reason 257) came through as `CombatEvent`s. With the 0x093E codec
-(`tools/gen_wire.py`) the creature reads as tagged by us; ability 23173 stunned
-it (0x087F state 0 with its effect, interrupting its cast with reason 34) and
-applied Vulnerability (state 9) with its timer, and its 24 s cooldown arrived as
-0x0804. The test server sent no 0x0908 / 0x0909 for the creature, so targets
-and the threat list are covered by unit tests only.
+Covered by unit tests only: a server's movement correction (an 0x0638 for our unit with `SetPosition` between two
+0x0636s; the test server accepts even a 60 m/s walk), and targets and the threat list (it sent no 0x0908 / 0x0909 for
+the creature).
 
-Not done in the headless client: the player is a point with no physics. It
-keeps the height the server gave it, with no terrain following or collision.
-The windowed client collides (`crates/client/src/collision.rs`, "Collision"
-below). The `time` field is ms since
+The headless player is a point: it does not collide or fall. `goto`, `approach` and the walk to a unit follow a way over a
+walkable grid baked of what the window client collides with (`nav_worker.rs`), at the height of its floors, and go
+straight when there is none; `move` and `forward` are always straight. The `time` field is ms since
 world entry (**PROVISIONAL**: the real client's time base is not traced).
 
 ## Windowed client in the world
 
-On `ChangeWorld` the windowed client (`play.rs`) reads the World.tbl row
-(`world::WorldDef`), streams the map's tiles around the player on background
-threads (`world::Streamer`: the `.area` file, its terrain mesh, then each new
-prop model with its textures decoded), shows the world's `screenPath` picture
-with a progress bar until the tiles around the spawn and their props are
-uploaded and `ServerPlayerEnteredWorld` has arrived, then draws the world
-(`scene/world_view.rs`) instead of the PreGame scenes, with the player's
-character (the costume character select showed, from the same background
-loader, `App::sync_world_character`) standing at the player's position. W/S/A/D walk relative to
-the camera, a mouse drag turns it, the wheel zooms (`spec/rules/camera.md`); position and facing go to
-the server as the headless client sends them.
+On 0x00AD the windowed client (`play.rs`) reads the World.tbl row (`world::WorldDef`) and streams the map's tiles
+around the player on background threads (`world::Streamer`: the `.area` file, its terrain mesh, then each new prop model
+with its textures decoded). The loading screen stays until the tiles around the spawn, their props and clutter and the
+first sky are up and 0x0061 has arrived (it gives up on the props after 90 s). Then the world is drawn
+(`scene/world_view.rs`) with the player's character in it. Input goes to the in-game UI first and the world gets what no
+window took, as the game's input actions (`spec/rules/key-bindings.md`), with the client's camera
+(`spec/rules/camera.md`); position and facing go to the server as the headless client sends them.
 
 ```sh
 # No server: enter a world at a position (Everstar Grove start) and capture it.
@@ -274,87 +227,75 @@ OPENSTAR_WORLD="990 -771.823 -904.2852 -2269.56 2.0" OPENSTAR_WORLD_CAMERA="30 0
 OPENSTAR_CAPTURE=world.ppm openstar
 ```
 
-Checked offline on world 990 (2026-12-13): 11 tiles, 4 230 props, 355 models;
-the props stand on the terrain. Since run against the test server ("Other units" below).
+`openstar --dump-spawn <world> <x> <y> <z>` reports a position's tile, terrain height and `chunkBounds`;
+`--dump-change-world` prints the same for the server's spawn.
 
-What is ours, not the client's (**PROVISIONAL**):
-
-- Whole tiles are loaded by the client's default view distance (640, see
-  "Tile streaming"), not cell by cell; the far plane is the same distance, and
-  no `_Low` terrain is drawn past it.
-- The skies: those at the player's position, by their weights in the cell (`world_sky.rs`, `spec/rules/weather.md` §4 and
+- **Tiles.** Whole tiles are loaded by `lod.viewDistance` (640 by default, see "Tile streaming"), where the client goes by
+  cells, and of the props and buildings they place those that a cell within that distance names (`near.rs`;
+  `spec/rules/textures.md` §7). Past it the `_Low` tiles give the shape of the land (`spec/rules/fog.md` §5).
+- **Skies.** Those at the player's position, by their weights in the cell (`world_sky.rs`, `spec/rules/weather.md` §4 and
   §6), at the time of 0x0845, or 06:00 before it is known.
-- Terrain shading: the four layer colour maps blended and tinted as below
-  ("Ground textures"), lit by the sky's SH and sun only (no normal maps,
-  parallax or the client's land shader, which is stripped).
-- The player's figure turns by yaw + π (the model faces +z; checked on
-  screen) and collides with the terrain and the props' collision meshes
-  (below, "What we build"). Other units are drawn as "Other units" below
-  says.
-- Movement sequences (below) blend as the client's do, but play at their
-  authored speed whatever the walking speed, and the controls that pick
-  them are ours.
-- `chunkBounds` are logged, not applied: every tile in range is loaded.
-- The `.i3` and `.dgn` placements are the buildings, few among the records but the largest things in a town (`Art\Structure\...`, e.g. Illium's
-  Protostar Housing Extravaganza and its Government building). `structure.rs` reads one on the loading threads as the
-  models it is made of: each sector of the structure in the look the record names, the structure's own props, and
-  those of the one dressing shown (`spec/rules/structure-i3.md`, `structure-dgn.md`). A sector becomes a model, its
-  ranges the submeshes, and goes through the props' path (`LayeredMaterials::Structure`); it is culled by its bounds,
-  back faces too. A building is read once for all placements that show the same, a sector once for each look.
-  Checked offline (2026-12-24): the Housing Extravaganza (world 22) and
+- **The in-game addons** start once 0x0061 has come
+  (offline: with the world) and draw over the world once the loading screen
+  goes (`lua_host.rs`, `ingame_ui.rs`). **PROVISIONAL**: one `DefaultStratum`
+  stratum, and the UI stays loaded across world changes.
+
+### Buildings
+
+The `.i3` and `.dgn` placements are the buildings, few among the records but the largest things in a town
+(`Art\Structure\...`, e.g. Illium's Protostar Housing Extravaganza and its Government building). `structure.rs` reads one
+on the loading threads as the models it is made of: each sector of the structure in the look the record names, the
+structure's own props, and those of the one dressing shown (`spec/rules/structure-i3.md`, `structure-dgn.md`). A sector
+becomes a model, its ranges the submeshes, and goes through the props' path (`LayeredMaterials::Structure`); it is culled
+by its bounds, back faces too. A building is read once for all placements that show the same, a sector once for each look.
+
+- Checked offline (2026-12-24): the Housing Extravaganza (world 22) and
   `STR_Building_SanctuaryCommonB_Construction_000.i3` (world 51, 4084.6, -1056.3, -4025.6) stand on the shadows the map
-  has baked for them.
-  The player collides with a structure's triangles that have bit `0x02` (`spec/rules/structure-i3.md` §3.2), the
+  has baked for them, and a walk into the Housing Extravaganza's wall stops at it.
+- The player collides with a structure's triangles that have bit `0x02` (`spec/rules/structure-i3.md` §3.2), the
   walls that are never drawn among them, and with a building's props as with a map's; a prop or building whose
-  placement has flag `0x40` is passed through (`FUN_140379200`). Checked offline (2026-12-24): a walk into the Housing
-  Extravaganza's wall stops at it. A prop's collision trees are all taken, whichever keyed parts it shows.
-  The camera is kept out of other triangles than a mover (`spec/rules/camera.md` §7): the drawn ones of the props'
+  placement has flag `0x40` is passed through (`FUN_140379200`).
+- The camera is kept out of other triangles than a mover (`spec/rules/camera.md` §7): the drawn ones of the props'
   submeshes marked for it and a structure's with bit `0x04` (`collision::ViewTriangles`), of props without flag
   `0x20`. **PROVISIONAL**: a model's are skinned as its sequence starts, not as it plays, and units are not taken.
-  The rooms are lit by their own skies and lights (`spec/rules/structure-i3.md` §4 and §6).
-  Not done: portals (every sector and prop in view is drawn), the details that colour a structure's
-  materials (kinds 3 and 4), and material flag 0x1. A prop's own colour (`+0x50` of a map's record) is drawn,
-  with its groups' or its building's. A prop's model is drawn with its render states too, at the time
-  of the sequence it loops: the tutorial's force field (`PRP_Door_Generic_Forcefield_000.m3`) hides most of itself by them and
-  is a solid white wall without. The records of `.m3` props have details as well, which are not read: in the tutorial's map
-  1,201 colour a material (kind 3, plants for the most part), 1 adds a colour (4) and 31 name a sequence (5). Nor is the opacity
-  of a prop's record taken for its model, only for its lights. **PROVISIONAL**: blend 7 is drawn as blend 2, and the depth bias
+- The rooms are lit by their own skies and lights (`spec/rules/structure-i3.md` §4 and §6).
+- Not done: portals (every sector and prop in view is drawn), the details that colour a structure's
+  materials (kinds 3 and 4), and material flag 0x1. **PROVISIONAL**: blend 7 is drawn as blend 2, and the depth bias
   of -8 on what lies on another surface is in our depth format's units.
+
+### Props
+
 - A prop record's `+0x04` names the group it belongs to, a record of type 4 with no model, and such a member's
   scale, rotation and position are in the group's frame (about a tenth of `Map\Western`'s props). `openstar-vfs`
   puts them into the world's as it reads a tile (`area::place_members`), up the whole chain where a group is in a
   group, as the client walks it (`FUN_1402e3710`). **PROVISIONAL**: the order of scale and rotation, as every group
   seen has scale 1.
-- The in-game addons start once the server says `ServerPlayerEnteredWorld`
-  (offline: with the world) and draw over the world once the loading screen
-  goes (`lua_host.rs`, `ingame_ui.rs`). Input goes to the UI first; the
-  world gets what no window took. **PROVISIONAL**: one `DefaultStratum`
-  stratum, and the UI stays loaded across world changes.
+- A prop's own colour (`+0x50` of a map's record) is drawn, with its groups' or its building's, and its model with its
+  render states, at the time of the sequence it plays: the tutorial's force field
+  (`PRP_Door_Generic_Forcefield_000.m3`) hides most of itself by them and is a solid white wall without.
+- The records of `.m3` props have details as well, which are not read: in the tutorial's map
+  1,201 colour a material (kind 3, plants for the most part), 1 adds a colour (4) and 31 name a sequence (5). Nor is the
+  opacity of a prop's record taken for its model, only for its lights.
+
+### Memory
+
 - Tiles and placements are freed as they go out of range. What they and the units
   show (models with the textures they share, humanoids' figures, held items, spell
   effect models, ground layers, the textures of water, clutter and particles, cloud
   models) stays for a while after the last use, 60 s down to
   none by how full the device is, and is read again when it is next wanted
-  (`scene/evict.rs`, `gpu_memory.rs`). Kept for the world's life, two places of
-  world 51 filled a 12 GiB card (2026-12-26). The client takes nine tenths of
+  (`scene/evict.rs`, `gpu_memory.rs`). The client takes nine tenths of
   the budget the OS gives it (`VK_EXT_memory_budget`), which other programs lower.
   When an allocation fails or is past that, all that is not
   in use goes and what failed is made once more; the log says so once a kind and
-  minute, and neither the world nor the UI ends for it. Each texture is decoded once while it stays, on up
-  to 8 threads; world 990 loads offline in about 4.5 s (2026-12-20).
+  minute, and neither the world nor the UI ends for it.
 - The models' textures are uploaded once each and shared (`TextureCache` in
   `scene.rs`), with their stored mips and in DXT blocks as the client has them
-  (`spec/rules/textures.md`). A copy per model ran out of device
-  memory in world 22 (at −3189, −913, −704; 2026-12-20, 12 GiB card):
-  4741 uploads of 11.1 GiB for 1532 textures of 4.2 GiB. Shared, that spot
-  loads with 5.2 GiB in use. That was with RGBA8 and one level. By the files' sizes
-  (`openstar --texture-memory`) the placed models' textures of world 51 come to
-  5,198 MiB so at the lake (4160, -640) and 1,730 in blocks with their mips, and
-  to 6,486 and 2,193 in Thayd (3984, -2300).
-- Of what the tiles place, the models are read of the props that are near: a cell
-  of 32 m that names them is within `lod.viewDistance` (`near.rs`;
-  `spec/rules/textures.md` §7). At the lake that leaves 1,325 MiB of textures, in
-  Thayd 1,885.
+  (`spec/rules/textures.md`). A copy per model does not fit a 12 GiB card: in world 22 at (−3189, −913, −704) that is
+  4741 uploads for 1532 textures, 11.1 GiB against 4.2 as RGBA8 with one level. By the files' sizes
+  (`openstar --texture-memory`) the textures of all models the tiles place in world 51 come to
+  5,198 MiB as RGBA8 at the lake (4160, -640) and 1,730 in blocks with their mips, and
+  to 6,486 and 2,193 in Thayd (3984, -2300); those of the props that are near, which alone are read, to 1,325 and 1,885.
 - A texture of 1 MiB and more has an allocation of its own, given back with it, and
   the rest shares blocks of 64 MiB (`gpu_memory.rs`).
 
@@ -367,14 +308,11 @@ with its creature model (`spec/rules/creature-presentation.md` §2): the
 `Creature2DisplayInfo` row the server sent (`display_info_id`, packet
 `+0x118`), its `assetPath` with the submeshes its `modelMeshId00..15` switch
 on (the costume's geoset gating), at `Creature2.modelScale *
+on (the costume's geoset gating), at `Creature2.modelScale *
 Creature2DisplayInfo.scale`, facing `SetRotation`'s yaw. Each display's model
 streams in once, on the world's loader threads, under the key
-`display:<id>`. `HiddenSpell`, `Trigger` and `Camera` units are not drawn.
-
-Checked live on world 990 (2026-12-16, `OPENSTAR_AUTO_LOGIN`): 145 units
-registered at the Everstar Grove start; the birds, the small critters and the
-Thrasher Ferns of the Scientist mission stand where the server puts them
-(compared against a capture with `OPENSTAR_HIDE_UNITS=1`).
+`display:<id>`. `HiddenSpell`, `Trigger` and `Camera` units are not drawn. Checked live on world 990 (2026-12-16): the
+birds, the small critters and the Thrasher Ferns of the Scientist mission stand where the server puts them.
 
 Humanoid units are drawn as costumed figures:
 
@@ -391,57 +329,39 @@ Humanoid units are drawn as costumed figures:
 
   A display's slot is its `ItemDisplay.item2TypeId`'s `Item2Type.itemSlotId`.
 - **Assembly.** `costume::assemble_appearance` builds the figure on a worker
-  thread, once per distinct appearance, under the key `costume:<hash>`. The
-  world view poses it with the 150 `Default_Stand` loop and draws it at every
-  unit with that appearance.
+  thread, once per distinct appearance, under the key `costume:<hash>`. Every unit with that appearance is drawn with
+  it, in a pose of its own.
 - **Gear.** Armour pieces are the displays' `skinnedModel`, named per wearer
   (`AMR_X_Chest.M3` → `AMR_X_Chest_Mordesh_M.m3`). They are textured from an
   armour atlas composited like the skin one, from the `armorColorMap` region
   crops (`Armor_*` regions, component map 1) with the three-channel armour
-  dyes (see CHARACTERS.md).
+  dyes (see CHARACTERS.md). **PROVISIONAL**: the component layout, the only one that holds those regions (10).
+- **Creature models** hold their items' object models, the outfits' weapons
+  (`spec/rules/creature-presentation.md` §2.2).
 
-Checked live on world 990 (2026-12-16): 17 distinct humanoid appearances
-(Mordesh and Aurin NPCs) assembled and drawn in their outfits; one stands
-inside a Thrasher Fern.
+**PROVISIONAL**, not done:
 
-**PROVISIONAL**, not done yet:
-
-- **Displays.** Skin FX.
-- **Creature item visuals.** Creature displays hold their items' object models;
-  the skin and skinned items of a creature display that names a race are left out.
-- **Weapons and held items.** `Creature2.itemIdDisplayItemRight` and the items'
-  attached models (`attachedModel`).
-- **Bodies.** The player bone sliders.
-- **Movement.** Pitch and roll. Units move between commands and along
+- **Displays.** Skin FX, and the skin and skinned items of a creature display that names a race.
+- **Items.** `Creature2.itemIdDisplayItemRight` and the items' attached models (`attachedModel`).
+- **Movement.** Units move between commands and along
   `SetPositionPath` paths (`unit_track.rs`); curved and looping paths are walked
   as straight one-shot ones, and splines and velocities are not played.
-- **Offsets.** The hover and fly offsets.
-- **Animation.** The hover and fly sequences.
-- **Culling and fade.** Back-face culling of creature models, a fixed culling
-  sphere for figures, and the AOI fade.
-- **Underwear.** The rule that drops the underwear under chest and legs gear.
-- **Armour layout.** Which component layout the armour regions use (the only
-  one that holds them, layout 10, is taken).
+- **Hovering and flying.** Their ground offsets and sequences.
+- **Culling and fade.** Back faces of creature models are drawn, a figure's culling
+  sphere is a fixed one, and the AOI fade is missing.
 
 ### Player animation
 
 M3 `sequence_id` is the `ModelSequence.tbl` ID: every playable body (all
 races, both sexes; `costume::tests::body_sequences`, ignored, needs game data)
 carries 150 `Default_Stand`, 152 `Default_Run`, 153 `Default_Walk` and 154
-`Default_WalkBackwards` as loops, 0.67–1.27 s long. `play.rs` plays 150
-standing, 152 moving forward, 154 moving backward (facing away from the
-camera) and 7544/7545 `Default_StrafeLeft`/`Right` moving sideways (the Aurin
-female body has them; a body without them turns and runs). A model lacking a
-sequence follows the row's `FallBackID` chain (153 → 152). In combat, and for
-2 s after a cast, it plays the combat ones instead: 151 `Default_Ready`
-standing, 7669..7673 moving and landing, each through
-`ModelSequenceByWeapon.tbl` (`spec/rules/spell-animation.md` §4.1). Checked offline
-with `OPENSTAR_WORLD_HOLD` and the scene's debug log (150 → 152 holding W,
-150 → 154 holding S+D, 150 → 7545 holding D).
+`Default_WalkBackwards` as loops, 0.67–1.27 s long. Which one the legs play, standing, moving, in combat and in stealth,
+is in `spec/rules/locomotion.md` §5 and `spec/rules/spell-animation.md` §4.1 (`play.rs`, `openstar_rules::locomotion`). A
+model lacking a sequence follows the row's `FallBackID` chain (153 → 152).
 
 Standing, the body stays where it was while the facing turns, the chest following by the poses 2 and 3
-(`scene/poses.rs`), until `Default_ShuffleLeft` / `Right` steps it round (`spec/rules/locomotion.md` §5.2). Checked
-offline with `OPENSTAR_WORLD_TURN`.
+(`scene/poses.rs`), until `Default_ShuffleLeft` / `Right` steps it round (`spec/rules/locomotion.md` §5.2).
+`OPENSTAR_WORLD_HOLD` and `OPENSTAR_WORLD_TURN` show both offline.
 
 Blending (`scene.rs`, `Animator`):
 
@@ -452,14 +372,14 @@ Blending (`scene.rs`, `Animator`):
   layers under one that is fully in are dropped. Past four layers, the one
   with the least share goes (`FUN_1402f80c0`). Bones are blended in local
   space before the hierarchy (rotations slerped, `FUN_140307280` /
-  `FUN_1401b1ee0`; scales and translations lerped, **PROVISIONAL**: those
-  two bodies were not read).
+  `FUN_1401b1ee0`; scales and translations lerped, **PROVISIONAL**).
 - The blend time is the sequence's own: the `u16` at offset 0x0A of its
   112-byte M3 animation record (`Animation::blend_ms`), unless the caller
   gives one. Every playable race's 150, 152, 154 and 7544 carry 150 ms. Back
   to 150 `Default_Stand` the client passes `GameFormula.tbl` row 270
   `dataint0` (250 ms) when the figure comes to a stop, and so do we. The client also shortens a blend by
-  playback speed (× min(1, 1/|speed|)); ours always play at speed 1.
+  playback speed (× min(1, 1/|speed|)), and plays a moving loop at the unit's speed over the sequence's own
+  (`spec/rules/locomotion.md` §5.3). Neither is done: the legs' sequences play at speed 1 here.
 - Starting to run from standing plays 1589 `Default_Run_Start` once
   (movement state 0x25, `FUN_14046cdc0` / `FUN_14046ecc0`); walk and
   sprint have 7851 / 5614. No playable race's body carries any of them, or
@@ -483,8 +403,8 @@ A spell plays its sequences on its caster and targets (`spec/rules/spell-animati
 `cast_anim.rs` turns the spell messages into plays, fitted to each unit's weapon,
 and `scene/actions.rs` plays them over the legs' sequences, bone by bone. Every
 unit, creature or humanoid, has its own pose. The spell's effect models and their
-particles (`spell_fx.rs`, `particles.rs`), its missiles (`spell_missile.rs`) and its
-sounds (`unit_sound.rs`) play too. Beams and revolvers are not drawn.
+particles (`spell_fx.rs`, `particles.rs`), its missiles, beams and revolvers (`spell_missile.rs`,
+`spec/rules/spell-visuals-and-beams.md` §6) and its sounds (`unit_sound.rs`) play too.
 
 `OPENSTAR_WORLD_CAST=<Spell4 id>` casts a spell on the player over and over in an
 offline world (39116, Healing Torrent, has a cast loop and a release), and the log
@@ -563,9 +483,14 @@ From `WildStar64.exe` (Ghidra):
 | 27 | 4096 | 64 × 64 u8 | which of its four clutters each layer grows, two bits a layer (`spec/rules/clutter.md` §3) |
 | 28 | 16 | 4 u32 | `WorldZone` ids; with no zone map, the first is the whole cell's |
 
-After the fields come tagged chunks (`[tag u32][size u32][data]`): `PROP`, `curD`, `wbsP` and `WAtG`, the lakes, rivers and
-falls over the cell, as triangle meshes with their own layers (`FUN_1402e5720`, `area::water`; layout in
-`spec/rules/water.md` §1). `vfs_ls <Patch> water:Map/Eastern` lists a map's.
+After the fields come tagged chunks (`[tag u32][size u32][data]`): `PROP` (the ids of the placements that stand in the
+cell), `curD`, `wbsP` and `WAtG`, the lakes, rivers and falls over the cell, as triangle meshes with their own layers
+(`FUN_1402e5720`, `area::water`; layout in `spec/rules/water.md` §1). `vfs_ls <Patch> water:Map/Eastern` lists a map's.
+
+Other sizes, bits 8–31: 4225, 2178, 4, 578, 1, 4624, 2312, 8450, 4096, 2312
+(×5), 1, 16, 16900, 8, 8450, 21316, 4096, 16, 8450, 8450, 2312.
+WorldLayer rows give `colorMapPath` (+0x28) and `normalMapPath` (+0x30);
+how `metersPerTextureTile` reaches the shader is not traced.
 
 ### The zone under the player
 
@@ -575,8 +500,8 @@ The client reads the player's zone from the cell under the unit
 - The unit's terrain query (`FUN_14036d040` → `FUN_140388a30`, flag 0x2000)
   asks the tile (vtable `+0xc0`, flag 0x80) and stores the zone at unit
   `+0x17e8`. **PROVISIONAL**: that the out buffer is unit `+0x1740` is
-  inferred from the offsets. An interior structure that contains the point
-  overrides the terrain (not built).
+  inferred from the offsets. The room of a building that contains the point goes before the terrain
+  (`FUN_1402d1210`, `spec/rules/structure-i3.md` §4; `WorldSession::player_zone`).
 - The sample is the 32-unit cell's 64 × 64 zone map at `floor(local * 2)`,
   clamped to 63, the indexing `FUN_140387910` uses for water.
 - `FUN_14053a990` (world frame update) compares that zone with world
@@ -587,11 +512,6 @@ The client reads the player's zone from the cell under the unit
 - Checked on the live server: the terrain zone at the spawn matched the zone
   the server reported for two characters (worlds 990 and 1387), and walking
   in headless mode raised `SubZoneChanged` for each zone crossed.
-
-Other sizes, bits 8–31: 4225, 2178, 4, 578, 1, 4624, 2312, 8450, 4096, 2312
-(×5), 1, 16, 16900, 8, 8450, 21316, 4096, 16, 8450, 8450, 2312.
-WorldLayer rows give `colorMapPath` (+0x28) and `normalMapPath` (+0x30);
-how `metersPerTextureTile` reaches the shader is not traced.
 
 ## Ground textures
 
@@ -617,34 +537,35 @@ How the client's ground is drawn (`world.rs`, `scene/world_view.rs`,
   (2, 1, 0, 0) (`FUN_1403613f0`; `spec/rules/sun-shadows.md` §5).
 - **The land's light.** `LandPS` writes the G-buffer, so the land is lit as a model is (`ARCHITECTURE.md`, "Deferred
   sun-and-sky light") and by the models' lights. Its two lighting ids are cb0[2].xy, the map's (`FUN_1403613f0`): those of
-  `<TerrainPresetId ID0= ID1=>` in the `.map` file (`0x1402dbf30`), else 2 and 3 (`0x140af0748`). Of the files looked at only
-  `HalloftheHundred.map` has it, 62 and 63, which we do not read. The layers' normal maps' blue mixes the two (o1.z); it is the same all over
-  a map, 1 in most, so one number is kept for each layer. **PROVISIONAL**: no normal maps otherwise, and no gloss
-  (the colour maps' alpha times a factor of the layer's).
-- Layer colour maps get a CPU box-filtered mip chain (the `.tex` mips are not
-  read).
+  `<TerrainPresetId ID0= ID1=>` in the `.map` file (`0x1402dbf30`), else 2 and 3 (`0x140af0748`). Arcterra's and the Hall
+  of the Hundred's have it, 62 and 63, which we do not read. The layers' normal maps' blue mixes the two (o1.z); it is
+  the same all over a map, 1 in most, so one number is kept for each layer. **PROVISIONAL**: no normal maps otherwise
+  (nor `HeightScale` and `Parallax*`), and no gloss (the colour maps' alpha times a factor of the layer's).
 
 ## Collision (traced)
 
-From `WildStar64.exe` (Ghidra) and the shipped models. Not implemented yet.
+From `WildStar64.exe` (Ghidra) and the shipped models.
 
 ### The data: an M3 collision mesh
 
 Every `.m3` carries collision geometry in header slot **0x490** (`u64` count,
-`i64` offset, like the other slots), which `m3.rs` does not read yet. The
+`i64` offset, like the other slots; `vfs::m3::CollisionMesh`). The
 client's M3 loader `FUN_14030cac0` fixes it up in `FUN_14030f5b0` (0x40-byte
 records) and `FUN_14030aab0` (each record's four arrays). A record:
 
 | Offset | Array | Element |
 |---|---|---|
-| 0x00 | trees | 16 B: `u32` first node, `u32` first index, `u32` index count, `u16` geoset id (0xFFFF = always), `u16` kind 0–4 (meaning unknown) |
+| 0x00 | trees | 16 B: `u32` first node, `u32` first index, `u32` index count, `u16` geoset id (0xFFFF = always), `u16` the material it is of, an index into the model's: a ray that hits it reports that one's first layer's surface (`0x1402fee80`); 0–4 in the shipped models |
 | 0x10 | vertices | 12 B: `f32` x, y, z in model space |
 | 0x20 | indices | `u32`, three per triangle |
 | 0x30 | nodes | 20 B: `f32` split, `u32` first index, `u32` index count, `u32` left, `u32` right |
 
-Offsets are from the end of the record array (record + 0x40 × count; checked
-on single-record files). Header **0x4B0 / 0x4C0** hold the collision mesh's
-bounds (min, max); all zero when there is no mesh.
+Offsets are from the end of the record array (record + 0x40 × count).
+Header **0x4B0 / 0x4C0** hold the collision mesh's bounds (min, max); all zero when there is no mesh.
+
+Header slot **0x4A0** lists the sequences that have a record of their own
+(`u16` id, `u16` record; `0x140300d1c`): a gate's mesh is another when it
+stands open. The instance's `model + 0x138` is the one in use.
 
 The nodes form a kd-tree per tree entry: the split axis cycles x, y, z with
 depth, a node keeps the triangles that straddle its plane, a child index of 0
@@ -659,9 +580,7 @@ index is in range, the node ranges add up to the index count, and the
 recovered axes cycle with depth. The meshes are much simpler than the
 render geometry (a 15 m rock: 321 vertices, 638 triangles). Of 60 random
 `Art/Prop` and `Art/Structure` models, 49 have a mesh; grass, bones and
-effects have an empty record. A few models have two records with the same
-counts; which one is used comes from a per-instance index (`model + 0x138`;
-**PROVISIONAL**: a state or LOD).
+effects have an empty record.
 
 A tree is skipped when its geoset is hidden (`FUN_1402fd530` looks the id up
 in the geoset table at header 0x200), so a building's collision follows the
@@ -680,8 +599,8 @@ through slot 0x1A0, `FUN_14036b8d0(box, flags, out, exclude)`:
 | 0xF800 | dynamic objects (units) with a model |
 
 A prop gives its collision mesh (model flag 4) when the query has a bit of
-0x7C0 set and the prop answers yes at vtable +0x120 (not traced: probably
-"has collision"); 0x80–0x600 also compare per-prop flags (+0x168). Model
+0x7C0 set and the prop answers yes at vtable +0x120 (**PROVISIONAL**: `0x14037a1c0`, whether its flag 0x40 is clear,
+`spec/rules/doors-and-barriers.md` §2); 0x80–0x600 also compare per-prop flags (+0x168). Model
 flags 1 and 2 select the render submeshes instead.
 
 Terrain collision triangles are built per 2-unit quad as **four** triangles
@@ -727,14 +646,13 @@ meshes and units that collide.
   sweep (`0x1407b7053` to `0x1407b70c0`: `(centre - a) . ((b - a) x (c - a)) < 0`), and the sweep also skips one
   the move goes along or away from. The maps rely on it: the invisible
   `Collision_Plane` props are walls one way only. The one across the tutorial's
-  finish line let the real client's hoverboard through at x 46.6, where it
+  finish line lets the real client's hoverboard through at x 46.6, where it
   reaches from 43.9 on (recorded 2026-12-24): the player gets down into the pit
   and not back up. The headless walker's grid has no such walls: it takes them
   as solid from both sides (**PROVISIONAL**), so it goes round them.
 - Steps (`FUN_1407ba0d0`): rise by **⅔ of the vertical radius** (a third of
   the height), move across, drop back down, and keep it if the progress
-  ratio passes a caller's threshold; +0x110 / +0x114 bound the result
-  (**PROVISIONAL**: slope limits).
+  ratio passes a caller's threshold.
 - `FUN_1407bc630` reports the shape wedged (two or more contacts);
   `FUN_1407bc770` is a debug draw of contacts and cached triangles.
 
@@ -743,63 +661,38 @@ The step's threshold is the share of the wanted move that plain sliding got
 taken only when it gains at least as much as sliding would. Each step phase
 is a straight move to the first hit, not a slide.
 
-Not traced yet: the unit code that fills the mover's position and
-calls it each frame, gravity and falling, the slope limit values, and the
-props' "has collision" answer.
+What fills the mover each frame (`FUN_1403a25c0`), its gravity (32), falling, grip and the slopes it holds on (+0x110 and
++0x114, the tangents of 50° and 45°) are in `spec/rules/key-bindings.md` §6.7. A step is
+dropped where the shape would slide by the same frictions, with 45° only for one that slides already
+(`0x1407ba3b9..0x1407ba456`).
 
 ### What we build (`crates/client/src/collision.rs`)
 
 - `m3::CollisionMesh` reads slot 0x490 (all records). The kd-tree walk
-  visits the sides of each split that the query box reaches. Props use their
-  first record, with every tree enabled. Geoset visibility is not
-  tracked yet.
-- Header slot 0x4A0 lists the sequences that have a record of their own
-  (`u16` id, `u16` record; `0x140300d1c`): a gate's mesh is another when it
-  stands open. A prop of a `.dgn` whose details name a sequence (kind 5,
-  `spec/rules/structure-dgn.md` §4.2) stands in it, mesh and all
+  visits the sides of each split that the query box reaches. A model collides by its
+  first record, with every tree enabled: geoset visibility is not tracked.
+- A prop of a `.dgn` whose details name a sequence (kind 5,
+  `spec/rules/structure-dgn.md` §4.2) stands in it, with the mesh that goes with it by slot 0x4A0
   (`world::prop_key`); the tutorial's docking bay has its gate open that way.
-  A map prop's own details are not read yet, and a unit bound to a prop
-  (`spec/rules/doors-and-barriers.md`) does not move it.
-- `CollisionWorld` holds the drawn props of the loaded tiles, and the sectors and props of the buildings they
-  place, bucketed on a
-  32-unit grid once their model has arrived. Terrain triangles come from the
+  A prop that is a door to a unit (`spec/rules/doors-and-barriers.md`) collides while it is shut
+  (`CollisionWorld::set_doors`), but keeps the mesh it has.
+- `CollisionWorld` holds the props of the loaded tiles, and the sectors and props of the buildings they place,
+  bucketed on a 32-unit grid once their model has arrived. Terrain triangles come from the
   loaded cells' quad fans, with holes skipped. Units are not collided with.
-- `Mover` follows the traced shape, the 64-slide limit, the step height and
-  the step's threshold. The following are ours (**PROVISIONAL**):
-  - the player's box (0.8 wide, 1.8 high);
-  - gravity (20 u/s², at most 60 u/s);
-  - a 50° walkable slope. Steeper faces slide as if they were upright during
-    the walk, so walking into a cliff does not climb it;
+- `Mover` follows the traced shape, the 64-slide limit, the step height, the step's threshold, gravity and the slopes
+  that hold. Nothing sticks a unit to the ground: it flies off what falls away faster than it would fall. The following
+  are ours (**PROVISIONAL**):
+  - the player's box, 0.8 wide and 1.8 high where the client's is 1.6 and 2.6 (above), but on a hoverboard the
+    client's;
+  - the fastest fall, 60 u/s;
+  - a face steeper than 75° stops a walk as a wall; one between that and 50° is run up as a slide;
   - a step must land on a walkable face, judged by the face's slope and not
     the rounded edge contact. Its threshold is at least 0.2;
-  - what counts as touching the ground: within 0.015. The rest of the hold is the client's: nothing sticks a unit to the
-    ground, it flies off what falls away faster than it would fall (`spec/rules/key-bindings.md` §6.7);
+  - what counts as touching the ground: within 0.015;
   - it rests when it is wedged between steep faces;
   - a 0.005 skin distance, and a push out of triangles it starts inside.
 - `play.rs` holds the player still while the tile under it has not loaded,
   and resets the body when the server moves it.
 - Checked offline at Everstar Grove (`OPENSTAR_WORLD="990 -771.823
   -904.2852 -2269.56 2.0" OPENSTAR_WORLD_HOLD=w`): the figure walks up the
-  slope and stops at the foot of the cliff, grounded. Before the slope
-  handling, it stepped up the cliff face.
-
-## Next steps
-
-1. Interact with units: the activation table, the Interact key and what each
-   activation sends (`spec/rules/interaction.md`).
-2. Finish the other units ("Other units"): texture overrides, attached models,
-   and the hover and fly sequences.
-3. Streaming detail: load cell by cell as the client does, rather than whole
-   tiles ("Tile streaming").
-4. Terrain detail: the layers' normal maps (and `HeightScale`/`Parallax*`),
-   and bit 18's map. Also the time of
-   day from 0x0845 (`Units::time_of_day`), and the sky files'
-   weather (`spec/rules/weather.md`).
-5. The loading screen's 3D model (`screenModelPath`) and the client's
-   progress and tip textures.
-6. Collision: the parts of the ground controller not read yet (the step-up's
-   refusal of ground that slides, the vector at `+0x80`, the factors on the
-   friction), hide
-   collision trees with their geosets, and collide with other units.
-   The figure keeps its run sequence while
-   held against a wall.
+  slope and stops at the foot of the cliff, grounded.

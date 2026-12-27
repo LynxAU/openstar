@@ -81,7 +81,8 @@ that ends that exchange; the separate managers do. `[code][lua]`
 
 `GetCategoryTree` (`FUN_1404eae60`) lists the children of category 26 (51 on the test realms), each with its own
 children as `tGroups`. `FUN_1404f44e0` sorts each list by the category's priority (`+0x08`) with `0x140450ab0`: a plain
-unsigned comparison, so 0 comes first. **PROVISIONAL**: that equal priorities keep the manager's order, by id.
+unsigned comparison, so 0 comes first. Equal priorities keep the manager's order, by id: `FUN_14001fec0` sorts indices, and takes
+the lower index first where the comparison says equal (`0x14001ffa8`, `0x140020068`).
 
 The manager's list (`FUN_14044c170`) comes from 0x0988 alone. A category with no offers is listed with `nOfferCount` 0.
 

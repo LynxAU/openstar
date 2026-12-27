@@ -140,13 +140,6 @@ Type `15` (`GroupCurrency`) means one of the last three: `IsExchangeType` = item
 - The character's currencies come from 0x025E `currency_totals` (types `1..15` -> `world + 0x15f8..`) and 0x0919 types `0..13` (currency `type + 1`).
 - The account's come from 0x0966 / 0x0967 (types `4..18`). Types `1..3` are counted from account items.
 
-**Checked on the test server (2026-12-14, Openstar headless):**
-
-- 0x025E gave 13395 copper and `GetMoneyString` "1 Gold, 33 Silver, 95 Copper".
-- `!currency character add credits 12345` sent a 0x0919 type 0 with 25740.
-- `CanAfford` held for 1 Gold and failed for 1000 Gold.
-- The server sent no 0x0966 on entry.
-
 ### 1.4 What a CashWindow shows `[code]`
 
 `FUN_140506750` measures one amount: its denominations (§1.3) largest first, each taking 2, its count's text width and the 16-pixel coin (`DAT_140c46108`). With the window's skip-zero flag (the forms' `SkipZeroes`) a denomination with none is left out, but the smallest is kept when nothing else was, so a zero amount of credits shows `0` and the copper coin. `GetDisplayWidth` (`FUN_140508000`) adds the second amount when it has one, and a spacer after each.
@@ -289,7 +282,7 @@ $$\text{maxDurability} = P + \text{GameFormula}[559].\text{dataint01} = \mathbf{
 ## 5. Salvaging, Loot Pinatas, & Premium Reward Modifiers `[code][table][lua]`
 
 - **Salvaging (`ImprovedSalvage.lua`, `ItemQuality.tbl`, `Item2Family.tbl`) `[code][table][lua]`**:
-  - An item is salvageable when its `Item2` / `Item2Family` flags permit salvage and the item is in the player's inventory.
+  - Which items are salvageable (`FUN_1403d67d0`) is in [item-data.md](item-data.md) §7.1 (`bSalvagable`).
   - `ItemQuality.salvageCritChance` (`+0x04`) is `0%` for Inferior/Average (`ID 1..2`) and **`5%` (`0.05`)** for Good through Artifact (`ID 3..7`).
 - **Visual Ground Loot (`LootPinataInfo.tbl` & `LootSpell.tbl`, `FUN_1404422f0`) `[code][table]`**:
   - When the server sends [0x07F2 LootList](../protocol/0x07F2-LootList.md), `FUN_1403da850` matches `(item2Id, item2TypeId, item2CategoryId, item2FamilyId, virtualItemId, accountCurrencyTypeId)` against `LootPinataInfo.tbl` (indexed by `FUN_1404422f0`) to pick the 3D drop creature (`creature2IdChest`); `ItemQuality.visualEffectIdLoot` (`13824..13828, 36451`) is the coloured effect it holds. The order of the match and the rest of the drop's life are in [creature-presentation.md](creature-presentation.md) §5.3.

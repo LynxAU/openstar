@@ -146,19 +146,19 @@ The client's Con Manager singleton (`DAT_140c65a10`, vtable `0x140b68f28`, initi
 
 In Build 16042, `LevelDifferentialAttribute.tbl` has 9 contiguous rows covering `[-4, +4]`:
 
-| `ID` (`conId`) | `levelDifferentialValue` ($\Delta L$ Range) | Con Name (`localizedTextId`) | Stock UI Con Color (`TargetFrame.lua`) `[lua]` | `questXpMultiplier` (`+0x0c`) `[table]` |
+| `ID` (`conId`) | `levelDifferentialValue` ($\Delta L$ Range) | Con Name (`localizedTextId`) | Stock UI Con Color (`ConTrivial` .. `ConImpossible` of `ApolloColors.xml`, `TargetFrame.lua`) `[lua]` | `questXpMultiplier` (`+0x0c`) `[table]` |
 |---:|---|---|---|---:|
-| `1` | `<= -4` (clamped to `-4`) | Trivial (`295458`) | Grey (`ff666666`) | `1.0` |
-| `2` | `-3` | Inferior (`295459`) | Green (`ff00ff00`) | `1.0` |
-| `3` | `-2` | Minor (`295460`) | Cyan (`ff00ffff`) | `1.0` |
-| `4` | `-1` | Easy (`295461`) | Blue (`ff8080f0`) | `1.0` |
+| `1` | `<= -4` (clamped to `-4`) | Trivial (`295458`) | Grey (`ff7d7d7d`) | `1.0` |
+| `2` | `-3` | Inferior (`295459`) | Green (`ff01ff07`) | `1.0` |
+| `3` | `-2` | Minor (`295460`) | Cyan (`ff01fcff`) | `1.0` |
+| `4` | `-1` | Easy (`295461`) | Blue (`ff597cff`) | `1.0` |
 | `5` | `0` | Average (`295462`) | White (`ffffffff`) | `1.0` |
 | `6` | `+1` | Moderate (`295463`) | Yellow (`ffffff00`) | `1.0` |
-| `7` | `+2` | Tough (`295464`) | Orange (`ffff8050`) | `1.0` |
+| `7` | `+2` | Tough (`295464`) | Orange (`ffff8000`) | `1.0` |
 | `8` | `+3` | Hard (`295465`) | Red (`ffff0000`) | `1.0` |
-| `9` | `>= +4` (clamped to `+4`) | Impossible (`295469`) | Purple (`ff8d38c9`) | `1.0` |
+| `9` | `>= +4` (clamped to `+4`) | Impossible (`295469`) | Magenta (`ffff00ff`) | `1.0` |
 
-> **Build 16042 Note `[table]`**: Earlier WildStar builds had wider con thresholds (`-7..+5`) and decaying `questXpMultiplier` (`0.0` at Trivial up to `1.4` at Impossible). In Build 16042, Carbine compressed `levelDifferentialValue` to `-4..+4` and set `questXpMultiplier = 1.0` on all 9 rows so outleveled quests grant full XP, while preserving the multiplication in `FUN_1405534b0`.
+> **Note `[table]`**: `questXpMultiplier` is `1.0` on all 9 rows, so outleveled quests grant full XP, though `FUN_1405534b0` still multiplies by it.
 
 ### 4.2 Unit-vs-Unit Combat Con Differential (`FUN_1404cd230`) `[code][table]`
 

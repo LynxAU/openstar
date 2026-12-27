@@ -1,7 +1,7 @@
-//! The windowed client in the world: after `ServerChangeWorld` it streams
+//! The windowed client in the world: after 0x00AD WorldEntryPrepare it streams
 //! the world's tiles around the player ([`crate::world::Streamer`]), shows
 //! the world's loading screen until the ground and its props are up and the
-//! server has said `ServerPlayerEnteredWorld`, then lets the player walk with
+//! server has said 0x0061 WorldEntered, then lets the player walk with
 //! the keyboard and look around with the mouse, telling the server where we
 //! are as the headless client does (`headless.rs`).
 //!
@@ -14,8 +14,9 @@
 //!   walk backwards, strafe; see [`Motion`]).
 //! - It collides as the client's mover does ([`crate::collision`]): the
 //!   terrain's triangles and the props' collision meshes, with a swept
-//!   ellipsoid that slides, steps and falls. Its box, gravity and the
-//!   walkable slope are **PROVISIONAL**.
+//!   ellipsoid that slides, steps and falls, under the controller's
+//!   gravity and on the slopes it holds on. Its box is smaller than the
+//!   client's ([`PLAYER_HALF_WIDTH`]).
 //! - Keys and buttons reach it as the game's input actions, through the
 //!   input map's bindings (`openstar_lua::input_dispatch`,
 //!   `spec/rules/key-bindings.md` §6): it polls MoveForward, MoveBackward,
@@ -127,12 +128,12 @@ const ACTION_EXPLICIT_MOUSE_LOOK: u32 = 118;
 const ACTION_EXPLICIT_MOUSE_LOOK_HOLD: u32 = 205;
 /// Down in the water (`0x1403a2de7`). No input map binds it.
 const ACTION_MOVE_DOWN: u32 = 150;
-/// Movement send interval until `ServerInstanceSettings` gives one.
-/// The player's collision box: half its width and its height.
-/// **PROVISIONAL**: the box the client gives the mover for the player
-/// (`FUN_1407b6330` reads it at +0x20 / +0x30) is not traced.
+/// The player's collision box: half its width and its height. Not the
+/// client's, which is `GameFormula` 1059's (world `+0x6ff0`): 0.8 m to each
+/// side and 2.6 m high (docs/WORLD_LOADING.md; issue #671).
 pub const PLAYER_HALF_WIDTH: f32 = 0.4;
 pub const PLAYER_HEIGHT: f32 = 1.8;
+/// Movement send interval until 0x00F1 WorldSettings gives one.
 const DEFAULT_INTERVAL: Duration = Duration::from_millis(125);
 /// Time per frame spent uploading prop models once the world is shown; the
 /// loading screen allows more.
@@ -511,7 +512,7 @@ pub struct WorldSession {
     spawn_tiles: Vec<TileId>,
     loading: bool,
     loading_since: Instant,
-    /// `ServerPlayerEnteredWorld` arrived (or there is no server).
+    /// 0x0061 WorldEntered arrived (or there is no server).
     server_ready: bool,
     /// The loading screen texture (UI path) and its size.
     loading_screen: Option<(Arc<str>, f32, f32)>,
@@ -2820,7 +2821,7 @@ impl WorldSession {
     }
 
     /// Send our position and facing at the server's interval when they
-    /// changed (`ClientEntityCommand`, as `headless.rs` does).
+    /// changed (0x0637 ClientUnitCommands, as `headless.rs` does).
     fn send_movement(&mut self, net: Option<&NetHandle>) {
         let Some(net) = net else { return };
         // A frame of an evade dash goes out at once.

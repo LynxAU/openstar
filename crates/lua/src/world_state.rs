@@ -59,9 +59,8 @@
 //!   `CityDirectionClear(id)` with it; then the id and location are stored, `CityDirectionMarked(tLocInfo)` fires
 //!   (`FUN_14042f9d0`: `idDestination`, `strName` the row's `localizedTextIdName`, `tLoc` the location's position)
 //!   and the interaction ends (`FUN_1403a71f0(world, 0, 0x65, 1)`: `CityDirectionsClose`, then 0x07EA SetInteraction
-//!   `{0, 0x65}`); it returns true. **PROVISIONAL:** nothing opens an interaction yet (the CityDirections list,
-//!   `FUN_1403a9da0` / `CityDirectionsList`, comes from `FUN_1403a71f0` opening type 0x51), so it returns false in
-//!   play.
+//!   `{0, 0x65}`); it returns true. The list to choose from (`FUN_1403a9da0`, `CityDirectionsList`) comes as
+//!   `FUN_1403a71f0` opens type 0x51 (`interaction`).
 //! - `OpenFortunes` (`FUN_1407086a0` -> `FUN_1403fa280`, the same routine interaction type 0x58 runs) returns
 //!   nothing. It fires `StoreClosed` (`FUN_1404351e0`) when the store's screen state machine (world `+0x7fe0`) is
 //!   not in state 4 and none of its child states is anything but 4, then, when the controlled unit's `+0x2ac` is 0

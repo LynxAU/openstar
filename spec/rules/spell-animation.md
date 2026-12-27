@@ -122,7 +122,7 @@ world (§6).
 
 | column | use |
 |---|---|
-| `Spell4Visual.targetTypeFlags` | 1 the caster, 2 the cast's target, 4 each target hit |
+| `Spell4Visual.targetTypeFlags` | 1 the caster, 2 the cast's target, 4 each target hit, 8 the cast's position, 0x10 the telegraph `telegraphDamageIdAttach` names (§6.1) |
 | `Spell4Visual.stageType` | 1 the cast starts, 2 it goes off, 3 / 6 it finishes / is cancelled |
 | `Spell4Visual.stageFlags` | 1 only on critical hits, 2 not on critical hits (`0x14056318f`, `0x140563258`: the first keeps a row out of the list of its stage, the second out of the critical one; Telekinetic Strike has `Default_Wound_Critical` in a row with 1 and `Default_Wound_D2U` in one with 2 `[data]`, and shows the model of its row with 2 on ordinary hits `[capture]`), 0x10 it waits for the cast's missile to reach the unit it plays on (`FUN_140540c10`'s and `FUN_140541130`'s `FUN_140543630`; how long: `spell-effects.md` §3.2), 0x200 on the cast's target even when it was not hit, 0x4000 only for the local player's casts |
 | `Spell4Visual.phaseFlags` | the phases of a `castMethod` 8 spell it belongs to; other spells are in phase 0 |
@@ -141,7 +141,7 @@ world (§6).
   `+0x10c & 0x20`, not modelled). Then the stage 2 rows play: the caster's and the cast target's are the critical
   ones when that target's entry is critical (`0x14053edad`), each hit target's by its own `hit_kind` (1 critical;
   only entries with `flags & 4`). With no critical rows at all the ordinary ones play.
-- **End** (0x07F9, 0x07FA, 0x07FE): the effects kept going stop. The stage 3 and 6 rows are not implemented.
+- **End** (0x07F9, 0x07FA, 0x07FE): the effects kept going stop. The stage 3 and 6 rows belong here; Openstar does not play them.
 
 The delay is `startDelay + preDelayTimeMs`, plus the time of `modelEventIdDelay` in the caster's sequence (the last
 non-zero one of the primary effect, `cast + 0x58`). A row or effect whose `prerequisiteId` fails does not play:
@@ -167,8 +167,8 @@ which has neither visuals nor a cast time) are the creature's. `[data]`
   direction along the unit's right and `f` along its facing, the index is 3 for `s > 0.5`, 2 for `s < -0.5`, else
   1 behind and 0 in front, into `[1472, 1473, 1474, 1475]` (`0x140c593e0`) or `[1473, 1472, 1475, 1474]`
   (`0x140c593d0`). Then `FUN_1401db470` swaps in the weapon's sequence: `ModelSequenceByWeapon.tbl`, the column of
-  the weapon class (`FUN_1401e0b40`), 0 keeping the id. (Before it come the seat posture and
-  `ModelSequenceByMode.tbl`, not implemented.) An effect with a sequence the model cannot play is dropped.
+  the weapon class (`FUN_1401e0b40`), 0 keeping the id. Before it come `ModelSequenceByMode.tbl` and the seat posture;
+  Openstar asks the first for swimming alone, the second for vehicles alone. An effect with a sequence the model cannot play is dropped.
 - **Phases** (`FUN_14071a6e0`): the birth once, the loop while the effect lasts, the death once. An effect with a
   duration of 0 has no loop. One with a duration too short for its birth and death plays both faster, by
   `(birth + death) / duration`. A stop during the birth lets the birth finish (`FUN_14071aa90`).
@@ -386,8 +386,8 @@ units' figures and (hands and sequences only) creature models; `scene/actions.rs
 
 **PROVISIONAL**: point 0 is not shown; the sequence record's `+0x18` is the blend time; a model without its weapon's own
 sequence plays another weapon's it falls back to (`FallBackID`: a heavy gun's 7192 and 7332 to the two-handed gun's 773
-and 774), but not one that stands, as whether vtable `+0x198` follows the chain was not read; a sequence played through
-fades out over 150 ms, as an emptied action channel does; and the seed is always 0.
+and 774), but not one that stands: vtable `+0x198` (`FUN_1402f6e40`) looks an id up in the model's sequence table (150 always
+counts), but whether that table is filled along the chain was not read; a sequence played through fades out over 150 ms, as an emptied action channel does; and the seed is always 0.
 
 ### 4.3 Poses laid over the sequences
 
@@ -435,7 +435,7 @@ The record is filled from the merged visual that `FUN_1405620a0` builds once per
 | `[1]`, `[3]` | `duration`; `flags & 0x4` or `duration == -1` | how long; kept until the cast ends (`FUN_140719ef0` keeps the two in step) |
 | `[0xd]` | `Spell4Visual.stageFlags & 0x2000` (`FUN_14054eb60`) | the offset is along the model's own axes |
 | `[0xe]` | `flags & 0x10` | the effect keeps its own size (below) |
-| `[0xf]` | `flags & 0x20` | a further turn about one axis `[unproven]` meaning |
+| `[0xf]` | `flags & 0x20` | half a turn about the frame's Y, last (`0x14071dd23`; 21 rows of type 5 `[table]`) |
 | `+0x98` | `modelAssetPath` | the model; none, no effect (`FUN_14071c0b0`) |
 | `+0xa0` | `modelScale` × `Spell4Visual.modelScale` | the model's size at the point |
 | `+0xa4..0xac` | `modelRotationX/Y/Z` × π / 180 | its turn at the point, radians |
@@ -468,9 +468,13 @@ point, and a world frame is scaled by s about P; with flag 0x10 the point's scal
 left as it is, so the effect keeps its own size on any unit. The offset is added last, in the point's frame, so along
 its axes at the unit's size, or with `[0xd]` through the model's matrix, so along its turned and scaled own axes.
 
-**PROVISIONAL**: the rotations are applied X, Y, Z; the unit's size at `+0x12c4` is taken to be its model's. Not
-applied: flag `[0xf]`'s turn (its angle is not traced), and the extra offset of the weapon points (attachments 84, 85,
-187), which reads the unit's weapon item.
+The three rotations are about Z, then X, then Y, in the model's own axes, each by the column of its name (object `+0x204..+0x20c`;
+`0x14071d84a..0x14071da35`), as in §6.2.
+
+Openstar turns by X, Y, Z in the order of a matrix `Rx · Ry · Rz` (`spell_fx.rs` `place_at`), which differs for the 472 rows of
+type 5 with more than one rotation `[table]`. Not applied there: flag `[0xf]`'s half turn, and the extra offset of the weapon
+points (attachments 84, 85, 187), which reads the unit's weapon item. **PROVISIONAL**: the unit's size at `+0x12c4` is taken to be
+its model's.
 
 **The parent** (`FUN_14071ccd0`, the effect object's vtable `+0x90`; record `+0xd4` / `+0xd8` are object `+0x234` /
 `+0x238`, the point `+0xdc` is `+0x23c`). The unit is looked up from object `+0x230` (vtable `+0x80`). `[code]`
@@ -552,9 +556,9 @@ that fades in over the old one, which wraps or holds under it until covered. So 
 fresh copy of its sequence at each end, over that sequence's own blend time; the new layer starts at the tick the end
 is handled, and the time past the end is not carried.
 
-Openstar poses the bones at the layer's fractional time and samples every other track at its whole millisecond: at
-100 m/s a cut to the millisecond moves a model by up to 11 cm a frame, uneven steps the eye catches. **PROVISIONAL**:
-whether `FUN_1402f1780` itself gives whole milliseconds is not checked.
+`FUN_1402f1780` gives whole milliseconds: `(now - start) x speed` is cut to an integer (`0x1402f17f4`). Openstar cuts for
+every track but the bones', which it poses at the layer's fractional time: at 100 m/s a cut to the millisecond moves a model by
+up to 11 cm a frame, uneven steps the eye catches.
 
 ### 5.1 The model's own mesh and its render states
 
@@ -892,9 +896,12 @@ The record holds the model, scale, rotation, offset, sequence, duration and tint
 
 ### 6.1 Where it is put
 
-The dispatcher's second argument says what the row is played on: 0 the caster, 1 the cast's target, 2 a unit hit, 3 the
-cast's position, 4 a telegraph. **PROVISIONAL**: read from how `FUN_140543630` uses it, its callers' part not being
-traced. In this order:
+The dispatcher's second argument says what the row is played on, the bit of `targetTypeFlags`: 0 the caster, 1 the cast's target,
+2 a unit hit, 3 the cast's position, 4 a telegraph. The rows of 3 and 4 play as the cast goes off, by its stage (2, or 4 when it is
+critical and has such rows), with the caster as the other unit: `FUN_140541130` hands those of 3 on with the caster as the unit
+(`0x1405423ae`), and those of 4 to `FUN_1405428d0`, which plays the row once for each telegraph the cast placed
+(`cast + 0x378`) whose `TelegraphDamage` id is the row's `telegraphDamageIdAttach`, with that telegraph's unit, position, yaw and
+platform. The place is chosen in this order:
 
 1. On a telegraph (4): at the position passed in, relative to the platform unit passed with it (the 10th argument);
    without a position, nothing.
@@ -905,14 +912,15 @@ traced. In this order:
    cast's position, turned as the unit stands (`unit + 0x11b0`) when there is one. It needs no unit.
 5. Otherwise anchored to the unit's point.
 
-The turn is about Y, by the yaw that goes with the position. With `0x80` the turn faces the other unit instead, else with
+The turn is about Y, by the yaw that goes with the position (the cast's at `cast + 0x170`, the entry's at its `+0x14`, or the
+telegraph's) **plus half a turn** in 1 to 3 (`0x140544417`, `0x1405444db`, `0x14054460b`), so that +Z looks the way the yaw does; what
+stands in for the point in 5 has the cast's yaw alone (`0x14054432c`). With `0x80` the turn faces the other unit instead, else with
 `0x400` the cast's target: +Z toward where that unit stands (`unit + 0x11e0`), +X = up × Z, +Y = Z × X, when the two are
 more than 1e-5 apart in x or z. An anchored effect also gets a turn and position, the cast's, but they stand in for the
 point only (below), so `0x400` does nothing for it.
 
-**PROVISIONAL**: the angle handed to the sine and cosine is lost in the decompiled code, and is taken to be the cast's
-yaw (`cast + 0x170`), the entry's or the one passed in; whether the rows at `unit + 0x11b0` hold the unit's size too is
-not traced, and they are taken as a turn alone.
+Openstar (`cast_anim.rs` `world_place`) turns by the yaw without the half turn. **PROVISIONAL**: whether the rows at
+`unit + 0x11b0` hold the unit's size too is not traced, and they are taken as a turn alone.
 
 ### 6.2 The placement (`FUN_14071e3f0`)
 
@@ -922,7 +930,8 @@ not traced, and they are taken as a turn alone.
    `[0x58]`.
 2. When the other unit exists, the turn is scaled by the **other** unit's size (`+0x12c4`). The size s is the length of
    the first row now.
-3. The scale, then the rotations about Z, then X, then Y, in the model's own axes.
+3. The scale, then the rotations about Z, then X, then Y, in the model's own axes, each by the column of its name (`+0x204..+0x20c`
+   from `0x14071ea73`).
 4. With `VisualEffect.flags & 0x10` it is divided by s, so that the effect is `modelScale` in size, as in §5.
 5. The offset, along the axes the model now has: at their size with `stageFlags & 0x2000`, in metres without.
 6. With an attach mode and the other unit's model having its point at Q: moved by normalize(P − Q) times the unit's reach
@@ -936,9 +945,8 @@ unit had the point when it was made (the placement runs once then) and has gone 
 from 0.5 above it, straight up when there is none. 2 keeps its X and makes Y the part of N square to it; 3 makes Y = N and
 X = N × Z. Either way Z = X × Y, and each axis keeps its length. 0 and 1 leave it upright.
 
-**PROVISIONAL**: which rotation is about which axis, the angles being lost (`modelRotationX/Y/Z` are taken by name); and
-flag 0x20, a further turn about the world's Y whose angle is lost too, not applied (one row, `Spell4Visual` 49792, on a
-telegraph `[data]`).
+With flag 0x20 everything, place included, is turned by half a turn about the world's Y (`0x14071ed60`), before the offset. Openstar
+does not do that: one row has it, `VisualEffect` 46304 of `Spell4Visual` 49792, on a telegraph `[table]`.
 
 ### 6.3 Its life
 
@@ -947,8 +955,11 @@ telegraph `[data]`).
 placed again, so that it goes with a platform; nothing else moves it, whatever its unit does. It ends as in §5. Its render
 states are those of a model of its own (§5.1), with no parent for its particles.
 
-Each frame an opacity is also set (vtable `+0x58`, `FUN_14071e3a0`) from `FUN_1403f9c60`, for type 5 too: **PROVISIONAL**,
-not traced and not applied.
+**The opacity of a cast's visuals** (`cast + 0x1a4`, handed to type 5 too; vtable `+0x58`, `FUN_14071e3a0`) is 1 while the console
+variable `spell.visualSuppression` is 0, its default. Above it only so many casts keep theirs (`FUN_1403f9d30`, each frame): first
+those the player has a part in, whose caster is no player, the player, or one that hits the player (`FUN_140542f80`), then the others,
+those with the lowest `cast + 0x1a8` first (`0x140542f50`); what is left goes to `spell.visualSuppressedAlpha`, 0 by default (`FUN_1403f9c60`, `FUN_140543240`). How the number follows
+from the variable was not worked out `[unproven]`. Openstar has neither.
 
 ### 6.4 The data
 
@@ -962,9 +973,8 @@ Crush (`Spell4` 32812) shows nothing of its own: its proxy 42297, which the serv
 target, has the hand (`VisualEffect` 5749), a wave on the ground (7287) and the broken rock (7334), all on the target's
 point 9, with flag 0x10. The hand stays upright (mode 1), the other two lie on the slope (3).
 
-**Not implemented**: the rows on telegraphs, which wait for how `FUN_140540c10` and `FUN_140541130` place them; the bones
-that follow the ground (bone flags `0x2100`, launch-pads-and-model-poses.md §3.3), which the three models of Crush have.
-**PROVISIONAL**: the rows at the cast's position are played at the release (stage 2), working from the caster.
+**Not built in Openstar**: the rows on telegraphs; the bones that follow the ground (bone flags `0x2100`,
+[launch-pads-and-model-poses.md](launch-pads-and-model-poses.md) §3.3), which the three models of Crush have.
 
 ### 6.5 Type 2
 
@@ -972,60 +982,29 @@ Not a model: `FUN_1405767d0` makes it only for the unit the player controls, the
 set, a player between `data03` and `data04` metres away. It plays `modelSequenceIdTarget00` on the camera's own model
 ([camera.md](camera.md) §8). `[code]`
 
-## 7. Checked
+## 7. Compared with the real client
 
-- The change from a stand to a run with a weapon in the hand (§4): on the Human male's own tracks the bones follow the
-  blend of the legs' two sequences alone (151 to 97 and back, every 10 ms), and offline
-  (`OPENSTAR_WORLD_CAST=398 OPENSTAR_WORLD_HOLD=w@2200 OPENSTAR_CAPTURE_COUNT=310`) the figure keeps its height through the
-  150 ms. Not compared with the real client.
-- `[code]` the functions above; `[table]` the columns, build 16042.
-- Offline (`OPENSTAR_WORLD_CAST=39116`): the cast, its loop, its release and the return to standing, and the cast over
-  a run. Against the test server: a Stalker's Shred and two more abilities, each with its claw sequence.
-- Two creatures (Mystwing Shredders) in a fight on the test server: their attack (spell 5649, sequence 1515), their
-  cast with a bar (55311: 878, 879, 881), the wounds they take (1472, 1473) and their deaths (165).
 - The ready stance (§4.1) against a recording of the real client: a Human male Esper with a psyblade casting
   Telekinetic Strike (32893, 1.25 s) with no target, on the same test server. The real client leaves the stance 4.3 to
   4.5 s after the cast starts, Openstar after 4.38 and 4.30 s (two casts). The stance in combat, moving in it and other
   units' were not compared.
-- Drawing and sheathing (§4.2), offline, on a Human male (`OPENSTAR_FAKE_GEAR`, `OPENSTAR_WORLD_COMBAT=1`,
-  `OPENSTAR_WORLD_CAST=398`): a greatsword on the back, in both hands from the cast (1527) until 2 s after it, then
-  put on the back by 645; pistols at the hips and a rifle and a heavy gun on the back at rest, in the hands in combat;
-  resonators likewise; claws shown only in combat; a Psyblade on the back at rest, in combat and in a cast (32893).
-  Two creatures with a weapon in their outfit (10109, 61435) at rest and in combat. Not compared with the real client,
-  and not seen live: whether the test server sends stat 15 is not known.
-- The weapon points' matrices (§4.2), offline: each weapon class drawn and sheathed on a Human male and female, a Chua
-  and a Draken, and each class on the creation's class page with a Human male. The real client's screenshot of a Mordesh
-  Medic on character select shows its resonators on the back at the size their point's 0.85 gives them; the drawn
-  weapons were not compared with the real client.
-- The rest is not checked against a capture of the real client.
-
-- Type 5: offline (`OPENSTAR_WORLD_CAST=26755`, VE 10439 `Shock_BallBurst_BLU.m3` on the target's point 8): the
-  burst plays at the player for its 1900 ms. Tint and offset: 75496 (three models in red and orange tints, offsets
-  along the point's axes, scales 8 and 1.5) and 81647 (an orange ring 1.4 below the point) draw tinted and moved.
-- Type 6: offline (`OPENSTAR_WORLD_CAST=42297`, a Human male as caster and target): the hand comes down as a fist, opens
-  on the ground at the figure's feet with the rock standing up around it on the slope, and rises again. Against the test
-  server: Crush cast at a Dagun Scavenger 12 m away brings 42297 as a cast of its own at the target, and the hand and the
-  rock play there. Not compared with the real client; the other branches of §6.1 are only unit-tested.
-- `[data]` Sequence ends, over every `VisualEffect` type 5 row's model under `Art\FX` that carries particle effects
-  (2606 models; 3823 of the 3999 distinct type 5 paths parse, 176 are missing): of the (model, sequence) pairs the
-  rows play, 1030 play a sequence with the loop flag and 2240 one without (90 name one the model lacks), and 2668
-  carry a blend time (150 ms in most), 602 none. Among the rows that last, 860 pairs loop with a blend (the old
-  layer wraps under the new one at each end) and 1387 hold with one (the new one fades in over a held last frame).
-  Of 262 birth paths, 261 have neither the birth nor the death looping.
+- The weapon points' matrices (§4.2): the real client's screenshot of a Mordesh Medic on character select shows its
+  resonators on the back at the size their point's 0.85 gives them.
 - Telekinetic Strike (32893), Mind Burst (32809) and Crush (42297), offline on the client's own test map at the hour of
   the client's screenshots (`OPENSTAR_WORLD="1346 -3629.148 -910.995 -6216.758 -1.427"`): the swords' colours and the
   glow around them match within a few levels, the bird is gone at 0.95 s (0.9 in the client) and the hand at 0.9 s
   (before 1.1). The bird's rows name no sequence and play 150 once (`FUN_14071c0b0`: 0 becomes `0x96`; neither the unit's
   sequence nor the model's 1356 is looked at). Not matched: in the screenshots, each of its own cast, the swords are also
   rolled about their length by different amounts, which nothing in the model or the code read so far explains.
-- Own meshes (§5.1): offline, on a Human male (`OPENSTAR_FAKE_CHARACTERS=1:0`), `OPENSTAR_WORLD_CAST=6447` and
-  `OPENSTAR_WORLD_FX` with `Generic_Heal_Aura_7M.m3`: the aura's swirls draw yellow around the player and fade with
-  their opacity tracks. Not compared against the real client.
+- Sequence ends `[data]`, over every `VisualEffect` type 5 row's model under `Art\FX` that carries particle effects
+  (2606 models; 3823 of the 3999 distinct type 5 paths parse, 176 are missing): of the (model, sequence) pairs the
+  rows play, 1030 play a sequence with the loop flag and 2240 one without (90 name one the model lacks), and 2668
+  carry a blend time (150 ms in most), 602 none. Among the rows that last, 860 pairs loop with a blend (the old
+  layer wraps under the new one at each end) and 1387 hold with one (the new one fades in over a held last frame).
+  Of 262 birth paths, 261 have neither the birth nor the death looping.
 
-- Crowd-control states, offline (`OPENSTAR_WORLD_CC=0`, 1 and 8, a Human male): stun slumps
-  the figure, head hanging and arms loose, with yellow stars around the head and shoulders; sleep is the same pose
-  with green Zs; knockdown lays it on its back with small stars over the head. Not compared against the real client,
-  and not seen on a creature or another player.
+Not compared with it: the change from a stand to a run (§4), drawing and sheathing but for the above (§4.2), the placement of §6.1,
+the opacity tracks of an effect's own mesh (§5.1) and the crowd-control states' effects (§3.1).
 
 Implemented in `openstar-rules` (`spell_visual`, `cc_visual` for the crowd-control states' effects, and
 `locomotion` for the ready sequences), `openstar-client` (`cast_anim.rs`, `scene/actions.rs`, `scene/sheath.rs`, and

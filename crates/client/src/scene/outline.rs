@@ -10,9 +10,10 @@
 //! again finds the same pixels: the same vertices land on the same depth (`@invariant` in `scene.wgsl`), and the same
 //! texels are left out (`fs_mask` shades as `fs_main` does).
 //!
-//! **PROVISIONAL**: it goes over the scene and its particles, before the bloom and the grade; where the client's pass
-//! stands among those was not read. Nor were its blend modes: the shader's output is premultiplied, so it goes on as
-//! such.
+//! It goes over the scene and its particles, before the bloom and the grade. The client's pass (`FUN_14035eff0`) is the
+//! scene's state 7, right after the telegraphs' and before the bloom and the grade, so what the later states draw lies
+//! over its outline (`spec/rules/unit-highlight.md` §3.3). **PROVISIONAL**: its blend modes were not read; the shader's
+//! output is premultiplied, so it goes on as such.
 
 use super::particle_pass::write_image;
 use super::telegraphs::{create_mask, telegraph_pipeline};

@@ -172,6 +172,6 @@ edges are as soft. The server's time of day in those captures is not known.
 - The map's coordinates have no half texel added: it makes up for the client's render targets' pixel centres.
 - What is drawn into the map is only what can shadow something read back (the receivers' sphere drawn out toward the
   light); the client draws all the map holds. The picture is the same.
-- Props are drawn without back-face culling, as in our colour pass.
+- Units and terrain are drawn into the map without back-face culling, and props with it, as in our colour pass.
 - Not built: the blob, the camera's own occlusion query. Spell effects' models do not cast.
 - The PreGame scenes have no shadow map. **PROVISIONAL**: not read whether the client's do.

@@ -265,8 +265,8 @@ fn place_arg(v: Option<&Value>) -> mlua::Result<[f32; 3]> {
     Ok(out)
 }
 
-/// The object a native's `tInfo` and `tOptions` describe. **PROVISIONAL**: the function that reads `tInfo`
-/// (`FUN_140770630`) is not read; its keys are those the stock addons give, and a missing colour is white.
+/// The object a native's `tInfo` (`FUN_140770630`: these keys, `spec/rules/minimap-window.md` §7) and `tOptions` describe.
+/// **PROVISIONAL**: a missing colour is taken as white.
 fn object(lua: &Lua, kind: i32, place: Place, name: String, args: [Option<&Value>; 4]) -> mlua::Result<MapObject> {
     let [info, options, hidden, data] = args;
     let get = |key: &str| match info {

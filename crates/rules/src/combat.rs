@@ -390,9 +390,9 @@ pub fn power_softcap(f: &Formulas, unit: &dyn CombatUnit) -> f32 {
 }
 
 /// Which of the client's two PvP curves a multiplier uses: its helpers take 0 or 1 and read `GameFormula` 1146 or
-/// 1147 (`FUN_140464600`, `FUN_140464750`, `FUN_140464930`). The spec calls curve 0 open-world and curve 1
-/// instanced, but the Lua `...O` methods (`GetPvPDamageO`) pass 1 and the `...I` methods pass 0, so which is which
-/// is **PROVISIONAL**.
+/// 1147 (`FUN_140464600`, `FUN_140464750`, `FUN_140464930`). 1 is the open world and 0 an instance: the Lua `...O`
+/// methods (`GetPvPDamageO`) pass 1 and the `...I` methods 0, and the Character window's tooltip says of the first
+/// "While in the Open World this is" (`spec/rules/combat-formulas.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PvpCurve {
     Zero,

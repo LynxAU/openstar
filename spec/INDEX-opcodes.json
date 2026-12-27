@@ -3593,7 +3593,9 @@
       "world_senders": [],
       "lua_bindings": [],
       "spec_file": "",
-      "topic_docs": [],
+      "topic_docs": [
+        "protocol/_STRUCTS.md"
+      ],
       "provenance_next_step": "Decompile read=FUN_14007b930"
     },
     {
@@ -26676,7 +26678,7 @@
     },
     {
       "file": "rules/challenges.md",
-      "title": "Client Challenges, Medals, Timers, Sharing, Challenge Reward Tracks, Zone Completion, and UI Presentation (Phase 1)",
+      "title": "Client Challenges, Medals, Timers, Sharing, Challenge Reward Tracks, Zone Completion, and UI Presentation",
       "status": "derived",
       "lines": 412,
       "client_functions_count": 75,
@@ -26816,7 +26818,7 @@
     },
     {
       "file": "rules/creature-presentation.md",
-      "title": "Creature and NPC Presentation, Models, Scale, Nameplates, Modes, Emotes, Idle Animations, Corpses, and Loot Sparkle (Phase 1)",
+      "title": "Creature and NPC Presentation, Models, Scale, Nameplates, Modes, Emotes, Idle Animations, Corpses, and Loot Sparkle",
       "status": "derived",
       "lines": 651,
       "client_functions_count": 121,
@@ -26992,7 +26994,7 @@
     },
     {
       "file": "rules/dispels.md",
-      "title": "Dispels, Cleanses, Purges, Buff Cancellation, and Aura Removal (Phase 1)",
+      "title": "Dispels, Cleanses, Purges, Buff Cancellation, and Aura Removal",
       "status": "derived",
       "lines": 313,
       "client_functions_count": 43,
@@ -27177,7 +27179,7 @@
     },
     {
       "file": "rules/group-finder.md",
-      "title": "Content Finder, Bot-Assisted Group Queueing, Dungeon Instance Lifecycle, Medals, and Loot Roll Ordering (Phase 1)",
+      "title": "Content Finder, Bot-Assisted Group Queueing, Dungeon Instance Lifecycle, Medals, and Loot Roll Ordering",
       "status": "derived",
       "lines": 797,
       "client_functions_count": 143,
@@ -27710,7 +27712,7 @@
     },
     {
       "file": "rules/nameplate-placement.md",
-      "title": "Nameplate and Unit-Frame Placement for Remote Units, 3D Model Attachments, Scale, and Relog / AOI Ordering (Phase 1)",
+      "title": "Nameplate and Unit-Frame Placement for Remote Units, 3D Model Attachments, Scale, and Relog / AOI Ordering",
       "status": "derived",
       "lines": 358,
       "client_functions_count": 66,
@@ -27756,7 +27758,7 @@
     },
     {
       "file": "rules/paths.md",
-      "title": "Client Player Paths — Settler Builds & Buffs, Explorer Vistas / Surveys / Hunts, Scientist Scanbot & Datacubes, and Soldier Holdouts (Phase 1)",
+      "title": "Client Player Paths — Settler Builds & Buffs, Explorer Vistas / Surveys / Hunts, Scientist Scanbot & Datacubes, and Soldier Holdouts",
       "status": "derived",
       "lines": 664,
       "client_functions_count": 135,
@@ -27885,7 +27887,7 @@
     },
     {
       "file": "rules/phasing.md",
-      "title": "Quest-State Phasing, Plane Shifts, Group Visibility & Environment Triggers (Phase 1)",
+      "title": "Quest-State Phasing, Plane Shifts, Group Visibility & Environment Triggers",
       "status": "derived",
       "lines": 448,
       "client_functions_count": 70,
@@ -27930,7 +27932,7 @@
     },
     {
       "file": "rules/public-events.md",
-      "title": "Client Public Events, Live Events, Objective Types, Timers, Scoring, Medals, Scoreboards, and UI Presentation (Phase 1)",
+      "title": "Client Public Events, Live Events, Objective Types, Timers, Scoring, Medals, Scoreboards, and UI Presentation",
       "status": "derived",
       "lines": 731,
       "client_functions_count": 158,
@@ -28000,7 +28002,7 @@
     },
     {
       "file": "rules/quests.md",
-      "title": "Client Quest System, Objective Types, Tracker, Checklists, Timers, Escorts, Communicator, Share, and Abandon (Phase 1)",
+      "title": "Client Quest System, Objective Types, Tracker, Checklists, Timers, Escorts, Communicator, Share, and Abandon",
       "status": "derived",
       "lines": 681,
       "client_functions_count": 116,
@@ -28101,7 +28103,7 @@
     },
     {
       "file": "rules/spell-effects.md",
-      "title": "Client Spell Effects, Crowd Control, Forced Movement, Shields/Absorbs, Stealth, Auras, and Combat Floaters (Phase 1)",
+      "title": "Client Spell Effects, Crowd Control, Forced Movement, Shields/Absorbs, Stealth, Auras, and Combat Floaters",
       "status": "derived",
       "lines": 582,
       "client_functions_count": 87,
@@ -28443,7 +28445,7 @@
     },
     {
       "file": "rules/vehicles.md",
-      "title": "Client Vehicle, Mount, Seat, Vehicle Bar, and Phase-1 Vehicle Quest Rules (Including World 3460 Novice Tutorial)",
+      "title": "Client Vehicle, Mount, Seat, Vehicle Bar, and L1–20 Vehicle Quest Rules (Including World 3460 Novice Tutorial)",
       "status": "derived",
       "lines": 611,
       "client_functions_count": 90,

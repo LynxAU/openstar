@@ -1,4 +1,4 @@
-//! cargo run -p proto --example offline_world
+//! cargo run -p openstar-wire --example offline_world
 //! Four synthetic inner frames. No account, server or game files needed.
 //! A live client would apply decoded messages after removing transport envelopes.
 use openstar_wire::*;

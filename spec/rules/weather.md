@@ -1,5 +1,5 @@
 ---
-title: Weather: the sky files' particulate models
+title: "Weather: the sky files' particulate models"
 status: derived
 date: 2026-12-22
 client_functions:
@@ -41,7 +41,7 @@ rate 1; an empty path or a failed load leaves the slot empty `[code]`. `FUN_1407
 
 The sky manager's draw (`FUN_1407cec10`, slot `0x60` of the vtable at `0x140b79930`) walks its active sky instances (`manager + 0x530`, linked by `+0x88`) and calls this on
 each with the same position. For an instance whose weight (`+0x100`) is above 0, each loaded particulate model is
-given the transform at `0x140c78410` (three rows, taken to be the identity) with the position as its translation
+given the transform at `0x140c78410` (three rows of the identity, set at `0x1401a38ab`) with the position as its translation
 and a scale of 1, an opacity equal to the instance's weight (`vtable + 0x70`), and two switches set to 1
 (`vtable + 0x128`, `+0x140`) `[code]`.
 
@@ -49,8 +49,9 @@ So the weather follows the viewer rather than sitting in the world, and while on
 skies' particulates draw, each as strong as its sky's weight. The opacity multiplies the particles' alpha
 (`spec/rules/particles.md` §9), not their colour.
 
-**PROVISIONAL**: the position is the fifth argument of the sky manager's draw; its caller was not found, so that it
-is the camera's position is assumed. What the two switches do was not read.
+The position is the camera's: the scene hands the draw its `+0x390` (`0x140360cb9`), which `FUN_14036e3a0` takes from the
+translation of the camera's matrix (`0x14036e47a`). It does so in its state 0x16 (with its flag `0x8000`), after the bloom and
+the grade ([post-process.md](post-process.md) §2) `[code]`. **PROVISIONAL**: what the two switches do was not read.
 
 ## 4. The weights
 
@@ -127,9 +128,9 @@ spawn as the simulation reads.
 ## 6. What is not built
 
 Openstar (`vfs::sky::blend`, `world_sky.rs`, `scene/skies.rs`) blends all three groups: 1 is the sky of the building's room the
-camera is in (`structure-i3.md` §4) and 2 the one a client event sets (`phasing.md` §6.3), without a fade between two of a group. Where a cell names no sky the last ones stay; the client takes
+camera is in (`structure-i3.md` §4) and 2 the one a client event sets (`phasing.md` §6.3), fading as §4 has it. Where a cell names no sky the last ones stay; the client takes
 the world's default, whose source was not read. The skies' models are drawn sky by sky, the heaviest first, where the client
-sorts them all together. The place is the player's position. The particles feel no wind (`spec/rules/particles.md` §10).
+sorts them all together. The place is the player's position, or where a scripted camera looks. The particles feel no wind (`spec/rules/particles.md` §10).
 
 ## 7. Compared with the client
 
@@ -152,5 +153,5 @@ The field of view matters more than anything else when comparing. The flakes lie
 size on the screen goes with `1 / tan(fovY / 2)`: at the default `camera.fovY` of 50 they are 3.7 times as long and wide as at 120.
 
 The clumps of dots (the model's first emitter, unlit) were still brighter than the client's, (196, 208, 250) against (156,
-174, 190) at their brightest. Both emitters are fogged in the client, and in Openstar now too (`fog.md` §4); whether that
-closes the gap has not been measured.
+174, 190) at their brightest. Both emitters are fogged in the client, and in Openstar (`fog.md` §4) since that comparison;
+whether that closes the gap has not been measured.

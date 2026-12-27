@@ -66,9 +66,9 @@ may be empty. The names come in this order `[code]`:
    `creature2AffiliationId` (`def + 0x108`, filled in by `FUN_140483d20`), if not 0. This is where the vendors' names
    come from: 1,240 creatures have one, 542 of them `VendorGeneral` and 300 `VendorTradeskill` `[table]`.
 
-The pseudocode loses the arguments that append `InstancePortal`, `GroupMember` and `Friend`; the binary's string pool
-lists `Neutral`, `Hostile`, `Friend`, `Rival`, `InstancePortal`, `GroupMember` together, which leaves one name for each of
-the three `[data]`.
+Of row 30 `SettlerImprovement`: the improvement group of the unit's creature (`FUN_1403d3950`: the map at `+0x90` of the
+settler manager's object 0, `DAT_140c65960 + 0x10`) must, with `+0x24` bit 0 clear, have an improvement the player can build
+(`FUN_1403d6310`); with the bit the row's path flag is cleared `[code]`.
 
 ## 2. A marker of its own (`FUN_14047a890`)
 
@@ -105,7 +105,7 @@ The stock MiniMap keeps the units it was told of and asks for their markers from
 Nothing was found that tells it of a disposition changed by aggro, or of a row that turns on or off beneath the primary
 one: the icon stays until the unit is asked for again for another reason.
 
-## 5. Openstar
+## 5. In Openstar
 
 Built in `crates/lua/src/minimap_markers.rs`: §1, §2 and the event of both messages. Of the events of §4,
 `VarChange_ZoneName` and `Group_UpdatePosition` are not fired: `SubZoneChanged` does the first one's work, and without the
@@ -115,19 +115,13 @@ second a member out of range is not on the map.
 
 - `IsVisibleOnCurrentZoneMinimap` is true for every known unit: the units' zones are not kept.
 - A creature whose `instancePortalId` has no row gives no `InstancePortal`; the client reads the row without a check.
-- The names follow the activation rows Openstar turns on (`activation.rs`), which differ from `FUN_140479560` where it
-  was not known when they were built:
-  - rows 25, 37, 97 and 98 by a public event do not know the objectives of the types 7, 26, 27, 28 and 30
-    ([public-events.md](public-events.md) §5.1);
-  - row 94 `SoldierKill`, row 30 `SettlerImprovement` and row 100 `InstanceLockbox` are not on. Row 30 needs a Settler and the
-    improvement group of the unit's creature (`FUN_1403d3950`: the map at `+0x90` of the settler manager's object 0,
-    `DAT_140c65960 + 0x10`), which with `+0x24` bit 0 clear must have an improvement the player can build
-    (`FUN_1403d6310`); with the bit the row's path flag is cleared. Row 100 is on with `uiFlags & 0x300000`;
-  - row 36 is on for any portal, which makes no difference to the list.
+- The names follow the activation rows Openstar turns on (`activation.rs`, whose head lists the rows it does not decide,
+  row 94 `SoldierKill` among them). Rows 25, 37, 97 and 98 by a public event do not know the objectives of the types 7, 26,
+  27, 28 and 30 ([public-events.md](public-events.md) §5.1).
 
 ## Not read
 
 `FUN_1403d6400` (an improvement group with bit 0); what writes `unit + 0x17e8`.
 
 `FUN_140722930` is not about quests: it gives row 3 `Door` to a creature whose `CreationTypeEnum` is 4, or by the entry its
-creature has in the map at `DAT_140c65978 + 0x70`, and 101 otherwise. Openstar does not turn row 3 on.
+creature has in the map at `DAT_140c65978 + 0x70`, and 101 otherwise `[code]`.

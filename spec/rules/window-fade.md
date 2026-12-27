@@ -97,6 +97,8 @@ shown, the cursor is in its rect (vtable `+0x40`), and its parent has the cursor
 
 ## 5. Not known
 
-- What the manager's `+0xb09` and `+0x9b8` stand for; Openstar does neither. **PROVISIONAL**.
+- What the manager's `+0xb09` and `+0x9b8` stand for; Openstar does neither. The constructor clears both (`0x1400e32cc`,
+  `0x1400e3107`), and no other write of `+0xb09` was found by its offset. The form loader takes a widget class it does not know
+  while the byte is set ([ui-lifecycle.md](ui-lifecycle.md) §3). **PROVISIONAL**.
 - Openstar's renderer multiplies a window's opacity by its parent's. So `UseParentOpacity` copies only the
   background and frame values there; whether the client's draw multiplies down the tree is not checked.

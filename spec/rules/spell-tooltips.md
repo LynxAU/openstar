@@ -52,8 +52,9 @@ Every method takes `self` (`FUN_140056ab0(L, 1, "Game.Spell")`, Spell4 id at `ud
 `FUN_1403acd90`. Most pass `unit = player` (`*(DAT_140c65898 + 0x78)`):
 
 - if `unit` is the player (or `world+0x6490`), first `FUN_1405a5b90(world, id)`: a per-player spell-object override map
-  at `world + 0x7d18` keyed by Spell4 id. **UNCONFIRMED**: what fills `world+0x7d18` was not traced (probably the
-  player's modified copies of spells; with it empty the global object is used).
+  at `world + 0x7d18` keyed by Spell4 id, the copies of the spells the player's active `ModifySpell` effects (type 55, their
+  `Spell4Modification` rows at `world + 0x7cd0`) change: `FUN_1403cbc80` empties it and `FUN_1403d4210` fills it anew. With no
+  entry the global object is used.
 - else / then `FUN_1407a0fd0(spellMgr, id)`: hash map at `spellMgr + 0x540`, Spell4 id -> spell object (0x80 bytes).
   The object exists only for Spell4 rows whose Spell4Base, Spell4TargetMechanics, Spell4TargetAngle,
   Spell4ValidTargets, Spell4HitResults, Spell4Prerequisites (if set), Spell4AoeTargetConstraints (if set),
@@ -127,10 +128,12 @@ Spell4 u32 slot -> column (computed from the `.tbl` header: `ID`@0, `description
 `FUN_1407a1680(spellMgr, **(unit+0x18), spellId)` (map `spellMgr+0x598`) has an entry whose 4 spell slots contain this
 spell and whose `[0]` and `[5]` are non-zero, returns `[5]`; else **`desc+0x1c` = `Spell4.castTime`**.
 Returns number `float(ms) * 0.001` (seconds). Unknown spell / no Game.Spell arg -> `0` (number, not nil).
-The `+0x598` record is the Creature2 activate-spell data (`Creature2.spell4IdActivate00..03`,
-`activateSpellCastTime`, `activateSpellMinRange`, `activateSpellMaxRange`; see `spec/protocol/0x01B0` and `0x07FF`
-`use_target_cast_info`). **PROVISIONAL**: the exact record layout and that the local player's `unit+0x18` is null
-(so the player path always returns `Spell4.castTime`) were not traced.
+The `+0x598` record is the `Creature2` activate-spell data, which `FUN_140560f80` builds per creature: `[0]` the creature's id,
+`[1..4]` `spell4IdActivate00..03`, `[5]` `activateSpellCastTime`, `[8]` / `[9]` `activateSpellMinRange` / `activateSpellMaxRange`,
+`[10]` `spell4VisualGroupIdActivateSpell`. It is what the cast of
+[0x0097 ActivateTarget](../protocol/0x0097-ActivateTarget.md) and the `use_target_cast_info` of
+[0x07FF](../protocol/0x07FF-SpellStart.md) go by ([spell-animation.md](spell-animation.md) §2). **PROVISIONAL**: that the local
+player's `unit+0x18`, the creature row, is null, so that the player's path always returns `Spell4.castTime`.
 
 UI: cast time for Normal/Multiphase/Aura/RapidTap tooltips when there is no cast-info string.
 
@@ -275,8 +278,7 @@ effect 90 ModifyAbilityCharges, `spec/rules/spell-effects.md`). Otherwise a tabl
 | `fRechargePercentRemaining` | `FUN_1405a6f40`: 100.0 when no charge entry for `baseId`; 0.0 when its timer is not running; else `elapsed(timer) / (rec[1] * cdr)` (`FUN_140195f70`) — note it is a 0..1 fraction of elapsed time despite the name **(UNCONFIRMED semantics of FUN_140195f70)** |
 
 Record `rec` = `{ Spell4.abilityChargeCount, Spell4.abilityRechargeTime, Spell4.abilityRechargeCount }`.
-**PROVISIONAL**: the builder of `spellMgr+0x5b8` was not traced; mapping follows column order and
-`spec/protocol/0x0914-AbilityCharges.md` (which names `abilityChargeCount` / `abilityRechargeTime`).
+`FUN_1405693b0` puts it in the map from `Spell4` `+0xbc`, `+0xc0` and `+0xc4`, for each spell where one of the three is not 0.
 Key strings: `0x140b23b88` nChargesRemaining, `0x140b23b38` nChargesMax, `0x140b23b50` fRechargeTime,
 `0x140b23ae0` nRechargeCount, `0x140b23b00` fRechargePercentRemaining.
 UI: when present, the cooldown line uses `fRechargeTime` and `nRechargeCount`; `nChargesMax > 1` shows a charges line.
@@ -293,10 +295,7 @@ Same with **`Spell4Base.localizedTextIdLASTierPoint`** (text record `+0x38`). UI
 spell. The `lasTierPointTooltipData00..09` floats at rec `+0x40` are what its `$(spell=<id>.lasDataNN)` tokens read
 (`text-formatter.md` §4).
 
-## Open points
+## What the error paths push
 
-- `world + 0x7d18` per-player spell override map (0.1): filler not traced.
-- `spellMgr + 0x598` Creature2 activate record layout and whether the player's `unit+0x18` is ever non-null (1, 6, 7).
-- `spellMgr + 0x5b8` charge record builder (18).
-- Error paths: 1, 2, 3, 4, 5, 6, 7 push number `0` (`value = 0, tt = 3`); 8, 9, 10, 11, 12, 13, 18, 19, 20 push nil
-  (`tt = 0`); 14-17 push `false`.
+1, 2, 3, 4, 5, 6, 7 push number `0` (`value = 0, tt = 3`); 8, 9, 10, 11, 12, 13, 18, 19, 20 push nil (`tt = 0`); 14-17
+push `false`.

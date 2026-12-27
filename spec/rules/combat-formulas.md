@@ -317,14 +317,14 @@ Three independent sources prove that retail servers summed `Stat * c_stat + AP *
 ## 5. PvP Offense & Defense Equations `[code][table][lua]`
 
 - **Heroism unlocked (`Unit:IsHeroismUnlocked`, `0x14064eb20`) `[code]`**:
-  `*(uint32 *)(unit + 0x38) > 49`: the base level, not the scaled level, `>= 50`. (Earlier revisions of this spec named this binding `ShouldDisplayPvPStats`; the Lua catalogue names it `IsHeroismUnlocked`.)
+  `*(uint32 *)(unit + 0x38) > 49`: the base level, not the scaled level, `>= 50`.
 - **Rating Fractions (`FUN_140464a80`, `GF[1238]` & `GF[1239]`) `[code][table]`**:
   Let $r_{\text{off}} \in [0, 1]$ be the converted fraction from `prop[48]` (`PvPOffensiveRating`, `GF 1238`: `0.016%/pt` at L50, `R_soft = 6,250`, `drScale = 500`) and $r_{\text{def}} \in [0, 1]$ from `prop[49]` (`PvPDefensiveRating`, `GF 1239`: identical curve).
 - **World PvP vs. Instanced PvP Multipliers (`FUN_140464600`, `FUN_140464750`, `FUN_140464930`, `GF[1146..1148]`) `[code][table]`**:
-  The helpers take a flag that selects `GF[1146]` (`0`) or `GF[1147]` (`1`). The labels below call `0` open-world and `1` instanced, but the Lua getters pass `1` from `GetPvPDamageO` / `GetPvPHealingO` / `GetPvPDefenseO` and `0` from the `...I` getters, so which flag is instanced is **`[unproven]`**. The `GetPvPDefense*` getters return `(1 − damage taken) × 100`.
+  The helpers take a flag that selects `GF[1146]` (`0`) or `GF[1147]` (`1`). **`1` is the open world, `0` an instance**: the getters `GetPvPDamageO`, `GetPvPHealingO` and `GetPvPDefenseO` pass `1` and the `...I` ones `0` `[code]`, and the tooltip `Character.lua` makes with them (`Character_PvPOffenseTooltip`, `LocalizedText` 449449) says of `GetPvPDamageO` "While in the Open World this is" `[lua][table]`. The `GetPvPDefense*` getters return `(1 − damage taken) × 100`.
   Using Build 16042 constants (`GF[1146] = {0.35, 0.25, 0.10}`, `GF[1147] = {0.50, 0.15, 0.00}`, `GF[1148] = {1.10, 1.45, 0.75, 1.00}`):
 
-| Multiplier | Open-World PvP (`isInstanced == 0`) | Instanced PvP (`Battleground / Arena / Warplot`) |
+| Multiplier | Instanced PvP (flag `0`, `GF[1146]`) | Open-World PvP (flag `1`, `GF[1147]`) |
 |---|---|---|
 | **PvP Outgoing Damage** (`FUN_140464600`) | $0.75 + 0.35 \cdot r_{\text{off}} + \text{prop}[166]$ (`75%`..`110%`) | $0.95 + 0.50 \cdot r_{\text{off}} + \text{prop}[166]$ (`95%`..`145%`) |
 | **PvP Outgoing Healing** (`FUN_140464750`) | $0.475 + 0.25 \cdot r_{\text{off}} + \text{prop}[166]$ (`47.5%`..`72.5%`) | $0.85 + 0.15 \cdot r_{\text{off}} + \text{prop}[166]$ (`85%`..`100%`) |

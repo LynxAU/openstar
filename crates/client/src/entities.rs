@@ -44,10 +44,9 @@
 //!
 //! **PROVISIONAL**, not done yet: skin FX; the skin and skinned items of a creature display that names a race (cinematic
 //! and test models, `LavekaBoss`, `Chua_M`); `Creature2.itemIdDisplayItemRight` (the slot-20 item `FUN_1404674c0`
-//! reads at `unit + 0x18`'s `+0x144`) and the items' attached models (`attachedModel`); the player
-//! bone sliders; the other movement
-//! commands (velocities, moves, position keys, paths, splines), which leave a unit where its last position put it;
-//! the facing is eased toward the last `SetRotation` like the position, not played from its own track; the hover
+//! reads at `unit + 0x18`'s `+0x144`) and the items' attached models (`attachedModel`); the other movement
+//! commands (velocities, position keys, splines), which leave a unit where its last position put it (a path is walked,
+//! `unit_track`); the facing is eased toward the last `SetRotation` like the position, not played from its own track; the hover
 //! and fly ground offsets; and the AOI fade.
 
 use std::cell::{Cell, OnceCell};

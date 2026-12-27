@@ -56,7 +56,7 @@ pub fn model_camera(name: &str) -> Option<u16> {
     NAMES.iter().find(|n| n.0.eq_ignore_ascii_case(name)).map(|n| n.1).or_else(cinematic)
 }
 
-/// `Portrait`, the camera a window with none has (**PROVISIONAL**).
+/// `Portrait`, the camera a window with none has (the constructor's, `FUN_1404f4bc0`).
 pub const PORTRAIT: u16 = 1;
 
 /// A costume window across the client's window trees (the in-game UI, the store, the Options screen).
@@ -160,7 +160,8 @@ pub enum Spin {
 
 impl CostumeData {
     /// From a form's attributes. A `CostumeWindow` with no `Camera` looks through the portrait camera
-    /// (**PROVISIONAL**).
+    /// ([`PORTRAIT`]). The client reads no `FallbackCamera` here: that is the `ModelWindow`'s
+    /// (`spec/rules/costume-window.md`).
     pub fn from_attrs<'a>(a: impl Fn(&str) -> Option<&'a str>) -> CostumeData {
         let flag = |k: &str| a(k).is_some_and(|v| v.trim() == "1");
         let text = |k: &str| a(k).unwrap_or("").trim().to_owned();
@@ -175,9 +176,9 @@ impl CostumeData {
         }
     }
 
-    /// Show another model: what was put on the last one goes with it. **PROVISIONAL**: that `SetCostume` drops the
-    /// items `SetItem` put on is read from the stock addons, which put them on again after it (`FUN_1404f69b0` is not
-    /// read).
+    /// Show another model: what was put on the last one goes with it, as in `SetCostume` (`FUN_1404f69b0`), which makes
+    /// a new costume, or gives the one of the unit it shows already what that unit wears. The client leaves the
+    /// sequence as it is; here the model goes back to the stand (`spec/rules/costume-window.md`).
     pub fn show(&mut self, source: CostumeSource) {
         let pick = match source {
             CostumeSource::Creature(_) => std::hash::RandomState::new().build_hasher().finish() as u32,

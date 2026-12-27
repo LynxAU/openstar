@@ -163,21 +163,20 @@ Whatever the comparison, != included. Only a server can tell these.
 
 ### 2.3 Not built in Openstar
 
-A prerequisite that needs one of these is unknown there, and each caller says what it makes of that. Before types 2 to 280 of
-§2.1 and those of §2.2 were built, 2574 of the 32131 rows could be answered; now 26979 can (rows whose conditions are all known,
-not following type 11).
+A prerequisite that needs one of these is unknown there, and each caller says what it makes of that. 26979 of the 32131 rows
+can be answered (those whose conditions are all of §2.1 and §2.2, not following type 11).
 
-The most used, with what the check reads. **PROVISIONAL**: the checks were read in passing and the functions they call mostly not,
-so read them again before building one.
+The most used, with what the check reads. **PROVISIONAL**, but for 214 and 275: the checks were read in passing and the
+functions they call mostly not, so read them again before building one.
 
 | type | rows | check | reads |
 |-----:|-----:|-------|-------|
 | 38 | 919 | `FUN_14049ecc0` | the caller's creature row (context `+0x18`), 0 without one, is `value`: no caller that has one is built |
-| 214 | 639 | `FUN_14049d680` | a player's unlocked thing `value` by `FUN_1403bb170`, not read |
-| 190 | 292 | `FUN_1404a14d0` | the player has the pet flair `value` unlocked (`FUN_1403a9c40`, `FUN_140224d00`) |
-| 275 | 281 | `FUN_1404a17e0` | `FUN_1403b91d0(world, value)`, not read |
+| 214 | 639 | `FUN_14049d680` | == / !=: the local player's Ability Book (`world + 0xaa8`) has the ability with the base spell `objectId`, at a tier above 0 in the current spec (`FUN_1403bb170`); a unit that is no player and no ghost fails with either |
+| 190 | 292 | `FUN_1404a14d0` | the player has the pet flair `objectId` unlocked (`FUN_1403a9c40`, `FUN_140224d00`) |
+| 275 | 281 | `FUN_1404a17e0` | == / !=: item `objectId` is among the wardrobe's unlocked ones of its `ItemSlot` (`FUN_1403b91d0`); a unit that is no player and no ghost fails with either |
 | 5 | 280 | `0x1404a25aa` | the standing of the unit's faction object with `objectId` (vtable `+0x20`) |
-| 245 | 249 | `FUN_1404a1790` | `FUN_1403c16e0(value)`: a row, its entry in a manager and its own prerequisite |
+| 245 | 249 | `FUN_1404a1790` | `FUN_1403c16e0(objectId)`: a row, its entry in a manager and its own prerequisite |
 | 54 | 248 | `FUN_14049fdc0` | the path manager offers mission `value` (`FUN_1404a1950`) |
 | 19 | 243 | `FUN_14049f0f0` | the tier of the tradeskill of `TradeskillTier` row `objectId` (`+0x54` of the profession, 0 when not active) against the row's tier |
 | 44 | 201 | `FUN_14049ee40` | `FUN_1403b4a20` over the units, by target group `value` |
@@ -186,11 +185,11 @@ so read them again before building one.
 | 37 | 117 | `0x1404a3842` | a random number up to `value` |
 | 148 | 89 | `FUN_1404a0150` | a settler infrastructure's state (`FUN_1403d2d60`) |
 | 108 | 72 | `FUN_14049d940` | where the unit is about the other one, by a row of `FUN_140225580` |
-| 218 | 59 | `FUN_1404a1580` | the datacube `value` is found (`FUN_1404a7f50`) |
+| 218 | 59 | `FUN_1404a1580` | the datacube `objectId` is found (`FUN_1404a7f50`) |
 | 270 | 56 | `FUN_1404a16c0` | the account's loyalty points (`+0x110`) |
 | 130 | 51 | `0x1404a2bd8` | as 129, of the other unit's casts |
 | 95 | 49 | `0x1404a2f9d` | the distance to the other unit |
-| 221 | 49 | `FUN_14049d6d0` | an ability with the base spell `value` is in the current action set |
+| 221 | 49 | `FUN_14049d6d0` | an ability with the base spell `objectId` is in the current action set |
 | 92 | 1 | `FUN_14049d5b0` | something `objectId` names (a row of `FUN_140239cc0` with flags) happened to the player in the last `value` ms (the list at `world + 0x7178`, by kinds 4 to 8) |
 | 110 | 47 | `FUN_1404a00e0` | the count of path mission `objectId` (its vtable `+0x48` or `+0x40`) |
 | 111 | 47 | `FUN_1404a03e0` | hazard `objectId` is active |
@@ -199,7 +198,7 @@ so read them again before building one.
 The rest, with their rows (`PrerequisiteType.tbl` has the text each shows when it fails):
 
 8 (25), 9 (24), 18 (17), 20 (8), 41 (14), 42 (1), 53 (32), 55 (4), 61 (25), 62 (4), 77 (9), 82 (1),
-85 (14), 86 (22), 87 (26), 88 (1), 90 (9), 92 (1), 93 (5), 103 (35), 104 (3), 105 (5), 106 (10), 112 (4), 113 (27),
+85 (14), 86 (22), 87 (26), 88 (1), 90 (9), 93 (5), 103 (35), 104 (3), 105 (5), 106 (10), 112 (4), 113 (27),
 114 (7), 115 (15), 122 (1), 124 (7), 128 (7), 133 (13), 134 (33), 135 (31), 136 (9), 137 (21), 139 (2), 141 (26),
 145 (1), 146 (34), 150 (2), 151 (2), 152 (2), 159 (1), 162 (8), 170 (14), 171 (6), 175 (1), 176 (25), 178 (2),
 179 (39), 182 (2), 183 (1), 185 (7), 186 (1), 187 (3), 188 (12), 191 (11), 194 (4), 195 (4), 196 (36), 199 (14),

@@ -27,11 +27,14 @@
 //!   test is not made.
 //! - `FUN_1403ebe80` fails for an activation spell without a `Spell4` row; here the row's own reach stands in for it. The
 //!   row `Resurrect` is measured by its own reach, not by the player class's resurrection spell's.
-//! - `FUN_1403dd1c0` and `FUN_14047a140`, and the prompts the Interact key answers with no unit (`world + 0x7f20`).
+//! - `FUN_14047a140`, which has the unit's rows made again some seconds after a talk (`unit + 0x3608`). Of the objects
+//!   whose arrow the Interact key shows with no unit (`world + 0x7f20`), only a quest, a challenge and the nav point have
+//!   theirs (`world_state`).
 //! - The local cast checks of the spells sent (`FUN_1403988d0`) are not made; the server answers.
 //! - The chest (1) without a key item, which opens the store at the item's offer (`FUN_1403fa580`), and the housing
 //!   door (6), which sends 0x052F with the decor's ids, do nothing.
-//! - The crafting station (`FUN_1403a0d80`, not read) opens as the services do, with `InvokeCraftingWindow`.
+//! - The crafting station opens as the services do, with `InvokeCraftingWindow`. The client (`FUN_1403a0d80`) opens the one
+//!   its station map names (`world + 0x66c8`, key 0x2c), not the unit clicked, and gets the player off a mount first.
 //! - Game command 3 ActivateTarget (`0x14077e2c0`) acts on the target; its shortcut for a dead friendly player, which
 //!   casts the resurrection whatever the row is, is not made. Command 1 DefaultAttack sends 0x00E3 for a living target
 //!   that is not friendly, without the class's basic attack spells (`FUN_140397740`), their range and the walk

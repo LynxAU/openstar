@@ -242,4 +242,6 @@ in ms, when there is one) and the player pressed a key or a button or moved the 
   STS stream addresses it was not read `[unproven]`.
 - `RequestGameToken`'s error is only logged (`FUN_1400b3a50`), which would leave the login waiting `[unproven]`.
 - 0x0761's `unknown_0`, and the four 16-bit words and 16 bytes of `RealmEntry`, are read by nothing `[code]`.
-- None of the two verifications, nor a list of more than one realm, was seen from a server.
+- Neither of the two verifications, nor a list of more than one realm, was seen in a capture.
+
+**In Openstar**: `openstar-lua`'s `login`, `realm_select` and `pregame`, and `openstar-net`'s `failure` for the texts of 2.5.

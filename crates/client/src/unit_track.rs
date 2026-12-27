@@ -20,8 +20,8 @@
 //!
 //! **PROVISIONAL**: a new track replaces the old one at once (the client keeps a list per channel); the unit's
 //! `+0xd54` flag (which evaluates the track with no easing) is taken as clear; rotation, velocity, move, state
-//! and the other position kinds (keys, paths, splines, ballistic) are not tracked here: the facing is eased
-//! toward the last `SetRotation` at the same rate.
+//! and the other position kinds (keys, splines, ballistic) are not tracked here: the facing is eased toward the
+//! last `SetRotation` at the same rate. A `SetPositionPath` is, but every one is walked straight and once ([`Path`]).
 
 use std::collections::VecDeque;
 

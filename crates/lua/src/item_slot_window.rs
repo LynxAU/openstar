@@ -23,8 +23,7 @@ pub(crate) fn item(lua: &Lua, id: WindowId) -> Option<ItemInstance> {
 }
 
 /// Each frame: the item slots on the screen follow the player's equipped items, which the client looks up as it
-/// paints (`FUN_1406d8920`). **PROVISIONAL**: an empty slot has no icon of its own; the client asks
-/// `FUN_1403976a0` for one, which is not read.
+/// paints (`FUN_1406d8920`). An empty slot has no icon (`FUN_1403976a0` gives none, `spec/rules/item-slot-window.md`).
 pub(crate) fn update(lua: &Lua) {
     let Ok(ui) = ui(lua) else { return };
     let Some(u) = units(lua) else { return };

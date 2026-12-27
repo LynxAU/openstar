@@ -12,9 +12,10 @@
 //! [`crate::interaction`].
 //!
 //! **PROVISIONAL / not modelled:** the mount redirect (a target of kind 7 becomes its rider's unit, `FUN_14045b6b0`);
-//! `unit + 0x24 & 1`; the visibility test
-//! `FUN_140466b90`; the placement and spell-target states (`world + 0x6ce8`, `+0x70b0`) the clicks feed first; and the range at which a target drops when `player.stickyTargeting`
-//! is off (`world + 0x6404` / `+0x6408`, GameFormula 1009, `FUN_14055bac0`).
+//! `unit + 0x24 & 1`; the test `FUN_140466b90`, which a harvest node the player may not work fails
+//! (`spec/rules/ability-queue.md`); the placement and spell-target states (`world + 0x6ce8`, `+0x70b0`) the clicks feed
+//! first; and the range at which a target drops when `player.stickyTargeting` is off (`world + 0x6404` / `+0x6408`,
+//! GameFormula 1009, `FUN_14055bac0`).
 
 use openstar_wire::TargetUnitChanged;
 

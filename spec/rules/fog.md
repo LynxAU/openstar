@@ -11,6 +11,7 @@ client_functions:
   - FUN_140367b30
   - FUN_14035ff70
   - FUN_140362750
+  - FUN_14034ea90
   - FUN_1407c4fc0
   - FUN_1407cbac0
   - FUN_1407cb160
@@ -39,7 +40,7 @@ are matched to the tracks by their order and by what the values do `[inferred]`.
 | Header | Name | Record | Without the track (`FUN_1407d3560`) |
 |---|---|---|---|
 | `+0x2D0` | `FogDistance` | 6 × `f32`: `FogStart`, `FogEnd`, `SkyStart`, `SkyEnd`, `CloudFog`, `SkyFog` | 50, 700, –, –, 0.5, 0 (values at `0x140c55f80`, `0x140c55fe0`, `0x140c56040`, `0x140c560a0`) |
-| `+0x3C8` | `HorizonFogMod` | RGBA | 0.5 for all four (`DAT_140c777f0`) |
+| `+0x3C8` | `HorizonFogMod` | RGBA | (0.5, 0.5, 0.5, 1) (`DAT_140c777f0`, filled at `0x1401a4017` from `0x140b7b0c0`) |
 | `+0x158` | `FogSH` | the third lighting block: its lights, added up as SH as the others are | 0 |
 | `+0x1D8` | its gradient (the block's `+0x80`) | 272 bytes: pitch and yaw in degrees, 8 unused, 16 × RGBA | 0 |
 
@@ -150,18 +151,17 @@ the ring hangs is not read `[unproven]`.
 
 ## 6. Under and behind water
 
-`spec/rules/water.md` §6 has it. `FogPS` has variants (80 in all) that start or stop the air's fog at the water's surface and
-give the way through the water a fog of its own (`FUN_140261650`): its colour and its range from two small tables (t4, t5),
-twelve kinds of water across and two rows down: the first row's adds colour, the second's only dims. That range is
-`exp2(distance × x)`, linear in the distance where the air's is squared. `WorldWaterFog.tbl`'s row of the water the eye is in
-fills `+0x2C0` / `+0x2C4` (seen from above) and `+0x2C8` / `+0x2CC` (from under water) for the shaders of §4, which
+[water.md](water.md) §6 has it: `FogPS` has variants (80 in all) that start or stop the air's fog at the water's surface and
+give the way through the water a fog of its own (`FUN_140261650`). For the shaders of §4, `WorldWaterFog.tbl`'s row of the
+water the eye is in fills `+0x2C0` / `+0x2C4` (seen from above) and `+0x2C8` / `+0x2CC` (from under water), which
 `FUN_140262750` turns into `−2 / (start + end)` and its scale.
 
 ## 7. In Openstar
 
 `vfs::sky::fog` reads the tracks, `scene/fog.rs` makes the constants and `fog.wgsl` has the shader's part. Built: §1, §3, §4
-and §5. What differs:
+and §5; the fog of the water (§6) is in [water.md](water.md) §8. What differs:
 
+- A sky without the horizon's track has 0.5 for its alpha too, where the client has 1, so its fog over the sky is half as dense.
 - There is no fog map. Each pixel works out the map's value for its own direction, and `lod.fogMapSize` has nothing to
   change. The two cannot be told apart by eye: the map holds a function that is straight between the dome's rings, so reading
   it back with linear filtering is off only where two bands meet. `[measured]` Computed for the 1211 skies with a gradient at
@@ -186,10 +186,10 @@ and §5. What differs:
 - The environment cube's sky has the fog over it by direction, where the client lays the main view's map over each face.
 - The `_Low` squares are all cut along (x+1, z)–(x, z+1), and the cells have no skirt.
 - The client's far plane is not read `[unproven]`; ours is past the far land.
-- The terrain's blend and colour maps are read at their one level. Smaller levels, which we made of a tile's 256 maps side by
-  side, ran the cells together and showed as bright dashes along the cells' edges far off.
+- The terrain's blend and colour maps are read at their one level: smaller levels made of a tile's 256 maps side by side run
+  the cells together, which shows as bright dashes along the cells' edges far off.
 - Compared with a screenshot of the client by night in world 1346, at `-3629.148 -910.995 -6216.758`: the hills at the
   end of the view distance stand in the same colour within about 10 % (client (15, 76, 93) low on a hill, ours (14, 71, 86)), as does
   the sky over the horizon ((49, 120, 97) and (49, 118, 95)). The hour of the screenshot is not known, and the plain
   before them, which has the client's grass on it, is darker in ours.
-- The PreGame scenes have no fog. The client's was neutral there (Frida, ARCHITECTURE.md).
+- The PreGame scenes have no fog. The client's is neutral there `[capture]` (`ARCHITECTURE.md`).

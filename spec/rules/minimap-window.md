@@ -32,6 +32,7 @@ client_functions:
   - FUN_1406c2200
   - FUN_1406c24e0
   - FUN_1406c2550
+  - FUN_140770630
   - FUN_1406bfa00
   - FUN_1406bfb80
 files:
@@ -49,7 +50,7 @@ The `MiniMapWindow` control of the MiniMap addon: vtable `0x140b70300`, Lua clas
 `ZoneMapWindow` of [zone-map-window.md](zone-map-window.md): it draws the terrain's own map tiles, not the zone's
 art and hexes. `[code]` unless marked.
 
-Openstar: `openstar_ui::mini_map` (the layout and the drawing), `openstar_lua::mini_map` and `zone_map_marks` (the
+**In Openstar**: `openstar_ui::mini_map` (the layout and the drawing), `openstar_lua::mini_map` and `zone_map_marks` (the
 natives and what the map shows each frame), `ui_render.rs` (the tiles' textures and the mask). §9 lists what differs.
 
 ## 1. The form
@@ -117,11 +118,12 @@ Each frame with a controlled unit, when the renderer is ready (`DAT_140c65670` v
    into `+0x928` with an orthographic projection (`2 / (width * scale)`, `2 / (height * scale)`, depth from the
    object's bounds). The picture is kept while the player stays within 24 % of the target's size of where it was
    drawn.
-4. **The map pass** (`FUN_1406be680`), into `+0x918`, cleared to `DAT_140c777d0`:
+4. **The map pass** (`FUN_1406be680`), into `+0x918`, cleared to `DAT_140c777d0`, black with alpha 1 (`0x1401a4085`):
    - With no interior object, the nine tiles as quads around the window's middle (its size halved as integers), turned
      about it by the rotation. A tile's side on screen is `floor((1 / scale) / (512 / DAT_140c4ad08) * 512 + 0.5)`
      pixels, so the scale is the world units a pixel spans (`DAT_140c4ad08` as 512). The first tile's corner is at
-     `(tile corner - player) / scale + middle + 0.5` and the others follow side by side, rows of z outside, x inside.
+     `(tile corner - player) / scale + middle + 0.5` and the others follow side by side, rows of z outside, x inside. Its
+     texture coordinates run from `DAT_140c4ae28`, 1/1024, over `DAT_140c4adc8`, 1 - 1/512: half a texel in from each edge.
      The shader is the texel times its constant `0x10`, the sky's light: the world's spherical harmonics (`world +
      0x7248` vtable `+0x28`) evaluated straight up (`DAT_140c77870`, (0, 1, 0)), plus the vector at `+0x90` of the same
      block, plus `DAT_140c777d0`; `(0.4, 0.4, 0.4)` when its squared length is at most 0.0289; then the square root of
@@ -143,7 +145,7 @@ Each frame with a controlled unit, when the renderer is ready (`DAT_140c65670` v
 `SetZoomLevel(v)` (`FUN_1406c2020`): `v` is clamped to -1..1 and kept at `+0x754`; the scale at `+0x750` becomes
 `2 ^ v` (`FUN_1408fbfc0(2.0, v)`), and the objects are laid out again.
 
-`ZoomIn` (`FUN_1406c2140`) takes 0.25 off the level, `GetZoomLevel` gives it. `ZoomOut` (`0x1406c21a0`) is not read.
+`ZoomIn` (`FUN_1406c2140`) takes 0.25 off the level, `ZoomOut` (`0x1406c21a0`) adds it, at most to 1; `GetZoomLevel` gives it.
 
 ## 6. The objects
 
@@ -212,8 +214,8 @@ activation rows 95 to 98, which `Unit:GetMiniMapMarkers` names ([minimap-markers
 addon shows on the map only (`bNeverShowOnEdge`) `[lua]`. A public event's places come from `AddObject` with
 `PublicEvent:GetLocations()` and `PublicEventObjective:GetMapRegions()`.
 
-`tInfo` `[data]` (the stock MiniMap addon): `strIcon`, `crObject`, `strIconEdge`, `crEdge`, and for quests
-`strIconAbove` and `strIconBelow`.
+`tInfo` (`FUN_140770630`): `strIcon` (`+0x30`), `strIconEdge` (`+0x60`), `crObject`, `crEdge`, `fRadius`, `strIconAbove`
+(`+0xb8`) and `strIconBelow` (`+0xe8`). The stock MiniMap addon gives the last two for quests, and no `fRadius` `[data]`.
 
 ## 8. The mouse
 
@@ -227,7 +229,7 @@ of the level and lay the objects out again (`FUN_1406bfd00`). Then `FUN_1406bcfb
 `+0x988` and `+0x98c` times the scale is more than twice `DAT_140c4ad08`, the scale becomes that limit over the size
 and the level the step of 0.25 in -1..1 whose scale is nearest. It returns 0, so the window's `MouseWheel` does not fire.
 
-## 9. Openstar
+## 9. In Openstar
 
 Built: the tiles, the mask, the opacity, the zoom, the three orientations, the sky's tint, the marker, the cone, the
 compass sprites, and the objects with every native of the class but the four for lines.
@@ -251,14 +253,11 @@ Which units the stock addon puts on it, and with which icon, is in [minimap-mark
 
 **PROVISIONAL**:
 
-- `DAT_140c777d0` is black with alpha 1, so that past the tiles the map is black; its value is not read. The texture
-  coordinates `DAT_140c4ae28` and `+ DAT_140c4adc8` are 0 and 1.
+- The tiles' texture coordinates are taken as 0 to 1, without the client's half texel.
 - The vector at `+0x90` of the light block is the directional light's colour. The block holds the harmonics before it
   and the sun's own colour at `+0xa0`, as the frame's lighting does (`FUN_1407c4fc0`).
-- `strIconAbove` and `strIconBelow` are the sprites at `+0xb8` and `+0xe8`, by their names; the other `tInfo` keys as on the
-  zone map (`FUN_140770630` is not read). No option is known to set flag 0x40, so an object's radius does not show.
+- No option is known to set flag 0x40, so an object's radius does not show.
 - The angle of a direction is taken clockwise from up; its arguments are lost in the pseudocode.
-- `ZoomOut` adds 0.25.
 - The name of a quest indicator is the objective's text as `Quest:GetVisibleObjectiveData` gives it.
 - `RemoveObject`, `RemoveUnit`, `RemoveAllObjects`, the `Remove`, `Show` and `Hide` natives by type and user data and
   `GetObjectsAtPoint` do as the zone map's of the same names. The tooltip of the window gets
@@ -267,7 +266,6 @@ Which units the stock addon puts on it, and with which icon, is in [minimap-mark
 
 ## Not read
 
-`FUN_140775350` (`GetObjectsAtPoint`), `FUN_140770630` (`tInfo`), `FUN_140774a40` (a new line's result),
-the natives at `0x1406c0b80` to `0x1406c0d30`, `0x1406c21a0`,
-`0x1406c2880` to `0x1406c29c0` and `0x1406c2ac0` to `0x1406c2cd0`; what vtable `+0x138` (`FUN_1406bf980`) tells the
-script; `DAT_140c4ad08`, `DAT_140c777d0`, `DAT_140c4ae28` and `DAT_140c4adc8`.
+`FUN_140775350` (`GetObjectsAtPoint`), `FUN_140774a40` (a new line's result), the natives at `0x1406c0b80` to
+`0x1406c0d30`, `0x1406c2880` to `0x1406c29c0` and `0x1406c2ac0` to `0x1406c2cd0`; what vtable `+0x138` (`FUN_1406bf980`)
+tells the script.

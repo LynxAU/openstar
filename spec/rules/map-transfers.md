@@ -118,7 +118,7 @@ Every claim carries an explicit provenance tag (`[code]`, `[table]`, `[lua]`, `[
 
 ---
 
-## 1. Executive Answer: Does Swim or Water State Block Drawing the New Map? -> **NO (`[code][table]`)**
+## 1. Swim or Water State Does Not Block Drawing the New Map `[code][table]`
 
 1. **Zero Swim/Water Gates in Map Loading or Rendering (`[code]`):**
    - A binary-wide instruction scan across `WildStar64.exe` for `unit + 0x1088` (`movement_mode`, where `1 = Swim`), `world + 0x7228`, `world + 0x7260`, and `world + 0x6fc0` proves that **none** of the world load, load-screen, or scene render functions ever read `unit + 0x1088` (`movement_mode`), `unit + 0x1070` (`movement_state`, bits `0x200 = InWater` and `0x080 = Pitch3DMode`), `unit + 0x44` (`breath`), or `DAT_140c659a8` (`CHazardManager`):
@@ -207,7 +207,7 @@ If the server copies the player's live open-world movement fields directly into 
    - If the player was standing/swimming on or near a platform unit (`unit + 0xf30 = parent_id`) and `SetPlatform(parent_id)` is echoed into the new world's `0x0262`, either `parent_id` does not exist (`unit + 0xf00 == NULL`, interpreting platform-local offsets around `{0, 0, 0}` in world space!) or `parent_id` collides with an unrelated creature/prop ID in the new instance (`FUN_1405b4f50` / `FUN_1405b5070` multiplies `SetPosition` by that unit's world matrix `parent + 0x11f0..0x1220`, flinging the player and camera into the void) `[code]`.
 2. **Missing, Early, or Stale-Mount `0x0636 SetControlledUnit`:**
    - During the loading screen (`world + 0x7b48 != 0x7f`), `CWorld::Update` (`FUN_1403e85d0`) takes its loading `else` branch and `FUN_1403a25c0` (local-player physics + water/land mode transition) **never runs** `[code]`.
-   - After `0x0061`, `FUN_1403a25c0` runs **only** when the player holds control (`unit + 0xd50 == 1`, granted by `0x0636 -> FUN_14057a450`). If `0x0636` was sent *before* `0x019B` (ignored because `world + 0x6490 == 0` in `FUN_14057a630`), omitted on transfer, or sent with a pre-teleport mount/vehicle `unit_id` that does not exist in the dungeon (parking `world + 0x6480 = old_mount_id` without ever activating `player + 0xd50`), `FUN_1403a25c0` **never executes** — leaving a carried-over `SetMode(1)` (`Swim`, `+1.0 m` vertical visual offset in `FUN_1405b5070`) and `SetState(0x280)` (`InWater | Pitch3DMode`) permanently stuck `[code]`!
+   - After `0x0061`, `FUN_1403a25c0` runs **only** when the player holds control (`unit + 0xd50 == 1`, granted by `0x0636 -> FUN_14057a450`). If `0x0636` was sent *before* `0x019B` (ignored because `world + 0x6490 == 0` in `FUN_14057a630`), omitted on transfer, or sent with a pre-teleport mount/vehicle `unit_id` that does not exist in the dungeon (parking `world + 0x6480 = old_mount_id` without ever activating `player + 0xd50`), `FUN_1403a25c0` **never executes** — leaving a carried-over `SetMode(1)` (`Swim`; what it does to the model is in [swimming.md](swimming.md) §6) and `SetState(0x280)` (`InWater | Pitch3DMode`) permanently stuck `[code]`!
 3. **First-Frame Physics Input When `SetMode(1)` Is Sent in `0x0262`:**
    - Even when `0x0636` is sent properly, `FUN_1403a25c0` (`0x1403a2817..0x1403a2847`) feeds `is_swimming = (unit->mode_1088 == 1)` (`[RSP + 0x7c]`) into the physics step (`world->phys_6fc0->vt[+0x28]` at `0x1403a5876`) *before* `vt[+0x1b8]` re-evaluates water depth at `0x1403a595a`. Carrying over `SetMode(1)`, non-zero 3D underwater `SetVelocity`/`SetMove`, or non-zero underwater pitch (`SetRotation.y`) disables ground-snap on the initial step and tilts orientation until the next tick `[code]`.
 
@@ -278,13 +278,13 @@ When the local player controls their unit (`unit + 0xd50 == 1`, `world + 0x7b48 
 3. **State Bits Computed (`0x1403a5a67..0x1403a5ca6`):**
    - `0x001` (`Stationary`) when `|velocity|^2 < threshold` and no move is held (`R12D == 0`); `0x002` (`Moving`) when `|move|^2 > threshold` `[code]`.
    - **`0x080` (`Pitch3DMode`, bit 7 at `0x1403a5ad0`):** set iff `R13D == 1` (`Swim`) or `R13D == 3` (`Fly`) (`((R13D - 1) & ~2) == 0`) `[code]`.
-   - `0x100` (`Grounded`, bit 8 at `0x1403a5b27`) when on ground (`RSI + 0x88 == 0 && R13D != 3` and bit 7 clear); `0x004`/`0x008` (`Airborne`/`Falling`), `0x040` (`Jumping`), `0x800` (`Sprinting`) `[code]`.
+   - `0x100` (`Grounded`, bit 8 at `0x1403a5b27`) when on ground (`RSI + 0x88 == 0 && R13D != 3` and bit 7 clear); `0x004`/`0x008` (`Airborne`/`Falling`), `0x010`/`0x020` (`Sliding`), `0x040` (`Jumping`), `0x800` (`DoubleJumping`); [locomotion.md](locomotion.md) §3.1 has them all `[code]`.
    - **`0x200` (`InWater`, bit 9 at `0x1403a5ca6`):** set whenever `water_surface_y > unit_y` (even when wading in shallow water with `R13D == 0`!) `[code]`.
 4. **Outgoing C2S `0x0637` Batch (`0x1403a60da..0x1403a6200`):** queues `SetTime(0)`, `SetPlatform(1)`, `SetPosition(2)`, `SetVelocity(8)`, `SetMove(11)`, `SetRotation(14)` (`pitch = 0, roll = 0` at `0x1403a61e8`), `SetState(24)` (`FUN_14079a810`), and — whenever `R13D != unit->mode_1088` — `SetMode(27)` `[code]`.
 
 ### 4.2 Why `reset_commands = 1` (`FUN_1405b3cf0`) Does **NOT** Clear `Swim` Mode, `InWater` State, or `Platform` `[code]`
 
-A critical pitfall in both `0x0636` (`reset_commands = 1`) and `0x0638` (`reset_commands = 1`) is assuming `reset_commands = 1` resets a unit to dry-land defaults. Decompilation of **`FUN_1405b3cf0`** proves the exact opposite:
+`reset_commands = 1`, in `0x0636` and in `0x0638`, does not reset a unit to dry-land defaults. **`FUN_1405b3cf0`** does the opposite:
 
 1. `FUN_1405b3cf0` clears the 8 active `EntityCommand` channel tracks (`unit + 0x10f0`), **reads the unit's current fields**, and immediately pushes static snapshot commands back onto Channels `1, 2, 3, 4, 6, 7`:
    - Channel `1`: `SetPosition(unit + 0xf40, blend = 0)` (`type 2`)
@@ -354,7 +354,7 @@ Before building **any** post-transfer packet on the server:
    | 3 | `14` (`SetRotation`) | `4` | `rot = {dest_yaw, 0.0f, 0.0f}`, **`blend = 0`** | Seeds `camera + 0x34` yaw in `0x019B` and **zeroes any underwater 3D pitch** `[code]`. |
    | 4 | `8` (`SetVelocity`) | `2` | `vel = {0.0f, 0.0f, 0.0f}`, `blend = 0` | Clears any pre-teleport 3D swim/fall velocity `[code]`. |
    | 5 | `11` (`SetMove`) | `3` | `move = {0.0f, 0.0f, 0.0f}`, `blend = 0` | Clears normalized movement input vector `[code]`. |
-   | 6 | `24` (`SetState`) | `6` | `state = 0x00000101` (`Stationary \| Grounded`) | Clears `0x200` (`InWater`), `0x080` (`Pitch3DMode`), `0x004`/`0x008` (`Airborne`/`Falling`), and `0x800` (`Sprinting`) `[code]`. |
+   | 6 | `24` (`SetState`) | `6` | `state = 0x00000101` (`Stationary \| Grounded`) | Clears `0x200` (`InWater`), `0x080` (`Pitch3DMode`), `0x004`/`0x008` (`Airborne`/`Falling`), and `0x800` (`DoubleJumping`) `[code]`. |
    | 7 | `27` (`SetMode`) | `7` | **`mode = 0` (`Land`)** | Ensures `unit + 0x1088 == 0` (`Land`) from frame 0 (`CUnit::CUnit` defaults `+0x1088 = 0`; never emit `SetMode(1)` unless the destination is genuinely deep water — see §5.3) `[code]`. |
    | *(omit)* | *(Omit `1` `SetPlatform`, or send `SetPlatform(0)`)* | `0` | `platform_id = 0` (`CUnit::CUnit` zeroes `+0xf30 = 0`) | Never carry over a pre-teleport `platform_id` unless the destination spawn is on a platform unit **already registered** via `0x0262` in the new world `[code]`. |
 
@@ -390,7 +390,7 @@ When a player queued for a Content Finder dungeon while underwater later clicks 
 
 | Aspect | Status | Provenance / Server Guidance |
 |---|---|---|
-| Swim/water state (`unit+0x1088`, `unit+0x1070`, `unit+0x44`, `CHazardManager`) never gates map loading or `CScene::Render` | **Proven** | `[code]` Binary-wide `INSGREP` (`0x1088]`, `0x7228]`, `0x7260]`, `0x6fc0]`) + `FUN_1403e8000`, `FUN_1400344d0`, `FUN_14036e3a0`. |
+| Swim/water state (`unit+0x1088`, `unit+0x1070`, `unit+0x44`, `CHazardManager`) never gates map loading or `CScene::Render` | **Proven** | `[code]` Every read of these offsets in the binary (§1) + `FUN_1403e8000`, `FUN_1400344d0`, `FUN_14036e3a0`. |
 | Geometric per-frame underwater fog (`scene+0x10f0 = (water_y - cam_y > 0)`) & `CScene` replacement on `0x00AD` | **Proven** | `[code][table]` `FUN_14036e3a0`, `FUN_140367b30`, `FUN_140354930`, `FUN_1403e70d0`, `WorldWaterType.tbl`, `WorldWaterFog.tbl`. |
 | All 5 grey-void & stuck-swim mechanisms (`0x00AD` omission + `0x1403a595a` abort; `0x019B` `world+0x7260` overwrite + `FUN_140368740` vacuous `return 1`; stale `SetMode(1)`/`SetPlatform`/missing `0x0636`; `0x00FC` sub-terrain `Y`; `CLoadScreen` `+0x6490` gate) | **Proven** | `[code][table]` `FUN_1403a25c0`, `FUN_1403b5ad0`, `FUN_140368740`, `FUN_1400344d0`, `World.tbl` `chunkBounds00..03`. |
 | `FUN_1405b3cf0` (`reset_commands = 1`) preserving `SetState` (`+0x1070`) & `SetMode` (`+0x1088`) and omitting `SetPlatform` | **Proven** | `[code]` `FUN_1405b3cf0` (`0x1405b3cf0..0x1405b3ddf`). |

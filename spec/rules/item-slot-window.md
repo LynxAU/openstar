@@ -27,6 +27,9 @@ client_functions:
   - FUN_1406d96e0
   - FUN_1406d9770
   - FUN_1406dd860
+  - FUN_1403976a0
+  - FUN_140109900
+  - FUN_1400d2970
 files:
   - UI/Character/Character.xml
   - UI/BankViewer/BankViewer.xml
@@ -38,8 +41,10 @@ files:
 `Apollo.ItemSlotWindow` (registered by `FUN_1406d9770`, vtable `0x140b71330`, method table `0x140c5e7e0`) shows the
 player's item in one equipped slot: the 14 slots round the Character window's figure, the Inventory window's four bag
 slots (17 to 20) and the bank's ten (21 to 30). Read from the decompilation of build 16042. It is the bag window's sibling (`bag-window.md`), whose drags, moves and requests
-it uses. Implemented in `crates/ui/src/item_slot.rs` (drawing) and `crates/lua/src/item_slot_window.rs` (contents,
-natives, clicks), over the bag window's code.
+it uses.
+
+**In Openstar**: `crates/ui/src/item_slot.rs` (drawing) and `crates/lua/src/item_slot_window.rs` (contents, natives,
+clicks), over the bag window's code. No capture of the original client was compared.
 
 ## 1. The object
 
@@ -68,8 +73,8 @@ with a null name for a missing attribute, which clears them: the paint clears th
 Over the client rect (`+0x2cc` to `+0x2d8`), from the bottom up:
 
 1. `ItemFrame`, over the whole rect.
-2. Everything else goes in the frame's content rect (`FUN_140109900`), the whole rect without a frame.
-   **PROVISIONAL:** its last argument, -1 here and 2 in the bag window, is read as no limit on the border.
+2. Everything else goes in the frame's content rect (`FUN_140109900`), the whole rect without a frame. Its last argument is
+   the most it takes off each side for the frame's border: -1 here, no limit, and 2 in the bag window.
 3. The item is looked up at each paint (`FUN_1403ac780`). With no icon to show: `WhenEmpty`.
 4. With one: the icon, then for quality 1 to 7 the rarity border, in the same rect (the bag window's is 2 larger), then
    `UI_BK3_ItemDrag_OriginalNoGlow` while this window is the drag's source (`ui + 0xd38`).
@@ -79,8 +84,8 @@ Over the client rect (`+0x2cc` to `+0x2d8`), from the bottom up:
 No count, cooldown, new, or cannot-use mark is drawn, and the icon is not tinted during a drag. The quality is the item
 instance's (`item + 0x48`), else the `Item2` row's (`+0x158`).
 
-**PROVISIONAL:** with no item the client asks `FUN_1403976a0` for an icon by the place (not read); Openstar takes it to
-give none, so that `WhenEmpty` shows.
+The icon is `FUN_1403976a0`'s, by the place: an ability's own for location 4, else that of the item there (record `+0x1e8`), and
+none for an empty slot.
 
 ## 3. Tooltip (`FUN_1406d9120`)
 
@@ -110,15 +115,15 @@ the drag too.
 
 - **Out:** `"DDBagItem"` by `FUN_1400e9500` (`Apollo.BeginDragDrop`'s) with the item's icon and
   `location << 8 | slot` (-1 for a location of 300 or more). **PROVISIONAL:** the last argument, where the bag window
-  passes the count's text, is the name of the item's `UI_BK3_ItemDrag_Quality_*` sprite. What is drawn of it is not read,
-  and Openstar draws nothing.
+  passes the count's text, is the name of the item's `UI_BK3_ItemDrag_Quality_*` sprite. What is drawn of it is not read
+  `[unproven]`, and Openstar draws nothing.
 - **Query** (`FUN_1406d8c90`): Accept for `"DDBagItem"`, Invalid for any other drag.
 - **Drop** (`FUN_1406d8cd0`): a `"DDBagItem"` is moved to this slot (0x0182, `FUN_140399de0` with the place given), with
   the checks of `bag-window.md` §10.
-- **Not built:** vtable `+0x178` (`FUN_1406d92f0`), which with an argument of 1 starts the drag again as a click-stick one
-  (`FUN_1400e9780`) and returns true. By its shape it is the source's `DragDropCancel` with `DroppedOnNothing`, which
-  would leave an item dropped on nothing stuck to the mouse `[unproven]`: the base `FUN_1400d2970` is not read. `+0x170`
-  (`FUN_1406d92e0`) only forgets the presses.
+- **Cancelled** (vtable `+0x178`, `FUN_1406d92f0(reason)`): the base (`FUN_1400d2970`) fires the source's
+  `DragDropCancel(strType, iData, eReason)` and answers what its handler returned. For reason 1, `DroppedOnNothing`, with an item
+  in the slot, the class starts the drag again as a click-stick one (`FUN_1400e9780`) and answers true: an item dropped on
+  nothing stays stuck to the mouse. Not built in Openstar. `+0x170` (`FUN_1406d92e0`) only forgets the presses.
 
 ## 6. Methods
 
@@ -130,9 +135,3 @@ the drag too.
 
 The inspect code of the Character addon calls `GetWindowSubclass():SetItem(item)` on these windows. `SetItem` is not a
 method of this class.
-
-## 7. Check
-
-In Openstar on a live character (2026-12-22): the Character window shows its seven equipped items in their slots with
-their borders, the `WhenEmpty` sprites in the other seven, and the item's tooltip. The Inventory's and the bank's bag
-slots, and a capture of the original client, were not looked at.

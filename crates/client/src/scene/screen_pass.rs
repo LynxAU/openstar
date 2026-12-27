@@ -13,7 +13,7 @@ use super::telegraphs::telegraph_pipeline;
 use super::*;
 
 const SCREEN_WGSL: &str = include_str!("../screen.wgsl");
-/// Textures and models kept at most: `FullScreenEffect.tbl` has 18 rows.
+/// Textures and models kept at most: `FullScreenEffect.tbl` has 16 rows.
 const MAX_PICTURES: u32 = 32;
 /// Set 3's room: one item a model, and the blocks of its render states and skins.
 const ITEM_CAPACITY: usize = 512;

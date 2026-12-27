@@ -163,11 +163,8 @@ This document specifies how the unmodified WildStar client loads, indexes, rende
   $$\text{world\_prop\_guid} = \bigl((\text{uint64}(\text{dgn\_child\_id}) \mathbin{\&} \text{0x00ffffff}) \ll 32\bigr) \;\mathbin{|}\; \text{uint64}(\text{parent\_area\_prop\_id}), \qquad \text{prop\_aux\_id} = 0$$
   *(Mask `0x00ffffffffffffffULL`: low 32 bits = parent `.dgn`'s `.area` `area_prop_id`; bits `32..55` = 24-bit `dgn_child_id`; bits `56..63` = `0x00`.)*
 
-**Checked `[table]`**: all 122 different bindings the test server sent in the runs logged (the Novice's opening and worlds after it)
-name a prop by record `+0x5c` (not by the id at `+0x00`), and the unit stands exactly where the prop does. The unit's own
-display is often another model than the prop's: the ship at the Aurins' landing (`Creature2` 48242, display 29364) is bound
-to `Cine_EverstarGrove_AurinArrival_collision.m3`, which shows nothing, so no ship stands there; the circuits of the ice cave
-all have the display of one piece and are bound to five different ones.
+The unit shows the prop's model and not one of its own (`unit + 0x16e8`, §2.1): `FUN_140456960` does not dress a unit with
+`+0x1708` set (`FUN_1404674c0`), so its display's model does not show `[code]`.
 
 ### 2.4 `CScene` (`scene + 0x1410`) Pre-Registration, Chunk Re-Streaming, and Unbind State Machine `[code]`
 
@@ -209,31 +206,8 @@ Both `PRP_Walls_Generic_BossIndicator_Hexagon_001.m3` (all 4 STL `.3.dgn` boss b
 | `0x455` (`1109`) | `AP_State0_To_State1` | `10000 .. 13333` (`3.333 s`) | One-shot -> `0x460` | Live transition `3 -> 4` (`0x093C` `state_enum = 4`) | **OPENING**: `3.333 s` hex dissolve -> `0x460`; **collision OFF immediately** `[code][table]`. |
 | `0x460` (`1120`) | `AP_State1_Idle` | `13333 .. 13333` (`0 ms`) | Loop | Spawn `posture = 4 -> 4` OR after `0x455` | **OPEN**: loops single empty invisible frame (`13333 ms`); **collision OFF** `[code][table]`. |
 
-The whole choice of a standing unit's sequence by posture (`FUN_14046e720`, jump table `0x14046ec88`), for any unit, not
-doors alone. A sequence the player's progress holds the unit in (`+0x35d0`, `Creature2.modelSequenceIdAnimationPriority00..04`)
-comes before all of it `[code]`:
-
-| Posture (`+0x1b8`) | Rests in | Coming from (`+0x1bc`), it first plays |
-|---:|---|---|
-| 0, 12 | its mode's stand (150, 151, 5642) | 1: 1468, 2: 627, 6: 473, 10: 821 (posture 0 only) |
-| 1 | 1467 | 0: 1469, 2: 1471 |
-| 2 | 625 | 0: 626, 1: 1470 |
-| 3 | 1118 | 4: 1112, 5: 1115, 11: 6672 |
-| 4 | 1120 | 3: 1109, 5: 1116, 11: 6673 |
-| 5 | 1122 | 3: 1110, 4: 1113, 11: 6674 |
-| 6 | 472 | 0: 471 |
-| 7 | the emote's (`+0x1cc`) | by `EmoteSequenceTransition` |
-| 8 | 1664 | |
-| 9 | 1213 | |
-| 10 | 822 | 0, 7: 819 |
-| 11 | 6670 | 3: 6667, 4: 6668, 5: 6669 |
-| 13 | the taxi's | |
-
-Each of these goes round for as long as it lasts, whatever the model's own loop bit says: when a sequence of channel 0 ends,
-its callback (`FUN_140472190`) has `FUN_14046cdc0` choose and play again `[code]`. The screens of the Novice's docking bay (`PRP_DestinationScreen_*`, posture 11) show it: their picture opens and closes within
-the 5 s of 6670, which has no loop bit, and stays up in the real client `[capture]`. A sequence can also be one frame
-long and is then held: the sim-mines of the same opening (`Creature2` 73463, 73667, 73668) are held in 1120, 0 ms, and lie
-still, where their 150 drifts `[table][capture]`.
+What a unit of any kind plays by its posture, and what comes before the posture, is in
+[creature-presentation.md](creature-presentation.md) §4.2.
 
 ### 3.2 `FUN_14046cdc0` Per-Frame Collision Gate & Lua `Door` Predicates `[code]`
 
@@ -310,7 +284,7 @@ When the boss dies (or an encounter wipes and re-opens its entrance barrier):
    visual_or_emote_id = 0                (14 bits)
    ```
    `FUN_14045bf30` sets `unit + 0x1bc = 3, unit + 0x1b8 = 4`; `FUN_14046cdc0` immediately disables `CWorldProp` physics collision (`vt[+0x128](prop, 0)`), plays the `3.333 s` hex dissolve `0x455` (`1109`), and loops the invisible empty frame `0x460` (`1120`) `[code]`.
-3. **Do NOT send [0x0355 UnitDestroy](../protocol/0x0355-UnitDestroy.md) when a player leaves normal `176 m` creature AOI!** In dungeons, raids, adventures, shiphands, and PvP instances, keep all `variant_f0`-bound `Door` (`4`) / `DestructibleDoor` (`30`) units **registered instance-wide until world unload (`0x00AD`)** (see §4.4 for the exact `CScene` `640 m` draw-distance vs `Creature2.creature2AoiSizeEnum` proof; sending `0x0355` at `176 m` is the exact bug that causes Aethros' east exit `5508` to redraw its red hex barrier once players move toward the entrance or launch pads) `[code][table]`.
+3. **Do NOT send [0x0355 UnitDestroy](../protocol/0x0355-UnitDestroy.md) when a player leaves normal `176 m` creature AOI!** In dungeons, raids, adventures, shiphands, and PvP instances, keep all `variant_f0`-bound `Door` (`4`) / `DestructibleDoor` (`30`) units **registered instance-wide until world unload (`0x00AD`)** (see §4.4 for the exact `CScene` `640 m` draw-distance vs `Creature2.creature2AoiSizeEnum` proof; sending `0x0355` at `176 m` redraws the red hex barrier of Aethros' east exit `5508` once players move toward the entrance or launch pads) `[code][table]`.
 
 > **Why `0x093C` instead of `0x0938` (`stat_enum = 12`) for live transitions `[code]`:** `0x0938` (`FUN_14045c200` -> `FUN_140458140`) writes `unit + 0x1b8 = unit + 0x1bc = value`, which skips the `3 -> 4` (`0x455` dissolve) and `4 -> 3` (`0x458` power-up) transition animations and snaps instantaneously. Always use `0x0262.entries_88` (`stat_id = 12`) at spawn and `0x093C` for live state changes.
 
@@ -345,8 +319,8 @@ Use for **encounter entrance doors** before pull (Aethros West Entrance `40735` 
      |---:|---:|---:|---:|---|
      | `0` | `32.0 m` | `140` | `0` | Small ambient critters, mines/traps (`16718`, `22912`) |
      | `1` | `64.0 m` | `1,925` | `0` | Town flavor NPCs, indoor vendors |
-     | `2` | `128.0 m` | `45,012` (`84.7%`) | `220` (`55.0%`) | Default creatures (our server's `176 m` = `128 m` + `48 m` margin); also `20` dungeon/micro-dungeon doors incl. `44332` (`"Generic Boss Door - Dungeons/Raids"`) & Swordmaiden `28638..28652` |
-     | **`3`** | **`256.0 m`** | `5,628` (`10.6%`) | **`157` (`39.3%`)** | **All 4 STL `Door`s (`35180, 36078, 36079, 40735`)**, `75729`, `40770`, **all 3 STL bosses (`24756..24758`)**, `57 / 80` dungeon doors |
+     | `2` | `128.0 m` | `45,012` (`84.7%`) | `220` (`55.0%`) | Default creatures (`176 m` is `128 m` + a `48 m` margin); also `20` dungeon/micro-dungeon doors incl. `44332` (`"Generic Boss Door - Dungeons/Raids"`) & Swordmaiden `28638..28652` |
+     | **`3`** | **`256.0 m`** | `5,628` (`10.6%`) | **`157` (`39.3%`)** | **All 4 STL `Door`s (`35180, 36078, 36079, 40735`)**, `75729`, `40770`, **all 3 STL bosses (`17160`, `17166`, `17163`)**, `57 / 80` dungeon doors |
      | `4` | `512.0 m` | `355` | `20` (`5.0%`) | Genetic Archives doors (`54891`, `59789`), Protogames door (`65891`), Swordmaiden (`29894`, `39856`), PvP Warplot/BG doors |
      | `5` | `1024.0 m` | `77` | `3` (`0.8%`) | World bosses (`24740` Metal Maw), Datascape doors/platforms (`31147`, `48067`) |
 
@@ -364,7 +338,7 @@ Use for **encounter entrance doors** before pull (Aethros West Entrance `40735` 
 1. **Instanced Worlds (`Dungeon`, `Raid`, `Adventure`, `Shiphand`, `PvP` — incl. `World 382` Stormtalon's Lair)**:
    - Treat every active `variant_f0`-bound `Door` (`4`) / `DestructibleDoor` (`30`) unit as **instance-wide / always-relevant**: send `0x0262` on player world entry regardless of distance, broadcast `0x093C` to all players in the instance on state transitions, and **never send `0x0355 UnitDestroy` on player movement/distance** (only unload via `0x00AD` world change, or if an encounter script intentionally despawns a temporary unit to snap its prop shut) `[code][table]`.
 2. **General `Creature2` Units & Open-World `variant_f0` Doors**:
-   - Honour `Creature2.creature2AoiSizeEnum` (`+0x14`) on all `Creature2` spawns so server AOI despawn radius is $\ge D_{\max} = 32.0 \times 2^{\text{enum}}$ plus hysteresis margin (e.g. `0 -> ~48 m`, `1 -> ~96 m`, `2 -> 176 m`, `3 -> ~304–352 m`, `4 -> ~560–640 m`, `5 -> ~1088–1152 m`) — note all 3 STL bosses (`24756..24758`) also use `enum = 3` (`256 m` client fade) `[code][table]`.
+   - Honour `Creature2.creature2AoiSizeEnum` (`+0x14`) on all `Creature2` spawns so server AOI despawn radius is $\ge D_{\max} = 32.0 \times 2^{\text{enum}}$ plus hysteresis margin (e.g. `0 -> ~48 m`, `1 -> ~96 m`, `2 -> 176 m`, `3 -> ~304–352 m`, `4 -> ~560–640 m`, `5 -> ~1088–1152 m`) — note all 3 STL bosses (`17160`, `17166`, `17163`) also use `enum = 3` (`256 m` client fade) `[code][table]`.
    - For **open-world** `variant_f0`-bound `Door` / `DestructibleDoor` units (whose `CWorldProp` skips `FUN_140459330` fade and renders to `CScene`'s `640 m+` view distance even when `creature2AoiSizeEnum == 2`), use an AOI retention radius of **`>= 700–1024 m`** so `0x0355` is never sent while the `.area`/`.dgn` prop is still visible `[code][table]`.
 
 ---
@@ -387,7 +361,7 @@ All 4 boss barriers use `PRP_Walls_Generic_BossIndicator_Hexagon_001.m3` (also p
 
 | Encounter (`PEO`) | Barrier Role & Lifecycle | `.3.dgn` Rec | `dgn_child_id` | `world_prop_guid` (hex / decimal) | World `pos (x, y, z)` | `scale` | `quat (qx, qy, qz, qw)` (`yaw`) | World Collision Wall Span `(x1,z1)->(x2,z2)` & `y` Range | Paired `Creature2` Row (`[table]` + `[candidate]` 1:1 geometric match) |
 |---|---|---:|---:|---|---|---:|---|---|---|
-| **Blade-Wind (`e312`)** (`PEO 312`) | **Southwest Exit Door**: spawn **Closed (`3`)**; open (`0x093C` -> **`4`**) on Blade-Wind kill (`stl20.mp4` 345s -> 452s). | `#1077` | **`5485`** (`0x156d`) | **`0x00156d0000c0c3`** (`23557895667907`) | `(-120.615, 5.818, 103.980)` | `1.6309` | `(0.0000, 0.5333, 0.0000, 0.8459)` (`64.5°`) | `(-133.85, 131.68) -> (-107.32, 76.16)` (`61.53 m` wide, `41.41 m` 3D / `37.62 m` XZ SW of boss), `y = [-14.47, +20.75]` (canyon floor `y ≈ -10..-11.5`) | **`35180`** (`CreationTypeEnum = 4` `Door`, `"e312 - Stone wall - Blade-Wind Door - Stormtalon"`, `CDI 21780`) |
+| **Blade-Wind (`e312`)** (`PEO 312`) | **Southwest Exit Door**: spawn **Closed (`3`)**; open (`0x093C` -> **`4`**) on Blade-Wind kill. | `#1077` | **`5485`** (`0x156d`) | **`0x00156d0000c0c3`** (`23557895667907`) | `(-120.615, 5.818, 103.980)` | `1.6309` | `(0.0000, 0.5333, 0.0000, 0.8459)` (`64.5°`) | `(-133.85, 131.68) -> (-107.32, 76.16)` (`61.53 m` wide, `41.41 m` 3D / `37.62 m` XZ SW of boss), `y = [-14.47, +20.75]` (canyon floor `y ≈ -10..-11.5`) | **`35180`** (`CreationTypeEnum = 4` `Door`, `"e312 - Stone wall - Blade-Wind Door - Stormtalon"`, `CDI 21780`) |
 | **Aethros (`e313`)** (`PEO 313`) | **West Entrance Door**: spawn **Open (`4`)** pre-pull so group can enter from `e464` ramp; close (`0x093C` -> **`3`**) on Aethros pull; re-open (`0x093C` -> **`4`**) on wipe or kill. | `#1097` | **`5513`** (`0x1589`) | **`0x0015890000c0c3`** (`23678154752195`) | `(-137.841, -21.109, 216.899)` | `1.4106` | `(-0.0273, 0.4797, 0.0021, 0.8770)` (`57.4°`) | `(-152.17, 239.24) -> (-123.45, 194.46)` (`53.19 m` wide, `89.57 m` W of Aethros), `y = [-38.66, -8.19]` (floor `y ≈ -38.9`) | **`40735`** (`CreationTypeEnum = 4` `Door`, `"e313 - Stone Wall Entrance - Aethros Door - Stormtalon"`, `CDI 21780`) |
 | **Aethros (`e313`)** (`PEO 313`) | **East Exit Door**: spawn **Closed (`3`)** (blocks corridor east of Aethros, incl. during *Tempest* phase); open (`0x093C` -> **`4`**) on Aethros kill. | `#1094` | **`5508`** (`0x1584`) | **`0x0015840000c0c3`** (`23656679915715`) | `(26.247, -40.857, 177.720)` | `2.1855` | `(0.0000, -0.6304, 0.0000, 0.7763)` (`-78.2°`) | `(17.81, 137.46) -> (34.73, 218.16)` (`82.45 m` wide, `90.28 m` ESE of Aethros), `y = [-68.05, -20.84]` (floor `y ≈ -48..-49`) | **`36078`** (`CreationTypeEnum = 4` `Door`, `"e313 - Stone Wall - Aethros Door - Stormtalon"`, `CDI 21780`) *(see `75729` note below)* |
 | **Stormtalon (`e314`)** (`PEO 314`) | **NE Entrance / Encounter Door**: spawn **Open (`4`)** pre-pull across NE entry archway into Stormtalon's lair; close (`0x093C` -> **`3`**) on Stormtalon pull; re-open (`0x093C` -> **`4`**) on wipe or kill. | `#1093` | **`5507`** (`0x1583`) | **`0x0015830000c0c3`** (`23652384948419`) | `(102.274, 0.536, 305.330)` | `1.6139` | `(0.0000, 0.9354, 0.0000, -0.3536)` (`221.4°`) | `(125.06, 285.23) -> (79.39, 325.51)` (`60.89 m` wide, `69.03 m` NE of Stormtalon), `y = [-19.54, +15.31]` (floor `y ≈ -10.6`) | **`36079`** (`CreationTypeEnum = 4` `Door`, `"e314 - Stone Wall - Stormtalon Door - Stormtalon"`, `CDI 21780`) |

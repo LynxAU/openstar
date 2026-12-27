@@ -25,8 +25,8 @@
 //! that answers for the anchor (`Tutorial_RequestUIAnchor` between the addons).
 //! **PROVISIONAL:** a prerequisite with a condition not built counts as met.
 //!
-//! The client's own tutorials, by the function that raises them, are listed in `spec/rules/tutorials.md`; of those the
-//! quest log's and the dialog's are raised here.
+//! The client's own tutorials, by the function that raises them, are listed in `spec/rules/tutorials.md` §3; of those the
+//! quest log's, the dialog's, the challenges' and the paths' are raised.
 //!
 //! The manager's viewed set (`+0x20`) answers `GameLib.IsTutorialViewed` (`FUN_1406fd2b0`: a non-zero id in the
 //! set). `GameLib.MarkTutorialViewed(id, bViewed)` (`FUN_1406fd350` -> `FUN_140437dd0`, nothing without a player)
@@ -50,8 +50,7 @@
 //!   it), `sprite00..02` and `localizedTextIdBody00..02`. The client renders each body through the text formatter with
 //!   `unitSelf` (the player) and `unitTarget` (its target) as variables. Each list has its three entries whatever is in
 //!   them (`FUN_1400fad30` counts on for one that is missing), as the pages' pictures go to the first, the left and the
-//!   right one by position. **PROVISIONAL:** `unitTarget` is not bound, and a missing body is "" (the client's could be
-//!   nil, which would end the addon's walk over the list there).
+//!   right one by position. An empty one is "" (`FUN_1406fbfe0`). `unitTarget` is not bound here.
 //! - `IsTutorialNoPageAlert(id)` (`FUN_1406fda40`): the tutorial's `flags & 4`; nothing for an unknown tutorial.
 //!
 //! **The visibility flags**: the console variable `tutorial.visibilityFlags` (`0x140c3b380`, set up by
@@ -67,7 +66,7 @@
 //! -> `FUN_14043a1f0`) plays the page's `soundEventId` when the page exists, has one, and the tutorial has
 //! `flags & 2` or its category is visible; `StopTutorialSound()` (`FUN_1406fdb80`) stops the channel;
 //! `HasTutorialSound(id, page)` (`FUN_1406fdbb0`) is whether the page has a sound, nothing for an unknown tutorial.
-//! Openstar has no sound system: the playing sound is kept for the host ([`Units::tutorial_sound`]).
+//! Not played yet: the sound is kept for the host ([`Units::tutorial_sound`]), which does not ask for it.
 //! **PROVISIONAL**: `HasTutorialSound` does not bound the page index; a page out of range gives false here, and
 //! the client's end-of-sound callback (`LAB_14043a2f0`) is not modelled, so the sound stays until stopped.
 //!
@@ -75,8 +74,8 @@
 //! integer and looks the `TutorialAnchor.tbl` row up (`FUN_140246d00`); with no row it returns nothing, otherwise
 //! `{ eTutorialAnchorOrientation = tutorialAnchorOrientationEnum, nHorizOffset = hOffset, nVertOffset = vOffset,
 //! bOrientToBottom = flags & 1 }`. The offsets are `UInt` columns the client pushes as signed ints (`FUN_1400f06f0`).
-//! The two offset keys are the wide strings at `0x140b41710` (`nHorizOffset`) and `0x140b416f8` (`nVertOffset`);
-//! **PROVISIONAL:** which column goes under which key is taken from the names (`hOffset` -> `nHorizOffset`).
+//! The two offset keys are the wide strings at `0x140b41710` (`nHorizOffset`, the row's `+0x08`) and `0x140b416f8`
+//! (`nVertOffset`, its `+0x0c`; `0x1406fdd9c`, `0x1406fdddf`).
 //!
 //! `TutorialLayout.tbl` row 8 names the form `TutorialForm_Transparent`, which the shipped `TutorialPrompts.xml` does not
 //! have; the addon leaves out a form that does not load, and no `TutorialPage.tbl` row uses layout 8.

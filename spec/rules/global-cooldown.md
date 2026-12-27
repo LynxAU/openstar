@@ -17,6 +17,8 @@ client_functions:
   - FUN_1405a51a0
   - FUN_1405a5550
   - FUN_1405a56b0
+  - FUN_14053fca0
+  - FUN_140565090
   - FUN_1407a0390
 tables:
   - Spell4.tbl
@@ -27,7 +29,7 @@ tables:
 
 # The Global Cooldown (`WildStar64.exe` Build 16042)
 
-Openstar: `openstar-rules`' `global_cooldown.rs` (which row, how long), `openstar-lua`'s `combat_state.rs`
+**In Openstar**: `openstar-rules`' `global_cooldown.rs` (which row, how long), `openstar-lua`'s `combat_state.rs`
 (`start_global_cooldown`, `own_cast_started`), `cast.rs` and `action_bar.rs` (when).
 
 The client starts the player's global cooldown itself. It is an entry of type 0 in the player's cooldown list
@@ -55,7 +57,9 @@ the one the parameters name as the root (`+0x6c`), or itself:
 - 6 always goes by its own spell.
 
 For the local player the spell first goes through the class object at `world + 0x6d90` (vtable `+0x18`). It answers the
-same spell for every class but the Medic (`0x1405e7e50`, which may swap it). **PROVISIONAL**: that swap is not built.
+same spell for every class but the Medic (`0x1405e7e50`): there, a cast that has executed (`cast + 0x190`) has the spell of
+the cast (`+0x138`), and otherwise, when the class object's vtable `+0x20` agrees and there are cast parameters, the spell is
+the one `FUN_140565090` finds through its descriptor's `+0x98`, if there is one. What `+0x20` asks is not read `[unproven]`.
 
 ## 2. How long `[code][table]`
 
@@ -74,7 +78,7 @@ classes' abilities have rows of their own, such as 104 (Esper, 1,250 ms) and 103
 
 Op 0 starts from the row's length again, whatever the modifiers before it did. The list holds the active effects of type
 73, `ModifySpellCooldown`, that last (`FUN_14046b7f0` adds one; `spell-effects.md`), by their layout `[inferred]`.
-`Spell4Effects.tbl` has such effects for rows 127, 109 and 121, among others. **Openstar does not track the list.**
+`Spell4Effects.tbl` has such effects for rows 127, 109 and 121, among others.
 Cooldown reduction (property 136) does not shorten the global cooldown.
 
 `FUN_14046a3d0(unit, 0, 0, row, ms)` then keeps the longer: one that has more left than the new one stays, otherwise it
@@ -103,25 +107,26 @@ that spell and the type 2 entries of its `spellCoolDownId00..02` are **removed**
   leaves it while `spell.holdToContinueCasting` (`DAT_140c45e50`) is on.
 - `0x07F9` and `0x07FA` (`FUN_1405a5550`, `FUN_1405a56b0`), when `FUN_14053fca0(cast)` answers 1: the spell's
   `globalCooldownEnum` is below 2 and the cast has not executed (`cast + 0x190` is 0), except a cast method of 7 without a
-  `thresholdTime`. A cast method of 8 also goes by `cast + 0x148` and `+0x14c`, which are not read **PROVISIONAL**.
+  `thresholdTime`. A cast method of 8 goes by that only while `cast + 0x148` is not 0; with 0 there it answers 1 when
+  `cast + 0x14c` is 0 and else 0, executed or not. What the two fields hold is `[unproven]`.
   Neither handler compares the caster with the player: another unit's cast that stops early drops it as well.
 - `0x0804` type 0 with 0 ms, and `0x080E`.
 
-## Not built
+## Not built in Openstar
 
-- The starts of §3.1's second line and of §3.4: Openstar leaves them to the server's `0x07FF`.
+- The starts of §3.1's second line, but for the dash's and the break's, and of §3.4: Openstar leaves them to the server's
+  `0x07FF`.
 - The spell's own cooldown and its groups', which the client starts itself at the first `0x07F4` of a cast with `unknown_4` 0
-  (`FUN_14046b1e0`) unless the list has an entry made for the spell already. The test server's `0x0804` comes before that
-  `0x07F4`, so nothing shows of it there.
-- The modifiers (§2), the Medic's swap (§1) and the button-down path (`FUN_1403bdb90`).
+  (`FUN_14046b1e0`) unless the list has an entry made for the spell already. It shows only where no `0x0804` came before.
+- The list of modifiers (§2), the Medic's swap (§1), a cast method of 8's own rule (§4) and the button-down path
+  (`FUN_1403bdb90`).
 
 ## Stealth's cooldown `[data]`
 
 The Stalker's Stealth (`Spell4` 46073) has 25 s and the groups 182 and 248. What it runs sets group 182 by effects of type 73
 with op 3: Stealth on (38784) to 1 s, but only out of combat (prerequisite 390); Stealth off (38783) to 1 s; leaving combat
-(63366, a proc of the stances) to 0.25 s. The test server sends these as `0x0804` of type 1 for 46073: 25 s and at once 1 s out
-of combat, 25 s alone in combat, 250 ms when combat ends.
+(63366, a proc of the stances) to 0.25 s. Openstar takes these from the `0x0804`s of type 1 for 46073.
 
 ## Open
 
-- Not checked against a server or a capture.
+- Not checked against a capture.

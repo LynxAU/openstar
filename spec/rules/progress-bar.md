@@ -94,7 +94,10 @@ whole rect, and the fill shows through a clip. In order, for a bar that is not r
 4. With `EdgeGlow`, one deeper, the glow, tinted by `BGColor`.
 5. One deeper, `TickOn` on each tick up to the first above what shows.
 6. The text, unless `DrawTextOnFlyby` is set and the mouse is elsewhere: in the client rect, or `UseTextRect`'s, made 8 higher
-   each way when it is under 16 high. Its flags start as 0x25: centred both ways, on one line.
+   each way when it is under 16 high. Its flags (`+0x2c0`) are the constructor's 0x25, centred both ways and on one line, only in a
+   bar that no form made: the form reader every window goes through (`0x1400f7248..0x1400f72b8`) runs after the constructor and
+   writes the field from the form's own `DT_CENTER`, `DT_RIGHT`, `DT_VCENTER`, `DT_BOTTOM`, `DT_WORDBREAK` and `DT_SINGLELINE`
+   alone, so without any of them it is 0, the top left.
 
 **Straight.** `VerticallyAligned` and `BRtoLT` give the way it grows (`FUN_14016a0c0`): neither, from the left; `BRtoLT`, from the
 right; `VerticallyAligned`, from the top down; both, from the bottom up. The clip is the client rect cut off there, in whole
@@ -133,5 +136,5 @@ between them `[data]`.
 
 ## 5. Where Openstar differs
 
-- **PROVISIONAL**: `UseTextRect` is not acted on; no stock form sets it `[data]`.
-- **PROVISIONAL**: a form's own `DT_*` flags are taken to replace the 0x25.
+- `UseTextRect` is not acted on; no stock form sets it `[data]`.
+- A form that sets no `DT_*` flag gets the 0x25, centred, where the client has 0 (§3).

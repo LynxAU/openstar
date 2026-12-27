@@ -1,5 +1,5 @@
 ---
-title: Client Public Events, Live Events, Objective Types, Timers, Scoring, Medals, Scoreboards, and UI Presentation (Phase 1)
+title: Client Public Events, Live Events, Objective Types, Timers, Scoring, Medals, Scoreboards, and UI Presentation
 status: derived
 date: 2026-11-21
 client_functions:
@@ -323,7 +323,7 @@ Lua bindings (`FUN_140684850`, `FUN_140762360`, `FUN_1406b8510`) expose:
 
 ### 3.1 `PublicEvent.PublicEventType_*` (`FUN_140687d40`) `[code][table]`
 
-| Value | Lua Constant (`FUN_140687d40`) | Valid Rows | Description / Phase-1 Usage |
+| Value | Lua Constant (`FUN_140687d40`) | Valid Rows | Description / L1–22 Usage |
 |---|---|---|---|
 | `0` | `PublicEventType_WorldEvent` | `224` | Open-world dynamic events, holdouts, world bosses, story instances. |
 | `1` | `PublicEventType_Dungeon` | `13` | 5-player Dungeons & 20-player Raids (Protogames Academy `667`, STL `145`, KV `161`, Skullcano `148`, SSM `166`, Ultimate Protogames `594`, Coldblood Citadel `907`, GA `159`, DS `157`). |
@@ -486,7 +486,7 @@ Both `CPublicEventClient` (`FUN_1405f8180`) and `CPublicEventObjectiveClient` (`
   - `event.start_tick = now_ms - msg.elapsed_time_ms` (`event + 0x20`).
   - `event.timer_paused = msg.timer_paused` (`event + 0x1c`); if `timer_paused != 0`, `event.pause_tick = now_ms` (`event + 0x24`).
   - `PublicEvent:GetElapsedTime()` returns `(timer_paused ? pause_tick : now_ms) - start_tick` (clamped `>= 0`, in **milliseconds**!), while `PublicEvent:GetTotalTime()` returns `PublicEvent.failureTimeMs` (also in **milliseconds**). Stock Lua computes remaining time as `(pe:GetTotalTime() - pe:GetElapsedTime()) / 1000` `[lua]`.
-- **On `PublicEventObjectiveEntry` (`0x0112`, `0x0132`) or `0x0139` (`FUN_1405f41a0`):**
+- **On `PublicEventObjectiveEntry` (`0x0112`, `0x0132`):**
   - `obj.start_tick = now_ms - entry.elapsed_time_ms` (`objective + 0x38`).
   - `obj.is_busy = entry.is_busy` (`objective + 0x28`); if `is_busy != 0`, `obj.busy_tick = now_ms` (`objective + 0x3c`).
   - `PublicEventObjective:GetElapsedTime()` and `GetTotalTime()` likewise return **milliseconds**, freezing while `IsBusy()` is true or after the objective reaches `Succeeded (2)` / `Failed (3)`.
@@ -521,7 +521,7 @@ Both `CPublicEventClient` (`FUN_1405f8180`) and `CPublicEventObjectiveClient` (`
 | [0x06F9](../protocol/0x06F9-PublicEventObjectiveStartNotify.md) | S2C | `PublicEventObjectiveStartNotify` | `FUN_1405f5610`: fires `PublicEventObjectiveStartMessage(peoObjective)` when `localizedTextIdStart != 0`. |
 | [0x0134](../protocol/0x0134-PublicEventObjectiveStateUpdate.md) | S2C | `PublicEventObjectiveStateUpdate` | `FUN_1405f3680`: live counter/status/ratio/union update (`PublicEventObjectiveState`), firing `PublicEventObjectiveUpdate`. |
 | [0x0133](../protocol/0x0133-PublicEventObjectiveSecondaryUpdate.md) | S2C | `PublicEventObjectiveSecondaryUpdate` | `FUN_1405f37e0`: updates `objective + 0x14` (`PublicEventObjectiveNotificationMode` `0..5`) via `vt+0x1c8`, firing `PublicEventObjectiveUpdate`. |
-| `0x0139` | S2C | *(Objective Timer Update)* | `FUN_1405f41a0` (`vt+0x148`): updates objective `is_busy` and `elapsed_time_ms` (`vt+0x1c0`), firing `PublicEventObjectiveUpdate`. |
+| `0x0139` | S2C | *(`PublicEventStatSet` alone)* | None: the message is the stat set (`FUN_14007b930`, [_STRUCTS.md](../protocol/_STRUCTS.md)), and the world dispatcher has no case for it (`0x1403f16a4`). |
 | [0x0131](../protocol/0x0131-PublicEventLocationUpdate.md) | S2C | `PublicEventLocationUpdate` | `FUN_1405f5010` -> `FUN_1405f3e60`/`f00`/`fa0`: adds/removes/clears event or objective `WorldLocation2.tbl` IDs (`PublicEvent*LocationAdded` / `Removed`). |
 | [0x0138](../protocol/0x0138-PublicEventObjectiveRegionUpdate.md) | S2C | `PublicEventObjectiveRegionUpdate` | `FUN_1405f50f0` -> `FUN_1405f4040`/`0f0`: adds/removes `(world_zone_id, hex_group_id)` map regions on an objective. |
 | [0x0136](../protocol/0x0136-PublicEventTimerUpdate.md) | S2C | `PublicEventTimerUpdate` | `FUN_1405f3750`: updates event `timer_paused` and `elapsed_time_ms`, firing `PublicEventUpdate`. |
@@ -563,8 +563,9 @@ through the client manager's events (`mgr + 0x10`, the list of key 0): active (`
 
 Last, a shown objective of the team whose `targetGroupIdRewardPane` holds the unit turns row 98 on, whatever its type.
 
-Openstar: `crates/lua/src/quest_target.rs`, without the types 7, 26, 27, 28 and 30. **PROVISIONAL**: an event that 0x00D6 ended
-marks nothing.
+An event that 0x00D6 ended marks nothing: `FUN_1405f30a0` sets its `+0x18` to 0 (`0x1405f33cc`).
+
+Openstar: `crates/lua/src/quest_target.rs`, without the types 7, 26, 27, 28 and 30.
 
 ## 6. How the Client Shows Public Events (`UI/*.lua`) `[code][lua]`
 
@@ -585,9 +586,9 @@ marks nothing.
 
 ---
 
-## 7. Phase-1 Zone & Instance Inventory (`PublicEvent.tbl`) `[table]`
+## 7. L1–22 Zone & Instance Inventory (`PublicEvent.tbl`) `[table]`
 
-### 7.1 Phase-1 Open-World Zones (`WorldZone.tbl` + Subzones) `[table]`
+### 7.1 Open-World Zones (`WorldZone.tbl` + Subzones) `[table]`
 
 Note: Open-world dynamic events frequently split into a top-level `WorldEvent` (`type == 0`, often with `worldZoneId == 0` on the static row and the concrete zone supplied in `0x0112.world_zone_id`) plus zone-bound `SubEvent` (`type == 11`) rows:
 
@@ -601,11 +602,11 @@ Note: Open-world dynamic events frequently split into a top-level `WorldEvent` (
 | L6–14 | Celestion (`WZ 248`, sub `3034`, caves) | `2` PEs (`WZ 3034` The Grove of Hope) + `Map\Eastern` (`WZ 0`) events | Grove of Hope defense, forest holdouts. |
 | L6–14 | Deradune (`WZ 483`, sub `484, 1173, 1182, 1496`) | `4` subzone PEs (`Bloodfire Village`, `Bloodfire Altar`, `Bloodfire Arena` Metal Maw, `Bloodfire Savannah`) + `Map\Western` (`WZ 0`) events | **Metal Maw** world boss (`WZ 1182`), Bloodfire trials. |
 | L6–14 | Ellevar (`WZ 37`, sub `78, 79, 329`) | `3` subzone `WorldEvent`s (`Western Ellevar`, `Eastern Ellevar`, `Sterling Shore`) + `Map\Western` (`WZ 0`) events | Eldan / spider / coastal holdouts. |
-| L14–22 | Galeras (`WZ 29`, sub `1114`, caves) | `26` `SubEvent`s (`WZ 29`) + `Tempest Refuge` (`WZ 1114`) + Windswept Caverns (`1983..1986`) | ** Doomthorn / Stormwing** & Galeras warfront multi-stage events. |
+| L14–22 | Galeras (`WZ 29`, sub `1114`, caves) | `26` `SubEvent`s (`WZ 29`) + `Tempest Refuge` (`WZ 1114`) + Windswept Caverns (`1983..1986`) | **Doomthorn / Stormwing** & Galeras warfront multi-stage events. |
 | L14–22 | Auroria (`WZ 36`, sub `694`, caves) | `1` `WorldEvent` + `17` `SubEvent`s (`WZ 36`) + `Demonclaw Pass` (`WZ 694`) | **King Honeygrave** / hive & Dominion warfront events. |
 | Capitals & Housing | Thayd (`WZ 122`), Illium (`WZ 2191`), Housing (`WZ 1630`) | Thayd: `3` (`1` `SubEvent`, `2` `Holiday` `776, 891`); Illium: `5` (`2` `WorldEvent`, `1` `SubEvent`, `2` `Holiday` `733, 890`); Housing: `1` (`WZ 1630` + Plugs `WZ 2096..2101`) | Capital holiday events & Housing plug mini-dungeons/challenges. |
 
-### 7.2 Phase-1 Shiphands, Adventures, Dungeons, & Battlegrounds `[table]`
+### 7.2 Shiphands, Adventures, Dungeons, & Battlegrounds `[table]`
 
 | Category | `PE ID` | `Type` | `World` (`WorldZone`) | `Flags` | Objectives | `medalSum` | Name |
 |---|---|---|---|---|---|---|---|
@@ -628,14 +629,14 @@ Note: Open-world dynamic events frequently split into a top-level `WorldEvent` (
 
 1. **Always send `0x0112 PublicEventJoin` before any `0x0130..0x013A` or `0x00D6` packet** for a given `public_event_id`: `FUN_1405f2ae0` sets `event + 0x18 = 1` (`IsActive()`), without which `0x0113` and `0x00D6` return `0x80004005` and Lua getters return `nil`/`0`.
 2. **Populate `world_zone_id` (`+0x40`) in `0x0112`:** especially for the `86` `PublicEvent.tbl` rows whose static `worldZoneId == 0`, because `FUN_1405f2130` (`ShowHintArrow`) and `FUN_14068f2f0` (`GetLocations`) read `event + 0x1f0`!
-3. **Populate `reward_type` (`+0x30`) and `reward_thresholds[3]` (`+0x34..+0x3f`) in `0x0112` (and `+0x54`, `+0x58..+0x63` in `0x00D6`):** `PublicEvent.tbl` does **not** store Bronze/Silver/Gold thresholds; `DungeonMedals.lua` and `PublicEventStats.lua` read them strictly from `0x0112` and `0x00D6`.
+3. **Populate `reward_type` (`+0x30`) and `reward_thresholds[3]` (`+0x34..+0x3f`) in `0x0112` (and `+0x54`, `+0x58..+0x63` in `0x00D6`)** (§2.1, §4.5).
 4. **Match `PublicEventObjectiveState.extra_type` to the objective's C++ subclass:**
    - Standard objectives (`vtable 0x140b6ed20`): `extra_type = 0` (`Byte`, `0`).
    - `CapturePointDefend` (`27`) and `CapturePoint` (`30`): `extra_type = 1` (`CommandU32` = `owning_team_id` read by `GetOwningTeam()`).
    - `VirtualItemDepot` (`28`): `extra_type = 3` (`PublicEventObjectiveCustomStats` = `(virtual_item_id, count)` pairs read by `GetVirtualDepotItems()`).
-5. **Send bitmasks (not counts!) in `state.count` for Checklist types `4` (`ActivateTargetGroupChecklist`) and `18` (`TalkToChecklist`):** the client runs SWAR `popcount32` (`FUN_1405f76f0`) on `state.count` to compute `GetCount()`.
-6. **Keep `0x0135 PublicEventAuxValueUpdate` synced with party/team size for `Turnstile` (`type == 19`), and send explicit `state.required_count = party_size` for multi-player `ParticipantsInTriggerVolume` (`type == 6`):** `FUN_1405f7a10` multiplies `def.count` by `0x0135` **only** when `type == 19` (`Turnstile`); `type == 6` (`PEO 540`) ignores `0x0135` and falls back to `def.count` (`0`) unless `state.required_count != 0`.
-7. **Always set `joined_team_id = 1` (`'Public Team'`) in `0x0112` and `team_id = 1` on every `0x00D6.participants[]` row in cooperative PvE / 5-player dungeons, and send `0x00D6.result = 1` (`CompleteSuccess`) / `2` (`CompleteFailure`):** `0` is absent from `PublicEventTeam.tbl` (`FUN_140229540`), blanking objective text (`GetDescription`) and aborting `0x00D6` (`FUN_14042d230` / `FUN_1405f0f90`).
+5. **Send bitmasks (not counts!) in `state.count` for Checklist types `4` (`ActivateTargetGroupChecklist`) and `18` (`TalkToChecklist`)** (§4.3).
+6. **Keep `0x0135 PublicEventAuxValueUpdate` synced with party/team size for `Turnstile` (`type == 19`), and send explicit `state.required_count = party_size` for multi-player `ParticipantsInTriggerVolume` (`type == 6`)** (§4.3, §9.3).
+7. **Always set `joined_team_id = 1` (`'Public Team'`) in `0x0112` and `team_id = 1` on every `0x00D6.participants[]` row in cooperative PvE / 5-player dungeons, and send `0x00D6.result = 1` (`CompleteSuccess`) / `2` (`CompleteFailure`)** (§9.5).
 8. **Tag event/objective units via `0x08BB` / `0x08BC`** (`ref_type = 0` for `PublicEvent`, `ref_type = 2` for `PublicEventObjective`) so `ShowHealthBar()`, overhead icons, and minimap unit tracking function.
 
 ### 8.2 Server-Only (`[unproven]`) Rules
@@ -695,8 +696,8 @@ All `27` rows have `publicEventTeamId = 1` (`'Public Team'`), `localizedTextIdOt
      - **Bit 9 (`0x000200`)**: `BT EAX, 9` -> **unconditionally returns `1` (`true` = always hidden)**. *(Also read as `bCenter` in `GetWarplotLocation` `FUN_14068e970`, gated strictly to `type == 21` `ResourcePool` or `type == 30` `CapturePoint`.)*
      - **Bit 11 (`0x000800`)**: if bit 9 is clear, calls `vt[+0xa0]()` (`FUN_1405f7760`, `IsBusy()`); if `IsBusy()` is non-zero, `BT EAX, 11` returns `1` (**hidden while `objective.is_busy != 0` OR `event.timer_paused != 0`**).
      - Otherwise returns `0` (`false` = visible).
-3. **Did `PublicEventObjective.tbl` Change Between 2016 Retail and Build 16042 (2017)? YES `[table]`:**
-   - Internal `PublicEventObjective.tbl` chronology proves that Carbine changed the table in **Game Update 1.7.0 (*Power of the Primal Matrix*, March 2017)**:
+3. **How the medal objectives seem to have changed before build 16042 `[candidate]`:**
+   - The rows, flags and points named here are in build 16042's `PublicEventObjective.tbl` `[table]`. That older builds had others, and which update changed them, is read out of the order of the IDs and of the rows left over; no older table was compared:
      - From **Drop 4 (2015) through 1.6.x (2016)** — when the 2016 retail video was recorded — dungeon `"Deathless in the Dungeon"` objectives did **not** carry `0x0200` and awarded medal points directly (preserved as a fossil on Protogames Academy `PE 667` `PEO 4436` *"Immortal"*, `medalPointValue = 3500`, alongside its later 1.7 sibling `PEO 5156` *"Deathless in the Dungeon"*, `pts = 0`).
      - In **Update 1.7.0**, immediately after authoring Coldblood Citadel (`PE 907`, `PEO 5313..5337`), Carbine appended the five `2,000`-point trash-clear percentage objectives **`PEO 5342..5346` (*"Kill Enemies within ..."*, `flags = 0x004005`, `pts = 2000`)** to all five Prime/Medal dungeons (`PE 907, 145, 161, 148, 166`), zeroed **`medalPointValue = 0`**, and added **`0x0200` (`IsHidden`)** to **every** dungeon's `"Deathless in the Dungeon"` row (`PEO 840` Skullcano `0x2000205`, `PEO 842` STL `0x2000205`, `PEO 845` KV `0x2000205`, `PEO 1506` SSM `0x000205`, `PEO 5156` Protogames Academy `0x000204`, `PEO 5323` Coldblood Citadel `0x000205`), retaining them as hidden server trackers for `"Immortal: ..."` achievements (`Achievement 2273` Normal / `2274` Prime).
    - **Implication for Build 16042 servers:** Because `publicEventObjectiveFlags` is read strictly from client `PublicEventObjective.tbl` (`def + 0x08`) with no wire override, an unmodified Build 16042 client **cannot** display `PEO 842` in `PublicEventTracker.lua` or `BuildDungeonMedalScreen` (instead, Build 16042 displays `PEO 5343` *"Kill Enemies"* in the tracker!).
