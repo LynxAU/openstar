@@ -28,6 +28,7 @@ mod frame_profile;
 mod gpu_memory;
 mod graphics;
 mod headless;
+mod headless_emotes;
 mod highlight;
 mod ingame_ui;
 mod loader;

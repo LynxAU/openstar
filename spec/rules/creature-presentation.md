@@ -561,6 +561,10 @@ Every `CUnit` maintains a 102-entry activation array at `unit + 0x1914` (`stride
 - **What a creature carries (`Creature2.spell4VisualGroupIdAttached`, `def + 0x168`)** `[code][table]`: `FUN_140469eb0` puts it among the unit's lasting
   visual groups, with those of its auras. The light over the tutorial's projectors is one: the hologram creature `73619` carries group
   `15629`, whose one visual is `Generic_BaseHolo_BLU_1o5W_3H.m3` at its `BASE`.
+- **The marks a quest gives a unit**, together: the "!" and the tick over the head are the overhead icons above; the gear on its line is a
+  callout; the light beam is what the creature carries (below the callouts), when it carries one; and the yellow "!" beside a nameplate is
+  the stock RewardIcons addon's, from `Unit:GetRewardInfo` ([quests.md](quests.md) §2.4) `[code][lua]`. The orange
+  arrow, where it was traced, is the "V" named above, of another creature `[table]`.
 - Openstar: `Units::overhead_icon`, `Units::callout` and `Units::attached_visuals` (`activation.rs`), drawn by `crates/client/src/unit_marks.rs` and
   `play.rs`.
 
@@ -645,7 +649,21 @@ Whenever the client plays any generic animation (`seqId < 7864`), **`FUN_1401db4
   that all stand (posture 7): 53 cheer (4726), 35 and 66 `Default_Use`, 50 `Default_Stand`, 199 `Default_NPCTelegraph_Action_01a`, 43
   `Default_Ready`, 67 shout, 75 talk, 198 cry, 138 vulnerable and 74 salute. About three seconds after each comes 0x093C with posture 3, which most
   creature models have no sequence for and so stand; two or three seconds later the next emote.
-- **Openstar**: `openstar_rules::emote`, `entities.rs`. **PROVISIONAL**, not done: the player's own emotes, `SheathWeapons`, `TurnToFace` and the chat line.
+- **A unit registered in an emote** has it in 0x0262's stat 13 (`unit + 0x1cc`), beside the posture in stat 12 `[code]`.
+- **The table's variants `[table]`**: 397 rows, 306 with `ChangesStandState`, 33 with a `visualEffectId`. Of the postures
+  they give, the sitting rows (16 sit: posture 1, `modelSequenceIdStandState` 1467) and the sleeping one (32 sleep: 2,
+  625) have transitions of their own; no column is for a moving unit. All six rows of `EmoteSequenceTransition.tbl` have
+  `standStateFrom` and `emotesIdFrom` 0.
+- **What a model lacks `[table]`**: the standing loop is one sequence, without a `FallBackID` for most of them, so a model
+  without it stands as before. `Raptaruk.m3` has `Default_Use` (475), shout (816) and 5690, but not 1621, the cheer.
+- **The chat line's texts `[table]`**: a row has a text for each audience. `localizedTextId` + `NoArg`, `Arg`, `Self` or
+  `NotFound` is how the emote was made (as the sequences), and `ToSelf` what its maker reads, `ToArg` what its target
+  reads and `ToAll` what the others do: emote 1 has "$(self.name) sighs at $(target.name).", "... sighs at you." and
+  "You sigh at $(target.name)."; `SelfToAll` has `$r(self)`, the reflexive pronoun. How the line is posted is not read.
+- **Openstar**: `openstar_rules::emote`, `entities.rs`. **PROVISIONAL**, not done: the player's own emotes (0x037E) and a
+  stand the server puts the player in; `SheathWeapons` (and the emote's bit 8 of the sheath mask,
+  [spell-animation.md](spell-animation.md) §4.2); `TurnToFace`; the chat line. Whether a walking unit cuts short a
+  sequence played once is not read; Openstar plays it to its end.
 - **Automatic Chair Height Selection (`FUN_14047fc40`)**: when sitting on a world chair prop (attachment/bone `0xc1`), the client measures seat height $\Delta y$ and selects `Emotes.tbl` **`366..370`** (`ModelSequence` `7703` `Default_Chair_04`, `7704` `_06`, `7705` `_08`, `7707` `_10`, `7706` `_12` across `0.6m / 0.8m / 1.0m / 1.2m` thresholds) `[code][table]`.
 
 ### 4.4 `Creature2ActionSet`, `Creature2ActionText` Barks, and `NPCGreeting` Speech Bubbles `[code][table][lua]`

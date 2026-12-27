@@ -47,6 +47,7 @@ use crate::cast_anim::CastAnimations;
 use crate::config::DataConfig;
 use crate::entities;
 use crate::lua_host::{load_ui_resources, VfsFiles};
+use crate::headless_emotes::EmoteWatch;
 use crate::nav_worker::{Planner, Told, Way};
 use crate::play::cutscene;
 use crate::server_reports::{option_flags, ZoneReport};
@@ -206,7 +207,8 @@ commands:
                         (after `interact`), or trade with it; repairs go through `lua RepairAllItemsVendor()`
   loot [take <id> [yes]|vacuum]  the drops we know of, or ask for one (`yes`: a bind-on-pickup one confirmed) or all;
                         rolls go through `lua GameLib.RollOnLoot(<id>, true)` and `lua GameLib.PassOnLoot(<id>)`
-  bar <slot>            press and release action bar slot 0..47's key, as the window's keys do
+  bar [<slot>]          press and release action bar slot 0..47's key, as the window's keys do; no argument: what each
+                        ActionBarButton showing a shortcut looks like
   innate                press and release the class innate ability's key (CastInnateAbility)
   click [<x> <y> [<x2> <y2>]]  the left button down at (x, y) and up there or at (x2, y2) on the in-game UI, laid out
                         at 1920x1080; no argument: the ActionBarButtons showing and what is on top of each
@@ -314,6 +316,7 @@ fn play(
     let mut session = Session::new(handle, Rc::clone(&units), Rc::clone(&info));
     session.zones = fs.cloned().map(crate::world::ZoneProbe::new);
     session.planner = fs.cloned().map(Planner::new);
+    session.emotes = fs.filter(|_| std::env::var_os("OPENSTAR_EMOTES").is_some()).cloned().map(EmoteWatch::new);
     if let (Some(fs), true) = (fs, opts.ui) {
         session.casts = Some(CastAnimations::new(Arc::clone(fs), false));
         units.host_times_hits();
@@ -463,6 +466,8 @@ struct Session {
     /// The casts as the window client follows them, for how long a hit is on its way to its unit. `None` without the
     /// addons, who alone hear of it.
     casts: Option<CastAnimations>,
+    /// `OPENSTAR_EMOTES`: what the emotes give their units ([`EmoteWatch`]).
+    emotes: Option<EmoteWatch>,
     /// The scripted cinematics: nothing is shown of them, but the server is told what a client that shows them tells it.
     director: cinematic::Director,
     /// The character `camp` goes on with.
@@ -581,6 +586,7 @@ impl Session {
             failures: Vec::new(),
             zones: None,
             casts: None,
+            emotes: None,
             director: cinematic::Director::default(),
             camp_to: None,
             left: false,
@@ -632,6 +638,9 @@ impl Session {
     }
 
     fn on_event(&mut self, ev: NetEvent) -> anyhow::Result<()> {
+        if let Some(watch) = &mut self.emotes {
+            watch.on_event(&ev);
+        }
         match ev {
             NetEvent::Status(Status::Failed(e)) => anyhow::bail!("session failed: {e}"),
             // FUN_14043aff0 at world ready. PROVISIONAL: 0x0061, not the client's 0x00F2 (see `ingame_ui`).
@@ -854,6 +863,9 @@ impl Session {
                 }
             }
             self.follow_doors();
+            if let Some(watch) = &mut self.emotes {
+                watch.frame();
+            }
             self.hear_planner();
             self.tell_move_speed();
             self.direct_cinematic();
@@ -1145,6 +1157,10 @@ impl Session {
                 _ => self.print_units(rest),
             },
             "doors" => self.print_doors(),
+            "emotes" => match &self.emotes {
+                Some(watch) => watch.report(),
+                None => println!("emotes: start with OPENSTAR_EMOTES=1"),
+            },
             "abilities" => self.print_abilities(),
             "target" => match rest {
                 "" => println!("target: {}", self.fmt_target(self.cast_target)),
@@ -1254,7 +1270,10 @@ impl Session {
                     self.units.action_bar_key(slot, false, bar, now);
                     println!("pressed action bar slot {slot}");
                 }
-                None => println!("usage: bar <slot 0..47>"),
+                None => match ui {
+                    Some(ui) if args.is_empty() => bar_states(ui),
+                    _ => println!("usage: bar [<slot 0..47>]"),
+                },
             },
             "innate" => {
                 let bar = openstar_lua::action_bar::ActionBarSettings::read(&self.cvars);
@@ -1639,7 +1658,7 @@ impl Session {
         }
     }
 
-    /// The units that offer something, nearest first, with their activation rows.
+    /// The units that offer something, nearest first, with their activation rows and the mark over the head.
     fn print_activations(&self) {
         let mut near: Vec<_> = self.positions.iter().map(|(&id, &at)| (id, dist(at, self.position))).collect();
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -1649,7 +1668,8 @@ impl Session {
                 continue;
             }
             let rows: Vec<String> = rows.iter().map(|r| format!("{} {}", r.id, r.name)).collect();
-            println!("  {distance:6.1} m  {}: {}", self.fmt_target(id), rows.join(", "));
+            let mark = self.units.overhead_icon(id).map(|m| format!(", under {m}")).unwrap_or_default();
+            println!("  {distance:6.1} m  {}: {}{mark}", self.fmt_target(id), rows.join(", "));
         }
     }
 
@@ -2280,6 +2300,31 @@ fn click(ui: &IngameUi, args: &[&str]) {
         ui.runtime.dispatch_ui_events();
     }
     println!("clicked at {x:.0} {y:.0}, let go at {:.0} {:.0}", release.0, release.1);
+}
+
+/// The `bar` command without a slot: the state each visible ActionBarButton with a shortcut is drawn in
+/// (`spec/rules/action-bar-button.md` §4 to §8).
+fn bar_states(ui: &IngameUi) {
+    ui.runtime.update(0.0);
+    let tree = ui.tree.borrow();
+    for id in tree.all_windows() {
+        let shown = |w: &&openstar_lua::openstar_ui::tree::Window| {
+            w.class == "ActionBarButton" && !w.shortcut_icon.is_empty() && tree.is_visible(id)
+        };
+        let Some(w) = tree.get(id).filter(shown) else { continue };
+        let (s, c) = (&w.shortcut_state, &w.shortcut_cooldown);
+        let mut looks = Vec::new();
+        for (on, look) in [(s.refused, "red key"), (s.darkened, "dark"), (s.casting, "casting"), (!w.enabled, "disabled")] {
+            looks.extend(on.then(|| look.to_owned()));
+        }
+        looks.extend((s.saturation < 1.0).then(|| format!("saturation {}", s.saturation)));
+        looks.extend(s.prompt.as_ref().map(|p| format!("prompt {}", p.0)));
+        looks.extend((!s.count.is_empty()).then(|| format!("count {}, recharge {:.2}", s.count, s.recharge)));
+        let kind = if c.global { "global cooldown" } else { "cooldown" };
+        looks.extend((c.gone > 0.0 && c.gone < 1.0).then(|| format!("{kind} {:.2} gone {}", c.gone, c.text)));
+        let looks = if looks.is_empty() { "lit".to_owned() } else { looks.join(", ") };
+        println!("{} {} {} [{}] {}: {looks}", w.name, w.content_type, w.content_id, w.shortcut_hotkey, w.shortcut_icon);
+    }
 }
 
 fn lay_out_for_clicks(ui: &IngameUi) {

@@ -154,14 +154,22 @@ impl EffectTiming {
 #[derive(Debug, Clone, Default)]
 pub struct EffectTimings {
     effects: HashMap<u32, EffectTiming>,
+    /// Those of type 90 ([`EffectTimings::bonus_charges`]).
+    bonus_charges: HashMap<u32, (u32, u32)>,
 }
+
+/// `Spell4Effects.effectType` `ModifyAbilityCharges`.
+const MODIFY_ABILITY_CHARGES: u32 = 90;
 
 impl EffectTimings {
     /// From a parsed `Spell4Effects.tbl`.
     pub fn from_tbl(tbl: &Tbl) -> Result<EffectTimings, Error> {
         let (id, duration, flags) = (column(tbl, "ID")?, column(tbl, "durationTime")?, column(tbl, "flags")?);
         let (kind, tick) = (column(tbl, "effectType")?, column(tbl, "tickTime")?);
+        let (ability, more) = (column(tbl, "dataBits00")?, column(tbl, "dataBits01")?);
+        let of_charges = (0..tbl.row_count).filter(|&r| tbl.u32(r, kind) == MODIFY_ABILITY_CHARGES);
         Ok(EffectTimings {
+            bonus_charges: of_charges.map(|r| (tbl.u32(r, id), (tbl.u32(r, ability), tbl.u32(r, more)))).collect(),
             effects: (0..tbl.row_count)
                 .map(|r| {
                     let t = EffectTiming {
@@ -177,7 +185,17 @@ impl EffectTimings {
     }
 
     pub fn from_effects(effects: impl IntoIterator<Item = (u32, EffectTiming)>) -> EffectTimings {
-        EffectTimings { effects: effects.into_iter().collect() }
+        EffectTimings { effects: effects.into_iter().collect(), bonus_charges: HashMap::new() }
+    }
+
+    /// The ability (`Spell4Base` id) effect `id` gives more charges, and how many (`FUN_1405da3f0`), if it is of type 90.
+    pub fn bonus_charges(&self, id: u32) -> Option<(u32, u32)> {
+        self.bonus_charges.get(&id).copied()
+    }
+
+    /// Has effect `id` give the ability `base_id` that many charges more (tests, tools).
+    pub fn add_bonus_charges(&mut self, id: u32, base_id: u32, charges: u32) {
+        self.bonus_charges.insert(id, (base_id, charges));
     }
 
     /// The timing of effect `id`; an effect the table does not have reads as all zero.

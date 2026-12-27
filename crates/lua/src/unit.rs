@@ -94,6 +94,8 @@ pub struct UnitState {
     pub aggro: BTreeMap<u32, u32>,
     /// Active crowd-control states (`unit + 0x2d0 + state * 0x10`).
     pub cc: Vec<CcEntry>,
+    /// The counters of what it is immune to (`unit + 0x510`, 0x08F4; [`openstar_rules::cast_rules::CastRules::immunity_failure`]).
+    pub immunities: [u32; openstar_rules::cast_rules::IMMUNITIES],
     /// CC states the server set before the effect that causes them arrived (`unit + 0x498`): (state, effect
     /// instance).
     pub cc_pending: Vec<(u8, u32)>,
@@ -174,6 +176,8 @@ pub mod stat {
     pub const LEVEL: u8 = 10;
     pub const SCALED_LEVEL: u8 = 11;
     pub const POSTURE: u8 = 12;
+    /// The `Emotes.tbl` row of the posture (unit `+0x1cc`).
+    pub const EMOTE: u8 = 13;
     pub const SHEATHED: u8 = 15;
     pub const BREATH: u8 = 19;
     pub const SHIELD: u8 = 20;

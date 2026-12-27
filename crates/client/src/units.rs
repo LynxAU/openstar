@@ -363,6 +363,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut datacubes = openstar_lua::datacube::DatacubeTables::default();
     let mut achievement_categories = Vec::new();
     let mut public_event_votes = HashMap::new();
+    let mut public_event_names = HashMap::new();
     let mut live_events = openstar_lua::live_event::LiveEventTables::default();
     let mut costume_tables = openstar_lua::costume::CostumeTables::default();
     let mut pvp_rating_floors = fs.map(|fs| pvp_rating_floor_rows(fs, &|_| String::new())).unwrap_or_default();
@@ -415,6 +416,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 generic_unlocks = generic_unlock_tables(fs, &text);
                 archive = archive_tables(fs, &text);
                 public_event_votes = public_event_vote_rows(fs, &text);
+                public_event_names = text_column(fs, PUBLIC_EVENT, "localizedTextIdName", &text);
                 live_events = live_event_tables(fs, &text);
                 quest_hubs = quest_hub_rows(fs, &text);
                 titles = title_tables(fs, &text);
@@ -613,6 +615,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_archive_tables(archive)
             .with_public_event_tables(openstar_lua::public_event::PublicEventTables {
                 votes: public_event_votes,
+                names: public_event_names,
                 ..fs.map(public_event_tables).unwrap_or_default()
             })
             .with_live_event_tables(live_events)
@@ -2126,13 +2129,15 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
     out.min_levels = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, level))).collect();
     let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };
     let names = [
-        "ID", "publicEventId", "publicEventObjectiveFlags", "publicEventTeamId", "publicEventObjectiveTypeEnum", "objectId",
-        "targetGroupIdRewardPane",
+        "ID", "publicEventId", "publicEventObjectiveFlags", "publicEventObjectiveTypeSpecificFlags", "publicEventTeamId",
+        "publicEventObjectiveTypeEnum", "count", "objectId", "targetGroupIdRewardPane", "liveEventIdCounter",
     ];
     let Some(cols) = columns(&t, PUBLIC_EVENT_OBJECTIVE, names) else { return out };
     for r in 0..t.row_count {
-        let [id, event, flags, team, kind, object, marked_group] = cols.map(|c| t.u32(r, c));
-        let row = openstar_lua::public_event::PublicEventObjectiveRow { event, flags, team, kind, object, marked_group };
+        let [id, event, flags, type_flags, team, kind, count, object, marked_group, live_event] = cols.map(|c| t.u32(r, c));
+        let row = openstar_lua::public_event::PublicEventObjectiveRow {
+            event, flags, type_flags, team, kind, count, object, marked_group, live_event,
+        };
         out.objectives.insert(id, row);
     }
     out

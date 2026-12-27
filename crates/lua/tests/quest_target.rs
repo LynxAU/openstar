@@ -2,6 +2,7 @@
 //! `openstar_lua::quest_target` and the `TargetGroup` rows they go by.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use openstar_lua::activation::{ActivationTables, CreatureActivation};
 use openstar_lua::openstar_rules::{Factions, Formulas};
@@ -9,7 +10,8 @@ use openstar_lua::openstar_wire::*;
 use openstar_lua::public_event::{PublicEventObjectiveRow, PublicEventTables};
 use openstar_lua::quest_log::{QuestData, QuestObjectiveRow, QuestRow};
 use openstar_lua::quest_target::TargetGroupRow;
-use openstar_lua::{UnitState, Units};
+use openstar_lua::unit::LuaUnit;
+use openstar_lua::{LuaRuntime, UnitState, Units};
 
 const PLAYER: u32 = 1;
 const UNIT: u32 = 2;
@@ -242,4 +244,52 @@ fn a_public_event_marks_the_units_its_objectives_are_after() {
         assert_eq!(event(o(0, 30, ON_MAP), 0, |u| _ = u.apply(&m)), [BANK]);
     }
     assert_eq!(event(o(0, 30, ON_MAP), 0, |u| _ = u.update(PLAYER, |p| p.level = 4)), [BANK]);
+}
+
+/// What `ask` gives with the unit as `unit`.
+fn ask(u: Units, ask: &str) -> String {
+    let u = Rc::new(u);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&u));
+    rt.lua().globals().set("unit", LuaUnit(UNIT)).unwrap();
+    rt.lua().load(ask).eval::<String>().unwrap()
+}
+
+/// The reward info's entries as the reward icons read them.
+const REWARDS: &str = "local out = {} \
+    for _, r in ipairs(unit:GetRewardInfo()) do \
+        local peo = r.peoObjective \
+        out[#out + 1] = r.strType .. ' ' .. r.eType .. ' ' .. (peo and peo:GetEvent():GetName() .. ' ' .. peo:GetCount() .. '/' \
+            .. peo:GetRequiredCount() or r.idQuest .. ' ' .. r.nCompleted .. '/' .. r.nNeeded) \
+    end \
+    return table.concat(out, ', ')";
+
+#[test]
+fn the_reward_info_lists_what_a_unit_counts_for() {
+    let quest = |kind, flags| {
+        let u = units(QuestRow::default(), &[QuestObjectiveRow { flags, count: 1, ..objective(kind, CREATURE) }], Default::default());
+        accept(&u, &[0]);
+        u
+    };
+    // Whether the objective marks its units on the maps does not matter.
+    assert_eq!(ask(quest(2, MARKS), REWARDS), "Quest 0 100 0/1");
+    assert_eq!(ask(quest(2, 0), REWARDS), "Quest 0 100 0/1");
+    // A hidden one marks the unit, but is not told.
+    let hidden = quest(2, MARKS | 0x8);
+    assert_eq!(rows(&hidden), [BANK, QUEST_KILL]);
+    assert_eq!(ask(hidden, REWARDS), "");
+    // The first of an event's objectives after the unit, behind the quests.
+    let after = |id, object| (id, PublicEventObjectiveRow { event: 5, object, count: 8, flags: 0x400, ..Default::default() });
+    let tables = PublicEventTables {
+        names: HashMap::from([(5, "Hold".to_string())]),
+        objectives: HashMap::from([after(50, 31), after(51, 30), after(52, 30)]),
+        ..Default::default()
+    };
+    let u = units(QuestRow::default(), &[QuestObjectiveRow { count: 1, ..objective(2, CREATURE) }], tables);
+    accept(&u, &[0]);
+    let state = |count| PublicEventObjectiveState { status: 1, count, ..Default::default() };
+    let entry = |id| PublicEventObjectiveEntry { objective_id: id, state: state(u32::from(id) - 48), ..Default::default() };
+    let objectives = [50, 51, 52].map(entry).to_vec();
+    u.apply(&AnyMessage::PublicEventJoin(PublicEventJoin { public_event_id: 5, joined_team_id: 2, objectives, ..Default::default() }));
+    assert_eq!(ask(u, REWARDS), "Quest 0 100 0/1, PublicEvent 6 Hold 3/8");
 }
