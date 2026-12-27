@@ -746,6 +746,11 @@ impl App {
                         self.login.status = Status::ConnectingWorld;
                         self.forget_characters();
                         self.wait_for_characters();
+                        // Last, as the client does (`FUN_140020bc0`: its addons first): the server takes a moment to
+                        // write down when the character left, by which the screen selects it.
+                        if let Some(net) = &self.net {
+                            net.send(&openstar_protocol::wire::CharacterListRequest {});
+                        }
                     }
                     Some(f) => {
                         let text = self.lua.format_text(f.text_id, &f.arg);

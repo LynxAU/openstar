@@ -365,6 +365,8 @@ fn play(
     }
     settings.close(&cvars);
     let Some(rest) = result? else { return Ok(None) };
+    // As in the window client, not before the world is closed.
+    session.net.send(&openstar_protocol::wire::CharacterListRequest {});
     // The realm's own messages came with the login, the account's come with each list.
     let next = crate::await_characters(session.net)?;
     let mut messages = pregame;
