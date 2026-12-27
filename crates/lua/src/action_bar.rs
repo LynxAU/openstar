@@ -347,14 +347,14 @@ impl Units {
         current(self.player()).or_else(|| current(self.player_ridden(&[KIND_VEHICLE])))
     }
 
-    /// Whether the player holds `spell4_id` down: a press-hold or charge-release spell being cast. The global cooldown its
-    /// own press began does not hold it back (`FUN_1403bfd60`, `FUN_1403bd2f0`, the set at `world + 0x1588`): on the real
-    /// client a held Soothe keeps its white key while the others turn red (capture of 2026-12-26).
-    ///
-    /// **PROVISIONAL**: the set is taken to hold the spell of the cast in progress.
+    /// Whether the player holds `spell4_id` down: a press-hold or charge-release spell (cast methods 2, 6 and 7) with an
+    /// entry in the spell-threshold map (`world + 0x1588`, `0x1403bf980`), which 0x0816 makes and 0x0814 takes away.
+    /// The global cooldown its own press began does not hold it back (`FUN_1403bfd60`, `FUN_1403bd2f0`;
+    /// `spec/rules/ability-queue.md` §2.2): on the real client a held Soothe keeps its white key while the others turn
+    /// red (capture of 2026-12-26).
     pub(crate) fn is_held(&self, spell4_id: u32) -> bool {
         const HELD: [u32; 3] = [2, 6, 7];
-        HELD.contains(&self.spell(spell4_id).cast_method) && self.current_cast().is_some_and(|c| c.spell4_id == spell4_id)
+        HELD.contains(&self.spell(spell4_id).cast_method) && self.spell_threshold(spell4_id).is_some()
     }
 
     /// What holds the player back from `spell4_id`: the cooldowns (`FUN_1403b14c0`). A cast in progress does not: the check
