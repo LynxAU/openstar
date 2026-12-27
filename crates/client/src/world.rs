@@ -485,6 +485,8 @@ pub struct LayerSurface {
     pub projection: u32,
     /// `emissiveGlow`: the colour that glows, and how much of the colour map's alpha does.
     pub glow: [f32; 4],
+    /// `HeightScale` and `HeightOffset`: how high the normal map's red stands among the cell's other layers.
+    pub height: [f32; 2],
 }
 
 /// The `WorldLayer.tbl` fields the ground uses, by id.
@@ -499,8 +501,12 @@ fn load_layer_rows(fs: &FileSystem) -> HashMap<u32, LayerRow> {
         log::warn!("world: WorldLayer.tbl unavailable; the ground draws untextured");
         return HashMap::new();
     };
-    let columns = ["ID", "MetersPerTextureTile", "ColorMapPath", "NormalMapPath", "Projection", "emissiveGlow"];
-    let [Some(id), Some(meters), Some(colour), Some(normal), Some(projection), Some(glow)] = columns.map(|c| tbl.field_index(c))
+    let columns = [
+        "ID", "MetersPerTextureTile", "ColorMapPath", "NormalMapPath", "Projection", "emissiveGlow", "HeightScale", "HeightOffset",
+    ];
+    let [
+        Some(id), Some(meters), Some(colour), Some(normal), Some(projection), Some(glow), Some(height), Some(offset),
+    ] = columns.map(|c| tbl.field_index(c))
     else {
         log::warn!("world: WorldLayer.tbl lacks its expected fields");
         return HashMap::new();
@@ -514,6 +520,7 @@ fn load_layer_rows(fs: &FileSystem) -> HashMap<u32, LayerRow> {
                     meters_per_tile: tbl.get_single(r, meters),
                     projection: tbl.get_uint(r, projection),
                     glow: [red, g, b, a],
+                    height: [tbl.get_single(r, height), tbl.get_single(r, offset)],
                 },
                 colour_map: tbl.get_string(r, colour),
                 normal_map: tbl.get_string(r, normal),

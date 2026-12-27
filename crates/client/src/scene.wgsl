@@ -1221,7 +1221,7 @@ fn land(in: VsOut) -> vec4<f32> {
     // edges to DXT precision, whichever order the neighbours list their layers in (`world.rs` `blend_channel_mapping`).
     let rest = 1.0 - blend.r - blend.g - blend.b;
     let there = step(vec4<f32>(0.5), mat.combine);
-    let w = clamp(vec4<f32>(blend.rgb, rest), vec4<f32>(0.0), vec4<f32>(1.0)) * blend.a * there;
+    var w = clamp(vec4<f32>(blend.rgb, rest), vec4<f32>(0.0), vec4<f32>(1.0)) * blend.a * there;
     // What no layer covers is grey.
     let bare = 1.0 - dot(w, vec4<f32>(1.0));
 
@@ -1237,6 +1237,19 @@ fn land(in: VsOut) -> vec4<f32> {
         land_normal(textureSample(mask0, samp, uv0), 0u), land_normal(textureSample(mask1, samp, uv1), 1u),
         land_normal(textureSample(mask2, samp, uv2), 2u), land_normal(textureSample(mask3, samp, uv3), 3u),
     );
+
+    var n = normalize(in.normal);
+    // `lod.landLod` 1 and 2: the layer that stands higher at a place covers the others, and the normal maps bend the
+    // light. 2 also shifts the maps by their heights, by an amount not known (`spec/rules/terrain.md` §4).
+    if (pc.params.x > 0.5) {
+        let heights = vec4<f32>(normals[0].r, normals[1].r, normals[2].r, normals[3].r);
+        let h = (w * (heights * mat.height_scale + mat.height_offset) + vec4<f32>(0.001)) * there;
+        w = h * h * ((1.0 - bare) / max(dot(h, h), 1e-9));
+        n = normalize(
+            land_bend(normals[0], 0u, n) * w.x + land_bend(normals[1], 1u, n) * w.y + land_bend(normals[2], 2u, n) * w.z
+                + land_bend(normals[3], 3u, n) * w.w + n * bare,
+        );
+    }
 
     // Each layer's alpha is how much of it glows, and the rest of that how much it shines.
     let glows = vec4<f32>(colours[0].a, colours[1].a, colours[2].a, colours[3].a);
@@ -1259,7 +1272,6 @@ fn land(in: VsOut) -> vec4<f32> {
     let stored = clamp(whole, vec3<f32>(0.0), vec3<f32>(1.0));
     let albedo = stored * (1.0 - share);
 
-    let n = normalize(in.normal);
     // The shadow takes from the sun, and the fog goes over what is lit (`LightSunSkyPS`, `LightPS`, then `FogPS`).
     let shadow = sun_shadow(in.model_pos, map.a);
     let fog = fog_solid(in.model_pos);
@@ -1291,6 +1303,20 @@ fn land_uv(in: VsOut, i: u32) -> vec2<f32> {
 // Layer i's normal map's texel, or without one the empty one's (`Art\Dev\BLANK_Normal.tex`).
 fn land_normal(texel: vec4<f32>, i: u32) -> vec4<f32> {
     return select(texel, vec4<f32>(0.0, 128.0 / 255.0, 1.0, 128.0 / 255.0), mat.combine[i] > 4.5);
+}
+
+// Layer i's normal in the world on ground whose own is n: its map's x and y along the way its texture runs
+// (`LandVS`, by the layer's `Projection`).
+fn land_bend(texel: vec4<f32>, i: u32, n: vec3<f32>) -> vec3<f32> {
+    let way = mat.combine[i] % 4.0;
+    let xy = vec2<f32>(2.0 * texel.a - 1.0, 1.0 - 2.0 * texel.g);
+    let z = sqrt(1.0 - min(dot(xy, xy), 1.0));
+    // N x Z, and X x N, which is also the down of a layer on the level.
+    let across = vec3<f32>(n.y, -n.x, 0.0);
+    let along = vec3<f32>(0.0, -n.z, n.y);
+    let t = select(across, along, way > 2.5);
+    let b = select(along, n * n.y - vec3<f32>(0.0, 1.0, 0.0), way > 1.5);
+    return t * (xy.x * inverseSqrt(dot(t, t) + 1e-6)) + b * (xy.y * inverseSqrt(dot(b, b) + 1e-3)) + n * z;
 }
 
 fn shade(in: VsOut) -> vec4<f32> {

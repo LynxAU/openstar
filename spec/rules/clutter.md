@@ -108,7 +108,8 @@ The client writes all of a cell's clutter into one mesh (56 bytes a vertex) and 
 the eye. State 12 lights it, 13 fogs it, 14 lays it over the scene by its opacity (`ARCHITECTURE.md`, *Deferred
 translucency*). It is not drawn into the shadow map, but takes shadows as everything else does.
 
-Variants (both shaders alike): `2 × (lod.landLod > 0)`, which adds the normal map (the table at `0x140b657f8`), and 1
+Variants (both shaders alike): `2 × (lod.landLod > 0)`, which bends the normal by the normal map (the table at `0x140b657f8`;
+without it the normal is the ground's, while the gloss, the glow and the mix of the ids are still the map's), and 1
 for the wind (`ClutterVS`) or a housing plot's and an editor's overlays (`ClutterPS`, scene flags `0x1809023`).
 `FUN_1403621e0` fills `ClutterVS` cb0: `[0..2]` world to view, `[3..6]` the projection, `[7]` = (fade scale, fade
 offset, 1 / wind map size), `[8]` the wind map's corner. `ClutterPS` cb0[0] = (id 0, id 1, 0.5), cb1[6] places the colour map.
@@ -197,5 +198,4 @@ draws with `clutter.wgsl` and works the wind out with `wind.wgsl`. Departures:
 - **PROVISIONAL**: the units' speed says whether they walk or run, and each is taken to be a metre wide; the mip
   levels are box-filtered, not the files' own.
 - The clouds shade it as they do the ground ([clouds.md](clouds.md) §4).
-- Our terrain is not lit by the lighting tables the clutter uses, so the two differ a little where the client's match.
 - Not built: the housing overlays, a residence's switch (there is no residence object yet), the limits by memory.

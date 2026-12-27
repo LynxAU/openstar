@@ -243,6 +243,7 @@ impl MaterialUniform {
         self.glow_colour[k] = surface.glow;
         self.uv_scale[k] = if surface.meters_per_tile > 0.0 { 1.0 / surface.meters_per_tile } else { 1.0 };
         self.combine[k] = surface.projection.min(2) as f32 + if has_normal { 1.0 } else { 5.0 };
+        [self.height_scale[k], self.height_offset[k]] = surface.height;
     }
 
     /// The legacy single-texture path (layer count 0).
@@ -1599,6 +1600,8 @@ pub struct Scene {
     light_masks: LightMasks,
     /// The world's ground clutter ([`Scene::add_clutter`]).
     clutter_pass: clutter_pass::ClutterPass,
+    /// `lod.landLod` ([`Scene::set_land_lod`]).
+    land_lod: u32,
     /// The PreGame stage: its actors and the skies over it ([`stage`]).
     stage: stage::StageView,
     /// One uploaded mesh per distinct prop model of the PreGame map.
@@ -2103,6 +2106,7 @@ impl Scene {
             shadow_pass,
             light_masks,
             clutter_pass,
+            land_lod: crate::graphics::GraphicsSettings::default().land_lod,
             stage: stage::StageView::default(),
             slot: 0,
             prop_meshes: Vec::new(),
@@ -2191,6 +2195,12 @@ impl Scene {
         if let Some(world) = self.world.as_mut() {
             (world.view_distance, world.far_distance) = (distance, far_distance);
         }
+    }
+
+    /// `lod.landLod`: over 0 the ground's layers cover each other by their heights, and the ground's and its clutter's
+    /// normal maps are drawn.
+    pub fn set_land_lod(&mut self, level: u32) {
+        self.land_lod = level;
     }
 
     /// Show `costume` as the player's own figure in the world (replacing any
@@ -2866,7 +2876,7 @@ impl Scene {
             mvp: mvp.to_cols_array(),
             light_dir: [0.0, 0.0, 0.0, 3.0],
             tint: mesh.tint.to_array(),
-            params: [0.0; 4],
+            params: [self.land_lod as f32, 0.0, 0.0, 0.0],
             glow: [0.0; 4],
         });
         for (first_index, index_count, material_set) in runs {
@@ -6243,6 +6253,18 @@ mod tests {
                 assert_eq!(parts.iter().filter(|p| p.has(opaque, ground)).count(), 1, "{parts:?} {opaque} {ground}");
             }
         }
+    }
+
+    #[test]
+    fn a_land_layer_says_how_it_lies() {
+        let mut m = MaterialUniform::LEGACY;
+        let level = crate::world::LayerSurface { meters_per_tile: 8.0, height: [3.0, 1.0], ..Default::default() };
+        m.set_land_layer(0, &level, true);
+        m.set_land_layer(2, &crate::world::LayerSurface { projection: 2, glow: [0.1, 0.2, 0.3, 0.4], ..level }, false);
+        // Two bits a layer in the client's shader key, `Projection` + 1; a slot no layer is put in stays 0, which covers nothing.
+        assert_eq!(m.combine, [1.0, 0.0, 3.0 + 4.0, 0.0]);
+        assert_eq!((m.uv_scale[0], m.height_scale[0], m.height_offset[0]), (0.125, 3.0, 1.0));
+        assert_eq!((m.glow_colour[0], m.glow_colour[2]), ([0.0; 4], [0.1, 0.2, 0.3, 0.4]));
     }
 
     #[test]

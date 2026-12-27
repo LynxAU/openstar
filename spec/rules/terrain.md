@@ -31,8 +31,8 @@ The container's table of 2,048 keys gives a shader for each key:
 vertex format.
 
 `lod.landLod` (0..2, default 1) is the fifth word of the land renderer's settings (`FUN_14043ddb0`), and the detail level is taken
-to be it plus 1: there are three values and three families, and the client's pictures agree with it (§6). **PROVISIONAL**:
-the code that makes the key was not read, nor whether the distance lowers the level.
+to be it plus 1: there are three values and three families, and the client's pictures at 0, 1 and 2 are what levels 1 and 2 give
+(§6). **PROVISIONAL**: the code that makes the key was not read, nor whether the distance lowers the level.
 
 ## 2. What goes in
 
@@ -123,6 +123,13 @@ Pictures of 2026-12-27 at world 22, (−2610.4, −744.1, −4056.97), 12:20 to 
 | the client, `lod.landLod` 0, no cloud over it | (40, 108, 66) | (32, 67, 51) |
 | Openstar without the gloss | (29, 90, 55) | (16, 49, 41) |
 | Openstar with it | (40, 109, 66) | (34, 72, 55) |
+| the client, `lod.landLod` 2, no cloud | (42, 111, 67) | (33, 69, 52) |
+| Openstar, `lod.landLod` 1 and 2 | (40, 109, 66) | (34, 72, 55) |
+
+From 1 on dark twigs show through the grass: they are the layer of pine needles, whose heights (`HeightScale` 5) put it over the
+long grass (3) where both lie. Openstar shows the same twigs at the same places as the client's picture at 2. The setting
+hardly changes the mean colour: the client's pictures at 0 and 1 are darker, (27, 75, 52) and (26, 73, 51), for a cloud over
+both. Level 3 can be told from 2 only on ground whose layers have a parallax, and those that cover this one have none.
 
 The clouds have to be told apart from a setting's effect in such pictures: [sun-shadows.md](sun-shadows.md) §7.
 
@@ -135,4 +142,6 @@ draws. It lights as it draws, with the same light the other materials have, so t
   differs where the sum leaves 0..1, in 0.8 % of the texels.
 - **PROVISIONAL**: a cell without a blend map is all layer 0.
 - Arcterra's and the Hall of the Hundred's own lighting ids are not read.
-- Not built: detail levels 2 and 3 (`lod.landLod` 1 and 2), the overlays, the scrolling.
+- `lod.landLod` 1 and 2 draw detail level 2: the heights and the normals. **What level 3 adds is not built**, its unit being
+  unknown, so 2 looks as 1 does.
+- Not built: the overlays, the scrolling.

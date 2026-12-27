@@ -122,6 +122,9 @@ What the binary showed, and where it is built:
   for 2048, 45 for 4096; `spec/rules/sun-shadows.md`). The shadows baked into the map show either way.
 - **Clutter.** `lod.clutterDistance` is how far the grass and stones on the ground are drawn, in metres, and
   `lod.clutterDensity` whether a quarter, half or all of them stand (`clutter.rs`, `spec/rules/clutter.md` §7).
+- **Ground detail.** `lod.landLod` 0 mixes the ground's layers by their weights alone; from 1 the higher layer covers the
+  others and the normal maps of the ground and its clutter are drawn (`spec/rules/terrain.md` §4). 2 is drawn as 1: the
+  parallax it adds is not built.
 - **Updates.** All are read at startup and whenever one changes.
 - **PROVISIONAL.**
   - Where the renderer turns the filter into sampler states is not traced. Anisotropic uses the device's largest
