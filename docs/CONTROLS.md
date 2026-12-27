@@ -152,7 +152,7 @@ The context bits, the mouse's press, release and lookup, the unit under the curs
 - **Tests left out.** The harvest-node test `FUN_140466b90` (`spec/rules/ability-queue.md`), a few unit flags and the actor test of the tab target
   are skipped, as is the mount redirect of `SetTarget`.
 - **The drop range.** With `player.stickyTargeting` off the client drops a target past GameFormula 1009's range.
-- **Motion bits.** Sitting, lying down and sprinting are not set; running is our run motion.
+- **Motion bits.** Sitting and lying down are not set.
 
 ### 5. How movement and the camera feel
 

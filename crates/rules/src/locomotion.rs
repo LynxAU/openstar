@@ -512,6 +512,16 @@ pub fn diagonal_twist(m_x: f32, m_z: f32) -> f32 {
     if (m_x > 0.0) == (m_z > 0.0) { FRAC_PI_4 } else { -FRAC_PI_4 }
 }
 
+/// How fast (m/s) a unit with its body at `yaw` goes ahead of it by the move `to`, negative backwards: what the sequences of its
+/// legs keep step with (`FUN_14046cdc0`, `0x14046d08c`). One that strafes goes by the whole of its way over the ground.
+pub fn going(to: [f32; 3], yaw: f32, motion: Motion) -> f32 {
+    if let Motion::Move { strafe: Some(_), .. } = motion {
+        return to[0].hypot(to[2]);
+    }
+    let (sin, cos) = yaw.sin_cos();
+    -(to[0] * sin + to[2] * cos)
+}
+
 /// The one-shot played going from `from` to `to`, and whether it plays again over a loop already playing (the
 /// double jump's start over the jump loop). `pitch_3d` is the `0x80` state bit.
 pub fn one_shot(from: Motion, to: Motion, pitch_3d: bool) -> Option<(u16, bool)> {
@@ -595,6 +605,19 @@ pub fn posture_change(from: u32, to: u32) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_legs_go_by_the_way_ahead_of_the_body() {
+        let go = |strafe| Motion::Move { gear: 4, strafe };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} {b}");
+        // Yaw 0 faces -z, a quarter turn to the left -x.
+        near(going([0.0, 0.0, -8.0], 0.0, go(None)), 8.0);
+        near(going([-8.0, 3.0, 0.0], std::f32::consts::FRAC_PI_2, go(None)), 8.0);
+        near(going([0.0, 0.0, 4.0], 0.0, go(None)), -4.0);
+        // The body still turning, the feet have only their part of the way; a strafe has all of it.
+        near(going([-8.0, 0.0, 0.0], 0.0, go(None)), 0.0);
+        near(going([-8.0, 0.0, 0.0], 0.0, go(Some(false))), 8.0);
+    }
 
     #[test]
     fn a_door_dissolves_and_stays_open() {

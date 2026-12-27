@@ -217,6 +217,8 @@ pub struct UnitPlacement {
     pub one_shot: Option<(u16, bool)>,
     /// Just come to a stand: the stand blends in over `GameFormula` 270's time.
     pub stopped: bool,
+    /// How fast (m/s) it goes ahead of its body, for its size, which its legs keep step with ([`locomotion::going`]).
+    pub going: f32,
     /// The sequence the unit died with, while it lies dead: played in place of the others.
     pub death: Option<u16>,
     /// The key of the item models a creature holds ([`held_key`]), `None` for none (and for a figure, which holds
@@ -660,6 +662,8 @@ struct Entity {
     one_shot: Option<(u16, bool)>,
     /// Whether it came to a stand this frame.
     stopped: bool,
+    /// How fast (m/s) it goes ahead of its body ([`locomotion::going`]).
+    going: f32,
     /// Its posture (unit `+0x1b8`), and the one before while the change is not shown yet (`+0x1bc`).
     posture: u32,
     posture_was: Option<u32>,
@@ -1007,6 +1011,11 @@ impl Entities {
     #[allow(clippy::type_complexity)]
     pub fn legs(&self, unit: u32) -> Option<(Motion, Option<(u16, bool)>, bool)> {
         self.units.get(&unit).map(|e| (e.motion, e.one_shot, e.stopped))
+    }
+
+    /// How fast (m/s) `unit` goes ahead of its body, for its size (its own frame is as large as it is, unit `+0x1160`).
+    pub fn going(&self, unit: u32) -> f32 {
+        self.units.get(&unit).map_or(0.0, |e| e.going) / self.size(unit).unwrap_or(1.0).max(0.001)
     }
 
     /// `walkLand` and `runLand` of `unit`'s display (`FUN_1405b4780`), a player's without one.
@@ -1743,6 +1752,7 @@ impl Entities {
                         sequences: e.sequences(&tables.emotes),
                         one_shot: e.one_shot,
                         stopped: e.stopped,
+                        going: 0.0,
                         death: e.death,
                         held: None,
                         turn: TurnPose::default(),
@@ -1785,6 +1795,7 @@ impl Entities {
                     sequences: e.sequences(&tables.emotes),
                     one_shot: e.one_shot,
                     stopped: e.stopped,
+                    going: e.going / size,
                     death: e.death,
                     held,
                     turn: e.turn,
@@ -2109,6 +2120,7 @@ impl Entity {
         if !held {
             self.body.offset = ease_angle(self.body.offset, turn, dt, BODY_TURN_RATE);
         }
+        self.going = locomotion::going(moving_to.to_array(), self.yaw_target + self.body.offset, motion);
         self.turn = TurnPose::of(&self.body, diagonal, state, self.kind == unit::kind::PLAYER);
         motion
     }
@@ -2123,6 +2135,7 @@ impl Entity {
         let (lie, turn, backs) = Lie::toward(local, walk, self.lies);
         self.lie.ease(lie, dt);
         let speed = if backs { -to.length() } else { to.length() };
+        self.going = speed;
         let motion = Motion::of(state, &locomotion::gear_speeds(walk, run), 0.0, speed, None);
         let first = motion.airborne() || matches!(motion, Motion::Dash(_));
         let motion = if self.no_move && !first { Motion::Idle } else { motion };

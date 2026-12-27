@@ -97,7 +97,7 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x00F8	248	ExplorerPowerMapFailed	S2C	verified	0	4			FUN_14007a530	FUN_140572550			protocol/0x00F8-PathMessage00F8.md		
 0x00F9	249	ExplorerPowerMapProgress	C2S	verified	0	4	FUN_14007a600	FUN_14007a610			FUN_14056fbe0		protocol/0x00F9-PathMessage00F9.md		
 0x00FA	250	ExplorerPowerMapWaiting	S2C	verified	0	4			FUN_14007a530	FUN_1405724b0			protocol/0x00FA-PathMessage00FA.md		
-0x00FB	251	FallReport	C2S	derived	0	4	FUN_14007d000	FUN_1400896f0			FUN_1403a25c0		protocol/0x00FB-FallReport.md	protocol/_VEHICLES.md,protocol/_WORLD-ENTRY.md	Verify against a real-client capture
+0x00FB	251	FallReport	C2S	verified	0	4	FUN_14007d000	FUN_1400896f0			FUN_1403a25c0		protocol/0x00FB-FallReport.md	protocol/_VEHICLES.md,protocol/_WORLD-ENTRY.md	
 0x00FC	252	BelowWorldReport	C2S	derived	2	16	FUN_1400847a0	FUN_14008b880			FUN_1403a25c0,FUN_140640f60		protocol/0x00FC-BelowWorldReport.md	protocol/_WORLD-ENTRY.md	Resolve 2 unproven/unknown field(s) via FUN_1403a25c0, FUN_140640f60
 0x00FD	253		C2S	unreversed	0	1	FUN_140001b70	FUN_140001ba0							Decompile write=FUN_140001ba0, size=FUN_140001b70
 0x00FE	254	CharacterFlagsUpdate	S2C	derived	0	4			FUN_14007ab50	FUN_1400ea3e0			protocol/0x00FE-CharacterFlagsUpdate.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture

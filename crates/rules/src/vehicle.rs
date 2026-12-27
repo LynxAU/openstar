@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use openstar_tables::format::Tbl;
 
+use crate::fall;
 use crate::locomotion::{self, Motion};
 use crate::swim::{Wading, PLAYER_WATER_SPEEDS};
 use crate::{column, Error};
@@ -319,14 +320,23 @@ impl Drive {
 
     /// Its speed over land (m/s) going backwards or not, walking or running.
     pub fn land_speed(&self, backward: bool, walking: bool) -> f32 {
-        let gears = locomotion::gear_speeds(self.walk, self.run);
-        let gear = match (backward, walking) {
+        self.gear_speed(match (backward, walking) {
             (true, true) => 1,
             (true, false) => 0,
             (false, true) => 3,
             (false, false) => 4,
-        };
-        gears[gear] * self.speed
+        })
+    }
+
+    /// Its speed over land (m/s) in `gear`, a sprint's being the run's (`FUN_1405b45e0`).
+    pub fn gear_speed(&self, gear: u8) -> f32 {
+        locomotion::gear_speeds(self.walk, self.run)[usize::from(gear.min(4))] * self.speed
+    }
+
+    /// How hard it may hit something and not be hurt, in `gear` on land or in the water, dashing at `dash` m/s or not.
+    pub fn limits(&self, gear: u8, swims: bool, dash: Option<f32>) -> fall::Limits {
+        let speed = if swims { Drive { walk: self.water.0, run: self.water.1, ..*self }.gear_speed(gear) } else { self.gear_speed(gear) };
+        fall::Limits::new(fall::jump_rise(self.jump_height, self.gravity), self.gravity, speed, dash)
     }
 }
 

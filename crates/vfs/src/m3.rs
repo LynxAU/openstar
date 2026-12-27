@@ -364,6 +364,9 @@ pub struct Animation {
     pub blend_ms: u16,
     pub start_ms: u32,
     pub end_ms: u32,
+    /// How fast (m/s) what plays it goes over the ground at its own rate, negative backwards (`f32` at 0x14): the client
+    /// plays it as much faster as the unit goes ([`stride_rate`]). 0 for one that does not follow the ground.
+    pub ground_speed: f32,
     /// The hours it is for, `u32` at 0x18 and 0x1C: from which second of the day until which, over midnight when the
     /// first is the later. Equal for one that is for the whole day, as nearly all are.
     pub hours: (u32, u32),
@@ -389,6 +392,12 @@ impl Animation {
     pub fn duration_ms(&self) -> u32 {
         self.end_ms.saturating_sub(self.start_ms)
     }
+}
+
+/// The rate a sequence made for `ground_speed` ([`Animation::ground_speed`]) plays at under a unit that goes `speed` m/s
+/// ahead of its body, `None` when it does not follow the ground (`0x1402f179f`): at most twice its own, either way.
+pub fn stride_rate(ground_speed: f32, speed: f32) -> Option<f32> {
+    (ground_speed != 0.0).then(|| (speed / ground_speed).clamp(-2.0, 2.0))
 }
 
 /// A pose the model carries (header slot `0x080`, 48-byte records): a short window on the timeline of the bones' pose
@@ -1438,6 +1447,7 @@ fn read_animations(bytes: &[u8]) -> Result<Vec<Animation>> {
             blend_ms: u16_at(bytes, r + 0x0A)?,
             start_ms: u32_at(bytes, r + 0x0C)?,
             end_ms: u32_at(bytes, r + 0x10)?,
+            ground_speed: f32_at(bytes, r + 0x14)?,
             hours: (u32_at(bytes, r + 0x18)?, u32_at(bytes, r + 0x1C)?),
         });
     }
