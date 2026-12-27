@@ -102,7 +102,7 @@ pub(crate) fn any_item_new(u: &Units, location: u16) -> bool {
 }
 
 /// The spell an item casts when used (`FUN_14056a030`), if the tables have it.
-fn use_spell(u: &Units, d: &ItemData, def: &ItemDef) -> Option<u32> {
+pub(crate) fn use_spell(u: &Units, d: &ItemData, def: &ItemDef) -> Option<u32> {
     let spell = d.specials.get(&def.special).filter(|_| def.special != 0)?.spell_on_activate;
     (spell != 0 && u.spells().get(spell).is_some()).then_some(spell)
 }

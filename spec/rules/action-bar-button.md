@@ -208,6 +208,9 @@ the timer against `Spell4.abilityRechargeTime` times the player's cooldown modif
   12 such effects five are for abilities with charges of their own (Assassinate 23274, 28756 and 16336), the other seven for
   five abilities whose `abilityChargeCount` is 0 (21806, 35468, 38445, 20712, 24867) `[table]`. Openstar gives those five
   none: whether the client has a charge record for them was not read.
+- **An item's shortcut** (type 1, the potion built-in) has how many of the item the player holds, equipped and in the bags
+  (`FUN_1403ae990` with 0x303; `_ITEM-USE-ACTION-BARS.md` §2.5) `[code]`. Openstar writes 1 too: a condition on the number
+  was not read.
 
 With the `+0x68` string set and the display's `+0x8c` above 0, the recharge bar is drawn over the rect the
 `RechargeBar*Anchor*` attributes give (`+0xb90`): the empty sprite (`+0x888`, `RechargeBarEmptyAttribute` in
@@ -494,5 +497,5 @@ the art shows while it is above 0, its frames from the start.
 - Openstar writes no key on a button without `DrawShortcutBottom`.
 - Not built, of the mouse: dragging a shortcut (`FUN_1406c8740`, `FUN_1406c8fb0`), the vacuum's sound, and the
   activates of the potion and of the built-ins §5.2 does not list but the disembark button's (8, `0x14077eff0`).
-- Not built: the count of an item's shortcut, and the bars whose shortcuts are not modelled (a
-  click on one does nothing).
+- Not built: what refuses an item's shortcut (its charges, 25; its level, 26), and the bars whose shortcuts are not
+  modelled (a click on one does nothing).

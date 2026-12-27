@@ -11,9 +11,10 @@ use openstar_lua::openstar_ui::tree::ShortcutState;
 use openstar_lua::openstar_ui::{UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
     AbilityCharges, ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemAdd,
-    ItemLocation, ItemRecord, RegisterWorldUnit, SpellCooldown, SpellEffectInfo, SpellFinish,
+    ItemLocation, ItemRecord, ItemStackCount, RegisterWorldUnit, SpellCooldown, SpellEffectInfo, SpellFinish,
     SpellFinishWithReason, SpellGo, SpellStart, SpellTargetInfo, UnitIndexedValue,
 };
+use openstar_lua::item::{ItemData, ItemDef, ItemSpecialRow};
 use openstar_lua::collectibles::{MountData, MountEffect};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
 use openstar_lua::targeting::PlayerMotion;
@@ -33,6 +34,9 @@ const GAMMA: (u32, u32) = (560, 5601);
 const MEDIC: u32 = 4;
 /// An effect of type 90 that gives Mines three charges more.
 const MORE_MINES: u32 = 145891;
+/// A potion and the spell it casts.
+const POTION: u32 = 4000;
+const DRINK: u32 = 5701;
 const IN_STEALTH: u32 = 13653;
 const STEALTH_PROMPT: u32 = 4;
 
@@ -49,6 +53,7 @@ impl UiFiles for Files {
                 <Control Class="ActionBarButton" Name="Bolster" ContentType="LASBar" ContentId="4"/>
                 <Control Class="ActionBarButton" Name="Bash" ContentType="LASBar" ContentId="5"/>
                 <Control Class="ActionBarButton" Name="Gamma" ContentType="LASBar" ContentId="6"/>
+                <Control Class="ActionBarButton" Name="Potion" ContentType="GCBar" ContentId="27"/>
             </Form></Forms>"#
                 .to_vec()
         })
@@ -80,6 +85,7 @@ impl Bar {
             (BASH.1, SpellCast { target_type: 2, ..spell(BASH) }),
             (GAMMA.1, SpellCast { target_type: 2, innate_costs: [(18, 1), (0, 0)], ..spell(GAMMA) }),
             (MINES.1, SpellCast { charges: [2, 10_000, 1], ..spell(MINES) }),
+            (DRINK, SpellCast { base_id: 570, tier: 1, ..Default::default() }),
         ]);
         for (base, id) in [STRIKE, HEAL, MINES, GHOSTLY, BOLSTER, BASH, GAMMA] {
             spells.add_tier(base, 1, id);
@@ -145,6 +151,11 @@ impl Bar {
         let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
         rt.attach_ui(Rc::clone(&tree), Rc::new(RefCell::new(UiResources::empty())), Rc::new(Files));
         rt.attach_units(Rc::clone(&units));
+        rt.attach_items(Rc::new(ItemData {
+            items: HashMap::from([(POTION, ItemDef { icon: "Icon".into(), special: 1, ..Default::default() })]),
+            specials: HashMap::from([(1, ItemSpecialRow { spell_on_activate: DRINK, ..Default::default() })]),
+            ..Default::default()
+        }));
         rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
         rt.exec("Test", "t.lua", br#"W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/T.xml"), "Main", nil, {})"#).unwrap();
         units.set_clock(1000);
@@ -473,4 +484,43 @@ fn an_effect_gives_an_ability_more_charges() {
     assert_eq!(charges(9), "5");
     bar.units.set_clock(5000);
     assert_eq!(charges(9), "2");
+}
+
+/// The potion's button is an item shortcut: how many the player holds, and the cooldown of the item's spell.
+#[test]
+fn the_potion_shows_how_many_are_left_and_its_cooldown() {
+    let bar = Bar::new();
+    let add = |item_guid, slot, stack_count| {
+        let location = ItemLocation { location: 1, slot };
+        let item = ItemRecord { item_guid, item_id: POTION, location, stack_count, ..Default::default() };
+        bar.units.apply(&AnyMessage::ItemAdd(ItemAdd { item, ..Default::default() }));
+    };
+    let cooldown = |name: &str| {
+        let mut out = None;
+        bar.tree.borrow_mut().for_each_window_mut(|_, w| {
+            if w.name == name {
+                out = Some((w.shortcut_cooldown.gone, w.shortcut_cooldown.text.clone()));
+            }
+        });
+        out.unwrap()
+    };
+    assert_eq!(bar.state("Potion").count, "", "none chosen");
+    add(20, 0, 7);
+    add(21, 3, 5);
+    let choose = format!("require 'GameLib' assert(GameLib.SetShortcutPotion({POTION}))");
+    bar.rt.exec("Test", "p.lua", choose.as_bytes()).unwrap();
+    let s = bar.state("Potion");
+    assert_eq!((s.count.as_str(), s.refused), ("12", false));
+    assert_eq!(cooldown("Potion"), (0.0, String::new()));
+    let m = ItemStackCount { item_guid: 20, stack_count: 6, ..Default::default() };
+    bar.units.apply(&AnyMessage::ItemStackCount(m));
+    bar.cooldown(1, DRINK, 40_000);
+    bar.units.set_clock(11_000);
+    assert_eq!(bar.state("Potion").count, "11");
+    assert_eq!(cooldown("Potion"), (0.25, "30s".to_owned()));
+    assert_eq!(cooldown("Strike"), (0.0, String::new()));
+    bar.cooldown(1, STRIKE.1, 8000);
+    bar.units.set_clock(13_000);
+    bar.state("Strike");
+    assert_eq!(cooldown("Strike"), (0.25, "6s".to_owned()));
 }
