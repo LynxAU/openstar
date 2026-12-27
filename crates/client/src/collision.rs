@@ -860,6 +860,19 @@ impl Friction {
         let friction = if sliding { self.sliding } else { self.still };
         ny > 0.0 && (1.0 - ny * ny).max(0.0).sqrt() <= friction * ny
     }
+
+    /// The same for a shape that moves at `velocity` along ground with the normal `n`, pulled down by `pull`. The
+    /// controller tests the whole acceleration it has before the move (`FUN_1407ba940`: gravity, the push of its speed and
+    /// the drag `(0 - v) * 0.25`), so the drag on a climb counts with the pull down the slope and a runner slides on ground
+    /// that would hold it standing: at a player's gravity of 0.8 and 5.5 m/s on about 54.5° where it stands on 56°.
+    /// `[measured]` 2026-12-27, world 22 at (-2711, -676, -4098): the real client's unit, climbing at 5.2 m/s, held on 54.3°
+    /// ground and had its sliding flag (`+0xb4`) set on 55.2°, as this gives and the test without the drag does not.
+    fn holds_moving(&self, n: Vec3, pull: f32, velocity: Vec3, sliding: bool) -> bool {
+        let friction = if sliding { self.sliding } else { self.still };
+        let a = Vec3::NEG_Y * pull - velocity * SLIDE_DRAG;
+        let into = -a.dot(n);
+        n.y > 0.0 && into > 0.0 && (a + n * into).length() <= friction * into
+    }
 }
 
 /// The controller's drag (`play::AIR_DRAG`) and the rate it closes on the wanted velocity (`DAT_140c54a08`).
@@ -994,7 +1007,8 @@ impl Mover {
                 Some(n) => {
                     at = landed;
                     let n = space.footing(at, n, false);
-                    body.grounded = space.friction.holds(n.y, false);
+                    let velocity = if dt > 0.0 { (across + Vec3::Y * along(n)) / dt } else { Vec3::ZERO };
+                    body.grounded = space.friction.holds_moving(n, self.pull, velocity, false);
                     body.ground = if body.grounded { n } else { Vec3::ZERO };
                     // Walked onto ground too steep to hold it: it slides from here.
                     (body.sliding, body.slope) = (!body.grounded, if body.grounded { Vec3::ZERO } else { n });
@@ -2136,6 +2150,19 @@ mod tests {
         // 5.5 m/s across the map is 7.5 m/s up the ramp.
         drive(&mover, &world, &mut body, 5.5, 180);
         assert!(body.grounded && body.position.y > 3.5, "{body:?}");
+    }
+
+    #[test]
+    fn a_climb_slides_on_ground_that_holds_a_stand() {
+        // The real client's unit at gravity 0.8, world 22: at 5.2 m/s up ground of 54.3 degrees it held, and on 55.2
+        // degrees its sliding flag came on. Both hold a unit that stands (56.1 degrees).
+        let f = Friction::of(1.0 / 0.8);
+        let pull = |v: Vec3| 25.6 + 1.33 * v.x.hypot(v.z);
+        let (held, v) = (Vec3::new(0.684, 0.583, 0.437).normalize(), Vec3::new(-3.37, 3.98, 0.14));
+        assert!(f.holds_moving(held, pull(v), v, false));
+        let (slid, v) = (Vec3::new(0.678, 0.571, 0.464).normalize(), Vec3::new(-3.93, 2.86, -0.58));
+        assert!(!f.holds_moving(slid, pull(v), v, false));
+        assert!(f.holds(slid.y, false) && f.holds_moving(slid, 25.6, Vec3::ZERO, false));
     }
 
     #[test]

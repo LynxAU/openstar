@@ -519,6 +519,17 @@ flags into a move `[code]`:
   `1.19 * 32` = 38 m/s²: a change of under 3.8 m/s closes 63% of its gap in 0.1 s, a larger one is a steady
   38 m/s² for most of its way. Reaching or losing a 12 m/s run takes a third of a second, and swapping strafes
   at that speed slides for over half a second. There is no other ramp and no separate braking.
+  **A climb slides sooner than a stand.** `A` in that test holds the drag `(0 - v) * k` as well as gravity and the push of
+  the unit's speed, so on a climb the drag counts with the pull down the slope: at a player's gravity of 0.8 and 5.5 m/s
+  the ground stops holding at about 54.5°, not 56.1° `[code]`. `[measured]` 2026-12-27, world 22, a run due west from
+  (-2700, -688, -4098), the controller read from memory at 25 Hz: its frictions were 1.4897 and 1.25 and its gravity
+  -25.6; at 5.2 m/s it held on ground of 54.3° (normal 0.684, 0.583, 0.437) and `+0xb4` came on at (-2710.8, -676.6,
+  -4098.2), on 55.2° (0.678, 0.571, 0.464), which the test gives with the drag and not without. It was never off the
+  ground (`+0xa8`). **Open:** with `+0xb4` on and the move still held up the face it lost its climb at 21.3 m/s² down the
+  fall line, where the pull along the face was 24.3 and the kinetic friction could have held 21 of it back; and from a
+  stand on 53° ground nearby it crept along the slope at 1.8 m/s and did not climb, where this rule leaves 2.3 m/s² up
+  the face. Neither is explained: the wanted velocity `FUN_1407b8e80` gives on such ground, with one contact the move's
+  part along the line where the plane of the move and its second vector meets the ground, was not followed through.
   **Steep ground.** The same test decides what holds: with `P(A)` the pull along the ground and `N` the push
   into it, the shape starts to slide when `|P(A)| > +0x110 * |N|`, which for gravity alone is ground steeper than
   50° for a unit of gravity 32, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45°
