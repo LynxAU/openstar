@@ -211,7 +211,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   with `OPENSTAR_EMAIL` / `OPENSTAR_PASSWORD` and enters the world with that
   character, to capture the live in-game UI (`OPENSTAR_CAPTURE`). A name no character has (`-`) stops at character select.
 - `OPENSTAR_MOUSE=<x>,<y>` holds the UI's mouse there (physical pixels), whatever the real one does, to
-  capture a tooltip, a hovered window or an actor of the PreGame stage under the mouse.
+  capture a tooltip, a hovered window, an actor of the PreGame stage or a unit of the world under the mouse. The capture has
+  the game's cursor drawn there; without this switch it has none.
 - `OPENSTAR_DRIVEN=1` is for a script that drives the window by messages it posts to it (`WM_MOUSEMOVE`, `WM_LBUTTONDOWN`,
   `WM_KEYDOWN`; `PrintWindow` with flag 3 takes the picture): the posted mouse stays on the PreGame stage although the real
   one is elsewhere, and automatic mouse mode (`spec/rules/camera.md` §2.1) works without the focus.
