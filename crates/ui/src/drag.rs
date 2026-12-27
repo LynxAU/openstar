@@ -30,7 +30,7 @@
 //! - The window and manager flags `FUN_1400e9500` checks before starting
 //!   (`window + 0x1d & 0x78`, `mgr + 0xb48`) are not modelled.
 //! - The dragged sprite is drawn centred on the mouse at the source window's
-//!   size; the cursor sprites by result are named but not drawn.
+//!   size. The cursor by result is [`crate::cursor`]'s.
 
 use crate::draw::DrawList;
 use crate::font::TextStyle;
@@ -62,7 +62,7 @@ impl DragResult {
         })
     }
 
-    /// The cursor sprite `FUN_1400e9500` / `FUN_1400e9780` load for this result (`mgr + 0xd48`; the click-stick
+    /// The cursor `FUN_1400e9500` / `FUN_1400e9780` load for this result (`mgr + 0xd48`; the click-stick
     /// one's `Invalid` is its own copy of the name, `DAT_140a17800`).
     pub fn cursor(self) -> &'static str {
         match self {
