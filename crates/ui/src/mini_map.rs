@@ -215,7 +215,8 @@ impl MiniMapData {
             let dst = dst.translate(dx, dy);
             match v.stem.as_deref().and_then(|s| tile_texture(s, tile)) {
                 Some(path) => {
-                    let src = Rect::new(0.0, 0.0, TILE_TEXELS, TILE_TEXELS);
+                    // Half a texel in from each edge (`DAT_140c4ae28` over `DAT_140c4adc8`).
+                    let src = Rect::new(0.5, 0.5, TILE_TEXELS - 0.5, TILE_TEXELS - 0.5);
                     let [r, g, b] = v.tint;
                     let tex = TexRef::MapTile(path);
                     out.push_clipped(Quad { dst, src, tile: None, tex, color: [r, g, b, opacity] }, clip);
@@ -407,6 +408,8 @@ mod tests {
         let rest: Vec<_> = drawn.iter().skip_while(|(n, _)| n.starts_with("Map/")).map(|(n, m)| (n.as_str(), *m)).collect();
         assert_eq!(rest, [("dot.tex", true), ("p.tex", true), ("c.tex", false), ("dot.tex", false)]);
         assert_eq!(list.quads[0].color, [0.5, 0.5, 0.5, 1.0]);
+        let cut = list.quads[0].src;
+        assert_eq!((cut.right, cut.bottom), (511.5, 511.5), "half a texel in from the far edges");
         assert_eq!(list.alpha_mask(0).unwrap().rect, Rect::new(0.0, 0.0, 210.0, 210.0));
     }
 }

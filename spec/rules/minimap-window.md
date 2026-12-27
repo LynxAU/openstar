@@ -253,7 +253,6 @@ Which units the stock addon puts on it, and with which icon, is in [minimap-mark
 
 **PROVISIONAL**:
 
-- The tiles' texture coordinates are taken as 0 to 1, without the client's half texel.
 - The vector at `+0x90` of the light block is the directional light's colour. The block holds the harmonics before it
   and the sun's own colour at `+0xa0`, as the frame's lighting does (`FUN_1407c4fc0`).
 - No option is known to set flag 0x40, so an object's radius does not show.

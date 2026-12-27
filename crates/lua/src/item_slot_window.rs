@@ -12,6 +12,9 @@ use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
 use crate::window::{self, ui, Wnd};
 
+/// `Apollo.DragDropCancelReason.DroppedOnNothing`.
+const DROPPED_ON_NOTHING: i64 = 1;
+
 /// The equipped slot of item slot window `id`; `None` for a window of another class.
 pub(crate) fn equipped_slot(lua: &Lua, id: WindowId) -> Option<u32> {
     window::read(lua, id, |w| w.item_slot.as_ref().map(|s| s.cell.slot)).ok().flatten().flatten()
@@ -87,8 +90,21 @@ pub(crate) fn click(
 /// name of a `UI_BK3_ItemDrag_Quality_*` sprite where the BagWindow passes the count, and what it draws of it is not
 /// read.
 pub(crate) fn drag_item(lua: &Lua, window: WindowId, item: &ItemInstance) -> mlua::Result<()> {
+    start_item_drag(lua, window, item, false)
+}
+
+fn start_item_drag(lua: &Lua, window: WindowId, item: &ItemInstance, click_stick: bool) -> mlua::Result<()> {
     let icon = data(lua).items.get(&item.item_id).map(|d| d.icon.clone()).unwrap_or_default();
-    window::start_drag(lua, window, BAG_ITEM, &icon, packed(item.location, item.slot), "", false)
+    window::start_drag(lua, window, BAG_ITEM, &icon, packed(item.location, item.slot), "", click_stick)
+}
+
+/// `FUN_1406d92f0`, after the source's `DragDropCancel`: a drag cancelled with `reason` `DroppedOnNothing` (1) out of
+/// an item slot window that holds an item starts again as a click-stick one (`FUN_1400e9780`), so the item stays on the
+/// mouse. Whether `window` did so.
+pub(crate) fn restick(lua: &Lua, window: WindowId, reason: i64) -> mlua::Result<bool> {
+    let Some(item) = (reason == DROPPED_ON_NOTHING).then(|| item(lua, window)).flatten() else { return Ok(false) };
+    start_item_drag(lua, window, &item, true)?;
+    Ok(true)
 }
 
 /// `FUN_1406d8c90`: what an item slot window answers drag `d`.

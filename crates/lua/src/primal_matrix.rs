@@ -292,9 +292,9 @@ pub(crate) fn add_graph_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // FUN_1406ea9b0: two numbers, 0 for one not given.
     m.add_method("SetPan", |lua, this, args: Variadic<Value>| {
-        let (_, inset) = client(lua, this.0)?;
+        let (rect, inset) = client(lua, this.0)?;
         let to = (number(&args, 0) as f32 - inset.0, number(&args, 1) as f32 - inset.1);
-        graph(lua, this.0, |m| m.set_pan(to)).map(drop)
+        graph(lua, this.0, |m| m.set_pan(rect, to)).map(drop)
     });
     // FUN_1406eb140.
     m.add_method("Revert", |lua, this, _args: Variadic<Value>| graph(lua, this.0, |m| m.revert()).map(drop));
