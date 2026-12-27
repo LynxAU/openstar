@@ -310,9 +310,10 @@ impl Units {
         self
     }
 
-    /// Copies the console variables the units read (`chat.filter`, `player.moveSpeed`, `spell.disableAutoTargeting`,
-    /// `tutorial.visibilityFlags`, `ui.showHintArrowDistance`) out of `cvars`.
+    /// Copies the console variables the units read (`chat.filter`, `cmbtlog.disable*`, `player.moveSpeed`,
+    /// `spell.disableAutoTargeting`, `tutorial.visibilityFlags`, `ui.showHintArrowDistance`) out of `cvars`.
     pub fn sync_console_variables(&self, cvars: &crate::cvars::ConsoleVars) {
+        self.set_combat_log_filter(crate::combat_log::disable_flags(cvars));
         if let Some(crate::CVar::Number(n)) = cvars.get(crate::cvars::PLAYER_MOVE_SPEED) {
             self.move_speed_setting.set(*n as u32);
         }
