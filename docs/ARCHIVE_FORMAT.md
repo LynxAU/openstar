@@ -1,9 +1,7 @@
 # WildStar archive format (`.index` / `.archive`)
 
-Findings for building a native loader so Openstar can read the game's packed
-client data. Goal: the user drops WildStar's **`Patch`** folder next to the
-Openstar exe and the client mounts the archives from there — no installer, no
-unpacking step.
+How the game packs its client data. Openstar mounts the archives of WildStar's
+**`Patch`** folder in place, with no unpacking step.
 
 **Source:** the real files in `D:/WildStar/Patch/`. Every layout below is
 **verified against the real data** (the loader in `crates/vfs` mounts and
@@ -11,7 +9,7 @@ decodes the full archive set); fields marked unknown are ones the loader does no
 need.
 
 All multi-byte integers are **little-endian** unless noted. The two 4-byte
-signatures are the only big-endian reads (they're FourCCs the tool compares as
+signatures are the only big-endian reads (they're FourCCs, given here as
 big-endian constants, so on disk they look byte-reversed — see below).
 
 ---
@@ -32,8 +30,7 @@ In `D:/WildStar/Patch/` that means **`ClientData` and `ClientDataEN`** mount;
 mounts a game dir by recursively globbing `*.index` and keeping only those with
 a matching `.archive`.
 
-Each archive is namespaced by its basename (e.g. `ClientData://Art/foo.tex`). For Openstar, mounting every pair found under the
-dropped `Patch/` folder (and `Bootstrap/` if present) reproduces the full VFS.
+Each archive is namespaced by its basename (e.g. `ClientData://Art/foo.tex`).
 
 ---
 
@@ -117,8 +114,8 @@ A directory block (root, and every subdirectory, referenced by block index):
 | `+52` | 4 | unknown / padding (only the first 52 bytes are read) |
 
 **Name heap:** starts at `8 + directoryCount*8 + fileCount*56`; NUL-terminated
-UTF-8 strings. `nameOffset` is relative to the start of the heap. The tool sorts
-dirs/files case-insensitively and matches names case-insensitively.
+UTF-8 strings. `nameOffset` is relative to the start of the heap. Names are matched
+case-insensitively.
 
 The tree is lazy: a directory block names its children and their block indices,
 and you parse each child block only when descended into.
@@ -189,8 +186,7 @@ when it is larger is a safety measure; no real file is known to need it.
 Heuristic fallback: if the enum is neither ZLib nor LZMA but the raw bytes start
 with `0x5D` (the canonical LZMA props byte `lc=3,lp=0,pb=2`), treat it as LZMA.
 
-Rust crates: `flate2` (zlib) and `lzma-rs`/`xz2` raw-LZMA mode, or a hand-rolled
-LZMA1 decoder, cover both.
+`openstar-vfs` decodes them with `flate2` (zlib) and `lzma-rust2`.
 
 ---
 

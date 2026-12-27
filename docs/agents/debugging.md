@@ -3,8 +3,6 @@
 Environment variables and command-line modes for checking the client without anyone looking at the screen.
 Document any `OPENSTAR_*` variable you add for others to use here.
 
-The renderer can be checked without anyone looking at the screen:
-
 - `OPENSTAR_CAPTURE=<file.ppm>` (+ `OPENSTAR_CAPTURE_FRAME=<n>`) renders that
   frame to a PPM and exits. Frames are counted only while nothing holds the
   capture (the character, UI textures or the world still loading), so `<n>`
@@ -20,7 +18,8 @@ The renderer can be checked without anyone looking at the screen:
   a slider code, `preset:<n>` (1 or 2), `random:<seed>`, or `<label>=<value>,...,bone<sliderId>=<-1..1>,...` with the ids
   `--dump-customization` lists (`OPENSTAR_FAKE_CHARACTERS=1:0 OPENSTAR_FAKE_LOOK=21=3,25=50,bone23=1 OPENSTAR_CHAR_ZOOM=1`).
   `OPENSTAR_CHAR_ZOOM=<0..1>` sets the char-select camera slider (1 = the
-  client's face close-up). `OPENSTAR_HIDE_PROPS=<substr>,...` drops map props
+  client's face close-up). `OPENSTAR_DYE_SET=<slot>:<ItemColorSet id>,...` dyes those slots of a figure with another colour set.
+  `OPENSTAR_HIDE_PROPS=<substr>,...` drops map props
   by path and `OPENSTAR_HIDE_SKY=<substr>,...` drops sky models;
   `OPENSTAR_SHOW_ALL_PROPS=1` also draws the ones held back until their
   materials can be shaded (`backdrop::is_unshaded_prop`).
@@ -87,7 +86,7 @@ The renderer can be checked without anyone looking at the screen:
   scene holds of tiles, models, figures and so on, to see what grows.
   `OPENSTAR_GPU_MEMORY_LIMIT=<MiB>` has allocations fail past nine tenths of that, to see the client do without. `OPENSTAR_GPU_MEMORY_STOP_MIB=<MiB>`
   ends the client when it has more: set it on any run meant to fill the memory, and run one client at a time, as a card
-  that several fill takes Windows down with it (2026-12-26). `RUST_LOG=info,openstar::scene=debug` also logs every
+  that several fill takes Windows down with it. `RUST_LOG=info,openstar::scene=debug` also logs every
   model texture uploaded, with its size. `OPENSTAR_TEXTURE_BLOCKS=0` uploads RGBA8 where blocks would do, to compare pictures.
 - Lua profiling (`crates/lua/src/profiler.rs`, log target `lua::perf`):
   `OPENSTAR_LUA_PROFILE=<frames>` logs a per-addon report every N frames;
@@ -247,7 +246,4 @@ The renderer can be checked without anyone looking at the screen:
   a copy to test without touching the real client's settings.
   `OPENSTAR_NO_ADDON_SAVE=1` restores addon data and reads the settings `.ini` files but never writes them, nor `Addons.xml`.
 - Other `OPENSTAR_*` variables in `crates/client/src` are ad-hoc debug switches;
-  grep for them before adding a new one, and document any you add for others to use.
-
-Live-server testing needs the test server on the LAN (`192.168.1.11` by default);
-the user provides test credentials. Don't hard-code credentials in source or tests.
+  grep for them before adding a new one.
