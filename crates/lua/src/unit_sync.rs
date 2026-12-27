@@ -305,6 +305,7 @@ impl Units {
             AnyMessage::PublicEventEnd(m) => self.public_event_end(m),
             AnyMessage::PublicEventObjectiveSnapshot(m) => self.public_event_objective(&m.objective),
             AnyMessage::PublicEventObjectiveStateUpdate(m) => self.public_event_objective_state(m),
+            AnyMessage::PublicEventAuxValueUpdate(m) => self.public_event_team_size(m),
             AnyMessage::PublicEventTimerUpdate(m) => self.public_event_timer(m),
             AnyMessage::PublicEventTeamChange(m) => self.public_event_team(m),
             AnyMessage::PublicEventUnitSnapshot(m) => self.public_event_unit(m),

@@ -13,7 +13,7 @@
 
 - 877 of 1006 library natives built; 730 of the 730 the stock addons name.
 - 87 of 106 in-game globals built; 63 of the 66 the stock addons name.
-- 685 of 1208 object methods built; 566 of the 893 the stock addons name.
+- 693 of 1208 object methods built; 574 of the 893 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
 
@@ -47,10 +47,8 @@ None.
 | `Game.Contract:IsAchieved` | `FUN_1406a35e0` | 12 | Contracts |
 | `Game.GenericMapNode:GetSprite` | `FUN_1406a2890` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
 | `Game.Residence:IsCommunityResidence` | `FUN_1406a9830` | 12 | Housing |
-| `Game.PublicEventObjective:GetObjectiveId` | `FUN_14068db80` | 11 | PubliceventTracker |
 | `Game.MailSystem:GetMessageInfo` | `FUN_1406b43c0` | 10 | Mail |
 | `Game.PublicEvent:GetObjective` | `FUN_140689c70` | 10 | MatchTracker, Protogames, Sabotage, Warplots |
-| `Game.PublicEventObjective:GetRequiredCount` | `FUN_14068ef30` | 9 | MatchTracker, Protogames, PubliceventTracker, RewardIcons, Sabotage, Warplots |
 | `Game.ItemAuction:IsOwned` | `FUN_1406a1fc0` | 8 | MarketplaceAuction, MarketplaceListings |
 | `Game.Residence:GetPlotCount` | `FUN_1406a9770` | 8 | Housing |
 | `Game.Achievement:GetChecklistItems` | `FUN_140694a00` | 7 | Achievements, Tradeskills |
@@ -61,7 +59,6 @@ None.
 | `Game.Guild:GetFlags` | `FUN_140698310` | 7 | GuildContentInfo, GuildRegistration, Warparty |
 | `Game.Guild:Invite` | `FUN_140696c00` | 7 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
 | `Game.HousingPlot:GetUpkeepType` | `FUN_1406a6090` | 7 | Housing |
-| `Game.PublicEventObjective:GetObjectiveType` | `FUN_1406900a0` | 7 | PubliceventTracker, RewardIcons |
 | `Game.Contract:GetQuality` | `FUN_1406a3140` | 6 | Contracts |
 | `Game.Guild:Demote` | `FUN_140696df0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
 | `Game.Guild:IsUnitMember` | `FUN_14069aae0` | 6 | Nameplates |
@@ -80,7 +77,6 @@ None.
 | `Game.ItemAuction:GetMinBid` | `FUN_1406a1ae0` | 5 | MarketplaceAuction, MarketplaceListings |
 | `Game.PublicEvent:GetMyStats` | `FUN_14068b1f0` | 5 | MatchTracker, PublicEventStats, PubliceventTracker |
 | `Game.PublicEventObjective:GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
-| `Game.PublicEventObjective:ShowPercent` | `FUN_14068ed90` | 5 | PubliceventTracker, RewardIcons |
 | `Game.Guild:AddRank` | `FUN_140696e80` | 4 | Circles, Communities, GuildContentRoster, Warparty |
 | `Game.Guild:BeginBankItemTransfer` | `FUN_1406990b0` | 4 | GuildBank, WarpartyBank |
 | `Game.Guild:EndBankItemTransfer` | `FUN_140699230` | 4 | GuildBank, WarpartyBank |
@@ -112,7 +108,6 @@ None.
 | `Game.PublicEvent:GetRewardType` | `FUN_14068b8d0` | 3 | PrimalMatrix |
 | `Game.PublicEvent:RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
 | `Game.PublicEventObjective:GetTeam` | `FUN_14068f140` | 3 | MatchTracker, Sabotage, Warplots |
-| `Game.PublicEventObjective:ShowHealthBar` | `FUN_14068ee80` | 3 | PubliceventTracker |
 | `Game.Residence:CanDeleteDecor` | `FUN_1406a94a0` | 3 | Housing |
 | `Game.Residence:GetBakedDecorDetails` | `FUN_1406a9890` | 3 | Housing |
 | `Game.Residence:GetCustomizationMode` | `FUN_1406acf70` | 3 | Housing |
@@ -297,7 +292,6 @@ None.
 |---|---|---|---|
 | `Game.GenericMapNode:GetName` | `FUN_1406a2980` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | `Game.ICComm:GetName` | `FUN_1406a4690` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| `Game.PublicEvent:GetName` | `FUN_1406896f0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | `Game.ScientistScanBotProfile:GetName` | `FUN_1406841e0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | `Game.SoldierImprovement:GetName` | `FUN_1406825b0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | `Game.Contract:GetId` | `FUN_1406a3050` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
@@ -314,7 +308,6 @@ None.
 | `Game.ItemAuction:GetItem` | `FUN_1406a1530` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
 | `Game.Achievement:GetNumNeeded` | `FUN_1406948a0` | 33 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
 | `Game.ItemAuction:GetCount` | `FUN_1406a1a60` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
-| `Game.PublicEventObjective:GetCount` | `FUN_14068e110` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
 | `Game.Achievement:GetNumCompleted` | `FUN_140694800` | 26 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
 | `Game.PathMission:ShowHintArrow` | `FUN_140680f60` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
 | `Game.PublicEvent:ShowHintArrow` | `FUN_14068ad40` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
@@ -345,7 +338,6 @@ None.
 | `Game.GalacticArchiveEntry:GetHeaderCreature` | `FUN_14066d770` | 7 | GalacticArchive |
 | `Game.GalacticArchiveEntry:GetProgress` | `FUN_14066d280` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
 | `Game.PublicEvent:GetTotalTime` | `FUN_140689e60` | 7 | PubliceventTracker |
-| `Game.PublicEventObjective:GetEvent` | `FUN_140690160` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
 | `Game.PublicEventObjective:GetMapRegions` | `FUN_14068f700` | 7 | ZoneMap |
 | `Game.PublicEventObjective:GetTotalTime` | `FUN_14068e020` | 7 | PubliceventTracker |
 | `Game.SoldierImprovement:GetEvent` | `FUN_140682aa0` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
@@ -2732,12 +2724,12 @@ None.
 | [x] | `GetItemDisplay` | `FUN_1406b69b0` | 2 | MountCustomization |
 | [x] | `GetUnlockCount` | `FUN_1406b6ac0` | 5 | MountCustomization |
 
-### Game.PublicEvent  (5/32 built)
+### Game.PublicEvent  (6/32 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [ ] | `RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
-| [ ] | `GetName` | `FUN_1406896f0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
+| [x] | `GetName` | `FUN_1406896f0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | [ ] | `GetId` | `FUN_140689920` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `IsActive` | `FUN_1406899b0` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
 | [x] | `GetObjectives` | `FUN_140689a50` | 11 | MatchTracker, MiniMap, PubliceventTracker, WelcomeWindow, ZoneMap |
@@ -2769,29 +2761,29 @@ None.
 | [ ] | `GetEndMessage` | `FUN_14068bff0` | 1 | FloatText |
 | [ ] | `ShouldUseCustomTracker` | `FUN_14068c220` | 1 | PubliceventTracker |
 
-### Game.PublicEventObjective  (0/37 built)
+### Game.PublicEventObjective  (7/37 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [ ] | `GetDescription` | `FUN_14068d5b0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
 | [ ] | `GetShortDescription` | `FUN_14068d8a0` | 6 | MiniMap, PublicEventStats, PubliceventTracker, WelcomeWindow |
-| [ ] | `GetObjectiveId` | `FUN_14068db80` | 11 | PubliceventTracker |
+| [x] | `GetObjectiveId` | `FUN_14068db80` | 11 | PubliceventTracker |
 | [ ] | `GetSpell` | `FUN_14068dc10` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
 | [ ] | `GetStatus` | `FUN_14068dd50` | 6 | MiniMap, PubliceventTracker, WelcomeWindow, ZoneMap |
 | [ ] | `GetNotificationMode` | `FUN_14068de40` |  |  |
 | [ ] | `GetElapsedTime` | `FUN_14068df30` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
 | [ ] | `GetTotalTime` | `FUN_14068e020` | 7 | PubliceventTracker |
-| [ ] | `GetCount` | `FUN_14068e110` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
-| [ ] | `ShowPercent` | `FUN_14068ed90` | 5 | PubliceventTracker, RewardIcons |
-| [ ] | `ShowHealthBar` | `FUN_14068ee80` | 3 | PubliceventTracker |
-| [ ] | `GetRequiredCount` | `FUN_14068ef30` | 9 | MatchTracker, Protogames, PubliceventTracker, RewardIcons, Sabotage, Warplots |
+| [x] | `GetCount` | `FUN_14068e110` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
+| [x] | `ShowPercent` | `FUN_14068ed90` | 5 | PubliceventTracker, RewardIcons |
+| [x] | `ShowHealthBar` | `FUN_14068ee80` | 3 | PubliceventTracker |
+| [x] | `GetRequiredCount` | `FUN_14068ef30` | 9 | MatchTracker, Protogames, PubliceventTracker, RewardIcons, Sabotage, Warplots |
 | [ ] | `GetTeam` | `FUN_14068f140` | 3 | MatchTracker, Sabotage, Warplots |
 | [ ] | `GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
 | [ ] | `GetLocations` | `FUN_14068f2f0` | 3 | MiniMap, ZoneMap |
 | [ ] | `GetMapRegions` | `FUN_14068f700` | 7 | ZoneMap |
 | [ ] | `ShowHintArrow` | `FUN_14068fff0` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| [ ] | `GetObjectiveType` | `FUN_1406900a0` | 7 | PubliceventTracker, RewardIcons |
-| [ ] | `GetEvent` | `FUN_140690160` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
+| [x] | `GetObjectiveType` | `FUN_1406900a0` | 7 | PubliceventTracker, RewardIcons |
+| [x] | `GetEvent` | `FUN_140690160` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
 | [ ] | `IsBusy` | `FUN_140690250` | 1 | PubliceventTracker |
 | [ ] | `ShouldShowOnMinimap` | `FUN_140690330` |  |  |
 | [ ] | `ShouldShowOnMinimapEdge` | `FUN_140690410` | 1 | MiniMap |

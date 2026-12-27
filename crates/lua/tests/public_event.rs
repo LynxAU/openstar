@@ -282,3 +282,40 @@ mod votes {
         assert_eq!(format!("{:?}", rt.eval("t", ACTIVE).unwrap()), "MultiValue([Nil])");
     }
 }
+
+#[test]
+fn an_objectives_counts_go_by_its_type() {
+    use openstar_lua::openstar_wire::{PublicEventAuxValueUpdate, PublicEventObjectiveEntry, PublicEventObjectiveState};
+    use openstar_lua::public_event::{PublicEventObjectiveRow, PublicEventTables};
+    // The counts of an objective of `kind` with 40 in its row, when the server tells `count` of `required` and `ratio`.
+    let counts = |row: PublicEventObjectiveRow, (count, required_count, progress_ratio): (u32, u32, f32)| {
+        let row = PublicEventObjectiveRow { event: 5, count: 40, team: 1, ..row };
+        let tables = PublicEventTables { objectives: [(50, row)].into(), ..Default::default() };
+        let units = Units::new(Formulas::from_rows([])).with_public_event_tables(tables);
+        units.set_clock(10_000);
+        let state = PublicEventObjectiveState { status: 1, count, required_count, progress_ratio, ..Default::default() };
+        let entry = PublicEventObjectiveEntry { objective_id: 50, state, elapsed_time_ms: 3_000, ..Default::default() };
+        let join = PublicEventJoin { public_event_id: 5, joined_team_id: 1, objectives: vec![entry], ..Default::default() };
+        units.apply(&AnyMessage::PublicEventJoin(join));
+        let size = PublicEventAuxValueUpdate { public_event_id: 5, joined_team_participant_count: 3 };
+        units.apply(&AnyMessage::PublicEventAuxValueUpdate(size));
+        units.set_clock(12_500);
+        units.event_objective_counts(50).unwrap()
+    };
+    let kind = |kind| PublicEventObjectiveRow { kind, ..Default::default() };
+    assert_eq!(counts(kind(0), (7, 0, 0.0)), (7, 40));
+    assert_eq!(counts(kind(0), (7, 9, 0.0)), (7, 9));
+    // A checklist's count is a mask, and the server's number counts only with something done.
+    assert_eq!(counts(kind(4), (0b1011, 9, 0.0)), (3, 9));
+    assert_eq!(counts(kind(18), (0, 9, 0.0)), (0, 40));
+    // A turnstile takes so many of each in the team.
+    assert_eq!(counts(kind(19), (2, 0, 0.0)), (2, 120));
+    assert_eq!(counts(kind(13), (0, 60_000, 0.0)), (5, 60));
+    assert_eq!(counts(kind(27), (2_500, 9_000, 0.0)), (2, 9));
+    assert_eq!(counts(kind(30), (0, 0, 0.5)), (50, 0));
+    assert_eq!(counts(kind(25), (12, 0, 0.0)), (12, 0));
+    // As a percentage, and with a health bar, which only some types have.
+    assert_eq!(counts(PublicEventObjectiveRow { flags: 0x4000, ..kind(5) }, (10, 0, 0.0)), (25, 100));
+    assert_eq!(counts(PublicEventObjectiveRow { type_flags: 2, ..kind(20) }, (10, 0, 0.0)), (25, 100));
+    assert_eq!(counts(PublicEventObjectiveRow { type_flags: 2, ..kind(0) }, (10, 0, 0.0)), (10, 40));
+}

@@ -2,15 +2,21 @@
 //! (`spec/rules/item-data.md` §7.4).
 //!
 //! **PROVISIONAL / not modelled:** the unit flags (`unit + 0x28`: the lockboxes), settler
-//! improvements, warplot structures (unit type 0x11), how long an instance portal stays open, and the challenges,
-//! public events and path missions a unit counts for, so `GetRewardInfo` lists the quests alone.
+//! improvements, warplot structures (unit type 0x11), how long an instance portal stays open, and the challenges and
+//! path missions a unit counts for, so `GetRewardInfo` lists the quests and public events alone. A Scientist's scans need
+//! what 0x08B2 to 0x08B5 bind to the creatures, which is not kept.
 //!
 //! `GetRewardInfo` (`FUN_140655100`) gives an entry for each open objective of the active quests that is after the unit
-//! ([`Units::quests_after`]): `{ strType = "Quest", eType, idQuest, strTitle, bShowCount, nCompleted, nNeeded, splAbility,
-//! splObjective }`, `eType` being Contract (11) for a contract and Quest (0) for any other. The counts are the ones
+//! ([`Units::quests_after`]) and shows (`FUN_140550f70`: not one with flag 0x8): `{ strType = "Quest", eType, idQuest,
+//! strTitle, bShowCount, nCompleted, nNeeded, splAbility, splObjective }`, `eType` being Contract (11) for a contract and
+//! Quest (0) for any other. The counts are the ones
 //! `GetVisibleObjectiveData` has, with `bShowCount` false for a percentage; the two spells are the quest's and the
 //! objective's from 0x0176, left out without one. The nameplates' and the target frame's reward icons read it (the yellow
 //! "!" beside a unit a quest is after), and the world tooltip.
+//!
+//! Then, for a unit a joined public event is after (`FUN_1405f5860`, [`crate::quest_target`]), `{ strType = "PublicEvent",
+//! eType = PublicEvent (6), peoObjective }`: what the reward icons and the world tooltip read of it. **PROVISIONAL**: its
+//! place after the quests, that there is one for a unit and no more, and that it has no other field.
 
 use std::collections::HashMap;
 
@@ -18,6 +24,7 @@ use mlua::{Lua, Table, UserDataMethods, Value};
 
 use crate::item::{virtual_item_table, LuaItem};
 use crate::money::Money;
+use crate::public_event::LuaPublicEventObjective;
 use crate::unit::{units, LuaUnit, Units, UI_FLAG_HIDE_FACTION};
 
 /// Unit types (`unit + 0x80`).
@@ -31,6 +38,8 @@ const UI_FLAG_HIDE_NAMEPLATE: u32 = 0x20;
 /// `Quest2.flags` 0x80000: a contract; and `Unit.CodeEnumRewardInfoType`'s quest and contract.
 const QUEST_CONTRACT: u32 = 0x8_0000;
 const REWARD_QUEST: u32 = 0;
+/// `Unit.CodeEnumRewardInfoType.PublicEvent`.
+const REWARD_PUBLIC_EVENT: u32 = 6;
 const REWARD_CONTRACT: u32 = 11;
 
 /// `CharacterFriendshipType`: a friend, a rival and both (`FUN_140661000`, `FUN_140660ed0`).
@@ -156,22 +165,29 @@ fn reward_info(lua: &Lua, u: &Units, unit: u32) -> mlua::Result<Table> {
     let out = lua.create_table()?;
     for (quest, index) in u.quests_after(unit) {
         let Some((_, o)) = u.quest_objective(quest, index) else { continue };
+        let visible = u.quest_visible_objectives(quest);
+        let Some(shown) = visible.iter().find(|v| v.index == index) else { continue };
         let row = lua.create_table()?;
         row.set("strType", "Quest")?;
         row.set("eType", if u.quest_flags(quest) & QUEST_CONTRACT != 0 { REWARD_CONTRACT } else { REWARD_QUEST })?;
         row.set("idQuest", quest)?;
         row.set("strTitle", u.quest_data.texts.get(&quest).map_or("", |t| t.title.as_str()))?;
         row.set("bShowCount", !o.as_percentage())?;
-        if let Some(v) = u.quest_visible_objectives(quest).iter().find(|v| v.index == index) {
-            row.set("nCompleted", v.completed)?;
-            row.set("nNeeded", v.needed)?;
-        }
+        row.set("nCompleted", shown.completed)?;
+        row.set("nNeeded", shown.needed)?;
         for (key, objective) in [("splAbility", None), ("splObjective", Some(index))] {
             let spell = u.quest_spell(quest, objective);
             if spell != 0 {
                 row.set(key, crate::ui_event::EventArg::Spell(spell).into_value(lua)?)?;
             }
         }
+        out.raw_push(row)?;
+    }
+    if let Some(objective) = u.event_marks(unit).objective {
+        let row = lua.create_table()?;
+        row.set("strType", "PublicEvent")?;
+        row.set("eType", REWARD_PUBLIC_EVENT)?;
+        row.set("peoObjective", LuaPublicEventObjective(objective))?;
         out.raw_push(row)?;
     }
     Ok(out)

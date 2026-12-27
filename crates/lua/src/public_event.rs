@@ -3,8 +3,11 @@
 //!
 //! Kept here: the joined events by `PublicEvent.tbl` id, with their team, from 0x0112 PublicEventJoin
 //! (`FUN_1405f2ae0`), until 0x0113 PublicEventLeave removes one; 0x00D6 PublicEventEnd records its result
-//! (`event + 0x1d0`). Of their objectives the status, count and busy flag are kept, from 0x0112, 0x0132 and 0x0134, with
+//! (`event + 0x1d0`). Of their objectives the state, clock and busy flag are kept, from 0x0112, 0x0132 and 0x0134, with
 //! the units 0x08BB and 0x08BC bind to them: [`crate::quest_target`] marks units by them.
+//!
+//! A `Game.PublicEventObjective` ([`LuaPublicEventObjective`]) has what the reward icons and the world tooltip read of the
+//! one `Unit:GetRewardInfo` gives: its event, its type and its counts ([`Units::event_objective_counts`]).
 //!
 //! The zone's active events (`CPublicEventDataManager`, `DAT_140c65988 + 0xd0`) come from 0x0700
 //! ActivePublicEventState (`FUN_140496b10`): `active` adds the id and fires `PublicEventStart(event)`, else it is
@@ -26,14 +29,14 @@
 //! `PublicEventVoteEnded(nWinner)`) when that vote was the front one or the list was empty, not for a later vote or
 //! a vote not listed. `PublicEvent.GetActiveVote`, `CanVote` and `CastVote` read the front vote.
 //!
-//! Not yet: the `PublicEvent` object's other methods (`FUN_140432c80` pushes it), the objectives' objects, stats, timers, and
+//! Not yet: the other methods of the `PublicEvent` object (`FUN_140432c80` pushes it) and of the objectives', stats, timers, and
 //! the events the client fires (`PublicEventStart`, `PublicEventLeave`, `PublicEventEnd`, ...).
 
 use std::collections::BTreeMap;
 
 use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{
-    ActivePublicEventState, PublicEventCastVote, PublicEventEnd, PublicEventJoin, PublicEventLeave,
+    ActivePublicEventState, PublicEventAuxValueUpdate, PublicEventCastVote, PublicEventEnd, PublicEventJoin, PublicEventLeave,
     PublicEventObjectiveEntry, PublicEventObjectiveStateUpdate, PublicEventTeamChange, PublicEventTimerUpdate,
     PublicEventUnitDelta, PublicEventUnitSnapshot, PublicEventVoteEnd, PublicEventVoteStart, PublicEventVoteSync,
     PublicEventVoteTallied,
@@ -52,17 +55,25 @@ pub struct PublicEventState {
     pub result: Option<u32>,
     /// `event + 0x1c`: its clock is stopped (0x0112, 0x0136), which keeps every objective busy.
     pub paused: bool,
+    /// `event + 0xe8`: how many are in the player's team (0x0135).
+    pub team_size: u32,
     /// `event + 0x58`: its objectives by `PublicEventObjective.tbl` id, as far as the server told of them.
     pub objectives: BTreeMap<u32, PublicEventObjective>,
 }
 
 /// An objective of a joined event.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PublicEventObjective {
     /// `objective + 0x10`: `PublicEventStatus`, 1 active.
     pub status: u32,
     /// `objective + 0x18`: its count, a bit mask for the checklists.
     pub count: u32,
+    /// `objective + 0x1c`: how many it takes, 0 for as many as its row says.
+    pub required: u32,
+    /// `objective + 0x24`: how far it is, from 0 to 1.
+    pub ratio: f32,
+    /// `objective + 0x38`: the clock when it started.
+    pub started: u32,
     /// `objective + 0x28`.
     pub busy: bool,
 }
@@ -74,19 +85,43 @@ pub struct PublicEventObjectiveRow {
     pub event: u32,
     /// `publicEventObjectiveFlags` (`+0x08`).
     pub flags: u32,
+    /// `publicEventObjectiveTypeSpecificFlags` (`+0x0c`).
+    pub type_flags: u32,
     /// `publicEventTeamId` (`+0x14`).
     pub team: u32,
     /// `publicEventObjectiveTypeEnum` (`+0x28`).
     pub kind: u32,
+    /// `count` (`+0x2c`).
+    pub count: u32,
     /// `objectId` (`+0x30`).
     pub object: u32,
     /// `targetGroupIdRewardPane` (`+0x38`).
     pub marked_group: u32,
+    /// `liveEventIdCounter` (`+0x40`).
+    pub live_event: u32,
 }
+
+impl PublicEventObjectiveRow {
+    /// `ShowPercent` (`FUN_14068ed90`).
+    fn shows_percent(&self) -> bool {
+        self.flags & OBJECTIVE_PERCENT != 0
+    }
+
+    /// `ShowHealthBar` (`FUN_1405f1a70`).
+    fn shows_health_bar(&self) -> bool {
+        matches!(self.kind, 1 | 8 | 12 | 15 | 16 | 20) && self.type_flags & OBJECTIVE_HEALTH_BAR != 0
+    }
+}
+
+/// `publicEventObjectiveFlags` 0x4000 and `publicEventObjectiveTypeSpecificFlags` 0x2.
+const OBJECTIVE_PERCENT: u32 = 0x4000;
+const OBJECTIVE_HEALTH_BAR: u32 = 0x2;
 
 /// What the public event objects read of the tables.
 #[derive(Debug, Clone, Default)]
 pub struct PublicEventTables {
+    /// `PublicEvent.tbl` `localizedTextIdName` (`row + 0x0c`) as text by id.
+    pub names: std::collections::HashMap<u32, String>,
     /// `PublicEvent.tbl` ids, with whether their `liveEventIdLifetime` is a `LiveEvent.tbl` row with flag 0x8
     /// (left out of `GetActivePublicEventList`).
     pub events: std::collections::HashMap<u32, bool>,
@@ -192,14 +227,68 @@ impl Units {
 
     /// 0x0112's entries and 0x0132 (`FUN_1405f3520`): an objective as it is.
     pub(crate) fn public_event_objective(&self, o: &PublicEventObjectiveEntry) {
+        let started = self.clock().wrapping_sub(o.elapsed_time_ms);
         self.with_event_objective(o.objective_id, |s| {
-            *s = PublicEventObjective { status: o.state.status, count: o.state.count, busy: o.is_busy };
+            let (status, count, required, ratio) =
+                (o.state.status, o.state.count, o.state.required_count, o.state.progress_ratio);
+            *s = PublicEventObjective { status, count, required, ratio, started, busy: o.is_busy };
         });
     }
 
-    /// 0x0134 (`FUN_1405f3680`): its status and count.
+    /// 0x0134 (`FUN_1405f3680`): its state.
     pub(crate) fn public_event_objective_state(&self, m: &PublicEventObjectiveStateUpdate) {
-        self.with_event_objective(m.objective_id, |s| (s.status, s.count) = (m.state.status, m.state.count));
+        self.with_event_objective(m.objective_id, |s| {
+            (s.status, s.count) = (m.state.status, m.state.count);
+            (s.required, s.ratio) = (m.state.required_count, m.state.progress_ratio);
+        });
+    }
+
+    /// 0x0135 (`FUN_1405f3740`): how many are in the player's team.
+    pub(crate) fn public_event_team_size(&self, m: &PublicEventAuxValueUpdate) {
+        if let Some(e) = self.public_events.borrow_mut().get_mut(&u32::from(m.public_event_id)) {
+            e.team_size = m.joined_team_participant_count;
+        }
+    }
+
+    /// The public event objective `id` as the server told it, all zeros in an event the player is not in.
+    pub(crate) fn event_objective(&self, id: u32) -> PublicEventObjective {
+        let Some(row) = self.public_event_tables.objectives.get(&id) else { return Default::default() };
+        let events = self.public_events();
+        events.get(&row.event).and_then(|e| e.objectives.get(&id)).copied().unwrap_or_default()
+    }
+
+    /// `PublicEventObjective:GetCount` and `GetRequiredCount` (`FUN_14068e110`, `FUN_14068ef30`, `public-events.md` §4.3),
+    /// `None` without a row.
+    pub fn event_objective_counts(&self, id: u32) -> Option<(u32, u32)> {
+        let row = self.public_event_tables.objectives.get(&id)?;
+        let state = self.event_objective(id);
+        // FUN_1405f76f0: a checklist's count is a mask.
+        let checklist = matches!(row.kind, 4 | 18);
+        let raw = if checklist { state.count.count_ones() } else { state.count };
+        // FUN_1405f7a10, and FUN_1405f7b10 for whether the server's number goes before the row's.
+        let needed = if row.live_event != 0 {
+            self.live_event_tables.rows.get(&row.live_event).map_or(0, |l| l.max_value)
+        } else if state.required != 0 && (!checklist || state.count != 0) {
+            state.required
+        } else {
+            let events = self.public_events();
+            let event = events.get(&row.event).filter(|e| row.kind == 19 && e.team == row.team && e.team_size > 0);
+            row.count.saturating_mul(event.map_or(1, |e| e.team_size))
+        };
+        let of_ratio = || (state.ratio * 100.0).floor() as u32;
+        let seconds = |ms: u32| (ms as f32 * 0.001).floor() as u32;
+        // No row has flag 0x4000 or a health bar and one of the types after these.
+        if row.shows_percent() || row.shows_health_bar() || row.kind == 23 {
+            let count = if needed == 0 { of_ratio() } else { (raw as f32 * 100.0 / needed as f32).floor() as u32 };
+            return Some((count, 100));
+        }
+        Some(match row.kind {
+            13 => (self.clock().wrapping_sub(state.started) / 1000, needed / 1000),
+            27 | 32 => (seconds(raw), seconds(needed)),
+            30 => (of_ratio(), 0),
+            24 | 25 => (raw, 0),
+            _ => (raw, needed),
+        })
     }
 
     /// 0x0136: the event's clock stops or goes on.
@@ -375,6 +464,11 @@ impl UserData for LuaPublicEvent {
         m.add_meta_function("__eq", |_, (a, b): (Value, Value)| {
             Ok(matches!((event_of(&a), event_of(&b)), (Some(a), Some(b)) if a == b))
         });
+        // 0x1406896f0: the row's name. **PROVISIONAL**: nil without a row.
+        m.add_function("GetName", |lua, this: Value| {
+            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(None) };
+            Ok(u.public_event_tables.names.get(&e.0).cloned())
+        });
         // FUN_140689a50: a table of the event's visible objectives (vtable `+0x1e8` false), from the joined event
         // the client manager holds (`FUN_140498a40(DAT_140c65980, id)`); empty without a player, for anything but
         // an event, or for an event the player has not joined. The joined events' objectives are not kept yet, so
@@ -445,7 +539,6 @@ impl UserData for LuaPublicEvent {
 /// The `Game.PublicEvent` methods not built here.
 const PUBLIC_EVENT_NOT_BUILT: &[(&str, u64)] = &[
     ("RequestScoreboard", 0x140689580),
-    ("GetName", 0x1406896f0),
     ("GetId", 0x140689920),
     ("GetObjective", 0x140689c70),
     ("GetElapsedTime", 0x140689da0),
@@ -471,6 +564,83 @@ const PUBLIC_EVENT_NOT_BUILT: &[(&str, u64)] = &[
     ("IsPriorityDisplay", 0x14068bf30),
     ("GetEndMessage", 0x14068bff0),
     ("ShouldUseCustomTracker", 0x14068c220),
+];
+
+/// A `Game.PublicEventObjective` object: a `PublicEventObjective.tbl` id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LuaPublicEventObjective(pub u32);
+
+fn objective_of(v: &Value) -> Option<LuaPublicEventObjective> {
+    let Value::UserData(ud) = v else { return None };
+    ud.borrow::<LuaPublicEventObjective>().ok().map(|o| *o)
+}
+
+/// What `read` gives of the objective `this` and its row, nil for anything else.
+fn of_objective<R>(lua: &Lua, this: &Value, read: impl FnOnce(&Units, u32, &PublicEventObjectiveRow) -> R) -> Option<R> {
+    let (id, u) = (objective_of(this)?.0, units(lua)?);
+    let row = u.public_event_tables.objectives.get(&id)?;
+    Some(read(&u, id, row))
+}
+
+impl UserData for LuaPublicEventObjective {
+    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
+        // 0x140687ac0. **PROVISIONAL**: equal when both name the same objective.
+        m.add_meta_function("__eq", |_, (a, b): (Value, Value)| {
+            Ok(matches!((objective_of(&a), objective_of(&b)), (Some(a), Some(b)) if a == b))
+        });
+        // The rest by the row and the state the server told; **PROVISIONAL**: nil without a row.
+        // 0x14068db80, 0x1406900a0, 0x140690160.
+        m.add_function("GetObjectiveId", |lua, this: Value| Ok(of_objective(lua, &this, |_, id, _| id)));
+        m.add_function("GetObjectiveType", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| r.kind)));
+        m.add_function("GetEvent", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| LuaPublicEvent(r.event))));
+        m.add_function("GetCount", |lua, this: Value| {
+            Ok(of_objective(lua, &this, |u, id, _| u.event_objective_counts(id)).flatten().map(|c| c.0))
+        });
+        m.add_function("GetRequiredCount", |lua, this: Value| {
+            Ok(of_objective(lua, &this, |u, id, _| u.event_objective_counts(id)).flatten().map(|c| c.1))
+        });
+        m.add_function("ShowPercent", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| r.shows_percent())));
+        m.add_function("ShowHealthBar", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| r.shows_health_bar())));
+        for &(name, addr) in OBJECTIVE_NOT_BUILT {
+            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
+                Err(mlua::Error::runtime(format!("PublicEventObjective:{name} is not implemented (client FUN_{addr:x})")))
+            });
+        }
+    }
+}
+
+/// The `Game.PublicEventObjective` methods not built here.
+const OBJECTIVE_NOT_BUILT: &[(&str, u64)] = &[
+    ("GetDescription", 0x14068d5b0),
+    ("GetShortDescription", 0x14068d8a0),
+    ("GetSpell", 0x14068dc10),
+    ("GetStatus", 0x14068dd50),
+    ("GetNotificationMode", 0x14068de40),
+    ("GetElapsedTime", 0x14068df30),
+    ("GetTotalTime", 0x14068e020),
+    ("GetTeam", 0x14068f140),
+    ("GetOwningTeam", 0x14068f200),
+    ("GetLocations", 0x14068f2f0),
+    ("GetMapRegions", 0x14068f700),
+    ("ShowHintArrow", 0x14068fff0),
+    ("IsBusy", 0x140690250),
+    ("ShouldShowOnMinimap", 0x140690330),
+    ("ShouldShowOnMinimapEdge", 0x140690410),
+    ("GetTrackedUnits", 0x140690500),
+    ("IsHidden", 0x140690730),
+    ("GetCategory", 0x1406907f0),
+    ("ShouldShowRequiredCount", 0x1406908b0),
+    ("GetParentObjective", 0x140690990),
+    ("GetLiveEventName", 0x140690aa0),
+    ("GetLiveEventSummary", 0x140690c20),
+    ("GetMedalPoints", 0x140690e80),
+    ("GetJoinMessage", 0x140690f20),
+    ("GetStartMessage", 0x140691150),
+    ("GetDisplayOrder", 0x140691380),
+    ("GetContestedAreaOwningTeam", 0x14068e420),
+    ("GetContestedAreaRatio", 0x14068e520),
+    ("GetVirtualDepotItems", 0x14068e6c0),
+    ("GetWarplotLocation", 0x14068e970),
 ];
 
 /// `PublicEventsLib` (`0x140b76100`): `GetActivePublicEventList`.
