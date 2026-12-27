@@ -561,6 +561,10 @@ Every `CUnit` maintains a 102-entry activation array at `unit + 0x1914` (`stride
 - **What a creature carries (`Creature2.spell4VisualGroupIdAttached`, `def + 0x168`)** `[code][table]`: `FUN_140469eb0` puts it among the unit's lasting
   visual groups, with those of its auras. The light over the tutorial's projectors is one: the hologram creature `73619` carries group
   `15629`, whose one visual is `Generic_BaseHolo_BLU_1o5W_3H.m3` at its `BASE`.
+- **The marks a quest gives a unit**, together: the "!" and the tick over the head are the overhead icons above; the gear on its line is a
+  callout; the light beam is what the creature carries (below the callouts), when it carries one; and the yellow "!" beside a nameplate is
+  the stock RewardIcons addon's, from `Unit:GetRewardInfo` ([quests.md](quests.md) §2.4) `[code][lua]`. The orange
+  arrow, where it was traced, is the "V" named above, of another creature `[table]`.
 - Openstar: `Units::overhead_icon`, `Units::callout` and `Units::attached_visuals` (`activation.rs`), drawn by `crates/client/src/unit_marks.rs` and
   `play.rs`.
 

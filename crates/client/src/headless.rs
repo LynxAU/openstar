@@ -1639,7 +1639,7 @@ impl Session {
         }
     }
 
-    /// The units that offer something, nearest first, with their activation rows.
+    /// The units that offer something, nearest first, with their activation rows and the mark over the head.
     fn print_activations(&self) {
         let mut near: Vec<_> = self.positions.iter().map(|(&id, &at)| (id, dist(at, self.position))).collect();
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -1649,7 +1649,8 @@ impl Session {
                 continue;
             }
             let rows: Vec<String> = rows.iter().map(|r| format!("{} {}", r.id, r.name)).collect();
-            println!("  {distance:6.1} m  {}: {}", self.fmt_target(id), rows.join(", "));
+            let mark = self.units.overhead_icon(id).map(|m| format!(", under {m}")).unwrap_or_default();
+            println!("  {distance:6.1} m  {}: {}{mark}", self.fmt_target(id), rows.join(", "));
         }
     }
 

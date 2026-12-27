@@ -981,3 +981,37 @@ fn a_quest_is_listed_for_the_units_it_is_after() {
     u.apply(&AnyMessage::QuestObjectiveProgress(killed));
     assert_eq!(eval(&rt, ask), "none");
 }
+
+#[test]
+fn the_mark_over_a_quest_giver_follows_the_quest() {
+    let gates = QuestGates { path: 4, faction: 2, ..Default::default() };
+    let row = |min_level| QuestRow { gates, min_level, objectives: [5, 0, 0, 0, 0, 0], ..Default::default() };
+    // Without an objective left to do, a quest that is accepted is one to hand in.
+    let objectives = HashMap::from([(5, QuestObjectiveRow { kind: 2, data: 99, count: 1, ..Default::default() })]);
+    // Creature 10 gives quest 1 and receives quest 2.
+    let icon = |min_level: u32, states: &[(u16, u32)]| {
+        let quests = HashMap::from([(1, row(min_level)), (2, row(1))]);
+        let data = QuestData { quests, objectives: objectives.clone(), ..Default::default() };
+        let calls = CommunicatorData::new(Vec::new(), HashMap::from([(1, vec![10])]), HashMap::from([(2, vec![10])]));
+        let tables = ActivationTables { creatures: HashMap::from([(10, creature(|_| {}))]), ..Default::default() };
+        let u = Units::new(Formulas::from_rows([]))
+            .with_activation_tables(tables)
+            .with_quest_data(data)
+            .with_communicator(calls);
+        u.insert(PLAYER, UnitState { kind: 20, level: 10, ..Default::default() });
+        u.insert(NPC, UnitState { creature_id: 10, ..Default::default() });
+        u.set_player(Some(PLAYER));
+        u.apply(&AnyMessage::PathInitialization(PathInitialization::default()));
+        states.iter().for_each(|&(id, state)| quest(&u, id, state));
+        u.overhead_icon(NPC).unwrap_or_default().replace("UI\\Interface\\Overheads\\UI_CRB_Overhead_", "")
+    };
+    // The "!" of a quest on offer, its other form in progress, and for one the player is a little short of.
+    assert_eq!(icon(1, &[]), "A_Quest.M3");
+    assert_eq!(icon(1, &[(1, 1)]), "AC_Quest.M3");
+    assert_eq!(icon(12, &[]), "U_Quest.M3");
+    assert_eq!(icon(40, &[]), "");
+    // The tick of one to hand in goes before the "!"; one on its way here does not.
+    assert_eq!(icon(1, &[(2, 2)]), "T_Turnin.M3");
+    assert_eq!(icon(1, &[(2, 1)]), "A_Quest.M3");
+    assert_eq!(icon(40, &[(2, 1)]), "AC_Quest.M3");
+}
