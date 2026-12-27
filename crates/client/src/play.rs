@@ -44,7 +44,9 @@ use openstar_protocol::wire::{
 };
 use openstar_vfs::area::{self, Area};
 
-use crate::collision::{floor_under, Body, CollisionWorld, LandTriangles, Mover, ViewTriangles, WorldTriangles};
+use crate::collision::{
+    floor_under, Body, CollisionWorld, GroundRule, LandTriangles, Mover, ViewTriangles, WorldTriangles, LOOSE_AFTER, PUSH,
+};
 use crate::camera_shake::{CameraShake, Shake};
 use crate::cast_anim::{self, CastAnimations};
 use crate::world_camera::{self, CameraSettings, Steer, Surroundings, WorldCamera};
@@ -152,16 +154,11 @@ const LOADING_TIMEOUT: Duration = Duration::from_secs(90);
 /// The movement controller's drag, the control value it is given on land (`FUN_1403a25c0` from the object at
 /// `0x140c44860`, a static 0.25 clamped to 0..2): the velocity eases toward the (still) air at this rate.
 pub const AIR_DRAG: f32 = 0.25;
-/// The rate the controller brings the velocity to the move on the ground (`(m - v) * 10`, `DAT_140c54a08`).
-const GROUND_RATE: f32 = 10.0;
 /// How long the unit has been off the ground when it counts as falling (state bit 0x10, `FUN_1407ba940`), and how long it
 /// has then been when bit 0x20 joins.
-const FALLS_AFTER: f32 = 0.1;
+const FALLS_AFTER: f32 = LOOSE_AFTER;
 const FALLS_LONG_AFTER: f32 = 0.5;
-/// What the controller adds to gravity, times the speed across, on the ground and for the first half second off it but
-/// for a jump (`FUN_1407ba940`): it holds a fast unit to the ground. The ride of the real client bears it out: 60 m/s²
-/// of grip at 12 m/s and 100 at 28, and 42 m/s² down off a ledge at 15 m/s.
-const PUSH: f32 = 1.33;
+/// How long after leaving the ground, but for a jump, [`PUSH`] still pulls (seconds).
 const PUSH_TIME: f32 = 0.5;
 /// `GameFormula.tbl` row whose `dataint0` is the blend (ms) back to
 /// Default_Stand (`FUN_14046cdc0`, stand state 0x28; 250 in the data).
@@ -2515,6 +2512,7 @@ impl WorldSession {
                     // On top of the way the ground takes it: higher off a ramp, lower down a slope.
                     let rise = if self.body.grounded { self.rise() } else { 0.0 };
                     (self.body.grounded, self.body.sliding, self.body.slope) = (false, false, Vec3::ZERO);
+                    (self.body.loose, self.body.air) = (false, 0.0);
                     self.body.fall_speed = rise + launch;
                     self.jumping = true;
                     self.double_jumped = false;
@@ -2546,7 +2544,11 @@ impl WorldSession {
         if sliding {
             // The slide has its own velocity; it starts from what the figure had, laid along the ground.
         } else if was_grounded {
-            self.velocity = slope_velocity(self.velocity, target, self.body.ground, dt, &drive);
+            (self.mover.gravity, self.mover.grip) = (drive.weight(), drive.grip);
+            let world = WorldTriangles { areas: &self.areas, props: &self.collision };
+            let went = self.velocity + Vec3::Y * along_ground(self.velocity, self.body.ground);
+            let way = self.mover.step_way(&self.body, target, went, dt, &world);
+            self.velocity = slope_velocity(self.velocity, target, self.body.ground, way, dt, &drive);
         } else {
             let all = self.velocity + Vec3::Y * self.body.fall_speed;
             let drag = air_drag(all, drive.slow_fall) * drive.wading.drag / AIR_DRAG;
@@ -2953,33 +2955,19 @@ fn jump_launch(height: f32, gravity: f32) -> (f32, f32) {
     (4.0 * h / airtime, airtime)
 }
 
-/// The ground's static friction (controller `+0x110`): the tangent of `FUN_1403a25c0`'s 50 degrees
-/// (`0x140c44760`), times `min(1, prop[110])` and one over the normalised gravity ([`Drive::grip`]). The sliding
-/// one (`+0x114`, the lesser of it and tan 45 degrees) takes over on a slope too steep to hold: the mover's part
-/// (`collision::Mover`).
-const GROUND_FRICTION: f32 = 1.191_753_6;
-
 /// One step of the horizontal velocity `v` on the ground toward the move `target` (`FUN_1407ba940`, grounded,
 /// `spec/rules/key-bindings.md` §6.7). The controller asks for `(target - v) * 10` (`DAT_140c54a08`), but the
 /// ground only gives so much grip: what that asks beyond the drag's own pull (`-0.25 v`) is cut to the friction
 /// times the acceleration into the ground, `tan 50° * 32` = 38 m/s² on the level, and what [`PUSH`] adds. So a small
 /// change closes 63% of its gap in a tenth of a second, while a start, a stop or a swap of strafes takes 38 m/s² and
 /// more: 12 m/s takes a quarter of a second to reach or to lose, and swapping sides at that speed slides for
-/// about half a second. **PROVISIONAL**: level ground (on a slope the move is laid along the ground and gravity
-/// pulls along it too, left to the mover), and stepped in 4 ms pieces where the client's own sub-steps
-/// (`FUN_1407ba850`, up to 64 a frame) were not read.
+/// about half a second.
 #[cfg(test)]
 fn ground_velocity(v: Vec3, target: Vec3, dt: f32) -> Vec3 {
-    slope_velocity(v, target, Vec3::Y, dt, &Drive::ON_FOOT)
+    slope_velocity(v, target, Vec3::Y, None, dt, &Drive::ON_FOOT)
 }
 
-/// [`ground_velocity`] on ground with the normal `n`. The controller works along the ground: the move is laid
-/// along it at its full speed (`FUN_1407b8e80`), gravity pulls along it as well as into it, and the grip is the
-/// friction times the push into the ground only, `tan 50° g cos`. So uphill the figure gains speed more slowly the
-/// steeper the ground (nothing at 50°), downhill faster, and what it covers across the map shrinks with the
-/// slope. `v` and the result are the horizontal part of the velocity along the ground.
-/// The horizontal part of the move `target` laid along ground with the normal `n` at its full speed, which is what
-/// [`slope_velocity`] steers toward.
+/// The horizontal part of the move `target` laid along ground with the normal `n` at its full speed, as a dash goes.
 fn laid_along(target: Vec3, n: Vec3) -> Vec3 {
     let n = if n.y > 1e-3 { n.normalize() } else { Vec3::Y };
     let h = Vec3::new(target.x, 0.0, target.z);
@@ -2987,25 +2975,17 @@ fn laid_along(target: Vec3, n: Vec3) -> Vec3 {
     Vec3::new(along.x, 0.0, along.z)
 }
 
-pub fn slope_velocity(v: Vec3, target: Vec3, n: Vec3, dt: f32, drive: &Drive) -> Vec3 {
-    const STEP: f32 = 0.004;
+/// [`ground_velocity`] on ground with the normal `n`, by the controller's ground rule ([`GroundRule`]), `way` being the step
+/// it could take. Uphill the figure goes at its speed times the cosine of its climb, along the ground, and gains it the more
+/// slowly the steeper the ground (not at all at 50°); downhill it keeps its speed across the map. `v` and the result are the
+/// horizontal part of the velocity along the ground.
+pub fn slope_velocity(v: Vec3, target: Vec3, n: Vec3, way: Option<Vec3>, dt: f32, drive: &Drive) -> Vec3 {
     let n = if n.y > 1e-3 { n.normalize() } else { Vec3::Y };
-    // The vector along the ground over a horizontal one, and the part of any vector along the ground.
-    let lift = |h: Vec3| Vec3::new(h.x, -(n.x * h.x + n.z * h.z) / n.y, h.z);
-    let along = |a: Vec3| a - n * a.dot(n);
-    let wanted = lift(Vec3::new(target.x, 0.0, target.z)).normalize_or_zero() * target.length();
-    let (mut u, mut left) = (lift(Vec3::new(v.x, 0.0, v.z)), dt.max(0.0));
-    while left > 0.0 {
-        let h = left.min(STEP);
-        let gravity = Vec3::NEG_Y * (drive.weight() + PUSH * u.x.hypot(u.z));
-        let grip = GROUND_FRICTION * drive.grip * (gravity - along(gravity)).length();
-        // In water that and the current draw it.
-        let pull = along(gravity) + (along(Vec3::from_array(drive.wading.current)) - u) * drive.wading.drag;
-        let asked = (wanted - u) * GROUND_RATE;
-        u += (pull + (asked - pull).clamp_length_max(grip)) * h;
-        left -= h;
-    }
-    Vec3::new(u.x, 0.0, u.z)
+    let level = |h: Vec3| Vec3::new(h.x, 0.0, h.z);
+    let v = Vec3::new(v.x, -(n.x * v.x + n.z * v.z) / n.y, v.z);
+    // In water that and the current draw it.
+    let (drag, current) = (drive.wading.drag, Vec3::from_array(drive.wading.current));
+    level(GroundRule::new(n, drive.grip, false, way).go(v, level(target), drive.weight(), drag, current, dt))
 }
 
 /// One step of the horizontal velocity `v` in the air toward the move `target` (`FUN_1407ba940`, airborne):
@@ -3375,7 +3355,7 @@ mod tests {
         // Second ride: from rest toward 20.48 m/s the grip grows from 40 m/s² with the speed.
         let grip = |speed: f32| {
             let (v, dt) = (Vec3::Z * speed, 1e-3);
-            (slope_velocity(v, Vec3::Z * (speed + 30.0), Vec3::Y, dt, &board) - v).length() / dt + AIR_DRAG * speed
+            (slope_velocity(v, Vec3::Z * (speed + 30.0), Vec3::Y, None, dt, &board) - v).length() / dt + AIR_DRAG * speed
         };
         for (speed, seen) in [(1.0, 39.8), (7.6, 54.4), (12.3, 62.5), (19.5, 80.0), (28.3, 100.0)] {
             assert!((grip(speed) / seen - 1.0).abs() < 0.08, "{speed}: {} not {seen}", grip(speed));
@@ -3408,14 +3388,14 @@ mod tests {
             let (s, c) = degrees.to_radians().sin_cos();
             let (n, mut v) = (Vec3::new(-s, c, 0.0), Vec3::ZERO);
             for _ in 0..(seconds * 60.0) as u32 {
-                v = slope_velocity(v, Vec3::new(12.0, 0.0, 0.0), n, 1.0 / 60.0, &Drive::ON_FOOT);
+                v = slope_velocity(v, Vec3::new(12.0, 0.0, 0.0), n, None, 1.0 / 60.0, &Drive::ON_FOOT);
             }
             v.x
         };
-        // Level: the full run. 30 degrees: it gets to the run along the ground, 12 cos 30 across the map, more
+        // Level: the full run. 30 degrees: it gets to the run times cos 30 along the ground, 12 cos² 30 across the map, more
         // slowly. 45 degrees: 4 m/s² of grip left over the pull. 50 degrees: none.
         assert!(up(0.0, 1.0) > 11.8);
-        assert!((up(30.0, 2.0) - 12.0 * 0.866).abs() < 0.3, "{}", up(30.0, 2.0));
+        assert!((up(30.0, 2.0) - 12.0 * 0.75).abs() < 0.3, "{}", up(30.0, 2.0));
         assert!(up(30.0, 0.25) < up(0.0, 0.25) * 0.6);
         let slow = up(45.0, 1.0);
         assert!(slow > 2.0 && slow < 3.6, "{slow}");

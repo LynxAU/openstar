@@ -103,13 +103,14 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   that made the units, the second after it and the steady frames; `OPENSTAR_FRAME_PROFILE` adds the phases, and an
   `OPENSTAR_LUA_SCRIPT` can turn on nameplates the options hold back, or call the part of an addon to be timed each frame.
 - `openstar --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [look <x> <y> <z>]...
-  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [gravity <multiplier>] [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
+  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the
   figure, and the straight lines too, and tells where the mover gets stuck and what it stands on there. `look` draws the
   grid round a place, lists the triangles the mover meets and names what stands at the edge of the floor it is on, which
   tells what closes a place in. `land` drops the mover at a place and tells where it comes to
   rest, to the millimetre, and on what slope; `run` runs it straight from one place to another and tells how high it got: with
-  world 1346's ramps and steps, what the player gets up. `gravity 0.8` has it as light as a player on the servers. `open` and `shut` take a prop for a door unit in that state
+  world 1346's ramps and steps, what the player gets up. `head` holds one heading for a time (0 is east, 90 south), as a player with
+  the key down does, where `run` steers back to its end, and tells where it is twice a second; `RUST_LOG=nav=trace` has every frame. `gravity 0.8` has it as light as a player on the servers. `open` and `shut` take a prop for a door unit in that state
   (`spec/rules/doors-and-barriers.md` §2.3 has the guid). `save` writes the grid for the examples of `crates/nav`
   (`navstats`, `navbench`).
 - `openstar --headless [<email> <password>] [--host <h>] [--roster "a; b"] [--char <i|name>]

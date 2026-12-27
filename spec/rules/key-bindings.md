@@ -505,9 +505,8 @@ flags into a move `[code]`:
 - **The jump's impulse** (`+0x80`) is added to the velocity only where it points away from something touched, and what the
   velocity had stays: a jump off a rise goes higher. Until then the flag stays, so a jump asked for just off an edge comes at
   the next touch, unless state `0x20` comes first `[code]`.
-- **On the ground** (`FUN_1407ba940`, decompiled lines `403..545`) the move (`+0x70`) is laid along the ground
-  (`FUN_1407b89b0`, or the slide `FUN_1407b8e80` gives it against a slope) and the acceleration is
-  `D = (that − v) * DAT_140c54a08` (10). The ground's grip limits it. With `A` the acceleration the function
+- **On the ground** (`FUN_1407ba940`, decompiled lines `403..545`) the move (`+0x70`) asks for a velocity along the ground
+  ("The wanted velocity", below) and the acceleration is `D = (that − v) * DAT_140c54a08` (10). The ground's grip limits it. With `A` the acceleration the function
   had so far (the drag `(target − v) * k` toward the parameters' target velocity, 0 on land, with `k` 0.25, plus
   gravity), `T = P(A) − P(D)` along the ground and `N` the part of `A − P(D)` into it, the result is
   `D + N + T * max(|T| − μ |N|, 0) / |T|`: along the ground the acceleration is the drag's plus what `D` asks
@@ -519,17 +518,57 @@ flags into a move `[code]`:
   `1.19 * 32` = 38 m/s²: a change of under 3.8 m/s closes 63% of its gap in 0.1 s, a larger one is a steady
   38 m/s² for most of its way. Reaching or losing a 12 m/s run takes a third of a second, and swapping strafes
   at that speed slides for over half a second. There is no other ramp and no separate braking.
+  **The wanted velocity** `w` of the move `m`, with `A` as above and `P` a vector less what points into the ground
+  (`FUN_1407b89b0`; one contact of normal `n`: `v` when `v·n >= 0`, else `v − n (v·n)`) `[code]`:
+  - `|m|` under 1e-5: 0. `|P(A)|²` under `DAT_140c54b18` (value not read): `P(m)`.
+  - `m` points into a contact (`FUN_1407b7fe0`), uphill: `w0 = FUN_1407b8e80(m, g)`, `ratio = |w0| / |m|`. A step is tried
+    (`FUN_1407ba0d0(m, A, sliding, ratio, &out)`) and if it lands `w` is its `out`. Else `w` is `P(m)` when `ratio <=
+    cos(atan(+0x110))` (`0x1407bb1f4`, `0x1407bb2c0`: the cosine of the static friction's angle, 0.6428 at gravity 1 and 0.5576
+    at a player's 0.8), and `w0` when it is more.
+  - `−m` points into one, downhill: with `r = −FUN_1407b8e80(−m, g)`, `w` is `m` itself when `|r|` is at most that cosine times
+    `|m|`, else `r |m|² / |r|²`.
+  - `FUN_1407b8e80(m, g)`, one contact: `a = normalize(g) × m`, `b = a × n`, both normalised, gives `b (m·b)`: the part of `m`
+    along the line where the plane of `g` and `m` meets the ground.
+
+  With `g = −A`, straight up but for the drag, that line is the move's own heading laid along the ground and `ratio` the cosine of
+  the climb's angle, which is what the comparison with the friction's angle is for. So uphill a run keeps its heading at `|m| cos` along
+  the ground (`|m| cos²` across the map), downhill it keeps `|m|` across the map, and a climb steeper than the friction's angle
+  turns aside along the face.
+  **The reading and the measurement disagree on two points**, and Openstar follows the measurement (**PROVISIONAL**, both to be read
+  again): the decompiler was read as `g = −P(A)`, for which the line is the fall line, and as doing all this in the ellipsoid's
+  space (vectors over the radii). `[measured]` 2026-12-27, world 22, gravity 0.8, a run due west: on ground of normal
+  (0.667, 0.628, 0.401) the controller's velocity was steady at (−4.36, 3.43, −0.36). Less its part into the ground, in the
+  world's space, that is (−3.761, 3.994, 0.000).
+
+  | `m` = 8 m/s due west on that ground | `w0` in the world's space | in the ellipsoid's |
+  |---|---|---|
+  | `g = −A` | (−3.759, 3.993, 0.000) | (−5.61, 5.95, 0.00) |
+  | `g = −P(A)` | (−2.40, 3.41, −1.35) | (−3.93, 5.52, −2.11) |
+
+  A step's `out` could give the same uphill, but not downhill: with `−P(A)` a run started 20° or 40° aslant down a gentle slope
+  would turn down the fall line. The hold test speaks for the world's space too: the measured flag came on where the pull was 1.51
+  times the push against a friction of 1.49, and in the ellipsoid's space that would be 0.90.
+  **PROVISIONAL**: the step's `out` was not read. Openstar takes the move's part along the step's way, for a step as far across as
+  one frame's move. **Two contacts or more**: both functions take the best direction among the contacts' edges and normals `[code]`.
+  Openstar has the one-contact rule only, on the face that holds the shape or on the slope of the crease between faces that hold
+  it together only.
   **A climb slides sooner than a stand.** `A` in that test holds the drag `(0 - v) * k` as well as gravity and the push of
   the unit's speed, so on a climb the drag counts with the pull down the slope: at a player's gravity of 0.8 and 5.5 m/s
-  the ground stops holding at about 54.5°, not 56.1° `[code]`. `[measured]` 2026-12-27, world 22, a run due west from
-  (-2700, -688, -4098), the controller read from memory at 25 Hz: its frictions were 1.4897 and 1.25 and its gravity
-  -25.6; at 5.2 m/s it held on ground of 54.3° (normal 0.684, 0.583, 0.437) and `+0xb4` came on at (-2710.8, -676.6,
-  -4098.2), on 55.2° (0.678, 0.571, 0.464), which the test gives with the drag and not without. It was never off the
-  ground (`+0xa8`). **Open:** with `+0xb4` on and the move still held up the face it lost its climb at 21.3 m/s² down the
-  fall line, where the pull along the face was 24.3 and the kinetic friction could have held 21 of it back; and from a
-  stand on 53° ground nearby it crept along the slope at 1.8 m/s and did not climb, where this rule leaves 2.3 m/s² up
-  the face. Neither is explained: the wanted velocity `FUN_1407b8e80` gives on such ground, with one contact the move's
-  part along the line where the plane of the move and its second vector meets the ground, was not followed through.
+  the ground stops holding at about 54.5°, not 56.1° `[code]`. `[measured]` On the run above, the controller read from memory at
+  25 Hz: its frictions were 1.4897 and 1.25 and its gravity -25.6; at 5.2 m/s it held on ground of 54.3° (normal 0.684,
+  0.583, 0.437) and `+0xb4` came on at (-2710.8, -676.6, -4098.2), on 55.2° (0.678, 0.571, 0.464), which the test gives with the
+  drag and not without. It was never off the ground (`+0xa8`). Openstar's run from (-2700, -688, -4098.8) starts to slide at
+  (-2710.9, -676.2, -4098.5), on 55.9°, and is on that same face half a metre on.
+  **Open**, what stops the real client's climb there. Openstar's goes on to about -659 where the real one's highest was -676.4:
+  - With `+0xb4` on and the move still held up the face its velocity changed by a steady (10.5, -16.3, 8.8) m/s² for 0.32 s, all
+    of it down the fall line, where the pull along the face was about 25 and the kinetic friction could have held 22 of it back;
+    it kept back about 5. Openstar's loses about 4 there. A lower kinetic friction alone does not stop Openstar's climb.
+  - Then it drifted at (-0.6, -2.2, 2.4) m/s with the flag off. Openstar's, once a face under 51.3° ends the slide, has the
+    static friction back and climbs on across faces of 50° to 54°.
+  - From a stand at (-2711.9, -678.1, -4094.2), 16 s west, it went to (-2728.1, -676.6, -4070.2): 1.8 m/s along the ground's
+    contour, about the wanted velocity's own part along it (2.1), and nothing up. By this rule it has some 2 m/s² left up the
+    face, and Openstar's climbs. A unit whose footing stayed loose would creep so.
+  - Its place moved at (-4.4, 4.65, 0.0) m/s on the steady climb, 1.17 times that velocity. Openstar's moves at the velocity.
   **Steep ground.** The same test decides what holds: with `P(A)` the pull along the ground and `N` the push
   into it, the shape starts to slide when `|P(A)| > +0x110 * |N|`, which for gravity alone is ground steeper than
   50° for a unit of gravity 32, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45°
@@ -539,12 +578,14 @@ flags into a move `[code]`:
   friction is the kinetic one, so along the slope it gathers `g (sin − cos)`: 11.7 m/s² on 60°, against 27.7
   with no friction. The friction still points toward the wanted velocity, so the keys steer a slide but cannot
   hold it. Running into such a face does not stop the shape: the face becomes its ground and what speed it has
-  along it carries it up, losing `g (sin − cos)` a second with the keys held (7.8 m/s² on 55°), so a run crests a
-  short steep bank that a walk from its foot cannot. On ground that holds, the same rule leaves less grip uphill
-  (`tan 50° g cos − g sin`, nothing at 50°) and more downhill, and the move is laid along the ground at its full
-  speed, so the figure covers less of the map on a slope. `+0xb4` is set off the ground too, once that has lasted 0.1 s (`+0xac`),
-  and by a jump's launch `[code]`. `FUN_1407ba0d0` (the step up, which also refuses a step that would
-  land on ground that slides, `docs/WORLD_LOADING.md` "The mover") and the first block of the ground branch (the vector at `+0x80`) were not worked
+  along it carries it up, losing `g (sin − cos)` a second with the keys held (7.8 m/s² on 55°, the push of its speed coming on
+  top), so a run crests a short steep bank that a walk from its foot cannot. On ground that holds, the same rule leaves less
+  grip uphill (`tan 50° g cos − g sin`, nothing at 50°) and more downhill.
+  **Loose footing.** `+0xb4` is also set once the unit has been off the ground for 0.1 s (`+0xac >= 0.1`, in the branch with no
+  ground), so what a fall lands on has to be flat enough to stop a slide, and a jump (`+0xa0`) clears it `[code]`.
+  **PROVISIONAL**, the jump: an earlier reading of the same function has its launch set the flag ([`locomotion.md`](locomotion.md)
+  §3.1, bit 4). Openstar clears it for the friction and still sends bit `0x10` at once; after 0.1 s the two are the same. `FUN_1407ba0d0` (the step up, which also refuses a step that would
+  land on ground that slides, `docs/WORLD_LOADING.md` "The mover"; its `out`) and the first block of the ground branch (the vector at `+0x80`) were not worked
   through.
   `FUN_1407ba850` steps it in up to 64 sub-steps a frame
   (`FUN_1407bb5f0`, above). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
@@ -785,6 +826,9 @@ The sort is `FUN_1401d3110`; whether it is stable is not known.
   actions by name or by position.
 - What the unit flag `+0x24 & 1` and the actor's vtable `+0x108` test in the targeting (§6.10). (Automatic mouse mode,
   `FUN_14055a260`, is in [camera.md](camera.md) §2.1.)
+- The wanted velocity on the ground (§6.7): the second vector of `FUN_1407b8e80` and the space it works in, where the reading and
+  the real client's velocity disagree, the `out` of `FUN_1407ba0d0`, and what keeps the real client from climbing 51° to 53° ground
+  after a slide or from a stand.
 - What the held-flag timers of §6.6 (GameFormula 493) change in §6.7's directions.
 - Escape's steps that touch `world + 0x6ce8`, `world + 0x6648` and `DAT_140c659f8 + 200` (§6.8): what those
   states are. (Action 205 is ExplicitMouseLookHold, [camera.md](camera.md) §2.1.)
