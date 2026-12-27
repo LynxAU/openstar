@@ -10,6 +10,12 @@ Everything in this repository is derived only from these sources:
 3. **The client's UI**: its stock Lua addons and form XML.
 4. **Captures from an unmodified client** (Frida, `tools/frida/`), and
    screenshots of it for visual comparison.
+5. **Records of the live game made by its players**: public combat logs of the
+   retail servers, and the players' own guides and addons for it. They say what
+   the retail game did, never how the client is built: mark such a claim
+   `[retail-log]` or `[retail-addon]` with the report or the guide it comes
+   from, and prefer the binary or the data wherever they can settle the same
+   thing.
 
 Do not read, port or cite third-party server emulators, asset viewers or other
 reimplementations, and do not describe what "a server" or "another project"
