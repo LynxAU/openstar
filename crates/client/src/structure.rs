@@ -444,6 +444,8 @@ fn sector_model(sector: &Sector, shown: &[usize], materials: &[Material]) -> Mod
             material: Some(model.materials.len()),
             group_id: i8::from(range.is_decal()),
             anatomy_id: 0,
+            over_part: false,
+            part_rank: 0,
             geoset_id: 0xFFFF,
             flags,
             queries: 0,
