@@ -7,10 +7,13 @@
 //! share among those that have a say in the weather ([`blend::shares`]). The `.sky` files are read on a thread of their own
 //! and the models loaded on [`FxLoader`]'s.
 //!
+//! `particle.envParticleScale` thins what they spawn (`spec/rules/particles.md` §7.1 step 2, `spec/rules/weather.md` §7).
+//!
 //! `OPENSTAR_HIDE_WEATHER=1` leaves the weather out, to compare captures.
 //!
 //! **PROVISIONAL**: that the models stand at the camera (the sky manager's caller was not read); the switches at the
-//! model's vtable `+0x128` and `+0x140`, which the client sets to 1, are not known and do nothing here.
+//! model's vtable `+0x128` and `+0x140`, which the client sets to 1, are not known and do nothing here; that the
+//! particle scale thins every emitter of these models and of the water's motes (it is measured on the snow alone).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,7 +24,7 @@ use openstar_vfs::sky::blend::{self, Weights};
 use openstar_vfs::sky::{Sky, MAX_PARTICULATES};
 use openstar_vfs::FileSystem;
 
-use crate::particles::{FxModel, FxSims, Layer, StateValue};
+use crate::particles::{FxModel, FxSim, FxSims, Layer, StateValue};
 use crate::scene::{EffectMeshDraw, FxDraw, View, NO_TINT};
 use crate::spell_fx::{FxLoader, Playing, Slot, SEQ_STAND};
 
@@ -69,6 +72,8 @@ pub struct Weather {
     playing: Vec<Playback>,
     /// Models started so far: their mesh ids and seeds.
     started: u64,
+    /// `particle.envParticleScale` (0..1): how much of its particles the weather spawns.
+    pub amount: f32,
 }
 
 impl Weather {
@@ -80,6 +85,7 @@ impl Weather {
             skies: HashMap::new(),
             playing: Vec::new(),
             started: 0,
+            amount: 1.0,
         }
     }
 
@@ -125,6 +131,7 @@ impl Weather {
         let world = Mat4::from_translation(view.eye);
         for p in &mut self.playing {
             p.opacity = share(p);
+            set_amount(&mut p.sims, self.amount);
             p.sequence.clock_ms += dt_ms;
             let layers = p.layers();
             p.skin = p.fx.advance(&mut p.sims, dt_ms, &layers, world, None, None, Some(view));
@@ -221,6 +228,16 @@ impl Playback {
             skins: self.fx.skin_values(&self.layers()),
             lights: Vec::new(),
         })
+    }
+}
+
+/// Have every emitter of a weather model spawn `amount` of what it would (`particle.envParticleScale`,
+/// `spec/rules/weather.md` §5). Ribbons have no spawn accumulator of this kind.
+fn set_amount(sims: &mut FxSims, amount: f32) {
+    for (_, sim) in sims {
+        if let FxSim::Emitter(sim) = sim {
+            sim.amount = amount;
+        }
     }
 }
 
