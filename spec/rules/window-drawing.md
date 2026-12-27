@@ -123,7 +123,14 @@ when the window has `NoClip` (flag bit 16) and its second argument is 0. In `FUN
 and text, and the children with `RelativeToClient` (bit 8), are clipped to the client rect as well. The children of a
 `NoClip` window are clipped to it.
 
-The walk that finds the window with the mouse (`FUN_1400d0f30`) is made once a frame, after the drawing (`FUN_14003e110` for the screens before the world, `0x1403ebfa0` in it), so a window that comes up under a resting mouse has it `[code]`.
+**The mouse** `[unproven]`. The code reads as going by the client rect for every child, `RelativeToClient` or not: `FUN_1400d0f30` gives a child without `NoClip` the mouse only with bit
+0x40 of its parent's `+0x1c` (`0x1400d1011`), which it sets when the mouse is in `+0x2cc`..`+0x2d8` (`0x1400d111d`), the window less its template's margins (`FUN_1400cb960`, the only
+writer). A press asks for the bit that follows from it (`FUN_140130ce0`, `FUN_1400d2120`). By that a child without `RelativeToClient` would be dead where it stands on its parent's border: the
+lowest 15 and the rightmost 10 pixels of the "Got it!" of the stock `TutorialForm_Large`, and most of its "Don't show any tutorials". The real client was seen to have no such dead part
+(the owner, 2026-12-26), so something in this reading is missing; the loader (`0x1400f6d60`) and both callers of the walk (`0x1400e6fca`, `0x1401578b1`) do not explain it.
+**Openstar deviates on purpose**: a child has the mouse where it is drawn, in the client rect with `RelativeToClient` and in its parent's whole rect without.
+
+The walk is made once a frame, after the drawing (`FUN_14003e110` for the screens before the world, `0x1403ebfa0` in it), so a window that comes up under a resting mouse has it `[code]`.
 
 ## 5. Depth
 

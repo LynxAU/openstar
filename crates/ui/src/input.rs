@@ -129,7 +129,7 @@ impl WindowTree {
     }
 
     /// The shown `NewWindowDepth` windows inside `root`, in the order they are drawn, each with whether the mouse
-    /// is inside its parent's client rect (as [`Self::find_under`] passes it down).
+    /// is where its parent lets it have it ([`Self::child_reached`], as [`Self::find_under`] passes it down).
     fn layers(&self, root: WindowId, x: f32, y: f32) -> Vec<(WindowId, bool)> {
         fn walk(t: &WindowTree, id: WindowId, at: (f32, f32), parent_inside: bool, out: &mut Vec<(WindowId, bool)>) {
             let Some(w) = t.get(id).filter(|w| w.shown) else { return };
@@ -139,7 +139,7 @@ impl WindowTree {
             let inside = w.rect.contains(at.0, at.1) && (parent_inside || w.no_clip);
             let in_client = inside && w.client.contains(at.0, at.1);
             for &c in w.children() {
-                walk(t, c, at, in_client, out);
+                walk(t, c, at, t.child_reached(c, inside, in_client), out);
             }
         }
         let mut out = Vec::new();
@@ -165,7 +165,7 @@ impl WindowTree {
         let inside = w.rect.contains(x, y) && (parent_inside || w.no_clip);
         let in_client = inside && w.client.contains(x, y);
         for &c in w.children().iter().rev() {
-            if let Some(hit) = self.find_in_layer(c, x, y, in_client, false, f) {
+            if let Some(hit) = self.find_in_layer(c, x, y, self.child_reached(c, inside, in_client), false, f) {
                 return Some(hit);
             }
         }
@@ -183,9 +183,20 @@ impl WindowTree {
         out
     }
 
+    /// Whether a parent the mouse is `inside` of, and `in_client` in its client rect, lets its child `c` have it: where the
+    /// child is drawn ([`Self::draw_window`]), in the client rect with `RelativeToClient` and in the whole rect without.
+    ///
+    /// DELIBERATE DEVIATION, agreed with the owner on 2026-12-26: the client's code reads as asking for the client rect either
+    /// way (`FUN_1400d0f30`: bit 0x40 of the parent's `+0x1c`, set at `0x1400d111d` from `+0x2cc`..`+0x2d8` and asked for at
+    /// `0x1400d1011`). That leaves the lower part of the stock `TutorialForm_Large`'s buttons dead, on the form's border,
+    /// and the real client was seen to have no such dead part.
+    pub(crate) fn child_reached(&self, c: WindowId, inside: bool, in_client: bool) -> bool {
+        if self.get(c).is_some_and(|c| c.relative_to_client) { in_client } else { inside }
+    }
+
     /// What `f` finds in the shown windows with the mouse, `id` and what is in it, the topmost first. FUN_1400d0f30:
-    /// the mouse is inside a window when it is inside its rect and inside its parent's client rect (`+0x1c` bit
-    /// 0x40), unless the window is NoClip; children are tried whether or not the parent has the mouse.
+    /// the mouse is inside a window when it is inside its rect and where its parent lets it have the mouse
+    /// ([`Self::child_reached`]), unless the window is NoClip; children are tried whether or not the parent has the mouse.
     pub(crate) fn find_under<T>(
         &self,
         id: WindowId,
@@ -201,7 +212,7 @@ impl WindowTree {
         let inside = w.rect.contains(x, y) && (parent_inside || w.no_clip);
         let in_client = inside && w.client.contains(x, y);
         for &c in w.children().iter().rev() {
-            if let Some(hit) = self.find_under(c, x, y, in_client, f) {
+            if let Some(hit) = self.find_under(c, x, y, self.child_reached(c, inside, in_client), f) {
                 return Some(hit);
             }
         }
@@ -1241,6 +1252,36 @@ mod tests {
         // Inner reaches below P, but P does not have the mouse there.
         assert_eq!(name(&tree, 50.0, 150.0), None);
         assert_eq!(name(&tree, 150.0, 50.0).as_deref(), Some("Free"));
+    }
+
+    #[test]
+    fn a_child_on_its_parents_border_takes_the_mouse_where_it_is_drawn() {
+        // As the "Don't show any tutorials" of the stock TutorialForm_Large, whose template's margins are 40 pixels.
+        let doc = FormDoc::parse(
+            r#"<Forms><Form Name="Large" Template="Holo" Border="1" LAnchorOffset="81" TAnchorOffset="132" RAnchorOffset="597" BAnchorOffset="595">
+                <Control Class="Button" ButtonType="Check" DrawAsCheckbox="1" Name="HideAllBtn" LAnchorOffset="23" TAnchorPoint="1" TAnchorOffset="-50" RAnchorOffset="307" BAnchorPoint="1" BAnchorOffset="-25"/>
+                <Control Class="Button" Name="InClient" RelativeToClient="1" LAnchorPoint="1" LAnchorOffset="-20" RAnchorPoint="1" RAnchorOffset="20" BAnchorOffset="50"/>
+            </Form></Forms>"#,
+        )
+        .unwrap();
+        let templates = r#"<Templates><WindowTemplate Name="Holo" UseMargins="1" TopMargin="40" LeftMargin="40" RightMargin="40" BottomMargin="40"/></Templates>"#;
+        let mut res = UiResources::empty();
+        res.templates.load_xml(templates).unwrap();
+        let mut tree = WindowTree::default();
+        tree.create_form(&doc.forms[0], Parent::Default, None, &res);
+        tree.layout(&res);
+        let hit = |t: &WindowTree, x, y| t.hit_test(x, y).map(|h| t.get(h).unwrap().name.clone()).unwrap();
+        // The client rect ends at 121 on the left and 555 at the bottom: the box, and the text under that.
+        for at in [(115.0, 550.0), (115.0, 565.0), (200.0, 550.0), (200.0, 565.0), (380.0, 569.0)] {
+            assert_eq!(hit(&tree, at.0, at.1), "HideAllBtn", "{at:?}");
+        }
+        // One that is laid out in the client rect is neither drawn nor has the mouse past it.
+        assert_eq!([hit(&tree, 550.0, 200.0), hit(&tree, 565.0, 200.0)], ["InClient", "Large"]);
+        tree.mouse_move(200.0, 565.0);
+        tree.mouse_button(MouseButton::Left, true);
+        tree.mouse_button(MouseButton::Left, false);
+        let button = tree.hover().unwrap();
+        assert!(tree.is_checked(button));
     }
 
     #[test]

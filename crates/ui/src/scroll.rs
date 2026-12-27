@@ -471,7 +471,7 @@ impl WindowTree {
         let w = self.get(id).filter(|w| w.shown)?;
         let inside = w.rect.contains(x, y) && (parent_inside || w.no_clip);
         let in_client = inside && w.client.contains(x, y);
-        let hit = w.children().iter().rev().find_map(|&c| self.wheel_in(c, x, y, in_client));
+        let hit = w.children().iter().rev().find_map(|&c| self.wheel_in(c, x, y, self.child_reached(c, inside, in_client)));
         if !inside || matches!(hit, Some(Some(_))) {
             return hit;
         }
