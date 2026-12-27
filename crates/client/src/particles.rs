@@ -3310,7 +3310,7 @@ mod tests {
         let submesh = Submesh {
             start_index: 0, index_count: 3, start_vertex: 0, vertex_count: 3, material: Some(0), group_id: -1,
             anatomy_id: 0, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0,
-            layer_uv_sets: [3; 4], skin: None,
+            layer_uv_sets: [3; 4], skin: None, over_part: false, part_rank: 0,
         };
         let mut model = Model {
             submeshes: vec![submesh],
