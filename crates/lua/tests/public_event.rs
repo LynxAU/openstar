@@ -360,7 +360,7 @@ mod joined {
             ..Default::default()
         };
         let live = LiveEventRow { flags: 0x8, max_value: 100, ..Default::default() };
-        let live = LiveEventTables { rows: [(9, live)].into(), ..Default::default() };
+        let live = LiveEventTables { rows: [(9, live)].into() };
         let units = Units::new(Formulas::from_rows([])).with_public_event_tables(tables).with_live_event_tables(live);
         let units = Rc::new(units);
         let mut rt = LuaRuntime::new().unwrap();

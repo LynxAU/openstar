@@ -394,7 +394,7 @@ impl Units {
 
     /// 0x0131 (`FUN_1405f5010`): a location of an event (op 0, 1) or an objective (2, 3) comes or goes.
     pub(crate) fn public_event_location(&self, m: &PublicEventLocationUpdate) {
-        let (id, location, added) = (m.target_id, m.world_location_id, m.op % 2 == 0);
+        let (id, location, added) = (m.target_id, m.world_location_id, m.op.is_multiple_of(2));
         let event = match m.op {
             0 | 1 => id,
             2 | 3 => self.public_event_tables.objectives.get(&id).map_or(0, |r| r.event),
