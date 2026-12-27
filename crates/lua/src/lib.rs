@@ -45,6 +45,7 @@ pub mod group;
 pub mod matching;
 pub mod pvp_rating;
 pub mod public_event;
+mod public_event_object;
 pub mod stage;
 pub mod store_ui;
 pub mod storefront;

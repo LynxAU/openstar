@@ -1,13 +1,18 @@
 //! The public events the player is in (`CPublicEventClientManager`, `DAT_140c65980`, `spec/rules/public-events.md`)
 //! and `PublicEvent.GetActiveEvents`.
 //!
-//! Kept here: the joined events by `PublicEvent.tbl` id, with their team, from 0x0112 PublicEventJoin
-//! (`FUN_1405f2ae0`), until 0x0113 PublicEventLeave removes one; 0x00D6 PublicEventEnd records its result
-//! (`event + 0x1d0`). Of their objectives the state, clock and busy flag are kept, from 0x0112, 0x0132 and 0x0134, with
-//! the units 0x08BB and 0x08BC bind to them: [`crate::quest_target`] marks units by them.
+//! Kept here: the joined events by `PublicEvent.tbl` id, with their team, clock, reward, locations and own stats, from
+//! 0x0112 PublicEventJoin (`FUN_1405f2ae0`), until a world change (0x00AD clears the client manager). 0x0113
+//! PublicEventLeave and 0x00D6 PublicEventEnd end one with their reason (`event + 0x1d0`): it is no longer active, and
+//! stays only so the events' handlers, which run after the message is applied, can still read it. **PROVISIONAL**: the
+//! client fires, then resets the event. Of their objectives the state, clock, busy flag, notification mode and
+//! locations are kept, from 0x0112, 0x0132, 0x0133, 0x0134 and 0x0131, with the units 0x08BB and 0x08BC bind to them:
+//! [`crate::quest_target`] marks units by them.
 //!
-//! A `Game.PublicEventObjective` ([`LuaPublicEventObjective`]) has what the reward icons and the world tooltip read of the
-//! one `Unit:GetRewardInfo` gives: its event, its type and its counts ([`Units::event_objective_counts`]).
+//! The messages fire what the trackers listen to: `PublicEventStart`, `PublicEventLeave`, `PublicEventEnd`,
+//! `PublicEventUpdate`, `PublicEventObjectiveUpdate`, `PublicEventStatsUpdate`, the four location events and the two
+//! banner messages. The `Game.PublicEvent` and `Game.PublicEventObjective` objects are in
+//! [`crate::public_event_object`].
 //!
 //! The zone's active events (`CPublicEventDataManager`, `DAT_140c65988 + 0xd0`) come from 0x0700
 //! ActivePublicEventState (`FUN_140496b10`): `active` adds the id and fires `PublicEventStart(event)`, else it is
@@ -15,9 +20,6 @@
 //! `PublicEventsLib.GetActivePublicEventList()` (`FUN_140762360`) is `{ [id] = event }` over them, for ids with a
 //! `PublicEvent.tbl` row (`DAT_140c65988 + 0x10`) whose `liveEventIdLifetime` (`+0x24`) is not a `LiveEvent.tbl`
 //! row with flag 0x8 (`+0x0c`). **PROVISIONAL**: the two events fire only for ids with a `PublicEvent.tbl` row.
-//!
-//! `PublicEvent:IsActive` reads the joined events; `GetObjectives` and `GetMapRegions` serve the events not joined (see each).
-//! `GetEventType` reads the row's type for any event, `HasLiveStats` whether a joined one is a PvP event.
 //!
 //! The votes (`DAT_140c65980 + 0x30`) are a list in arrival order; the front one is the active vote the UI shows.
 //! 0x06F1 PublicEventVoteStart (`FUN_1405f5170`) and 0x06FE PublicEventVoteSync (`FUN_1405f54c0`) append one unless
@@ -29,20 +31,22 @@
 //! `PublicEventVoteEnded(nWinner)`) when that vote was the front one or the list was empty, not for a later vote or
 //! a vote not listed. `PublicEvent.GetActiveVote`, `CanVote` and `CastVote` read the front vote.
 //!
-//! Not yet: the other methods of the `PublicEvent` object (`FUN_140432c80` pushes it) and of the objectives', stats, timers, and
-//! the events the client fires (`PublicEventStart`, `PublicEventLeave`, `PublicEventEnd`, ...).
+//! Not yet: the live scoreboard (0x0130, 0x06FA), the map's hex group regions (0x0138) and the bomb carriers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
+use mlua::{Lua, Table, Value};
 use openstar_wire::{
     ActivePublicEventState, PublicEventAuxValueUpdate, PublicEventCastVote, PublicEventEnd, PublicEventJoin, PublicEventLeave,
-    PublicEventObjectiveEntry, PublicEventObjectiveStateUpdate, PublicEventTeamChange, PublicEventTimerUpdate,
-    PublicEventUnitDelta, PublicEventUnitSnapshot, PublicEventVoteEnd, PublicEventVoteStart, PublicEventVoteSync,
-    PublicEventVoteTallied,
+    PublicEventLocationUpdate, PublicEventObjectiveEntry, PublicEventObjectiveSecondaryUpdate,
+    PublicEventObjectiveStartNotify, PublicEventObjectiveStateUpdate, PublicEventSelfStatsUpdate,
+    PublicEventSingleStatUpdate, PublicEventStatSet, PublicEventTeamChange, PublicEventTimerUpdate, PublicEventUnitDelta,
+    PublicEventUnitSnapshot, PublicEventVoteEnd, PublicEventVoteStart, PublicEventVoteSync, PublicEventVoteTallied,
 };
 
 use crate::module::ApiModule;
+pub use crate::public_event_object::{LuaPublicEvent, LuaPublicEventObjective};
+use crate::public_event_object::event_of;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 
@@ -51,10 +55,24 @@ use crate::unit::{units, ClientRequest, Units};
 pub struct PublicEventState {
     /// `event + 0xb8`: the `PublicEventTeam.tbl` id.
     pub team: u32,
-    /// `event + 0x1d0`: the `PublicEventParticipantRemoveReason` from 0x00D6, once it ended.
+    /// `event + 0x1d0`: the `PublicEventParticipantRemoveReason` from 0x00D6 or 0x0113, once the player is out of it.
     pub result: Option<u32>,
     /// `event + 0x1c`: its clock is stopped (0x0112, 0x0136), which keeps every objective busy.
     pub paused: bool,
+    /// `event + 0x20`: the clock when it started.
+    pub started: u32,
+    /// `event + 0x24`: the clock when its own clock stopped, while it is stopped.
+    pub paused_at: u32,
+    /// `event + 0x88`: `PublicEventRewardType`.
+    pub reward_type: u32,
+    /// `event + 0x8c..+0x97`: the Bronze, Silver and Gold thresholds.
+    pub thresholds: [u32; 3],
+    /// The `WorldLocation2.tbl` ids the server gave the event (0x0112, 0x0131).
+    pub locations: BTreeSet<u32>,
+    /// And those it gave each objective (the entries, 0x0131).
+    pub objective_locations: BTreeMap<u32, BTreeSet<u32>>,
+    /// `event + 0xec`: the player's own stats by `PublicEventStatType` (0x0137, 0x013B, 0x00D6).
+    pub stats: BTreeMap<u32, u32>,
     /// `event + 0xe8`: how many are in the player's team (0x0135).
     pub team_size: u32,
     /// `event + 0x58`: its objectives by `PublicEventObjective.tbl` id, as far as the server told of them.
@@ -76,6 +94,10 @@ pub struct PublicEventObjective {
     pub started: u32,
     /// `objective + 0x28`.
     pub busy: bool,
+    /// `objective + 0x14`: `PublicEventObjectiveNotificationMode`.
+    pub notification: u32,
+    /// The clock when its timer stopped: it went busy, succeeded or failed.
+    pub stopped_at: Option<u32>,
 }
 
 /// What [`crate::quest_target`] reads of a `PublicEventObjective.tbl` row.
@@ -99,20 +121,36 @@ pub struct PublicEventObjectiveRow {
     pub marked_group: u32,
     /// `liveEventIdCounter` (`+0x40`).
     pub live_event: u32,
+    /// `worldLocation2Id` (`+0x10`).
+    pub location: u32,
+    /// `failureTimeMs` (`+0x34`), 0 for none.
+    pub failure_time_ms: u32,
+    /// `publicEventObjectiveCategoryEnum` (`+0x3c`).
+    pub category: u32,
+    /// `displayOrder` (`+0x58`).
+    pub display_order: u32,
 }
 
 impl PublicEventObjectiveRow {
     /// `ShowPercent` (`FUN_14068ed90`).
-    fn shows_percent(&self) -> bool {
+    pub(crate) fn shows_percent(&self) -> bool {
         self.flags & OBJECTIVE_PERCENT != 0
     }
 
     /// `ShowHealthBar` (`FUN_1405f1a70`).
-    fn shows_health_bar(&self) -> bool {
+    pub(crate) fn shows_health_bar(&self) -> bool {
         matches!(self.kind, 1 | 8 | 12 | 15 | 16 | 20) && self.type_flags & OBJECTIVE_HEALTH_BAR != 0
     }
 }
 
+/// `PublicEventStatus` 1 and 2 (3 is Failed).
+const STATUS_ACTIVE: u32 = 1;
+const STATUS_SUCCEEDED: u32 = 2;
+/// `publicEventObjectiveFlags`: never shown, and not shown while busy.
+const OBJECTIVE_HIDDEN: u32 = 0x200;
+const OBJECTIVE_HIDDEN_BUSY: u32 = 0x800;
+/// `LiveEvent.flags` 0x8: its counters' objectives raise no updates.
+const SILENT_LIVE_EVENT: u32 = 0x8;
 /// `publicEventObjectiveFlags` 0x4000 and `publicEventObjectiveTypeSpecificFlags` 0x2.
 const OBJECTIVE_PERCENT: u32 = 0x4000;
 const OBJECTIVE_HEALTH_BAR: u32 = 0x2;
@@ -133,10 +171,35 @@ pub struct PublicEventTables {
     pub live_events: std::collections::HashMap<u32, u32>,
     /// `PublicEvent.tbl` `minPlayerLevel` (`row + 0x20`) by id.
     pub min_levels: std::collections::HashMap<u32, u32>,
+    /// `PublicEvent.tbl` `publicEventFlags` (`row + 0x28`) by id.
+    pub flags: std::collections::HashMap<u32, u32>,
+    /// `PublicEvent.tbl` `failureTimeMs` (`row + 0x10`) by id, for the timed ones.
+    pub failure_times: std::collections::HashMap<u32, u32>,
+    /// `PublicEvent.tbl` `localizedTextIdEnd` (`row + 0x2c`) as text by id.
+    pub end_texts: std::collections::HashMap<u32, String>,
     /// `PublicEventObjective.tbl` rows by id.
     pub objectives: std::collections::HashMap<u32, PublicEventObjectiveRow>,
+    /// Their texts by id.
+    pub objective_texts: std::collections::HashMap<u32, ObjectiveText>,
     /// `PublicEventVote.tbl` rows by id.
     pub votes: std::collections::HashMap<u32, VoteRow>,
+}
+
+/// The texts of a `PublicEventObjective.tbl` row, "" for none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ObjectiveText {
+    /// `localizedTextId` (`+0x18`), for the team the objective is for.
+    pub description: String,
+    /// `localizedTextIdOtherTeam` (`+0x1c`), for another team.
+    pub other_description: String,
+    /// `localizedTextIdShort` (`+0x20`).
+    pub short: String,
+    /// `localizedTextIdOtherTeamShort` (`+0x24`).
+    pub other_short: String,
+    /// `localizedTextIdParticipantAdd` (`+0x50`): the banner on joining.
+    pub join: String,
+    /// `localizedTextIdStart` (`+0x54`): the banner on starting.
+    pub start: String,
 }
 
 /// A `PublicEventVote.tbl` row.
@@ -204,43 +267,212 @@ impl Units {
         }
     }
 
-    /// The joined events by `PublicEvent.tbl` id.
+    /// The events the player joined since entering this world, by `PublicEvent.tbl` id. One with a
+    /// [`PublicEventState::result`] is over.
     pub fn public_events(&self) -> std::cell::Ref<'_, BTreeMap<u32, PublicEventState>> {
         self.public_events.borrow()
     }
 
-    /// 0x0112: joins (or rejoins) the event.
-    pub(crate) fn public_event_join(&self, m: &PublicEventJoin) {
-        let state = PublicEventState { team: m.joined_team_id.into(), paused: m.timer_paused, ..Default::default() };
-        self.public_events.borrow_mut().insert(m.public_event_id.into(), state);
-        m.objectives.iter().for_each(|o| self.public_event_objective(o));
+    /// Whether the player is in event `id` (`event + 0x18`).
+    pub(crate) fn in_public_event(&self, id: u32) -> bool {
+        self.public_events().get(&id).is_some_and(|e| e.result.is_none())
     }
 
-    /// Changes a joined event's objective, by its row's event.
-    fn with_event_objective(&self, id: u16, change: impl FnOnce(&mut PublicEventObjective)) {
-        let id = u32::from(id);
-        let Some(row) = self.public_event_tables.objectives.get(&id) else { return };
-        if let Some(event) = self.public_events.borrow_mut().get_mut(&row.event) {
-            change(event.objectives.entry(id).or_default());
+    /// 0x0112 (`FUN_1405f2ae0`): joins the event, unless the player is in it already; `PublicEventStart`, and
+    /// `PublicEventObjectiveJoinedMessage` for an active objective with a banner.
+    pub(crate) fn public_event_join(&self, m: &PublicEventJoin) {
+        let id = u32::from(m.public_event_id);
+        if self.in_public_event(id) {
+            return;
+        }
+        let now = self.clock();
+        let state = PublicEventState {
+            team: m.joined_team_id.into(),
+            paused: m.timer_paused,
+            started: now.wrapping_sub(m.elapsed_time_ms),
+            paused_at: now,
+            reward_type: m.reward_type,
+            thresholds: m.reward_thresholds,
+            locations: m.location_ids.iter().copied().collect(),
+            ..Default::default()
+        };
+        self.public_events.borrow_mut().insert(id, state);
+        for o in &m.objectives {
+            self.set_public_event_objective(o);
+        }
+        self.fire("PublicEventStart", vec![EventArg::PublicEvent(id)]);
+        for o in &m.objectives {
+            let objective = u32::from(o.objective_id);
+            let banner = self.public_event_tables.objective_texts.get(&objective).is_some_and(|t| !t.join.is_empty());
+            if banner && o.state.status == STATUS_ACTIVE {
+                self.fire("PublicEventObjectiveJoinedMessage", vec![EventArg::PublicEventObjective(objective)]);
+            }
         }
     }
 
-    /// 0x0112's entries and 0x0132 (`FUN_1405f3520`): an objective as it is.
-    pub(crate) fn public_event_objective(&self, o: &PublicEventObjectiveEntry) {
-        let started = self.clock().wrapping_sub(o.elapsed_time_ms);
-        self.with_event_objective(o.objective_id, |s| {
+    /// Changes a joined event's objective, by its row's event; whether there is such an event.
+    fn with_event_objective(&self, id: u16, change: impl FnOnce(&mut PublicEventObjective)) -> bool {
+        let id = u32::from(id);
+        let Some(row) = self.public_event_tables.objectives.get(&id) else { return false };
+        let mut events = self.public_events.borrow_mut();
+        let Some(event) = events.get_mut(&row.event).filter(|e| e.result.is_none()) else { return false };
+        change(event.objectives.entry(id).or_default());
+        true
+    }
+
+    /// `PublicEventObjectiveUpdate`, which `FUN_1405f7c80` holds back for a counter of a `LiveEvent` with flag 0x8.
+    fn fire_objective_update(&self, id: u32) {
+        let row = self.public_event_tables.objectives.get(&id);
+        let live = row.and_then(|r| self.live_event_tables.rows.get(&r.live_event));
+        if live.is_none_or(|l| l.flags & SILENT_LIVE_EVENT == 0) {
+            self.fire("PublicEventObjectiveUpdate", vec![EventArg::PublicEventObjective(id)]);
+        }
+    }
+
+    /// An objective as the server gives it (0x0112's entries, 0x0132).
+    fn set_public_event_objective(&self, o: &PublicEventObjectiveEntry) -> bool {
+        let now = self.clock();
+        let started = now.wrapping_sub(o.elapsed_time_ms);
+        let known = self.with_event_objective(o.objective_id, |s| {
             let (status, count, required, ratio) =
                 (o.state.status, o.state.count, o.state.required_count, o.state.progress_ratio);
-            *s = PublicEventObjective { status, count, required, ratio, started, busy: o.is_busy };
+            let stopped_at = (o.is_busy || status >= STATUS_SUCCEEDED).then_some(now);
+            *s = PublicEventObjective {
+                status,
+                count,
+                required,
+                ratio,
+                started,
+                busy: o.is_busy,
+                notification: o.notification_mode,
+                stopped_at,
+            };
         });
+        let id = u32::from(o.objective_id);
+        if let Some(row) = self.public_event_tables.objectives.get(&id).filter(|_| known) {
+            if let Some(event) = self.public_events.borrow_mut().get_mut(&row.event) {
+                event.objective_locations.insert(id, o.location_ids.iter().copied().collect());
+            }
+        }
+        known
+    }
+
+    /// 0x0132 (`FUN_1405f3520`): an objective as it is.
+    pub(crate) fn public_event_objective(&self, o: &PublicEventObjectiveEntry) {
+        if self.set_public_event_objective(o) {
+            self.fire_objective_update(o.objective_id.into());
+        }
     }
 
     /// 0x0134 (`FUN_1405f3680`): its state.
     pub(crate) fn public_event_objective_state(&self, m: &PublicEventObjectiveStateUpdate) {
-        self.with_event_objective(m.objective_id, |s| {
+        let now = self.clock();
+        let changed = self.with_event_objective(m.objective_id, |s| {
             (s.status, s.count) = (m.state.status, m.state.count);
             (s.required, s.ratio) = (m.state.required_count, m.state.progress_ratio);
+            s.stopped_at = (s.busy || s.status >= STATUS_SUCCEEDED).then(|| s.stopped_at.unwrap_or(now));
         });
+        if changed {
+            self.fire_objective_update(m.objective_id.into());
+        }
+    }
+
+    /// 0x0133 (`FUN_1405f37e0`): how urgent it is.
+    pub(crate) fn public_event_objective_notification(&self, m: &PublicEventObjectiveSecondaryUpdate) {
+        if self.with_event_objective(m.objective_id, |s| s.notification = m.notification_mode) {
+            self.fire_objective_update(m.objective_id.into());
+        }
+    }
+
+    /// 0x06F9 (`FUN_1405f5610`): the objective's start banner, when it has one.
+    pub(crate) fn public_event_objective_start(&self, m: &PublicEventObjectiveStartNotify) {
+        let id = u32::from(m.objective_id);
+        if self.public_event_tables.objective_texts.get(&id).is_some_and(|t| !t.start.is_empty()) {
+            self.fire("PublicEventObjectiveStartMessage", vec![EventArg::PublicEventObjective(id)]);
+        }
+    }
+
+    /// 0x0131 (`FUN_1405f5010`): a location of an event (op 0, 1) or an objective (2, 3) comes or goes.
+    pub(crate) fn public_event_location(&self, m: &PublicEventLocationUpdate) {
+        let (id, location, added) = (m.target_id, m.world_location_id, m.op % 2 == 0);
+        let event = match m.op {
+            0 | 1 => id,
+            2 | 3 => self.public_event_tables.objectives.get(&id).map_or(0, |r| r.event),
+            _ => return,
+        };
+        let changed = {
+            let mut events = self.public_events.borrow_mut();
+            let Some(e) = events.get_mut(&event).filter(|e| e.result.is_none()) else { return };
+            let set = if m.op < 2 { &mut e.locations } else { e.objective_locations.entry(id).or_default() };
+            if added { set.insert(location) } else { set.remove(&location) }
+        };
+        if changed {
+            let (name, arg) = match m.op {
+                0 => ("PublicEventLocationAdded", EventArg::PublicEvent(id)),
+                1 => ("PublicEventLocationRemoved", EventArg::PublicEvent(id)),
+                2 => ("PublicEventObjectiveLocationAdded", EventArg::PublicEventObjective(id)),
+                _ => ("PublicEventObjectiveLocationRemoved", EventArg::PublicEventObjective(id)),
+            };
+            self.fire(name, vec![arg]);
+        }
+    }
+
+    /// Changes the player's stats in an event he is in and fires `PublicEventStatsUpdate`.
+    fn with_event_stats(&self, id: u16, change: impl FnOnce(&mut BTreeMap<u32, u32>)) {
+        let id = u32::from(id);
+        match self.public_events.borrow_mut().get_mut(&id).filter(|e| e.result.is_none()) {
+            Some(e) => change(&mut e.stats),
+            None => return,
+        }
+        self.fire("PublicEventStatsUpdate", vec![EventArg::PublicEvent(id)]);
+    }
+
+    /// 0x0137 (`FUN_1405f3b60`): the player's stats.
+    pub(crate) fn public_event_stats(&self, m: &PublicEventSelfStatsUpdate) {
+        self.with_event_stats(m.public_event_id, |stats| *stats = stat_values(&m.stats));
+    }
+
+    /// 0x013B (`FUN_1405f3bd0`): one of them.
+    pub(crate) fn public_event_stat(&self, m: &PublicEventSingleStatUpdate) {
+        self.with_event_stats(m.public_event_id, |stats| _ = stats.insert(m.stat_enum, m.value));
+    }
+
+    /// The public event objective `id` as the server told it, all zeros in an event the player never joined.
+    pub(crate) fn event_objective(&self, id: u32) -> PublicEventObjective {
+        let Some(row) = self.public_event_tables.objectives.get(&id) else { return Default::default() };
+        let events = self.public_events();
+        events.get(&row.event).and_then(|e| e.objectives.get(&id)).copied().unwrap_or_default()
+    }
+
+    /// `PublicEvent:GetElapsedTime` (`FUN_140689da0`) in milliseconds, 0 for an event never joined.
+    pub(crate) fn event_elapsed(&self, id: u32) -> u32 {
+        let now = self.clock();
+        self.public_events().get(&id).map_or(0, |e| if e.paused { e.paused_at } else { now }.wrapping_sub(e.started))
+    }
+
+    /// Whether the objective is busy (`FUN_1405f7760`): flagged so, or its event's clock is stopped.
+    pub(crate) fn event_objective_busy(&self, id: u32) -> bool {
+        let row = self.public_event_tables.objectives.get(&id);
+        let events = self.public_events();
+        let paused = row.and_then(|r| events.get(&r.event)).is_some_and(|e| e.paused);
+        paused || self.event_objective(id).busy
+    }
+
+    /// `PublicEventObjective:IsHidden` (`FUN_1405f1af0`).
+    pub(crate) fn event_objective_hidden(&self, id: u32) -> bool {
+        let flags = self.public_event_tables.objectives.get(&id).map_or(0, |r| r.flags);
+        flags & OBJECTIVE_HIDDEN != 0 || flags & OBJECTIVE_HIDDEN_BUSY != 0 && self.event_objective_busy(id)
+    }
+
+    /// `PublicEventObjective:GetElapsedTime` (`FUN_14068df30`) in milliseconds: it stands while the objective is busy
+    /// and once it is over.
+    pub(crate) fn event_objective_elapsed(&self, id: u32) -> u32 {
+        let Some(row) = self.public_event_tables.objectives.get(&id) else { return 0 };
+        let events = self.public_events();
+        let Some(event) = events.get(&row.event) else { return 0 };
+        let Some(state) = event.objectives.get(&id) else { return 0 };
+        let now = if event.paused { event.paused_at } else { self.clock() };
+        state.stopped_at.unwrap_or(now).wrapping_sub(state.started)
     }
 
     /// 0x0135 (`FUN_1405f3740`): how many are in the player's team.
@@ -248,13 +480,6 @@ impl Units {
         if let Some(e) = self.public_events.borrow_mut().get_mut(&u32::from(m.public_event_id)) {
             e.team_size = m.joined_team_participant_count;
         }
-    }
-
-    /// The public event objective `id` as the server told it, all zeros in an event the player is not in.
-    pub(crate) fn event_objective(&self, id: u32) -> PublicEventObjective {
-        let Some(row) = self.public_event_tables.objectives.get(&id) else { return Default::default() };
-        let events = self.public_events();
-        events.get(&row.event).and_then(|e| e.objectives.get(&id)).copied().unwrap_or_default()
     }
 
     /// `PublicEventObjective:GetCount` and `GetRequiredCount` (`FUN_14068e110`, `FUN_14068ef30`, `public-events.md` §4.3),
@@ -291,11 +516,18 @@ impl Units {
         })
     }
 
-    /// 0x0136: the event's clock stops or goes on.
+    /// 0x0136 (`FUN_1405f3750`): the event's clock stops or goes on; `PublicEventUpdate`.
     pub(crate) fn public_event_timer(&self, m: &PublicEventTimerUpdate) {
-        if let Some(e) = self.public_events.borrow_mut().get_mut(&u32::from(m.public_event_id)) {
-            e.paused = m.timer_paused;
+        let (id, now) = (u32::from(m.public_event_id), self.clock());
+        match self.public_events.borrow_mut().get_mut(&id).filter(|e| e.result.is_none()) {
+            Some(e) => {
+                e.paused = m.timer_paused;
+                e.started = now.wrapping_sub(m.elapsed_time_ms);
+                e.paused_at = now;
+            }
+            None => return,
         }
+        self.fire("PublicEventUpdate", vec![EventArg::PublicEvent(id)]);
     }
 
     /// 0x013A: the player's team in the event. **PROVISIONAL**: the client also resets the team's own objectives.
@@ -331,9 +563,19 @@ impl Units {
         });
     }
 
-    /// 0x0113 (`vtable + 0xe0`, `FUN_1405f2e90`): leaves the event.
+    /// 0x0113 (`vtable + 0xe0`, `FUN_1405f2e90`): leaves the event; `PublicEventLeave(event, eReason)`. It can come
+    /// after the 0x00AD that takes the player out, which has cleared what was joined, so it fires for any event with a
+    /// row: the client holds one object per row (`FUN_140498a40`). **PROVISIONAL**: that `FUN_1405f2e90`
+    /// fires for an event no longer active is not traced.
     pub(crate) fn public_event_leave(&self, m: &PublicEventLeave) {
-        self.public_events.borrow_mut().remove(&u32::from(m.public_event_id));
+        let id = u32::from(m.public_event_id);
+        match self.public_events.borrow_mut().get_mut(&id) {
+            Some(e) if e.result.is_some() => return,
+            Some(e) => e.result = Some(m.reason),
+            None if !self.public_event_tables.events.contains_key(&id) => return,
+            None => {}
+        }
+        self.fire("PublicEventLeave", vec![EventArg::PublicEvent(id), EventArg::Int(m.reason.into())]);
     }
 
     /// The votes, the active one first (`DAT_140c65980 + 0x30`).
@@ -436,212 +678,88 @@ impl Units {
         self.push_request(ClientRequest::PublicEventCastVote(request));
     }
 
-    /// 0x00D6 (`FUN_1405f3b60`): the event's result.
+    /// 0x00D6 (`FUN_1405f3b60`, `FUN_1405f30a0`, `FUN_14042d230`): the event is over, with the player's final stats;
+    /// `PublicEventEnd(event, eReason, tStats)`, which needs the player's team (`PublicEventTeam.tbl` has no row 0).
     pub(crate) fn public_event_end(&self, m: &PublicEventEnd) {
-        if let Some(e) = self.public_events.borrow_mut().get_mut(&u32::from(m.public_event_id)) {
+        let (id, now) = (u32::from(m.public_event_id), self.clock());
+        let stats = stat_values(&m.self_stats);
+        let team = {
+            let mut events = self.public_events.borrow_mut();
+            let Some(e) = events.get_mut(&id).filter(|e| e.result.is_none()) else { return };
             e.result = Some(m.result);
+            (e.paused, e.paused_at, e.started) = (true, now, now.wrapping_sub(m.elapsed_time_ms));
+            e.stats = stats.clone();
+            e.team
+        };
+        if team == 0 {
+            return;
         }
+        let name = |unit: u32| self.get(unit).map_or(String::new(), |u| u.name.clone());
+        let player = self.player().unwrap_or(0);
+        let participants = m.participants.iter().map(|p| stats_table(&stat_values(&p.stats), name(p.unit_id)));
+        let teams = m.teams.iter().map(|t| stats_table(&stat_values(&t.stats), String::new()));
+        let objectives = m.objectives.iter().map(|o| {
+            let objective = EventArg::PublicEventObjective(o.objective_id.into());
+            EventArg::Table(vec![("peoObjective", objective), ("eStatus", EventArg::Int(o.status.into()))])
+        });
+        let thresholds = m.reward_thresholds.iter().map(|&t| EventArg::Int(t.into()));
+        let t = EventArg::Table(vec![
+            ("arPersonalStats", stats_table(&stats, name(player))),
+            ("arTeamStats", EventArg::List(teams.collect())),
+            ("arParticipantStats", EventArg::List(participants.collect())),
+            ("arObjectives", EventArg::List(objectives.collect())),
+            ("nElapsedTime", EventArg::Int(m.elapsed_time_ms.into())),
+            ("eRewardTier", EventArg::Int(m.reward_tier.into())),
+            ("eRewardType", EventArg::Int(m.reward_type.into())),
+            ("arRewardThresholds", EventArg::List(thresholds.collect())),
+        ]);
+        self.fire("PublicEventEnd", vec![EventArg::PublicEvent(id), EventArg::Int(m.result.into()), t]);
     }
 }
 
-/// A `Game.PublicEvent` object: a `PublicEvent.tbl` id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LuaPublicEvent(pub u32);
-
-fn event_of(v: &Value) -> Option<LuaPublicEvent> {
-    let Value::UserData(ud) = v else { return None };
-    ud.borrow::<LuaPublicEvent>().ok().map(|e| *e)
+/// The stats of a `PublicEventStatSet` by `PublicEventStatType` (`FUN_1405f8c40`): the values are in the order of the
+/// mask's bits, 0 to 13 as they are, then 100 to 103 and the six custom ones from 200.
+fn stat_values(set: &PublicEventStatSet) -> BTreeMap<u32, u32> {
+    let kind = |bit: u32| match bit {
+        0..=13 => bit,
+        14..=17 => 100 + bit - 14,
+        _ => 200 + bit - 18,
+    };
+    let bits = (0..24).filter(|bit| set.stat_bitmask >> bit & 1 != 0);
+    bits.zip(&set.values).map(|(bit, &value)| (kind(bit), value)).collect()
 }
 
-/// `FUN_1405f82a0`: Warplot, the battlegrounds (`2..=6`) and Arena (`10`).
-fn is_pvp_event_type(event_type: u32) -> bool {
-    matches!(event_type, 2..=6 | 10)
-}
-
-impl UserData for LuaPublicEvent {
-    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
-        // 0x140687820. **PROVISIONAL**: equal when both name the same event.
-        m.add_meta_function("__eq", |_, (a, b): (Value, Value)| {
-            Ok(matches!((event_of(&a), event_of(&b)), (Some(a), Some(b)) if a == b))
-        });
-        // 0x1406896f0: the row's name. **PROVISIONAL**: nil without a row.
-        m.add_function("GetName", |lua, this: Value| {
-            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(None) };
-            Ok(u.public_event_tables.names.get(&e.0).cloned())
-        });
-        // FUN_140689a50: a table of the event's visible objectives (vtable `+0x1e8` false), from the joined event
-        // the client manager holds (`FUN_140498a40(DAT_140c65980, id)`); empty without a player, for anything but
-        // an event, or for an event the player has not joined. The joined events' objectives are not kept yet, so
-        // one of those raises the catalogue's error.
-        m.add_function("GetObjectives", |lua, this: Value| {
-            let t = lua.create_table()?;
-            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(t) };
-            if u.player().is_none() || !u.public_events().contains_key(&e.0) {
-                return Ok(t);
-            }
-            Err(mlua::Error::runtime(
-                "PublicEvent:GetObjectives is not implemented for a joined event (client FUN_140689a50)",
-            ))
-        });
-        // FUN_1406899b0: false without a player or for an event not in the client manager (`FUN_140498a40`), else
-        // its vtable `+0x68` (`0x14038c790`), which reads `event + 0x18`: 0x0112's handler (`FUN_1405f2ae0`) sets
-        // it to 1, and refuses an event already active. **PROVISIONAL**: where the client clears it on 0x0113 is
-        // not traced (the leave handler `FUN_1405f2e90` resets the event through vtable `+0xb8`); here a left
-        // event is dropped from the joined events, so it reads false.
-        m.add_function("IsActive", |lua, this: Value| {
-            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(false) };
-            Ok(u.player().is_some() && u.public_events().contains_key(&e.0))
-        });
-        // FUN_14068a500: `{ { tHexes = { Vector2, ... }, tIndicator = Vector3 }, ... }` over the event's locations
-        // (see `path_episode::push_map_regions`), keeping those in this world that share the player's phases (the
-        // same test as `Units::location_in_world`). Empty without a player. An event the player has not joined
-        // uses its row's `worldLocation2Id`; a joined one reads the client manager's event (`FUN_140498a40`,
-        // vtable `+0x158`), whose location list is not kept yet, so it raises an error.
-        m.add_function("GetMapRegions", |lua, this: Value| {
-            let t = lua.create_table()?;
-            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(t) };
-            if u.player().is_none() {
-                return Ok(t);
-            }
-            if u.public_events().contains_key(&e.0) {
-                return Err(mlua::Error::runtime(
-                    "PublicEvent:GetMapRegions is not implemented for a joined event (client FUN_14068a500)",
-                ));
-            }
-            let world = crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get());
-            let locations = u.public_event_tables.locations.get(&e.0).copied().into_iter();
-            let locations = locations.filter(|&l| u.location_in_world(world, l)).collect();
-            crate::path_episode::push_map_regions(lua, &u, &t, locations)?;
-            Ok(t)
-        });
-        // FUN_14068b750: the row's `publicEventTypeEnum` (the manager's event, vtable `+0x28` `0x1405f6df0`), nil
-        // without a player or a row. The manager holds an event per row (`FUN_140498a40`), so one the player has
-        // not joined has its type too.
-        m.add_function("GetEventType", |lua, this: Value| {
-            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(None) };
-            Ok(u.player().and_then(|_| u.public_event_tables.types.get(&e.0).copied()))
-        });
-        // FUN_14068b140: false without a player or for an event not active (vtable `+0x68`, see `IsActive`), else
-        // whether its type is a PvP one (vtable `+0x98`, `FUN_1405f82a0`).
-        m.add_function("HasLiveStats", |lua, this: Value| {
-            let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(false) };
-            let active = u.player().is_some() && u.public_events().contains_key(&e.0);
-            Ok(active && u.public_event_tables.types.get(&e.0).is_some_and(|&t| is_pvp_event_type(t)))
-        });
-        for &(name, addr) in PUBLIC_EVENT_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("PublicEvent:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
-    }
-}
-
-/// The `Game.PublicEvent` methods not built here.
-const PUBLIC_EVENT_NOT_BUILT: &[(&str, u64)] = &[
-    ("RequestScoreboard", 0x140689580),
-    ("GetId", 0x140689920),
-    ("GetObjective", 0x140689c70),
-    ("GetElapsedTime", 0x140689da0),
-    ("GetTotalTime", 0x140689e60),
-    ("GetJoinedTeam", 0x140689f20),
-    ("GetTeamCount", 0x140689fd0),
-    ("GetMapZone", 0x14068a090),
-    ("GetLocations", 0x14068a1a0),
-    ("ShowHintArrow", 0x14068ad40),
-    ("GetTrackedUnits", 0x14068adb0),
-    ("GetLiveStats", 0x14068afb0),
-    ("GetMyStats", 0x14068b1f0),
-    ("GetStatsToDisplay", 0x14068b410),
-    ("GetTrackedSpawns", 0x14068b570),
-    ("GetParentEvent", 0x14068b800),
-    ("GetRewardType", 0x14068b8d0),
-    ("GetRewardThreshold", 0x14068b990),
-    ("ShouldShowOnMiniMapEdge", 0x14050d090),
-    ("GetLiveEvent", 0x14068ba90),
-    ("PrepareInfractionReport", 0x14068bb80),
-    ("GetStat", 0x14068bd60),
-    ("ShouldShowMedalsUI", 0x14068be30),
-    ("IsPriorityDisplay", 0x14068bf30),
-    ("GetEndMessage", 0x14068bff0),
-    ("ShouldUseCustomTracker", 0x14068c220),
+/// The fields a stat table has for `PublicEventStatType` 0 to 13 and 100 to 103.
+const STAT_FIELDS: [(u32, &str); 18] = [
+    (0, "nDamage"),
+    (1, "nHits"),
+    (2, "nHaters"),
+    (3, "nKills"),
+    (4, "nDeaths"),
+    (5, "nHealed"),
+    (6, "nContributions"),
+    (7, "nDamageReceived"),
+    (8, "nHealingReceived"),
+    (9, "nAssists"),
+    (10, "nSaves"),
+    (11, "nOverhealed"),
+    (12, "nOverhealingReceived"),
+    (13, "nMedalPoints"),
+    (100, "nMaxMultiKills"),
+    (101, "nLongestImpulse"),
+    (102, "nLongestLife"),
+    (103, "nKillStreak"),
 ];
 
-/// A `Game.PublicEventObjective` object: a `PublicEventObjective.tbl` id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LuaPublicEventObjective(pub u32);
-
-fn objective_of(v: &Value) -> Option<LuaPublicEventObjective> {
-    let Value::UserData(ud) = v else { return None };
-    ud.borrow::<LuaPublicEventObjective>().ok().map(|o| *o)
+/// One participant's, team's or the player's stats as the addons read them. **PROVISIONAL**: the custom stats of
+/// `PublicEventCustomStat.tbl` are not read, so `arCustomStats` is empty (no dungeon has any).
+pub(crate) fn stats_table(stats: &BTreeMap<u32, u32>, name: String) -> EventArg {
+    let field = |&(kind, field): &(u32, &'static str)| (field, EventArg::Int(stats.get(&kind).map_or(0, |&v| v.into())));
+    let mut fields: Vec<_> = STAT_FIELDS.iter().map(field).collect();
+    fields.push(("strName", EventArg::Str(name)));
+    fields.push(("arCustomStats", EventArg::List(Vec::new())));
+    EventArg::Table(fields)
 }
-
-/// What `read` gives of the objective `this` and its row, nil for anything else.
-fn of_objective<R>(lua: &Lua, this: &Value, read: impl FnOnce(&Units, u32, &PublicEventObjectiveRow) -> R) -> Option<R> {
-    let (id, u) = (objective_of(this)?.0, units(lua)?);
-    let row = u.public_event_tables.objectives.get(&id)?;
-    Some(read(&u, id, row))
-}
-
-impl UserData for LuaPublicEventObjective {
-    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
-        // 0x140687ac0. **PROVISIONAL**: equal when both name the same objective.
-        m.add_meta_function("__eq", |_, (a, b): (Value, Value)| {
-            Ok(matches!((objective_of(&a), objective_of(&b)), (Some(a), Some(b)) if a == b))
-        });
-        // The rest by the row and the state the server told; **PROVISIONAL**: nil without a row.
-        // 0x14068db80, 0x1406900a0, 0x140690160.
-        m.add_function("GetObjectiveId", |lua, this: Value| Ok(of_objective(lua, &this, |_, id, _| id)));
-        m.add_function("GetObjectiveType", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| r.kind)));
-        m.add_function("GetEvent", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| LuaPublicEvent(r.event))));
-        m.add_function("GetCount", |lua, this: Value| {
-            Ok(of_objective(lua, &this, |u, id, _| u.event_objective_counts(id)).flatten().map(|c| c.0))
-        });
-        m.add_function("GetRequiredCount", |lua, this: Value| {
-            Ok(of_objective(lua, &this, |u, id, _| u.event_objective_counts(id)).flatten().map(|c| c.1))
-        });
-        m.add_function("ShowPercent", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| r.shows_percent())));
-        m.add_function("ShowHealthBar", |lua, this: Value| Ok(of_objective(lua, &this, |_, _, r| r.shows_health_bar())));
-        for &(name, addr) in OBJECTIVE_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("PublicEventObjective:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
-    }
-}
-
-/// The `Game.PublicEventObjective` methods not built here.
-const OBJECTIVE_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetDescription", 0x14068d5b0),
-    ("GetShortDescription", 0x14068d8a0),
-    ("GetSpell", 0x14068dc10),
-    ("GetStatus", 0x14068dd50),
-    ("GetNotificationMode", 0x14068de40),
-    ("GetElapsedTime", 0x14068df30),
-    ("GetTotalTime", 0x14068e020),
-    ("GetTeam", 0x14068f140),
-    ("GetOwningTeam", 0x14068f200),
-    ("GetLocations", 0x14068f2f0),
-    ("GetMapRegions", 0x14068f700),
-    ("ShowHintArrow", 0x14068fff0),
-    ("IsBusy", 0x140690250),
-    ("ShouldShowOnMinimap", 0x140690330),
-    ("ShouldShowOnMinimapEdge", 0x140690410),
-    ("GetTrackedUnits", 0x140690500),
-    ("IsHidden", 0x140690730),
-    ("GetCategory", 0x1406907f0),
-    ("ShouldShowRequiredCount", 0x1406908b0),
-    ("GetParentObjective", 0x140690990),
-    ("GetLiveEventName", 0x140690aa0),
-    ("GetLiveEventSummary", 0x140690c20),
-    ("GetMedalPoints", 0x140690e80),
-    ("GetJoinMessage", 0x140690f20),
-    ("GetStartMessage", 0x140691150),
-    ("GetDisplayOrder", 0x140691380),
-    ("GetContestedAreaOwningTeam", 0x14068e420),
-    ("GetContestedAreaRatio", 0x14068e520),
-    ("GetVirtualDepotItems", 0x14068e6c0),
-    ("GetWarplotLocation", 0x14068e970),
-];
 
 /// `PublicEventsLib` (`0x140b76100`): `GetActivePublicEventList`.
 #[derive(Default)]
@@ -692,17 +810,18 @@ impl ApiModule for PublicEventLib {
     fn build(&self, lua: &Lua) -> mlua::Result<Table> {
         let t = lua.create_table()?;
         // `FUN_140688c50`: a list of the manager's active events as `PublicEvent` objects, skipping `LiveEvent` rows
-        // flagged 0x8. Empty when the player is in none; with any, the objects are not built, so it raises.
+        // flagged 0x8. **PROVISIONAL**: in id order.
         t.set(
             "GetActiveEvents",
             lua.create_function(|lua, ()| {
-                let joined = units(lua).is_some_and(|u| !u.public_events().is_empty());
-                if joined {
-                    return Err(mlua::Error::runtime(
-                        "PublicEvent.GetActiveEvents is not implemented for joined events (the PublicEvent object)",
-                    ));
+                let list = lua.create_table()?;
+                let Some(u) = units(lua) else { return Ok(list) };
+                for (&id, event) in u.public_events().iter() {
+                    if event.result.is_none() && u.public_event_tables.events.get(&id) != Some(&true) {
+                        list.raw_push(LuaPublicEvent(id))?;
+                    }
                 }
-                Ok(Value::Table(lua.create_table()?))
+                Ok(list)
             })?,
         )?;
         // FUN_140688eb0: the front vote as `{ strSprite, fTimeRemaining, strTitle, strDescription, arOptions }`, or

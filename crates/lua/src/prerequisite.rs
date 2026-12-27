@@ -365,7 +365,7 @@ impl Units {
                 Some(compare(e.comparison, level, e.value))
             }
             // FUN_1404a0540 (`+0x538`): the player is in public event `objectId` (`event + 0x18`).
-            117 => Some(equality(e.comparison, self.public_events().contains_key(&e.object))),
+            117 => Some(equality(e.comparison, self.in_public_event(e.object))),
             // FUN_1404a0590 (`+0x540`): the status (`objective + 0x10`) of event objective `objectId` is `value`, 0 in an
             // event the player is not in.
             118 => Some(equality(e.comparison, self.event_objective(e.object).status == e.value)),
@@ -380,7 +380,7 @@ impl Units {
             // FUN_1404a0760 (`+0x550`): the player is in event `objectId`, on team `value` (`event + 0xb8`) unless that
             // is 0.
             120 => {
-                let team = self.public_events().get(&e.object).map(|event| event.team);
+                let team = self.public_events().get(&e.object).filter(|event| event.result.is_none()).map(|event| event.team);
                 Some(equality(e.comparison, team.is_some_and(|t| e.value == 0 || t == e.value)))
             }
             // FUN_1404a09d0 (`+0x568`): the event objective's count (`objective + 0x18`), of a checklist (types 4 and

@@ -28,13 +28,15 @@ fn joined_events_are_kept_until_left() {
     let join = PublicEventJoin { public_event_id: 667, joined_team_id: 1, ..Default::default() };
     units.apply(&AnyMessage::PublicEventJoin(join));
     assert_eq!(units.public_events()[&667].team, 1);
-    // The PublicEvent object is not built, so a joined event raises rather than being left out.
-    assert!(rt.eval("t", COUNT).is_err());
+    assert_eq!(format!("{:?}", rt.eval("t", COUNT).unwrap()), "MultiValue([Integer(1)])");
     units.apply(&AnyMessage::PublicEventEnd(PublicEventEnd { public_event_id: 667, result: 1, ..Default::default() }));
     assert_eq!(units.public_events()[&667].result, Some(1));
-    units.apply(&AnyMessage::PublicEventLeave(PublicEventLeave { public_event_id: 667, reason: 0 }));
-    assert!(units.public_events().is_empty());
     assert_eq!(format!("{:?}", rt.eval("t", COUNT).unwrap()), "MultiValue([Integer(0)])");
+    // It ended already: leaving says nothing more.
+    units.drain_ui_events();
+    units.apply(&AnyMessage::PublicEventLeave(PublicEventLeave { public_event_id: 667, reason: 0 }));
+    assert_eq!(units.public_events()[&667].result, Some(1));
+    assert!(units.drain_ui_events().is_empty());
 }
 
 #[test]
@@ -74,11 +76,10 @@ fn objectives_are_empty_for_an_event_not_joined() {
     units.insert(1, UnitState::default());
     units.set_player(Some(1));
     assert_eq!(format!("{:?}", rt.eval("t", "return #E:GetObjectives()").unwrap()), "MultiValue([Integer(0)])");
-    // Joined: the objectives are not kept yet.
+    // Joined with no objectives: still empty.
     let join = PublicEventJoin { public_event_id: 667, joined_team_id: 1, ..Default::default() };
     units.apply(&AnyMessage::PublicEventJoin(join));
-    let err = rt.eval("t", "return E:GetObjectives()").unwrap_err().to_string();
-    assert!(err.contains("not implemented for a joined event"), "{err}");
+    assert_eq!(format!("{:?}", rt.eval("t", "return #E:GetObjectives()").unwrap()), "MultiValue([Integer(0)])");
 }
 
 #[test]
@@ -157,10 +158,10 @@ fn map_regions_are_the_hexes_around_the_events_location() {
     for id in [11, 12, 13] {
         assert_eq!(get(id).unwrap(), "MultiValue([String(\"0\")])", "event {id}");
     }
-    // Joined: the client manager's locations are not kept yet.
-    let join = PublicEventJoin { public_event_id: 10, joined_team_id: 1, ..Default::default() };
+    // Joined: the server's locations join the row's.
+    let join = PublicEventJoin { public_event_id: 13, joined_team_id: 1, location_ids: vec![501, 502], ..Default::default() };
     units.apply(&AnyMessage::PublicEventJoin(join));
-    assert!(get(10).unwrap_err().contains("FUN_14068a500"));
+    assert_eq!(get(13).unwrap(), "MultiValue([String(\"1 | 683,591 @5\")])");
 }
 
 #[test]
@@ -318,4 +319,199 @@ fn an_objectives_counts_go_by_its_type() {
     assert_eq!(counts(PublicEventObjectiveRow { flags: 0x4000, ..kind(5) }, (10, 0, 0.0)), (25, 100));
     assert_eq!(counts(PublicEventObjectiveRow { type_flags: 2, ..kind(20) }, (10, 0, 0.0)), (25, 100));
     assert_eq!(counts(PublicEventObjectiveRow { type_flags: 2, ..kind(0) }, (10, 0, 0.0)), (10, 40));
+}
+
+mod joined {
+    use super::*;
+    use openstar_lua::live_event::{LiveEventRow, LiveEventTables};
+    use openstar_lua::openstar_wire::{
+        PublicEventLocationUpdate, PublicEventObjectiveEntry, PublicEventObjectiveStartNotify,
+        PublicEventObjectiveState, PublicEventObjectiveStateUpdate, PublicEventSelfStatsUpdate,
+        PublicEventSingleStatUpdate, PublicEventStatSet, PublicEventTimerUpdate,
+    };
+    use openstar_lua::public_event::{ObjectiveText, PublicEventObjectiveRow, PublicEventTables};
+    use openstar_lua::UnitState;
+
+    /// Event 5 (timed, medals on Normal) with: 50 a counted main objective, 51 always hidden, 52 hidden while busy and
+    /// timed, 53 a counter of a live event that raises no updates, 54 an inactive one.
+    fn event() -> (LuaRuntime, Rc<Units>) {
+        let row = PublicEventObjectiveRow { event: 5, team: 1, count: 12, ..Default::default() };
+        let objectives = [
+            (50, PublicEventObjectiveRow { display_order: 2, category: 1, ..row }),
+            (51, PublicEventObjectiveRow { flags: 0x200, ..row }),
+            (52, PublicEventObjectiveRow { flags: 0x800, failure_time_ms: 60_000, ..row }),
+            (53, PublicEventObjectiveRow { live_event: 9, ..row }),
+            (54, row),
+        ];
+        let text = |short: &str, join: &str, start: &str| ObjectiveText {
+            short: short.to_string(),
+            other_short: "other".to_string(),
+            join: join.to_string(),
+            start: start.to_string(),
+            ..Default::default()
+        };
+        let tables = PublicEventTables {
+            names: [(5, "Hold".to_string())].into(),
+            events: [(5, false)].into(),
+            flags: [(5, 0x1000)].into(),
+            failure_times: [(5, 90_000)].into(),
+            objectives: objectives.into(),
+            objective_texts: [(50, text("Free them", "Joined", "")), (54, text("Later", "Joined", "Go"))].into(),
+            ..Default::default()
+        };
+        let live = LiveEventRow { flags: 0x8, max_value: 100, ..Default::default() };
+        let live = LiveEventTables { rows: [(9, live)].into(), ..Default::default() };
+        let units = Units::new(Formulas::from_rows([])).with_public_event_tables(tables).with_live_event_tables(live);
+        let units = Rc::new(units);
+        let mut rt = LuaRuntime::new().unwrap();
+        rt.attach_units(Rc::clone(&units));
+        rt.register(PublicEventLib).unwrap();
+        units.insert(1, UnitState { name: "Me".to_string(), ..Default::default() });
+        units.set_player(Some(1));
+        units.set_clock(10_000);
+        units.drain_ui_events();
+        (rt, units)
+    }
+
+    fn entry(objective_id: u16, status: u32, count: u32, is_busy: bool) -> PublicEventObjectiveEntry {
+        let state = PublicEventObjectiveState { status, count, ..Default::default() };
+        PublicEventObjectiveEntry { objective_id, state, is_busy, elapsed_time_ms: 1_000, ..Default::default() }
+    }
+
+    fn join(units: &Units) {
+        units.apply(&AnyMessage::PublicEventJoin(PublicEventJoin {
+            public_event_id: 5,
+            joined_team_id: 1,
+            elapsed_time_ms: 4_000,
+            objectives: vec![
+                entry(50, 1, 3, false),
+                entry(51, 1, 0, false),
+                entry(52, 1, 0, false),
+                entry(53, 1, 0, false),
+                entry(54, 0, 0, false),
+            ],
+            reward_type: 1,
+            reward_thresholds: [1500, 6000, 7600],
+            ..Default::default()
+        }));
+    }
+
+    fn names(units: &Units) -> Vec<&'static str> {
+        units.drain_ui_events().into_iter().map(|e| e.name).collect()
+    }
+
+    fn lua(rt: &LuaRuntime, code: &str) -> String {
+        let code = format!("require 'PublicEvent' local e = PublicEvent.GetActiveEvents()[1] {code}");
+        let values = rt.eval("t", &code).unwrap();
+        let text = |v: &openstar_lua::mlua::Value| v.to_string().unwrap();
+        values.iter().map(text).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn joining_lists_the_event_and_its_shown_objectives() {
+        let (rt, units) = event();
+        join(&units);
+        // Only the active objective with a banner raises the joined message.
+        assert_eq!(names(&units), ["PublicEventStart", "PublicEventObjectiveJoinedMessage"]);
+        units.set_clock(12_500);
+        let event = "return e:GetName(), e:IsActive(), e:GetElapsedTime(), e:GetTotalTime()";
+        assert_eq!(lua(&rt, event), "Hold true 6500 90000");
+        let ids = "local out = {} for _, o in ipairs(e:GetObjectives()) do out[#out + 1] = o:GetObjectiveId() end \
+                   return table.concat(out, ',')";
+        assert_eq!(lua(&rt, ids), "50,52,53,54");
+        let objective = "local o = e:GetObjective(50) return o:GetStatus(), o:GetCount(), o:GetRequiredCount(), \
+                         o:GetShortDescription(), o:GetCategory(), o:GetDisplayOrder(), o:IsHidden(), \
+                         e:GetObjective(51):IsHidden(), e:GetObjective(99)";
+        assert_eq!(lua(&rt, objective), "1 3 12 Free them 1 2 false true nil");
+        // Medals show for the row's difficulty only; before 0x00F1 there is none.
+        let medals = "return e:ShouldShowMedalsUI(), e:GetRewardType(), e:GetRewardThreshold(0), \
+                      e:GetRewardThreshold(1), e:GetRewardThreshold(3)";
+        assert_eq!(lua(&rt, medals), "false 1 0 1500 7600");
+        units.world_settings(&Default::default());
+        assert_eq!(lua(&rt, "return e:ShouldShowMedalsUI()"), "true");
+    }
+
+    #[test]
+    fn objective_updates_and_their_timers() {
+        let (rt, units) = event();
+        join(&units);
+        units.drain_ui_events();
+        let timed = "local o = e:GetObjective(52) return o:GetElapsedTime(), o:GetTotalTime(), o:IsBusy(), o:IsHidden()";
+        units.set_clock(12_000);
+        assert_eq!(lua(&rt, timed), "3000 60000 false false");
+        // Busy, it is hidden and its time stands.
+        units.apply(&AnyMessage::PublicEventObjectiveSnapshot(
+            openstar_lua::openstar_wire::PublicEventObjectiveSnapshot { objective: entry(52, 1, 0, true) },
+        ));
+        assert_eq!(names(&units), ["PublicEventObjectiveUpdate"]);
+        units.set_clock(20_000);
+        assert_eq!(lua(&rt, timed), "1000 60000 true true");
+        // So does it while the event's clock is stopped, and with it the event's time.
+        units.apply(&AnyMessage::PublicEventObjectiveSnapshot(
+            openstar_lua::openstar_wire::PublicEventObjectiveSnapshot { objective: entry(52, 1, 0, false) },
+        ));
+        let paused = PublicEventTimerUpdate { public_event_id: 5, elapsed_time_ms: 9_000, timer_paused: true };
+        units.apply(&AnyMessage::PublicEventTimerUpdate(paused));
+        assert_eq!(names(&units), ["PublicEventObjectiveUpdate", "PublicEventUpdate"]);
+        units.set_clock(30_000);
+        assert_eq!(lua(&rt, timed), "1000 60000 true true");
+        assert_eq!(lua(&rt, "return e:GetElapsedTime()"), "9000");
+        // Done, it stops where it was.
+        let state = |objective_id| {
+            let state = PublicEventObjectiveState { status: 2, count: 12, ..Default::default() };
+            AnyMessage::PublicEventObjectiveStateUpdate(PublicEventObjectiveStateUpdate { objective_id, state })
+        };
+        units.apply(&state(50));
+        units.apply(&state(53));
+        // The live event's counter is silent.
+        assert_eq!(names(&units), ["PublicEventObjectiveUpdate"]);
+        let done = "local o = e:GetObjective(50) return o:GetStatus(), o:GetCount()";
+        assert_eq!(lua(&rt, done), "2 12");
+        // A start banner only for a row with its text.
+        for objective_id in [50, 54] {
+            let start = PublicEventObjectiveStartNotify { objective_id };
+            units.apply(&AnyMessage::PublicEventObjectiveStartNotify(start));
+        }
+        assert_eq!(names(&units), ["PublicEventObjectiveStartMessage"]);
+    }
+
+    #[test]
+    fn locations_and_stats() {
+        let (rt, units) = event();
+        join(&units);
+        units.drain_ui_events();
+        let add = |target_id, op| {
+            let m = PublicEventLocationUpdate { target_id, op, world_location_id: 700 };
+            AnyMessage::PublicEventLocationUpdate(m)
+        };
+        units.apply(&add(5, 0));
+        units.apply(&add(5, 0));
+        units.apply(&add(50, 2));
+        units.apply(&add(50, 3));
+        let expected = ["PublicEventLocationAdded", "PublicEventObjectiveLocationAdded", "PublicEventObjectiveLocationRemoved"];
+        assert_eq!(names(&units), expected);
+        // Damage (bit 0), deaths (bit 4) and the medal points (bit 13).
+        let set = PublicEventStatSet { stat_bitmask: 0x2011, values: vec![900, 2, 375] };
+        let stats = PublicEventSelfStatsUpdate { public_event_id: 5, stats: set };
+        units.apply(&AnyMessage::PublicEventSelfStatsUpdate(stats));
+        let one = PublicEventSingleStatUpdate { public_event_id: 5, stat_enum: 13, value: 500 };
+        units.apply(&AnyMessage::PublicEventSingleStatUpdate(one));
+        assert_eq!(names(&units), ["PublicEventStatsUpdate", "PublicEventStatsUpdate"]);
+        let mine = "local s = e:GetMyStats() return e:GetStat(13), e:GetStat(4), s.nDamage, s.nDeaths, s.strName, \
+                    #s.arCustomStats";
+        assert_eq!(lua(&rt, mine), "500 2 900 2 Me 0");
+    }
+
+    #[test]
+    fn leaving_after_the_world_change_still_tells_the_addons() {
+        let (rt, units) = event();
+        join(&units);
+        units.change_world(990);
+        assert!(units.public_events().is_empty());
+        units.drain_ui_events();
+        let leave = AnyMessage::PublicEventLeave(PublicEventLeave { public_event_id: 5, reason: 0 });
+        units.apply(&leave);
+        assert_eq!(names(&units), ["PublicEventLeave"]);
+        assert_eq!(format!("{:?}", rt.eval("t", COUNT).unwrap()), "MultiValue([Integer(0)])");
+    }
 }
