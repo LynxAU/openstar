@@ -305,8 +305,6 @@ impl WorldCamera {
     }
 
     /// Place the eye for a frame, once the figure has moved (`FUN_1405d0300`).
-    ///
-    /// **PROVISIONAL**: a sphere is swept where the client sweeps a box.
     pub fn follow<W: TriangleSource>(&mut self, dt: f32, set: &CameraSettings, at: &Surroundings<W>) {
         let smooth = 1.0 - left_after(dt, SMOOTH_HALF_LIFE);
         self.eased_offset += (self.offset - self.eased_offset) * smooth;
@@ -443,8 +441,9 @@ fn ground_clearance(distance: f32, radius: f32) -> f32 {
 /// the shape at the focus is wider than a figure's gap to a wall it stands by, so that wall would never stop it: a
 /// thin sweep along the same line finds it, and the shape is held its own size short of that.
 ///
-/// **PROVISIONAL**: ours. The client sweeps a box (`FUN_1405d0300`); what it does with one that starts in a wall
-/// was not read.
+/// **PROVISIONAL**: ours. The client's sphere goes nowhere when it sets off into what it touches (`FUN_1407b80b0`), but it
+/// is small enough, for a near plane of 0.1 m, not to touch the wall a figure stands by; ours would close up on the figure
+/// at every wall.
 fn reach<W: TriangleSource>(world: &W, radius: f32, from: Vec3, to: Vec3) -> Option<f32> {
     const THIN: f32 = 0.02;
     let length = from.distance(to).max(1e-6);

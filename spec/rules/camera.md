@@ -149,7 +149,11 @@ With `D` asked for, `d` shown and `c` what obstacles left, each frame:
 
 ## 7. Keeping out of the world (`FUN_1405d0300`)
 
-- The camera is a box as large as the distance to the near plane's corners. `[code]`
+- The camera is a sphere: its radius `r` is the distance to the near plane's corners. It is swept by physics
+  controllers of the mover's kind (`world + 0x6fc8..0x6fd8`, made by `FUN_1407b6140`, swept by `FUN_1407bc6b0`), whose
+  shape is given as a box, here `−r` to `r` each way, and is the ellipsoid in it (`FUN_1407b6330`). `[code]`
+- As for the mover, a triangle whose back faces the sphere's centre is not met (`FUN_1407b6f20`), and a sweep that
+  sets off into something it touches goes nowhere (`FUN_1407b80b0`), which brings the camera to its focus. `[code]`
 - **What it is kept out of.** Its sweeps query the world with flags `0x4011`: the terrain, units, and the props'
   *drawn* triangles, not what a mover collides with (`0x4041`). A placed prop answers with 2 unless its placement has
   flag `0x20` (`FUN_140379200`, vtable `+0x110`): small plants have it and do not stop the camera. A model then gives
@@ -171,10 +175,10 @@ With `D` asked for, `d` shown and `c` what obstacles left, each frame:
   the terrain when the eye is not below it (`0x1403866ca`) and the quad is no hole, or a prop or structure that collides with a
   mover (`0x4041`), whichever is nearest. Terrain above the eye does not count, so in a room under the land the eye stays
   behind the figure; under a hill it is the sweeps that stop it. Closer than 4 m the
-  clearance eases down, to the box's size within 1 m: with `r` that size, `r + (0.8 − r) / 2 * (sin(x) + 1)`, where
+  clearance eases down, to `r` within 1 m: `r + (0.8 − r) / 2 * (sin(x) + 1)`, where
   `x` is `(d − 2) * π/4` from 2 m on and `(d − 1) * π/2 − π/2` below. `[code]`
 - **Water** (`0x1405d1df0` on). Where the surface under or over the eye is above the ground there, the eye is kept `normal.y × r`
-  off it, `r` the box's size, on the side it is on; with something in the way (flags `0x4011`) it goes to the other side. `[code]`
+  off it, on the side it is on; with something in the way (flags `0x4011`) it goes to the other side. `[code]`
 - The lift does not turn the view: the look direction stays that of the angles. `[code]`
 
 ## 8. Lean and shake
@@ -240,7 +244,10 @@ Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except 
   `mouseLookWhilePositionalAOESpell` does nothing; a passenger does not move;
 - an effect of type 2 on the vehicle the player rides does not play, nor one that finds its seven channels taken;
 - the camera of a passenger does not lean with the vehicle;
-- a sphere is swept instead of the box, sized for our near plane (0.25 m) in a 16:9 window;
+- the sphere is sized for our near plane (0.25 m, the client's is 0.1) in a 16:9 window. So it can touch the wall a
+  figure stands by, where the client's does not, and a thin sweep finds that wall instead of the rule for what it
+  touches;
+- it meets triangles from behind too, which the client's does not;
 - the figure is hidden while the distance shown is below 1 m: how the client hides it in first person is not traced;
 - the dead only look around;
 - the cursor is hidden while either mouse action is down, and put back where it was as it strays.
