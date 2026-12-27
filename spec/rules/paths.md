@@ -278,7 +278,7 @@ related_opcodes:
 
 This document specifies the **client-side rules, mission state machines, distance/ratio formulas, table relationships, and UI contracts** for all four Player Paths (**Soldier `0`, Settler `1`, Scientist `2`, Explorer `3`**) and the shared **Datacube / Lore** subsystem in `WildStar64.exe` (Build 16042). Where `protocol/*.md` specifies wire message codecs, those wire layouts are authoritative; this file specifies the client rules that consume and drive them. Every claim carries an explicit provenance tag (`[code]`, `[table]`, `[lua]`, `[candidate]`, `[unproven]`) per [README.md](README.md).
 
-**In Openstar**: `openstar-lua`'s `path`, `path_episode`, `settler_hub`, `soldier_event` and `datacube`; what each leaves out is in its module docs. Unlike the client, `settler_hub` takes a hub's missions of types `0x1B` and `0x15` by their own `objectId` (§2.1).
+**In Openstar**: `openstar-lua`'s `path`, `path_episode`, `settler_hub`, `soldier_event` and `datacube`; what each leaves out is in its module docs.
 
 ---
 

@@ -175,6 +175,9 @@ pub struct PathData {
     /// The manager's depots (`+0x88`): `PathSettlerImprovementGroup.tbl` `creature2IdDepot` to its
     /// `pathSettlerHubId`, for the rows with a depot and without flag 1.
     pub settler_depots: HashMap<u32, u32>,
+    /// The hub of each scout and infrastructure mission's object, by mission type and `objectId`:
+    /// `PathExplorerArea.pathSettlerHubId` (0x1b) and `PathSettlerInfrastructure.pathSettlerHubId00` (0x15).
+    pub settler_mission_hubs: HashMap<(u32, u32), u32>,
     /// `PathSettlerImprovementGroup.tbl` by ID.
     pub settler_groups: HashMap<u32, crate::settler_hub::SettlerImprovementGroupRow>,
     /// `PathSettlerMayor.tbl` (mission type 0x19) and `PathSettlerSheriff.tbl` (0x1a) by mission type and ID.

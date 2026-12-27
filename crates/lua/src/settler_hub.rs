@@ -36,7 +36,7 @@
 use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
 use openstar_wire::{SettlerDepotOpen, SettlerHubValues, SettlerInfrastructureUpdate};
 
-use crate::path_episode::LuaPathMission;
+use crate::path_episode::{LuaPathMission, PathMissionRow};
 use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
 
@@ -116,19 +116,29 @@ const PERCENT: f32 = 0.01;
 const MAX_ZONE_DEPTH: usize = 64;
 
 impl crate::path_episode::PathData {
-    /// `hub + 0x70` (`FUN_140494f70`): the missions whose `objectId` is the hub, by type 0x13, 0x1b, 0x15, each type
-    /// in ID order, of those the static data has (`FUN_140491c60`).
+    /// `hub + 0x70` (`FUN_140494f70`): the missions the static path data files under the hub (the multimap at
+    /// `+0x110`, `spec/rules/paths.md` §1.5), by type 0x13, 0x1b, 0x15, each type in table order (the missions are
+    /// kept by ID, which is `PathMission.tbl`'s order), of those the static data has (`FUN_140491c60`).
     pub fn hub_missions(&self, hub: u32) -> Vec<u32> {
         let mut out = Vec::new();
         for ty in HUB_MISSION_TYPES {
             out.extend(
                 self.missions
                     .iter()
-                    .filter(|(&id, m)| m.mission_type == ty && m.object_id == hub && self.mission(id).is_some())
+                    .filter(|(&id, m)| m.mission_type == ty && self.mission_hub(m) == hub && self.mission(id).is_some())
                     .map(|(&id, _)| id),
             );
         }
         out
+    }
+
+    /// The key a mission has in that multimap: its `objectId`, but for a scout (0x1b) or infrastructure (0x15) mission
+    /// the hub of its area or infrastructure (`0x1404911c0..0x14049124b`), 0 without one.
+    fn mission_hub(&self, m: &PathMissionRow) -> u32 {
+        match m.mission_type {
+            0x15 | 0x1b => self.settler_mission_hubs.get(&(m.mission_type, m.object_id)).copied().unwrap_or(0),
+            _ => m.object_id,
+        }
     }
 }
 
