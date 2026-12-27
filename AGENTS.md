@@ -70,7 +70,7 @@ the root `Cargo.toml` `[workspace.dependencies]`; crates use `dep.workspace = tr
 - `ARCHITECTURE.md`: RE findings and how they map to the code (transport,
   framing, crypto, STS, world connection, renderer).
 - `docs/ARCHIVE_FORMAT.md`: `.index`/`.archive` format.
-- `docs/WORLD_LOADING.md`: what `ServerChangeWorld` carries and how the client turns
+- `docs/WORLD_LOADING.md`: what 0x00AD WorldEntryPrepare carries and how the client turns
   a world id into files (World.tbl, `.map`, `.area` tiles, loading screen).
 - `docs/CHARACTERS.md`: how appearance data resolves to models and textures, then
   the open character rendering issues, plus debugging tips.
@@ -85,7 +85,7 @@ the root `Cargo.toml` `[workspace.dependencies]`; crates use `dep.workspace = tr
   `python tools/gen_server_opcodes.py docs/SERVER_OPCODES_TODO.md` instead of
   hand-editing the table, and tick boxes when you implement an opcode.
 - `docs/LUA_API.md`: the client's embedded Lua (5.1.4 + sandbox), how natives are
-  registered, addon lifecycle, event dispatch and the PreGame minimum API. The
+  registered, addon lifecycle, event dispatch, and what each native we built does and leaves out. The
   full generated catalogue is `docs/lua_api_catalogue.md`; regenerate it with
   the scripts in `tools/lua_api/` (commands in `docs/LUA_API.md`).
 - `docs/LUA_NATIVES_TODO.md`: the library natives, in-game globals and object methods as a roadmap, each ticked when built, with how often the stock
@@ -93,9 +93,9 @@ the root `Cargo.toml` `[workspace.dependencies]`; crates use `dep.workspace = tr
   `cargo run -p openstar-client -- --gen-natives-todo docs/LUA_NATIVES_TODO.md` (needs the game data) instead of
   hand-editing it, after building natives. The headless `unbuilt` command lists the same natives in a live session.
 - `docs/CONTROLS.md`: how a key reaches the game through the client's bindings, the input actions we do not act on
-  yet, saving rebinds, and the recommended order.
-- `docs/OPTIONS_SETTINGS.md`: how the Options screen's console variables are to reach the game: the shared
-  plumbing, saving and loading, what each setting drives, and the recommended order.
+  yet, and saving rebinds.
+- `docs/OPTIONS_SETTINGS.md`: how the Options screen's console variables reach the game: the shared plumbing,
+  saving and loading, what each setting drives, and which nothing acts on yet.
 - `tools/frida/`: Frida scripts for capturing the real client's traffic.
 
 Update these docs when your change confirms, corrects or extends what they say.
@@ -105,7 +105,9 @@ address, `spec/` file, or verified against real data).
 ## Provenance (clean room)
 
 Everything in this repository is derived only from the client binary (`WildStar64.exe`, build 16042), the client's
-data files, its stock Lua addons and form XML, and captures or screenshots of an unmodified client.
+data files, its stock Lua addons and form XML, and captures or screenshots of an unmodified client. Public combat
+logs of the retail servers and the players' guides and addons for the live game may stand for what the retail game
+did (`[retail-log]`, `[retail-addon]`), not for how the client works.
 
 Do not read, port or cite third-party server emulators, asset viewers or other
 reimplementations, and do not describe what "a server" or "another project"
@@ -129,7 +131,7 @@ cargo clippy --workspace
 
 cargo run -p openstar-client                                  # GUI client (reads config/client.toml)
 cargo run -p openstar-net  --example handshake [-- host port] # headless handshake probe
-cargo run -p openstar-vfs  --example vfs_ls -- <Patch dir> [path|grep:<s>|tblgrep:<table>|text:<id>,...|props:<map>|terrain:<map>[@x,z]|<s>] [out]
+cargo run -p openstar-vfs  --example vfs_ls -- <Patch dir> [path|grep:<s>|tblgrep:<table>|text:<id>,...|props:<map>|terrain:<map>[@x,z]|water:<map>|<s>] [out]
 cargo run -p openstar-vfs  --example m3_lut -- <Patch dir> <vfs path>
 ```
 
@@ -154,7 +156,7 @@ The renderer and the world can be checked without anyone looking at the screen: 
 renders a frame and exits, `openstar --headless` enters the world with no window, and `OPENSTAR_WORLD` enters one
 with no server. Every switch, dump mode and profiler is in `docs/agents/debugging.md`.
 
-Live-server testing needs the test server on the LAN (`192.168.1.11` by default);
+Live-server testing needs the test server (the address in `config/client.toml`);
 the user provides test credentials. Don't hard-code credentials in source or tests.
 
 ## Conventions

@@ -153,7 +153,7 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // 0x1406c20f0.
     m.add_method("GetZoomLevel", |lua, this, _args: Variadic<Value>| with_map(lua, this.0, |m| m.zoom));
-    // FUN_1406c2140, and 0x1406c21a0, which is not read (**PROVISIONAL**: the same the other way).
+    // FUN_1406c2140, and 0x1406c21a0 the other way.
     for (name, step) in [("ZoomIn", -ZOOM_STEP), ("ZoomOut", ZOOM_STEP)] {
         m.add_method(name, move |lua, this, _args: Variadic<Value>| {
             with_map(lua, this.0, |m| m.zoom = (m.zoom + step).clamp(-1.0, 1.0)).map(|_| ())

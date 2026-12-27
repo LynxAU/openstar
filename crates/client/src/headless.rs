@@ -7,7 +7,7 @@
 //! Verification uses the server's `!where` chat command (a test-server
 //! command, not part of the client): it replies on the System channel with the
 //! position the server holds for the player, and that position is the one our
-//! `ClientEntityCommand`s update. `verify` walks a few metres and checks that
+//! 0x0637 ClientUnitCommands update. `verify` walks a few metres and checks that
 //! the server's position followed.
 //!
 //! What is real and what is not:
@@ -408,7 +408,7 @@ struct Session {
     move_speed_sent: Option<u32>,
     /// The zone told to the server.
     zone_report: ZoneReport,
-    /// Our unit (ServerPlayerChanged).
+    /// Our unit (0x019B AssignLocalPlayer).
     unit: Option<u32>,
     /// The units the server has registered, kept from its unit messages.
     units: Rc<Units>,
@@ -418,7 +418,7 @@ struct Session {
     cast_target: u32,
     /// Which combat events to print.
     combat_log: CombatLog,
-    /// Whether we control our unit (ServerMovementControl names it).
+    /// Whether we control our unit (0x0636 SetControlledUnit names it).
     control: bool,
     world_id: u32,
     /// What `GameLib` reports of the session.
@@ -578,7 +578,7 @@ impl Session {
         }
     }
 
-    /// Pump events until `ServerPlayerEnteredWorld`; `load_ui` is called once the first 0x00AD is taken.
+    /// Pump events until 0x0061 WorldEntered; `load_ui` is called once the first 0x00AD is taken.
     fn wait_in_world(&mut self, load_ui: &mut dyn FnMut()) -> anyhow::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
@@ -639,7 +639,7 @@ impl Session {
             NetEvent::RealmId(id) => self.info.realm_id.set(id),
             NetEvent::ChangeWorld(cw) => {
                 println!(
-                    "ServerChangeWorld: world {} at {} yaw {:.3}",
+                    "0x00AD WorldEntryPrepare: world {} at {} yaw {:.3}",
                     cw.world_id,
                     fmt_pos(cw.position),
                     cw.yaw

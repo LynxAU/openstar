@@ -171,10 +171,9 @@ margins of the `CRB_TooltipBasic` template; raw text in the font `CRB_InterfaceS
   buttons below its list). Openstar does it when it draws the next frame.
 - Openstar places a following window again when anything of its own changes, also its text or visibility; the client
   only when its anchors do.
-
 - `[unproven]` When the client drops an ActionBarButton's tooltip after its shortcut changes. Openstar drops it when the
   button's icon changes.
 - `[unproven]` What clears the CashWindow's flag; taken to be a change of its amounts.
 - `[unproven]` `AppendText`'s default colour (`DAT_140c777d0`).
 - Not built: images and tables in documents, the grid cells' own documents and cut-off text, the macro, pet command and
-  item shortcut types, the bag, buff and `0x140b70e40` windows, the name of the prop under the mouse.
+  item shortcut types, the `0x140b70e40` window, the name of the prop under the mouse.

@@ -1,5 +1,5 @@
 ---
-title: Quest-State Phasing, Plane Shifts, Group Visibility & Environment Triggers (Phase 1)
+title: Quest-State Phasing, Plane Shifts, Group Visibility & Environment Triggers
 status: derived
 date: 2026-11-19
 client_functions:
@@ -108,9 +108,9 @@ related_opcodes:
   - 0x08AC
 ---
 
-# Quest-State Phasing, Plane Shifts, Group Visibility, and Environment Triggers (Phase 1)
+# Quest-State Phasing, Plane Shifts, Group Visibility, and Environment Triggers
 
-This document specifies how `WildStar64.exe` (Build 16042) determines what each player sees in the world as quests, spells, and story vignettes progress, which Phase-1 (`L1–22`) episodes use phasing (with a complete worked case study of the Galeras **Q4508 *Taken Away*** Pell raid at the XAS Forward Camp), and the exact packet sequences the server must send when a quest step changes a player's phase.
+This document specifies how `WildStar64.exe` (Build 16042) determines what each player sees in the world as quests, spells, and story vignettes progress, which `L1–22` episodes use phasing (with a complete worked case study of the Galeras **Q4508 *Taken Away*** Pell raid at the XAS Forward Camp), and the exact packet sequences the server must send when a quest step changes a player's phase.
 
 ---
 
@@ -149,7 +149,7 @@ WildStar splits "per-player world state" across **five distinct mechanisms** —
 
 ### 2.2 `WorldLocation2.tbl` `phases` Filtering (`world + 0x674c`) `[code][table]`
 
-`WorldLocation2.tbl` (**33,396** rows) has layout `+0x00 ID`, `+0x04 radius`, `+0x08 maxVerticalDistance`, `+0x10..+0x18 position[3]`, `+0x1c..+0x24 facing[3]`, `+0x28 worldId` (`u32`), `+0x2c worldZoneId` (`u32`), and **`+0x30 phases` (`u32` bitmask)** `[code][table]`.
+`WorldLocation2.tbl` (**33,396** rows) has layout `+0x00 ID`, `+0x04 radius`, `+0x08 maxVerticalDistance`, `+0x0c..+0x14 position0..2`, `+0x18..+0x24 facing0..3`, `+0x28 worldId` (`u32`), `+0x2c worldZoneId` (`u32`), and **`+0x30 phases` (`u32` bitmask)** `[code][table]`.
 
 Every `WorldLocation2` resolver in `WildStar64.exe` tests **`world + 0x674c` (`occupied_phase_mask`, never `visible_phase_mask` and never `worldZoneId`)** via:
 $$\text{match}(\text{wl2}) \iff \bigl(\text{wl2.worldId} == \text{world->GetWorldId()}\bigr) \land \bigl((\text{wl2.phases} \mathbin{\&} \text{*(uint32 *)(world + 0x674c)}) \neq 0\bigr)$$
@@ -172,12 +172,12 @@ $$\text{match}(\text{wl2}) \iff \bigl(\text{wl2.worldId} == \text{world->GetWorl
 - `0x00000001` (base Phase `0` only): **4,847** rows (`14.5%`).
 - `0x00000000` (disabled/never matches): **2** rows.
 - **Non-trivial phased masks (`786` rows):**
-  - **Exclude-raid/vignette masks** (hide normal town quest pins while the player is inside a Phase-1 `0x2` raid vignette!): `0x000FFFFD` (`432` rows across Algoroc & Galeras, all phases `0..19` *except* Phase `1`), `0x0000FFFD` (`3` rows in Northern Wilds Ancient Tower & Algoroc Silo 14), `0x000000FD` (`1` row in Tremor Ridge).
-  - **Specific vignette or post-progression masks:** `0x00000010` (Phase `4` only, `52` rows), `0x00000004` (Phase `2` only, `48` rows, e.g. Northern Wilds `Q5582`/`Q5610`), `0x00040000` (Phase `18`, `29` rows), `0x00000201` (Phases `{0, 9}`, `18` rows, Stormwing Fortress), `0x00000005` (Phases `{0, 2}`, `18` rows, XAS Forward Camp / Gallow / Whitevale), `0x000FFFFF` (`17` rows), `0x00000021` (Phases `{0, 5}`, `12` rows, Galeras Tempest Refuge), `0x0000FFFF` (`12` rows), `0x00080001` (`6` rows), `0x00010001` (`6` rows), `0x0000000D` (Phases `{0, 2, 3}`, `2` rows, XAS Forward Camp `WL#12335`), `0x00000011` (Phases `{0, 4}`, `3` rows, Algoroc Excavation Base Camp / Belle's Field Lab), `0x00000080` (Phase `7` only, `1` row, Galeras Sandswept Pass `WL#12393`) `[table]`.
+  - **Exclude-raid/vignette masks** (hide normal town quest pins while the player is inside a phase 1 (`0x2`) raid vignette!): `0x000FFFFD` (`432` rows across Algoroc & Galeras, all phases `0..19` *except* Phase `1`), `0x0000FFFD` (`5` rows in Northern Wilds Ancient Tower & Algoroc Silo 14), `0x000000FD` (`18` rows, `6` of them in Algoroc).
+  - **Specific vignette or post-progression masks:** `0x00000010` (Phase `4` only, `52` rows), `0x00000004` (Phase `2` only, `48` rows, e.g. Northern Wilds `Q5582`/`Q5610`), `0x00040000` (Phase `18`, `29` rows), `0x00000201` (Phases `{0, 9}`, `18` rows, Stormwing Fortress), `0x00000005` (Phases `{0, 2}`, `18` rows, XAS Forward Camp / Gallow / Whitevale), `0x000FFFFF` (`46` rows), `0x00000021` (Phases `{0, 5}`, `12` rows, Galeras Tempest Refuge), `0x0000FFFF` (`23` rows), `0x00080001` (`10` rows), `0x00010001` (`7` rows), `0x0000000D` (Phases `{0, 2, 3}`, `3` rows, XAS Forward Camp `WL#12335`), `0x00000011` (Phases `{0, 4}`, `6` rows, Algoroc Excavation Base Camp / Belle's Field Lab), `0x00000080` (Phase `7` only, `1` row, Galeras Sandswept Pass `WL#12393`) `[table]`.
 
 ### 2.3 `PrerequisiteType` `24` & `25` (`world + 0x6750`, Bit-Index Test) `[code][table]`
 
-In `CPrerequisite::EvalSingle` (`FUN_1404a2100`, `vtable 0x140b67740`), both **`PrerequisiteType 24`** (`vtable + 0x290`, error text `78871`) and **`PrerequisiteType 25`** (`vtable + 0x298`, error text `78872`) dispatch to **`0x14049e640(this, unit, comparison, value)`** (`134` `Prerequisite.tbl` rows / `145` condition slots total; `144` use Type `24`, `1` uses Type `25`) `[code][table]`:
+In `CPrerequisite::EvalSingle` (`FUN_1404a2100`, `vtable 0x140b67740`), both **`PrerequisiteType 24`** (`vtable + 0x290`, error text `78871`) and **`PrerequisiteType 25`** (`vtable + 0x298`, error text `78872`) dispatch to **`0x14049e640(this, unit, comparison, value)`** (`134` `Prerequisite.tbl` rows / `145` condition slots total; `97` use Type `24`, `48` Type `25`) `[code][table]`:
 
 ```c
 // 0x14049e640 — PrerequisiteType 24 & 25 on client
@@ -190,21 +190,23 @@ return false;
 
 - **Value encoding (`[code]`):** `value` is a **bit index `0..31`** (`BT` instruction), *not* a bitmask (`val = 0` tests `0x1`, `val = 1` tests `0x2`, `val = 2` tests `0x4`, `val = 3` tests `0x8`, `val = 4` tests `0x10`).
 - **Client vs. server parameters (`[code][candidate]`):** On the client, `0x14049e640` ignores `unit` and `objectId` and always tests the local player's `visible_phase_mask` (`world + 0x6750`). On the server, `24` vs `25` likely distinguishes caster/player phase vs target unit phase (`[candidate]`, unproven on client).
-- **Client-side `.tbl` consumers of `PrerequisiteType 24` `[table]`:**
+- **`.tbl` rows whose prerequisite is of `PrerequisiteType 24` `[table]`:**
   - `ClientEvent.tbl`: `#62` (`PvP Asteroid`, Phase `1`) and `#271` (`WS0 - Q9792 Skybox Change`, Phase `2`).
   - `Quest2.tbl`: `#4978` and `#4982` (`prerequisiteIdAltReceiver00 = 5575`, Phase `4`).
   - `CommunicatorMessages.tbl`: `#7450` (`prerequisiteId = 1410`, Phase `2`).
-  - `Creature2.tbl`: `22` NPCs on `prerequisiteIdPriority00..02` (including **10 XAS Forward Camp NPCs** using `Prereq #26414` `T24 val = 3` to play celebration sequence `5555` in Phase `3`!), `1` prop on `prerequisiteIdAnimState` (`#63568`), and `3` rows on server-evaluated `prerequisiteIdVisibility` (`#33799`, `#46746`, `#61926`, plus `53` nested via `PrerequisiteType 11` sub-prerequisites).
-  - `Spell4.tbl`: `prerequisiteIdCasterCast` (`#85609`, `#85729`), `prerequisiteIdCasterPersistence` (`#66616`), `prerequisiteIdTargetCast` (`#75550`), `prerequisiteIdTargetPersistence` (`#77359`, `#86950`, `#87795`), and `prerequisiteIdAoeTarget` (`#75526`, `#75575`).
+  - `Creature2.tbl`: `28` NPCs on `prerequisiteIdPriority00..02` (including **10 XAS Forward Camp NPCs** using `Prereq #26414` `T24 val = 3` to play celebration sequence `5555` in Phase `3`!), `1` prop on `prerequisiteIdAnimState` (`#63568`), and `3` rows on server-evaluated `prerequisiteIdVisibility` (`#33799`, `#46746`, `#61926`).
+  - `Spell4.tbl`: `prerequisiteIdCasterCast` (`#85609`, `#85729`), `prerequisiteIdCasterPersistence` (`#66616`), `prerequisiteIdTargetCast` (`#75550`, `#87901`), `prerequisiteIdTargetPersistence` (`#77359`, `#86950`, `#87795`), `prerequisiteIdAoeTarget` (`#75526`) and `prerequisiteIdAoePreferredTarget` (`#75575`).
+  - `Spell4Effects.tbl`: `prerequisiteIdCasterApply` (`2` rows), `prerequisiteIdTargetApply` (`10`), `prerequisiteIdTargetPersistence` (`15`). `VisualEffect.tbl`: `prerequisiteId` (`8` rows).
+- **Of `PrerequisiteType 25` `[table]`:** `VisualEffect.tbl` `prerequisiteId` (`15` rows) and `Spell4Effects.tbl` `prerequisiteIdTargetPersistence` (`6` rows).
 
-### 2.4 `SpellEffectType 34` (`ChangePhase`, `163` Rows) `[code][table][candidate]`
+### 2.4 `SpellEffectType 34` (`ChangePhase`, `161` Rows) `[code][table][candidate]`
 
 In `CSpellEffect` factory `FUN_140718120`, effect type **`34` (`0x22`, `ChangePhase`)** hits the `default:` branch and allocates a base no-op `CSpellEffect` (`0x150` bytes) — **spell-driven phase shifts are executed 100% on the server**, which updates the target player's phase state and sends `S2C 0x0171` `[code]`.
 
-Across all **163** `Spell4Effects.tbl` rows with `effectType == 34` (`26` in Phase-1 content) `[table][candidate]`:
+Across all **161** `Spell4Effects.tbl` rows with `effectType == 34` `[table][candidate]`:
 - **`dataBits00`** (`int32`): **`player_phase_mask` (`occupied`)** bits to set/apply (e.g. `1 = 0x1` Base Phase 0, `2 = 0x2` Phase 1 / Flux, `4 = 0x4` Phase 2, `5 = 0x5` `{0, 2}`, `16 = 0x10` Phase 4). In asymmetric spy/vision spells, `dataBits00` differs from `dataBits01` — e.g. `Spell 61285` (*Transimulator Synchronization*) `db = [5, 1, 0, 0]`, `Spell 62696` (*Signal Symbiotes*) `db = [1, 4, 0, 0]`, `Spell 72278` `db = [0, 2, 0, 0]` `[table][candidate]`.
 - **`dataBits01`** (`int32`): **`visible_phase_mask` (`visible`)** bits to set/apply `[table][candidate]`.
-- **`dataBits02` / `dataBits03`** (`int32`): `0` on simple phase-replace/aura spells (`146` rows, where applying an aura adds/sets `[d0, d1]` for `duration` ms and aura expiry restores the player's underlying quest phase), or explicit mask modifiers on persistent/multi-tier phase spells (`17` rows), e.g. *Space Madness* sanity tiers `44759..44761` (`[3, 3, 12, 12]`, `[5, 5, 10, 10]`, `[9, 9, 6, 6]`, setting `{0,1}`/`{0,2}`/`{0,3}` while clearing the other sanity bits) or bitwise complement masks like `Spell 35458` (*Harehollow Shroom Shrinkage*, `[1, 1, -1026, -1026]`, where `-1026 = ~0x402`) and `Spell 83379` (`[5, 5, -6, -6]`, where `-6 = ~0x5`) `[table][candidate]`. Exact server bit-combining operator between `(d2, d3)` positive clear-masks vs negative AND-masks is `[unproven]` on the client.
+- **`dataBits02` / `dataBits03`** (`int32`): `0` on simple phase-replace/aura spells (`144` rows, where applying an aura adds/sets `[d0, d1]` for `duration` ms and aura expiry restores the player's underlying quest phase), or explicit mask modifiers on persistent/multi-tier phase spells (the other `17`), e.g. *Space Madness* sanity tiers `44759..44761` (`[3, 3, 12, 12]`, `[5, 5, 10, 10]`, `[9, 9, 6, 6]`, setting `{0,1}`/`{0,2}`/`{0,3}` while clearing the other sanity bits) or bitwise complement masks like `Spell 35458` (*Harehollow Shroom Shrinkage*, `[1, 1, -1026, -1026]`, where `-1026 = ~0x402`) and `Spell 83379` (`[5, 5, -6, -6]`, where `-6 = ~0x5`) `[table][candidate]`. Exact server bit-combining operator between `(d2, d3)` positive clear-masks vs negative AND-masks is `[unproven]` on the client.
 
 ---
 
@@ -215,7 +217,7 @@ Across all **163** `Spell4Effects.tbl` rows with `effectType == 34` (`26` in Pha
 1. **World Construction Default (`FUN_1403e1400`):**
    - Zeroes `*(uint32 *)(world + 0x6754) = 0` (`0x1403e2c8c` high dword) and `*(uint32 *)(world + 0x6758) = 0` (`0x1403e2c93`) `[code]`.
 2. **`S2C 0x0172 QuestWorldStateUpdate` (`FUN_14008e670`, inline world case `0x1403ef0e3..0x1403ef124`):**
-   - Payload (`16` bits): `{ u8 occupied_plane_mask, u8 visible_plane_mask }` (previously placeholder-named `state_a`, `state_b`) `[code]`.
+   - Payload (`16` bits): `{ u8 occupied_plane_mask, u8 visible_plane_mask }` `[code]`.
    - Exact structural 8-bit twin of `0x0171`: stores `*(uint32 *)(world + 0x6754) = msg->occupied_plane_mask` (`[RDI]`), `*(uint32 *)(world + 0x6758) = msg->visible_plane_mask` (`[RDI + 4]`), fires `FUN_1405f9e30(DAT_140c65ba8, DAT_140c65ba8 + 0x180, 0)` (`ClientEvent` `eventTypeEnum == 9`, Plane Change), and calls `FUN_1405fbb10(*DAT_140c65b80)` `[code]`.
 
 ### 3.2 `PrerequisiteType 232` (`0x14049e610`, Bitmask `TEST`) & Spellslinger *Void Slip* `[code][table]`
@@ -234,8 +236,8 @@ return false;
 > - **`PrerequisiteType 24/25` (Phase)** uses **`BT`** (`value` = bit index `0..31`, so `val = 4` tests bit `4` = `0x10`).
 > - **`PrerequisiteType 232` (Plane)** uses **`TEST`** (`value` = raw bitmask, so `val = 4` tests mask `0x04`, bit `2`)!
 
-All **10** `Prerequisite.tbl` rows using `PrerequisiteType 232` (`val = 1`, `2`, or `4`) and all **14** `Spell4Effects.tbl` rows using **`SpellEffectType 133` (`ChangePlane`, server-executed no-op on client in `FUN_140718120`)** form a single cohesive system `[code][table]`:
-- **Spellslinger *Void Slip* (`Spell4` `58428`, Tiers `2..9` `58437..58444`, innate utility unlocked in Phase 1; plus *Homeward Bound* AMP `56975` and Warplot/Dungeon Void mechanics `43923, 70511, 70512, 79236, 79237`):**
+All **10** `Prerequisite.tbl` rows using `PrerequisiteType 232` (`val = 1`, `2`, or `4`) and all **16** `Spell4Effects.tbl` rows using **`SpellEffectType 133` (`ChangePlane`, server-executed no-op on client in `FUN_140718120`)** form a single cohesive system `[code][table]`:
+- **Spellslinger *Void Slip* (`Spell4` `58428`, Tiers `2..9` `58437..58444`, an innate utility; plus *Homeward Bound* AMP `56975` and Warplot/Dungeon Void mechanics `43923, 70511, 70512, 79236, 79237`):**
   - Applies `SpellEffectType 133` with `duration = 3500..5900 ms`, `delay = 200 ms`, `dataBits = [4, 4, 0, 0, 1, 0]` (shifting the caster into **Void Plane `0x04`** while active, and back to **`0x00`** on expiry/cancel) `[table]`.
   - When the server sends `0x0172 { 4, 4 }` on *Void Slip* entry:
     1. **`ClientEvent` `#137` (`WorldSky 394` exterior, `actionType = 0`) and `#183` (`WorldSky 394` interior+exterior, `actionType = 5`)** trigger via `eventTypeEnum == 9` (`mgr + 0x180`), testing `Prerequisite #28187` (`T232 cmp = 1, val = 4`) and swapping the player's skybox to the purple *SpellSlinger Void Plane Sky* (`WorldSky 394`, `blend = 1`) `[code][table]`.
@@ -253,7 +255,7 @@ All **10** `Prerequisite.tbl` rows using `PrerequisiteType 232` (`val = 1`, `2`,
    - Neither [0x0262-RegisterWorldUnit.md](../protocol/0x0262-RegisterWorldUnit.md) (`FUN_140096fa0` / `FUN_140456960` / `FUN_140458140`) nor the per-frame opacity calculator `FUN_140459330` stores or tests a phase mask or plane mask on non-controlled units `[code]`.
    - Any unit registered via `0x0262` (with `(unit_flags_80 & 0x20) == 0` and no `0x08AC` hidden override) is rendered regardless of `world + 0x674c..0x6758` `[code]`.
 2. **Exhaustive 117-Xref Proof That `Creature2.prerequisiteIdVisibility` Is 100% Server-Evaluated `[code][table]`:**
-   - `Creature2.tbl` column `12` (`+0x34`, `prerequisiteIdVisibility`) is non-zero on **4,420** `Creature2` rows (`56` referencing `PrerequisiteType 24` phase conditions and `4,364` referencing quest/objective/public-event prerequisites such as `T6 QuestState`, `T43 QuestObjectiveActive`, `T68 QuestObjectiveCompleted`, `T118 PublicEventObjective`) `[table]`.
+   - `Creature2.tbl` column `12` (`+0x34`, `prerequisiteIdVisibility`) is non-zero on **4,420** `Creature2` rows (`3` referencing `PrerequisiteType 24` phase conditions, the rest quest, objective and public-event prerequisites such as `T6 QuestState`, `T43 QuestObjectiveActive`, `T68 QuestObjectiveCompleted`, `T118 PublicEventObjective`) `[table]`.
    - `FUN_1404852b0` (`CCreature2` cache builder) copies `puVar2[0x0d]` (`Creature2 + 0x34`) into `*(uint32 *)(ccreature2 + 0x38)` `[code]`.
    - Across **all 117 cross-references** to `DAT_140c659a0` (`CPrerequisiteManager`) in `WildStar64.exe`, **zero functions ever read `ccreature2 + 0x38`** (`+0x38` xrefs on `DAT_140c659a0` readers are exclusively `QuestDirectionEntry`, `TradeskillSchematic2`, `Challenge`, and `Achievement`) `[code]`.
    - **Consequence for the server:** Both **phase-mask unit visibility** AND **per-player `Creature2.prerequisiteIdVisibility` quest NPC/prop visibility** MUST be enforced by the server's per-observer AOI filter:
@@ -265,7 +267,7 @@ All **10** `Prerequisite.tbl` rows using `PrerequisiteType 232` (`val = 1`, `2`,
 For scripted encounters where a unit must exist in the client's world index before becoming visible (e.g. an invisible stalker/FX controller, or a boss/vignette actor revealed mid-cutscene without a spawn hitch):
 - **Initial spawn hidden bit (`0x0262` `unit_flags_80 & 0x20`):** In `FUN_140456960` at `0x140457913`, the client executes `*(uint32 *)(unit + 0x214) = packet->unit_flags_80 & 0x20` `[code]`.
 - **Live toggle (`S2C 0x08AC UnitVisibility`):** [0x08AC-UnitVisibility.md](../protocol/0x08AC-UnitVisibility.md) (`FUN_1403dbdb0` -> `FUN_140468470`) writes `*(uint32 *)(unit + 0x214) = hidden ? 1 : 0` `[code]`.
-- Whenever `*(int *)(unit + 0x214) != 0` on a non-controlled unit, `FUN_140459330` forces render opacity to `0.0f` (`unit + 0x210 = 0`) `[code]`.
+- Whenever `*(int *)(unit + 0x214) != 0` on a non-controlled unit, `FUN_140459330` forces render opacity to `0.0f` `[code]`.
 - **Live interactability / quest-bang / fake-corpse flags (`S2C 0x0889 UnitDisplayFlags`):** [0x0889-UnitDisplayFlags.md](../protocol/0x0889-UnitDisplayFlags.md) updates `unit + 0x28` (`Creature2.flags`, e.g. `0x01` `Unselectable`, `0x10` `NonCombatant`) and `unit + 0x2c` (`Creature2.uiFlags`, e.g. `0x100` fake-dead corpse posture, `0x800` suppress overhead quest marker) on an existing unit `[code]`.
 
 ### 4.3 Client-Side Per-Viewer Overrides on Shared `CUnit`s (`FUN_14046c300`) `[code][table]`
@@ -276,9 +278,9 @@ Whenever quests (`0x035F`, `0x035C` `FUN_1405fbdc0`, `0x0361` `FUN_1405fb830`), 
 
 | `Creature2.tbl` Columns (`CCreature2` Offset) | `.tbl` Rows | Client Evaluator & Exact Effect on `CUnit` |
 |---|---:|---|
-| `questAnimStateId` (`+0x144` -> `+0xa0`) + `questAnimObjectiveIndex` (`+0x14c` -> `+0xa4`, `-1` = whole quest) | `1,842` | **`FUN_14046c4d0` + `FUN_1405a8b30`:** Queries `CQuestManager` (`DAT_140c65b80`). Sets `unit + 0x1900 = 0` (unbound), `1` (bound quest/objective **not** currently active for viewer -> `FUN_140479560` **suppresses unit activations** so non-quest players cannot click it!), or `2` (active/interacted -> `FUN_14046c6a0` suppresses generic idle activations while enabling quest activation `0x27` and alternate quest anim state) `[code][table]`. |
-| `prerequisiteIdAnimState` (`+0x148` -> `+0x9c`) | `752` | **`FUN_14046c4d0` + `FUN_140479560`:** Evaluates `Prerequisite.tbl[id]` via `DAT_140c659a0(unit)`. Sets `unit + 0x1900 = (passed ? 2 : 1)`, toggles model sequence state, and when `passed && !(uiFlags & 0x800)` enables quest activation `0x27` (`unit + 0x240c`) `[code][table]`. |
-| `modelSequenceIdAnimationPriority00..04` (`+0x274..+0x284`) + `prerequisiteIdPriority00..04` (`+0x288..+0x298` -> `*(+0xd0)`) | `1,743` | **`FUN_14046c700`:** Tests slots `0..4` in order; the **first passing `prerequisiteIdPriority[i]`** writes `modelSequenceIdAnimationPriority[i]` into **`unit + 0x35d0`** (dynamic idle sequence override, smoothly blended via `ModelSequenceTransition.tbl` in `FUN_14046e720`). Used for e.g. XAS Forward Camp Phase-3 celebration (`seq 5555` via `Prereq #26414`), Q4507/4508 Motion Sensor Alarms (`seq 1120` vs `1118`), and Q4512 Eldan Switches/Ritual Shields (`seq 6670/1120/1118`) `[code][table]`. |
+| `questAnimStateId` (`+0x144` -> `+0xa0`) + `questAnimObjectiveIndex` (`+0x14c` -> `+0xa4`, `-1` = whole quest) | `2,504` | **`FUN_14046c4d0` + `FUN_1405a8b30`:** Queries `CQuestManager` (`DAT_140c65b80`). Sets `unit + 0x1900 = 0` (unbound), `1` (bound quest/objective **not** currently active for viewer -> `FUN_140479560` **suppresses unit activations** so non-quest players cannot click it!), or `2` (active/interacted -> `FUN_14046c6a0` suppresses generic idle activations while enabling quest activation `0x27` and alternate quest anim state) `[code][table]`. |
+| `prerequisiteIdAnimState` (`+0x148` -> `+0x9c`) | `4,309` | **`FUN_14046c4d0` + `FUN_140479560`:** Evaluates `Prerequisite.tbl[id]` via `DAT_140c659a0(unit)`. Sets `unit + 0x1900 = (passed ? 2 : 1)`, toggles model sequence state, and when `passed && !(uiFlags & 0x800)` enables quest activation `0x27` (`unit + 0x240c`) `[code][table]`. |
+| `modelSequenceIdAnimationPriority00..04` (`+0x274..+0x284`) + `prerequisiteIdPriority00..04` (`+0x288..+0x298` -> `*(+0xd0)`) | `3,256` | **`FUN_14046c700`:** Tests slots `0..4` in order; the **first passing `prerequisiteIdPriority[i]`** writes `modelSequenceIdAnimationPriority[i]` into **`unit + 0x35d0`** (dynamic idle sequence override, smoothly blended via `ModelSequenceTransition.tbl` in `FUN_14046e720`). Used for e.g. XAS Forward Camp Phase-3 celebration (`seq 5555` via `Prereq #26414`), Q4507/4508 Motion Sensor Alarms (`seq 1120` vs `1118`), and Q4512 Eldan Switches/Ritual Shields (`seq 6670/1120/1118`) `[code][table]`. |
 
 In addition, **`VisualEffect.tbl` column `36` (`+0x94`, `prerequisiteId`)** is evaluated on persistent world/unit VFX instances by **`FUN_140575dd0` -> `FUN_1405787d0`**, which is called directly from `0x035C` (`FUN_1405fb670`), `0x0361` (`FUN_1405fb830`), public-event updates, and player death/revive (`FUN_14045e740`) to start or stop per-viewer beams, shields, and sparkles `[code][table]`.
 
@@ -329,14 +331,14 @@ Static `.area` terrain clutter props (doors, force fields, burning trees, wrecke
 
 | `eventTypeEnum` | `mgr` Tree | Rows | `eventData` Key | Exact Client Trigger Callers (`FUN_1405f9e30`) |
 |---:|---|---:|---|---|
-| **`0`** | `+0x60` | 30 | `WorldZone.tbl` ID | `FUN_1405fa730`: fired for the **leaf** subzone ID when the local player changes `WorldZone` (`0x019B` `FUN_1403b5ad0`, movement subzone transitions `FUN_1403c1080`) `[code]`. |
-| **`1`** | `+0xa0` | 81 | `Quest2.tbl` ID | Fired on **`0x035C QuestState`** (`FUN_1405fb670` & `FUN_1405fbdc0`), `0x035F QuestInit` (`FUN_1405fbdc0`), and **`0x0361 QuestObjectiveProgress`** (`FUN_1405fb830` at `0x1405fb9b0` — **only when the updated objective's completion bit becomes set**, *not* on partial kill/collect ticks!) *(Note: `16` Grimvault/PocketCaps rows author a prop ID in `edata`; their `et == 4` twin handles initial load.)* `[code][table]` |
+| **`0`** | `+0x60` | 28 | `WorldZone.tbl` ID | `FUN_1405fa730`: fired for the **leaf** subzone ID when the local player changes `WorldZone` (`0x019B` `FUN_1403b5ad0`, movement subzone transitions `FUN_1403c1080`) `[code]`. |
+| **`1`** | `+0xa0` | 76 | `Quest2.tbl` ID | Fired on **`0x035C QuestState`** (`FUN_1405fb670` & `FUN_1405fbdc0`), `0x035F QuestInit` (`FUN_1405fbdc0`), and **`0x0361 QuestObjectiveProgress`** (`FUN_1405fb830` at `0x1405fb9b0` — **only when the updated objective's completion bit becomes set**, *not* on partial kill/collect ticks!) *(Note: `16` Grimvault/PocketCaps rows author a prop ID in `edata`; their `et == 4` twin handles initial load.)* `[code][table]` |
 | **`2`** | `+0xc0` | 2 | `0` (alive) / `1` (dead) | `FUN_14045e740`: fired when the local player dies (`1`, e.g. `CE#16` `delayMS = 2000` ghost skybox `WorldSky 97`) or resurrects (`0`) `[code][table]`. |
 | **`3`** | `+0xe0` | 7 | `LiveEvent.tbl` ID | `FUN_1405f2ae0` / `FUN_1405f2e90`: fired when a `LiveEvent` starts or ends (e.g. Deradune Bloodsky `CE#18`, Shiphand space-travel skyboxes `CE#125..128`, Arcterra blizzard `CE#285, 311`) `[code][table]`. |
-| **`4`** | `+0x100` | 53 | `.area` `ActivePropId` | `FUN_14043e960` (`0x14043ec93`): fired **as each `.area` chunk streams in** whenever a placed prop carries a non-zero `ActivePropId` (`prop + 0x108`), setting its initial per-player visual/collision state immediately upon load `[code][table]`. |
-| **`5`** | `+0x80` | 29 | `WorldZone.tbl` ID | `FUN_1405fa730`: walks the **entire `WorldZone.parentZoneId` ancestor chain** from leaf subzone up to root zone and fires `et == 5` for every ancestor zone ID `[code]`. |
-| **`6`** | `+0x120` | 1 | `PublicEvent.tbl` ID | `FUN_1405f30a0` / `FUN_1405f3520` / `FUN_1405f3c50`: fired when a `PublicEvent` starts/ends (`CE#160` Celestion `PE221`) `[code][table]`. |
-| **`7`** | `+0x140` | 23 | `PublicEventObjective.tbl` ID | `FUN_1405f30a0` / `FUN_1405f3680`: fired when a `PublicEventObjective` starts or updates `[code][table]`. |
+| **`4`** | `+0x100` | 47 | `.area` `ActivePropId` | `FUN_14043e960` (`0x14043ec93`): fired **as each `.area` chunk streams in** whenever a placed prop carries a non-zero `ActivePropId` (`prop + 0x108`), setting its initial per-player visual/collision state immediately upon load `[code][table]`. |
+| **`5`** | `+0x80` | 33 | `WorldZone.tbl` ID | `FUN_1405fa730`: walks the **entire `WorldZone.parentZoneId` ancestor chain** from leaf subzone up to root zone and fires `et == 5` for every ancestor zone ID `[code]`. |
+| **`6`** | `+0x120` | 1 | `PublicEvent.tbl` ID | `FUN_1405f30a0` / `FUN_1405f3520` / `FUN_1405f3c50`: fired when a `PublicEvent` starts/ends (`CE#160` Celestion `PE240`) `[code][table]`. |
+| **`7`** | `+0x140` | 32 | `PublicEventObjective.tbl` ID | `FUN_1405f30a0` / `FUN_1405f3680`: fired when a `PublicEventObjective` starts or updates `[code][table]`. |
 | **`8`** | `+0x160` | 0 | `0` (Phase change) | `0x1403ef14b`: fired on **`S2C 0x0171 PlayerPhaseMasks`**. Even with `0` rows in `+0x160`, `FUN_1405f9e30` unconditionally runs `FUN_1405fa3b0` -> `FUN_1405fa4d0`, re-evaluating **all** active buckets in `mgr + 0x10` and `mgr + 0x30` (and zone `et 0/5` rows containing `PT 24`, e.g. `CE#271`) `[code][table]`. |
 | **`9`** | `+0x180` | 2 | `0` (Plane change) | `0x1403ef105`: fired on **`S2C 0x0172 QuestWorldStateUpdate`** (`CE#137` & `CE#183` *SpellSlinger Void Plane Sky*) `[code][table]`. |
 
@@ -346,12 +348,12 @@ Static `.area` terrain clutter props (doors, force fields, burning trees, wrecke
 
 | `actionTypeEnum` | Bucket Key | Rows | `actionData00` / `01` | Client Execution (`FUN_1405fa2d0`) & Auto-Revert (`FUN_1405fa640`) |
 |---:|---|---:|---|---|
-| **`0`** | Singleton `(at=0)` in `mgr+0x10` | 53 | `d0 = WorldSky.tbl` ID, `d1` = order | Sets **exterior skybox override** on `CWorld`; reverts to zone's default `WorldSky` when prerequisite becomes false `[code][table]`. |
-| **`1`** | Per-prop `d0` in `mgr+0x30` | 19 | `d0 = ActivePropId` | Calls `FUN_14043f0b0(world, d0, 3)` -> sets `.area` prop `ActivePropId == d0` in `world + 0x7308` to **state `3` (`AP_State0`, typically Off / Closed / Intact)** `[code][table]`. |
-| **`2`** | Per-prop `d0` in `mgr+0x30` | 20 | `d0 = ActivePropId` | Calls `FUN_14043f0b0(world, d0, 4)` -> sets `.area` prop `d0` to **state `4` (`AP_State1`, typically On / Open / Active / Burning)** `[code][table]`. |
+| **`0`** | Singleton `(at=0)` in `mgr+0x10` | 42 | `d0 = WorldSky.tbl` ID, `d1` = order | Sets **exterior skybox override** on `CWorld`; reverts to zone's default `WorldSky` when prerequisite becomes false `[code][table]`. |
+| **`1`** | Per-prop `d0` in `mgr+0x30` | 21 | `d0 = ActivePropId` | Calls `FUN_14043f0b0(world, d0, 3)` -> sets `.area` prop `ActivePropId == d0` in `world + 0x7308` to **state `3` (`AP_State0`, typically Off / Closed / Intact)** `[code][table]`. |
+| **`2`** | Per-prop `d0` in `mgr+0x30` | 15 | `d0 = ActivePropId` | Calls `FUN_14043f0b0(world, d0, 4)` -> sets `.area` prop `d0` to **state `4` (`AP_State1`, typically On / Open / Active / Burning)** `[code][table]`. |
 | **`3`** | Per-prop `d0` in `mgr+0x30` | 18 | `d0 = ActivePropId` | Calls `FUN_14043f0b0(world, d0, 5)` -> sets `.area` prop `d0` to **state `5` (`AP_State2`, typically Destroyed / Alternate)** `[code][table]`. |
 | **`4`** | Singleton `(at=4)` in `mgr+0x10` | 11 | `d0 = SoundZoneKit.tbl` ID | Writes `*(uint32 *)(world + 0x79ec) = d0` (`"ZoneKit 2 ClientEvent"` music/ambience layer in `FUN_1406139c0`); resets `+0x79ec = 0` on revert `[code][table]`. |
-| **`5`** | Singleton `(at=5)` in `mgr+0x10` | 24 | `d0 = WorldSky.tbl` ID, `d1` = order | Sets **interior + exterior skybox override** (overrides interior room skyboxes too, e.g. Ghost death sky `CE#16`, Void Plane `CE#183`, Arkship alert sky `CE#277`) `[code][table]`. |
+| **`5`** | Singleton `(at=5)` in `mgr+0x10` | 29 | `d0 = WorldSky.tbl` ID, `d1` = order | Sets **interior + exterior skybox override** (overrides interior room skyboxes too, e.g. Ghost death sky `CE#16`, Void Plane `CE#183`, Arkship alert sky `CE#277`) `[code][table]`. |
 | **`6`** | Singleton `(at=6)` in `mgr+0x10` | 1 | `localizedTextIdSubZoneName` | Overrides `*(world + 0x74f0)` and fires Lua `SubZoneChanged` (`CE#117` test row) `[code][table]`. |
 | **`7`** | Per-prop `d0` in `mgr+0x30` | 1 | `d0 = ActivePropId` | Calls `FUN_14043f0b0(world, d0, 11)` -> sets `.area` prop `d0` to **state `11` (`AP_State3`, e.g. `CE#139..141` Whitevale Terraformer Destroyed `830649`)** `[code][table]`. |
 
@@ -372,7 +374,7 @@ Openstar: `openstar-rules`' `client_event.rs` (the events that set a sky) and `o
 
 ---
 
-## 7. Phase-1 Phased Vignettes Catalog (`L1–22`) `[table]`
+## 7. Phased Vignettes Catalog (`L1–22`) `[table]`
 
 ### 7.1 Worked Case Study: Galeras `Q4508` (*Taken Away*) Pell Raid at the XAS Forward Camp `[table]`
 
@@ -407,7 +409,7 @@ flowchart LR
    - Completing the rescue/ritual chain (**`Q4510` + `Q4512`** / **`Q4511` *Storm's Breath***, whose turn-in at Alchemist Adair `#16599` uses **`WL#12335` with `phases = 0x0D` = `{0, 2, 3}`**) transitions the player to **Phase 3 (`bit 3 = 0x08`)** `[table]`.
    - In Phase `3` (`visible_phase_mask` bit `3` set), **`Prerequisite #26414` (`T24 cmp = 1, val = 3`)** automatically evaluates `true` on the client (`0x14049e640`) for Armin (`#16594`), Returned Jayna (`#16595`), Alchemist Adair (`#16599`), and XAS Researchers (`#22025..22028`), switching their idle animation (`unit + 0x35d0`) to celebration sequence **`5555`** `[code][table]`.
 
-### 7.2 Complete Phase-1 Regional Phasing & `ClientEvent` Inventory (`L1–22`) `[table]`
+### 7.2 Complete Regional Phasing & `ClientEvent` Inventory (`L1–22`) `[table]`
 
 | Zone (`worldId`) | Vignette / Hub & Level | Phase / Plane Masks & `Spell4` IDs | Key Quests, `WorldLocation2` & `ClientEvent` / `.area` Prop IDs |
 |---|---|---|---|
@@ -416,12 +418,12 @@ flowchart LR
 | **Northern Wilds (`w = 426`)** | Crash Site (`z = 595`) & *Ancient Tower* (`z = 728/852`, `L3–5`) | **Phase `2` (`0x04`)** on `WL#7960..7965, 8095..8127`; **`0xFFFD`** (exclude Phase `1`) on `WL#13567`. | `Q5582` (*Data Grab*) & `Q5610` (*Dreg Mutations*) require `occupied & 0x04 != 0` (`WL#8102`); `Q3953` uses `0xFFFD`; `Q3486` (*Empowered Tower*) triggers `CE#10, 11` (`WorldSky 134`, `delay = 13500 ms`), `CE#45..47` (`SoundZoneKit 112/113`), and `.area` Eldan Tower storm prop `328289` (`CE#32, 33, 35`) `[table]`. |
 | **Crimson Isle (`w = 870`)** | Act 1 Finale Shield Generator (`L3–5`) | Base Phase `0` (`0x01`) + `ClientEvent` skybox & `.area` prop states. | `Q5573` / `Q5575`: `CE#106, 107, 240` (`WorldSky 248` / `123`, `delay = 1000 ms`) and `.area` Shield Generator prop `1373867` (`CE#129..131`, `delay = 2000 ms`, `at = 1 -> 2`) `[table]`. |
 | **Levian Bay (`w = 1387`)** | *Star-Comm Basin* (`z = 1306/1309`, `L3–6`) | Base Phase `0` (`0x01`) + `ClientEvent` skybox & Power Pod `.area` props. | `Q5860` / `Q5868` (`CE#135, 136, 274` `WorldSky 397/404/308`; teleporter prop `1099272` `CE#159`); `Q5867` Power Pods `1162640, 1163057, 1162937` (`CE#111..113`) `[table]`. |
-| **Algoroc (`w = 51`)** | *Tremor Ridge*, *Gallow* (`z = 21/773`), & *Grim's Lumber Mill* (`z = 715`, `L6–11`) | **`0x000FFFFD`** (`300+` `WL` rows excluding **Phase `1` `0x02`** during town raid/vignettes!) + **`0x05` (`{0, 2}`)** post-event Gallow (`WL#14808`). | During Gallow / Tremor Ridge / Lumber Mill Phase-1 (`0x02`) vignettes (`Q4785` *Emergency Extraction*, `Q4786` *An Explosive Disruption*, `Q4741` *Breakout*, `Q4743` *Fiery Vengeance*), normal `0xFFFFD` quest pins hide while `0xFFFFF` pins (`WL#12705, 12994, 13019..13021`) stay visible; post-saved Gallow uses `0x05` (`Q5084`, `Q5171` *Keeping It Steel*) `[table]`. |
+| **Algoroc (`w = 51`)** | *Tremor Ridge*, *Gallow* (`z = 21/773`), & *Grim's Lumber Mill* (`z = 715`, `L6–11`) | **`0x000FFFFD`** (`300+` `WL` rows excluding **Phase `1` `0x02`** during town raid/vignettes!) + **`0x05` (`{0, 2}`)** post-event Gallow (`WL#14808`). | During Gallow / Tremor Ridge / Lumber Mill phase 1 (`0x02`) vignettes (`Q4785` *Emergency Extraction*, `Q4786` *An Explosive Disruption*, `Q4741` *Breakout*, `Q4743` *Fiery Vengeance*), normal `0xFFFFD` quest pins hide while `0xFFFFF` pins (`WL#12705, 12994, 13019..13021`) stay visible; post-saved Gallow uses `0x05` (`Q5084`, `Q5171` *Keeping It Steel*) `[table]`. |
 | **Algoroc (`w = 51`)** | *Exo-Site 14*, *Annihilator Silo 14* & *Excavation Base Camp* (`z = 28, 786, 1886, 2849`, `L9–13`) | **Phase `4` (`0x10`)** / **`0x11` (`{0, 4}`)** (`WL#13275, 13276`) + **`0xFFFD` / `0xFFFFD`**. | `Q4830` (*Dangerous Science*), `Q4832` (*Unconventional Technology*), `Q4834` (*Trouble at the Excavation*), `Q4856` (*The Best Offense*), `Q4978` (*Coming in Hot!*), `Q4982` (*Following Orders*), `Q4988` (*The Core of Stonemore*), `Q4989` (*Clear a Path to Belle*), `Q5469`. `Q4978` & `Q4982` use `Prereq #5575` (`PT 24 val = 4`, Phase 4) on `AltReceiver00`; `Q4829` (*Precision Strike*) flips `.area` WorldDestroyer prop `1052194` (`CE#71..74`) `[table]`. |
-| **Deradune (`w = 22`)** | *Bloodfire Savannah*, *Jagged Rock Cove* & *Wildwood Grove* (`L6–11`) | **`0x80001` (`{0, 19}`)** (`WL#6 rows`) + `ClientEvent` skyboxes & `.area` props. | `Q3160` (*Cornered Prey*): wrecked ship `.area` prop `217874` (`CE#97, 98`); `Q5634` (*Wildwood Terraformer*): skybox `WorldSky 158 -> 52` (`CE#84, 86`) + Terraformer `.area` prop `315391` (`CE#91..94`); LiveEvent `37` Bloodsky (`CE#18, 26`) `[table]`. |
+| **Deradune (`w = 22`)** | *Bloodfire Savannah*, *Jagged Rock Cove* & *Wildwood Grove* (`L6–11`) | **`0x80001` (`{0, 19}`)** (`10` `WL` rows) + `ClientEvent` skyboxes & `.area` props. | `Q3160` (*Cornered Prey*): wrecked ship `.area` prop `217874` (`CE#97, 98`); `Q5634` (*Wildwood Terraformer*): skybox `WorldSky 158 -> 52` (`CE#84, 86`) + Terraformer `.area` prop `315391` (`CE#91..94`); LiveEvent `37` Bloodsky (`CE#18, 26`) `[table]`. |
 | **Ellevar (`w = 22`)** | *Lightreach*, *Mozyk Quarry* (`z = 60`), *Honeyworks* (`z = 742`) & *Webwood* (`L6–17`) | **`0x10001` (`{0, 16}`)** (`Q3977, Q3985`); **`Spell 36101` (`Phase 2 = 0x04`)** on `Q6889`. | `Q6889` (*Webwood Spiderbot* disguise vehicle) shifts player to Phase `2` (`0x04`, `Eff#81247`); `Q6589` / `Q6578` Stormtalon hurricane -> clear sky (`CE#120..123`, `WorldSky 329 -> 14`, `delay = 12000 ms`); `Q6879` (`CE#138`, `WorldSky 397`) `[table]`. |
-| **Celestion (`w = 51`)** | *Verdant Brink*, *Embertrees* (`z = 1639..1641`) & *Sylvan Glade* (`L6–14`) | `Spell 35458` (`M1759` Shrinkage `[1, 1, -1026, -1026]`), `Spell 37403` (`CH531` *Dream Walking* `Phase 2 = 0x04`). | `Q6677`: extinguishes 3 burning Embertree interior+exterior skyboxes (`CE#162..167`, `WorldSky 415`); `Q6986` ICI falling debris sky (`CE#173`, `WorldSky 564`); `PE221` sky (`CE#160, 161`, `WorldSky 243`) `[table]`. |
-| **Auroria (`w = 22`)** | *Casca Farmstead*, *Greenfield* & *Poxbrew* (`L14–17`) | **`0x40001` (`{0, 18}`)** (`WL#9 rows`, e.g. `Q5614` *Self-Reliance* `WL#9673`). | `Q6641` hazard-gas skybox (`CE#133, 134`, `WorldSky 315` in `z = 400`) `[table]`. |
+| **Celestion (`w = 51`)** | *Verdant Brink*, *Embertrees* (`z = 1639..1641`) & *Sylvan Glade* (`L6–14`) | `Spell 35458` (`M1759` Shrinkage `[1, 1, -1026, -1026]`), `Spell 37403` (`CH531` *Dream Walking* `Phase 2 = 0x04`). | `Q6677`: extinguishes 3 burning Embertree interior+exterior skyboxes (`CE#162..167`, `WorldSky 415`); `Q6986` ICI falling debris sky (`CE#173`, `WorldSky 564`); `PE240` sky (`CE#160`, and `CE#161` for zone `1805`, `WorldSky 243`) `[table]`. |
+| **Auroria (`w = 22`)** | *Casca Farmstead*, *Greenfield* & *Poxbrew* (`L14–17`) | **`0x40001` (`{0, 18}`)** (`9` `WL` rows, e.g. `Q5614` *Self-Reliance* `WL#9673`). | `Q6641` hazard-gas skybox (`CE#133, 134`, `WorldSky 315` in `z = 400`) `[table]`. |
 | **Galeras (`w = 51`)** | *XAS Forward Camp* (`z = 943`), *Tempest Refuge* (`z = 1101`), *Sandswept Pass* (`z = 942`), *Skywatch / Stormwing* (`z = 975/979`, `L14–21`) | Forward Camp **`0x01 -> 0x02 -> 0x04 -> 0x08`** (`§7.1`); Tempest Refuge **`0x21` (`{0, 5}`)**: `12` `WL` rows; Sandswept Pass **`0x80` (`Phase 7`)**: `WL#12393`; Stormwing **`0x201` (`{0, 9}`)** & **`0x05`**. | Tempest Refuge siege (`Q4749, 4753, 4758, 4767, 4926, 4985, 5124, 5136, 5207` on `0x21`); Sandswept Pass (`Q4531` *Clearing the Canyon*, `Q4532` *Blow Them Away* on `WL#12393` `0x80`); Skywatch/Stormwing (`Q4733`, `Q4930` *Getting Out Alive* `0x201`, `Q4993` `0x05`) `[table]`. |
 | **Whitevale Intro & Shiphands** | *Junction Snowshadow* (`L20`), *Void Hunter* (`w = 1606`), *Rage Logic* (`w = 1627`), *Space Madness* (`w = 2149`) | `Q5112` *Escape from Junction Snowshadow* (`0x05`); *Space Madness* sanity phases `Spell 44759..44761` (`0x03`, `0x05`, `0x09`) & `45018` (`0x11`). | *Space Madness* (`w = 2149`) shifts players across Sanity Tiers `0..2` (`Phases 1..3` + Base `0`) so higher insanity tiers reveal hallucination spawns while keeping base-phase co-op allies visible (`bit 0 = 1` in `3, 5, 9`)! `[table]` |
 
@@ -449,14 +451,10 @@ When a player accepts, advances, completes, or abandons a quest (or gains/loses 
 
 ---
 
-## 9. Summary of Proven vs. Server-Only (`[unproven]`) Rules
+## 9. Server-Only (`[unproven]`) Rules
 
-- **Proven from client binary, `.tbl` data, and UI Lua (`[code]` / `[table]` / `[lua]`):**
-  - Exact storage, defaults, and all 19 binary consumers of `world + 0x674c` / `+0x6750` (`0x0171`) and `world + 0x6754` / `+0x6758` (`0x0172`).
-  - `PrerequisiteType 24/25` (`0x14049e640` `BT` bit-index test on `world + 0x6750`) vs `PrerequisiteType 232` (`0x14049e610` `TEST` bitmask check on `world + 0x6758`).
-  - Complete absence of wire phase masks on non-controlled `CUnit`s and 0-reader proof across all 117 `CPrerequisiteManager` xrefs that `Creature2.prerequisiteIdVisibility` (`+0x34`) is 100% server-evaluated via `0x0262` / `0x0355`.
-  - Exact client-side per-viewer unit overrides (`questAnimStateId`, `questAnimObjectiveIndex`, `prerequisiteIdAnimState`, `animationPriority00..04`, `VisualEffect.prerequisiteId`), `unit + 0x214` forced-hidden flag (`0x0262` `unit_flags_80 & 0x20` and `0x08AC`), `0x0466` occupied/visible alignment + mandatory post-`0x0427`/`0x0405` send rule, and all `ClientEvent` (`et 0..9`) / `ClientEventAction` (`at 0..7`) mechanics.
-- **Server-only (`[unproven]` from client binary alone):**
-  1. Server-side world spawn tables mapping each `Creature2` world spawn to its authored phase mask and trigger scripts (e.g. the exact server Ravel script driving the `Q4508` Shaman knockout transition from `Phase 0 -> Phase 1 -> Phase 2`; `.tbl` rows prove the phase numbers, `WorldLocation2` masks, and `Creature2` records, while spawn coordinates/scripts reside in server data).
-  2. Exact server-side distinction between `PrerequisiteType 24` (`error 78871`) and `25` (`error 78872`), and exact server bitwise operator combining `SpellEffectType 34` `dataBits02`/`dataBits03` when positive vs negative.
-  3. Whether retail servers still emitted `S2C 0x042A GroupLeaderPhaseChanged` (unused by stock Build 16042 Lua addons).
+What the client binary does not show:
+
+1. Server-side world spawn tables mapping each `Creature2` world spawn to its authored phase mask and trigger scripts (e.g. the exact server Ravel script driving the `Q4508` Shaman knockout transition from `Phase 0 -> Phase 1 -> Phase 2`; `.tbl` rows prove the phase numbers, `WorldLocation2` masks, and `Creature2` records, while spawn coordinates/scripts reside in server data).
+2. Exact server-side distinction between `PrerequisiteType 24` (`error 78871`) and `25` (`error 78872`), and exact server bitwise operator combining `SpellEffectType 34` `dataBits02`/`dataBits03` when positive vs negative.
+3. Whether retail servers still emitted `S2C 0x042A GroupLeaderPhaseChanged` (unused by stock Build 16042 Lua addons).

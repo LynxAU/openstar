@@ -759,7 +759,7 @@ impl Units {
     /// flags have 0x40, else when a flagged objective (bit `idx`) is neither complete nor waiting on an earlier
     /// one ([`objective_open`]). Then its type-32 objectives from the last back, with the objective's `data` and
     /// progress, when [`objective_reachable`]; a completed objective with flag 0x800 ends that scan.
-    /// PROVISIONAL: the progress is 0x035F's, as 0x0361's updates are not handled.
+    /// The progress is what 0x035F gave and 0x0361 has changed since.
     pub fn quest_virtual_items(&self) -> Vec<(u32, u32, u32)> {
         let data = &self.quest_data;
         let log = self.quest_log.borrow();

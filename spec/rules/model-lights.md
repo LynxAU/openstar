@@ -32,7 +32,7 @@ A model can hold lights on its bones. The `CC_LIT_*` rigs of character select an
 from the pseudocode and disassembly of build 16042 (`[code]`), the shader `LightPS.ps_4_0.sho` (`[shader]`) and the
 models (`[data]`).
 
-Implemented in `crates/vfs/src/m3.rs` (`Light`), `crates/client/src/lights.rs` (a light at a moment),
+**In Openstar**: `crates/vfs/src/m3.rs` (`Light`), `crates/client/src/lights.rs` (a light at a moment),
 `light_grid.rs` (which reach which part of the picture), `rooms.rs` (which rooms of a building) and
 `scene.wgsl` (`model_lights`). The PreGame stage's actors light it (`scene/stage.rs`); in the world the placed props, the
 buildings and what furnishes them, the units and the spell effects do (`scene/world_view.rs` `gather_lights`).
@@ -214,7 +214,7 @@ at an opacity of 1 (the vertex alpha's). It is not alpha-blended by its texture.
 
 None of the `CC_LIT_*` lights has a mask.
 
-## 7. Not read, and not built
+## 7. What Openstar does otherwise
 
 - Masks are kept at 256 texels a side at most, and a cone's tip is left out of where a flat one lies. **PROVISIONAL**
 - We draw no G-buffer: the scene is shaded as it is drawn, each pixel with the lights of its cell of the view (16 × 9 tiles by 24

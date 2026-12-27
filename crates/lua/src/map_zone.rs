@@ -57,8 +57,8 @@
 //! player gives false.
 //!
 //! **PROVISIONAL / not modelled:** `rtZoneRewardTrack` (the zone's `rewardTrackId`, else its parents',
-//! `FUN_140449570`, as a `RewardTrack` object, `FUN_1406b9790`), since `RewardTrackLib` is not built; the order
-//! of a world's zones in the shared index (taken as `ID` order).
+//! `FUN_140449570`, as a `RewardTrack` object, `FUN_1406b9790`) is not set, though `reward_track` has the objects; the
+//! order of a world's zones in the shared index (taken as `ID` order).
 
 use std::collections::HashMap;
 use std::sync::Arc;

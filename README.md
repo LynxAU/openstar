@@ -17,23 +17,29 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
   handshake (RC4 packet encryption) and the world server connection run.
 - The login screen: the game's own 3D planet and skybox, and the login form,
   built by the game's own PreGame Lua addons, with its options, license and
-  credits, the remembered account name, and the client's own error screen.
+  credits, the remembered account name, the entry of a one-time password or a
+  mailed code, and the client's own error screen.
 - The realm list, and joining another realm from it.
 
 **Character select**
-- The roster from the server, shown on the 3D stage.
+- The roster from the server, shown on the 3D stage, and creating, renaming and
+  deleting characters.
 - Characters assembled from their real appearance data: body and costume
   models, the composited skin atlas, dyes, and an idle animation.
-- The UI is the game's own `Character` and `CharacterSelection` addons.
+- The UI is the game's own `Character` and `CharacterSelection` addons. The
+  world's escape menu leads back here (Switch Character) or out of the game.
 
 **In the world**
 - Entering the world from character select (0x00AD WorldEntryPrepare).
 - The world's loading screen, while the map's terrain tiles and props stream
   in around the player on background threads.
-- Textured terrain, placed props, the skies and their drifting clouds, with the client's
-  lighting, bloom and colour grade.
+- Textured terrain, placed props, buildings with their rooms, caves, water, ground clutter,
+  the skies, their drifting clouds and weather, with the client's lighting, sun shadows, fog,
+  bloom and colour grade.
 - The player's own character, moving as the client's does:
-  - it runs, sprints, walks, backpedals, strafes, autoruns, jumps and double jumps;
+  - it runs, sprints, walks, backpedals, strafes, autoruns, jumps, double jumps and dashes,
+    and moves faster on roads;
+  - it rides mounts and vehicles;
   - it wades and swims, dives where the camera looks, floats up and leaps out of the water;
   - it has the client's grip on the ground: it slides down steep slopes and runs up short banks;
   - its animations blend the way the client blends them;
@@ -47,10 +53,13 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
   creature models; NPCs and players in their gear. They follow the
   server's movement commands and paths, turn to the unit they fight, and walk, run and jump.
 - Targeting with the mouse, Tab and the function keys, and casting from the
-  action bar keys.
+  action bar with keys or mouse.
+- Interacting: a click or the Interact key walks to an NPC or object and uses it. It opens
+  dialogs, takes and hands in quests, buys, sells and repairs at vendors, uses the bank and the taxis,
+  and loots.
 - Spells animate their caster and targets, play their effect models and
   particles, launch their missiles and beams and draw their telegraphs on the ground.
-  Units play their death and stay down.
+  Units play their death and stay down, and one in stealth is see-through.
 - Music, zone ambience, the UI's sounds and the units' spells, steps and
   battle cries.
 - The in-game addons run and draw, with keys and buttons going through the
@@ -62,8 +71,8 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
   - 3D previews in the Character, Holo-Wardrobe and Collectibles windows;
   - chat, with the server's messages, channels, movable windows and tabs, and
     the profanity filter. `/c` and `/cc` send server console commands.
-- The Options screen. Its window, display, camera, graphics quality, sound
-  and telegraph settings take effect; the others are saved but do nothing yet
+- The Options screen. Its window, display, camera, graphics quality, sound,
+  telegraph and most targeting settings take effect; the others are saved but do nothing yet
   ([`docs/OPTIONS_SETTINGS.md`](docs/OPTIONS_SETTINGS.md)).
 - The game's movies: the logos and the trailer of a first start, the story intro
   of a new character and the previews of the character creation. Escape or the
@@ -77,15 +86,14 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
 
 **Without a window**
 - `openstar --headless` logs in, enters the world, loads the in-game addons
-  and walks on command, round what is in the way, then checks with the server's `!where` command that
+  and walks on command, round what is in the way. It can check with the server's `!where` command that
   the server followed.
 - It tracks the units the server registers around the player (vitals,
   stats, faction, position) and their combat: cast bars, damage and heals,
   interrupts, crowd control, tagging, threat and cooldowns.
 - It casts: it lists the character's abilities, picks and approaches a
   target and sends the cast (`abilities`, `target`, `approach`, `cast`,
-  `press`, `bar`, `units near`, `combat`). Against the test server, casts on a
-  hostile creature hit it, stun it and start their cooldowns.
+  `press`, `bar`, `units near`, `combat`).
 
 **Game rules**
 - The client's combat formulas from [`spec/rules`](spec/rules): unit
@@ -114,39 +122,34 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
   events, timers and a profiler. It also has the window system that the
   game's form XML and addon Lua drive, and the `Unit` class (vitals, stats,
   cast bar, tagging, crowd control, targets) kept in step with the server.
-- 869 of the client's 1006 Lua library natives, including all 730 the stock
+- 876 of the client's 1006 Lua library natives, including all 730 the stock
   addons call ([`docs/LUA_NATIVES_TODO.md`](docs/LUA_NATIVES_TODO.md)): among
   them abilities and AMPs, groups and matchmaking, chat, friends, mail,
   guilds, housing, crafting, costumes, challenges, achievements, paths, quests
   and the communicator, NPC dialog and player-to-player trading. Some are
   partial: they may still fail in states that are not modelled yet.
-- Codecs for 956 messages: 662 from the imported wire crate and 294 more
-  generated from newer specs by `tools/gen_wire.py`. 20 specs have no codec
-  yet (`gen_wire.py --list-skipped`).
+- Codecs for some 980 messages, 321 of them generated from newer specs than the
+  imported wire crate's by `tools/gen_wire.py`.
 
 ## Not done yet
 
-- **Interacting with the world**, in part. A click or the Interact key talks to
-  NPCs, opens their windows, buys, sells and repairs at vendors, uses objects
-  and asks for loot, but only from close by: the character does not walk to a
-  unit out of reach, and none of it is checked against a live server yet. Settler and Soldier
-  builds and sitting are not built
-  ([`docs/CONTROLS.md`](docs/CONTROLS.md)).
-- **In-game UI.** Much of the state behind the addons only fills in as the
-  server sends it, and some natives are partial. The minimap shows no interiors
-  and does not mark quest targets, the store lists no offers, chat bubbles are not drawn, and some events the
+- **Interacting with the world**, in part. Settler and Soldier builds, crafting, housing plots
+  and sitting are not built, and the player's own emotes are not sent
+  ([`docs/CONTROLS.md`](docs/CONTROLS.md) has the keys that do nothing yet).
+- **In-game UI.** Some natives are partial, and most of what mail, guilds, contracts, the
+  marketplace and housing need of their objects is not built. The minimap shows no interiors, the store
+  lists no offers, chat bubbles are not drawn, and some events the
   addons wait for are never fired.
 - **Most gameplay requests.** 201 of the 386 client→server messages are
   implemented, and 6 in part
   ([`docs/SERVER_OPCODES_TODO.md`](docs/SERVER_OPCODES_TODO.md)).
 - **Sound.** What units shout and mutter of their own accord, and reverb.
 - **World detail:**
-  - terrain normal maps;
   - wind on the weather's particles;
   - the wakes and ripples of what moves through water;
   - camera shake and lean.
-- **Login extras:** two-step verification. Character rendering also has open
-  issues per race ([`docs/CHARACTERS.md`](docs/CHARACTERS.md#render-issues)).
+- **Characters.** Realm transfer, and a few open rendering issues
+  ([`docs/CHARACTERS.md`](docs/CHARACTERS.md#render-issues)).
 
 ## Build and run
 
@@ -229,10 +232,9 @@ Lua profiler.
 | [`docs/WORLD_LOADING.md`](docs/WORLD_LOADING.md) | Entering a world: World.tbl, map tiles, terrain, streaming, player animation, collision. |
 | [`docs/LUA_API.md`](docs/LUA_API.md) | The client's Lua sandbox, addon lifecycle, events and the window bindings. |
 | [`docs/CONTROLS.md`](docs/CONTROLS.md) | How a key reaches the game through the client's bindings, and the actions still to build. |
-| [`docs/OPTIONS_SETTINGS.md`](docs/OPTIONS_SETTINGS.md) | Which Options screen settings act on the game, and what the rest need. |
+| [`docs/OPTIONS_SETTINGS.md`](docs/OPTIONS_SETTINGS.md) | What each Options screen setting drives, and which do nothing yet. |
 | [`docs/ARCHIVE_FORMAT.md`](docs/ARCHIVE_FORMAT.md) | The `.index`/`.archive` format. |
 | [`docs/CHARACTERS.md`](docs/CHARACTERS.md) | How appearance data becomes models and textures, and the open character rendering issues. |
-| [`docs/SERVER_BUG_UNIT_CLOCK.md`](docs/SERVER_BUG_UNIT_CLOCK.md) | A test server bug: other players' movement on two clocks. |
 | [`docs/SERVER_OPCODES_TODO.md`](docs/SERVER_OPCODES_TODO.md) | Client→server messages, as a roadmap (generated). |
 | [`docs/LUA_NATIVES_TODO.md`](docs/LUA_NATIVES_TODO.md) | The Lua library natives, as a roadmap with how often the stock addons call each (generated). |
 | [`AGENTS.md`](AGENTS.md) | Conventions and build commands for contributors, with an index of the details in `docs/agents/`. |

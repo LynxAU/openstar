@@ -12,7 +12,7 @@ date: 2026-11-18
 
 # 0x0171 PlayerPhaseMasks (S2C)
 
-Sets the controlled player's two 32-bit phase bitmasks on the client world object (`world+0x674c` and `world+0x6750`), then re-evaluates phase-gated client world events (`ClientEventAction.tbl` / `Prerequisite.tbl`) and refreshes active quest objective map locations (`WorldLocation2.tbl`). For the complete 5-layer quest phasing, group visibility, `ClientEvent`, and Phase-1 vignette specification (including `SpellEffectType 34` `ChangePhase` and Galeras `Q4508`), see [../rules/phasing.md](../rules/phasing.md).
+Sets the controlled player's two 32-bit phase bitmasks on the client world object (`world+0x674c` and `world+0x6750`), then re-evaluates phase-gated client world events (`ClientEventAction.tbl` / `Prerequisite.tbl`) and refreshes active quest objective map locations (`WorldLocation2.tbl`). For the complete 5-layer quest phasing, group visibility, `ClientEvent`, and vignette specification (including `SpellEffectType 34` `ChangePhase` and Galeras `Q4508`), see [../rules/phasing.md](../rules/phasing.md).
 
 **Where in the flow:** in world: sent whenever the controlled player's occupied phase mask or visible phase mask changes from the world-construction default `{0x00000001, 0x00000001}` (or on zone/world entry if the player is placed into a non-default phase).
 

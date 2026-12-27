@@ -149,7 +149,7 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x0136	310	PublicEventTimerUpdate	S2C	derived	0	12			FUN_14007b7e0	FUN_140498a40,FUN_110]			protocol/0x0136-PublicEventTimerUpdate.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x0137	311	PublicEventSelfStatsUpdate	S2C	derived	0	24			FUN_14007b9e0	FUN_140498a40,FUN_120]			protocol/0x0137-PublicEventSelfStatsUpdate.md	protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Verify against a real-client capture
 0x0138	312	PublicEventObjectiveRegionUpdate	S2C	derived	0	16			FUN_14007b8c0	FUN_1405f50f0			protocol/0x0138-PublicEventObjectiveRegionUpdate.md	protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Verify against a real-client capture
-0x0139	313		S2C	unreversed	0	16			FUN_14007b930						Decompile read=FUN_14007b930
+0x0139	313		S2C	unreversed	0	16			FUN_14007b930					protocol/_STRUCTS.md	Decompile read=FUN_14007b930
 0x013A	314	PublicEventTeamChange	S2C	derived	0	8			FUN_14007a4d0	FUN_140498a40,FUN_130]			protocol/0x013A-PublicEventTeamChange.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x013B	315	PublicEventSingleStatUpdate	S2C	derived	0	12			FUN_14007bb10	FUN_140498a40,FUN_128]			protocol/0x013B-PublicEventSingleStatUpdate.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x013C	316	PveRatingUpdate	S2C	derived	0	16			FUN_14008fa60	FUN_1405c0040			protocol/0x013C-PveRatingUpdate.md	protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Verify against a real-client capture

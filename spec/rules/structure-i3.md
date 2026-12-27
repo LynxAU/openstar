@@ -49,7 +49,7 @@ client_functions:
 
 A structure is large fixed geometry: a building, a cave, a dungeon hall. It is one **index** file and, beside it, one
 file for each of its **sectors**, its rooms and its outside. A map's `.area` places a structure by its index (record
-type 1), or by a `.dgn` that names the index and dresses it (type 3; not described here).
+type 1), or by a `.dgn` that names the index and dresses it (type 3; [structure-dgn.md](structure-dgn.md)).
 
 The layouts come from the two fix-ups, `FUN_1402c9270` and `FUN_1402d2e30`, which give every array's element size and
 nesting `[code]`; the meanings from the functions that use the loaded data `[code]`, and where it says so from the 1,704
@@ -116,9 +116,8 @@ A look is a whole set of materials. The first is `Default_Pass`; the others go b
 `HousingExtravaganza`). All of a structure's looks have as many materials, in the same places `[data: all]`, and a sector says
 which of its ranges each look draws (§3.3). So "pass" has nothing to do with the renderer's passes.
 
-`FUN_1402cb820` picks the look whose name has the hash the structure was made with, else the first. The hash is
-`h = h · 0xAA7F8EA9 + unit` over the name's UTF-16 units from 0, its low 32 bits. **PROVISIONAL**: who sets the wanted
-hash is not traced.
+`FUN_1402cb820` picks the look whose name has the hash the structure was made with, else the first. The placement names it, by a
+detail of kind 2, and [structure-dgn.md](structure-dgn.md) §3 and §4.2 have the hash and the details.
 
 | Offset | Type | Meaning |
 |---|---|---|
@@ -338,8 +337,8 @@ with it (`0x1403600D9`). What lies outside keeps its own light when seen from in
 third group) goes away meanwhile, but for one that is for interiors (`0x140356614`, `phasing.md` §6.2).
 
 **Which room a point is in** `[code]` (`FUN_1402d0e00`, `FUN_1402d4800`). It is in one that is no outside, whose bounds hold it, and the first
-triangle with bit `0x08` that a ray from it meets shows it its front. **PROVISIONAL**: the ray goes straight down (minus the vector at
-`0x140c77870`, taken as the up vector).
+triangle with bit `0x08` that a ray from it meets shows it its front. The ray goes straight down: minus the vector at `0x140c77870`, (0, 1, 0)
+(set at `0x1401a369f`).
 
 Its zone (`FUN_1402d1210`) is the sector's `+0x18`, else the index's `+0x1C`; a hit on its triangles reports it. All 36 ids are
 `WorldZone.tbl` rows.

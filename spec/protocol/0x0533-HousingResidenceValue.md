@@ -23,7 +23,7 @@ Updates the local player's edit/ownership privilege state (`residence + 0x1f0`) 
 |---|---|---|---|---|
 | 0 | 14 | u32 | `residence_realm` | 14-bit realm ID of the target `Residence` (`+0x00`, `FUN_14006c090(..., 0x0e)`), matched against `*(uint32_t *)(residence + 0x08)` |
 | 1 | 64 | u64 | `residence_id` | 64-bit unique ID of the target `Residence` (`+0x08`, `FUN_14006c120`), matched against `*(uint64_t *)(residence + 0x10)` (`0` returns immediately) |
-| 2 | 32 | u32 | `privilege_state` | Edit/ownership privilege state (`+0x10`, `FUN_14006c090(..., 0x20)`), stored at `*(uint32_t *)(residence + 0x1f0)`: `0` = none / revoked, `1` = roommate (may edit decor), `2` = owner |
+| 2 | 32 | u32 | `privilege_state` | Edit/ownership privilege state (`+0x10`, `FUN_14006c090(..., 0x20)`), stored at `*(uint32_t *)(residence + 0x1f0)`: `0` = none / revoked; `1` and `2` both let the player edit, and no client code tells them apart (§2). `2` is what the client writes itself for the player's own residence (`0x1405b11f3`), so `1` is taken to be the roommate's `[unproven]`; `HousingLib.ResidencePrivileges` numbers them the other way, `Owner` 1 and `Roommate` 2 (`FUN_140737da0`), but is not read from this field |
 
 Types: `u32` = N-bit unsigned integer (`FUN_14006c090`); `u64` = 64-bit unsigned integer (`FUN_14006c120`). Total payload size is **110 bits** (struct size `0x18`).
 
@@ -66,7 +66,7 @@ A full-binary instruction grep (`InsGrep` for `0x1f0]`) across `WildStar64.exe` 
 - **Confirmed:** S2C-only registration; 110-bit `{14-bit realm, u64 id, u32 state}` reader (`FUN_140086e70`); cache lookup and `residence + 0x1f0` write in `FUN_1405b1800`; states `1` and `2` setting `world + 0x74f4` / `+0x74f8` and firing `"HousingOwnershipRecieved"`, while other states on the active residence fire `"HousingPanelControlClose"` and reset `world + 0x74f4` / `+0x74f8`; and `0x04DF` (`FUN_1405b0f50`) writing state `2` for the local character's own residence.
 - **Corrected / completed:**
   1. **Corrected `+0x1f0` false positives (`0x1404b81d8`, `0x1404b8493`):** Proved via `FUN_1404c0060` (`*(uint32_t *)(decor + 0x1f0) = (sector << 24) | counter`) that `FUN_1404b8110` (`0x1404b81d8`) and `FUN_1404b8440` (`0x1404b8493`) read placed `decor_instance` handles, not `Residence + 0x1f0`, and identified all 3 true writers and 4 true readers (`FUN_1405b1800`, `FUN_1404b59b0`, `FUN_140780350`, `FUN_140780500`).
-  2. Proved states `1` (roommate) and `2` (owner) are 100% indistinguishable in C++ readers of `residence + 0x1f0`, documented how Owner vs Roommate UI gates actually use `HousingLib.IsOnMyResidence()` (`FUN_140731ad0`) and `Residence:CanDeleteDecor()` (`FUN_1406a94a0`), and documented why privilege revocation over `0x0533` must send `0` rather than `3`.
+  2. Proved states `1` and `2` are 100% indistinguishable in C++ readers of `residence + 0x1f0`, documented how Owner vs Roommate UI gates actually use `HousingLib.IsOnMyResidence()` (`FUN_140731ad0`) and `Residence:CanDeleteDecor()` (`FUN_1406a94a0`), and documented why privilege revocation over `0x0533` must send `0` rather than `3`.
 
 ## Confidence and open questions
 

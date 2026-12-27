@@ -23,14 +23,15 @@
 //! | Offset | Type | Field |
 //! |---|---|---|
 //! | 0x00 | u32 | unique id (a prop spanning tiles is repeated in each with the same id) |
-//! | 0x04, 0x08, 0x0C | u32 | ids of other props (**PROVISIONAL**: links/groups; not read) |
+//! | 0x04 | u32 | id of the group it belongs to, 0 for none ([`Prop::parent`], `0x1402e3510`) |
+//! | 0x08, 0x0C | u32 | ids of other props (`0x1402e3600`, `0x1402e3650`), what for is not known; not read |
 //! | 0x10 | u32 | model type: 0 `.m3`, 1 `.i3`, 3 `.dgn`, 4 no model |
 //! | 0x14 | u32 | model path offset (0 = none) |
 //! | 0x18 | u32 | details offset (0 = none): `count u32`, then [`Detail`]s; read for structures |
 //! | 0x1C | f32 | uniform scale |
 //! | 0x20 | f32×4 | rotation quaternion (x, y, z, w) |
 //! | 0x30 | f32×3 | world position |
-//! | 0x3C | u16×4 | bounds in 32-unit chunks (**PROVISIONAL**; not read) |
+//! | 0x3C | u16×4 | bounds in 32-unit chunks (`0x1402e3a60`; the records fall within theirs in the shipped maps); not read |
 //! | 0x44 | u32 | flags (`FUN_1402e3b00`): 0x80 casts no shadow ([`Prop::casts_shadow`]); 0x800 shows every keyed part of the model that is on by default (`spec/rules/structure-dgn.md` §2.1); 0x40 nothing collides with it, 0x20 the camera is not kept out of it (`spec/rules/camera.md` §7), 0x80 to 0x400 pick what else asks it |
 //! | 0x50 | u32 | colour and opacity, `0xAARRGGBB`, `7f` neutral ([`Prop::colour`]); `ff7f7f7f` on 95 % of props |
 //! | 0x54 | u16 | how much of the sun the shadows baked into the map leave it, over 65535 (`FUN_1402e3b50`, [`Prop::sunlight`]) |

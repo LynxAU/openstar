@@ -1,5 +1,5 @@
 ---
-title: Content Finder, Bot-Assisted Group Queueing, Dungeon Instance Lifecycle, Medals, and Loot Roll Ordering (Phase 1)
+title: Content Finder, Bot-Assisted Group Queueing, Dungeon Instance Lifecycle, Medals, and Loot Roll Ordering
 status: derived
 date: 2026-11-20
 client_functions:
@@ -284,6 +284,8 @@ This document specifies the complete client state machines, table gates, and pac
 
 Every claim carries an explicit provenance tag (`[code]`, `[table]`, `[lua]`, `[candidate]`, `[unproven]`) per [README.md](README.md). Wire-verified contracts are authoritative where cited.
 
+**In Openstar**: `openstar-lua`'s `matching` (the manager, the queues and requests), `content_finder` (the entries), `group` (both groups) and `loot` (the drops and rolls). The PvP match state, `0x05B0` (`+0x1b0`), arena teams and the chat lines of the matching messages are not built (listed in `matching.rs`).
+
 ---
 
 ## 1. Client Runtime Managers & World-Transfer Persistence `[code]`
@@ -311,7 +313,7 @@ Four client singletons/sub-managers cooperate across Content Finder and dungeon 
 | `+0x150` | `u32` | `in_game_instance` | Set to `1` by `0x05BF` (`MatchEntered`), cleared to `0` by `0x05C0` (`MatchExited`) and `0x05DC` (`MatchLeft`). Read by `MatchingGameLib.IsInGameInstance` (`FUN_14076a800`). |
 | `+0x154` | `u32` | `match_finished` | Set to `1` by `0x05BE` (`MatchFinished`), cleared by `0x05DC`. Read by `MatchingGameLib.IsFinished` (`FUN_14076a7c0`) and unlocks in-instance re-queueing (`FUN_14076c830`, `FUN_1405c2fd0`)! |
 | `+0x1a0` / `+0x1a8` | ptr, count | `warplot_plugs` | 16-byte records `{u8 plug_index, u32 current_health @+0x04, u32 max_health @+0x08, u32 upgrade_tier @+0x0c}` from [0x0958](../protocol/0x0958-WarplotBattleStateUpdate.md) (`FUN_1405c16d0`). `GetWarplotBattleState` (`FUN_14076a0e0`) walks them in order, skipping records whose `+0x08` is 0, and pushes `{nPlugIndex, nMaxHealth, nCurrentHealth, nUpgradeTier}`. |
-| `+0x1b0` | `u32` | `unknown_1b0` | Set by `0x05B0` (`0x1403f12bf`). Read only when the queued type's `behavior_flags & 0x200 != 0`, which per the binary's table (§2.1) is `MatchType` `10` and `12` (`PrimeLevelDungeon`, `PrimeLevelAdventure`), not the PvP types: with it clear a solo queue gets `7` (`FUN_1405c47e0`, `FUN_1405c4690`) and a group queue needs exactly `teamSize` members, else `51` `RequiresFullGroup` (`FUN_1405c2fd0`). Its meaning is `[unproven]` (the earlier name `rated_pvp_enabled` came from the wrong table). |
+| `+0x1b0` | `u32` | `unknown_1b0` | Set by `0x05B0` (`0x1403f12bf`). Read only when the queued type's `behavior_flags & 0x200 != 0`, which per the binary's table (§2.1) is `MatchType` `10` and `12` (`PrimeLevelDungeon`, `PrimeLevelAdventure`), not the PvP types: with it clear a solo queue gets `7` (`FUN_1405c47e0`, `FUN_1405c4690`) and a group queue needs exactly `teamSize` members, else `51` `RequiresFullGroup` (`FUN_1405c2fd0`). Its meaning is `[unproven]`. |
 | `+0x1b8..+0x200` | RB-trees | `map_prereq_masks` | Built at startup from `MatchingMapPrerequisite.tbl` (`0` rows in Build 16042). |
 
 ### 1.2 `CGroupManager` (`world + 0x6c10`) — Two-Slot Instance Group Model `[code]`
@@ -319,11 +321,10 @@ Four client singletons/sub-managers cooperate across Content Finder and dungeon 
 - Maintains **two** group pointers:
   - **`primary_group`** at `mgr + 0x40` (`world + 0x6c50`) — the group currently exposed by all `GroupLib.*` APIs.
   - **`secondary_group`** at `mgr + 0x48` (`world + 0x6c58`) — stowed permanent open-world party while inside a matchmade instance group!
-- When [0x0427 GroupJoined](../protocol/0x0427-GroupJoined.md) (`FUN_140602320`) arrives:
+- When [0x0427 GroupJoined](../protocol/0x0427-GroupJoined.md) (`FUN_140602320`; [_GROUPS.md](../protocol/_GROUPS.md)) arrives:
   - **Permanent open-world group (`group.flags & 0x0001 != 0`):** it becomes `primary_group` only when there is no primary. If any primary exists (of either kind; the primary's own flags are not tested), the old `secondary_group` is destroyed and the new group is placed in `secondary_group`, with no `Group_Join` `[code]`.
   - **Temporary matchmade instance group (`(group.flags & 0x0001) == 0`):** the current `primary_group` (if any) moves to `secondary_group` (destroying any old secondary) and the new group becomes `primary_group`, firing `Group_Join`. A `group_id` of 0 leaves no primary `[code]`.
-  - When [0x042D GroupLeft](../protocol/0x042D-GroupLeft.md) later removes the instance group (`primary_group`), `secondary_group` is promoted back to `primary_group` (`Group_Left(eReason)`), restoring the player's pre-queue party. A 0x042D naming the secondary destroys it silently `[code]`.
-  - Corrected 2026-12-14 from `FUN_140602320` / `FUN_140602ae0` (agrees with `spec/protocol/_GROUPS.md`); the earlier text said an open-world group became primary unless the primary was an instance group.
+  - When [0x042D GroupLeft](../protocol/0x042D-GroupLeft.md) (`FUN_140602ae0`) later removes the instance group (`primary_group`), `secondary_group` is promoted back to `primary_group` (`Group_Left(eReason)`), restoring the player's pre-queue party. A 0x042D naming the secondary destroys it silently `[code]`.
 
 ### 1.3 What Survives [0x00AD WorldEntryPrepare](../protocol/0x00AD-WorldEntryPrepare.md) (`FUN_1403b6de0`) `[code]`
 
@@ -345,11 +346,11 @@ When teleporting into or out of a dungeon (`0x00AD` -> `FUN_1403b6de0` -> `FUN_1
 
 ---
 
-## 2. Client Tables, Per-`MatchType` Capabilities & Phase-1 Catalog `[code][table][lua]`
+## 2. Client Tables, Per-`MatchType` Capabilities & L1–20 Catalog `[code][table][lua]`
 
 ### 2.1 Static Per-`MatchType` Capability Matrix (`DAT_140b51560`) `[code]`
 
-`WildStar64.exe` indexes a 16-entry table at `DAT_140b51560` (`16` bytes/row: `{u32 matchType, u32 category, u32 option_mask, u32 behavior_flags}`), constant data in `.rdata` (file offset `0xb50560`; 12 read-only xrefs: `0x1405c1568`, `0x1405c30a0`, `0x1405c32de`, `0x1405c4787`, `0x1405c487a`, `0x14076ac6a`, `0x14076caa4`, `0x14076cb97`, `0x14076cdcc`, `0x14076cecf`, `0x14076d0d8`, `0x14076d1c4`). A `MatchType` of `16` or more reads the row before it (`DAT_140b51550` = `{0x10, 0, 0, 0}`). Values read straight from the binary `[code]`:
+`WildStar64.exe` indexes a 16-entry table at `DAT_140b51560` (`16` bytes/row: `{u32 matchType, u32 category, u32 option_mask, u32 behavior_flags}`), constant data in `.rdata` (file offset `0xb50560`; 12 references, all reads: `0x1405c1568`, `0x1405c30a0`, `0x1405c32de`, `0x1405c4787`, `0x1405c487a`, `0x14076ac6a`, `0x14076caa4`, `0x14076cb97`, `0x14076cdcc`, `0x14076cecf`, `0x14076d0d8`, `0x14076d1c4`). A `MatchType` of `16` or more reads the row before it (`DAT_140b51550` = `{0x10, 0, 0, 0}`). Values read straight from the binary `[code]`:
 
 | `MatchType` | Lua Enum Name | `cat` | `option_mask` (`+0x08`) | `behavior_flags` (`+0x0c`) |
 |---|---|---|---|---|
@@ -377,9 +378,9 @@ What the client reads of them `[code]`:
 - `0x002`: `LookForReplacements` (`FUN_1405c1510`): `1, 2, 13, 14`.
 - `0x100`: a group may queue for the type from a finished match (`FUN_1405c2fd0`, else `47` `InvalidRequeueType`): `1, 8, 14, 15`.
 - `0x200`: the `mgr + 0x1b0` tests (§1.1): `10, 12`.
-- `0x004`, `0x008`, `0x010`, `0x020`, `0x040`, `0x400`: not read by the functions above `[unproven]`.
+- `0x004`, `0x008`, `0x010`, `0x020`, `0x040`, `0x400`: the client tests none of them. Of the table's 12 references five test a bit of `behavior_flags`, one of the four above, six mask with `option_mask`, and `0x1405c30a0` only loads the address for the `0x200` test at `0x1405c30f3`.
 
-Corrected 2026-12-17: this table previously carried values that matched the binary only for `MatchType` `1` (and named rows by those values, e.g. Arena and the PvP types with `0x200`, Shiphand with `LookForReplacements`). The surrender mask `0x116` (`1, 2, 4, 8`, `FUN_1407694b0`) and the role requirement (`MatchType` `1` / `2`, §4.1) are constants of their own functions, not of this table.
+The surrender mask `0x116` (`1, 2, 4, 8`, `FUN_1407694b0`) and the role requirement (`MatchType` `1` / `2`, §4.1) are constants of their own functions, not of this table.
 
 ### 2.2 Class Combat Role Eligibility (`FUN_14076b770`, `FUN_1405c36e0`) `[code][table]`
 
@@ -394,7 +395,7 @@ Corrected 2026-12-17: this table previously carried values that matched the bina
 | `5` | Stalker | `0x05` (`1 \| 4`) | `Tank` (`0`), `DPS` (`2`) |
 | `7` | Spellslinger | `0x06` (`2 \| 4`) | `Healer` (`1`), `DPS` (`2`) |
 
-### 2.3 Phase-1 (L1–20 + Kel Voreth) Content Finder & Portal Catalog `[table]`
+### 2.3 L1–20 (+ Kel Voreth) Content Finder & Portal Catalog `[table]`
 
 In Build 16042, `MatchMakingLib.GetMatchMakingEntries(eMatchType, bVeteran, bSkipLevelCheck)` (`FUN_14076b940`) populates `MatchMaker.lua` from `MatchingGameMap.tbl` (`flags & 0x01` enabled) joined to `MatchingGameType.tbl` (`flags & 0x01` enabled, `(flags >> 5 & 1) == bVeteran`, `(flags >> 8 & 1) == 0`):
 
@@ -426,9 +427,7 @@ In Build 16042, `MatchMakingLib.GetMatchMakingEntries(eMatchType, bVeteran, bSki
 
 The list at `mgr + 0x220` is built once at startup by `FUN_1405c27f0`. It takes each offered `MatchingGameMap` row (`flags & 1`), in table order, whose offered game type (`flags & 1`) has `MatchType` `0`, `1`, `5`, `8` or `13..15`, or `2` with the veteran flag `0x20`, and files it under that `MatchType`. `MatchingGameType.flags & 0x02` plays no part.
 
-Corrected 2026-12-15 from `FUN_1405c3790` / `FUN_1405c27f0`. The earlier text tied the random entry to `MatchingGameType.flags & 0x02`.
-
-For `MatchType` `10..12`, each map entry also carries the world's highest prime level (`FUN_1405c3320` -> `FUN_140645690`): `min(maxPrime[World.veteranTierScalingType] - World.primeLevelOffset, World.primeLevelMax)`, an unsigned subtraction. `maxPrime[st]` is the highest `VeteranTier.primeLevel` among the rows of scaling type `st` (`1..6`, `FUN_1406454b0`).
+For `MatchType` `10..12`, each map entry also carries the world's highest prime level (`FUN_1405c3320` -> `FUN_140645690`): `min(maxPrime[World.veteranTierScalingType] - World.primeLevelOffset, World.primeLevelMax)`, an unsigned subtraction. `maxPrime[st]` (`DAT_140c7e6a4`) is the highest `VeteranTier.primeLevel` among the rows of scaling type `st` (`1..6`, `FUN_1406454b0`).
 
 Random rewards in build 16042:
 
@@ -497,7 +496,6 @@ For a human player to group, queue, fight, roll on loot, and inspect stats along
      - `else` -> plain `tMemberInfo.strCharacterName`.
 3. **Raid Frame (`RaidFrameBase.xml/lua`, `RaidFrameLeaderOptions.xml/lua`) & Addon Unit Frames `[lua]`:**
    - When `GroupLib.InRaid()` (`group.flags & 0x0002 != 0`), `GroupDisplay` hides its portraits and `RaidFrameBase.lua` renders role icon sprites **`sprRaid_Icon_RoleTank`**, **`sprRaid_Icon_RoleHealer`**, and **`sprRaid_Icon_RoleDPS`**, buckets members into `Tanks` (`tMember.bTank`), `Healers` (`elseif tMember.bHealer`), and `DPS` (`else`), and exposes role checkboxes (`SelfConfigSetAsNormTank` / `Healer` / `DPS` and leader `SetTankBtn` / `SetHealBtn` / `SetDPSBtn` + `LockAllRolesBtn`) backed by `GroupLib.SetRoleTank` / `SetRoleHealer` / `SetRoleDPS` / `SetRoleLocked` ([0x0408](../protocol/0x0408-GroupSetMemberFlags.md)). When `tMemberData.bRoleLocked` (`0x1000`) is `true`, `RaidFrameBase:UpdateRaidOptions` (`line 822`) hides the player's self-role buttons.
-   - Third-party retail unit-frame replacements (e.g. `VinceRaidFrames`) read the exact same `GroupLib.GetGroupMember(idx)` keys (`bTank`, `bHealer`, `bDPS`, `bRoleLocked`) to draw role icons on 5-player party and raid frames alike.
 4. **`Group_MemberFlagsChanged` (`0x0437`) Delta Table & `Group_RaidRoleLock` Chat Side Effect `[code][lua]`:**
    - `FUN_140602d20` builds `tChangedFlags` from `flags ^ old_flags` (`true` = bit flipped, `false` = bit unchanged). `GroupDisplay:OnGroupMemberFlags` (`GroupDisplay.lua:1254-1267`) posts **`Group_RaidRoleLock`** / **`Group_RaidRoleUnlock`** to chat whenever `tChangedFlags.bRoleLocked` is `true` on `nMemberIndex == 1`, whereas setting `0x1000` (`bRoleLocked`) directly in `0x0427` / `0x0405` fires `Group_Join` / `Group_Add` without triggering that raid-lock chat line.
 
@@ -530,13 +528,13 @@ For a human player to group, queue, fight, roll on loot, and inspect stats along
 Both return the `MatchQueueResult` as a number; on `6` (`Role`) the native also raises generic error `0x57` (`FUN_1403cc530`, text `0x4b204`).
 
 1. **Arguments.** `FUN_14073a630` collects the `Game.MatchMakingEntry` userdata of argument 1's array part (others skipped); none gives `9` (`InvalidGame`). `FUN_1405bf1d0` needs argument 2 to be a table (else `9`) and reads `bAsMercenary`, `bVeteran` and `bFindOthers` only when they are booleans, `arRoles` only when it is a table (bit `n` for each value `n < 3`), and `nPrimeLevel` only when it is a number; missing fields are 0.
-2. **Sort.** With two entries or more, `FUN_14076d3a0` sorts them (a sort of indices, `FUN_14001fec0`, through the trampoline `0x14004f5f0`) by `FUN_14076d340`: `MatchType`, then the veteran flag (`entry + 0x04 != 0`), then whether the entry has a map (`+0x10`), then whether it has a game type (`+0x18`), each without before with. The order of entries it holds equal is `[unproven]`.
+2. **Sort.** With two entries or more, `FUN_14076d3a0` sorts them (a sort of indices, `FUN_14001fec0`, through the trampoline `0x14004f5f0`) by `FUN_14076d340`: `MatchType`, then the veteran flag (`entry + 0x04 != 0`), then whether the entry has a map (`+0x10`), then whether it has a game type (`+0x18`), each without before with. Entries it holds equal keep their order: the sort takes the lower index first (`0x14001ffa8`, [store-ui.md](store-ui.md)) `[code]`.
 3. **Random entries** (no map, no game type), each `MatchType` once (later random entries of a type already taken are skipped, and pass 4 skips the type too). The entry's veteran flag replaces `bVeteran` for this and every later request. Solo: no current match or a finished one, and no pending game (`+0xd0`, `+0xac`, `+0xb4`), else `1` (`InGame`); an entry of the type that is not the current match's (`FUN_1405bfb30`) gives `14` (`UnableToQueue`); `MatchType` `1` / `2` with no roles gives `6`; else [0x05F8 QueueRandomMatch](../protocol/0x05F8-QueueRandomMatch.md) `{type, options, roles}`. As a group the same, after a first test that the match is over (`+0x10c == 16` or `+0x154`) and the player leads the primary group (the member at `group + 0x68` has the leader identity `group + 0x10` / `+0x18`), else `7` (`NotInGroup`); it sends [0x05F9 QueueRandomPartyMatch](../protocol/0x05F9-QueueRandomPartyMatch.md).
 4. **Map and game-type entries**, in runs of consecutive entries of one `MatchType`: for `3`, `4`, `6` the run keeps the last entry's game type id (`*entry+0x18`), for the others it collects the map ids (`*entry+0x10`) without duplicates; an entry with only the other pointer is ignored. Each run (as a group first the leader test, else `7`) is validated by `FUN_1405c48e0(mgr, &type = 16, gameId, maps, asGroup)`, which fills in `type`:
    - the game type (`FUN_1405c47e0`), when there is one: `MatchingGameType` row missing or without flag `0x1` `9`; `type = row.matchTypeEnum`; solo the player's level (`unit + 0x38`) outside `[minLevel, maxLevel]` `2`, behaviour `0x200` with `mgr + 0x1b0` clear `7`; as a group `FUN_1405c2fd0(mgr, type, row, null)`; then `type == 3` solo `7`; a type other than the row's `4`;
    - each map (`FUN_1405c4690`): `MatchingGameMap` row or its game type missing / not offered `9`; solo the level `2`, the map's prerequisite (`FUN_1405beda0`) `38` (`DungeonPrerequisite`), the manager's hold-back (`FUN_1405c3960`, `MatchingMapPrerequisite.tbl`) `44`, behaviour `0x200` with `mgr + 0x1b0` clear `7`; as a group `FUN_1405c2fd0(mgr, type, row, map)`; then as for the game type;
    - then not free `1`, already queued `14`.
-   A run that passes is sent as [0x05EF QueueForMatch](../protocol/0x05EF-QueueForMatch.md) / [0x05F3 QueuePartyForMatch](../protocol/0x05F3-QueuePartyForMatch.md) `{type, maps, gameId, options, roles, prime_level}`, `prime_level = min(nPrimeLevel, FUN_1405c3360(maps))` (per map: its game type's `MatchType` in `10..12` gives its world's highest prime level, `min(DAT_140c7e6a4[World.veteranTierScalingType] - World.primeLevelOffset, World.primeLevelMax)` where `DAT_140c7e6a4` is the highest `VeteranTier.primeLevel` per scaling type (`FUN_1406454b0`), any other map 0; the lowest over the maps, 0 without maps); `MatchType` `1` / `2` with no roles gives `6` instead.
+   A run that passes is sent as [0x05EF QueueForMatch](../protocol/0x05EF-QueueForMatch.md) / [0x05F3 QueuePartyForMatch](../protocol/0x05F3-QueuePartyForMatch.md) `{type, maps, gameId, options, roles, prime_level}`, `prime_level = min(nPrimeLevel, FUN_1405c3360(maps))` (per map: its game type's `MatchType` in `10..12` gives its world's highest prime level (§2.4), any other map 0; the lowest over the maps, 0 without maps); `MatchType` `1` / `2` with no roles gives `6` instead.
 5. **`DoesGroupMeetRequirements` (`FUN_1405c2fd0(mgr, type, gameType, map)`):** no primary group `7`; a game type of another type `4`; a map without a game type `9`; a cross-faction group (`group.flags & 0x100`) for a game type without `matchingGameTypeEnumFlags & 0x80`, or for any `Adventure` (`2`), `50` (`CannotQueueCrossFaction`); fewer than 2 members `3` (`GroupSize`) unless `Shiphand` (`8`) from a finished match; behaviour `0x200` with `mgr + 0x1b0` clear and a member count other than `teamSize` `51` (`RequiresFullGroup`); `Arena` (`3`) needs exactly `teamSize` (else `3`) and the arena team of that size (`FUN_1405846c0`, team type 4 / 5 / 6 for sizes 2 / 3 / 5, `+0x2fc` set, else `10`); other types more members than `teamSize` `3`; the map's prerequisite `38`; each member (own row first, then the others) missing `10`, disconnected (`flags & 0x8`) `5`, outside the hold-back mask (`member + 0x98`) `45`, level (the live unit's when known, else `member + 0x78`) outside the range `2`, not in the arena team `10`; finally, from a finished match, a type without behaviour `0x100` `47` (`InvalidRequeueType`).
 6. **Result.** Every failure is remembered and later successes do not clear it; the last run's own failure wins; with nothing sent and the last outcome 0, `14`. Quirk: the "last outcome" register starts as `bVeteran` (`0x14076c908`), so a call in which no entry leads to a request returns `0` when `bVeteran` is true.
 7. **`options`:** `(bAsMercenary ? 0x20 : 0x40) | (veteran ? 0x100 : 0) | (!bFindOthers ? 0x80 : 0)`, ANDed with `DAT_140b51560[type].option_mask` (§2.1). For `Dungeon` (`0x115`) **`options` is `0x000`** (`0x100` for veteran); for `Shiphand` (`0x185`) "Do not find others" arrives as **`0x080`**; no separate group bit is sent `[code]`.
@@ -652,7 +650,7 @@ Save the player's current open-world `(world_id, position, yaw)` on the server (
 
 - **Returning to a Matchmade Dungeon (`0x0606 TransferIntoMatch`):** If the player temporarily leaves the dungeon map without leaving the matchmade group (receiving `0x05C0 MatchExited` so `+0x150 == 0` while `+0x108 != 0` and `+0x10c == 1`), `GroupDisplayOptions.lua` shows **"Teleport Into Match"** (`MatchingGameLib.TransferIntoMatch` `FUN_14076ac30`), which checks `DAT_140b51560[matchType].behavior_flags & 0x001` and sends [0x0606 TransferIntoMatch](../protocol/0x0606-TransferIntoMatch.md) -> server runs §6.2 (`0x00AD` .. `0x05BF` + `0x0467(in_group_instance = 1)`).
 - **Teleporting to a Walk-In Group Instance (`0x0411 GroupGotoInstance`):** For non-matchmade open-world groups (`group.flags & 0x0001 != 0`), `GroupLib.GotoGroupInstance()` (`FUN_140744610`) checks `CanGotoGroupInstance()` (`self.in_group_instance == 0` and `self.world_id` valid in `0x0467`) and sends [0x0411 GroupGotoInstance](../protocol/0x0411-GroupGotoInstance.md) (`group_id`).
-- **Walk-In Instance Portals (`IP 170`, `IP 13`, `IP 26`):** Interacting with a world portal sends `0x039cce0` interact; when difficulty/scaling options apply, server sends [0x0164 InstanceSettingsDialog](../protocol/0x0164-InstanceSettingsDialog.md) (`InstanceSettings.lua`), client replies with [0x0163 SelectInstanceSettings](../protocol/0x0163-SelectInstanceSettings.md) (closed via [0x00D2 CloseInstanceSettings](../protocol/0x00D2-CloseInstanceSettings.md), or rejected via [0x0158 ShowInstanceRestrictedDialog](../protocol/0x0158-ShowInstanceRestrictedDialog.md)), and server runs the `0x00AD` world transfer (without `0x05C6`/`0x05BF` since it is not a matchmade game) `[code][lua]`.
+- **Walk-In Instance Portals (`IP 170`, `IP 13`, `IP 26`):** Interacting with a world portal is activation 36 ([interaction.md](interaction.md) §3); when difficulty/scaling options apply, server sends [0x0164 InstanceSettingsDialog](../protocol/0x0164-InstanceSettingsDialog.md) (`InstanceSettings.lua`), client replies with [0x0163 SelectInstanceSettings](../protocol/0x0163-SelectInstanceSettings.md) (closed via [0x00D2 CloseInstanceSettings](../protocol/0x00D2-CloseInstanceSettings.md), or rejected via [0x0158 ShowInstanceRestrictedDialog](../protocol/0x0158-ShowInstanceRestrictedDialog.md)), and server runs the `0x00AD` world transfer (without `0x05C6`/`0x05BF` since it is not a matchmade game) `[code][lua]`.
 
 ---
 
@@ -689,7 +687,7 @@ Immediately after `0x0061` / `0x05BF`, send:
    - Opening the live scoreboard (`PublicEventStats.lua`) calls `pe:RequestScoreboard(true)` ([0x06FA](../protocol/0x06FA-PublicEventRequestScoreboard.md)).
    - Server responds with [0x0130 PublicEventLiveStatsUpdate](../protocol/0x0130-PublicEventLiveStatsUpdate.md) containing `teams[1]` (`team_id = 1`) and **`participants[5]`** (the human + all 4 bots, each with `name`, `class_id`, `faction_id`, `team_id = 1`, and `PublicEventStatSet` tracking `Damage=0`, `Kills=3`, `Deaths=4`, `Healed=5`, `MedalPoints=13`, and custom stats `200..205`) `[code][lua]`.
 
-### 7.3 Phase-1 Dungeon Objectives & Medal Point Budgets (`PublicEventObjective.tbl`) `[table]`
+### 7.3 Dungeon Objectives & Medal Point Budgets (`PublicEventObjective.tbl`) `[table]`
 
 | Dungeon (`PublicEvent`) | Main Boss & Gate Stages (`cat = 0`) | Optional & Path Objectives (`cat = 1, 2`) | Challenge & Timer Bonus Objectives (`cat = 3` / `ty = 25`) | Max Table `medalPointValue` Sum |
 |---|---|---|---|---|
@@ -796,7 +794,7 @@ When the final boss (`PEO 4346` in `PE 667`, `PEO 314` *Destroy Stormtalon* in `
 | **1. Leave Match (`MatchingGameLib.LeaveGame`)** — *"Leave Instance"* button in `MatchMaker.lua`, `GroupDisplayOptions.lua`, or `PublicEventStats.lua` | Sends **[0x05DA LeaveGame](../protocol/0x05DA-LeaveGame.md)** (gated on `+0x10c != 16`, `FUN_14076a9f0`). | Full match + instance-group teardown: send **[0x042D GroupLeft](../protocol/0x042D-GroupLeft.md)** (`instance_group_id`, **`reason = 3` `Left` — NEVER `reason = 2`!** Restores stowed `secondary_group` if any) -> **[0x05DC MatchLeft](../protocol/0x05DC-MatchLeft.md)** (resets `+0x108..+0x154`, `+0x10c = 16`, fires `MatchLeft`) -> **[0x05E3 QueueState](../protocol/0x05E3-QueueState.md)** (`update_code = 2, current_match_type = 16`) -> **[0x00AD WorldEntryPrepare](../protocol/0x00AD-WorldEntryPrepare.md)** back to saved pre-entry open-world coordinates (+ `0x05D9` deserter penalty only if abandoned before `0x05BE` `[unproven]` duration). |
 | **2. Leave Instance Group (`GroupLib.LeaveGroup` / `/leave`)** while still standing inside the dungeon | Sends **[0x042B GroupLeave](../protocol/0x042B-GroupLeave.md)** (`instance_group_id`, `disband = 0`). | Player is removed from the group *before* leaving the map: send **`0x042D(instance_group_id, reason = 3)`** + **`0x05DC MatchLeft`** + **`0x05E3(current_match_type = 16)`** + **[0x0689 PendingWorldRemovalWarning](../protocol/0x0689-PendingWorldRemovalWarning.md)** (`remaining_ms = 30000`, `GF 1123 = 30,000 ms`)! `InstanceSettings.lua` shows the 30 s countdown with a *"Leave Now"* button sending **[0x057C LeavePendingRemovalInstance](../protocol/0x057C-LeavePendingRemovalInstance.md)**; on `0x057C` or 30 s expiry, teleport out via **`0x00AD`** (which auto-cancels the `world + 0x6768` timer and fires `PendingWorldRemovalCancel`). |
 | **3. Dead *"Exit Instance"* Button** (`death.lua`) | Sends **[0x015A ResurrectRequest](../protocol/0x015A-ResurrectRequest.md)** (`choice = 0x20` `ExitInstance`). | Revive player and teleport to open world via **`0x00AD`** + `0x0467(in_group_instance = 0)` + **[0x05C0 MatchExited](../protocol/0x05C0-MatchExited.md)** (`+0x150 = 0`, **keeping `+0x108` and `+0x10c = 1` and keeping `instance_group` active** so the player can re-enter via `0x0606 TransferIntoMatch`!). |
-| **4. Physical Exit Instance Portal** (`IP 188` in `3173`, `IP 14/41` in `382`, `IP 25/42` in `1336`) | Unit portal interact (`0x039cce0`). | Teleport to saved open-world return point (or dungeon exterior entrance) via **`0x00AD`** + `0x0467(in_group_instance = 0)` + **`0x05C0 MatchExited`** (player stays in `instance_group` until they call `LeaveGroup` / `LeaveGame`, or tear down with `0x05DC` + `0x042D(reason = 3)` if the match is finished and solo-with-bots). |
+| **4. Physical Exit Instance Portal** (`IP 188` in `3173`, `IP 14/41` in `382`, `IP 25/42` in `1336`) | Unit portal interact (activation 36). | Teleport to saved open-world return point (or dungeon exterior entrance) via **`0x00AD`** + `0x0467(in_group_instance = 0)` + **`0x05C0 MatchExited`** (player stays in `instance_group` until they call `LeaveGroup` / `LeaveGame`, or tear down with `0x05DC` + `0x042D(reason = 3)` if the match is finished and solo-with-bots). |
 
 > **Critical `0x042D` Hazard:** Never send `reason = 2` (`Disconnected`) in [0x042D GroupLeft](../protocol/0x042D-GroupLeft.md) — `GroupDisplay.lua` indexes a nil string table entry on `reason == 2` and throws a Lua runtime error! Always use `reason = 3` (`Left`), `4` (`Disband`), `5` (`RemovedByServer`), or `6` (`VoteKicked`) `[lua]`.
 
@@ -814,8 +812,8 @@ Once `0x05BE` sets `+0x154 = 1`:
 | Aspect | Status | Provenance / Server Guidance |
 |---|---|---|
 | `CMatchingManager`, `CGroupManager` 2-slot swap, `CLootManager`, `CCharacterNameCache` (`world+0x67e8`) | **Proven** | `[code]` Decompiled end-to-end (`FUN_1405bf1d0..FUN_1405c48e0`, `FUN_140602320`, `FUN_1405fe2f0..FUN_1405ff500`, `FUN_1403f82f0`/`590`). |
-| `DAT_140b51560` per-`MatchType` `option_mask` & `behavior_flags`, class role masks, `GF 618`/`838`/`1036`/`1123`/`1128` | **Proven** | `[code][table]` Exact constants extracted from `WildStar64.exe` and `GameFormula.tbl` (the capability table re-read from `.rdata` 2026-12-17, §2.1). |
-| Phase-1 dungeon/expedition/adventure catalog (`MGM 70`, `MGM 10`, `MGM 11` L25 note, `PE 667`/`145`/`161` objectives) | **Proven** | `[table]` Extracted from Build 16042 `.tbl` files. |
+| `DAT_140b51560` per-`MatchType` `option_mask` & `behavior_flags`, class role masks, `GF 618`/`838`/`1036`/`1123`/`1128` | **Proven** | `[code][table]` Exact constants extracted from `WildStar64.exe` (the capability table from `.rdata`, §2.1) and `GameFormula.tbl`. |
+| L1–20 dungeon/expedition/adventure catalog (`MGM 70`, `MGM 10`, `MGM 11` L25 note, `PE 667`/`145`/`161` objectives) | **Proven** | `[table]` Extracted from Build 16042 `.tbl` files. |
 | Bot `unit_kind = 20` + `0x0598` name-cache seeding + `group.flags = 0x0008` + post-join `0x0466`/`0x0467` | **Proven** | `[code][lua]` Required by `FUN_140456960`, `FUN_1403db510`/`610` (`NULL` callback!), `FUN_140769450`, and `GroupDisplay.lua`. |
 | Group frame & Content Finder role tags/icons (`GroupMember.flags` `0x0020`/`0x0040`/`0x0080` + `0x1000 bRoleLocked` in `0x0427`/`0x0405`/`0x0437`/`0x0408` vs `0x01`/`0x02`/`0x04` matchmaking `role_mask`) | **Proven** | `[code][table][lua]` `FUN_1406054d0` / `FUN_1400fafe0` (`0x140c39100`), `GroupDisplay.lua` (`"$1n (Tank/Healer/DPS)"` `0x6e52e..0x6e530`, `Group_RaidRoleLock` on `0x0437`), `RaidFrameBase.lua` (`sprRaid_Icon_Role*`). Whether retail touched open-world `member.flags` via `0x0437` during queue wait or normalized multi-bit `0x041A.role_mask` is `[unproven]`. |
 | `DungeonMedals.lua` (`ShouldShowMedalsUI` `0x1000` Normal vs `0x2000` Vet + `0x0137`/`0x013B` personal `MedalPoints`) | **Proven** | `[code][table][lua]` `FUN_14068be30`, `DungeonMedals.lua`, `PublicEventStats.lua`. |

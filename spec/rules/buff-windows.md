@@ -76,10 +76,12 @@ or with `ShowMS` `0x7872b` (`%.1fs`) without its first character: `.5s` `[code][
 
 **The mouse.** Over an icon with a buff, `GenerateTooltip` goes out with type 4 and the buff's spell (`FUN_1405b9fa0`); it reaches
 the container's handler, as window events go up. The right button let go of on it is
-[dispels.md](dispels.md) §5.2's `0x0802 CancelBuff` `[code]`.
+[dispels.md](dispels.md) §5.2's `0x0802 CancelBuff`, held back while the icon has a sweep of its own on
+(`FUN_1405bcf50`: the window's vtable `+0x48`, the fraction of [action-bar-button.md](action-bar-button.md) §4a, is above 0
+and below 1) `[code]`.
 
 ## 3. Where Openstar differs
 
 - **PROVISIONAL**: the number the icon swells by (the font's vtable `+0x20`) is taken as the line's height.
-- **PROVISIONAL**: `FUN_1405bcf50`, which holds the right click back, is not read.
+- What holds the right click back (`FUN_1405bcf50`, §2) is not built.
 - `Hero`, a `BuffWindow` in a form (`BuffIndex`) and `PulseWhenExpiring` are not built; no stock form uses them.

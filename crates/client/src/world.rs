@@ -1,4 +1,4 @@
-//! Loading the world the server puts the player in (`ServerChangeWorld`).
+//! Loading the world the server puts the player in (0x00AD WorldEntryPrepare).
 //!
 //! The server sends only a world id and a position; the client derives the
 //! rest from `DB\World.tbl` and the map's `.area` tiles (docs/WORLD_LOADING.md).
@@ -324,8 +324,9 @@ pub struct FarTile {
 }
 
 /// The part of the `_Low` tile `low` over ordinary tile `tile`, in world space: 33 × 33 vertices 8 units apart per cell,
-/// two triangles a square. **PROVISIONAL**: which diagonal the client's shared index buffer cuts them along is not read,
-/// and the skirt its 35 × 35 vertices have around each cell is left out.
+/// two triangles a square. The client cuts a square along the diagonal of the quadrant its cell lies in from the eye's
+/// (`FUN_14034ea90`, `spec/rules/fog.md` §5), and its 35 × 35 vertices hang a skirt around each cell; here every square
+/// is cut the same way and the skirt is left out.
 pub fn far_mesh(low: &Area, tile: TileId) -> (Vec<TerrainVertex>, Vec<u32>) {
     const SIDE: usize = area::LOW_CELL_VERTICES;
     let spacing = area::LOW_CELL_SIZE / (SIDE - 1) as f32;

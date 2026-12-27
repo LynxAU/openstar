@@ -35,6 +35,7 @@ client_functions:
   - FUN_1407ac2c0
   - FUN_1407ac430
   - FUN_1407ac240
+  - FUN_1407ad130
   - FUN_1407a8190
   - FUN_1407a9150
   - FUN_1404d79f0
@@ -92,8 +93,8 @@ use older display names (`Character Window`, `Bag Window`) `[data]`.
 
 An action keeps its binding slots from `+0x9c`, 0x1C bytes each: device `+0x00`, modifiers `+0x04`, code `+0x08`
 (`FUN_1407aaed0`, `FUN_1407a9760`; the 0x056F `KeyBindingEntry` maps slots 0..2 to `+0x9c`, `+0xb8`, `+0xd4`)
-`[code]`. **PROVISIONAL:** the XML `Order` attribute is the slot index (not traced through the `+0x1b0` loader;
-`MouseInteract` uses orders 3 and 4).
+`[code]`. The XML `Order` attribute is the slot index (`FUN_1407ad130`, the `+0x1b0` loader; `MouseInteract` uses orders 3
+and 4).
 
 ## 2. Naming a key (`FUN_1407a9760`)
 
@@ -184,9 +185,9 @@ otherwise, and loads it into list 0 (`FUN_1404db630(world, set, _, 0)`, `0x1403b
   `FUN_1406f4860` into a 0x17c-byte record: `idAction` at `+0x00`, `+0x90` = 1, and `arInputs[1..3]` (each read by
   `FUN_1406f46d0`, as `GetInputKeyNameText`'s argument) into the slots at `+0x9c`, `+0xb8`, `+0xd4` `[code]`. Only
   three slots are read.
-- The click (`vtable + 0x08`, `FUN_1405212e0`): nothing while `*(world + 0x78) + 0x2ac` is set (not identified).
+- The click (`vtable + 0x08`, `FUN_1405212e0`): nothing while the player is in combat (`+0x2ac`).
   For each record, the manager's entry by id (`vtable + 0x150(mgr, id, 0)`); unless the record's `+0x84` is 1 or
-  the id is 33, any of the three slots whose code `IsKeyBindable` refuses (same mask, 0x11d, 0x138, Alt-F4) gets
+  the id is 33 (`SprintModifier`), any of the three slots whose code `IsKeyBindable` refuses (same mask, 0x11d, 0x138, Alt-F4) gets
   device 0 `[code]`. The slots are compared with the entry's (device, code, modifiers), the record applied
   (`vtable + 0x50`), and on a difference Apollo `KeyBindingKeyChanged` fires with the entry's `+0x44`, the action's
   `enumName` (XPBar compares it with `"Store"`) `[code][lua]`. If anything changed, `FUN_1404db030(world, 0)` for
@@ -232,7 +233,8 @@ of their own and can share keys with the rest `[code]`.
 
 `EventType` in the map is the index into the wide-string table at `0x140b52e00`: 0 `Raw`, 1 `Click`, 2 `Hold`,
 3 `DoubleClick`, 4 `DoubleHold`, 5 `Rapid` `[code]`. The shipped map uses Raw, Click and DoubleClick `[data]`.
-**PROVISIONAL:** the XML parser that reads `EventType` was not traced. The table order is taken as the value.
+The loader (`FUN_1407ad130`, at `0x1407ad8b0`) compares the attribute with the six names and keeps the index of the one that
+matches `[code]`.
 
 The context conditions are parsed by `FUN_1404d6d00` (written back by `FUN_1404d6d90`) from the 13 names of the
 table at `0x140b0a750`. The name at index `i` is bit `1 << i`. An attribute that is present sets the bit in the
@@ -415,7 +417,9 @@ the action id `[code]`:
     lacks that id.
   - 57 CastGadgetAbility (`FUN_1404da3e0`) does the same on slot 0 (`DAT_140c89d80`), with its timer at
     `world + 0x1538`. That built-in's activate is not read `[unproven]`, and Openstar does not handle the action.
-  - `[unproven]` What `FUN_1403bdac0` empties (the list at `world + 0x6358`, and a timer at `+0x1628`).
+  - `FUN_1403bdac0` ends every object of the list at `world + 0x6358` (vtable `+0x20`), which `FUN_1405ca481` fills as a spell's
+    telegraphs are placed, and clears `+0x6360`; when the controlled unit has `+0x1620` set with `+0x1624` 1, it clears that and
+    stops the unit's timer at `+0x1628`.
 
 After each handled action the world calls `FUN_1405df340(world + 0x6838)` `[code]`.
 
@@ -434,8 +438,8 @@ flags into a move `[code]`:
   ([interaction.md](interaction.md) §3.4). The jump key ends it only while swimming or flying.
 - **The gear and speed.** The move, at most unit length, is scaled by `FUN_1405b45e0(unit, mode, gear)`
   (`spec/rules/locomotion.md` §4.1). `local_450` ("backwards") is whether the move points more than 0.5 against
-  the facing. Going forward or sideways, the gear is 3 (walk) when `player.moveSpeed` is 0, or when a bool console
-  variable (object `0x140c44a80`, name not traced) is set and action 9 is down; else 4 (run). Going backwards it is
+  the facing. Going forward or sideways, the gear is 3 (walk) when `player.moveSpeed` is 0, or when a bool tunable
+  without a name (`0x140c44a70`, false; nothing in the client sets it) is on and action 9 is down; else 4 (run). Going backwards it is
   1 for `player.moveSpeed` 0, else 0. With `world + 0x70a8` (action 9's toggle while `+0x70a4`) the gears are 5 and 0.
 - **The jump.** With `g = gravity * 0.03125 * prop[130] * (1 - modifiers)`, where gravity is `DAT_140c44ad0` (32,
   `spec/rules/forced-movement.md`) and `prop[130]` is GravityMultiplier at unit `+0x9d4` (the mount's too when it
@@ -455,8 +459,9 @@ flags into a move `[code]`:
     `0x40000` of the vehicle record `FUN_14039e000` `+0x60`).
   - **Double jump.** A flag still set while jumping (`+0xa0`) zeroes the impulse, sets `+0xb0` and raises the
     vertical velocity to `max(vy, max(vy / 4, 0) + [+0x74])`; with the controller's `+0xa4` set, to
-    `max(vy, min(vy, vy / 4) + [+0x74])`. **PROVISIONAL**: `+0x74` is taken as the jump's launch speed. So on foot a
-    second press within 1.35 air times of the jump jumps again, once.
+    `max(vy, min(vy, vy / 4) + [+0x74])`. `+0x74` is the rise of what the last jump's impulse added to the velocity, which
+    `FUN_1407ba940` keeps as it spends the impulse (controller `+0x90`). So on foot a second press within 1.35 air times of the
+    jump jumps again, once.
   - In water (mode 1) a jump out of it adds the velocity directly and sets `+0xa0`, clearing `+0xb0`.
 - **Facing.** While the unit moves (or turns with the mouse), its facing (`local_428`, from unit `+0x12c0`) is set
   to the camera's base yaw (camera `world + 0x71a0`, `+0x34`), on the ground and in the air. The move is then turned
@@ -524,11 +529,12 @@ flags into a move `[code]`:
   along it carries it up, losing `g (sin − cos)` a second with the keys held (7.8 m/s² on 55°), so a run crests a
   short steep bank that a walk from its foot cannot. On ground that holds, the same rule leaves less grip uphill
   (`tan 50° g cos − g sin`, nothing at 50°) and more downhill, and the move is laid along the ground at its full
-  speed, so the figure covers less of the map on a slope. `+0xb4` is cleared off the ground. `FUN_1407ba0d0` (the step up, which also refuses a step that would
+  speed, so the figure covers less of the map on a slope. `+0xb4` is set off the ground too, once that has lasted 0.1 s (`+0xac`),
+  and by a jump's launch `[code]`. `FUN_1407ba0d0` (the step up, which also refuses a step that would
   land on ground that slides) and the first block of the ground branch (the vector at `+0x80`) were not worked
   through.
   `FUN_1407ba850` steps it in up to 64 sub-steps a frame
-  (`FUN_1407bb5f0`, not read). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
+  (`FUN_1407bb5f0`, above). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
   The player's own shown position is the raw one: the easing of `FUN_140783690` is skipped for the controlled
   unit (`+0xd54`, [`locomotion.md`](locomotion.md) §1.1) `[code]`.
 - **Roads.** After the gear's speed, `FUN_1403a25c0` multiplies the move by `GameFormula` 1072
@@ -553,16 +559,15 @@ flags into a move `[code]`:
   `dataint0..3` are picked by `FUN_1403982a0`: 1 when `FUN_14047be40`, 2 when `FUN_14039e1a0`, 3 while the player
   rides a unit of kind 7, else 0. It then sends `0x017E` with 1 and sets `+0x6820`; stopping (`FUN_1403981c0`)
   cancels that spell or sends `0x017E` with 0 `[code]` ([0x017E](../protocol/0x017E-Sprint.md)). Openstar
-  sends the two requests; the spell lookup, its cast check and the local start are not built.
+  sends the two requests; the spell's cast check, its local start and its cancel are not built, nor are states 3 and 8 of
+  `world + 0x7258`.
 - **Sprint meter.** `SprintStateUpdated(1)` is fired when a cast of the player's own starts (`FUN_14053dd00`) and
   its spell (`cast + 0x130`) is the one `FUN_1403982a0(world, 1)` gives, or the one `FUN_1403982a0(world, 0)` gives
   while `player.moveSpeed` (`DAT_140c45df0[min(*DAT_140c63750, DAT_140c45de0)]`, the variable block at
   `0x140c45dd8`) is 1. `SprintStateUpdated(0)` is fired by the same test when the cast is removed
   (`FUN_140561ad0`, reached from [0x07FE](../protocol/0x07FE-SpellFinish.md) and from a
   [0x0811](../protocol/0x0811-SpellTargetsRemoved.md) that leaves the cast no target). Both read the player's mount
-  state at that moment `[code]`. The test server keeps 80529 on a player out of combat while told
-  `player.moveSpeed` 2, removes it when told 1, casts it again on `0x017E` 1 and removes it on `0x017E` 0, each
-  removal by 0x0811 (seen live 2026-12-23, on foot, out of combat). Row 415 (in combat) names the
+  state at that moment `[code]`. Row 415 (in combat) names the
   tier 1 spells, which cost sprint energy: 1316 `Sprint`, 56621 `Hoverboard Sprint`, 45956 `Spaceship Boost`,
   56476 `Mount Sprint` for states 0 to 3. Row 1227 (out of combat) names the free tier 2 spells: 80529, 80531,
   none, 80530 `[table]`. The states are: 1 the player's vehicle has `UnitVehicle.vehicleTypeEnum` 4, 2 it has 7
@@ -591,7 +596,7 @@ The handler takes the first step that applies `[code]`:
 7. Otherwise, a target (`player + 0x108`) is cleared: `FUN_14055b0e0(world, 0)`.
 8. Otherwise, `DAT_140c659f8 + 200` set: `FUN_1404b8050()`.
 9. Otherwise, on the press only: the input manager disables every action (`vtable + 0xa0(0)`, the 223 flags at
-   `+0x6a888`) but 205 (`vtable + 0xa8(205, 1)`) and drops the held state of all others (`vtable + 0x78`,
+   `+0x6a888`) but 205 `ExplicitMouseLookHold` (`vtable + 0xa8(205, 1)`) and drops the held state of all others (`vtable + 0x78`,
    `FUN_1407ac5b0`, clearing each action's `+0x17c`); `world + 0x14e8` is told 3 (or, by `DAT_140c45e50`, other
    calls); and `FUN_140016560(DAT_140c635f0, 0)` opens the Options screen (`OpenOptions`).
 
@@ -620,8 +625,7 @@ the keyboard's. For each group `[code]`:
    dispatched with its down flag set when `can_hold`. The listeners are told unless no mouse look is on, the type
    is not `Click` or `DoubleClick`, and `can_hold` is set.
 
-The buttons 0..4 press with `can_hold` 1. **PROVISIONAL**: the wheel's buttons 5 and 6 with 0 (inferred: they
-are pressed and released at once).
+The buttons 0..4 press with `can_hold` 1, the wheel's buttons 5 and 6 with 0 (`0x1407acc3a`, `0x1407acc7a`) `[code]`.
 
 #### 6.9.3 Release (`FUN_1407ab3a0` → `FUN_1407ab450` per group)
 
@@ -677,7 +681,9 @@ player's own cast with `Spell4TargetMechanics.targetType` 2, 3, 4, 7 or 8, the n
 Stored at `world + 0x75d0` and handed to the input manager (`vtable + 0x178`, `mgr + 0x6a7a8`) `[code]`:
 
 - No target: 0x1. A known target that is not flagged (`+0x24 & 1`) and passes `FUN_140466b90`: by the player's
-  disposition to it, hostile 0x2, neutral 0x8, friendly 0x4; flagged or failing the test, 0x4.
+  disposition to it, hostile 0x2, neutral 0x8, friendly 0x4; flagged or failing the test, 0x4. `FUN_140466b90(player,
+  unit)` fails for a harvest node the player may not work ([ability-queue.md](ability-queue.md)) and for a unit with no
+  creature record (`+0x18` 0).
 - The player: `+0x1b8` 1 → 0x80, 2 → 0x100; `+0x1070 & 0x40` → 0x20; `+0x1088` 1 → 0x40; `+0x1320` 4 → 0x10,
   5 → 0x200.
 - Automatic mouse mode (`FUN_14055a260(world + 0x7330)`) → 0x1000.
@@ -758,15 +764,13 @@ The sort is `FUN_1401d3110`; whether it is stable is not known.
 
 - Which keyset `world + 0x7590` holds before 0x025E CharacterInitialize sets it, and whether keysets 0..2 match
   actions by name or by position.
-- The `EventType` parser of the `+0x1b0` loader, and whether the wheel's buttons press with `can_hold` 0.
-- What `FUN_140466b90`, `FUN_14039e1a0`, the unit flag `+0x24 & 1`, `+0x54` and the actor's
-  vtable `+0x108` test in the targeting (§6.10), and what automatic mouse mode (`FUN_14055a260`) depends on beyond
-  `DAT_140c635f0 + 0x40 & 0x2000`.
-- What the held-flag timers of §6.6 (GameFormula 493) change in §6.7's directions, and the name of the bool
-  console variable at `0x140c44a80` that walks while action 9 is down.
+- What the unit flag `+0x24 & 1` and the actor's vtable `+0x108` test in the targeting (§6.10), and what the
+  fields of `world + 0x7330` hold by which `FUN_14055a260` tells automatic mouse mode, beside
+  `DAT_140c635f0 + 0x40 & 0x2000`, `player.mouseLookWhilePositionalAOESpell` (`DAT_140c4d430`) and `player.mouseLookWhileUI`
+  (`DAT_140c4d3b0`).
+- What the held-flag timers of §6.6 (GameFormula 493) change in §6.7's directions.
 - Escape's steps that touch `world + 0x6ce8`, `world + 0x6648` and `DAT_140c659f8 + 200` (§6.8): what those
-  states are, and what action 205 is.
-- The flag at `*(world + 0x78) + 0x2ac` that stops a save, and the record `+0x84` the save tests: `FUN_1406f4860`
-  does not write it, so for the Keybind addon's records it is whatever the stack held (Openstar tests the action's
-  category). Action 33 is never cleaned of reserved keys; which action that is in `InputAction.tbl` is not checked.
+  states are.
+- The record `+0x84` a save tests: `FUN_1406f4860` does not write it, so for the Keybind addon's records it is whatever the
+  stack held (Openstar tests the action's category).
 - The three words after the slots in a `KeyBindingEntry` (`+0x28`, `+0x2c`, `+0x30`): Openstar sends 0.

@@ -68,10 +68,9 @@
 //! it let through, manager `+0x00`, else `FriendshipResult(nil, ThrottledRequest)`), then checks the note as
 //! `CodeEnumUserText` 20 (`FUN_1403e1170`, else `InvalidPublicNote`) and the word filter (else `ContainsProfanity`),
 //! and sends 0x03AC unless the presence copy (`+0x290`) is 4. **PROVISIONAL:** the word filter (`DAT_140c65890`) is
-//! not loaded, so no note fails it; the throttle's last time starts unset, so the first account request passes,
-//! and its `+0x308` guard is taken to be null; the spec records the refusal as code 33 named `InvalidPublicNote`,
-//! but the client's enum has `FriendshipResult_InvalidPublicNote` = 32 (33 is `InvalidPublicDisplayName`): the
-//! enum's 32 is used here until the code is re-read.
+//! not asked here ([`word_filter_hits`]), so no note fails it; the throttle's last time starts unset, so the first
+//! account request passes, and its `+0x308` guard is taken to be null; the client refuses such a note
+//! with 33 (`0x1405df1e1`), the enum's `InvalidPublicDisplayName`, where the enum's `InvalidPublicNote`, 32, is used here.
 //!
 //! `AccountInviteRespond(nId, bAccept)` (`FUN_14070ec40` → `FUN_1405df0e0`) and `AccountRemove(nId)`
 //! (`FUN_14070ecb0` → `FUN_1405def50`) run the same throttle, then send 0x03A1 with the account invite's uuid and
@@ -116,7 +115,7 @@
 //! - `SetAutoResponseMessages`, `SetAwayFromKeyboardMessage` and `SetDoNotDisturbMessage` through `FUN_1405de2e0`.
 //!
 //! **PROVISIONAL:** the word filter the account natives also run (`DAT_140c65890`, `ContainsProfanity` /
-//! `NameUnavailable`) is not loaded, so nothing fails it.
+//! `NameUnavailable`) is not asked, so nothing fails it: `crate::word_filter` has it, and only the chat uses it.
 //!
 //! `PrepareInfractionReportInvite` (`FUN_14070f5d0`) builds a report from an invite (`incident_report`).
 //!
@@ -782,7 +781,7 @@ const RESULT_NOT_FOUND: i64 = 0;
 const RESULT_INVITE_NOT_FOUND: i64 = 7;
 const RESULT_INVALID_NOTE: i64 = 10;
 const RESULT_THROTTLED_REQUEST: i64 = 30;
-/// `FriendshipResult_InvalidPublicNote` in the client's enum (module docs: the spec reads 33).
+/// `FriendshipResult_InvalidPublicNote` in the client's enum (module docs: the client gives 33).
 const RESULT_INVALID_PUBLIC_NOTE: i64 = 32;
 /// The `CodeEnumUserText` type `SetPublicNote` checks its note as (`FUN_1403e1170(note, 20)`).
 const PUBLIC_NOTE_TEXT_TYPE: i64 = 20;
@@ -845,7 +844,8 @@ const INVITE_NOTE_TEXT_TYPE: i64 = 22;
 const PRIVATE_DATA_NOTE: u32 = 2;
 
 /// The word filter (`DAT_140c65890`, method `+8`) the account natives run a text through; true when it hits.
-/// **PROVISIONAL:** no filter is loaded (`WordFilter.tbl`), so nothing hits, as in `GameLib.IsTextValid`.
+/// Not done: the filter is loaded (`crate::word_filter`), but only the chat asks it, so nothing hits here, as in
+/// `GameLib.IsTextValid`.
 fn word_filter_hits(_text: &str) -> bool {
     false
 }

@@ -139,7 +139,8 @@ With `D` asked for, `d` shown and `c` what obstacles left, each frame:
 
 ## 9. What Openstar does (`crates/client/src/world_camera.rs`)
 
-Sections 2 to 7 are built, except the look keys (41 to 44) and the near and far heights of a model (players have none). **PROVISIONAL**:
+Sections 2 to 7 are built, except the look keys (41 to 44) and the near and far heights of a model (players have none).
+Section 8 is not. **PROVISIONAL**:
 
 - a sphere is swept instead of the box, sized for our near plane (0.25 m) in a 16:9 window;
 - the figure is hidden while the distance shown is below 1 m: how the client hides it in first person is not traced;

@@ -47,8 +47,7 @@ pub struct SpellCast {
     /// `Spell:GetCooldownRemaining` (`FUN_1405ea720`) reads them in order and stops at the first 0.
     pub cooldown_ids: [u32; 3],
     /// `Spell4.spellCoolDown`, the spell's own cooldown in ms (the first word of the spell's cooldown record,
-    /// `spell + 0x38`, whose next three are [`Self::cooldown_ids`]). **PROVISIONAL**: where that record is built
-    /// was not traced; the layout is read from how `FUN_1405ea630` and `FUN_1405ea720` use it.
+    /// `spell + 0x38`, whose next three are [`Self::cooldown_ids`]; `FUN_1407a1120`, `spec/rules/spell-tooltips.md`).
     pub cooldown_ms: u32,
     /// `Spell4.spell4TagId00..04` (descriptor `+0x198`). The client keeps a tag only when `Spell4Tag.tbl` has its
     /// row; build 16042 has 11 rows, covering every tag `Spell4.tbl` uses (`CodeEnumSpellTag` 1..=11), so they are

@@ -6,6 +6,7 @@ Typed readers for the client's `.tbl` game tables, generated from each table's o
 - `format`: `Tbl` (open, header, columns, rows in place, id lookup), `Model` (owned) and a byte-exact writer.
 - `codegen` + `build.rs`: one module per table (`generated::world_location2::Table`, `Row` with a snake_case accessor per
   column, `matches`/`from_tbl` schema check, `get(id)`, `iter()`). Column names are the client's own.
+- `creation`, `appearance`: what a character-create choice selects, and the item displays per slot a character looks like.
 - **Generated code is not committed** (it derives from NCSoft's column names). `build.rs` writes it to `OUT_DIR` from
   `WS_TBL_DIR` when that is set at build time, otherwise from `fixtures/FixtureThing.tbl`, our own invented table.
 - Dependencies: none (std only; `std::fs::read` instead of an mmap crate, the whole set is 268 MB).

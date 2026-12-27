@@ -12,9 +12,10 @@
 //! `FUN_140432ac0` push the data object). What the player has done comes from the manager's records: a
 //! mission's state (`FUN_14056b410`) and every method that needs one.
 //!
-//! **PROVISIONAL**: which missions the static data lists under an episode is taken to be every `PathMission.tbl`
-//! row whose `pathEpisodeId` names it (what `FUN_140491c60`'s lookup implies; the builder was not read). 0x06BA's
-//! missions unlocked in the middle of an episode are not done, nor what the explorer node engine does with a mission
+//! The static data lists under an episode every `PathMission.tbl` row whose `pathEpisodeId` names it
+//! (`0x140490f30..0x140491367`).
+//!
+//! **PROVISIONAL**: 0x06BA's missions unlocked in the middle of an episode are not done, nor what the explorer node engine does with a mission
 //! of an episode that becomes current (`FUN_140570340`). A snapshot's duplicate check keys missions by type and `objectId`, without
 //! the client's remapping of types 0x15 and 0x1b through their own tables.
 //!

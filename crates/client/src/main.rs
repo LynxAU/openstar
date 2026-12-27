@@ -4,8 +4,8 @@
 //! WildStar UI on top of it: the shipped PreGame addons (Login, Character,
 //! CharacterSelection) run in Lua and build a retained window tree
 //! (openstar-ui) drawn by our renderer. egui is kept only for debug overlays
-//! (F8 log, F9 Lua profiler). After `ServerChangeWorld` it loads and draws
-//! the world instead (`play.rs`).
+//! (F8 log, F9 Lua profiler). After 0x00AD WorldEntryPrepare it loads and
+//! draws the world instead (`play.rs`).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -112,8 +112,8 @@ struct LoginState {
     log: Vec<String>,
     characters: Vec<Character>,
     selected: Option<u64>,
-    /// The world the server last told us to load (`ServerChangeWorld`). Not
-    /// loaded yet: kept for the world renderer (docs/WORLD_LOADING.md).
+    /// What the last 0x00AD WorldEntryPrepare said. `start_world` has loaded
+    /// it by then (docs/WORLD_LOADING.md); nothing reads it here.
     world: Option<ChangeWorld>,
 }
 
@@ -276,7 +276,7 @@ struct App {
     movie_loudness: Option<f32>,
     /// The sound system, unless it is turned off.
     sound: Option<sound::Sound>,
-    /// The world we are in, once the server sent `ServerChangeWorld`. While
+    /// The world we are in, once the server sent 0x00AD WorldEntryPrepare. While
     /// set it is drawn and takes the input instead of the PreGame screens.
     world: Option<play::WorldSession>,
     /// The session's units and `GameLib` state the in-game UI reads, from the
@@ -1773,7 +1773,7 @@ fn main() -> anyhow::Result<()> {
     }
     // Dev tool: `--dump-change-world <email> <password> [<character index>]`
     // logs in, enters the world with that character (default the first) and
-    // prints the decoded ServerChangeWorld with its World.tbl row (no window).
+    // prints the decoded 0x00AD WorldEntryPrepare with its World.tbl row (no window).
     // This really enters the world on the server.
     if let Some(i) = args.iter().position(|a| a == "--dump-change-world") {
         let email = args.get(i + 1).cloned().unwrap_or_default();
@@ -2015,7 +2015,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
 }
 
 /// Enter the world with character `index` and print the decoded
-/// `ServerChangeWorld` next to the character list's saved location and the
+/// 0x00AD WorldEntryPrepare next to the character list's saved location and the
 /// world's `World.tbl` row (dev tool; see `--dump-change-world`).
 fn dump_change_world(
     cfg: &ServerConfig,
@@ -2062,8 +2062,8 @@ fn dump_change_world(
     }
     handle.disconnect();
 
-    let cw = change.ok_or_else(|| anyhow::anyhow!("no ServerChangeWorld received"))?;
-    println!("\n=== ServerChangeWorld ===");
+    let cw = change.ok_or_else(|| anyhow::anyhow!("no 0x00AD WorldEntryPrepare received"))?;
+    println!("\n=== 0x00AD WorldEntryPrepare ===");
     println!("  world_id  {}", cw.world_id);
     println!("  position  {:?}", cw.position);
     println!("  yaw/pitch {} / {}", cw.yaw, cw.pitch);

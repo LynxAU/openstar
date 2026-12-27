@@ -289,7 +289,8 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance
     let column = frame - floor(frame / sheet2.x) * sheet2.x;
     let row = floor(frame / sheet2.x);
     // A frame past the texture's edge comes round again: the stun stars (Stun_15.m3) have one frame, the whole
-    // texture, and a first frame of 1. PROVISIONAL: taken as a repeating sampler, whose state is not traced.
+    // texture, and a first frame of 1. Taken as a repeating sampler; the client goes by the texture's own address
+    // flags (spec/rules/spell-animation.md 5.1), which are not read here.
     let cell = vec2<f32>(column, row) * sheet.xy;
     uv = uv * sheet.xy + cell - floor(cell + vec2<f32>(0.0001));
 

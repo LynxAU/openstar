@@ -34,7 +34,9 @@ client_functions:
 
 `Apollo.MatrixWindow` (vtable `0x140b720d0`, method table `0x140c5e970`, constructor `FUN_1406dfad0`) shows the player's
 Primal Matrix as a graph of hexes, which the player zooms, drags and gives ranks to. Build 16042.
-Openstar: `crates/ui/src/matrix.rs` (layout, drawing, input) and `crates/lua/src/primal_matrix.rs` (contents, natives).
+
+**In Openstar**: `crates/ui/src/matrix.rs` (layout, drawing, input) and `crates/lua/src/primal_matrix.rs` (contents,
+natives).
 
 `DAT_140c65680` is the renderer, as in [`window-drawing.md`](window-drawing.md); "raise" is its depth step.
 
@@ -168,9 +170,8 @@ All picture names in §4 to §6 are the `PrimalMatrix` sheet's.
 The rank colours are filled in when the client starts, from three of a row of plain colours: `DAT_140c53e70` from
 `DAT_140c77820` = (0, 1, 0, 1) and `DAT_140c53f30` from `DAT_140c77810` = (1, 0, 0, 1). The fourth number is the alpha: the
 window outline of `FUN_1400cf460` halves it in the same colours `[code]`. So the rank is green, and one that costs too much
-is red. **PROVISIONAL**: that the first number is red, which only tells the second colour from blue; and `DAT_140c53ff0`,
-from `DAT_140c777f0`, whose value is not read. Openstar takes the grey (0.5, 0.5, 0.5, 1), since it stands between
-(0.25, 0.25, 0.25, 1) at `DAT_140c777e0` and (0.75, 0.75, 0.75, 1) at `DAT_140c77800`.
+is red. `DAT_140c53ff0` is from `DAT_140c777f0`, the grey (0.5, 0.5, 0.5, 1) (`0x1401a4017`). **PROVISIONAL**: that the
+first number is red, which only tells the second colour from blue.
 
 ## 7. Ranks and states `[code]`
 
@@ -201,8 +202,8 @@ that node has a rank. A sector completed by a rank plays the sound at `+0xac8`.
 
 The next rank costs too much when, for an essence the row asks for, the pending cost plus the row's is more than the player
 holds, the test of the rank's colour (`FUN_1406e4e00`). The tree breaks when a node left without a rank has a neighbour,
-other than the starter, with a rank and for which `FUN_1406e6720` fails (`FUN_1406e6800`). **PROVISIONAL**: that is not
-read, and is taken to ask whether the neighbour is still joined to the starter through nodes with a rank.
+other than the starter, with a rank and for which `FUN_1406e6720` fails (`FUN_1406e6800`): the path search of §8, from the
+neighbour to the starter through nodes with a rank (`0x1406e67f0`), finds no way.
 
 ## 8. View and input `[code]`
 
@@ -237,14 +238,16 @@ The natives:
 | `HighlightRewardNodes(type, id)` / `UnhighlightRewardNodes()` (`FUN_1406ed970` / `FUN_1406eda20`) | the nodes with that reward for the player's class (`FUN_1406e6ed0`): any for AbilityPoint (2) and AMPPoint (3), the one with that object for 1, 4 and 5, none for other types; none at all |
 | `AttachWindowToNode(id, window)` / `DetachWindowFromNode(id)` (`FUN_1406ed830` / `FUN_1406ed8e0`) | the node's window, one each, moved with `FUN_1400cc900` to the node's centre plus the pan, cut to whole numbers and without the zoom, now and whenever the pan changes (`FUN_1406e52a0`, `FUN_1406e4880`); no window (`FUN_1406e5380`) |
 
-`FUN_1406e4880` keeps the pan in whole numbers between `left - w` and `right + w`, and the same for the height, when the
-switch at `DAT_140c53e30` is on: `left` and `right` are the bounds at `+0x400`, set for the middle of the window as it was
-made, and `w` is half their distance times the zoom.
+`FUN_1406e4880` keeps the pan in whole numbers between `left - w` and `right + w - 1`, and the same for the height, for the
+switch at `DAT_140c53e30` is on (a tunable without a name, on in the file; nothing writes it): `left` and `right` are the
+bounds at `+0x400`, set for the middle of the window as it was made, and `w` is half their distance times the zoom. Openstar
+does not limit the pan.
+
+`FUN_1400cc900` makes the point it gets the window's own anchor (`+0x40`), from which a form with `SELF` anchor points counts
+its offsets ([nameplate-placement.md](nameplate-placement.md) §2.1). Openstar centres the window on the point instead.
 
 **PROVISIONAL**
 
-- The value of `DAT_140c53e30` is not read; Openstar does not limit the pan.
-- An attached window is centred on its point (`FUN_1400cc900` is not read).
 - Of found nodes as near to the goal, the path's search takes the one found first (the heap's `FUN_14030a510` and
   `FUN_14030a5f0` are not read).
 - The form's `IgnoreMouse` does not keep the mouse from the window: the paint has a cell for the node under it and the
@@ -261,7 +264,7 @@ sheet's `Background_1` to `Background_3` are loaded too, but the paint does not 
 
 Its camera moves with the pan and the zoom (`FUN_1406e2eb0`).
 
-## 10. Not built
+## 10. Not built in Openstar
 
-Saving the ranks: the stock addon gives an `ActionConfirmButton` the type `SavePrimalMatrix` (41). What it sends has no spec
-yet. Openstar does not have the action and sends nothing, so ranks given in the window are lost with it.
+Saving the ranks: the stock addon gives an `ActionConfirmButton` the type `SavePrimalMatrix` (41). What it sends has no spec.
+Openstar does not have the action and sends nothing, so ranks given in the window are lost with it.

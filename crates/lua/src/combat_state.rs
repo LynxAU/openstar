@@ -438,7 +438,8 @@ impl Units {
     ///
     /// `FUN_1403bd2f0` leaves the global cooldown out for a spell [held down](Units::is_held).
     ///
-    /// **PROVISIONAL**: the Medic's spell swap (`world + 0x6d90` vtable `+0x18`, `0x1405e7e50`) is not modelled.
+    /// Not built: the Medic's class object gives another spell in its place, that of an executed cast or the one its
+    /// descriptor's `+0x98` names (`world + 0x6d90` vtable `+0x18`, `0x1405e7e50`; `spec/rules/global-cooldown.md` §1).
     pub fn shown_cooldown(&self, spell4_id: u32) -> ShownCooldown {
         let Some(spell) = self.spells.get(spell4_id) else { return ShownCooldown::default() };
         let shares = |other: &[u32; 3]| spell.cooldown_ids.iter().any(|id| *id != 0 && other.contains(id));

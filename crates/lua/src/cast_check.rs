@@ -232,8 +232,8 @@ impl Units {
         rules::range_failure(spell.min_range, spell.max_range, rules.vertical_range, distance, height)
     }
 
-    /// `FUN_1403ad540`: whether the unit a cast of `spell4_id` names is of the wrong side. **PROVISIONAL**: a player whom
-    /// `FUN_140466b90` refuses (181) is not told apart.
+    /// `FUN_1403ad540`: whether the unit a cast of `spell4_id` names is of the wrong side. Not built: the
+    /// harvest node `FUN_140466b90` refuses, which answers 181 before it (`spec/rules/ability-queue.md`).
     pub(crate) fn faction_failure(&self, spell4_id: u32) -> Option<u16> {
         let (player, target) = (self.player()?, self.cast_target(spell4_id));
         self.get(target).filter(|_| target != player)?;

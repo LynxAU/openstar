@@ -64,7 +64,7 @@ where:
 1. **`CreatureLevel.tbl` Two-Row Split (`B_level`) `[code][table]`**:
    `CreatureLevel.tbl` has only 100 float columns (`unitPropertyValue00`..`unitPropertyValue99`), so Carbine split properties `0..99` and `100..196` across rows `1..100` and special row **`101`**:
    - If `0 <= propId <= 99`: read `CreatureLevel[L].unitPropertyValue{propId:02d}` (no clamping, see above).
-   - If `100 <= propId <= 196`: read **`CreatureLevel[101].unitPropertyValue{propId - 100:02d}`** (level-invariant baseline rates/offsets!). The row id comes from `FUN_1401f9bd0` (the table interface's `+0x28` method); in build 16042 the table's row count and its last `ID` are both 101, so which of the two it returns is not settled.
+   - If `100 <= propId <= 196`: read **`CreatureLevel[101].unitPropertyValue{propId - 100:02d}`** (level-invariant baseline rates/offsets!). The row id is the table's row count: `FUN_1401f9bd0` calls the table interface's `+0x28` method (`0x1407be910`), which returns the count its lookup by index checks against (`+0x48`, `0x1407be8e3`). In build 16042 the last `ID` is 101 too.
 2. **`Creature2ArcheType.tbl` (`M_arch`)**: `Creature2ArcheType[C.creature2ArcheTypeId].unitPropertyMultiplier{propId:03d}` (or `1.0` if `archetypeId == 0`). The archetype, difficulty and tier ids are read from the creature def at `+0x10`, `+0x14`, `+0x18` (`param_2[4..6]`); a missing row in any of the three tables counts as `1.0`.
 3. **`Creature2Difficulty.tbl` (`M_diff`)**: `Creature2Difficulty[C.creature2DifficultyId].unitPropertyMultiplier{propId:03d}` (or `1.0` if `difficultyId == 0`).
 4. **`Creature2Tier.tbl` (`M_tier`)**: `Creature2Tier[C.creature2TierId].unitPropertyMultiplier{propId:03d}` (or `1.0` if `tierId == 0`).
@@ -78,11 +78,9 @@ where:
     - Normal Stormtalon (`17163`, L20, override `prop[7] = 185,630.0`, synthesized `prop[40] = 2,812.19`): $\lfloor 185,630 + 14 \times 2,812.19 \rfloor = \mathbf{225,000}$ (2014 patch notes: **`225,000`**).
     This also explains why `prop[40]` (`Stamina`) is the 3rd most overridden property in `Creature2OverrideProperties.tbl` (`1,244` rows, often `0.0` or `1.0` when designers wanted exact flat HP).
 
+Openstar: `openstar_rules::creature`.
+
 ---
-
-### Checked on the test server (2026-12-14) `[rig]`
-
-Openstar's implementation (`openstar-rules::creature`) was compared with the properties of five creatures the test server registered near the Everstar Grove start (Creature2 52367, 27878, 28318, 45467 at levels 3-4, and 45639 at level 50). The server's 0x0262 property list carried only `BaseHealth` (`prop[7]`); every other property shown (`Stamina`, `Strength`, `AssaultRating`, `Armor`, `BaseAvoidChance`, `BaseCritChance`, `CriticalHitSeverityMultiplier`) was the client's synthesis, and the synthesized values were the ones the client then held. The `BaseHealth` the server sent was `floor(synthesized prop[7] + 14 * synthesized prop[40])` for all five (e.g. 52367: `floor(311.593 + 14 * 10.049) = 452`), the same relation as the `MaxHealth` note in Step 4. This shows only what this server sends; the client still never computes it.
 
 ## 2. `CreatureLevel.tbl` Baseline Curves (`ID 1..100` & Row `101`) `[table]`
 
@@ -99,7 +97,7 @@ Only the following columns in `CreatureLevel[1..100]` are non-zero in Build 1604
 | **40** | 610.53 | 25,488.09 | 0.20 | 2,442.11 | 610.53 | 332.16 | 25,488.09 | 3,593.92 | `1` (`1000` ms) |
 | **50** | 880.71 | 39,706.18 | 0.20 | 3,522.83 | 880.71 | 500.38 | 39,706.18 | 4,625.40 | `1` (`1000` ms) |
 
-*(Note: `prop[23]=1000.0` ms, `prop[24]=1.0`, `prop[44]=1.0`, `prop[45]=1000.0` ms, `prop[46]=1.0` across all levels `1..100` — note that most normal mobs suppress active Interrupt Armor unless `Creature2` / `Difficulty` / buff enables it.)*
+*(Note: `prop[23]=1000.0` ms, `prop[24]=1.0`, `prop[44]=1.0`, `prop[45]=1000.0` ms, `prop[46]=1.0` across all levels `1..100`, but the difficulty's multiplier (§3.1) takes the Interrupt Armor away from the lower ranks.)*
 
 ### 2.2 Level-Invariant Creature Properties (`propId 100..196` from `CreatureLevel[101]`) `[code][table]`
 
@@ -111,6 +109,7 @@ Row `101` of `CreatureLevel.tbl` supplies `prop[100 + col]`:
 | `unitPropertyValue01` | `101` (`BaseAvoidChance`) | **`0.05`** | **5% base Deflect chance** (before Difficulty/Tier multipliers) |
 | `unitPropertyValue02` | `102` (`BaseCritChance`) | **`0.05`** | **5% base Critical Hit chance** |
 | `unitPropertyValue06` | `106` (`StealthDetectionModifier`) | `1.00` | Normal stealth detection |
+| `unitPropertyValue09` | `109` (`SeeThroughStealth`) | `1.00` | Sees through stealth; every `Creature2ArcheType` row but `30` multiplies it by `0`, and `436` creatures override it |
 | `unitPropertyValue10` | `110` (`FrictionMax`) | `1.00` | Ground friction |
 | `unitPropertyValue24` | `124` (`MaxThreatVsCreature`) | `40.00` | Threat parameter |
 | `unitPropertyValue26` | `126` (`CCPower`) | `1.00` | Crowd-control power |
@@ -122,6 +121,7 @@ Row `101` of `CreatureLevel.tbl` supplies `prop[100 + col]`:
 | `unitPropertyValue59..63` | `159..163` (`DamageTakenMultiplier*`, `HealingMultiplier*`) | `1.00` | Incoming damage & healing multipliers |
 | `unitPropertyValue65` | `165` (`CCDurationModifier`) | `1.00` | Baseline CC duration multiplier |
 | `unitPropertyValue71` | `171` (`KillSpreeCCVMulitplier`) | `6.67` | Public event / kill-spree CCV scalar |
+| `unitPropertyValue15`, `unitPropertyValue74` | `115`, `174` (unnamed) | `1.00`, `0.50` | not known |
 | `unitPropertyValue75` | `175` (`ShieldMitigationMax`) | **`0.50`** | **50% damage absorbed by creature shields** |
 | `unitPropertyValue76` | `176` (`ShieldRegenPct`) | **`0.05`** | **5% of max shield regenerated per tick** |
 | `unitPropertyValue77` | `177` (`ShieldTickTime`) | **`500.0`** | **500 ms per shield regen tick** |
@@ -139,35 +139,35 @@ Row `101` of `CreatureLevel.tbl` supplies `prop[100 + col]`:
 
 | `ID` | Tier / Group (`groupValue`) | `rankValue` | Health & Shield `mult[7, 40, 41]` | AP/SP & Primary `mult[0..4, 35, 36]` | Armor & Resist `mult[26..28, 42]` | Deflect `mult[101]` | Crit & Strikethrough `mult[102, 104]` | Interrupt Armor `mult[44]` | `XpMultiplier` `mult[131]` |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **1** | Solo Minion (`0`) | `-3` | `0.387` | `0.68` | `1.00` | `0.32` | `0.32` | `1.0` | `0.20` |
-| **2** | Solo Grunt (`0`) | `-2` | `0.520` | `0.86` | `1.00` | `0.40` | `0.40` | `1.0` | `0.30` |
-| **3** | Solo Challenger (`0`) | `-1` | `0.6483` | `1.03` | `1.00` | `0.53` | `0.53` | `1.0` | `0.50` |
-| **4** | Solo Normal (`0`) | `0` | `0.7717` | `1.66` | `1.00` | `0.75` | `0.75` | `1.0` | `1.00` |
-| **5** | Solo Superior (`0`) | `0` | `0.9627` | `1.75` | `1.20` | `1.00` | `1.00` | `1.0` | `1.75` |
+| **1** | Solo Minion (`0`) | `-3` | `0.387` | `0.68` | `1.00` | `0.32` | `0.32` | `0.0` | `0.20` |
+| **2** | Solo Grunt (`0`) | `-2` | `0.520` | `0.86` | `1.00` | `0.40` | `0.40` | `0.0` | `0.30` |
+| **3** | Solo Challenger (`0`) | `-1` | `0.6483` | `1.03` | `1.00` | `0.53` | `0.53` | `0.0` | `0.50` |
+| **4** | Solo Normal (`0`) | `0` | `0.7717` | `1.66` | `1.00` | `0.75` | `0.75` | `0.0` | `1.00` |
+| **5** | Solo Superior (`0`) | `+1` | `0.9627` | `1.75` | `1.20` | `1.00` | `1.00` | `0.0` | `1.75` |
 | **6** | Prime / 2-Player (`0`) | `+2` | `3.500` | `2.65` | `1.40` | `1.00` | `1.00` | `2.0` | `3.20` |
-| **7** | 5-Man Minion (`5`) | `-3` | `2.500` | `0.70` | `1.00` | `0.32` | `2.00` | `1.0` | `0.50` |
-| **8** | 5-Man Grunt (`5`) | `-2` | `6.120` | `1.20` | `1.00` | `0.40` | `2.00` | `1.0` | `1.00` |
+| **7** | 5-Man Minion (`5`) | `-3` | `2.500` | `0.70` | `1.00` | `0.32` | `2.00` | `0.0` | `0.50` |
+| **8** | 5-Man Grunt (`5`) | `-2` | `6.120` | `1.20` | `1.00` | `0.40` | `2.00` | `0.0` | `1.00` |
 | **9** | 5-Man Challenger (`5`) | `-1` | `6.550` | `1.75` | `1.00` | `0.53` | `2.00` | `1.0` | `2.25` |
 | **10** | 5-Man Normal (`5`) | `0` | `7.090` | `3.50` | `1.00` | `0.75` | `2.00` | `2.0` | `5.00` |
-| **11** | 5-Man Superior (`5`) | `0` | `10.510` | `3.75` | `1.75` | `1.00` | `2.00` | `2.0` | `10.00` |
+| **11** | 5-Man Superior (`5`) | `+1` | `10.510` | `3.75` | `1.75` | `1.00` | `2.00` | `2.0` | `10.00` |
 | **12** | 5-Man Boss (`5`) | `+2` | `21.020` | `3.75` | `2.00` | `1.00` | `2.00` | `2.0` | `25.00` |
-| **13** | 20-Man Minion (`20`) | `-3` | `18.000` | `0.90` | `1.00` | `1.44` | `4.00` | `1.0` | `2.00` |
-| **14** | 20-Man Grunt (`20`) | `-2` | `23.800` | `1.25` | `1.00` | `1.44` | `4.00` | `1.0` | `4.00` |
+| **13** | 20-Man Minion (`20`) | `-3` | `18.000` | `0.90` | `1.00` | `1.44` | `4.00` | `0.0` | `2.00` |
+| **14** | 20-Man Grunt (`20`) | `-2` | `23.800` | `1.25` | `1.00` | `1.44` | `4.00` | `0.0` | `4.00` |
 | **15** | 20-Man Challenger (`20`) | `-1` | `26.000` | `1.85` | `1.00` | `1.44` | `4.00` | `3.0` | `9.00` |
 
-*(Rows `16..24` continue the 20-player raid boss and world-boss tiers with higher HP, AP, Deflect `1.44x` = `7.2%` base deflect before Tier, and Strikethrough `4.0x` = `20%`.)*
+*(Rows `16..18` continue the 20-player raid tiers and rows `19..24` the 40-player ones (`groupValue` `40`) with higher HP, AP, Interrupt Armor (up to `24.0`), Deflect `1.44x` = `7.2%` base deflect before Tier, and Strikethrough `4.0x` = `20%`.)*
 
 ### 3.2 `Creature2ArcheType.tbl` Role Tradeoffs `[table]`
 
-`Creature2ArcheType.tbl` (31 rows) shapes a creature's combat role around the difficulty baseline:
+`Creature2ArcheType.tbl` (31 rows) shapes a creature's combat role around the difficulty baseline. It has no names, only an `icon`; the names below are the icons'. A Shield not given is `0.0x`:
 - **Bruiser (`ID 1, 2`)**: `0.90x` Armor/Resist; `ID 2` splits `0.75x` Health + `0.25x` Shield (`total EHP = 1.0x`).
 - **Critter / Non-Combat Swarm (`ID 3`, `286` `Creature2` rows)**: `0.10x` `BaseHealth`, **`0.0x` `AssaultRating` / `SupportRating` / `Stamina` / `Armor` / `Resist` / `Deflect` / `Crit` / `XpMultiplier`**, while leaving **`prop[0..4]` (`Strength..Wisdom`) at `1.0x`** (the sole archetype row where `mult[0..4] != mult[35]`).
-- **Offensive Healer (`ID 4, 5`)**: `1.03x` AP/SP & Primary, `0.50x` Armor/Resist (`ID 4`: `0.96x` HP, `1.00x` Shield; `ID 5`: `0.73x` HP, `0.23x` Shield).
+- **Offensive Healer (`ID 4, 5`)**: `1.03x` AP/SP & Primary, `0.50x` Armor/Resist (`ID 4`: `0.96x` HP; `ID 5`: `0.73x` HP, `0.23x` Shield).
 - **Defensive Healer (`ID 7, 8`)**: `0.94x` AP/SP & Primary, `0.60x` Armor/Resist (`ID 7`: `0.76x` HP + `0.26x` Shield; `ID 8`: `0.98x` HP).
 - **Melee DPS (`ID 10, 11`)**: `1.06x` AP/SP & Primary, `0.45x` Armor/Resist (`ID 10`: `0.96x` HP; `ID 11`: `0.73x` HP + `0.23x` Shield).
 - **Ranged DPS (`ID 13, 14`)**: `1.10x` AP/SP & Primary, `0.40x` Armor/Resist (`ID 13`: `0.72x` HP + `0.22x` Shield; `ID 14`: `0.94x` HP).
-- **Tank / Heavy (`ID 12`)**: `0.55x` AP/SP & Primary, `2.175x` HP, `0.725x` Shield (`1.00x` Armor).
-- **Dungeon Boss (`ID 17`, used by Stormtalon's Lair bosses)**: `1.00x` AP/SP & Primary, `0.84x` `BaseHealth`, `1.00x` `Stamina`, `1.00x` Armor.
+- **Elite (`ID 12`**, by `Unit:IsElite`, [creature-presentation.md](creature-presentation.md) §3.2; the row has no icon**)**: `0.55x` AP/SP & Primary, `2.175x` HP, `0.725x` Shield (`1.00x` Armor).
+- **Dungeon Boss (`ID 17`, used by Stormtalon's Lair bosses)**: `1.00x` everything but `0.0x` Shield.
 
 ### 3.3 `Creature2Tier.tbl` Endgame Progression (`ID 1..27`) `[table]`
 
@@ -249,7 +249,7 @@ Creature auto-attacks and abilities are standard `Spell4` / `Spell4Effects` rows
 ## 6. Server-Only Creature Rules & Remaining Estimates (`[unproven]` / `[estimate]`)
 
 - **Auto-Attack & Spell Random Damage Spread (`[unproven]`)**: Whether the server applies any `±%` random variance to creature `Spell4Effects` damage rows (or evaluates exact deterministic `c_stat * Stat + c_ap * AP` before hit-table rolls) is **`[unproven]`**.
-- **Creature `MaxHealth` Stamina Coefficient (`[retail-log]`, `[unproven]` in client binary)**: Retail Base-Veteran logs fit `MaxHealth = floor(prop[7] + 14.0 * prop[40])` to the exact integer HP (`1,150,014` on `33405`, `1,246,409` on `32703`/`33406`; see §1 Step 4), but the client itself only receives `MaxHealth` via `0x0937` and never executes `prop[7] + 14 * prop[40]`.
+- **Creature `MaxHealth` Stamina Coefficient (`[retail-log]`, `[unproven]` in client binary)**: Retail Base-Veteran logs fit `MaxHealth = floor(prop[7] + 14.0 * prop[40])` to the exact integer HP (`1,150,014` on `33405`, `1,246,409` on `32703`/`33406`; see §1 Step 4), but the client's own `GetMaxHealth` is `prop[7]` as `0x0262` and `0x093A` leave it (§1 Step 4), and it never executes `prop[7] + 14 * prop[40]`.
 - **Veteran Prime (`Prime > 0`) Scaling (`[unproven]`)**: Prime-level dungeons multiply boss HP (`7.67M–12.74M` vs `1.15M–1.25M` base veteran) and outgoing damage (`~5.5x–6x` on *Thunder Call* `[estimate]` from single-ability retail logs) on the server without changing logged `assaultPower` (`4,605`) or `Creature2Tier.tbl`; the exact per-Prime-level curve is **`[unproven]`**.
 - **Normal-Mode Level-20 STL `% HP` Calibration (`[estimate]`)**: Because no retail Normal-mode Stormtalon's Lair logs exist, Normal-mode `% HP` hit comparisons normalized from Level-50 Base-Veteran logs remain **`[estimate]`**.
 - **Leash / Evade & Reset Regen (`[unproven]`)**: Tether distance, evade pathing timeout, and instant/rapid HP+Shield restoration on evade are **server-only (`[unproven]`)**.

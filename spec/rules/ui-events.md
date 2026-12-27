@@ -42,23 +42,23 @@ code between was not read, so treat the trigger as **PROVISIONAL** until it is.
 | `UnitDestroyed` | `U` | `FUN_14045ef50` | before it calls the removal, so a unit removed this way is announced twice |
 | `UnitDestroyed` | `U` | `FUN_14047dcf0(unit, 1)` | `unit + 0x54` goes from 1 to 2, unless it is the player's target |
 | `UnitDestroyed` | `U` | `FUN_14055b150` | the old target has `unit + 0x54 > 1` and `FUN_14045a950` refuses it |
-| `UnitNameChanged` | `US` | `0x14045b4b6` | not read |
-| `UnitLevelChanged` | `U` | `FUN_14045ffd0`, `0x140460215` | not read |
+| `UnitNameChanged` | `US` | `0x14045b4b6` | spell effects 82 and 99 change the shown name ([spell-effects.md](spell-effects.md) §2.2); its other callers were not read |
+| `UnitLevelChanged` | `U` | `FUN_14045ffd0`, which sets the unit's level (`unit + 0x38`); `0x140460215` | always, after `StanceChanged` when it is the player's; the second was not read |
 | `UnitGibbed` | `U` | `0x1405d7fe5` | not read |
 | `UnitMemberOfGuildChange` | `U` | `FUN_140584240`, 0x04D4 UnitGuildMembershipsUpdate | on the message |
-| `UnitTextBubbleCreate` | `USbf` | `FUN_140475fd0`, `0x140476211` | not read |
-| `UnitTextBubblesDestroyed` | `U` | `0x140476389` | not read |
-| `UnitActivationTypeChanged` | `U` | `0x14046c32e`, `FUN_140479200` | not read |
+| `UnitTextBubbleCreate` | `USbf` | `FUN_140475fd0`, `0x140476211` | a unit's speech bubble ([creature-presentation.md](creature-presentation.md)) |
+| `UnitTextBubblesDestroyed` | `U` | `0x140476389` in `FUN_1404762c0` | the bubble is culled or over |
+| `UnitActivationTypeChanged` | `U` | `FUN_14046c300`, `FUN_140479200` | the unit's activation row (`unit + 0x1908`) changed ([interaction.md](interaction.md) §1) |
 | `UnitMiniMapMarkerChanged` | `U` | `0x1403ede16`, 0x088A UnitMiniMapMarkerChanged | on the message |
 | `UnitMiniMapMarkerChanged` | `U` | `0x1403edece`, 0x08AC UnitVisibility | on the message, for a creature with a `tradeskillHarvestingInfoId` (`def + 0xa8`) |
-| `InteractiveUnitChanged` | `US` | `0x140397584` | not read |
+| `InteractiveUnitChanged` | `US` | `0x140397584` in `FUN_1403971c0` | the choice of the unit to interact with changed ([interaction.md](interaction.md)) |
 | `UnitEvaded` | `UUiS` | `FUN_1403db920`, 0x0897 UnitEvaded | on the message |
 
 `unit + 0x54` is the unit's stealth state: 1 is shown and 2 hidden, which `FUN_14047dcf0` sets while it fades the
 model (`spec/protocol/0x08F5-UnitStealth.md`). So a unit going into stealth is
 announced as destroyed and one coming out as created, and a hidden unit that becomes the target is announced as
-created. `FUN_14045a950(player, unit)` compares the two units' owners (a unit of kind 0x14 or 0x17, or the owner at
-`unit + 0x2b0`); what it decides beyond that was not read. **PROVISIONAL**.
+created. `FUN_14045a950(player, unit)` is the disposition ([creature-presentation.md](creature-presentation.md) §3.4), and it
+"accepts" a unit that is not hostile (a result other than 0) `[code]`.
 
 ## 2. Death
 
@@ -107,7 +107,7 @@ So a first request goes out at once and further ones within the interval make on
 | Event | Format | Fired from | When |
 |-------|--------|------------|------|
 | `ItemAdded` | `oiiO` | `FUN_1403b8060`, called by 0x0111 ItemAdd and 0x017F ItemStackCount (`0x1403c0c16`) | item data, how many were gained, the reason, and the item instance (the pointer the item-data row at `+0x08` of the same holder belongs to; no stock handler reads it); not for reason 49. It also calls the loot channel (`FUN_140427fa0`) |
-| `ItemRemoved` | `oii` | `FUN_1403b8250` (`0x1403b82be`), 0x0148 ItemRemove and 0x017F ItemStackCount | item data, how many went, the reason. **PROVISIONAL**: not for reason 49, which the item a new one replaces goes with |
+| `ItemRemoved` | `oii` | `FUN_1403b8250` (`0x1403b82be`), 0x0148 ItemRemove and 0x017F ItemStackCount | item data, how many went, the reason: any but 24, so also 49, which `FUN_1403b8380` gives for the item a new one replaces (`FUN_1403b7d40` with 0x31) `[code]`. Openstar fires none for 49 |
 | `ItemSentToCrate` | `oii` | `FUN_1403b8250` (`0x1403b8294`) | in place of `ItemRemoved` for reason 24 |
 | `ItemModified` | `O` | `FUN_1403b85a0` (0x056B ItemInstanceData), `0x14056ab66`, `0x14056ac56`, `0x14056acef` | the item instance, after it is rebuilt (`FUN_14056a430`) |
 | `ItemDurabilityUpdate` | `Oi` | `FUN_1403b9690`, 0x01A7 ItemDurability | on the message; the durability in points before it |
@@ -119,10 +119,11 @@ So a first request goes out at once and further ones within the interval make on
 | `PlayerMovementSpeedUpdate` | `i` | `FUN_1404dafb0`, by the 0x063B sender | `player.moveSpeed` changed in the world; its new value |
 | `AbilityBookChange` | no args | 0x01A0 AbilityBook *(by address)*, 0x017B AbilityUpdate, 0x0169 AbilityPoints, 0x00B2 ActionSetCacheClear, 0x0111 ItemAdd to location 4 (`0x1403b7894`; not for reason 49) | on the message |
 | `UpdateRewardProperties` | `T` | `0x140429c52`, throttled (§3) | a list of `{ eRewardProperty, nObjectId }` for what 0x092C changed |
-| `ExperienceGained` | `iUSii` | `0x1403c8a2a`, 0x01AC ExperienceGained *(by address)* | not read |
-| `CombatMomentum` | `iiS` | `0x1403c7969`, `0x1403c7e0c` | not read |
+| `ExperienceGained` | `iUSii` | `FUN_1403c8760`, 0x01AC ExperienceGained | on the message ([its spec](../protocol/0x01AC-ExperienceGained.md)) |
+| `CombatMomentum` | `iiS` | `0x1403c7969` (`FUN_1403c76d0`), `0x1403c7e0c` (`FUN_1403c7ac0`) | 0x0919 types 23 to 28 ([its spec](../protocol/0x0919-PlayerCounterUpdate.md)) |
 
-Checked against the test server (2026-12-23, GM commands): credits added give `PlayerCurrencyChanged`; an item added
+Seen in a live session on the test server (2026-12-23; which client was run is not recorded): credits added give
+`PlayerCurrencyChanged`; an item added
 `ItemAdded(data, 1, 21, instance)` then `UpdateInventory`; its deletion `ItemRemoved(data, 1, 15)` then
 `UpdateInventory`; a durability change `ItemDurabilityUpdate(item, points before)` for each item and
 `PersonaUpdateCharacterStats`; a level gained `PlayerLevelChange(level, 0, 0)` 2 s after the stat. `ItemModified` was not
@@ -136,8 +137,9 @@ seen.
 | `QuestObjectiveUpdated` | `Qib` | `FUN_140426240`, called by 0x0361 QuestObjectiveProgress and 0x0176 (an objective's) |
 | `QuestFloater` | `USQ` | `FUN_140430b90`, called by `FUN_140551170`, `0x14055153f` |
 
-The integer is the quest's state or the objective's index. **PROVISIONAL**: the boolean was not read; it is taken to be
-`QuestTrackedChanged`'s, whether `subMissionPathType` is below 4. A contract (`Quest2.flags` 0x80000) fires
+The integer is the quest's state or the objective's index. The boolean of `QuestStateChanged` is whether the quest's
+`subMissionPathType` (`Quest2 + 0x12c`) is below 4 (`0x140426208`), and `QuestObjectiveUpdated`'s is the same (`0x140426268`)
+`[code]`. A contract (`Quest2.flags` 0x80000) fires
 `ContractStateChanged` / `ContractObjectiveUpdated` instead.
 
 ## 6. World entry
@@ -157,7 +159,7 @@ dispatcher's own body (`FUN_1403ec6a0`). `SetPlayerPath` is 0x06BC PathInitializ
 taken only with a player unit, calls the handler `FUN_1404927d0` and fires the event straight after it `[code]`. `PVPDeathmatchPoolUpdated` ("ii", the lives left to team 1 and team 2) is 0x05E5's, whose case (`0x1403efa1f`)
 stores both and fires it `[code]`.
 
-Checked against the test server (2026-12-23), a teleport to another world gives `PendingWorldRemovalCancel`,
+Seen in the same session: a teleport to another world gives `PendingWorldRemovalCancel`,
 `P2PCancelTrade(1)`, `ChangeWorld`, `PlayerChanged`, `PlayerPathRefresh`, `SetPlayerPath`, `ZoneCompletionUpdated`,
 `PlayerEnteredWorld`; `CharacterCreated` comes only at the first entry.
 

@@ -122,8 +122,8 @@ pub(crate) fn with_state<R>(lua: &Lua, id: WindowId, f: impl FnOnce(&mut MapStat
 }
 
 /// The map's frame update (`FUN_14052a8c0`): when the player moved, which the first time counts as, whether they show
-/// is worked out again and in the panning modes the map centres on them (`FUN_14052e160`). **PROVISIONAL**: how far they
-/// must have moved (`DAT_140c46288`) is not read; any move counts.
+/// is worked out again and in the panning modes the map centres on them (`FUN_14052e160`). In the client the square
+/// of the way must be over 1e-5 (`DAT_140c46288`); here any move counts.
 fn follow_player(lua: &Lua, u: &Units, id: WindowId) -> mlua::Result<()> {
     let [x, _, z] = u.player_position.get();
     if u.player().is_none() || with_state(lua, id, |s| s.followed.replace((x, z)) == Some((x, z)))? {

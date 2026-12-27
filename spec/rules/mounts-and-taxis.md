@@ -166,30 +166,18 @@ opcodes:
 
 # Mounts, Mount Bar, Riding Progression & Client-Side Taxis (Level 1–20)
 
-This specification audits our existing vehicle, mount, and taxi documentation — [vehicles.md](vehicles.md), [../protocol/_MOUNTS.md](../protocol/_MOUNTS.md), and [../protocol/_TAXI.md](../protocol/_TAXI.md) — against `WildStar64.exe` (Build 16042), client `.tbl` data, and stock Carbine UI addons (`Collectables.lua`, `MountCustomization.lua`, `ActionBarFrame.lua`, `SprintMeter.lua`, `TargetFrame.lua`, `FloatText.lua`, `CombatLog.lua`, `TaxiMap.lua`), filling every remaining client-side gap for Phase 1 (Levels 1–20).
+Personal mounts and taxis at levels 1–20, from `WildStar64.exe` (Build 16042), client `.tbl` data, and stock Carbine UI addons (`Collectables.lua`, `MountCustomization.lua`, `ActionBarFrame.lua`, `SprintMeter.lua`, `TargetFrame.lua`, `FloatText.lua`, `CombatLog.lua`, `TaxiMap.lua`). It goes with [vehicles.md](vehicles.md), [../protocol/_MOUNTS.md](../protocol/_MOUNTS.md), and [../protocol/_TAXI.md](../protocol/_TAXI.md).
+
+**In Openstar**: `openstar-lua`'s `collectibles` (§2.1, §4), `vehicle` (riders, seats, getting off) and `taxi` (§6.1, §6.2).
 
 ---
 
-## 1. Audit Summary: Existing Coverage vs. Gaps & Corrections
-
-### 1.1 Already Specified (Not Repeated in Full Here)
+## 1. Told Elsewhere
 
 - **`kind == 3` vs. `kind == 7` vs. `kind == 9` unit architecture, seat bones, `ModelSequenceBySeatPosture.tbl` (`0`/`1` swap), `VehicleBar`, and World `3460` Novice Tutorial hoverboards:** see [vehicles.md](vehicles.md) and [../protocol/_VEHICLES.md](../protocol/_VEHICLES.md).
 - **Transmat Terminal binding (`0x0098` -> `GF 472` `Spell4 8566` -> `0x016D`) and `RecallFrame` (`GCBar 18/19/21/28/29` -> `SpellEffectType 65`):** see [../protocol/_TAXI.md](../protocol/_TAXI.md) §§6–7.
+- **`GCBar 6` is `ToggleWalk`, not a mount button** (`FUN_14077ef10`; [0x01AF](../protocol/0x01AF-VehicleDisembarkRequest.md)): the mount's is `GCBar 26` (§3.1).
 - **Individual wire codecs:** [0x0129](../protocol/0x0129-MountUnlocked.md), [0x012E](../protocol/0x012E-PetCustomizationSnapshot.md), [0x012F](../protocol/0x012F-PetCustomizationUpdate.md), [0x068B](../protocol/0x068B-PetCustomizationFailed.md), [0x068D](../protocol/0x068D-PetFlairUnlocked.md), [0x07ED](../protocol/0x07ED-PetSetFlairInSlot.md), [0x00FF](../protocol/0x00FF-TaxiTravel.md), [0x0141](../protocol/0x0141-RapidTransportRequest.md), [0x0186](../protocol/0x0186-TaxiNodeUnlocked.md), [0x0187](../protocol/0x0187-TaxiNodesCleared.md), [0x0188](../protocol/0x0188-TaxiNodeList.md), [0x083A](../protocol/0x083A-TaxiRideEffect.md), [0x086F](../protocol/0x086F-VehiclePassengerAdd.md), [0x089B](../protocol/0x089B-UnitMountLink.md), [0x08C7](../protocol/0x08C7-VehiclePassengerRemove.md), and [0x01AF](../protocol/0x01AF-VehicleDisembarkRequest.md).
-
-### 1.2 Corrections Applied During This Audit
-
-1. **`protocol/_TAXI.md` aligned with `WildStar64.exe` (`[code][table]`):**
-   - Corrected `TaxiNode.tbl` column offsets (`+0x04 localizedTextId`, `+0x08 taxiNodeTypeEnum`, `+0x0C flags`, `+0x10 flightPathTypeEnum`, `+0x14 taxiNodeFactionEnum`, `+0x18 worldLocation2Id`, `+0x1C contentTier`, `+0x20 autoUnlockLevel`, `+0x24 recommendedMinLevel`, `+0x28 recommendedMaxLevel`).
-   - Added condition #3 of `FUN_1404ad9b0`: regular taxi kiosks (`taxiNodeTypeEnum` in `{0, 1}`) with `autoUnlockLevel != 0` **auto-unlock** for flight-path travel once `player->level (+0x38) >= autoUnlockLevel` (`FUN_1404af6b0(..., 1)`).
-   - Corrected multi-hop pathfinding (`FUN_1404ad310` -> `FUN_1404ad660`): takes any direct 1-leg edge immediately, else runs a DFS branch-and-bound search **minimizing copper cost (`FUN_1404ae170`)** through **unlocked (`FUN_1404ad9b0`) and faction-valid (`FUN_1404adb70`)** intermediate nodes.
-2. **`GCBar 26` (`Mount`) vs. `GCBar 6` (`ToggleWalk`) (`[code]`):**
-   - Corrected `0x01AF-VehicleDisembarkRequest.md`, `protocol/_VEHICLES.md`, and `rules/vehicles.md`: `FUN_14077ef10` is `GCBar 6` (`ToggleWalk`; `FUN_1405b3270` stores its vtable `0x140b6d390` in `DAT_140c89db0`, slot 6, and `GameLib.CodeEnumGameCommandType.ToggleWalk` is 6; slot 7 is never built), whereas `GCBar 26` (`MountFlyout` / `InputAction 0xC5` `Mount`) is `FUN_14077fc00` / `FUN_14077fc70`.
-3. **`PetCustomizationLib` Enums & `0x07ED` Slot Indexing (`[code][table][lua]`):**
-   - Resolved the previously unproven 2-bit `pet_type` (`0 = Scanbot`, `1 = GroundMount`, `2 = HoverBoard` in `FUN_1406f3de0`) and documented that `PetCustomization:SetFlairInSlot(pcFlair, eSlotId)` (`FUN_1406b7040`) already passes a **0-based** `eSlotId` (`0..3`).
-4. **`UnitVehicle.flags & 0x00400` (`bit 10`) Promoted from `[unproven]` to `[code]`:**
-   - Proven in `FUN_1403a6590` -> `FUN_1403c95e0` -> `FUN_1403c9500`: gates automatic `0x01AF` dismount when crossing into a subzone whose `WorldZone.flags` forbids that vehicle archetype (`0x10` for ground mounts & hoverboards).
 
 ---
 
@@ -209,7 +197,7 @@ There is **no `Mount.tbl`** in the client archives. Instead:
 | `bIsKnown` | `world + 0xAA8` (`AbilityBook`) | Looks up `Spell4Base.ID` in `world + 0xAA8` (`0x01A0` / `0x017B`) and tests **`*(u8 *)(record + 8) != 0`** (spec `0`'s tier byte!). **Critical server rule:** unlike unslotted class combat spells (`tier = 0`), unlocked mount entries in `0x01A0` / `0x017B` **must** carry **`tier = 1`** in spec `0` (send `spec_index = 4` all-specs in `0x017B`), or `bIsKnown` stays `false`! |
 | *(Hidden filter)* | `Spell4.spell4TagId00..04 == 11` | If `bIsKnown == false` and the tier-1 `Spell4` has **`Spell4Tag == 11`** (`176` store/promo/drop mounts), `FUN_140766e20` skips the entry completely even when `"Show Unknown"` is checked in `Collectables.lua` (`49` non-tag-`11` mounts remain visible while unknown). |
 | `bIsRentalMount` | `Spell4.spell4TagId00..04 == 9` | `true` on the `3` Provisionary/rental mounts (`Spell4` `77358`, `77504`, `80222`). `Collectables.lua:121` sorts rental mounts above permanent mounts and prefixes `"(Rented)"`. |
-| `bCanUseOnSecondaryBars` | `(desc+0x108 & 0x40000000) == 0` | `true` when bit 0 of the tier-1 `Spell4.uiFlags` (row `+0x164`) is clear: `FUN_140568540` copies it to descriptor bit `30`. (Earlier read as `Spell4Base.targetingFlags`; corrected from `FUN_140568540`.) |
+| `bCanUseOnSecondaryBars` | `(desc+0x108 & 0x40000000) == 0` | `true` when bit 0 of the tier-1 `Spell4.uiFlags` (row `+0x164`) is clear: `FUN_140568540` copies it to descriptor bit `30`. |
 | `nPreviewCreatureId` | `Spell4Effects` (`effectType == 36`) | `dataBits03` if nonzero, else `dataBits00` (`Creature2.ID`; hoverboards use `dataBits03 = 62426` mannequin rig while `dataBits00 = 58978` / `34552` is the world vehicle). |
 | `nPreviewHoverboardItemDisplay` | `Spell4Effects` (`effectType == 36`) | `dataBits04` (`ItemDisplay.tbl` ID of the hoverboard deck model; `0` on ground mounts). |
 | `bIsHoverboard` | `Creature2[dataBits00].unitVehicleId -> UnitVehicle` | `true` iff `UnitVehicle.vehicleTypeEnum == 4` (`71` spells in Build 16042). |
@@ -339,14 +327,14 @@ When the owner equips or clears a flair via [0x07ED PetSetFlairInSlot](../protoc
 
 ## 5. Mount Speed, Mounted Sprint, Combat / Mount Health & Auto-Dismount `[code][table][lua]`
 
-### 5.1 Effective Mount Speed & Out-of-Combat vs. In-Combat Sprint `[code][table][lua]`
+### 5.1 Effective Mount Speed, Roads & In-Combat Sprint `[code][table][lua]`
 
 1. **Base & Passive Speed (`FUN_1405b45e0` & `FUN_1405b4780`, `[code][table]`):**
    $$\text{v}_{\text{mount}} = \text{Creature2DisplayInfo.run}_{\text{domain}} \times \text{rider.prop}[191]\;(\text{MountSpeedMultiplier}) \times \text{mount.prop}[100]\;(\text{MoveSpeedMultiplier})$$
    - Requires `mount->pCreature2->CreationTypeEnum == 7` and `(seat_type = 0, seat_index = 0, rider_unit_id)` in `mount + 0x190` (`0x086F`).
    - Standard `Creature2DisplayInfo` speeds: ground mounts `(runLand = 12.8, runHover = 10.0, runWater = 7.5)`; hoverboards `(runLand = 12.8, runHover = 12.8, runWater = 7.5)`.
-2. **Two Distinct Mounted Sprint Regimes (`FUN_1403a25c0`, `SprintMeter.lua`, `Spell4 56476 / 56621`, `[code][table][lua]`):**
-   - **Out-of-Combat Sprint (Infinite Endurance):** `SprintMeter.lua` hides the Endurance bar while out of combat and full; holding `Sprint` (`0x063B`) sets `unit + 0x1778` bit `0`, and `FUN_1403a25c0` multiplies velocity client-side by **`GameFormula[1072].datafloat01 = 1.07`** (`+7%`, vs. `1.12` on foot):
+2. **What makes a mount faster (`FUN_1403a25c0`, `SprintMeter.lua`, `Spell4 56476 / 56621`, `[code][table][lua]`):**
+   - **On a road, out of combat:** `unit + 0x1778` bit `0` is a road's, in the flags of the ground under the unit, and `FUN_1403a25c0` multiplies the move by **`GameFormula[1072].datafloat01 = 1.07`** (`+7%`, vs. `1.12` on foot; [key-bindings.md](key-bindings.md) §6.7). `SprintMeter.lua` hides the Endurance bar while out of combat and full.
      - Base (`1.00x`): `12.8 * 1.07 =` **`13.696 m/s`**
      - `Advanced Riding License` (`1.15x`): `14.72 * 1.07 =` **`15.7504 m/s`**
      - `Expert Riding License` (`1.35x`): `17.28 * 1.07 =` **`18.4896 m/s`**
@@ -354,7 +342,7 @@ When the owner equips or clears a flair via [0x07ED PetSetFlairInSlot](../protoc
 
 ### 5.2 Entering Combat Does NOT Auto-Dismount: The Mount Health Pool (`ClusterTargetMini`) `[code][lua]`
 
-A keyWildStar mechanic proven across all callers of `FUN_14039e400` and UI Lua (`TargetFrame.lua`, `FloatText.lua`, `CombatLog.lua`):
+Shown by all callers of `FUN_14039e400` and UI Lua (`TargetFrame.lua`, `FloatText.lua`, `CombatLog.lua`):
 
 1. **No automatic dismount on `0x0908 UnitCombatState` (`[code][lua]`):**
    - Entering combat (`UnitEnteredCombat` / `unit + 0x2ac != 0`) **never** causes the client to send `0x01AF`! While `Spell4Conditions` bit `0x002` prevents **summoning** a mount once already in combat, a player who rides *into* aggro remains mounted until they cast a player ability, manually dismount, or have their mount's HP depleted / knocked off by the server.
@@ -376,23 +364,21 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
    - If **any** enclosing `WorldZone` has the forbid bit set — or if the world defaults to disallowing mounts (`param_3 != 0`) and no enclosing `WorldZone` sets the explicit-allow bit — `FUN_1403c9500` returns `0` and `FUN_1403a6590` immediately sends **`C2S 0x01AF`**.
 2. **Tight-Space / Indoor Ceiling Capsule Check (`FUN_14039e4d0`, `[code]`):**
    - Immediately upon attachment (`0x086F`) to a `kind == 7` mount, expands the collision capsule (skipped when `vehicleTypeEnum == 4` Hoverboard) and fires 5 vertical clearance raycasts; if obstructed, auto-sends `0x01AF`.
-3. **Deep-Water Submersion (`FUN_1403a25c0`, `[code]`):**
+3. **Water, and a wedged mount (`FUN_1403a25c0`, `[code]`):**
    - No mount is got off by the water: one that does not ride over it swims with its rider, and the `0x01AF` at the end of `FUN_1403a25c0` is for a mount wedged between what it touches ([swimming.md](swimming.md) §7). Hoverboards (`vt == 4`, `flags & 0x80000`) skim across it ([vehicles.md](vehicles.md) §2.6).
 
 ---
 
-## 6. Client-Side Taxis: `CTaxiManager`, `TaxiMap.lua`, Flight & Phase-1 Catalog `[code][table][lua]`
+## 6. Client-Side Taxis: `CTaxiManager`, `TaxiMap.lua`, Flight & L1–20 Catalog `[code][table][lua]`
 
 ### 6.1 `CTaxiManager` (`DAT_140c659d0`), Faction Ordering & Node Usability `[code][table]`
 
 1. **Table Schemas (`[code][table]`):** see [../protocol/_TAXI.md](../protocol/_TAXI.md) §2.1 for the verified 11-column `TaxiNode.tbl` (`261` rows) and 4-column `TaxiRoute.tbl` (`238` rows) schemas.
 2. **World-Entry Ordering Invariant (`world + 0x1BF0`, `[code]`):** `0x0188 TaxiNodeList` (`FUN_1404accf0`) and `0x0186 TaxiNodeUnlocked` (`FUN_1404aceb0`) validate node faction against `*(world + 0x1BF0)`, which is populated **only** when [0x019B AssignLocalPlayer](../protocol/0x019B-AssignLocalPlayer.md) copies `player_unit + 0x110` (`initial_faction_id` from `0x0262`: `167` Exile, `166` Dominion). **Always send `0x0262` -> `0x019B` before `0x0188`**, or every faction-specific node is silently discarded!
 3. **Node Usability Predicates (`FUN_1404ad9b0` vs. `FUN_1404ada70`, `[code][table]`):**
-   - **Flight Path / Shuttle (`FUN_1404ad9b0`):** usable when **any** of the following holds. *(Correction,
-     2026-12-15: `FUN_1404ad9b0` itself makes no faction check; it returns 0 for id 0, then 1 when the id is in
-     `T + 0x108` or the raw `TaxiNode` row (`FUN_1402413c0`) has type below 2 and `flags & 0x1`, else
-     `FUN_1404af6b0(player, id, player + 0x38 or 0, 1)`. The faction filter is the caller's: `FUN_140706ce0`
-     drops other-faction nodes before listing, and the unlock messages only admit own-faction ids.)*
+   - **Flight Path / Shuttle (`FUN_1404ad9b0`):** usable when **any** of the following holds (id 0 never is). It makes no faction
+     check, which is the caller's: `FUN_140706ce0` drops other-faction nodes before listing, and the unlock
+     messages only admit own-faction ids.
      1. `(flags & 0x1) != 0` and `taxiNodeTypeEnum` in `{0, 1}` (e.g. `Thayd` `6`, `Illium` `69`, `Skymap` `35/56`, `Neighborhood` `37/57`),
      2. `node.ID` is in `T + 0x108` (`0x0188` / `0x0186`),
      3. `taxiNodeTypeEnum` in `{0, 1}`, `autoUnlockLevel != 0`, and **`player_unmentored_level (+0x38) >= autoUnlockLevel`** (`FUN_1404af6b0(..., 1)` — note starter-zone standard kiosks have `autoUnlockLevel = 3` and Galeras/Auroria kiosks have `autoUnlockLevel = 11`, so players at or above zone level automatically have them unlocked even before first visit!), or
@@ -445,7 +431,7 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
 2. **Arrival & Touchdown (`C2S 0x063A SplineEnd` / server timer):**
    - **[0x083A TaxiRideEffect](../protocol/0x083A-TaxiRideEffect.md)** `{}` (plays `soundEventIdLanding` while `player + 0xc0 == taxi_unit_id`) -> **`0x08C7`** `{taxi_unit_id, player_unit_id}` -> **`0x0638`** on `player_unit_id` (`SetTime` + `SetPosition(dest)` + `SetRotation(dest_rot)`) -> **`0x0636`** `{token, reset_commands = 1, player_unit_id}` -> **`0x0355`** `{taxi_unit_id}`.
 
-### 6.4 Phase-1 (Level 1–20) Taxi Nodes, Routes, Shuttles & Geometric `Spline2` Matches `[table]`
+### 6.4 Level 1–20 Taxi Nodes, Routes, Shuttles & Geometric `Spline2` Matches `[table]`
 
 #### A. Cross-World Starter / Housing Shuttles (`flightPathTypeEnum == 1` -> `0x00AD`) `[table]`
 
@@ -462,7 +448,7 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
 
 #### B. Standard Kiosk Flight-Path Network (Olyssia `World 51` Exile & Alizar `World 22` Dominion, L6–20+) `[table]`
 
-Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoint error at both kiosk and landing pad) to a directional `Spline2.tbl` path in the same `worldId`:
+Every standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoint error at both kiosk and landing pad) to a directional `Spline2.tbl` path in the same `worldId`:
 
 | Continent (`worldId`) | `TaxiRoute` (`Fwd` / `Rev`) | Node A (`ID`, Kiosk `C2`, `tier`, `autoLvl`) $\leftrightarrow$ Node B (`ID`, Kiosk `C2`, `tier`, `autoLvl`) | Copper (`Fwd` / `Rev`) | Matched `Spline2.ID` (`Fwd` / `Rev`) `[candidate]` |
 |---|---|---|---|---|
@@ -493,7 +479,7 @@ Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoi
 | **Dominion (`w=22`)** Auroria | `84` / `85` | `62` *Gildgrass Airfield* (`t=3`) $\leftrightarrow$ `63` *Fort Glory* (`t=3`) | `1194c` / `1194c` | `9532` / `9537` |
 | **Dominion (`w=22`)** Auroria | `87` / `86` | `61` *Protostar Cubig Farms* (`t=3`) $\leftrightarrow$ `63` *Fort Glory* (`t=3`) | `1194c` / `1194c` | `9540` / `9539` |
 
-#### C. Phase-1 Settler Taxi Networks (`flags & 0x4`, `132c` per Leg) & Rapid-Transport-Only Nodes (`taxiNodeTypeEnum == 2`) `[table]`
+#### C. L1–20 Settler Taxi Networks (`flags & 0x4`, `132c` per Leg) & Rapid-Transport-Only Nodes (`taxiNodeTypeEnum == 2`) `[table]`
 
 - **Settler Taxis (`0x07EA` `0x2E` `FlightPathSettler`, `contentTier = 1 -> 132c`):**
   - **Algoroc (`w=51`):** Nodes `10..13` (`Routes 13..16`, `Splines 5532/5572, 5529/5573`, Speeder Vendors `14135, 14156, 20500, 20501`) and XAS Base/Vikoli `101..104` (`Routes 133/134`, `Splines 10914/10913`, NPCs `36242, 36243`).
@@ -502,7 +488,7 @@ Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoi
   - **Deradune (`w=22`):** Nodes `93..100` (`Routes 127..132`, `Splines 10584..10589`, NPCs `11703, 35088, 35089, 35091`).
   - **Ellevar (`w=22`):** Nodes `65..66` (`Route 90`, `Spline 10597`) and `153..161` (`Routes 198..204`, `Splines 14661, 14663, 14666, 14668..14670, 14673`, NPCs `47783, 47788..47790`).
   - **Auroria (`w=22`):** Nodes `26..31, 33, 34, 36` (`Routes 37..42, 44, 45, 47..50, 54`, `Splines 7135, 7138, 7139, 7141..7143, 7430, 7431, 7565, 7566, 7568, 7569, 7581`, NPCs `25210..25212, 26676, 26707, 26708`) and KV Borderlands `58 -> 59` (`Route 79`, `Spline 9502`, NPC `31962` -> *Assault on Kel Voreth*).
-- **Phase-1 Rapid-Transport-Only Destinations (`taxiNodeTypeEnum == 2`, auto-unlocked at `autoUnlockLevel`):**
+- **L1–20 Rapid-Transport-Only Destinations (`taxiNodeTypeEnum == 2`, auto-unlocked at `autoUnlockLevel`):**
   - **Exile (`w=51`):** Algoroc `207..211` (`L3, L4, L5, L7, L7`), Celestion `212..214` (`L5, L7, L8`), Thayd `215, 253, 264, 265` (`L10`), Galeras `216..219` (`L12, L15, L17, L17`), Whitevale `220..224` (`L20`).
   - **Dominion (`w=22`):** Deradune `228..230` (`L3, L5, L7`), Ellevar `231..233` (`L3, L7, L5`), Illium `234, 254, 262, 263` (`L10`), Auroria `235..237` (`L15, L13, L13`), Whitevale (`w=51`) `223..227` (`L20`).
 
@@ -515,5 +501,5 @@ Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoi
 | **Mount Catalog & Unlocks** | `CSpellManager + 0x7f0` (`Spell4Tag == 5`, `225` mounts), `GetMountList` (`FUN_140766e20`), mandatory `world + 0xAA8` (`tier = 1`) + `world + 0xA90` (`location = 4`) dual-container sync, `SpellEffectType 125` (`dataBits00 = Spell4.ID`), `Prereq Type 214`, L6–14 `500c` 2h `Provisionary` rentals (`SGL 576`), Thayd/Illium `10g` racial & Flux hoverboard vendor items, `Advanced` (`50g`, `+15%`) & `Expert` (`8p`, `+35%`) Riding Licenses. | Exact vendor inventory lists per NPC (`VendorItem` server table) beyond `Creature2` descriptions and `Item2` currency prices. |
 | **Mount Bar & Summon Cast** | `ActionBarFrame` `"AbilityBookChange"` -> `SetShortcutMount` (`world + 0x7F6C`), `GCBar 26` (`FUN_14077fc00`/`14077fc70`), `DDNonCombat` -> `0x016A` (`type = 4`, slots `12..47`), `FUN_1403d8c10` -> `0x009A` cast (`1500 ms`), `Spell4Conditions` 11-bit mask (`0x3EF`: blocks `InCombat 0x002`, `Moving 0x008`, `Swimming 0x100`, `Jumping 0x200`, `Falling 0x004`, allows `Stealth 0x010`), `Prereq 16018`/`35184`, `GF 1173 = 1.0 m` water gate, toggle vs. `world + 0x6648 = 4` mount-swap deferral. | — |
 | **Mount Flair & World Visuals** | `PetCustomizationLib` (`PetType 0..2`, `PetFlairType 0..7`, 0-based `MountSlot 0..3` / `HoverboardSlot 0..2`), 512-bit MSB-first `0x012E`/`0x068D` bitmap (`unlockBitIndex00/01`), `0x07ED` -> `0x012F`/`0x068B`, `Visual16` world attachments (`slot 65` hoverboard `dataBits04`, `slots 66..69` `PetFlair.itemDisplayId00/01` via `0x0262` `entries_b8` & `0x0933`). | Exact failure enum values (`0..15`) in `0x068B.result`. |
-| **Speed, Combat & Auto-Dismount** | `12.8 m/s * rider.prop[191] * mount.prop[100]`, out-of-combat sprint `GF 1072 = 1.07x`, in-combat `Mount/Hoverboard Sprint` (`56476`/`56621` `1.50x`, `-25` Endurance / `250 ms`), no client `0x01AF` on `0x0908` combat entry, `ClusterTargetMini` Mount HP bar (`maxHealth > 0`) + `FloatText` + `0x0247` kind `25`, `UnitVehicle.flags & 0x400` subzone `WorldZone.flags` `0x10`/`0x100` auto-`0x01AF` (`FUN_1403c9500`), indoor capsule & non-hoverboard deep-water auto-`0x01AF`. | Exact retail mount MaxHP curve by rider level and whether mount HP depletion applies an additional brief slow/daze alongside `0x0247` kind `25` forced dismount. |
-| **Client-Side Taxis & Flight** | `TaxiNode.tbl` / `TaxiRoute.tbl` schemas, `0x0262 -> 0x019B -> 0x0188` ordering, `FUN_1404ad9b0` / `FUN_1404ada70` (`autoUnlockLevel`), `FUN_1404ad310` / `FUN_1404ad660` min-copper DFS routing, `GF 952 = 132.75` & `GF 1307/1310/1323` pricing, `IsTutorialZone` (`WorldZone.flags & 0x4`), `Event_CancelTaxiVendor` `0x2F`/`0x2D` close bug -> `0x0237`, `EntityCommand` `5/16` & `6/17` flight + `0x083A` landing, Phase-1 nodes/routes/shuttles. | Authoritative server `TaxiRoute -> Spline2` table (geometrically matched to `< 26 m` in §6.4B `[candidate]`), retail `speed` (`-1.0f` vs constant) and `endpoint_flags` (`0x5` vs `0`) in `CommandPosition6`. |
+| **Speed, Combat & Auto-Dismount** | `12.8 m/s * rider.prop[191] * mount.prop[100]`, on a road out of combat `GF 1072 = 1.07x`, in-combat `Mount/Hoverboard Sprint` (`56476`/`56621` `1.50x`, `-25` Endurance / `250 ms`), no client `0x01AF` on `0x0908` combat entry, `ClusterTargetMini` Mount HP bar (`maxHealth > 0`) + `FloatText` + `0x0247` kind `25`, `UnitVehicle.flags & 0x400` subzone `WorldZone.flags` `0x10`/`0x100` auto-`0x01AF` (`FUN_1403c9500`), the indoor capsule check's auto-`0x01AF`, and that of a wedged non-hoverboard mount. | Exact retail mount MaxHP curve by rider level and whether mount HP depletion applies an additional brief slow/daze alongside `0x0247` kind `25` forced dismount. |
+| **Client-Side Taxis & Flight** | `TaxiNode.tbl` / `TaxiRoute.tbl` schemas, `0x0262 -> 0x019B -> 0x0188` ordering, `FUN_1404ad9b0` / `FUN_1404ada70` (`autoUnlockLevel`), `FUN_1404ad310` / `FUN_1404ad660` min-copper DFS routing, `GF 952 = 132.75` & `GF 1307/1310/1323` pricing, `IsTutorialZone` (`WorldZone.flags & 0x4`), `Event_CancelTaxiVendor` `0x2F`/`0x2D` close bug -> `0x0237`, `EntityCommand` `5/16` & `6/17` flight + `0x083A` landing, L1–20 nodes/routes/shuttles. | Authoritative server `TaxiRoute -> Spline2` table (geometrically matched to `< 26 m` in §6.4B `[candidate]`), retail `speed` (`-1.0f` vs constant) and `endpoint_flags` (`0x5` vs `0`) in `CommandPosition6`. |

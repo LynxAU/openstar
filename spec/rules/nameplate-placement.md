@@ -1,5 +1,5 @@
 ---
-title: Nameplate and Unit-Frame Placement for Remote Units, 3D Model Attachments, Scale, and Relog / AOI Ordering (Phase 1)
+title: Nameplate and Unit-Frame Placement for Remote Units, 3D Model Attachments, Scale, and Relog / AOI Ordering
 status: derived
 date: 2026-11-20
 client_functions:
@@ -116,6 +116,8 @@ While [creature-presentation.md](creature-presentation.md) covers nameplate visi
 5. **Remote Unit-Frame Placement & 3D `CostumeWindow` Framing** — `TargetFrame`, `FocusFrame`, `ToTFrame`, `ClusterTargetMini`, and `GroupDisplay` 2D anchors vs. `ModelCamera.tbl` (`2 = Target`, `1 = Portrait`, `48 = HoverboardTarget`); see [costume-window.md](costume-window.md).
 6. **Root Causes of Offset Nameplates (Especially After Relog or AOI Re-Entry)** — five binary-proven mechanisms, led by **`0x0262.unknown_90` (`spawn_server_time_ms`) clock-estimator skew across in-process relogs** (`FUN_1404586e0 -> FUN_14079ab90`), warm-cache `.m3` loading while `world + 0x7b48 != 0x7f`, missing `0x0355` duplicate-ID drops (`FUN_1403d9760`), unordered parent `Mount`/`Vehicle`/`Platform` spawns, and pooled `WorldFixedWindow` freeze state (`wfw + 0x410..0x420`).
 7. **Normative Server Contract & Packet Ordering** — exact `0x0262` field requirements and world-entry / relog / AOI-exit / AOI-reentry message sequences.
+
+**In Openstar**: `openstar-lua`'s `world_window` (§2); the client gives it where the attachment points are on the screen (`play.rs`).
 
 ---
 
@@ -248,7 +250,7 @@ Every UI tick (`WorldFixedWindow` vtable `+0xe0`, `FUN_1406c3500`), if `wfw + 0x
    $$Y_{\text{nameplate}}(u) = Y_{\text{pos}}(u) + \Delta Y_{\text{mode}}(u) + S_{\text{world}}(u) \cdot y_{\text{NAME,local}}(\text{anim})$$
    where:
    - $S_{\text{world}}(u) = \max\!\big(0.001,\; \text{Creature2.modelScale} \times \text{Creature2DisplayInfo.scale} \times S_{\text{mount}}(u) \times S_{\text{cmd}}(\text{unit+0x10e0}) \times S_{\text{spell}}(\text{unit+0xe8c})\big)$ (multiplied by `parent->worldScale` when `SetPlatform` attaches $u$ to a scaled platform in `FUN_1405b4f50`) `[code][table]`.
-   - $\Delta Y_{\text{mode}}(u)$ (`FUN_1405b5070`): `+0.0m` (`mode 0` Land), `+1.0m` (`mode 1` Swim), `+Creature2DisplayInfo.groundOffsetHover` (`+0x150`, `mode 2` Hover when `!= -1.0`), or `+Creature2DisplayInfo.groundOffsetFly` (`+0x154`, `mode 3` Fly when `!= -1.0`) `[code][table]`.
+   - $\Delta Y_{\text{mode}}(u)$ (`FUN_1405b5070`): `+0.0m` (`mode 0` Land), at least `1.0m` above the ground below and none otherwise (`mode 1` Swim, [swimming.md](swimming.md) §6), `+Creature2DisplayInfo.groundOffsetHover` (`+0x150`, `mode 2` Hover when `!= -1.0`), or `+Creature2DisplayInfo.groundOffsetFly` (`+0x154`, `mode 3` Fly when `!= -1.0`) `[code][table]`.
    - Live scale changes via `0x0638` (`SetScale` `22` / `SetScaleKeys` `23`) or `0x07F4` (`SpellEffectType 19` `Scale`, `FUN_1405d8bd0` blending over `GF 189 = 0.1` of duration or `GF 191 = 1000 ms`) automatically raise or lower the `NAME` attachment smoothly with the model `[code][table]`.
 3. **2D Nameplate Pixel Size Is Constant Across Camera Distance `[code][xml]`**:
    - `FUN_1400cc870 -> FUN_1400cc680` writes only the projected origin `wfw + 0x40..0x4c` (divided by `uiScale`) and preserves `wfw + 0x50..0x90` (`L/T/R/BAnchorOffset`). Nameplate bars and fonts never shrink with 3D distance `[code][xml]`.
@@ -262,7 +264,7 @@ Every UI tick (`WorldFixedWindow` vtable `+0xe0`, `FUN_1406c3500`), if `wfw + 0x
    - Default anchors in `TargetFrame.lua` place the player frame around horizontal anchor `0.24` (bottom `1.0`) and the remote target frame symmetrically around `0.76` (bottom `1.0`), overridden by saved user positions via `"WindowManagementAdd"` `[lua]`. Nothing on the wire moves a unit frame on screen.
 2. **3D Unit-Frame Portrait Framing (`CostumeWindow` `TargetModel`, `FUN_1404670b0`) `[code][table][lua][xml]`**:
    - Inside `TargetFrame.xml`, `<Window Class="CostumeWindow" Name="TargetModel" Camera="Target" FallbackCamera="Portrait" .../>` renders the selected remote unit via `wndModel:SetCostumeToCreatureId` / unit costume binding `[lua][xml]`.
-   - **`ModelCamera.tbl` Selection**: camera `"Target"` (`ModelCamera.tbl` ID **`2`**, or **`48` `HoverboardTarget`** when `TargetFrame.lua` detects a hoverboard mount), with `"Portrait"` (ID **`1`**) as the form's `FallbackCamera` `[table][lua][xml]`; where the client looks for them on the model is not read ([costume-window.md](costume-window.md) §3). `FUN_140620de0` has nothing to do with it: it moves a missile's models with its unit `[code]`.
+   - **`ModelCamera.tbl` Selection**: camera `"Target"` (`ModelCamera.tbl` ID **`2`**, or **`48` `HoverboardTarget`** when `TargetFrame.lua` detects a hoverboard mount), with none of its own to fall back on: the form's `FallbackCamera="Portrait"` is an attribute of the `ModelWindow`, which a CostumeWindow does not read `[code][table][lua][xml]`; where the client looks for them on the model is not read ([costume-window.md](costume-window.md) §3). `FUN_140620de0` has nothing to do with it: it moves a missile's models with its unit `[code]`.
    - **Level of detail (`FUN_1401dfee0`)**: transforms the center of `model->vt[+0x490]` (`ModelBounds` `+0x20..0x28`) by `model->vt[+0x50]` and gives the costume (its `vt[+0x38]`) the size of a pixel at that distance from the camera. It frames nothing `[code]`.
    - **Portrait Override Costume (`Creature2.creature2DisplayInfoIdPortraitOverride`, `FUN_1404670b0`)**: if non-zero (`+0x2b4` in `Creature2.tbl`), `CUnit` builds a dedicated portrait `CCostume` at `unit + 0xcc8` so colossal/non-standard models frame cleanly in `TargetFrame` `[code][table]`.
    - **Async Model-Ready Refresh (`FUN_140601260`)**: when `FUN_140459330` finishes binding a newly streamed `unit + 0x16e8` model, `FUN_140601260` notifies active `CostumeWindow` controls so portraits targeted during streaming update without re-targeting `[code]`.
@@ -271,7 +273,7 @@ Every UI tick (`WorldFixedWindow` vtable `+0xe0`, `FUN_1406c3500`), if `wfw + 0x
 
 ## 6. Why Nameplates Draw Offset From Their Units (Relog & AOI Re-Entry Root Causes) `[code][lua]`
 
-Binary trace of `0x0262`, `CWorld::Update`, `CUnit`, and `WorldFixedWindow` identifies **five concrete client mechanisms** capable of drawing a remote unit's nameplate offset from its visual model — three of which specifically manifest **after an in-process relog or AOI re-entry** (**PROVISIONAL**: matches a post-relog offset seen in a real-client session whose notes are not in this repository):
+Binary trace of `0x0262`, `CWorld::Update`, `CUnit`, and `WorldFixedWindow` identifies **five concrete client mechanisms** capable of drawing a remote unit's nameplate offset from its visual model — three of which specifically manifest **after an in-process relog or AOI re-entry** (`[inferred]`: read from the code, not reproduced on the real client):
 
 ### 6.1 Mechanism 1 (Primary Relog Culprit): `0x0262.unknown_90` (`spawn_server_time_ms`) Clock-Estimator Skew Across In-Process Relog `[code]`
 
@@ -286,7 +288,7 @@ Binary trace of `0x0262`, `CWorld::Update`, `CUnit`, and `WorldFixedWindow` iden
   - Only if **`(unit_flags_80 & 0x02) != 0`** does `FUN_1404586e0` reset `*(uint32 *)(unit + 0xd5c) = 0` after `entries_98` finishes (`0x140458793`) `[code]`.
 - **Why it breaks specifically on a relog**:
   - Across a relog (`0x0594 LeaveWorld` -> Character Select -> re-enter world in the **same `WildStar64.exe` process**), `client_tick_ms` (`DAT_140c636a8`) **never resets** (it is already hundreds of thousands of ms), whereas on initial launch `client_tick_ms` is small, or a new world/session clock on the server starts at a fresh epoch `[code]`.
-  - If a server leaves `unknown_90 = 0` (previously undocumented in `0x0262`) with `unit_flags_80 & 0x02 == 0`, and then **either** includes `SetTime(T_srv)` (`type 0`) in `entries_98` **or** sends a follow-up `0x0638` (`server_tick = T_srv`), `FUN_14079ab90` regresses sample `#0 = (0, t_cli0)` against sample `#1 = (T_srv, t_cli1)`! Whenever `(int32)((T_srv - 0) - (DAT_140c3a004 >> 1)) >= 0`, the fitted clock slope (`param_1[2]`) and offset (`param_1[3]`) jump wildly, causing `FUN_1405b5070` to evaluate any blended `SetPosition` (`blend = 1`) or `SetPositionPath` spline at a corrupted time — offsetting the unit/nameplate trajectory on spawn until 16 subsequent `0x0638` samples age sample `#0` out of the ring buffer `[code]`.
+  - If a server leaves `unknown_90 = 0` with `unit_flags_80 & 0x02 == 0`, and then **either** includes `SetTime(T_srv)` (`type 0`) in `entries_98` **or** sends a follow-up `0x0638` (`server_tick = T_srv`), `FUN_14079ab90` regresses sample `#0 = (0, t_cli0)` against sample `#1 = (T_srv, t_cli1)`! Whenever `(int32)((T_srv - 0) - (DAT_140c3a004 >> 1)) >= 0`, the fitted clock slope (`param_1[2]`) and offset (`param_1[3]`) jump wildly, causing `FUN_1405b5070` to evaluate any blended `SetPosition` (`blend = 1`) or `SetPositionPath` spline at a corrupted time — offsetting the unit/nameplate trajectory on spawn until 16 subsequent `0x0638` samples age sample `#0` out of the ring buffer `[code]`.
 
 ### 6.2 Mechanism 2 (Relog Warm-Cache Window): Pre-`0x0061` Loading Branch (`world + 0x7b48 != 0x7f`) + `SetPosition` Omission / `blend = 1` `[code][lua]`
 
@@ -331,7 +333,7 @@ To guarantee that a remote creature, NPC, pet, mount, or player draws its model 
 ### 7.2 Mandatory Packet Ordering: Initial Login, Relog, AOI Entry, AOI Exit, and Live Updates `[code][lua]`
 
 1. **World Entry & Relog (`0x00AD` -> `0x0061`) `[code][lua]`**:
-   - **Step 1 — World Tear-Down & Terrain Setup**: send [0x00AD WorldEntryPrepare](../protocol/0x00AD-WorldEntryPrepare.md) (destroys any prior `CWorld` and clears `world + 0x7b48 = 0`), followed by `0x00F1` zone/subzone state and `0x0171` / `0x0172` phase/plane bitmasks.
+   - **Step 1 — World Tear-Down & Terrain Setup**: send [0x00AD WorldEntryPrepare](../protocol/0x00AD-WorldEntryPrepare.md) (destroys every unit, replaces the `CScene` and clears `world + 0x7b48 = 0`; [map-transfers.md](map-transfers.md) §3.1), followed by [0x00F1 WorldSettings](../protocol/0x00F1-WorldSettings.md) and `0x0171` / `0x0172` phase/plane bitmasks.
    - **Step 2 — Local Player First (`0x0262` -> `0x019B` -> `0x025E`)**: register the local player's `0x0262` (and if mounted on login, register the `Mount` `kind 7` `0x0262` immediately before/with `0x086F`), then send **[0x019B AssignLocalPlayer](../protocol/0x019B-AssignLocalPlayer.md)** and **[0x025E CharacterInitialize](../protocol/0x025E-CharacterInitialize.md)** **before** streaming remote AOI units. Having `world + 0x78` (`GameLib.GetPlayerUnit()`) valid when remote `"UnitCreated"` events fire ensures `FUN_140456960`, disposition checks, and `Nameplates.lua` (`playerPos` range checks) initialize cleanly without overflowing `arPreloadUnits` / `arWindowPool` (`100` cap) `[code][lua]`. Also ensure stale `CCState 15` (`Blind`) is not left active across transfers unless genuinely active `[code]`.
    - **Step 3 — Remote Parent Units (`Platform` `11`, `Vehicle` `3`, `Mount` `7`, `Taxi` `9`) Before Dependents**: send `0x0262` for any platform, vehicle, mount, or taxi **strictly before** sending `0x0262` for riders/passengers (`passengers` array or `0x086F`) or platform-standing units (`SetPlatform` `type 1`) `[code]`.
    - **Step 4 — Remote Standalone Units (`0x0262` Self-Contained)**: send each nearby creature/NPC/player `0x0262` with all §7.1 fields (`unknown_90`, `display_info_id`, `SetPosition(..., blend = 0)`, `Health`, `faction_id`) **inside the `0x0262` packet itself**, rather than spawning at `{0, 0, 0}` / `display_info_id = 0` and patching via later `0x0638` or `0x0905` packets `[code]`.

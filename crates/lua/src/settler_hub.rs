@@ -16,14 +16,15 @@
 //! SettlerDepotOpen opens a depot's window, `InvokeSettlerBuild(unit, improvements)` (`FUN_14042dfd0`), with a list of
 //! `Game.SettlerImprovement`s, of which `GetName` and `GetAvenueType` are built.
 //!
+//! A hub's missions of one type and a zone's hubs come in the tables' order, which is that of the IDs
+//! (`0x1404911c0..0x14049124b`, `0x140493458..0x14049353b`). The hub's vtable `+8`, which `FUN_1405746c0` asks, always
+//! answers 0 (`0x140001ba0`).
+//!
 //! **PROVISIONAL**:
 //! - the hub's public-event branch (`flags & 1`, `FUN_1403d6400`) is left out: no shipped row sets the flag, and a
 //!   hub with it never counts as live here;
-//! - the hub's vtable `+8` call in `FUN_1405746c0` was not traced and is taken to return 0;
 //! - the zone a hub is looked up from (`world + 0x7150`) is taken to be the current zone (`world + 0x74ec`), as in
 //!   [`crate::quest_direction`];
-//! - within one mission type, a hub's missions are in ID order, and a zone's hubs in ID order (the multimaps'
-//!   insertion order);
 //! - a target unit's `Creature2` row is taken to exist when its creature id is nonzero;
 //! - a mission prerequisite this crate cannot evaluate counts as met;
 //! - the "world" the natives need is taken to be the local player;

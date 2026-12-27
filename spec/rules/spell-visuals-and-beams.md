@@ -122,13 +122,11 @@ This document specifies how `WildStar64.exe` (Build 16042) attaches and retains 
 
 ---
 
-## 1. Executive Triage Summary (Why All Three Blade-Wind Visuals Failed to Render)
+## 1. What Each of the Three Blade-Wind Visuals Needs
 
-| Encounter Element | Server Attempt | Exact Client Rejection / Failure Mechanism (`[code][table]`) | Required Server Fix |
-|---|---|---|---|
-| **(a) Thundercall Channeler (`17173`) *Static Barrier* (`Spell4 26613`) bubble** (`SVG 6448` -> `SV 15554` -> `VE 18529` `Shield_MysticBarrier_BLU.m3`) | Late-viewer `0x0262` (`count_c0 = 0`), followed by replay of `0x07FF` / `0x07F4` / `0x0818` (or `0x07FE`). | 1. **`0x0818` (`FUN_14053f710`) never spawns primary-target visuals:** `SV 15554` has `targetTypeFlags = 2` (`target_bucket = 1`, Primary Target). `0x0818` hardcodes `target_bucket = 2` (`targetTypeFlags & 0x04`, Secondary Target) and ignores `Bucket 1` completely.<br>2. **`0x07F4` (`FUN_140541130`) requires `0x07FF.target_unit_id == targets[i].unit_id`:** `Spell4TargetMechanics[4].targetType == 1` (`SingleTarget`), which is outside self/AE mask `0x85` (`{0, 2, 7}`). If `0x07FF.target_unit_id == 0` **or** `0x07F4.targets[]` omits `channeler_id` (relying on `0x0818`), `FUN_140541130` skips `SV 15554`.<br>3. **Premature `0x07FE` (or duplicate `0x07F4`) kills the bubble immediately:** `VE 18529` has `flags = 4` (`0x04` cast-lifetime persistent) and links onto `cast + 0x218`. Sending `0x07FE` calls `FUN_14053e1b0 -> FUN_14053ff40`, destroying `cast + 0x218` on arrival. | **Late viewers:** populate `0x0262.entries_c8` (`UnitActiveSpell` with `caster_unit_id = target_unit_id = channeler_id`, `is_casting = 0`, `targets = [{unit_id = channeler_id, ...}]`) and **do not** replay `0x07FF`/`0x07F4`.<br>**Live cast:** send `0x07FF` (`caster = target = channeler_id`) + `0x07F4` (`targets = [{unit_id = channeler_id, ...}]`), and **withhold `0x07FE`** until the barrier is broken/removed (`0x0811` + `0x07FE`). |
-| **(b) 60% HP Channeler (`17173`) -> Blade-Wind (`17160`) channel beam** | Cast `Spell4 45481` (*Sonic Barrier - Fluff Intro*). | `Spell4 45481` has **`spell4ClientMissileId00..05 = 0`** and its `SVG 9331` contains zero `visualType == 10` `VisualEffect`s (only unit-attached impact/shield `.m3`s). All unit-to-unit beams in `WildStar64.exe` are `CSpellMissile` instances (`FUN_14061a840`) driven by `Spell4ClientMissile.tbl`. | Have each Channeler cast STL Pell electric beam **`Spell4 39988`** (*Conduction*, `SCM 5062` `Shock_ElectroStaticCharge_BLU.m3`, `castStage = 1`, `targetFlags = 2`) via **`0x07FF`** (`caster_unit_id = channeler_id`, `target_unit_id = invoker_id`, after **both** `0x0262`s exist on client) — or continuous beam `69618` / `69068` (`castStage = 0` via `0x07FF` + `0x07F4`) — and end with **`0x07FE`** on death/interrupt. Also cast **`36601`** (*Sonic Barrier*) on Blade-Wind (`0x07F4.phase = 0`) for the boss's `2.025x` barrier bubble `[retail-log][table]`. |
-| **(c) *Static Wisps* (`Creature2 36598` / `67379`) invisible** | Spawned `36598` without `display_info_id = 22896` and/or without an active *Jolt - Proxy* orb aura. | `Creature2 36598` has `uiFlags = 47` (`0x2f`, hides nameplate & vitals), `spell4VisualGroupIdAttached = 0`, and `DisplayGroup 25483 -> CDI 22896` = **`Art\NPC\InvisibleMan\InvisibleMan.m3`** (an invisible attachment rig). Without `display_info_id = 22896`, `unit + 0x16e8` (`IModel*`) remains `NULL` so **no spell visual can ever attach**; with `22896` alone, `InvisibleMan.m3` has zero visible triangles until an orb `Spell4Visual` attaches to `ModelAttachment 1` (`NAME`). | Send `0x0262` with **`display_info_id = 22896`**, `unit_flags_80` bits `0x10`/`0x20` = **`0`**, `scale = 1.0`, **plus** retail *Jolt - Proxy* (**`39916` / `39932` / `39933` / `39934`** for concentric `r = 35/25/15/5 m` rotating pivot wisps `[retail-log][table]`, or **`63358`** for a `(0, +1.25, 0)` zero-XZ-offset `3.0x` `Shock_Ball_BLE.m3` orb if moving individual wisp units) in `0x0262.entries_c8` (or `0x07FF` + `0x07F4`, no `0x07FE`). |
+- **The *Static Barrier* bubble on a Thundercall Channeler** (`17173`, `Spell4 26613`): a cast whose caster and target are both the channeler, which `0x07F4.targets[]` or `0x0262.entries_c8` names too, and no `0x07FE` while it lasts (§2.2, §2.4).
+- **A beam from the channelers to Blade-Wind** at 60% health: a spell with a `Spell4ClientMissile` row, such as `39988`; `45481` has none (§3).
+- **The orbs of a *Static Wisp*** (`36598` / `67379`): the display `22896` and one of the *Jolt - Proxy* auras (§4).
 
 ---
 
@@ -151,8 +149,10 @@ $$\text{Key} = (\text{is\_phase\_spell},\; \text{visualGroupId},\; \text{target\
    | `0x02` (`bit 1`) | **`1` (Primary Target)** | Primary target unit (`cast + 0x158`, or `caster` on `0x85` self/PBAE mechanics). Spawned **only** in `0x07FF` (`stageType 1`), **`0x07F4` (`FUN_140541130`, `stageType 2/4`)**, `0x0262.entries_c8` (`unit + 0x16d8` -> `FUN_140541130`), and `0x07FE` (`stageType 3/6`). **Never queried by `0x0818`!** `[code]` |
    | `0x04` (`bit 2`) | **`2` (Secondary / Hit Target)** | Per-target hit/aura visuals. Spawned in **`0x07F4` (`FUN_140541130`)** and **`0x0818` (`FUN_14053f710`)**, gated by `(SpellTargetInfo.flags & 0x04) != 0` `[code]`. |
    | `0x08` (`bit 3`) | **`3` (Position / World)** | World-position or `SpellPositionA` (`cast + 0x350`) visuals (`FUN_140541130`) `[code]`. |
-   | `0x10` (`bit 4`) | **`4` (`TelegraphDamage`)** | Telegraph-volume-attached visuals (`FUN_140541130`) `[code]`. |
-   | `0x20, 0x40, 0x80` | **`5, 6, 7`** | Auxiliary placement buckets (`FUN_140562560`) `[code]`. |
+   | `0x10` (`bit 4`) | **`4` (`TelegraphDamage`)** | At each telegraph the cast placed whose `TelegraphDamage` is the row's `telegraphDamageIdAttach` (`FUN_140541130` -> `FUN_1405428d0`; [spell-animation.md](spell-animation.md) §6.1) `[code]`. |
+   | `0x20` (`bit 5`) | **`5`** | The vehicle the caster rides (its unit `+0xc0`), at the release (`0x1405426c1`) `[code]`. |
+   | `0x40` (`bit 6`) | **`6`** | The rider in the first seat (kind 0, seat 0) of the caster's own list of seats (unit `+0x190`), at the release (`0x14054284a`) `[code]`. |
+   | `0x80` (`bit 7`) | **`7`** | Indexed (`FUN_140562560`); what plays it was not found `[code]`. |
 
 4. **`stage_key` (`key[3]`) — Mapping of `Spell4Visual.stageType` (`row + 0x08`) & `stageFlags` (`row + 0x0c`):**
    - `stageType = 0` (`Telegraph` / pre-cast), `1` (`Cast` / `0x07FF`), `2` (`Execute` / `0x07F4`), `3` (`Finish` / `0x07FE` normal completion), `5` (`Threshold`), `6` (`Cancel` / `0x07FE` interrupted) `[code][table]`.
@@ -161,7 +161,7 @@ $$\text{Key} = (\text{is\_phase\_spell},\; \text{visualGroupId},\; \text{target\
 
 ---
 
-### 2.2 The Four Client Gates That Prevented *Static Barrier* (`Spell4 26613`) From Drawing `[code][table]`
+### 2.2 The Four Client Gates of a Primary-Target Aura: *Static Barrier* (`Spell4 26613`) `[code][table]`
 
 In Build 16042, **Thundercall Channeler** (`Creature2 17173`) casts **`Spell4 26613`** (`[STL] e312 - Invoker - Static Barrier - Channeler - Tier 1`):
 - `Spell4Base 13107` (*Static Barrier*): `castMethod = 0` (`Normal`), `spell4TargetMechanicId = 4` -> **`Spell4TargetMechanics[4].targetType = 1` (`SingleTarget`)**, `spell4HitResultId = 3` `[table]`.
@@ -235,7 +235,7 @@ In `FUN_14054e9f0`, whenever `(VisualEffect.flags & 0x04) != 0` or `VisualEffect
    - **When cast live after spawn:**
      1. **`0x07FF SpellStart`:** `casting_id = C`, `spell4_id = 26613`, `root_spell4_id = 0`, `parent_spell4_id = 0`, **`caster_unit_id = channeler_id`**, `unknown_14 = 0`, **`target_unit_id = channeler_id`**, `position = channeler_pos`, `yaw = channeler_yaw`, `position_a_count = 0`, `position_b_count = 0`, `unknown_48 = 0`, `use_target_cast_info = 0` `[code][table]`.
      2. **`0x07F4 SpellGo`:** `casting_id = C`, `unknown_4 = 0`, `position = channeler_pos`, **`target_count = 1`**, **`targets[0] = { unit_id = channeler_id, unknown_4 = 0, flags = 0x04, stack_count = 1, hit_kind = 1, effect_count = 1, effects = [{ spell4_effect_id = 43686, effect_instance_id = E, delay_ms = 0, duration_ms = 0, body_type = 0, body = {0} }] }`**, `position_a_count = 0`, `position_b_count = 0`, `missile_count = 0`, `phase = 0` `[code][table]`.
-     3. *(Optional absorb bar sync)*: if `26613` grants a finite absorb pool, send [0x093D](../protocol/0x093D-UnitStatMax.md) (`stat = 22`, `max_absorb`) + [0x0938](../protocol/0x0938-UnitStatInteger.md) (`stat = 22`, `current_absorb`) (see [spell-effects.md](spell-effects.md#72-damage-absorption-shields-effecttype-29--148-codetablelua)) `[code][table]`.
+     3. *(Optional absorb bar sync)*: if `26613` grants a finite absorb pool, send [0x093D](../protocol/0x093D-UnitStatMax.md) (`stat = 22`, `max_absorb`) + [0x0938](../protocol/0x0938-UnitStatInteger.md) (`stat = 22`, `current_absorb`) (see [spell-effects.md](spell-effects.md#72-damage-absorption-effecttype-29-absorption--two-message-ui-rule-codelua)) `[code][table]`.
      4. **Keep cast `C` open** (no `0x07FE`) for the entire duration of the shield. When broken/dispelled/killed, send **`0x0811 SpellTargetsRemoved`** (`casting_id = C`, `unit_count = 1`, `unit_ids = [channeler_id]`) + **`0x07FE SpellFinish`** (`casting_id = C`, `interrupted = 0`) `[code]`.
 
 2. **Blade-Wind the Invoker (`Creature2 17160` Normal / `33405` Veteran) — *Sonic Barrier* (`Spell4 36601`, `2.025x` Bubble on Boss) `[retail-log][table][code]`:**
@@ -260,7 +260,7 @@ In `FUN_14054e9f0`, whenever `(VisualEffect.flags & 0x04) != 0` or `VisualEffect
 
 Every unit-to-unit beam or tether in the client is a **`CSpellMissile`** (`FUN_14061a840`), configured by a **`Spell4ClientMissile.tbl`** row referenced via `Spell4.spell4ClientMissileId00..05` (or via `VisualEffect` `visualType == 10` where `data00 = Spell4ClientMissile.ID` in `FUN_140543630`, used on only 7 quest `Spell4VisualGroup`s in Build 16042) `[code][table]`:
 
-1. **Beam `missileType` (`row + 0x04`, `FUN_14061a840`; corrected 2026-12-21, see §6):**
+1. **Beam `missileType` (`row + 0x04`, `FUN_14061a840`; see §6):**
    - **`missileType == 1` (Beam):** `FUN_14061a840` turns it into a type-2 missile whose `modelPath` is moved to the beam path: a beam between origin and target with no projectile, stretched along `Art\Dev\BeamScale.m3` (attachment 9). Types 1 and 3 are always cast-bound (`FUN_140545d40`) `[code]`.
    - **`missileType == 2` (Projectile and/or Beam):** a projectile (`modelPath`) flying at `speedMps` / `accMpss`, with an optional beam (`beamPath`) from the origin to it; with no `modelPath` it is a beam alone `[code][table]`.
    - **`missileType == 3`:** the revolver (see §6.9). **`missileType == 0`** is launched only from `0x07F4.missiles[]` (§6.2.1; `FUN_1405458e0` takes only 1..3) `[code]`.
@@ -278,7 +278,7 @@ Every unit-to-unit beam or tether in the client is a **`CSpellMissile`** (`FUN_1
      - **`0x02`: target is `cast->target_unit_id` (`0x07FF.target_unit_id` at `cast + 0x158`)** at `modelAttachmentIdTarget` `[code][table]`.
      - `0x04`: spawns one beam to every unit node in `cast + 0x48` (`0x07F4.targets[]` / `0x0818`) other than the origin unit `[code]`.
 
-4. **Lifetime & Teardown (`duration`, `flags & 0x08`, `0x07FE`; corrected 2026-12-21, see §6.10):**
+4. **Lifetime & Teardown (`duration`, `flags & 0x08`, `0x07FE`; see §6.10):**
    - `duration > 0` on a beam or revolver: at `duration` ms `FUN_140623150` plays the beam's death sequences, then removes it. A type-2 projectile ignores `duration` `[code]`.
    - **[0x07FE SpellFinish](../protocol/0x07FE-SpellFinish.md)** (`FUN_14053e1b0`) ends (`FUN_140624200`) only the cast's cast-bound missiles (row `flags & 0x08`, types 1 and 3), its pure beams (type 2 with no `modelPath`, a `beamPath` and `duration` 0 or -1), or all of them when the finish reason is `0x22`; with reason `7` it ends none. Every missile is unlinked from the cast, and projectiles that were not ended keep flying `[code]`.
 
@@ -383,19 +383,17 @@ Send [0x0262 RegisterWorldUnit](../protocol/0x0262-RegisterWorldUnit.md) with:
 
 ---
 
-## 5. Proven vs. Server-Only (`[unproven]`) Summary
+## 5. Server-Only (`[unproven]`) Rules
 
-| Topic | Proven from Client & Retail Logs (`[code]` / `[table]` / `[retail-log]`) | Unproven / Server-Only (`[unproven]`) |
-|---|---|---|
-| **Aura `Spell4Visual` Attachment** | `FUN_140562560` `target_bucket 0..7` indexing; `0x0818` Bucket-`2`-only (`targetTypeFlags & 0x04` + `flags & 0x04`); `0x07F4` Bucket-`1` (`& 0x02`) requiring `0x07FF.target_unit_id == targets[i].unit_id` when `targetType` not in `{0, 2, 7}`; `VE.flags & 0x04` cast-bound lifetime (`cast + 0x218` destroyed by `0x07FE` or repeat `0x07F4`); `0x0262.entries_c8` (`UnitActiveSpell`) -> `unit + 0x16d8` deferred `SpellGo` replay (`FUN_140459330`). | Retail absorb HP value of Normal-mode L20 *Static Barrier* (`26613`) if scaled outside Veteran logs. |
-| **60% Channel Beams** | All 3D beams require `Spell4ClientMissile.tbl` (`CSpellMissile` `FUN_14061a840`); `45481` and `0x08CF` have zero beam; `castStage == 1` spawns on `0x07FF` (`targetFlags & 0x02` -> `0x07FF.target_unit_id`, requiring both `0x0262`s in `world` first; not replayed by `0x0262.entries_c8`); `0x07FE` (`FUN_14053e1b0` -> `FUN_140624200`) ends cast-bound missiles and pure beams; `39988` (*Conduction*, `SCM 5062`), `69068` (`SCM 9801`), and `69618` (`SCM 10049`) verified in `Spell4.tbl`; Blade-Wind casts `36601` (*Sonic Barrier*, `phase = 0`) `[retail-log]`. | Whether retail Ravel cast `39988`, another unlogged fluff spell, or no beam between `17173` and `17160` during `36601`. |
-| **Static Wisps (`36598` / `67379`)** | `CDI 22896` = `InvisibleMan.m3` (`uiFlags = 47`, `svgAtt = 0`); `display_info_id = 22896` + clear `0x10`/`0x20` flags required for `unit + 0x16e8`; retail `Static Wisp` casts *Jolt - Proxy* `39916/39932/39933/39934` (`r = 35/25/15/5 m` `3.0x` `Shock_Ball_BLE.m3` + `3.5 m` `TelegraphDamage` circles) `[retail-log][table]`; `63358` provides a `(0, +1.25, 0)` `3.0x` `Shock_Ball_BLE.m3` orb if moving 1 unit per orb. | Exact retail angular rotation speeds (`deg/s`) and CW/CCW directions of the 4 concentric `Static Wisp` rings. |
+- The absorb of the level 20 *Static Barrier* (`26613`) in Normal mode, if it is scaled otherwise than in the Veteran logs.
+- Whether retail cast `39988`, another spell its logs do not show, or no beam between `17173` and `17160` during `36601`.
+- The turning speeds (`deg/s`) and directions of the 4 concentric `Static Wisp` rings.
 
 ---
 
 ## 6. `CSpellMissile` in Detail: Launch, Flight, Anchors and Flags `[code][table]`
 
-Traced 2026-12-21 from build 16042. Sequence ids are named from `ModelSequence.tbl`: `150` `Default_Stand`,
+Sequence ids are named from `ModelSequence.tbl`: `150` `Default_Stand`,
 `154` `Default_WalkBackwards`, `165` `Default_Death`, `546` `Missile_Start`, `547` `Missile_Loop`, `1334`
 `Default_Birth`, `2016` `Missile_Death_Begin`, `2017` `Missile_Death_Loop`, `2018` `Missile_Death_End`. "Attachment
 67" below is the anchor models' carry point: every birth, death and trajectory anchor checked
@@ -408,7 +406,7 @@ Traced 2026-12-21 from build 16042. Sequence ids are named from `ModelSequence.t
 | Offset | Column | Use |
 |---|---|---|
 | `0x04` | `missileType` | 0 (1444 rows), 1 (1346), 2 (4472), 3 (355); see §3.2 and §6.4 |
-| `0x08` | `castStage` | 1 = launched on `0x07FF` SpellStart, 0 = on `0x07F4` SpellGo; no other value occurs (6280 / 1337 rows) |
+| `0x08` | `castStage` | 1 = launched on `0x07FF` SpellStart, 0 = on `0x07F4` SpellGo; no other value occurs (1337 / 6280 rows) |
 | `0x0c` | `originUnitEnum` | 0 = from the caster, 1 = from the cast's target |
 | `0x10` | `targetFlags` | 1 = the caster, 2 = the cast's target, 4 = each other target of the cast |
 | `0x18` / `0x20` / `0x28` | `modelPath` / `fxPath` / `beamPath` | the projectile, an effect model carried with it, the beam |
@@ -465,9 +463,8 @@ in §6.2.1.
     some of 1 and 3, are not;
   - row `flags & 0x400`: the target is a point `distance` ahead of the origin unit along its facing, the distance
     the float at `cast+0x138 -> +0x48 -> +4`. `+0x48` is the spell's cooked `Spell4AoeTargetConstraints` record
-    (`spell-tooltips.md` §0.2, `FUN_1407a1260`); a spell without that row launches none. **PROVISIONAL**: which column
-    is at `+4`. Openstar takes `maxRange` by elimination: *Telekinetic Strike*'s row 345 has `angle` 360, `minRange` 0
-    and `maxRange` 30, and in the real client its swords stop flying within 0.4 s at 125 m/s;
+    (`spell-tooltips.md` §0.2, `FUN_1407a1260`), and its `+4` the row's `maxRange` (`FUN_1405698c0`, `0x140569920`): 30 m for
+    *Telekinetic Strike* (row 345 `[table]`). A spell without that row launches none.
     With `targetFlags & 1` the missile flies back from that point. With row `0x40` it first tries the unit targets
     (`FUN_140545760(cast, row, origin, 0)`) and flies to the point only when that launched none;
   - otherwise (`originUnitEnum` < 2): `targetFlags & 1` -> to the caster; then `FUN_140545760(cast, row, origin, 1)`:
@@ -495,8 +492,7 @@ way to the aim, so that it arrives as the time is up however the target moves (`
 over its birth anchor dies there. Its arc and its facing are those of an arced type 2 (§6.7).
 
 `FUN_1405450f0` writes `Spell4.minMissileSpeed` over the `birthDuration` of its copy of the row (copy `+0x98`), so a
-type-0 missile's birth takes that many ms, whatever the column is named: 0 for 65,758 of the spells. Corrected
-2026-12-23: it was read as the flight's speed. `Spell4.missileSpeed` (`+0xa0`) is not read here; it is what a server would
+type-0 missile's birth takes that many ms, whatever the column is named: 0 for 65,758 of the spells. `Spell4.missileSpeed` (`+0xa0`) is not read here; it is what a server would
 time the entry by.
 
 ### 6.3 Row flags and the launch description (`FUN_1406008c0`) `[code]`
@@ -657,8 +653,7 @@ frame, and `FUN_14061b900` lets it run from arrival on (§6.8). The anchor's mot
 
 ### 6.8 Arrival `[code]`
 
-- Missile flag `0x8` (row `0x40`): the geoset keys 61..64 off, in the projectile and the beam. Corrected 2026-12-23: the
-  flag tested is `0x8`, not the cast-bound `0x2`.
+- Missile flag `0x8` (row `0x40`): the geoset keys 61..64 off, in the projectile and the beam.
 - Projectile: `2016 Missile_Death_Begin` if present (then `FUN_1406248a0`: cast-bound with `2017` -> hold `2017`;
   else `2018` then die, or die); otherwise not cast-bound or cast-bound with `2017` -> `2017` looping if present, else
   stop and let it fade (vtable `+0x458`); cast-bound without -> `2018` if present, then die. The fx model the same.
@@ -683,8 +678,8 @@ frame, and `FUN_14061b900` lets it run from arrival on (§6.8). The anchor's mot
 
 ### 6.9 Type 3 (revolver) `[code]`
 
-A revolver goes round its **target** unit and shoots at it: the Medic's probes, the Stalker's Nano Field. Traced
-2026-12-23; 355 rows, 298 of them used, by 291 spells. `[table]`
+A revolver goes round its **target** unit and shoots at it: the Medic's probes, the Stalker's Nano Field. 355 rows, 298 of
+them used, by 291 spells. `[table]`
 
 **The ring.** The unit keeps one for each `MissileRevolverTrack` row its revolvers name (map at unit `+0x16b8`,
 `FUN_14046bec0`): their list, count (`+0x08`), how far it has turned in turns (`+0x0c`), its speed (`+0x10`, from `speed`,
@@ -722,8 +717,8 @@ neither its flags nor its scales, rotation, arc, tints and sounds. 50 rows launc
 (`FUN_140623670`): at the nested row's `modelAttachmentIdTarget`, turned about Y by the revolver's angle on its ring (the
 same sum), at its own size, playing `150` once; it goes on turning with the revolver.
 
-**PROVISIONAL** in Openstar: the client hides a revolver round the local player's unit in some state of the camera
-(world `+0x674c`, `+0x6750`), taken to be the view from its eyes, which Openstar has not.
+A revolver round the unit the player controls launches nothing while no phase the player occupies is one they see
+(`world + 0x674c` and `+0x6750`, `0x140623db2`; [phasing.md](phasing.md) §2.1). Openstar does not test it.
 
 ### 6.10 Death and removal `[code]`
 

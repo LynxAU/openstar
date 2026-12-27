@@ -22,13 +22,13 @@ this repo is decompiler output, not original source.
 
 ## Subsystems (from the import table + strings + decompilation)
 
-| Subsystem | In the binary | Openstar plan |
-|-----------|---------------|---------------|
-| Rendering | **DirectX** (`d3dx11_43.dll`, `d3dx9_43.dll`) | **Port to Vulkan** (`ash`) |
+| Subsystem | In the binary | Openstar |
+|-----------|---------------|----------|
+| Rendering | **DirectX** (`d3dx11_43.dll`, `d3dx9_43.dll`) | Vulkan (`ash`), in `openstar-client` |
 | Video | `bink2w64.dll` (Bink 2) | the `bink2` crate in `openstar-vfs::bink`, played by the client's `movies.rs` (`spec/rules/movies.md`) |
 | Game transport | **WS2_32** raw TCP, class `CNetworkDriverIOCompletion` (IOCP/overlapped) | `openstar-net` (blocking I/O thread per connection) |
-| Platform / auth | **STS** = NCSoft Platform (`CNpStsConnectionManager`, `IStsUniTxn`), over **WinHTTP**; `StsConnLib64.MT.dll` | `openstar-net::sts`, implemented (below) |
-| Crypto | statically linked (only `WINTRUST` imported — Authenticode) → custom packet crypto | `openstar-wire::cipher` (frames), `openstar-protocol` SRP6 + RC4 (STS), implemented (below) |
+| Platform / auth | **STS** = NCSoft Platform (`CNpStsConnectionManager`, `IStsUniTxn`), in `StsConnLib64.MT.dll` | `openstar-net::sts` |
+| Crypto | statically linked (only `WINTRUST` imported — Authenticode) → custom packet crypto | `openstar-wire::cipher` (frames), `openstar-protocol` SRP6 + RC4 (STS) |
 | Platform integration | `steam_api64.dll` | out of scope |
 
 ### Game transport — confirmed facts
@@ -52,10 +52,10 @@ Decompiled from the `0x14033xxxx` region:
 
 - `StsConnLib64.MT.dll` exports exactly three functions:
   `InitializeStsConnLib`, `CreateStsConn`, `FinalizeStsConnLib`.
-- STS messages are carried over HTTP (WinHTTP); the client guards against getting
-  HTML where an STS message is expected (`"HTML received when STS message
-  expected"`), and against oversized frames (`"STS Message: Protocol/command is
-  too long (size = %d)"`).
+- STS messages have the shape of HTTP ones, `POST` requests with `STS/1.0` in place of the version, over a TCP
+  connection of their own (`spec/protocol/_STS.md`); the executable imports WinHTTP as well. The client guards
+  against getting HTML where an STS message is expected (`"HTML received when STS message expected"`), and against
+  oversized frames (`"STS Message: Protocol/command is too long (size = %d)"`).
 - Config keys `authServer` / `ncClientAuthServer`; realm handling via
   `GetRealmList`, `RealmListChanged`, `TransferDestinationRealmList`.
 - **No IP addresses are hard-coded** in the string table — the server host comes
@@ -84,8 +84,7 @@ re-exported by `openstar-protocol` as `wire`); `openstar-net` seals and opens
 every frame through it and hands each S2C message it does not handle itself to
 the client as a typed `NetEvent::Message(AnyMessage)`. The spec's message names
 (`LoginRequest`, `SessionAuth`, `RealmRedirect`, `WorldEntryPrepare`, ...) are
-the ones in the code. Facts the spec does not settle and the code still
-guesses:
+the ones in the code. What the code still guesses, or does otherwise than the client:
 
 - 0x0592 `unknown_8` is sent as the constant `0x1588` (**PROVISIONAL**: the
   spec calls it a file-digest accumulator); the hardware blocks are empty.
@@ -93,12 +92,10 @@ guesses:
   its assets and 0x00F1 (**PROVISIONAL**).
 - The world server's advertised address is often loopback on a LAN, so the
   client reuses the configured host with the advertised port.
-- 2-step-verification accounts (`<AuthType>5</AuthType>`) are detected and
-  reported, not driven.
 
 The character-select screen is the game's own `Character` and
-`CharacterSelection` addons (`crates/client/src/lua_host.rs`) with a stand-in
-`CharacterScreenLib` (`charscreen.rs`), over World 1559
+`CharacterSelection` addons (`crates/client/src/lua_host.rs`) over our
+`CharacterScreenLib` (`charscreen.rs`, `spec/rules/character-creation.md`), in World 1559
 "CharacterSelectionLighting", the map the client uses for both PreGame
 screens. The selected character's figure is built from its costume
 (`docs/CHARACTERS.md`).
@@ -155,33 +152,23 @@ the PreGame `Login` addon and the client's `LoginWindow` form
 (`UI/ClientLoginForms.xml`), run by `lua_host.rs`. `.tex` pieces named
 `<atlas>_<x>_<y>` are atlas *pages*, which `openstar-ui`'s sprites put together.
 
-**The 3D login scene** (`crates/client/src/scene.rs`) renders behind the UI: the
-real-time Nexus planet, the same scene the shipped client shows at login
-(`SetMap(1559)` + an animated camera). It is the first slice of the world
-renderer. Vulkan 1.3 dynamic rendering composes it with the UI: a depth-tested
-colour+depth pass draws the planet, then the UI's draw list (`ui_render.rs`) and egui's
-dev overlays load the same colour image on top.
-The model comes from `vfs::m3`; its submeshes are grouped by material blend into
-three pipelines — opaque base (writes depth), then alpha (clouds) and additive
-(city lights, atmosphere glow) shells (depth-tested, no depth write). Behind it,
-the login **skybox** (`vfs::sky` parses the `.sky`; its models are M3s loaded the
-same way) draws first, unlit and camera-centred through a rotation-only view, so
-star domes and nebulae read as an infinitely distant backdrop (three matching
-depth-less pipelines). Celestial sprites (the sun — sky model `kind & 0x1`) are
-**billboarded**: a per-frame model-view keeps the sprite's anchor in view space
-but screen-aligns its quad so it always faces the camera. Each sky model is
-**placed** by its per-model time-of-day track (`vfs::sky` reads the direction +
-tint keyed by second-of-day): sampled at the scripts' 06:00, the
-direction becomes a rotation-only transform (no translation, matching the
-reference) and the tint multiplies into the material — so a black-tinted layer
-drops out and the Halon Ring nebula lands where it belongs. A non-billboard
-shell is skipped only if an *indexed* vertex sits on the sky origin (unreferenced
-padding verts are ignored). The scene itself, the camera and the time of day
-now follow the PreGame scripts: see the next section. Shaders are authored in WGSL (`scene.wgsl`) and
-compiled to SPIR-V at startup with `naga`, so the build needs no external shader
-toolchain. Setting `OPENSTAR_CAPTURE=<file.ppm>` (optionally
-`OPENSTAR_CAPTURE_FRAME=<n>`) renders that frame to a PPM and exits — a headless
-way to verify the renderer; `OPENSTAR_SCENE_ONLY=1` hides the UI for debugging.
+**The scene renderer** (`crates/client/src/scene.rs`) draws what lies behind the UI: the PreGame screens' 3D scenes and
+the world (`scene/world_view.rs`). Vulkan 1.3 dynamic rendering composes it with the UI: a depth-tested colour and depth
+pass draws the scene, then the UI's draw list (`ui_render.rs`) and egui's dev overlays load the same colour image on top.
+A model's submeshes are grouped by their material's blend (`scene.rs` `Blend`) and drawn a group at a time over all
+models: opaque (writes depth), alpha, modulate, additive (depth-tested, no depth write).
+
+The **sky** (`vfs::sky` parses the `.sky`; its models are M3s loaded the same way) draws first, unlit, without depth and
+camera-centred through a rotation-only view, so star domes and nebulae read as an infinitely distant backdrop. Celestial
+sprites (the sun: sky model `kind & 0x1`) are **billboarded**: a per-frame model-view keeps the sprite's anchor in view
+space but screen-aligns its quad so it always faces the camera. Each sky model is **placed** by its per-model time-of-day
+track (direction and tint keyed by second of day): the direction becomes a rotation-only transform and the tint
+multiplies into the material, so a black-tinted layer drops out. A shell that is neither a billboard nor skinned is
+skipped if an *indexed* vertex sits on the sky origin (unreferenced padding vertices often do, and do not count).
+
+Shaders are authored in WGSL (`scene.wgsl`) and compiled to SPIR-V at startup with `naga`, so the build needs no external
+shader toolchain. `OPENSTAR_CAPTURE=<file.ppm>` (optionally `OPENSTAR_CAPTURE_FRAME=<n>`) renders a frame to a PPM and
+exits; `OPENSTAR_SCENE_ONLY=1` hides the UI (`docs/agents/debugging.md`).
 
 **Frames in flight.** The renderer records up to two frames ahead of the GPU
 (`scene::FRAMES_IN_FLIGHT`): each frame slot has its own command buffer, fence
@@ -197,28 +184,26 @@ frame pacing is not traced.
 
 ### Layered M3 materials
 
-Props, the pedestal and the alarm lights are drawn through a layered path
-(`scene.rs` `MaterialUniform`, `scene.wgsl` `layered`) that follows the client's
-forward `ModelPS` shader. Characters keep the single-texture path; sky models
-use the layered path too (see *Sky dome and sky models* below). The
-evidence is the decompiled client plus the shader archives
-`ModelPS.ps_4_0.sho` / `ModelVS.vs_4_0.sho` (STGT v3: the entry table at 0x50
-holds (u64 size, u64 offset) pairs relative to the first DXBC; they disassemble
-with D3DCompiler_47 `D3DDisassemble`).
+Models are drawn through a layered path (`scene.rs` `MaterialUniform`, `scene.wgsl` `layered`) that follows the client's
+forward `ModelPS` shader: props, units and their gear, structures, spell effects, the PreGame stage's actors and the sky
+models (see *Sky dome and sky models* below). Only the figures of the UI's costume windows keep a single-texture path
+(`scene.rs` `LayeredMaterials::None`). The evidence is the decompiled client plus the shader archives
+`ModelPS.ps_4_0.sho` / `ModelVS.vs_4_0.sho` (STGT v3: the entry table at 0x50 holds (u64 size, u64 offset) pairs
+relative to the first DXBC; they disassemble with D3DCompiler_47 `D3DDisassemble`).
 
 - **Texture slots.** t0..t3 are layers 0..3's colour maps (`texture_a`), and
   t4..t7 are their normal/mask maps (`texture_b`).
   - Normal maps (`.tex` pixel mode 1) are sampled raw. `ModelPS` reads
     `t4.yzxw`, rebuilds the normal from A (x) and G (y) as
     `xy·2 − 1, z = sqrt(1 − x² − y²)` (shader 1465), and reads R and B as
-    the mask channels the selectors dot with. `tex::decode` used to repack
-    them into an RGB normal, which overwrote R and B. That inverted the
-    char-select room's traces: its opacity is `0.2·(1 − R)`, and R is the
-    inverted trace mask. The permutation bits are
-  `0x80 << i` and `0x80 << (i + 4)`. Empty slots get `Art\Dev\BLANK_Color.tex`
-  (4×4 white) and `Art\Dev\BLANK_Normal.tex` (64×64, stored 0/128/255/128)
-  (`FUN_140725700`). The draw's own fallbacks (renderer +0x860/+0x868) are
-  **PROVISIONAL**ly taken to be the same.
+    the mask channels the selectors dot with, so `tex::decode` keeps all four
+    as stored. The char-select room shows it: its opacity is `0.2·(1 − R)`, R
+    being the inverted mask of its traces.
+  - The permutation bits are
+    `0x80 << i` and `0x80 << (i + 4)`. Empty slots get `Art\Dev\BLANK_Color.tex`
+    (4×4 white) and `Art\Dev\BLANK_Normal.tex` (64×64, stored 0/128/255/128)
+    (`FUN_140725700`). The draw's own fallbacks (renderer +0x860/+0x868) are
+    **PROVISIONAL**ly taken to be the same.
 - **Layer constants (cb1, 0x1E0 bytes, `FUN_1403283c0`):**
   - Registers 0..19: channel c, layer i at `[4c + i]`. Channels: 0 height,
     1 opacity, 2 gloss, 3 glow, 4 shader.
@@ -282,16 +267,14 @@ with D3DCompiler_47 `D3DDisassemble`).
     `A.rgb · glow · glowColour`.
   - Output rgb = `diffuse · lighting · vcol + emissive`; opacity × vertex
     alpha.
-  - Families 1–8 were read from the permutations with no layer bits beyond
-    those listed; the shaders also do parallax (v10, cb1[26/27]), which we
-    skip, and normal mapping, which we do for family 0 only.
-  - **Normal mapping** (family 0: deferred shader 1465, forward 10021):
+  - The shaders also do parallax (v10, cb1[26/27]), which we skip.
+  - **Normal mapping** (deferred shaders 1465, 1481, 1509, 1533, 1561, 1585,
+    1635 and 1747 for families 0 to 7, key 0x359E for 8; forward 10021 for 0):
     `N' = normalize(x·T + y·B + sqrt(1 − min(x² + y², 1))·N)` with
-    x = 2A − 1 and y = 2G − 1 of layer 0's normal map (t4). T and B come
-    from M3 vertex slots 1 and 3, octahedron-packed like the normal and
-    skinned like it (`ModelVS` vs112, o8/o9). **PROVISIONAL**: slot 1 = T
-    and slot 3 = B is not traced through the client's vertex repack; the other families' permutations are not read
-    for this.
+    x = 2A − 1 and y = 2G − 1 of the layers' normal maps, mixed as under
+    *Deferred sun-and-sky light* below. T and B come from M3 vertex slots
+    1 and 3, octahedron-packed like the normal and skinned like it (`ModelVS` vs112, o8/o9). **PROVISIONAL**: slot 1 = T
+    and slot 3 = B is not traced through the client's vertex repack.
 - **Vertex streams.** Slot 6 is colour; `ModelVS` multiplies it by (2,2,2,1),
   so 128 is neutral. Slot 7 holds the layer weights (`v5`).
   - **Byte order.** The client binds every 4-byte vertex element as
@@ -304,8 +287,8 @@ with D3DCompiler_47 `D3DDisassemble`).
   - So the shader's x is the field's byte 2 and z its byte 0, for the colour
     and for `v5`. `m3::read_bgra4` returns `[b2, b1, b0, b3]`.
   - That the client's repacked GPU vertex keeps these bytes unchanged is
-    **PROVISIONAL**. Read the other way round, the login plasma domes' and
-    nebula's textured layers got no weight and never showed.
+    **PROVISIONAL**. What speaks for it: read the other way round, the login
+    plasma domes' and nebula's textured layers get no weight and never show.
 - **Blend states** (material blend u16 → src/dst):
   - 3: ONE/ONE
   - 4: SRC_ALPHA/ONE
@@ -325,9 +308,8 @@ with D3DCompiler_47 `D3DDisassemble`).
   - A clear modulating surface therefore leaves the scene unchanged. We draw
     blends 5 and 6 through one DEST_COLOR/SRC_COLOR pipeline: blend 6 outputs
     `lerp(0.5, rgb, op)`, and blend 5 outputs `lerp(1, rgb, op) / 2`.
-  - They used to draw as alpha-over. The Deradune plasma dome (blend 6) was
-    then a grey-pink cloud across the right of the login sky.
-  - Blend 10 takes the default branch (black, w 1).
+  - Blend 10 takes the default branch (black, w 1). We draw 9 and 10 with
+    the additive blends.
   - The sort priority (`FUN_14032ac20`) is 0/1→0, 2→1, 3/4→4, 5/6→2, 8..11→3,
     12→4.
 - **Material flags.** 0x4000 enables a near fade `sat(depth · 0.2)` and a
@@ -338,39 +320,30 @@ with D3DCompiler_47 `D3DDisassemble`).
   those submeshes draw unfaded. The only one in the PreGame scenes is the
   planets' atmosphere glow (see *Atmosphere glow* below), where the planet
   hides the quad's inner part anyway (**PROVISIONAL**).
-- **Render states of props and stage actors.** `PRP_Planet_All_000` has four
-  (`spec/rules/spell-animation.md` §5.1). Its second planet (submeshes 9 to
-  12, state 2) shows during sequences 150 and 1118 and not during 1120. The
-  hologram over it (submesh 13, state 3) is at 0 but for flares: up to 255 in
-  0.25 s and back in some 1.5 s, every few seconds (`[data]`). The PreGame
-  stage's props and file actors are drawn with theirs
-  (`particles.rs` `MeshStates`); the streamed world's props and the skies are
-  not yet. Without them the planet was yellow-green all the time.
+- **Render states.** A submesh can take a state from its model, with tracks for whether it shows, its colour,
+  opacity and rim (`spec/rules/spell-animation.md` §5.1). `PRP_Planet_All_000` has four: its second planet
+  (submeshes 9 to 12, state 2) shows during sequences 150 and 1118 and not during 1120, and the hologram over it
+  (submesh 13, state 3) is at 0 but for flares: up to 255 in 0.25 s and back in some 1.5 s, every few seconds
+  (`[data]`). The PreGame stage's props and file actors, the world's props and creature models and the
+  spell effects are drawn with theirs (`particles.rs` `MeshStates`), the skies' models not yet.
 - **Atmosphere glow.** `PRP_Planet_All_000` material 11 (blend 4, family 6,
   flags 0x6002; layer 1 = `PRP_Planet_Glow_001`, a soft white disc) is
   submeshes 8 and 12: flat quads (±5.2 in XZ, normal +Y) through the centre
   of each planet, on bones 11 (main planet, vertex colour cyan), 18 (the
   grey moon) and 3 (the orange planet). Those bones have flag 0x1, so the
   bone update (`FUN_140300fd0`) turns their skinning matrices to face the
-  camera (`scene.rs` `billboard_bones`): with `e` toward the camera from the
-  matrix's translation and `U = (0,1,0)` (`DAT_140c77870`), X ←
-  `|X|·normalize(U × e)`, Y ← `|Y|·e`, Z ← `−|Z|·(e × X̂)`. The matrix is
-  `inverse bind × pose × instance` (bone `+0x110` times the animated bone,
-  then `param_1 + 0x9e`) and lives in view space: `ModelVS` passes the
-  palette-transformed position to `ModelPS` as v1, which fades on `−v1.z` and
-  against linear scene depth. So `U` is screen up.
+  camera (`scene.rs` `billboard_bones`): their Y axis. The planet's bones 5 and 10, under the limb shells of
+  materials 7 and 8 (blend 4), have flag 0x80, which turns their Z axis to it. What each flag does is in
+  `spec/rules/spell-animation.md` §5.3; units, props and sky models take 0x1 and 0x80 alone, the effect models
+  all but 0x8 and 0x4000.
+  - The matrix is `inverse bind × pose × instance` (bone `+0x110` times the animated bone,
+    then `param_1 + 0x9e`) and lives in view space: `ModelVS` passes the
+    palette-transformed position to `ModelPS` as v1, which fades on `−v1.z` and
+    against linear scene depth. So the up vector it is turned by, (0, 1, 0) (`DAT_140c77870`), is screen up.
   - The glow's colour is the forward light below: texture × vertex colour ×
-    SH. Lit by the world-space SH plus the sun term, it got almost no light
-    and didn't show. Lit as `ModelPS` does, it is a faint cyan haze around
-    the planet, like the real client's.
-  - Flag 0x80 (tested before 0x1) turns the matrix the same way but points
-    Z at the camera: X ← `|X|·X̂`, Y ← `|Y|·(e × X̂)`, Z ← `|Z|·e`. The
-    planet's bones 5 and 10 carry it, under the limb shells of materials 7
-    and 8 (blend 4). Unturned, the main planet's shell (submesh 6) showed as
-    a jagged band across its lower left.
-  - The other modes (0x2, 0x4, 0x8, 0x200, 0x4000) are not ported.
+    SH, a faint cyan haze around the planet.
 
-Known gaps:
+How it is lit, and what else a submesh names:
 
 - **Deferred passes.** Opaque and blend-2 materials without material flag
   0x2 go through the client's deferred G-buffer passes (`+0x2400`,
@@ -382,35 +355,14 @@ Known gaps:
     one. It writes them to a G-buffer: colour in o0, emissive share in o0.w,
     opacity in o2.w.
   - The composite is traced under *Deferred translucency* below.
-- **Lighting.** Layered materials are lit by the sky's model lighting (see
-  *Sky lighting* below). The PreGame stage's figures are drawn through them
-  too, their slots' textures read from the composited atlases (slots 1 and 2
-  the skin's colour and normal, 5 and 6 the armour's), and lit by the CC_LIT
-  rigs (`spec/rules/model-lights.md`). The legacy path, which draws the
-  world's figures and the costume windows', still uses a stand-in
-  `0.45 + 0.55 · N·L`. The layers' normal maps bend the lighting normal in every combine family.
-- **UV modes.** Layer +0x120 (default 3) indexes a table of 4×4 matrices
-  (`DAT_140c79e10`); entry `m` scales by `2^(m − 3)` (`scene.rs`
-  `uv_mode_scale`). Layer +0x124 is what it is made of, a
-  `MaterialType.tbl` id (`spec/rules/audio.md` §8.5).
+- **Lighting.** Layered materials are lit by the sky's model lighting (see *Sky lighting* below) and, where they are
+  deferred, by the models' lights (`spec/rules/model-lights.md`). A figure's slots' textures are read from its
+  composited atlases (slots 1 and 2 the skin's colour and normal, 5 and 6 the armour's). The single-texture path of
+  the costume windows' figures has a stand-in light, `0.45 + 0.55 · N·L`.
+- **What a layer is made of.** Layer +0x124 is a `MaterialType.tbl` id (`spec/rules/audio.md` §8.5).
 - **Skins.** Submesh `+0x1C` names a record of header slot `0x560` (`m3::Skin`): a pass that dissolves the submesh
-  through a mask and a ramp, or draws a glow over it. Only the spell effect models draw theirs so far
-  (`spec/rules/spell-animation.md` §5.2).
-- **Texture animations.** Submesh `+0x30` holds a `u16` per layer
-  (`FUN_1403283c0`): `0xFFFF`, or an index into header slot `0x1E0`
-  (152-byte records, `m3::TextureAnimation`). Those records carry scale
-  (+0x08), rotation (+0x38) and translation (+0x68) tracks in the bones'
-  formats, evaluated with the bones in `FUN_140300fd0` (its `0x20` step)
-  into `M = scale · rotation · translation`. The layer's UV matrix is the
-  mode matrix times `D · M⁻¹ · D` (row vectors; `FUN_1401afc20` is a 4×4
-  inverse, `D` = `DAT_140dc0d60` maps v to 1 − v). `scene.rs`
-  `TextureAnimator` rewrites the layer's rows of the material constants
-  every frame, on the bones' looped sequence. An effect model's run on each
-  play's own time instead (`spec/rules/spell-animation.md` §5.1).
-  - The login planet's green runes (submesh 7, material 9, rigid to the
-    root bone) scroll this way: animation 3 moves U from 0 to 20 over the
-    666.6 s loop. The orange planet's layers use animations 0–2.
-  - The blend tracks after each (+0x20, +0x50, +0x80) are not read.
+  through a mask and a ramp, or draws a glow over it. Only the spell effect models draw theirs, on themselves and on the
+  units they hang on (`spec/rules/spell-animation.md` §5.2).
 
 ### Sky lighting
 
@@ -425,10 +377,9 @@ SH, and a base-SH track at +104) and the colour track at +648 and sun track at
   `(cos az·cos el, sin el, sin az·cos el)` from degrees. The block flag is not
   read there (727 shipped blocks with lights have flag 1, so it is not an
   inherit marker).
-- **Projections** (decompiled 2026-12-11):
-  - directional `FUN_1401af0b0`: basis(d) × colour × **2.956793**.
-    Without this factor our login SH was ≈ 2.9× below the real client's
-    forward cb0 (Frida, login screen).
+- **Projections**:
+  - directional `FUN_1401af0b0`: basis(d) × colour × **2.956793**. The real client's
+    forward cb0 bears the factor out (Frida, login screen): without it the login SH is ≈ 2.9× too low.
   - hemisphere `FUN_1401aefa0`.
   - cone `FUN_1401af310`: below 0.0001 rad it is directional; otherwise
     colour / sin²(angle), then a disc lobe.
@@ -459,12 +410,14 @@ SH, and a base-SH track at +104) and the colour track at +648 and sun track at
   `FUN_1403283c0` by `FUN_140262d50`, the same irradiance-weighted packing
   as the deferred pass (cb0[7..9] by `FUN_140262750`). Normal and SH are
   both in view space (see *View space* below), so `scene.wgsl` evaluates
-  it in world space, like `deferred_light`. Not done: cb2[6..7] (instance colour × renderer values, taken as
-  1) and the rim term toward cb2[9] (instance values +0x40..+0x50, not traced). The
-  fog is on in the world and neutral in these PreGame scenes; `spec/rules/fog.md` has all of it.
+  it in world space, like `deferred_light`. cb2[6..7] is the instance's colour (a prop's record's, a render state's)
+  × two renderer values, which are taken as 1; the rim toward cb2[9] is the render state's
+  (`spec/rules/spell-animation.md` §5.1). The fog is on in the world and neutral in the PreGame scenes;
+  `spec/rules/fog.md` has all of it.
 - The skies in effect are added up by their shares (`vfs::sky::blend`, `spec/rules/weather.md` §4).
-  Which block feeds the model SH is **PROVISIONAL** (block 0, not traced in the
-  client).
+  Which block feeds the model SH is **PROVISIONAL**: block 0, not traced in the
+  client. The other three are the dome's (1, below), the fog's (2, `spec/rules/fog.md` §1) and the clouds' (3,
+  `spec/rules/clouds.md` §1).
 - Login sky 467 at 06:00: SH DC ≈ (0.158, 0.181, 0.187), directional light
   (0.41, 0.56, 0.62) from (30°, 45°), sun track colour (0.29, 0.22, 0.22)
   (× 3 for the specular colour).
@@ -498,14 +451,14 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     and 7; 7's with layer 3 laid over it in 8. The stored alpha and green are
     mixed, then decoded.
 - **Lighting ids.** `FUN_1403283c0` fills cb1[28].xy from the runtime
-  material's bytes +0x58/+0x59. Each passes through a renderer table
-  (+0x8d0 rows, +0x8d4 columns, +0x8d8 data, column = item +0x50) when in
-  range, and instance +0x35c/+0x360 override them when ≥ 0.
+  material's bytes +0x58/+0x59. Each passes through a remap table of the renderer (at 0x14032940c:
+  `table[id · columns + column]`, +0x8d0 rows, +0x8d4 columns, +0x8d8 data, column = item +0x50) when in
+  range, and instance +0x35c/+0x360 override them when ≥ 0. At char select the table is 60 × 13 and column 0 is
+  used, which is the identity, with no override (Frida): the ids reach the shader as stored.
   - We read the ids from M3 material record bytes +0x18 and +0x1C
     (`m3::Material::light_ids`). The planet's surface gives 43/4 and the sky
     domes 1/1.
-  - **PROVISIONAL**: the file-to-runtime mapping and the identity remap are
-    inferred, not traced.
+  - **PROVISIONAL**: the file-to-runtime mapping is inferred, not traced, and the table's other columns are not used.
 - **Tables.** `FUN_140253a90` loads `Art\Dev\MaterialConstant.dds` (t4) and
   `Art\Dev\MaterialData.dds` (t5 and t6); the archive stores them as `.tex`,
   raw format 18 = RGBA16F. It also loads `Art\Dev\SkyReflection.dds`, a
@@ -527,7 +480,8 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     weights 1, 2/3 and 1/4, as the forward `ModelPS` cb0[0..6].
   - cb1[7]: frame +0xb0, the toward-sun vector, already in view space (see
     below).
-  - cb1[8]: +0x90, the colour track × 3; w = +0x2b4, a lerp of the shadow toward 1 (0: no writer found).
+  - cb1[8]: +0x90, the colour track × 3; w = +0x2b4, a lerp of the shadow toward 1: 0 in the open air, 1 in the rooms
+    of buildings (`spec/rules/sun-shadows.md` §4).
   - cb1[9]: +0xa0, the sun track colour × 3, used for specular.
   - cb1[10]: +0xd0, the point the camera looks at, from which the clouds' shadows are looked up in the cube
     (`spec/rules/clouds.md` §4); w = +0x2e8, the clouds' strength (0.6).
@@ -557,11 +511,8 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     `scene.wgsl` evaluates the light in world space. The login sun lights
     the planet from behind: the ocean is lit by the SH ambient and the land
     by the diffuse ramp.
-  - The earlier port treated cb1[7] and the SH as world values next to
-    view-space normals. That lit the ocean from the front, bright and flat,
-    and hid the clouds.
-  - **Light on/off test**: zeroing cb1[8..9] (sun) or cb1[0..6] (SH) in the
-    real client showed the ocean nearly black without the SH and still teal
+  - **Light on/off test**: with cb1[8..9] (sun) or cb1[0..6] (SH) zeroed, the
+    real client's ocean is nearly black without the SH and still teal
     without the sun. Our render with the same terms removed matches that
     only with the world-space evaluation.
 - **Environment** (`lss0.asm` lines 185–196):
@@ -600,8 +551,8 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
 - **Not done:**
   - mode 1 (lit as mode 0);
   - cb2[1].w, which is instance +0x28 (taken as 1).
-  - The rim term needs no light, so a deferred material under an empty sky
-    still shows id-dependent colour.
+- The rim term needs no light, so a deferred material under an empty sky
+  still shows id-dependent colour.
 - **Which materials are deferred** (`FUN_140310f70`): a material goes to
   the deferred lists only when renderer flag 0x20 is clear, its record's
   flags (`+0xC`) lack bit 0x2, and its blend is 0–2 or 7. Blends 0/1 with
@@ -615,45 +566,34 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     entirely in the forward pass (state 19) into the main target: submesh
     1 (blend 2) with SRC_ALPHA/INV_SRC_ALPHA, submeshes 0 and 2 (blend 3)
     ONE/ONE, submesh 3 (blend 4) SRC_ALPHA/ONE.
-  - So submesh 1, which we had lit by id 41's rim ramp (grey to cyan, never
-    below 0.13 red), is forward-lit under the empty char-select sky: black,
+  - So submesh 1 is black under the empty char-select sky,
     laid over the scene by its opacity `1 − R` of `Grad_Center_02_BnW`. The
     wall's navy comes from submeshes 2 and 3 (`TechGradient_01_BLU`, glow
-    colours (0.04, 0.27, 0.23) and (0.06, 0.45, 0.39)). Our capture now
-    matches the reference: wall (0, 12, 19) vs ours (0, 0, 0) to
-    (7, 36, 40), black at the far sides.
+    colours (0.04, 0.27, 0.23) and (0.06, 0.45, 0.39)). The wall is (0, 12, 19) in the
+    reference and (0, 0, 0) to (7, 36, 40) in our capture, black at the far sides.
   - The login planet's cloud layer (`PRP_Planet_All_000` material 4, blend
-    2, flags 0x2) moved to forward lighting by the same rule and came out
-    dimmer than in the real client. Frida on the live login screen
+    2, flags 0x2) is forward-lit by the same rule. Frida on the live login screen
     (instruction hooks in `FUN_1403283c0` at its unmap sites 0x140329114,
-    0x1403295c5, 0x14032988b and 0x140329fe7) read the cloud draw's
+    0x1403295c5, 0x14032988b and 0x140329fe7) read its draw's
     constants:
-    - cb2[6] = cb2[7] = 0.9961 and cb2[3] = 0, so the instance colours are
-      not the cause.
+    - cb2[6] = cb2[7] = 0.9961 and cb2[3] = 0.
     - cb1[4] = (1, 0, 0, 0) (opacity from colour alpha), glow 0.3, ids 45/0.
-    - cb0[0..6] (the SH) was ≈ 2.9× ours, which was the missing directional
-      scale above. With it our packed SH is within ≈ 2–4% of the client's
+    - cb0[0..6] (the SH): our packed SH is within ≈ 2–4% of it
       (constant 0.172 vs 0.168; the x and z terms differ more, possibly from
       the view rotation).
-    - The cloud draw is forward shader 10021 (key 0x9D90). With the live
+    - It is forward shader 10021 (key 0x9D90). With the live
       constants it reduces to rgb = `A.rgb · (0.7 · vcol · SH(n) + 0.3)`
       and alpha = `A.a · vcol.a` (vcol = COLOR0 × 2 from vs112). Fog,
       rim, saturation and the soft-depth fade are all neutral, which is
       what `scene.wgsl` computes. The cloud texture is white, with the
       clouds in alpha (mean 53/255).
-    - **Cloud on/off experiment** (Frida, 2026-12-11, 3440×1440): zeroing
-      the cloud draw's cb1[4] in the real client shows a cloudless ocean
-      that is dark teal, median (0, 25, 19), with a bright cyan limb and a
-      strong falloff. The clouds then add crisp white and grey streaks.
-      Ours, cloudless, is lit far brighter and flatter, and shows the
-      colour texture's own mottling. The low cloud contrast therefore
-      comes from the **deferred light on the ocean** (ids 43/4), not from
-      the cloud draw. In the same test the environment term changed our
-      planet by < 1 level and the SH scale by 2–5 levels. The cause was the
-      light pass's view space (see *View space* below); with that fixed the
-      ocean is dark teal and the clouds stand out as in the real client.
-- **Deferred translucency** (2026-12-11; for blend-2 materials without flag
-  0x2):
+    - **Without the clouds** (Frida, 2026-12-11, 3440×1440; the draw's cb1[4]
+      zeroed) the real client's ocean is dark teal, median (0, 25, 19), with a
+      bright cyan limb and a strong falloff, over which the clouds add crisp
+      white and grey streaks. The ocean's look is the **deferred light's**
+      (ids 43/4).
+- **Deferred translucency** (for blend-2 materials without flag
+  0x2; the draw states below were read with Frida, 2026-12-11):
   - The pass states run from the table at `PTR_FUN_140b60480` (stepped by
     `FUN_14025a310`, current state at renderer +0x30; +0x930..+0x948 are
     MRT 0..3, +0x950 depth, +0x968..+0x970 the engine blend codes applied
@@ -680,11 +620,6 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     `CompositePS` variant 1: rgb = t0 (+0x678, the lit translucents),
     alpha = t1.w (+0x698.w, the opacity), D3D SRC_ALPHA/INV_SRC_ALPHA.
     Our alpha-blended deferred light gives the same result for one layer.
-  - The lighting ids pass through a remap table (`FUN_1403283c0` at
-    0x14032940c: `table[id · cols + column]`, the table owner's +0x8d0 rows,
-    +0x8d4 columns, +0x8d8 data) and an instance override (+0x35c/+0x360
-    when ≥ 0). Frida at char select: 60 × 13, column 0 used, which is the
-    identity, and no override; the ids reach the shader as stored.
 
 ### Sky dome and sky models
 
@@ -700,22 +635,19 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     `FUN_140262d50`. That SH is lighting block 1 accumulated with weight 1 on
     the login screen, equal to our `ModelLighting::dome_sh` value for value.
   - The packing carries the irradiance band weights (1, 2/3, 1/4), as for the
-    model SH, so SkyVS sees the bands scaled. We evaluated the raw polynomial,
-    which made the login sky about 2× too bright in green and blue.
+    model SH, so SkyVS sees the bands scaled.
   - The siblings `FUN_1407ca8e0` (+0xBC0, the model SH × the SH scale) and
     `FUN_1407cb160` (+0xF60, block 2) fill the same constants for other
-    draws. The env-cube pass draws one with a flat SH (DC 1.738). The gradient track
-  (block +128: pitch, yaw, then 16 RGBA bands at +16) is added to it in the world
-  (`vfs::sky::fog`, `fog.wgsl` `sky_band`; the bands' heights are in `spec/rules/fog.md` §2), and on
-  the PreGame stage. Login sky 467's block 1
-  holds three coloured sphere lights; char-select sky 383's is empty, but all 16 of its bands are
-  (0, 0.108, 0.180): the room is open behind, and that blue shows through its vignette on every page of character
-  select and creation (real-client capture of 2026-12-25; within 5 of 255 of it in the middle of the race page).
-- **Sky models.** `Sky_HalonRing_Nebula_002.m3` is cards whose materials
-  (blend 4, UV mode 3) pick layers by vertex blend weights; the picked layers
-  1–2 have opacity 0, so the cards fade out toward their edges. Drawn with
-  layer 0 alone (the old path) they were hard-edged translucent panels across
-  the login sky. They now go through the layered path, unlit.
+    draws. The env-cube pass draws one with a flat SH (DC 1.738).
+  - The gradient track (block +128: pitch, yaw, then 16 RGBA bands at +16) is added to it, in the world
+    (`vfs::sky::fog`, `fog.wgsl` `sky_band`; the bands' heights are in `spec/rules/fog.md` §2) and on
+    the PreGame stage. Login sky 467's block 1 holds three coloured sphere lights; char-select sky 383's is
+    empty, but all 16 of its bands are (0, 0.108, 0.180): the room is open behind, and that blue shows through its
+    vignette on every page of character select and creation (real-client capture of 2026-12-25; within 5 of 255 of it
+    in the middle of the race page).
+- **Sky models.** They are drawn through the layered path, unlit. `Sky_HalonRing_Nebula_002.m3` is cards whose
+  materials (blend 4, UV mode 3) pick layers by vertex blend weights; the picked layers
+  1–2 have opacity 0, so the cards fade out toward their edges.
   - **Verified with Frida** (2026-12-11): sky models are forward `ModelPS`
     draws in pass states 3 (main view) and 23 (env cube). Keys: star base
     0x9D80, starfield 0x9F80, plasma domes 0xA090, nebula 0xA092/0xA098/0xA09E,
@@ -725,28 +657,22 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     the draw separately (we multiply it into opacity).
   - Disassembled key 0xA090: `(diffuse · vcol + emissive) · tint + cb2[3]`.
     Fog, rim and saturation are neutral with these constants. The result is
-    multiplied by opacity when `cb2[0].w` = 0. The star dome
-  uses family 4 (tiled stars × a radial detail layer). The plasma domes use
-  family 6 with two layers: their vertex weights (read BGRA, see *Vertex
-  streams*) put the textured layer 0 on part of the dome and the clear layer
-  1 on the rest, and `PlasmaField_000`'s purple tint gives the wash on the
-  left of the login screen. With the
-  family-correct combines the login sky matched a real-client screenshot
-  (blue starfield shading to green, blue rings). That screenshot includes
-  the bloom, which roughly doubles the sky (see *Post chain*). The excess
-  this left was the dome's SH evaluation (above), not the sky models. With
-  that fixed, the sky without post matches the real client's, and with post
-  the upper-left sky matches its final frame. The nebula's purple streaks
-  are still weaker than the real client's (not traced).
+    multiplied by opacity when `cb2[0].w` = 0.
+  - The star dome uses family 4 (tiled stars × a radial
+    detail layer). The plasma domes use family 6 with two layers: their vertex weights (read BGRA, see *Vertex
+    streams*) put the textured layer 0 on part of the dome and the clear layer
+    1 on the rest, and `PlasmaField_000`'s purple tint gives the wash on the
+    left of the login screen.
+  - The login sky without our post chain matches the real client's with its own turned off, and with it
+    the upper-left sky matches its final frame; the bloom roughly doubles the sky (see *Post chain*). The nebula's
+    purple streaks are weaker than the real client's (not traced).
 - **Skinned sky models.** `Sky_HalonRing_Nebula_002` has 47 bones and
   sequence 150 (3.3–66.7 s, looping).
   - Its cards are authored at the sky origin and on its +Z side. The bones
     carry them out to z ≈ −2.3..−3.8, in front of the login camera and behind
-    the planet: the purple streaks of the real login screen.
-  - Drawn in the bind pose, they were behind the camera.
-  - Sky models with a skeleton now loop their sequence on the scene clock,
-    like map props (`scene.rs` `load_sky_meshes`; **PROVISIONAL**, as for
-    props).
+    the planet: the purple streaks of the real login screen. In the bind pose they are behind the camera.
+  - Sky models with a skeleton loop their sequence on the scene clock,
+    like map props (`scene.rs` `load_sky_meshes`; **PROVISIONAL**).
   - Models whose per-model flag (`vtbl+0xc0`) has bit 1 instead get sequence
     150 at `time of day / 86400 × length` (`FUN_1407d6080`). No PreGame sky
     model sets it, but the worlds' suns do (kind bit `0x2` in the `.sky`), and the
@@ -761,14 +687,26 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     `(sin az · cos el, −sin el, cos az · cos el)`.
   - A reflection pass (`param_3 & 2`) mirrors it in Y.
 - **UV modes** (`DAT_140c79e10`, filled by the static initialiser at
-  `0x14093be50`; used in `FUN_1403283c0`). Layer `+0x120` indexes eight 4×4
+  `0x14093be50`; used in `FUN_1403283c0`). Layer `+0x120` (default 3) indexes eight 4×4
   matrices; entry `m` is `diag(s, s, s, 1)` with translation `(0, 1 − s, 0)`,
   `s = 2^(m − 3)`: modes 0–7 scale UVs by 1/8, 1/4, 1/2, **1** (default), 2,
   **4**, 8, 16 about v = 1. `ModelVS` gets two rows per layer:
-  `u' = s·u`, `v' = s·v + 1 − s`. A layer with an animated texture transform
-  (its index is not 0xFFFF) multiplies this by the material's animated matrix
-  (instance +0x350 table, stride 0x110, matrix at +0xD0); that is not applied
-  yet. Implemented in `scene.rs` `uv_mode_scale` and `scene.wgsl` `layer_uv`.
+  `u' = s·u`, `v' = s·v + 1 − s` (`scene.rs` `uv_mode_scale`, `scene.wgsl` `layer_uv`).
+- **Texture animations.** Submesh `+0x30` holds a `u16` per layer
+  (`FUN_1403283c0`): `0xFFFF`, or an index into header slot `0x1E0`
+  (152-byte records, `m3::TextureAnimation`). Those records carry scale
+  (+0x08), rotation (+0x38) and translation (+0x68) tracks in the bones'
+  formats, evaluated with the bones in `FUN_140300fd0` (its `0x20` step)
+  into `M = scale · rotation · translation` (the instance's +0x350 table, stride 0x110,
+  matrix at +0xD0). The layer's UV matrix is the mode matrix times `D · M⁻¹ · D` (row vectors; `FUN_1401afc20` is a 4×4
+  inverse, `D` = `DAT_140dc0d60` maps v to 1 − v). `scene.rs`
+  `TextureAnimator` rewrites the layer's rows of the material constants
+  every frame, on the bones' looped sequence. An effect model's run on each
+  play's own time instead (`spec/rules/spell-animation.md` §5.1).
+  - The login planet's green runes (submesh 7, material 9, rigid to the
+    root bone) scroll this way: animation 3 moves U from 0 to 20 over the
+    666.6 s loop. The orange planet's layers use animations 0–2.
+  - The blend tracks after each (+0x20, +0x50, +0x80) are not read.
 - **Texture-coordinate sets** (verified: `FUN_14030e510` plus the `ModelVS`
   key→shader map). Submesh record `+0x28..+0x2E` holds one `u16` per layer:
   1 = TEXCOORD0, 2 = TEXCOORD1, 3 = the default (TEXCOORD0). The shader key
@@ -787,16 +725,11 @@ disassembled). `scene.wgsl` `deferred_light` ports its mode-0 case.
     is variant 372, which reads layer 0 raw from TEXCOORD1.
   - In the PreGame models only submeshes whose two UV sets differ carry
     values other than 3.
-  - Sampled with UV0, the room's circuit-lines map (layer 0's mask) was
-    stretched across the walls as soft blobs.
   - Implemented in `m3::Submesh::layer_uses_uv1`, `scene.rs`
     `MaterialUniform::uv_set` and `scene.wgsl` `animated_uv`.
-- **Billboard placement fix.** Celestial sprites (sky model `kind & 1`) are
-  offset from their *unrotated* model-space pivot. `billboard_mvp` used to
-  subtract the rotated pivot, which moved the login sun from above the top
-  edge (where the real client shows its glow) to beside the planet.
-- The Deradune plasma dome (blend 6, family 6) now modulates the sky (see
-  *Layered M3 materials*, blend states).
+- **Billboard placement.** Celestial sprites (sky model `kind & 1`) are
+  offset from their *unrotated* model-space pivot (`billboard_mvp`). That puts the login sun above the top
+  edge, where the real client shows its glow.
 
 ### Fog
 
@@ -837,12 +770,11 @@ translucent G-buffer and bends them in the wind.
 - `wind.rs`, `wind.wgsl`: the gusts of the skies (`vfs::sky::wind`) and what moving units stir up, and the compute
   shader that lets the grass swing in them.
 
-
 ### Post chain: bloom, colour grade and smoothing
 
-`spec/rules/post-process.md` has the order of the whole chain, the colour correction, FXAA and the options.
-Traced 2026-12-11 (`FUN_140262400` → `FUN_140258740` bloom, `FUN_140258cc0`
-grade). Shaders loaded in `FUN_140253a90` (renderer +0x8b8 `Downsample1_2PS`,
+`spec/rules/post-process.md` has the order of the whole chain, the grade, the colour correction, FXAA and the options;
+this section has the values and the bloom (`FUN_140262400` →
+`FUN_140258740` bloom, `FUN_140258cc0` grade). Shaders loaded in `FUN_140253a90` (renderer +0x8b8 `Downsample1_2PS`,
 +0x8c0 `BrightPassPS`, +0x8c8 `GaussianBlurPS`, +0x8d0 `AccPS`, +0x8d8
 `WorldPS`, +0x8e8 `FxaaPS`). Implemented in `post.rs` / `post.wgsl` / `fxaa.wgsl`.
 
@@ -851,6 +783,8 @@ grade). Shaders loaded in `FUN_140253a90` (renderer +0x8b8 `Downsample1_2PS`,
   other tracks; `sky.rs` `PostProcess`). Frida on `FUN_140258740`/`cc0`
   (R8) read the live block on the login screen, and it equals
   `Planets_Character_Login.sky`'s key byte for byte.
+  - The floats: 0–2 tint, 3 pivot, 6 saturation, 7 contrast, 8 brightness, 9 exponent; the bloom's threshold 15
+    (+0x3c), intensity 16 (+0x40) and power 17 (+0x44).
   - Login: tint 0.5, pivot 1, saturation 1, contrast 1.05, brightness 1.05,
     exponent 1; bloom threshold 0, intensity 0.984, power 1.
   - Char select (sky 383): contrast 1, brightness 0.9; bloom threshold 2,
@@ -870,28 +804,17 @@ grade). Shaders loaded in `FUN_140253a90` (renderer +0x8b8 `Downsample1_2PS`,
   5. Downsample and blur the same way into 1/8, 1/16, 1/32 and 1/64.
   6. `AccPS` (1/4, +0x800): `0.2·Σ levels × intensity`. The intensity is
      passed as a byte vertex colour.
-- **Grade** (`WorldPS`, cb0 from `FUN_140258cc0`):
-  - `x = scene^exponent + bloom.rgb`
-  - `x = lerp(luma·tint, x, saturation)`, luma = (0.2125, 0.7154, 0.0721)
-  - `x = lerp(tint·pivot, x, contrast)`
-  - `x ×= brightness`
-  - `x = x^gamma`; gamma is the user setting `ppp.gamma` (`DAT_140c40120`, the slot at
-    `min(DAT_140c40110, current layer)`), 1 by default, applied from `graphics.rs`
-  - Variant #1 looks `x·15/16 + 1/32` up in a 3D LUT (texture at the block's
-    +0x60) before the gamma, with the setting `ppp.cc` (`DAT_140c400e0`), on by
-    default. The texture is the sum of the cubes the skies name (79 of 1290 do):
-    `sky/color_lut.rs`, put together in `WorldView::relight`.
-- **Smoothing** (`FxaaPS`, `FUN_14025a590`): over the graded frame, with
-  `fxaa.enable`; `fxaa.preset` picks one of six sets of constants. The graded
-  and smoothed frames have the scene target's size, and a copy stretches them.
+- **Grade** (`WorldPS`, cb0 from `FUN_140258cc0`) and **smoothing** (`FxaaPS`, `FUN_14025a590`): the formulas are in
+  `spec/rules/post-process.md` §3 to §5. The gamma (`ppp.gamma`, `DAT_140c40120`, the slot at
+  `min(DAT_140c40110, current layer)`) comes from `graphics.rs`, and the colour correction's volume is the sum of the
+  cubes the skies name (`sky/color_lut.rs`, put together in `WorldView::relight`).
 - **Effect (Frida, verified).** Each part was turned off in the real client
   (bloom intensity 0; grade values forced to 1) for login screenshots.
   - With the bloom off, the ocean's upper left drops from about (107,149,113)
     to (47,62,31), and the sky to about half.
   - The grade alone changes little (contrast 1.05 darkens the blacks by
     about 6/255).
-  - With both off, the real ocean matches our pre-post render. The ocean's
-    missing brightness and haze were the bloom, not the light pass.
+  - With both off, the real ocean matches our render without the post chain.
 - **PROVISIONAL** in our port:
   - Our scene target is RGBA16F, where the client's is 8-bit
     (`0x1402548bd`, format 0 of `0x140ae8120`) and cuts colours off at 1
@@ -915,8 +838,7 @@ all read from the shipped archives.
 
 **Scene setup (both screens; confirmed from the Lua):**
 `uScene:SetMap(1559)` (World.tbl → `Map\CharacterSelectionLighting`),
-`SetCameraFoVNearFar(50, 0.1, 512)` and `SetMapTimeOfDay(6*60*60)`. The time of
-day is **06:00**, not the noon we currently sample the sky at.
+`SetCameraFoVNearFar(50, 0.1, 512)` and `SetMapTimeOfDay(6*60*60)`, **06:00**.
 
 **Map tiles.** `.area` files are named `<Map>.<zz><xx>.area`, two hex bytes per
 axis, where tile = `floor(coord / 512) + 64`, Z first and then X. This is
@@ -935,26 +857,33 @@ errors.
 | Offset | Type | Field |
 |---|---|---|
 | 0x00 | u32 | unique id (a prop that spans tiles repeats in each tile with the same id) |
-| 0x04, 0x08, 0x0C | u32 | ids of other props (**PROVISIONAL**: links or groups) |
-| 0x10 | u32 | model type: 0 `.m3`, 1 `.i3`, 3 `.dgn`, 4 no model (seen on records with no path) |
+| 0x04 | u32 | the group it belongs to, 0 for none: a record of type 4, in whose frame its own scale, rotation and position are (`docs/WORLD_LOADING.md`) |
+| 0x08, 0x0C | u32 | ids of other props (**PROVISIONAL**: links) |
+| 0x10 | u32 | model type: 0 `.m3`, 1 `.i3`, 3 `.dgn`, 4 no model (a group) |
 | 0x14 | u32 | model path offset, from the start of the block (UTF-16, `Art\...\X.m3`; 0 = none) |
+| 0x18 | u32 | details offset, the same way (0 = none): what they are is in `spec/rules/structure-dgn.md` §4.2 |
 | 0x1C | f32 | uniform scale |
 | 0x20 | f32×4 | rotation quaternion (x, y, z, w) |
 | 0x30 | f32×3 | world position |
-| 0x3C | u16×4 | bounds in 32-unit chunks (**PROVISIONAL**: the login planet's (883, 932)–(892, 940) contains its position) |
-| 0x50 | u32 | `0xAARRGGBB`, `ff7f7f7f` on 95 % of props (**PROVISIONAL**: colour) |
+| 0x3C | u16×4 | the 32-unit chunks it covers (`[data]`, `structure-dgn.md` §5; the login planet's (883, 932)–(892, 940) contains its position) |
+| 0x44 | u32 | flags (`FUN_1402e3b00`; the bits are in `area.rs`) |
+| 0x50 | u32 | colour and opacity, `0xAARRGGBB`, `7f` neutral; `ff7f7f7f` on 95 % of props |
+| 0x54 | u16 | how much of the sun the shadows baked into the map leave it (`spec/rules/sun-shadows.md` §5) |
+| 0x56 | u16 | 65535 on every prop checked (`FUN_1402e3b70`); not read |
+| 0x5C | u32 | the id a unit that stands for the prop names it by (`spec/rules/doors-and-barriers.md`) |
+| 0x60 | u32 | of a `.dgn`: the dressing it shows (`structure-dgn.md` §4) |
 
-Fields 0x48, 0x4C, 0x58 and 0x64 were zero on every prop sampled.
+Fields 0x48, 0x4C, 0x58 and 0x64 were zero on the props sampled here; `structure-dgn.md` §4 has where the second and
+the third are not.
 
 **`CHNK` sky layers.** `vfs::area` parses `CHNK` cells (heights, texture
 layers, skies; layout in its module docs). A cell whose flags are `0xC0` carries only layer 6 (sky
 ids, 16 × u32) and layer 7 (sky weights, 16 × u8). Summing the weights per tile
 (verified on the files):
 
-- Login tile `3a37` → WorldSky **467** = `Sky\Planets_Character_Login.sky`. This
-  confirms by position the sky we had picked by name.
+- Login tile `3a37` → WorldSky **467** = `Sky\Planets_Character_Login.sky`.
 - Char-select tiles `3f3f`/`3f40`/`403f`/`4040` (around the origin) → WorldSky
-  **383** = `Sky\Character_Creation_New01.sky`, a different sky.
+  **383** = `Sky\Character_Creation_New01.sky`.
 
 **Login screen.** `Login.lua` places the camera rig
 `Art\Cinematics\Zones\Login\Camera_Login.m3` at
@@ -965,39 +894,31 @@ It attaches camera 6 (`ModelCamera_Cinematic`) and loops sequence 150. Tile
 - `Art\Prop\Natural\Planet\PRP_Planet_All_000.m3`, scale 1.0, quaternion
   (0, 0, -0.1175, 0.993), about −13.5° around Z, at (-4369.48, -879.25, -2812.37).
   This is a single **composite** model: the Nexus surface, clouds, the Nexus tech
-  overlay, two asteroid belts, the orange Serrasar planet and a moon. It is what
-  the live screen shows, not the bare `PRP_Planet_Nexus_000.m3` the first
-  version of `scene.rs` used.
+  overlay, two asteroid belts, the orange Serrasar planet and a moon.
 - `Art\Sky\NightSky\Sky_Night_StarBase_000.m3` at scale 4.81 (a star shell
   around the planet).
 
-So the faithful login view is: draw the props at their world transforms, draw
-the camera at `tPlanetPosition · rig(bone 3)` with no retargeting, use the
-sky-467 backdrop at 06:00, and FOV 50. (`SetCameraPosition` in `Login.lua`
-points at a second, older planet setup in tile `3336`; the attached cinematic
-camera replaces that view. Confirmed: `SetCameraPosition` (`FUN_14004e640`)
-writes a look-at view into the ScreenModelManager at +0x30 and clears the
+`SetCameraPosition` in `Login.lua` points at a second, older planet setup in
+tile `3336`, which the attached cinematic camera replaces:
+`SetCameraPosition` (`FUN_14004e640`) writes a look-at view into the ScreenModelManager at +0x30 and clears the
 attached camera at +0x18; `AttachCamera` (`FUN_14004ad10`) then sets +0x18/+0x20
 to the actor and camera id, and the per-frame update (`FUN_14004d360`) uses the
-attached camera whenever one is set.)
+attached camera whenever one is set.
 
 **How the client places a model camera** (`FUN_1402fc550`, reached from
 `FUN_14004d360` through the model's vtable +0x428):
 
 - The camera's world transform is `instanceWorld · palette[record.bone]`,
-  where the palette is the instance's per-bone 0x40-byte matrices; the view is
-  its inverse. We take the palette entry to be the skinning matrix
-  `pose · inverseBind` (**PROVISIONAL**: inferred from the result, the
-  palette's writer was not read). It matters on the login: `Camera_Login.m3`'s
+  where the palette is the instance's per-bone 0x40-byte matrices, the skinning
+  matrices `pose · inverseBind` that `FUN_140300fd0` fills; the view is
+  its inverse. The inverse bind matters on the login: `Camera_Login.m3`'s
   bone 3 has a 14.5° roll about its own Z in its inverse bind. With it, the
   planet circles the screen centre over the loop (ndc y −0.13…+0.19) and the
   frame matches a real-client screenshot at t ≈ 40–48 s (planet, both rings,
-  the sun's glow above the top edge). Without it the planet sat 0…+0.34 above
-  centre with too much roll. The char-select camera bones have identity binds,
-  so their framing is unchanged.
+  the sun's glow above the top edge); without it the planet sits 0…+0.34 above
+  centre with too much roll. The char-select camera bones have identity binds.
 - Projection: `cot(fov/2)` on y, so the track's FOV is **vertical**. Record
-  `+0x04` ≠ 0 selects an orthographic camera; near is `+0x2C` and far `+0x30`
-  (so the field the table below calls "near", `+0x28`, is the ortho size).
+  `+0x04` ≠ 0 selects an orthographic camera; near is `+0x2C` and far `+0x30`.
 - `FUN_14004d360` widens the FOV of an attached camera in viewports narrower
   than 16:9 so the horizontal FOV stays that of a 16:9 frame:
   `fov' = 2·atan(tan(fov/2) · 1.7778 / aspect)`; at 16:9 or wider the camera's
@@ -1032,15 +953,15 @@ at scale 0.21, position (0.3, -12.0, -38.6). The same tiles also place an editor
   |---|---|---|
   | 0x00 | u16 | camera id (what `AttachCamera(id)` asks for) |
   | 0x02 | u16 | bone index; the camera looks down the bone's −Z with +Y up |
+  | 0x04 | u32 | projection: 0 perspective, else orthographic (`FUN_1402fc550`) |
   | 0x08 | f32 | aspect ratio |
   | 0x10 | track | FOV: 24-byte descriptor (count, key-times pointer, values pointer); u32 ms keys, **half-float radians** |
-  | 0x04 | u32 | projection: 0 perspective, else orthographic (`FUN_1402fc550`) |
-  | 0x28 | f32 | orthographic size (read as "near" before; 0.1 on every model sampled) |
+  | 0x28 | f32 | orthographic size (0.1 on every model sampled) |
   | 0x2C | f32 | near (0.01 on every model sampled) |
   | 0x30 | f32 | far |
 
   Nested data starts at the table base plus align16(56·count).
-  - `Camera_Login.m3`: id 6 → bone 3 (the leaf bone we already use), FOV
+  - `Camera_Login.m3`: id 6 → bone 3, FOV
     0.8726 rad = 50°, which matches `Login.lua`.
   - `MainScene.m3`: id 7 → bone 24, with an animated FOV (105 keys, 35° falling
     to 30°).
@@ -1061,21 +982,12 @@ at scale 0.21, position (0.3, -12.0, -38.6). The same tiles also place an editor
 - A sample of 600 models (every 50th `.m3` in the archive) parses with no
   warnings: 61 cameras, all with 0.1 at +0x28 and aspect 1.0, 1.333 or 1.778.
 
-**Correction:** an earlier note read slot 0x328 as soft-body physics presets
-(camera id as "bone count", near/0.01 as "stiffness/damping"). The id lookup at
-0x338 and the PreGame camera ids show it is the camera table. `m3::Model` no
-longer has `has_physics`.
-
 **Tails and dangle bones.** Tail, ear, hair and cloth chains are ordinary
-keyframed bones, and `scene.rs` plays their tracks like any other bone. An
-earlier interim held these chains at their bind pose, on the belief that the
-client ran a soft-body simulation over them. Removed after checking:
+keyframed bones, and `scene.rs` plays their tracks like any other bone. There is no simulation over them:
 
 - The real client's Aurin female on character select
   (reference screenshot) shows the tail curled out to the side, as the raw
-  idle keyframes put it, not hanging at bind. Held at bind, it was a rigid stick
-  glued behind the legs, also while running. The Chua tail was hidden behind
-  the body.
+  idle keyframes put it, not hanging at bind.
 - The bone records of the Aurin female tail (`Aurin_F.m3` bones 17–22) carry
   nothing beyond the usual fields: `u16 @0x06` is 1 like the spine, and
   `u32 @0x08` looks like a name hash (consecutive values down the tail).
@@ -1086,15 +998,6 @@ client ran a soft-body simulation over them. Removed after checking:
   are empty on this body. The binary has no physics, cloth, spring or jiggle strings.
   **PROVISIONAL:** this does not rule out a procedural sway somewhere else in
   the client. The render matches the reference without one.
-
-**Renderer gaps these scenes expose:**
-
-- Vertex slots 6 (colour) and 7 (layer blend weights) are now read; the
-  layered material path is described under **Layered M3 materials** below.
-  UV animation (the scrolling tech textures) and the per-layer UV mode are not
-  handled.
-- The map's `LIT_*` light props (point and spot lights) light nothing yet; the scripts' `CC_LIT_*` actors do
-  (`spec/rules/model-lights.md`).
 
 **Implementation (`backdrop.rs`, `stage.rs`, `scene/stage.rs`).** The scripts build the scene themselves:
 `openstar-lua`'s `stage` keeps what `uScene` and its actors were asked for, and `Scene::show_stage` takes up their
@@ -1114,9 +1017,8 @@ camera is in, at the script's time of day, read when it is first needed.
   character the turntable's (bone 1), whose sequence 1120 turns one revolution over 0–33.3 s (slider =
   `g_nCharCurrentRot`). The alarm lights sit on points 76 and 77 at (−5.70, 8.48, −13.27) and (6.77, 8.48, −13.27).
 - **A point of a rig is its bone's skinning matrix**, pose × inverse bind (`FUN_1402fb310` reads the palette that
-  `FUN_140300fd0` fills), so one whose bone has no tracks sits at its *inverse* bind (`backdrop::Rig::pose`). An
-  earlier version used the bind itself, which on the only two such points it met, the alarm lights', differs in the
-  sign of x alone. The character creation's line-up tells: at the binds its figures stand in the air before the camera,
+  `FUN_140300fd0` fills), so one whose bone has no tracks sits at its *inverse* bind (`backdrop::Rig::pose`). The
+  character creation's line-up tells the two apart: at the binds its figures stand in the air before the camera,
   at the inverse binds in two groups either side.
   - The same holds for every model's points, and for what is attached at them (`FUN_140305b60` builds an attached model
     on that matrix): a body's weapon points carry a turn or a size in their inverse bind, and a creature's name point is
@@ -1125,28 +1027,23 @@ camera is in, at the script's time of day, read when it is first needed.
     rotation (unless 0x20) and zero translation; the bind matrix isn't read. Skinned props, sky models and rigs are
     posed that way (`backdrop::prop_pose`, without the inheritance; **PROVISIONAL**).
   - `PRP_Planet_All_000` depends on it: its untracked limb-shell bone
-    10 has inverse-bind scale 1.0127 and its halo bone 11 has 0.794. Posed
-    at the bind, the shell lay exactly on the planet surface (same radius,
-    2.913) and the two fought in dashes along the limb, and the halo was
-    26% too large.
+    10 has inverse-bind scale 1.0127 and its halo bone 11 has 0.794. At the bind the shell would lie exactly on the
+    planet's surface (same radius, 2.913) and the halo be 26% too large.
 - `Sky\Character_Creation_New01.sky` (WorldSky 383) has **no sky models**. The
   char-select backdrop is the room prop alone.
-- Characters are Y-up models that face +Z. The first renderer flipped Y twice
-  (once in the projection, once in naga's SPIR-V coordinate adjustment), so it
-  drew everything upside down and mirrored and compensated with a −Y "up". The
-  projection is now the plain y-up one, and character meshes cull back faces.
+- Characters are Y-up models that face +Z. The projection is the plain y-up one, naga's SPIR-V output flips y for
+  Vulkan, and character meshes cull back faces.
 
-What is still missing:
+What differs from the client, or is not known:
 
-- The room `CharacterCreation_BG_001.m3` now draws, lit by the sky's model
+- The room `CharacterCreation_BG_001.m3` is lit by the sky's model
   lighting (none, for sky 383), so only its emissive teal shell and scanlines
   show, before the blue of the sky's dome. The CC_LIT rig lights do not reach it: its materials are drawn in the
   forward pass. What is blue and red on it on the race page are the glowing planes of `CC_LIT_FactionSelect_*`
   (`spec/rules/model-lights.md` §6). At its far sides ours shows faint scanlines that the client does not: the vignette
   lies over them there, and under them here, where what adds is drawn after what blends. **PROVISIONAL**
-- Soft-particle submeshes (material flag 0x2000, e.g. `PRP_Planet_All_000`
-  material 11) are skipped until the depth fade exists (see **Layered M3
-  materials**).
-- Which sequence a prop or an actor plays when no script animates it is
-  unconfirmed. Skinned props loop sequence 150, else their first looping
-  sequence (**PROVISIONAL**).
+- The map's own `LIT_*` light props light nothing here; the scripts' `CC_LIT_*` actors do, and so do the light props of
+  the world's maps (`spec/rules/model-lights.md`).
+- A placed prop plays sequence 1118 (`AP_State0_Idle`, `FUN_140379330`), else 150, else its first looping sequence.
+  **PROVISIONAL**: what the client plays on a model without 1118, and on an actor no script animates, was not read
+  (`scene/prop_play.rs`).

@@ -88,7 +88,8 @@ The quests, the communicator and the dialog:
 | 353 | an NPC has a quest to offer | `FUN_140555350` |
 | 354 | the dialog shows a quest that is offered | `FUN_140558930` |
 
-Openstar raises those of this table. **PROVISIONAL**: the ones above it are not raised.
+Openstar raises those of this table, the challenges' 68 and 70 and the paths' (`path_episode.rs`). **PROVISIONAL**: the others are
+not raised.
 
 ## 4. What is remembered `[code]` `[data]`
 

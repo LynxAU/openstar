@@ -222,32 +222,11 @@ Decompilation of `Apollo.LoadForm(xmlOrFile, strFormName, wndParentOrStratum, tL
 
 ### 4.1 Step-by-Step Client Execution Chain (`ClassResources.lua:51-95, 643-678`) `[code][lua]`
 
-```mermaid
-sequenceDiagram
-    participant S as Server
-    participant C as Client C++ (CWorld / CUIManager)
-    participant L as ClassResources.lua
-
-    Note over C,L: 1. Login: Pregame 0x00AD -> CWorld::Init -> InitUI (FUN_140538fd0)
-    C->>L: OnLoad() -> XmlDoc.CreateFromFile("ClassResources.xml") (queues 0 ms ADL timer)
-    C->>L: ADL timer fires OnDocumentReady() BEFORE 0x019B sets world+0x78
-    Note over L: GameLib.GetPlayerUnit() == nil!<br/>Registers "CharacterCreated" -> "OnCharacterCreated" (line 67)
-    S->>C: 0x0262 + 0x019B (sets world+0x78) + 0x025E CharacterInitialize
-    C->>L: FUN_1403b5f80 fires "CharacterCreated"
-    Note over L: OnCharacterCreated() -> OnCreateWarrior():<br/>Loads WarriorResourceForm into self.wndMain (line 645)<br/>SETS self.xmlDoc = nil (line 678)!<br/>NEVER unregisters "CharacterCreated"!
-    Note over S,L: 2. Group Finder Transfer into Stormtalon's Lair (0x00AD) -> Warrior Leap
-    S->>C: 0x00AD (CUIManager & ClassResources instance SURVIVE with self.xmlDoc == nil!)
-    S--xC: BUG TRIGGER A: Server re-sends 0x025E on 0x00AD transfer<br/>OR BUG TRIGGER B: Leap sends 0x0639->0x0638->0x0636 -> client sends 0x063A ZoneChanged -> server re-sends 0x025E!
-    C->>L: FUN_1403b5f80 fires "CharacterCreated" a SECOND time!
-    Note over L: OnCharacterCreated() -> OnCreateWarrior():<br/>Apollo.LoadForm(nil, "WarriorResourceForm", ...) -> nil (line 645)<br/>self.wndMain = nil -> self.wndMain:ToFront() (line 646)<br/>CRASH: "attempt to index field 'wndMain' (a nil value)"!
-```
-
-1. **Login Race Registers `"CharacterCreated"` (`ClassResources.lua:60-74`) `[code][lua]`:**
-   - When the `0 ms` `"ADL_%d"` `XmlDoc` timer fires `ClassResources:OnDocumentReady()` -> `OnRequiredFlagsChanged()` *before* [0x019B AssignLocalPlayer](../protocol/0x019B-AssignLocalPlayer.md) has populated `world + 0x78` (the normal login timing while waiting on network packets after `CWorld::Init`), `GameLib.GetPlayerUnit()` (`FUN_1406f6560`, reading `world + 0x78`) returns `nil` `[code][lua]`.
-   - Line 67 therefore registers the `"CharacterCreated"` event handler to invoke `OnCharacterCreated` on `self` (see the initialization lifecycle summarized in §4.1 above).
+1. **A callback before the player's unit registers `"CharacterCreated"` (`ClassResources.lua:60-74`) `[code][lua]`:**
+   - When `ClassResources:OnDocumentReady()` -> `OnRequiredFlagsChanged()` runs before [0x019B AssignLocalPlayer](../protocol/0x019B-AssignLocalPlayer.md) has set `world + 0x78`, `GameLib.GetPlayerUnit()` (`FUN_1406f6560`) returns `nil`, and line 67 registers `"CharacterCreated"` to `OnCharacterCreated` `[code][lua]`. In the captured login (§1.1) 0x019B is handled before the callbacks, so the unit is there and nothing is registered; it takes a server whose 0x019B comes in a later frame than the 0x00AD.
 2. **First `0x025E` Consumes and Nils `self.xmlDoc` Without Removing the Handler (`ClassResources.lua:80-95, 643-678`) `[lua]`:**
    - When login's `0x025E CharacterInitialize` arrives, `FUN_1403b5f80` emits `"CharacterCreated"` `[code]`.
-   - `ClassResources:OnCharacterCreated()` (`line 80`) checks `unitPlayer:GetClassId() == GameLib.CodeEnumClass.Warrior` (`line 88`) and calls `self:OnCreateWarrior(unitPlayer)` (`line 643`), which loads `"WarriorResourceForm"` from `self.xmlDoc` into `self.wndMain` (`line 645`, parented to `g_wndActionBarResources`), brings `self.wndMain` to the front (`line 646`), and then clears `self.xmlDoc` to `nil` (`line 678`, as summarized in the sequence diagram above).
+   - `ClassResources:OnCharacterCreated()` (`line 80`) checks `unitPlayer:GetClassId() == GameLib.CodeEnumClass.Warrior` (`line 88`) and calls `self:OnCreateWarrior(unitPlayer)` (`line 643`), which loads `"WarriorResourceForm"` from `self.xmlDoc` into `self.wndMain` (`line 645`, parented to `g_wndActionBarResources`), brings `self.wndMain` to the front (`line 646`), and then clears `self.xmlDoc` to `nil` (`line 678`).
    - **Every single class constructor in `ClassResources.lua` sets `self.xmlDoc = nil` to free the parsed XML document** (Esper `:257`, Spellslinger `:342`, Medic `:474`, Engineer `:552`, **Warrior `:678`**, Stalker `:828`), and **`OnCharacterCreated` never calls `Apollo.RemoveEventHandler("CharacterCreated", self)`** `[lua]` — because Carbine's client contract guarantees `"CharacterCreated"` fires **at most once per UI session** (`LuaDocData/data.xml:1532`)!
 3. **Second `0x025E` Fires `"CharacterCreated"` Into `self.xmlDoc == nil` (`ClassResources.lua:645-646`) `[code][lua]`:**
    - Because `CUIManager` and `ClassResources` survive `0x00AD` (§1.2), **any second `0x025E CharacterInitialize` sent during the same session** invokes `OnCharacterCreated` -> `OnCreateWarrior` while `self.xmlDoc == nil`.
@@ -259,9 +238,9 @@ sequenceDiagram
 
 ### 4.2 Why Warrior *Leap* (`0x0639 -> 0x0638 -> 0x0636`) Interacted With This Session `[code]`
 
-Two independent server bugs explain why this surfaced around **Login -> Group Finder transfer into Stormtalon's Lair (`0x00AD`) -> Warrior *Leap* (`0x0639 -> 0x0638 -> 0x0636`)**:
+Two server errors lead to a second `0x025E` around **login -> Group Finder transfer (`0x00AD`) -> Warrior *Leap* (`0x0639 -> 0x0638 -> 0x0636`)**:
 
-1. **Re-sending `0x025E` on the `0x00AD` Group Finder Transfer (or `0x00F2`):** If the server's instance-entry / `0x00F2` handler re-runs its login character-init routine and sends `0x025E` after `0x019B` on the dungeon map, `ClassResources.lua:646` crashes immediately upon entering Stormtalon's Lair `[code][lua]`.
+1. **Re-sending `0x025E` on the `0x00AD` Group Finder Transfer (or `0x00F2`):** If the server's instance-entry / `0x00F2` handler re-runs its login character-init routine and sends `0x025E` after `0x019B` on the dungeon map, `ClassResources.lua:646` crashes on entering the instance `[code][lua]`.
 2. **Spurious C2S `0x063A ZoneChanged` Triggered by `0x0639 -> 0x0638 -> 0x0636` After Warrior *Leap*:**
    - As proven in [forced-movement.md](forced-movement.md#12-the-unit--0xd50-mutual-exclusion-invariant-code), Warrior *Leap* (`Spell4 48251 -> 48279`, `effectType = 3` `ForcedMove` `mode = 3`) is **self-executed on the caster's own client** (`unit + 0xD50 == 1` -> C2S `0x0637`). The server **must not** send `0x0639 -> 0x0638 -> 0x0636` to a locally controlled caster on an `effectType 3` leap `[code]`.
    - When the server *does* send `0x0639 ControlRevoked` (`FUN_14057ab40`), the client sets `unit + 0xD58 = 1` (`server_controlled`). When the server then sends `0x0636 SetControlledUnit` (`FUN_14057a630`), the handler checks:
@@ -297,7 +276,7 @@ Cross-referencing `0x1403c9f30` across the entire binary proves that **`FUN_1403
 | **`+0x30`** | **`u64`** | **`current_stance_index`** | **Initialized to `4` (NOT `0`!)** — `4` is the "unselected" sentinel `[code]`! |
 | **`+0x38`** | **`u64`** | **`total_active_count`** | Count of non-zero `active_spell4_ids[0..2]` (`1` on Esper/Medic/Spellslinger, `2` on Warrior/Engineer, `3` on Stalker). Note: `FUN_1405e73e0(mgr)` (`GameLib.GetNumClassInnateAbilitySpells`) iterates `0 .. total_active_count - 1` and counts entries whose `prereq_ids[i]` passes on `local_player` (`1..3`) `[code][table]`. |
 
-> **Refutation of the "`+0x30` Starts at `0`" Hypothesis (`[code]`):**
+> **`+0x30` starts at `4`, not `0` (`[code]`):**
 > Because `FUN_1405e7330` initializes `*(uint64 *)(mgr + 0x30) = 4`, when `0x019F StanceChanged {0}` arrives **after** `0x019B`, `stance_index (0) != *(mgr + 0x30) (4)` is **`true`**, so `FUN_1403b9530` **does** execute `FUN_1405c7960(DAT_140c89d90, active_spell4_ids[0])`!
 > *(Bonus bug while `+0x30 == 4` before `0x019F` arrives: `GCBar 2` tick `FUN_14077e040` evaluates `*(uint32 *)(mgr + 8 + *(mgr + 0x30) * 4)` = `*(uint32 *)(mgr + 0x18)` = `passive_spell4_ids[1]`, reading out of bounds into the passive array — `0` on Esper/Medic/Spellslinger, and passive stance spells `44932`/`41504`/`45058` on Warrior/Engineer/Stalker — until `0x019F` overwrites `+0x30` and `DAT_140c89d90`!)* `[code]`
 
@@ -371,7 +350,7 @@ on **every UI frame**, `ActionBarButton::OnUpdate` (`FUN_1406c7e60`) invokes `DA
 
 ### 6.2 What Clears `R` (and Active Abilities) on an In-World `0x00AD` Transfer `[code]`
 
-Decompiling the six spell/ability cleanup helpers called inside in-world `0x00AD` handler `FUN_1403b6de0` reveals a critical correction: **in-world `0x00AD` WIPES all client spell/ability containers**:
+Decompiling the six spell/ability cleanup helpers called inside in-world `0x00AD` handler `FUN_1403b6de0` shows that **an in-world `0x00AD` wipes all client spell/ability containers**:
 
 1. `FUN_1403e5ae0(world)`: wipes `world + 0x7D10` / `+0x7D30` / `+0x7D50` (cached `CSpell` instances) `[code]`.
 2. **`FUN_1403baba0(world)`**: **wipes the entire `world + 0xAA8` `AbilityBook` RB-tree** `[code]`!
@@ -401,17 +380,12 @@ Decompiling the six spell/ability cleanup helpers called inside in-world `0x00AD
 
 ---
 
-## 7. Proven vs. Server-Only (`[unproven]`) Summary
+## 7. Server-Only (`[unproven]`) Rules
 
-| Aspect | Status | Provenance / Server Guidance |
-|---|---|---|
-| `CUIManager` (`world+0x7340`), 6 HUD strata, addon load (`FUN_140538fd0`), and persistence across `0x00AD` (`FUN_14053b3c0`) | **Proven** | `[code][lua]` `FUN_1403e68f0`, `FUN_140538fd0`, `FUN_1404218a0`, `FUN_1400e2ef0`, `FUN_14053b4a0`, `FUN_1403b6de0`. |
-| `0x025E` (`FUN_1403b5f80`) as sole `"CharacterCreated"` emitter & `ClassResources.lua:646` `self.xmlDoc = nil` crash on duplicate `0x025E` | **Proven** | `[code][lua]` String/event xrefs, `FUN_14011cf30`, `FUN_14012a990`, `FUN_1400f6b10`, `FUN_1400e7280`, `ClassResources.lua:67, 88, 645, 678`. |
-| `0x0639 -> 0x0638 -> 0x0636` setting `unit+0xD58 = 1` and emitting C2S `0x063A ZoneChanged` on local leap caster | **Proven** | `[code]` `FUN_14057ab40`, `FUN_14057a630`, `FUN_1405d6c10`. |
-| `world + 0x6D90` initialization (`0x019B` -> `FUN_1403c9f30` -> `FUN_1405e7330`, `+0x30 = 4` sentinel) & all 8 `FUN_1405c7960` callers | **Proven** | `[code][table]` `FUN_1403b5ad0`, `FUN_1403c9f30`, `FUN_1405e7330`, `FUN_1405e73e0`, `FUN_1403b9530`, `FUN_1403b9fb0`, `FUN_1405e7490`, `Class.tbl`. |
-| `GCBar 2` (`DAT_140c89d90`) per-frame `FUN_1405c8ec0 -> FUN_1403c1780(world+0xA90)` icon wipe (`FUN_1405cacc0`) & `0x00AD` `world+0xAA8`/`+0xA90` wipe (`FUN_1403baba0`, `FUN_1403b7f50`) | **Proven** | `[code][table]` `FUN_14077e040`, `FUN_1405c8ec0`, `FUN_1405cacc0`, `FUN_1405c9900`, `FUN_1403b77d0`, `FUN_1403baf90`, `Spell4.tbl`, `Spell4Base.tbl`. |
-| Exact `slot` numbering convention inside `ItemLocation.location == 4` (`world + 0xA90`) on retail | **Server-only** | `[unproven]` `FUN_1403c1780` and `FUN_1405c9900` scan `world + 0xA90[0..count-1]` linearly by `spell4BaseId` (`*(entry + 0x40)`), so any dense non-overlapping `0..N-1` slot assignment works identically on the client `[code]`. |
-| Whether retail echoed `0x019F` back to the sender on a valid C2S `0x016F` stance change | **Server-only** | `[unproven]` `FUN_1405e7490` already updates `*(mgr + 0x30)` and `DAT_140c89d90` locally before sending `0x016F`, and `FUN_1403b9530` treats `stance_index == *(mgr + 0x30)` as an idempotent `"StanceChanged"` event; echoing `0x019F` is safe and reconciles rejected switches `[code]`. |
+| Aspect | What the client shows |
+|---|---|
+| Exact `slot` numbering convention inside `ItemLocation.location == 4` (`world + 0xA90`) on retail | `FUN_1403c1780` and `FUN_1405c9900` scan `world + 0xA90[0..count-1]` linearly by `spell4BaseId` (`*(entry + 0x40)`), so any dense non-overlapping `0..N-1` slot assignment works identically on the client `[code]`. |
+| Whether retail echoed `0x019F` back to the sender on a valid C2S `0x016F` stance change | `FUN_1405e7490` already updates `*(mgr + 0x30)` and `DAT_140c89d90` locally before sending `0x016F`, and `FUN_1403b9530` treats `stance_index == *(mgr + 0x30)` as an idempotent `"StanceChanged"` event; echoing `0x019F` is safe and reconciles rejected switches `[code]`. |
 
 ---
 

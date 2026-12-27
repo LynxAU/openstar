@@ -118,27 +118,14 @@ Every claim carries an explicit provenance tag (`[code]`, `[table]`, `[lua]`, `[
 
 ---
 
-## 1. Executive Answers to Key Server Questions
+## 1. In Short
 
-1. **Volume-Linked Journals (`Creature2 37147` -> `DatacubeVolume 34` -> `Datacube 245` *"The Sacred Plan"*): Send ONLY [0x00E2](../protocol/0x00E2-ZoneCompletionJournalUpdate.md), NEVER [0x00E1](../protocol/0x00E1-ZoneCompletionUpdate.md) (`[code][table][lua]`)**
-   - `DatacubeLib.GetJournalsForZone(zoneId)` (`FUN_140756430` -> `FUN_1404a8700` + `FUN_140755de0`) iterates the faction's static `zone -> volume` tree (`dcMgr + 0x190` Dom / `+0x290` Exile) and gates every volume strictly on **`dcMgr + 0x430`** (`FUN_1404a8310(dcMgr, volumeId, 1)`), which is populated **exclusively** by `0x00E0.volume_entries` and `0x00E2` `[code]`.
-   - When `LoreWindow.lua:464–466` calls `DatacubeLib.GetDatacubesForVolume(34)` (`FUN_140756820` -> `FUN_140755660`) and checks `tCurrArticleData.bIsComplete`, `FUN_1404a7f50(dcMgr, 245)` (`IsDatacubeComplete`) misses `dcMgr + 0x3f0` and **falls back via `dcMgr + 0x08` (`parentVolume = 34`) to `dcMgr + 0x430`**, returning `true` for the first `popcount32(mask)` child `Datacube` rows of volume `34` (`0x1404a7fb8..0x1404a808f`) — **without `245` ever being sent in `0x00E1` or `0x00E0.datacube_entries`** `[code][lua]`.
-   - Sending `0x00E1(245, 1)` alongside `0x00E2(34, 1)` causes **two client bugs**: (i) `FUN_1404a7b30` (`0x00E1`) and `FUN_1404a75d0` (`0x00E0` array 0) pass `CZoneCompletionManager` category **`4` (`Datacube`)** for **every** `datacubeTypeEnum != 1` (`0x1404a7c84..0x1404a7c93`), corrupting the zone's Datacube completion count; and (ii) both `FUN_1404a7b30` and `FUN_1404a7d40` locally emit `CombatLogDatacube` (`0x21 = 33`) and `DatacubeUpdated`, producing duplicate chat lines and duplicate HUD alerts `[code][lua]`.
+- **A Journal is unlocked by its volume.** `Datacube` rows of type `2` belong to a `DatacubeVolume`, whose progress is `0x00E0.volume_entries` and `0x00E2` alone; `0x00E1` carries the standalone Datacubes and the Chronicles. Sending `0x00E1` for a Journal too counts it as a Datacube of the zone and doubles its chat line and alert (§2.1, §3.3) `[code][table][lua]`.
+- **Pieces unlock in table order**, by how many bits of the mask are set. The bit a prop carries (`unit + 0x35f8`) only tells that placement's own state, and every volume prop needs one, `0` for a volume of one article, never `-1` (§4) `[code]`.
+- **The collection outlives `0x00AD`.** On the first world entry `0x00E0` must follow `0x019B` (§5) `[code][lua]`.
+- **A found prop is hidden for each player by their own client**, with no despawn or flag update (§6) `[code][table][lua]`.
 
-2. **Piece Bit Assignment on Chronicles & Multi-Journal Volumes — Sequential `popcount32` Unlock + Mandatory `unit + 0x35f8 >= 0` on ALL Volumes (`[code][table][unproven]`)**
-   - Across `43/44` placed Chronicles and **all `5` placed multi-journal `DatacubeVolume`s**, all $N$ world placements share a **single `Creature2.ID`** `[table]`.
-   - Every client reader (`FUN_1404a8310`, `FUN_1404a80b0`, `FUN_1404a7f50`, `FUN_140756110`) unlocks articles strictly by **`popcount32(progress_bitmask)`** in `datacubeId00..15` table order — the client **never** maps bit $b$ to `datacubeId0b` `[code]`.
-   - The specific bit index `0..31` stored on a spawned prop (`unit + 0x35f8` from [0x0262](../protocol/0x0262-RegisterWorldUnit.md) Kind `10` `quest_objective_bit_index`, or [0x093B](../protocol/0x093B-UnitAuxiliaryValueUpdate.md)) is tested **only** in `FUN_1404a8180` (`(1u << (unit->checklistIdx_35f8 & 0x1f)) & mask`) to decide whether **that specific world placement** has already been clicked `[code]`. Retail's exact per-coordinate bit numbering is server-only `[unproven]`, so any deterministic `0 .. N-1` assignment per distinct placement of a Chronicle or `DatacubeVolume` behaves identically to retail `[code][unproven]`.
-   - **Critical Single-Volume Trap (`Creature2 37147` / `DatacubeVolume 34`):** Even on **1-article** `DatacubeVolume` props (`393` volumes), `FUN_1404a8180` (`0x1404a82db`) **still** tests `1u << (unit->checklistIdx_35f8 & 0x1f)` against `dcMgr + 0x430`! Passing `-1` (`0xff`) in `0x0262` shifts by `(-1) & 0x1f == 31` (`0x80000000`), which never matches `progress_bitmask = 0x00000001` — leaving the interact prompt permanently stuck on! **Every `datacubeVolumeId != 0` unit must spawn with `quest_objective_bit_index = 0` (`0..N-1` for multi-article volumes), never `-1`** `[code]`.
-
-3. **In-World `0x00AD` Transfers: Client Keeps Its Collection (`0x00E0` Need Not Be Resent; Must Follow `0x019B` on Login) (`[code][lua]`)**
-   - `CDatacubeManager` (`DAT_140c659b0`), `CZoneCompletionManager` (`DAT_140c65a20`), and `world + 0x1bf0` (player faction pointer) **persist untouched** across in-world [0x00AD WorldEntryPrepare](../protocol/0x00AD-WorldEntryPrepare.md) (`FUN_1403b6de0`); `DAT_140c659b0` is destroyed only on full teardown to login/exit (`FUN_140012c10`) `[code]`.
-   - Resending [0x00E0](../protocol/0x00E0-ZoneCompletionSnapshot.md) on in-world `0x00AD` is unnecessary (though harmless while `world + 0x1bf0 != NULL`: `FUN_1404a75d0` wipes and rebuilds `+0x3f0`/`+0x410`/`+0x430` and lore `ZoneCompletion` counts, and `HUDAlerts.lua:309` ignores zero-arg `DatacubeUpdated()`). On **initial world entry** (`character_select -> world`), `world + 0x1bf0` is `NULL` until [0x019B AssignLocalPlayer](../protocol/0x019B-AssignLocalPlayer.md) (`FUN_1403b5ad0`), so **`0x00E0` MUST be sent AFTER `0x019B`** or `FUN_1404a75d0` silently drops all `datacube_entries` (`0x1404a77a9`) and volume `ZoneCompletion` increments (`0x1404a844e`) `[code][lua]`.
-
-4. **Lore Object Exhaustion: Per-Player on the Client, Hidden Automatically by `0x00E0` / `0x00E1` / `0x00E2` (`[code][table][lua]`)**
-   - Clicking a lore prop (`Activation 0x26` `Datacube` at `unit + 0x23c4`, handler `FUN_14039d4a0`) sends **C2S [0x0097 ActivateTarget](../protocol/0x0097-ActivateTarget.md)** when `Creature2.spell4IdActivate00 != 0` (`461` lore rows, including STL Journals `37147, 37179, 37181, 37184` with `Spell4 1817`) and **C2S [0x00B3 ActivateUnitNoSpell](../protocol/0x00B3-ActivateUnitNoSpell.md)** when `Creature2.spell4IdActivate00 == 0` (`298` lore rows, including STL Datacubes `37704..37706`) `[code][table]`.
-   - **All three** S2C lore handlers (`0x00E0` at `0x1403ee025 -> 0x1403edfeb`, `0x00E1` at `0x1403ee073`, and `0x00E2` at `0x1403ee0bb -> 0x1403edfeb`) set **`*(u32 *)(world + 0x6f98) = 1`** `[code]`. On the next `CWorld::Update` tick, `FUN_140459330` calls `FUN_14046c300(unit, 1, 0)` on every spawned unit: `FUN_1404a8180` now returns non-zero for that player, clearing `unit + 0x23c4 = 0`, detaching the overhead `.m3` icon (`FUN_140478fd0`), removing the world callout/rim highlight (`FUN_1404792b0` -> `FUN_140608850`), and firing `UnitActivationTypeChanged` `[code]`.
-   - No unit despawn (`0x0355`) or flag update (`0x0889`) is needed or wanted: the `CUnit` remains in the world for other players, and each player's client hides or shows the prompt **purely per-player** from their own `CDatacubeManager` state `[code]`.
+**In Openstar**: `openstar-lua`'s `datacube` and `zone_completion`; their heads list what is not built (the articles' markup, `GetTotalCollectionSize`, the count at a quest's completion, among others).
 
 ---
 
@@ -195,7 +182,7 @@ Stormtalon's Lair contains **7 lore objects** (`4` volume-linked Journals + `3` 
 
 | `#` | Lua Method | C++ Function | Static Tree Read | Dynamic Progress Tree Read | Notes |
 |---|---|---|---|---|---|
-| `0` | `IsDatacubeComplete(dcId)` | `FUN_140755f10` -> `FUN_1404a7f50` | `+0x08` (`parentVol` fallback) | `+0x3f0`, **else `+0x430`** | Returns `true` for volume child $j < \text{popcount32}(\text{volMask})$ even when absent from `+0x3f0` `[code]`. |
+| `0` | `IsDatacubeComplete(dcId)` | `FUN_140755f10` -> `FUN_1404a7f50` | `+0x08` (`parentVol` fallback) | `+0x3f0`, **else `+0x430`** | Returns `true` for volume child $j < \text{popcount32}(\text{volMask})$ even when absent from `+0x3f0` (`0x1404a7fb8..0x1404a808f`) `[code]`. |
 | `1` | `GetVolumes()` | `FUN_140755f80` | `+0x68` / `+0x88` | **`+0x430` only** | Lists volumes with `popcount32(volMask) > 0` `[code]`. |
 | `2` | `GetLastUpdatedDatacube(id, bIsVol)` | `FUN_140756110` | `bIsVol=false`: `+0x48`/`+0x28`; `bIsVol=true`: `+0x68`/`+0x88` | `bIsVol=false`: `+0x3f0`/`+0x410`; **`bIsVol=true`: `+0x430`** | For `bIsVol == true`, formats `volume.children[max(popcount32(volMask) - 1, 0)]` via `FUN_140755660` (`HUDAlerts.lua`, `LoreWindow.lua`) `[code][lua]`. |
 | `3` | `GetDatacubesForZone(zoneId)` | `FUN_140756220` | `+0xc8` / `+0xa8` | `+0x3f0` | Only returns `type == 0` Datacubes already in `+0x3f0` `[code]`. |
@@ -257,7 +244,7 @@ Stormtalon's Lair contains **7 lore objects** (`4` volume-linked Journals + `3` 
 
 ### 4.2 How `FUN_1404a8180` Tests `unit + 0x35f8` vs. How `DatacubeLib` Unlocks Pieces `[code][unproven]`
 
-1. **Per-Unit Checklist Bit Test (`FUN_1404a8180`, `0x1404a8180..0x1404a82fc`) `[code]`:**
+1. **Per-Unit Checklist Bit Test (`FUN_1404a8180`, `0x1404a8180..0x1404a82fc`; the bit is from `0x0262` Kind `10` or [0x093B](../protocol/0x093B-UnitAuxiliaryValueUpdate.md)) `[code]`:**
    ```c
    // Case A: Creature2.datacubeId != 0 (def + 0x7c != 0)
    if (def->datacubeId != 0) {
@@ -280,7 +267,7 @@ Stormtalon's Lair contains **7 lore objects** (`4` volume-linked Journals + `3` 
    ```
    - **Why `unit + 0x35f8` MUST be `0` (not `-1`) on 1-article `DatacubeVolume` props (`[code]`):** `0x0262` Kind `10` (`0x140457669: MOVSX EAX, byte ptr [RBX + 0x0c]; MOV [RDI + 0x35f8], EAX`) sign-extends `i8 quest_objective_bit_index`. If `-1` (`0xff`) is sent, `unit + 0x35f8 == -1`, `(-1) & 0x1f == 31`, and `(1u << 31) & 0x1 == 0` — so `FUN_1404a8180` returns `0` even after `0x00E2(volumeId, 1)`!
    - Conversely, on a completed Chronicle (`popcount32(mask) >= unlockCount`), `IsDatacubeComplete` returns `1` from `dcMgr + 0x3f0` before checking `unit + 0x35f8`, automatically hiding **any** remaining world placements if more than `unlockCount` spawns exist `[code]`.
-2. **Article Unlock Order Is Purely `popcount32(mask)` (`[code]`):**
+2. **Article Unlock Order Is Purely `popcount32(mask)`, in `datacubeId00..15` order (`FUN_1404a8310`, `FUN_1404a80b0`, `FUN_1404a7f50`, `FUN_140756110`) (`[code]`):**
    - `FUN_1404a7f50` (`IsDatacubeComplete` at `0x1404a8056..0x1404a8068`) unlocks `volume->children[0 .. popcount32(mask) - 1]`, and `FUN_140756110` (`GetLastUpdatedDatacube` at `0x1404a8310` -> `0x1407561b2`) displays `volume->children[popcount32(mask) - 1]`.
    - Likewise, `LoreWindow.lua:201` displays partial Chronicles as `nNumCompleted / nNumTotal` (`popcount32(mask) / unlockCount`) until `popcount32(mask) >= unlockCount` unlocks the full text (`FUN_140755660` at `0x140755753` hides text behind localized string `0x298af` while `bIsComplete == false`) `[code][lua]`.
    - **Article table keys (`FUN_140755660`, assembly `LEA R8` string refs `0x140b4c098..0x140b4c168`, `0x140b4c230`) `[code]`:** `nDatacubeId` (row `ID`), `eDatacubeType` (`+0x04`), `nWorldZoneId` and `strZoneName` (the `WorldZone` row the builder requires, `+0x28`), `nVolumeId` (parent volume, `FUN_1404a86a0`, else 0). Complete: `strText` (texts `+0x0c..+0x20` up to the first missing, through the markup builder `FUN_1404db7e0`), `bIsComplete = true`, `bHasSound = soundEventId != 0`, `strTitle` (`+0x08`). Incomplete: `strText` = text `0x298af`, `bIsComplete` / `bHasSound` false, `strTitle` = the title for a Chronicle, else text `0x298af`. Chronicles (`type == 1`) also get `nNumCompleted` (`FUN_1404a8310(id, 0)`: `unlockCount` once complete, else the partial mask's popcount), `nNumTotal` (`unlockCount`) and `strAsset` (`assetPathImage` when complete, else `""`). The zone lists (`GetZonesWith*`, e.g. `FUN_140756d80`) are `{ nZoneId, strName }` per zone of the faction's set with a `WorldZone` row.
@@ -307,7 +294,7 @@ Stormtalon's Lair contains **7 lore objects** (`4` volume-linked Journals + `3` 
 ## 6. Per-Player World Prop Interaction & Prompt Removal Lifecycle `[code][table][lua]`
 
 1. **Enabling `Activation 0x26` (`Datacube`) (`FUN_140479560`, `0x140c48c00`) `[code][table]`:**
-   - Static descriptor `0x26` (`38`, `@ 0x140c48c00`, copied to `unit + 0x23c0`) defines `id = 0x26`, `bCanInteract = 1`, `bShowCallout = 1`, `bIsHighlightable = 1`, overhead `.m3` paths `@ 0x140b05468` / `0x140b05518`, prompt `localizedTextId = 0x28ace` (`166606`), and callback **`FUN_14039d4a0`** `[code]`.
+   - Static descriptor `0x26` (`38`, `@ 0x140c48c00`, copied to `unit + 0x23c0`) defines `id = 0x26`, `bCanInteract = 1`, `bShowCallout = 1`, `bIsHighlightable = 1`, the cursors `Interact` / `InteractInactive` (`@ 0x140b05468` / `0x140b05518`), no overhead model, prompt `localizedTextId = 0x28ace` (`166606`), and callback **`FUN_14039d4a0`** `[code]`.
    - In `FUN_140479560` (`0x140479e10..0x140479e50`), when `(def->datacubeId != 0 || def->datacubeVolumeId != 0)` and **`FUN_1404a8180(dcMgr, unit) == 0`**:
      - Sets **`unit + 0x23c4 = 1`** (`Activation 0x26` active for **all paths**) `[code]`.
      - If `activePathType == 2` (`Scientist`) and `datacubeTypeEnum == 0` (`Datacube`), also sets **`unit + 0x23cc = 1`** (Scientist beam/callout highlight) `[code]`.
@@ -326,7 +313,7 @@ Stormtalon's Lair contains **7 lore objects** (`4` volume-linked Journals + `3` 
      1. Resets `unit + 0x1910..0x35c0` (`unit + 0x23c4 = 0`, `unit + 0x23cc = 0`).
      2. Calls `FUN_140479560(unit)` -> `FUN_1404a8180(dcMgr, unit)` now returns non-zero, leaving `unit + 0x23c4 == 0`.
      3. Calls `FUN_14047a060(unit)` -> sets active pointer `unit + 0x1908` to `0x65` (`None`).
-     4. Calls `FUN_140478fd0` -> detaches the overhead `.m3` icon from `ModelAttachment 1` (`NAME`), emits `UnitActivationTypeChanged(unit)` and `TargetUnitChanged` (if targeted), and calls `FUN_1404792b0` -> `FUN_140608850(..., show = 0)` to remove the world callout bracket and rim highlight (`unit + 0x35c0 = 0`) `[code]`.
+     4. Calls `FUN_140478fd0` -> detaches the overhead `.m3` icon, if the creature has one of its own, from `ModelAttachment 1` (`NAME`), emits `UnitActivationTypeChanged(unit)` and `TargetUnitChanged` (if targeted), and calls `FUN_1404792b0` -> `FUN_140608850(..., show = 0)` to remove the world callout bracket, and ends the pulse (`unit + 0x35c0 = 0`, [unit-highlight.md](unit-highlight.md)) `[code]`.
    - If the player already collected the lore entry before `0x0262` spawns the unit (e.g. re-entering a zone), `FUN_14046c300` runs at spawn against `CDatacubeManager` and immediately leaves `unit + 0x23c4 == 0` `[code]`.
    - **Per-Player Scope:** Never despawn (`0x0355`) or globally disable (`0x0889`) a permanent world lore prop when one player clicks it; keeping the `CUnit` spawned lets uncollected party/zone players still see `Activation 0x26` while collected players see an inert 3D prop `[code]`.
 

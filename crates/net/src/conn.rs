@@ -215,7 +215,7 @@ pub(crate) fn server_frame<M: Message>(cipher: &FrameCipher, state: ConnState, m
 }
 
 /// A message that decoded whole but was followed by whole zero bytes: the test server pads some 0x0638
-/// UnitCommands with one (docs/SERVER_BUG_UNIT_CLOCK.md). The message without them, or `None` when the tail is
+/// UnitCommands with one. The message without them, or `None` when the tail is
 /// anything else.
 fn zero_padded(opcode: u16, payload: &[u8], error: &DecodeError) -> Option<AnyMessage> {
     let DecodeError::TrailingData { bits } = *error else { return None };

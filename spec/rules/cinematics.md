@@ -89,7 +89,7 @@ client_tables:
 A cinematic is not a movie ([movies.md](movies.md)) but a list of commands with times that the server sends and the
 client carries out in the world: units made for it, the camera, effects, texts, sound and fades. The landing a new
 Veteran sees on first entering Nexus is one. Read from the disassembly of build 16042 (`[code]`) and its tables
-(`[table]`), and from what the test server sends (`[live]`, 2026-12-25). Openstar: `openstar_rules::cinematic` (the
+(`[table]`), and tried on the scenes of §9 (2026-12-25). Openstar: `openstar_rules::cinematic` (the
 director), `openstar_rules::spline`, `crates/client/src/play/cutscene.rs`, `openstar_lua::cinematic`.
 
 Only the Novice opening was compared with the running client (its pictures of 2026-12-24).
@@ -210,8 +210,8 @@ opacity do goes by the bits, whoever made the unit.
 - **Hidden** (`0x140459ad6..0x140459b69`): an actor by its own flag. Any other unit only while the scripted camera is the
   one seen through (`C + 0x2b8`): when its kind is hidden (the players' flag for kind 0x14) and it is not among those kept
   (`D + 0xa0`), or when it was hidden by itself under this camera. 0x0220 for unit 0 sets the players' flag whatever
-  `players_only` says, and without that the others' as well. The player's own unit is also hidden unless
-  `world + 0x674c & world + 0x6750` is not 0, which is not followed here.
+  `players_only` says, and without that the others' as well. The player's own unit is also hidden while its phase masks
+  have no bit in common ([phasing.md](phasing.md) §2.1).
 - Flags 2 and 4: it does not fade in, and does not fade out (`GameFormula` 485); 8: its weapon is drawn.
 
 ## 5. The camera `[code]`
@@ -291,7 +291,8 @@ of its unit: 3977, on most of the sounds, is type 63, that the unit is the local
 3. **The text** (`world + 0x7488`) at the bottom, in the middle, 10 pixels up, in the font `Subtitle`, while the bars are on
    and `draw.subtitles` is, or the message forces it.
 4. **"Press ESC to Skip"** (`LocalizedText` 0xb807c) at the top right, 10 pixels in, in the same font, while the bars are on,
-   the cinematic has started and Escape would do something. A console variable (`0x140c45d90`, not named here) can hide it.
+   the cinematic has started and Escape would do something. A console variable (`0x140c45d80`) that is off would hide it;
+   it is on in the executable's data and none of the named variables is made there.
 
 With bars at the top and the bottom the field of view widens to make up for them (`FUN_1405d2cc0`): the tangent of its half
 is multiplied by `h / (h - 2 bar)`.
@@ -314,9 +315,11 @@ Of the stock addons only `Cinematics` has to do with them. It hears `CinematicsN
 `GameLib.UIStartCinematics`, `UIExitCinematics`, `WhiteOutFadeIn` and `WhiteOutFadeOut` bring and take the bars and a
 white cover; no stock addon calls them.
 
-## 9. What the test server sends `[live]`
+## 9. The scenes it was tried on
 
-As a new character first enters the world. All begin with flags 7 and skip mode 2.
+The openings a new character sees on the test server, which chose them: they show what the client can be asked to do, not what the
+retail game played. The creatures and paths are rows of `Creature2.tbl` and `Spline2.tbl` `[table]`. All begin with flags 7 and
+skip mode 2.
 
 | start | world | id | length | scene |
 |---|---:|---:|---:|---|
@@ -326,13 +329,12 @@ As a new character first enters the world. All begin with flags 7 and skip mode 
 | Veteran, Draken, Chua | 870 | 35 | 18.5 s | only texts, a sound and the path 72364, which `Spline2.tbl` does not have |
 | Novice, Human | 3460 | 0 | 50 s | Dorian Walker's introduction (73425 to 73446), two cameras and a white fade, skies and render passes changed |
 
-The Aurins' zone also has an ordinary unit of creature 48242 where the ship lands. This server numbers its units
-`0x4000....`, so the client takes them for actors and 0x0220 does not hide them: two ships are seen until the one that
-flies has come down into the other.
+An ordinary unit with an id of `0x4000....` is an actor to the client (§4), so 0x0220 does not hide it: such a ship standing where
+the Aurins' lands is seen beside the one that flies, until that has come down into it.
 
 ## 10. Not known
 
 - The render passes of 0x0227 not named in §2.1.
 - What the sphere of 0x0228's `height_offset` is for, and the prop its last two fields name.
-- `world + 0x674c` and `+0x6750` (§4).
-- How a sky of an effect comes in and goes, and the layer of its music among the others.
+- How a sky of an effect comes in and goes, and the layer of its music among the others above 5
+  ([audio.md](audio.md) §7.3).

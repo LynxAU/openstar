@@ -143,7 +143,7 @@ Across all `66,383` rows of `Spell4.tbl`:
 | `39580` | `Chomp` | `[STL] e314 - (N/V) Stormtalon - Auto-Attack #2 - Tier 1` | `483 ms` | `0 ms` | `None` (`gcdEnum=3`) | `7.0 m` | `0x400002` | `657` | Physical `65°` `13 m` cleave (`3.162x`) + `Effect[179092]` (`effectType = 26` Proxy on Vet `Prereq 14893` $\to$ casts `70501` *Electric Charge*) `[table]`. |
 
 > [!NOTE]
-> **Normal vs. Veteran Prerequisite Sharing (`[table][code]`):** `PrerequisiteType[143]` has error string `LocalizedText[206225] = "Difficulty requirement not met"` (`FUN_1404a2100` `case 0x8f`). Stormtalon's Lair Normal (L20) and Veteran (L50) creatures share the same auto-attack `Spell4` IDs (`70285`, `70286`, `70287`, `70296`, `70297`, `80244`, `80245`, `39580`) and switch damage multipliers via `Prerequisite[14409]` (`Type 143 == 0`, Normal) vs. `Prerequisite[14893]` (`Type 143 == 1`, Veteran) on `Spell4Effects.prerequisiteIdCasterApply` `[table][code]`.
+> **Normal vs. Veteran Prerequisite Sharing (`[table][code]`):** `PrerequisiteType[143]` has error string `LocalizedText[206225] = "Difficulty requirement not met"` (`FUN_1404a2100` `case 0x8f`). Stormtalon's Lair Normal (L20) and Veteran (L50) creatures share the same auto-attack `Spell4` IDs (`70285`, `70286`, `70287`, `70296`, `70297`, `80244`, `80245`, `39580`) and switch damage multipliers via `Prerequisite[14409]` (`Type 143 == 0`, Normal) vs. `Prerequisite[14893]` (`Type 143 == 1`, Veteran) on `Spell4Effects.prerequisiteIdTargetApply` `[table][code]`.
 
 ---
 
@@ -170,7 +170,7 @@ Despite the word `Freq` in its internal enum name, `Spell4Effects` (`effectType 
 - **Attack-speed slows increase `prop[133]` above `1.0`:**
   - `Spell4[5552]` / `24556..24605` (*Drudge*, `op = 2`, `f2 = 1.25`): *"Drudge: Increases the amount of time it takes to perform any attack."* `[table]`.
   - *(Authoring caveat: a small group of early open-world creature spells — `6669`/`6746`/`7042` *Lethargic Attacks* `f2=0.70`, `6706`/`6919` *Crippling Attack*/*Slow* `f2=0.75`, and `6699`/`6914`/`8114` *Enrage*/*Frenzy* `f2=1.20` — were authored with inverted values in `Spell4Effects.tbl` `[table]`.)*
-- **`Creature2OverrideProperties.tbl`:** Zero dungeon or raid creatures override `prop[133]`; across all `32,124` override rows, `unitPropertyIndex = 133` appears on only 8 non-combat Wilderrun/Auroria flavor creatures (`Creature2` `49549, 50516, 51314, 51315, 56035, 56060, 56926, 57104`, all set to `0.1`) `[table]`.
+- **`Creature2OverrideProperties.tbl`:** Zero dungeon or raid creatures override `prop[133]`; across all `15,365` override rows, `unitPropertyIndex = 133` appears on only 8 non-combat Wilderrun/Auroria flavor creatures (`Creature2` `49549, 50516, 51314, 51315, 56035, 56060, 56926, 57104`, all set to `0.1`) `[table]`.
 
 ---
 
@@ -186,12 +186,12 @@ Despite the word `Freq` in its internal enum name, `Spell4Effects` (`effectType 
 
 In `FUN_1403afb10` (`0x1403afb10`), `Spell4.spell4CCConditionsIdCaster` (`spell_desc + 0x148..0x150` from `Spell4CCConditions.tbl`) gates spell execution against the caster's active CC state slots (`unit + 0x2d8 + ccStateId * 0x10`):
 - Nearly all NPC auto-attacks (`70285`, `34062`, `70296`, `70297`, `70286`, `70287`, `80244`, `80245`, `39580`) reference **`Spell4CCConditions[1]`** (`ccStateMask = 0x0d0d1363`, `ccStateFlagsRequired = 0`), which blocks casting while in:
-  - `Stun (0)`, `Sleep (1)`, `Polymorph (5)`, `Fear (6)`, `Hold (7)`, `Knockdown (8)`, `Vulnerability / MoO (9)`, `Disable (12)`, `Knockback (16)`, `Pull (18)`, `Position Switch (19)`, `Subdue (24)` (checked when `Spell4Base.weaponSlot != 3`), `DisableCinematic (26)`, and `Ability Restriction (27)` `[code][table]`.
+  - `Stun (0)`, `Sleep (1)`, `Polymorph (5)`, `Fear (6)`, `Hold (7)`, `Knockdown (8)`, `Vulnerability / MoO (9)`, `Disable (12)`, `Knockback (16)`, `Pull (18)`, `Position Switch (19)`, `Subdue (24)` (checked when `Spell4Base.school != 3`), `DisableCinematic (26)`, and `Ability Restriction (27)` `[code][table]`.
 - **Silence (`CCState 4`) and Disarm (`CCState 3`) nuance (`[code][table]`):**
   - `Spell4CCConditions[1]` (`0x0d0d1363`) clears bit `4` (`Silence`), so Silenced caster NPCs continue auto-attacking `[code][table]`.
-  - `Spell4CCConditions[1]` also clears bit `3` (`Disarm`), whereas player weapon attacks (`55543` Warrior *Sword Strike*) use **`Spell4CCConditions[4]`** (`0x0d0d136b`, adding bit `3`) and `FUN_1403afb10` only rejects `Disarm` when `(ccStateMask & 0x08) != 0` and `Spell4Base.weaponSlot` (`spell_desc + 0xf4`) is `1` or `2` `[code][table]`. Because NPC auto-attack `Spell4Base` rows leave `weaponSlot = 0`, any Disarm suppression of NPC melee swings on retail is enforced by server AI (`Creature2` weapon flags / `CCStateAdditionalData` rows `18, 92, 93, 120`), not by `Spell4CCConditions[1]` `[code][table][unproven]`.
+  - `Spell4CCConditions[1]` also clears bit `3` (`Disarm`), whereas player weapon attacks (`55543` Warrior *Sword Strike*) use **`Spell4CCConditions[4]`** (`0x0d0d136b`, adding bit `3`) and `FUN_1403afb10` only rejects `Disarm` when `(ccStateMask & 0x08) != 0` and `Spell4Base.school` (`spell_desc + 0xf4`, `FUN_140568540`) is `1` or `2` `[code][table]`. The melee auto-attacks are of school `1`, but their row does not have bit `3`, so any Disarm suppression of NPC melee swings on retail is enforced by server AI (`Creature2` weapon flags / `CCStateAdditionalData` rows `18, 92, 93, 120`), not by `Spell4CCConditions[1]` `[code][table][unproven]`.
 - **`Blind` (`CCState 15`):** Does not halt swing cadence; `CCStateAdditionalData` rows `19` (`0.20`), `178` (`0.50`), and `136` (`1.00`) apply an outgoing deflect/miss chance on the server `[table][candidate]`.
-- **`Daze` (`CCState 23`):** Movement-speed reduction (`CCStateAdditionalData` `ccStatesId = 21` `dataFloat00` slow fraction); does not slow auto-attack intervals `[table]`.
+- **`Snare` (`CCState 21`):** Movement-speed reduction (`CCStateAdditionalData` `dataFloat00` slow fraction); does not slow auto-attack intervals `[table]`. `Daze` (`CCState 23`) has no `CCStateAdditionalData` rows `[table]`.
 
 ---
 
@@ -281,7 +281,7 @@ Each individual creature swing is driven end-to-end by server packets:
 
 All intervals below combine dual-swing `#1 + #2` auto-attack spell IDs per caster instance. **`Pure Swing Med` (`pure_med`)** is the median across casters of uninterrupted back-to-back auto-attack gaps (no intervening special ability); **`All-Gap Med` (`all_med`)** includes special-ability cast pauses.
 
-#### Part 1: Stormtalon's Lair (Trash & Bosses — Phase 1 Priority) `[retail-log][table]`
+#### Part 1: Stormtalon's Lair (Trash & Bosses) `[retail-log][table]`
 
 | Creature Name | `Creature2.ID` (Norm L20 / Vet L50) | Auto-Attack `Spell4` IDs (`#1` / `#2`) | Swing Mode | `castTime` | Pulls | Swings | Pure Swing Med (`pure_med`) | Pure Gap `p25 / p50 / p75` (`n`) | All-Gap Med (`all_med`) | Nominal AI Tier |
 |---|---|---|---|---:|---:|---:|---:|---|---:|---|

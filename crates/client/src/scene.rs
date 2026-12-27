@@ -1397,8 +1397,8 @@ fn billboard_mvp(proj: Mat4, view_rot: Mat4, placed: Vec3, pivot: Vec3) -> Mat4 
 
 /// The placement rotation a `.sky` model gets from its sampled direction
 /// (`elevation`/`azimuth` in degrees), as a glam column-major rotation.
-/// **PROVISIONAL**: not traced in the client; checked only by the PreGame
-/// skies matching the real client's screenshots.
+/// As the client builds it (`FUN_1407d6080`, ARCHITECTURE.md "Sky model
+/// placement"); the PreGame skies match the real client's screenshots.
 fn sky_model_rotation(elevation: f32, azimuth: f32) -> Mat4 {
     let (sa, ca) = elevation.to_radians().sin_cos();
     let (sb, cb) = azimuth.to_radians().sin_cos();
@@ -3943,10 +3943,10 @@ fn load_sky_meshes<'a>(
         // z ≈ −2.3..−3.8, in front of the login camera and behind the planet.
         // Drawn in the bind pose they were all behind the camera. The client
         // drives sequence 150 from the time of day instead for models whose
-        // per-model flag (`vtbl+0xc0`) has bit 1 (`FUN_1407d6080`); no PreGame
-        // sky model sets it, and that mode is not implemented. Otherwise the
-        // sequence loops on the scene clock like a map prop's
-        // ([`PropAnimator`], **PROVISIONAL** as there).
+        // per-model flag (`vtbl+0xc0`) has bit 1 (`FUN_1407d6080`): no PreGame
+        // sky model sets it, and the worlds' skies pose theirs so
+        // (`skies.rs` `animate`). Otherwise the sequence loops on the scene
+        // clock like a map prop's ([`PropAnimator`], **PROVISIONAL** as there).
         let animator = if is_skinned(&model) { PropAnimator::new(&model) } else { None };
         const SKY_ORIGIN_CLEARANCE: f32 = 1e-3;
         if !billboard && animator.is_none() {

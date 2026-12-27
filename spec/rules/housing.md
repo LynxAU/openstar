@@ -70,6 +70,9 @@ client_functions:
   - FUN_1405b1800
   - FUN_1405b19b0
   - FUN_1405b2390
+  - FUN_1403e8000
+  - FUN_1404baad0
+  - FUN_1404bb380
   - FUN_1406a5520
   - FUN_1406a55e0
   - FUN_1406a5930
@@ -204,6 +207,8 @@ opcodes:
 
 Derived from read-only inspection of `WildStar64.exe` (Build 16042), client `DB\*.tbl` data tables, stock Carbine UI addons (`HousingDecorate.lua`, `HousingLandscape.lua`, `HousingRemodel.lua`, `HousingDatachron.lua`, `HousingList.lua`, `HousingAlerts.lua`, `NeighborsList.lua`, `CommunityRegistration.lua`, `ToolTips.lua`, `XPBar.lua`). Wire layouts are in `../protocol/`.
 
+**In Openstar**: `openstar-lua`'s `housing` has what `HousingLib` answers without a residence: the edit and control modes, the lists and visits, the neighbours' and community requests, the decor catalog, the plug vendor list and the crate request. Residences, plots and decor (`0x04DF`, `0x04E1`, `0x04DE`) are not kept or drawn.
+
 ---
 
 ## 1. Level 1–20 Unlock, Arrival, World-Load Gate & Threshold Architecture
@@ -232,21 +237,21 @@ Derived from read-only inspection of `WildStar64.exe` (Build 16042), client `DB\
 
 ### 1.3 World-Entry Gate `0x04` & Required S2C Sequence `[code][table]`
 
-When loading into a world via `0x0427`, `FUN_1405b19b0` inspects `World.tbl` (`row + 0x14 = type`) `[code][table]`:
+While a world entered by [0x00AD](../protocol/0x00AD-WorldEntryPrepare.md) loads, `FUN_1403e8000` looks at its `World.tbl` row (`+0x14` `type`, mask `0x1a4`) for load bit `0x04` of `world + 0x7b48` ([map-transfers.md](map-transfers.md) §3.2) `[code][table]`:
 
-| `World.type` | Meaning & Shipped `World.tbl` Examples | `IsHousingWorld()` (`FUN_140731a20`, mask `0xA4`) | World-Load Gate `0x04` (`FUN_1405b19b0`) |
+| `World.type` | Meaning & Shipped `World.tbl` Examples | `IsHousingWorld()` (`FUN_140731a20`, mask `0xA4`) | Load bit `0x04` waits for the residences |
 |---|---|---|---|
-| `2` | Neighborhood / Community map (`1221`, `1524`, `3174` `Map\CommunityHousing`) | `true` | **Armed** |
-| `4` | Streamed plug sub-world (`666`, `1699`, `1942`, ... `Map\HousingPlugs00`, `Map\PVPlugMap`) | `false` (streamed into parent world socket, never a top-level `0x0427` map) | n/a |
-| `5` | Solo Skyplot map (`1229` `Map\HousingAlgorocSky`) | `true` | **Armed** |
-| `7` | Warplot edit sky map (`1940` `Map\WarplotSkyMap`) | `true` (`DAT_140c7dfe0 = 1`) | **Armed** |
-| `8` | Warplot battle map (`1610` `Map\WarplotsMap`) | `false` | **Armed** |
+| `2` | Neighborhood / Community map (`1221`, `1524`, `3174` `Map\CommunityHousing`) | `true` | yes |
+| `4` | Streamed plug sub-world (`666`, `1699`, `1942`, ... `Map\HousingPlugs00`, `Map\PVPlugMap`) | `false` (streamed into parent world socket, never a world of its own) | n/a |
+| `5` | Solo Skyplot map (`1229` `Map\HousingAlgorocSky`) | `true` | yes |
+| `7` | Warplot edit sky map (`1940` `Map\WarplotSkyMap`) | `true` (`DAT_140c7dfe0 = 1`) | yes |
+| `8` | Warplot battle map (`1610` `Map\WarplotsMap`) | `false` | yes |
 
-When gate `0x04` is armed (`world + 0x7330 |= 0x04`), the client **stays on the loading screen** until the server sends all three state packets in order `[code]`:
+On those types the client **stays on the loading screen** until there is a residence (`DAT_140c7dfc0` not empty) and `FUN_1405b19b0` finds every one of them ready: it has plots, plot `0` is not in state `0`, every other plot is in state `0`, `4` or `5`, and `residence + 0x1f4` (the pending count of `0x04DE`, `0` from the start) is `0` `[code]`. The messages, in order:
 
 1. **[0x04DF HousingResidenceRecords](../protocol/0x04DF-HousingResidenceRecords.md) (`FUN_1405b0f50`)** — creates/updates each cached `Residence` (`0x1f8` bytes). Sets `mgr->my_residence` (`DAT_140c7dfd8`) and `residence + 0x1f0 = 2` automatically if `record.owner_character_id == local_character_id` and `record.realm_id == local_realm_id`. If the visiting player is a **Roommate** (`NeighborPermissionLevel == 1` or `2`), the server **must also send [0x0533 HousingResidenceValue](../protocol/0x0533-HousingResidenceValue.md)** with `privilege_state = 2` (or `1`) after `0x04DF` so `residence + 0x1f0 >= 1` `[code]`.
 2. **[0x04E1 HousingPlotRecords](../protocol/0x04E1-HousingPlotRecords.md) (`FUN_1404baf60` -> `FUN_1405ada30`)** — populates the residence's plot slots (`0..N-1`), streaming each placed plug's `World.type = 4` chunk into its `WorldSocket`.
-3. **[0x04DE HousingDecorRecords](../protocol/0x04DE-HousingDecorRecords.md) (`FUN_1405ab380`)** — populates crate (`wire_decor_type == 0`) and placed decor instances, then clears gate `0x04` via `FUN_1403de570(world, 4)` so world entry completes. (Even an empty residence **must** receive `0x04DE` with `count = 0`.)
+3. **[0x04DE HousingDecorRecords](../protocol/0x04DE-HousingDecorRecords.md) (`FUN_1404baad0`)** — populates crate (`wire_decor_type == 0`) and placed decor instances and stores its `pending` at `residence + 0x1f4`, so the last batch must carry `0`. A residence without decor needs none, and `count = 0` must not be sent: the handler reads `entries[0]` before it looks at the count (`0x1404baae4`).
 4. **[0x0501 HousingNeighborhoodName](../protocol/0x0501-HousingNeighborhoodName.md) (`FUN_1404ba470`)** — optional on solo skyplots, required on Community (`World 3174`) / neighborhood maps so `FUN_14053b190` has a fallback zone display name (`world + 0x7550[{0, 0}]`) when the player stands outside the 5 private plot zones (e.g., in the Community common area).
 
 ### 1.4 Zone-Derived Active Residence & Subterranean House Interiors `[code][table][lua]`
@@ -390,9 +395,9 @@ All plug lifecycle mutations send C2S **[0x0510 UpdateHousingPlug](../protocol/0
    - Wire `HousingPlotRecord.state == 4` means **built**; other non-zero wire states mean **building** (`build_stage = 0..7` indexing `HousingBuild.modelSequenceId00..07`, `build_progress = 0.0..1.0`, `build_timer_days` evaluated by `FUN_1405a9d80` for `HousingPlot:GetBuildTimeRemaining`). Incremental stage transitions arrive via [0x053B HousingPlotPresentationUpdate](../protocol/0x053B-HousingPlotPresentationUpdate.md) (`FUN_1404bac70`) and full completion via [0x04E1 HousingPlotRecords](../protocol/0x04E1-HousingPlotRecords.md).
    - **Plot `0` Lockout:** While the main house plot (`plot 0`) is in a building state (`(*(u32 *)(plot0 + 0xb8) & 0xfffffffa) != 0 || *(u32 *)(plot0 + 0xb8) == 4`), client C++ blocks **all** decor placement, purchase, crating, destruction, donation, and remodel calls (`FUN_1404b8b40`, `FUN_1404b8f30`, `FUN_1404b92a0`, `FUN_1404b9660`, `FUN_1404b97b0`, `FUN_1404b9a20`, `FUN_1404b9ca0`) `[code]`.
 5. **Upkeep & Repair (`op = 4`, `FUN_1404b7790`) `[code][table]`:**
-   - `HousingPlugItem.housingUpkeepTypeEnum` (`+0x80`): `0` `Permanent`, `1` `Timed` (`upkeepTime` days, remaining time in `FUN_1405a9c70` / `FUN_1406a5f20`), `2` `Charged` (`upkeepCharges`, `plot + 0x38`), `3` `TimedCharged`, `4` `Damaged`, `5` `TimedDamaged`.
+   - `HousingPlugItem.housingUpkeepTypeEnum` (`+0x80`): `0` `Permanent`, `1` `Timed` (`upkeepTime` days, remaining time in `FUN_1405a9c70` / `FUN_1406a5f20`), `2` `Charged` (`upkeepCharges`, `plot + 0x38`), `3` `TimedCharged`, `4` `Decay`, `5` `StructurePoints` (`HousingLib.HousingUpkeepType`, `FUN_140737da0`).
    - `HousingPlot:IsActive()` (`FUN_1406a5930` / `FUN_1404b7020`): returns `false` if `upkeepType` is `1` or `3` and remaining upkeep time `<= 0.0`, or if `upkeepType` is `2` or `3` and `charges_remaining == 0`; `true` otherwise.
-   - `HousingPlot:NeedsRepair()` (`FUN_1406a5ba0` / `FUN_1404b7130`): returns `true` iff `upkeepType` is `4` (`Damaged`) or `5` (`TimedDamaged`) and for any `i in 0..4` with `housingContributionInfoId00[i] != 0`, `HousingPlotRecord.contribution_totals[i] != contributionPointRequirement`.
+   - `HousingPlot:NeedsRepair()` (`FUN_1406a5ba0` / `FUN_1404b7130`): returns `true` iff `upkeepType` is `4` (`Decay`) or `5` (`StructurePoints`) and for any `i in 0..4` with `housingContributionInfoId00[i] != 0`, `HousingPlotRecord.contribution_totals[i] != contributionPointRequirement`.
    - Repairing sends `0x0510` with `op = 4` (`FUN_1404b7790`), populating `contributions[0..4]` (`required_points`, and for `Item` contributions up to 5 `(item2IdTier, count)` pairs).
 
 ---
@@ -401,17 +406,17 @@ All plug lifecycle mutations send C2S **[0x0510 UpdateHousingPlug](../protocol/0
 
 ### 4.1 Decor Hook Types: Client `CodeEnumDecorHookType` vs. Wire `wire_decor_type` `[code][table]`
 
-`FUN_140737da0` registers `HousingLib.CodeEnumDecorHookType` (`1..10`), which `FUN_1405ab380` (`0x04DE` reader) and `FUN_1404b8b40` / `FUN_1404b92a0` (`0x050B` writers) translate to and from `HousingDecorEntry.wire_decor_type` (`+0x18`) `[code]`:
+`FUN_140737da0` registers `HousingLib.CodeEnumDecorHookType` (`1..10`), which `FUN_1404baad0` (`0x04DE`, the switch at `0x1404bac7c`) and `FUN_1404b8b40` / `FUN_1404b92a0` (`0x050B` writers) translate to and from `HousingDecorEntry.wire_decor_type` (`+0x18`) `[code]`:
 
 | `HousingDecorEntry.wire_decor_type` | Client Local Type / `CodeEnumDecorHookType` | `HousingDecorInfo.hookTypeId` | Meaning |
 |---:|---|---:|---|
-| `0` | Crate (`residence + 0x1b8` hash map) | any | Unplaced decor stored in the residence's Crate (`0` in `0x04DE` with `decor_info_id == 0` deletes the record). |
+| `0` | `Crate` (`8`; `residence + 0x1b8` hash map) | any | Unplaced decor stored in the residence's Crate (`0` in `0x04DE` with `decor_info_id == 0` deletes the record). |
 | `2` | `DefaultHook` (`7`) | other hook IDs (`1`, `2`, `3`, ...) | Hook-mounted plug/furniture decor (`Roof = 1`, `Entryway = 2`, `Door = 3` are exterior baked hooks). |
 | `3` | `Wallpaper` (`4`) | wallpaper | Interior room remodel (`HousingWallpaperInfo.tbl` ID in `decor_info_id`). |
 | `4` | `FreePlace` (`5`) | `12` (`0x0C`) | Standard free-placed 3D decor (interior or exterior). |
 | `6` | `Landscape` (`9`) | `22` (`0x16`) | Landscape / ground-hugging free-placed decor. |
 | `7` | `WarplotFreePlace` (`6`) | `53` (`0x35`) | Warplot free-placed deployable decor. |
-| `8` | `Mannequin` (`10`) | `54` (`0x36`) | Armor display mannequin (`Lights = 8` is a filter/hook category). |
+| `8` | `Mannequin` (`10`) | `54` (`0x36`) | Armor display mannequin. |
 
 ### 4.2 Crate Ingestion, Vendor Purchase, Placement, Linking, Mannequins & Dyeing `[code][table][lua]`
 
@@ -468,8 +473,7 @@ Per-category placed limits from `HousingDecorLimitCategory.tbl` (`HousingDecorIn
 
 ### 5.1 Rested XP Pool Consumption (`[code][table][lua]`)
 
-As derived in [experience.md](experience.md):
-- `GameFormula.tbl` row `341` has `datafloat0 = datafloat01 = datafloat02 = 0.5` (`FUN_14050cbf0`): while `RestXp > 0` ([0x0938](../protocol/0x0938-UnitStatInteger.md) stat `8`), each creature kill awards `+50%` bonus XP (`1.5x` total kill XP), consuming 1 point of `RestXp` per 1 point of bonus XP granted (so `XPBar.lua:238` renders the rested pool marker at `currentXp + 3 * restXp`).
+What rested XP ([0x0938](../protocol/0x0938-UnitStatInteger.md) stat `8`) adds to a kill, and how fast it is used up (`GameFormula` `341`, `FUN_14050cbf0`), is in [experience.md](experience.md).
 
 ### 5.2 Interior Decor Rested XP Buff Spells (`HousingDecorInfo.spell4IdInteriorBuff`) `[code][table][lua]`
 
@@ -504,7 +508,7 @@ Instruction scanning across all housing code in `WildStar64.exe` confirms **zero
 
 The client has **no** UI summary or C++ function that totals active housing rest bonuses or computes offline rested XP gain. The following rules are **server-only (`[unproven]`)**:
 1. **Base offline accrual rate** (percentage of `xpToNextLevel` earned per hour logged out on a housing property vs. in a capital city vs. in the open world).
-2. **Category stacking & formula:** In `Spell4Effects`, all 5 categories $\times$ 3 tiers share `effectType = 109` (`0.20 / 0.40 / 0.60`). Standard WildStar design takes the **highest placed interior tier in each of the 5 categories** (Comfort, Lighting, Aroma, Ambience, Pride — non-stacking within the same category, summing up to `5 * 0.60 = +3.0` across all 5 Large buffs `[candidate]`), applied only to decor **placed inside the house** (not exterior or crated), when the character logs out on their residence `[unproven]`.
+2. **Category stacking & formula:** In `Spell4Effects`, all 5 categories $\times$ 3 tiers share `effectType = 109` (`0.20 / 0.40 / 0.60`). Nothing in the client says how they add up `[unproven]`. The reading that fits the tables is the **highest placed interior tier in each of the 5 categories** (Comfort, Lighting, Aroma, Ambience, Pride — non-stacking within the same category, summing up to `5 * 0.60 = +3.0` across all 5 Large buffs `[candidate]`), applied only to decor **placed inside the house** (not exterior or crated), when the character logs out on their residence.
 3. **Maximum `RestXpPoolMax` cap** (delivered via `0x0938` stat `13`, conventionally `1.5 * xpToNextLevel` `[unproven]`).
 
 ---
@@ -514,7 +518,7 @@ The client has **no** UI summary or C++ function that totals active housing rest
 ### 6.1 Property Rename, Privacy Level & Harvest/Garden Split `[code][table][lua]`
 
 - **Rename ([0x0529 RenameResidence](../protocol/0x0529-RenameResidence.md)):** first rename (`IsPropertyRenamed() == false`) is free; subsequent renames cost `HousingLib.PropertyRenameCost` = `GameFormula[823].dataint0` = **`100` Renown** (fallback `10,000` in `FUN_140737da0`) `[code][table]`.
-- **Privacy Level ([0x00C9 SetResidencePrivacy](../protocol/0x00C9-SetResidencePrivacy.md) <-> [0x010E HousingIdentifiers](../protocol/0x010E-HousingIdentifiers.md)):** `ResidencePrivacyLevel` (`FUN_140737da0`): `0` `Public`, `1` `NeighborsOnly`, `2` `FriendsOnly`, `3` `Private` `[code]`.
+- **Privacy Level ([0x00C9 SetResidencePrivacy](../protocol/0x00C9-SetResidencePrivacy.md) <-> [0x010E HousingIdentifiers](../protocol/0x010E-HousingIdentifiers.md)):** `ResidencePrivacyLevel` (`FUN_140737da0`): `0` `Public`, `1` `NeighborsOnly`, `2` `RoommatesOnly`, `3` `Private` `[code]`.
 - **Residence Options & Node Sharing ([0x050E SetResidenceOptions](../protocol/0x050E-SetResidenceOptions.md), [0x04FE HousingHarvestItemsSentToOwner](../protocol/0x04FE-HousingHarvestItemsSentToOwner.md)):**
   - `0x050E` (`op = 0` flags: `0x01` hide ground clutter, `0x02` hide skyplots; `op = 1` `neighbor_harvest_split < 6`; `op = 2` `neighbor_garden_split < 6` for `0..5` -> `100% / 75% / 50% / 25% / 0%` to owner in `HousingRemodel.lua`) `[code][lua]`.
   - When a visitor harvests a shared plug and items are routed to the owner's mail, the server sends S2C `0x04FE` (`count`, `item_ids[]`, `counts[]`) to the harvester so `HousingAlerts.lua` displays the `"HarvestItemsSentToOwner"` toast `[code][lua]`.
@@ -536,7 +540,7 @@ The client has **no** UI summary or C++ function that totals active housing rest
    - Mode `0` (`VisitPlayer` / `RequestRandomVisit`): targets `ItemCharacterIdentity` (`character_id` from `0x0527` or `{0, 0}` + `target_name` typed in `NeighborsList.lua`).
    - Mode `1` (`VisitNeighborResidence`): targets `neighbor_record_id` from `0x0507` / `0x0519`.
    - Mode `2` (`RequestVisitCommunity` / `RequestRandomCommunityVisit`): targets `GuildIdentity` (`guild_id` of the Community).
-3. **Server Response:** checks target existence and `ResidencePrivacyLevel` (`0x0536` `InvalidResidence = 19` or `Neighbor_PrivilegeRestricted = 54` on refusal); on success initiates a `0x0427` world transfer to `World 1229` (or `World 3174` for Communities) at `HousingPropertyInfo.worldLocation2Id`, followed by `0x04DF -> 0x04E1 -> 0x04DE` (+ `0x0501` and `0x0533` if Roommate).
+3. **Server Response:** checks target existence and `ResidencePrivacyLevel` (`0x0536` `InvalidResidence = 38` or `Neighbor_PrivilegeRestricted = 49` on refusal); on success initiates a `0x00AD` world transfer to `World 1229` (or `World 3174` for Communities) at `HousingPropertyInfo.worldLocation2Id`, followed by `0x04DF -> 0x04E1 -> 0x04DE` (+ `0x0501` and `0x0533` if Roommate).
 
 ### 6.4 Housing Communities (`GuildType == 7`, `World 3174`) `[code][table][lua]`
 
@@ -551,16 +555,16 @@ The client has **no** UI summary or C++ function that totals active housing rest
 
 ## 7. Client-Side Validation vs. Server-Side Refusal Matrix
 
-When the server rejects a housing operation via S2C **[0x0536 HousingResult](../protocol/0x0536-HousingResult.md)** (`FUN_1404bb5c0`), it fires `"HousingResult"` (`strMessage, eResult`) in Lua. **Critical rollback side effect (`FUN_1405aaeb0`):** result codes in `[2..15]` (`Decor_*` / `PermissionDenied`) or `== 59` (`Decor_ExceedsCommunityDecorLimit`) also destroy any pending client preview decor (`DAT_140c659f8 + 0xc8`) and revert staged `0x050B` transforms `[code]`.
+When the server rejects a housing operation via S2C **[0x0536 HousingResult](../protocol/0x0536-HousingResult.md)** (`FUN_1404bb380`), it fires `"HousingResult"` (`strMessage, eResult`) in Lua. **Critical rollback side effect (`FUN_1405aaeb0`):** the result codes `20`, `21`, `22`, `24`, `25`, `28..31`, `42` and `54` (the `Decor_*` ones but `45` and `61`) also destroy any pending client preview decor (`DAT_140c659f8 + 0xc8`) and revert staged `0x050B` transforms `[code]`. The numbers below are the `HousingLib.HousingResult_*` constants of `FUN_140737da0`, all listed in 0x0536.
 
 | Operation (C2S Opcode) | What the Client Checks Locally (`[code]` / `[lua]`) | What the Server Must Validate & Refuse (`0x0536 HousingResult`) |
 |---|---|---|
-| **Toggle Edit Mode (`0x053C`)** | `FUN_1404b59b0` blocks sending unless `residence + 0x1f0 >= 1` (Owner/Roommate), Warplot (`DAT_140c7dfe0`), or Community (`type == 5`). | Verify caller has Owner, Roommate, or Community `bit 14` edit privilege on `residence`; refuse with `14` (`PermissionDenied`). |
-| **Place / Purchase Decor (`0x050B` mode `0`)** | Checks `ValidatePlacement()` (`decor + 0x284` & `+0x288`: X/Z inside `worldZoneId`, Y in `(-60, +100]`, outside `plugType == 2` sockets -> `GenericError 0x67`), Plot `0` not building, `hookTypeId` in `{3,12,22,53,54}` for crate purchase, and `OwnedDecor < GF[1035]` (`GenericError 0x7A` / `0xAE`). UI disables button on Placed/Category/Currency shortfall, **but `FUN_1404b8b40`/`1404b8f30` do NOT enforce currency, `Prerequisite`, Placed cap (`GF 1178`/`1097`), or Category cap (`HousingDecorLimitCategory`) in C++!** | Verify edit privilege (`14`), `HousingDecorInfo` exists & `prerequisiteIdUnlock` met (`3` `Decor_PrerequisiteNotMet`), funds/currency/Service Tokens (`65` `InsufficientFunds` or `2` `Decor_CannotAfford`), total owned cap (`6` `Decor_ExceedsDecorLimit` / `59` `Decor_ExceedsCommunityDecorLimit`), interior/exterior placed cap (`6`), `HousingDecorLimitCategory` cap (`6`), spatial bounds (`7` `Decor_InvalidPosition`), deduct cost, assign `decor_id`, and replicate via `0x04DE`. |
-| **Move / Scale / Link / Pose / Dye (`0x050B` mode `1`)** | Checks `ValidatePlacement()` (`GenericError 0x67`), Plot `0` not building, scale slider `[minScale, maxScale]` in UI, link target `hookTypeId` in `{12, 22}` (`FUN_1404b84d0`), and valid `ColorShift.tbl` ID (`FUN_1401f4720`). | Verify edit privilege (`14`), `decor_id` belongs to `residence` (`4` `Decor_InvalidDecor`), scale within `[minScale, maxScale]`, link cycle/depth validity (`11` `Decor_CannotLink`), mannequin slot/pose validity, dye cost (`GF 2369` `10g` or `1` Service Token via `use_service_tokens`), and broadcast `0x04DE`. |
-| **Destroy / Donate Decor (`0x050B` mode `2`, `0x04F5`)** | UI checks `CanDeleteDecor` (`FUN_1406a94a0`: Owner or Community `0x10000000`); `FUN_1404b9ca0` checks `(HousingDecorInfo.flags & 0x08) == 0` and Plot `0` not building. **Note:** `FUN_1404b9660`/`1404b97b0` do NOT re-check `IsOnMyResidence` in C++! | **Must** reject Roommates attempting mode `2` delete or `0x04F5` donate (`14` `PermissionDenied`), reject non-donatable `flags & 0x08` (`58` `Decor_CannotDonate`), and reject Community crate overflow >= `5,000` (`59` `Decor_ExceedsCommunityDecorLimit`). |
-| **Add Bag Item to Crate (`0x04E7`)** | `FUN_1404b99b0` checks only that the item is in the player's inventory and has a valid `Item2.housingDecorInfoId` (does **not** check `GF 1035` crate cap!). | Verify item ownership, `Item2.housingDecorInfoId != 0`, character owns a residence (or has edit target), and owned decor `< GF[1035]` (`6` `Decor_ExceedsDecorLimit`); consume item with reason `24` (`ItemSentToCrate`) and send `0x04DE`. |
-| **Place / Rotate / Upgrade / Remove / Repair Plug (`0x0510`)** | `FUN_1404b72b0` checks `!IsBuilding` (`FUN_1404b6e90`), `Prerequisite` rows `00..02` (`FUN_1404b6f80`), cross-plot `HousingResource` dependencies (`FUN_1404ba200`), and `flags & 0x10` for rotation. `HousingLandscape.lua` checks `Plug != 18` for Remove, `flags` (`0x04/0x08/0x20`) uniqueness, `1x2` East/West facing, and `bAreCostRequirementsMet` — **but C++ `FUN_1404b73e0` does NOT check Owner-only, plot-type compatibility, uniqueness flags, or currency/FABkit bag counts!** | **Must** verify Owner privilege (`14`), `plot_info_id` belongs to `residence.property_info_id` (`16` `Plug_InvalidPlug`), `housingPlotTypeId` matches slot (`42..45` on `42`, `1` on `1`, `2` on `2`, `1x2` facing in `{2,3}`), `Plug 18` never removed via `op = 2`, uniqueness flags `0x04`/`0x08`/`0x20` (`33` `Plug_MustBeUnique`), `prerequisiteId00..02` & `prerequisiteIdUnlock` (`30` `Plug_PrerequisiteNotMet`), `HousingResource` deps, and deduct Credits/Renown/WarCoins or FABkit `Item2` (`65` `InsufficientFunds` / `31` `Plug_CannotAfford`), then update via `0x04E1` / `0x053B`. |
+| **Toggle Edit Mode (`0x053C`)** | `FUN_1404b59b0` blocks sending unless `residence + 0x1f0 >= 1` (Owner/Roommate), Warplot (`DAT_140c7dfe0`), or Community (`type == 5`). | Verify caller has Owner, Roommate, or Community `bit 14` edit privilege on `residence`; refuse with `14` (`InvalidPermissions`). |
+| **Place / Purchase Decor (`0x050B` mode `0`)** | Checks `ValidatePlacement()` (`decor + 0x284` & `+0x288`: X/Z inside `worldZoneId`, Y in `(-60, +100]`, outside `plugType == 2` sockets -> `GenericError 0x67`), Plot `0` not building, `hookTypeId` in `{3,12,22,53,54}` for crate purchase, and `OwnedDecor < GF[1035]` (`GenericError 0x7A` / `0xAE`). UI disables button on Placed/Category/Currency shortfall, **but `FUN_1404b8b40`/`1404b8f30` do NOT enforce currency, `Prerequisite`, Placed cap (`GF 1178`/`1097`), or Category cap (`HousingDecorLimitCategory`) in C++!** | Verify edit privilege (`14`), `HousingDecorInfo` exists & `prerequisiteIdUnlock` met (`25` `Decor_PrereqNotMet`), funds/currency/Service Tokens (`65` `InsufficientFunds` or `21` `Decor_CannotAfford`), total owned cap (`22` `Decor_ExceedsDecorLimit` / `61` `Decor_ExceedsCommunityDecorLimit`), interior/exterior placed cap (`22`), `HousingDecorLimitCategory` cap (`22`), spatial bounds (`20` `Decor_InvalidPosition`), deduct cost, assign `decor_id`, and replicate via `0x04DE`. |
+| **Move / Scale / Link / Pose / Dye (`0x050B` mode `1`)** | Checks `ValidatePlacement()` (`GenericError 0x67`), Plot `0` not building, scale slider `[minScale, maxScale]` in UI, link target `hookTypeId` in `{12, 22}` (`FUN_1404b84d0`), and valid `ColorShift.tbl` ID (`FUN_1401f4720`). | Verify edit privilege (`14`), `decor_id` belongs to `residence` (`31` `Decor_InvalidDecor`), scale within `[minScale, maxScale]`, link cycle/depth validity (no code of its own), mannequin slot/pose validity, dye cost (`GF 2369` `10g` or `1` Service Token via `use_service_tokens`), and broadcast `0x04DE`. |
+| **Destroy / Donate Decor (`0x050B` mode `2`, `0x04F5`)** | UI checks `CanDeleteDecor` (`FUN_1406a94a0`: Owner or Community `0x10000000`); `FUN_1404b9ca0` checks `(HousingDecorInfo.flags & 0x08) == 0` and Plot `0` not building. **Note:** `FUN_1404b9660`/`1404b97b0` do NOT re-check `IsOnMyResidence` in C++! | **Must** reject Roommates attempting mode `2` delete or `0x04F5` donate (`14` `InvalidPermissions`), reject non-donatable `flags & 0x08` (`54` `Decor_CannotDonate`), and reject Community crate overflow >= `5,000` (`61` `Decor_ExceedsCommunityDecorLimit`). |
+| **Add Bag Item to Crate (`0x04E7`)** | `FUN_1404b99b0` checks only that the item is in the player's inventory and has a valid `Item2.housingDecorInfoId` (does **not** check `GF 1035` crate cap!). | Verify item ownership, `Item2.housingDecorInfoId != 0`, character owns a residence (or has edit target), and owned decor `< GF[1035]` (`22` `Decor_ExceedsDecorLimit`); consume item with reason `24` (`ItemSentToCrate`) and send `0x04DE`. |
+| **Place / Rotate / Upgrade / Remove / Repair Plug (`0x0510`)** | `FUN_1404b72b0` checks `!IsBuilding` (`FUN_1404b6e90`), `Prerequisite` rows `00..02` (`FUN_1404b6f80`), cross-plot `HousingResource` dependencies (`FUN_1404ba200`), and `flags & 0x10` for rotation. `HousingLandscape.lua` checks `Plug != 18` for Remove, `flags` (`0x04/0x08/0x20`) uniqueness, `1x2` East/West facing, and `bAreCostRequirementsMet` — **but C++ `FUN_1404b73e0` does NOT check Owner-only, plot-type compatibility, uniqueness flags, or currency/FABkit bag counts!** | **Must** verify Owner privilege (`14`), `plot_info_id` belongs to `residence.property_info_id` (`33` `Plug_InvalidPlug`), `housingPlotTypeId` matches slot (`42..45` on `42`, `1` on `1`, `2` on `2`, `1x2` facing in `{2,3}`), `Plug 18` never removed via `op = 2`, uniqueness flags `0x04`/`0x08`/`0x20` (`36` `Plug_MustBeUnique`), `prerequisiteId00..02` & `prerequisiteIdUnlock` (`32` `Plug_PrereqNotMet`), `HousingResource` deps, and deduct Credits/Renown/WarCoins or FABkit `Item2` (`65` `InsufficientFunds` / `34` `Plug_CannotAfford`), then update via `0x04E1` / `0x053B`. |
 | **Exterior / Interior Remodel (`0x050A`, `0x050D`)** | UI gates on `IsOnMyResidence` and displays cost/prereq, **but C++ senders do NOT check funds or prerequisites!** | Verify Owner (or authorized Community officer for `[0..2]` sky/music/ground), verify `HousingDecorInfo` / `HousingWallpaperInfo` unlock prerequisites and deduct currency (`65`), then broadcast updated `0x04DF` (`0x050A`) or `0x04DE` (`0x050D`). |
-| **Rename / Privacy / Options (`0x0529`, `0x00C9`, `0x050E`)** | `0x050E` enforces `split < 6` (`FUN_14009dfc0`); UI checks name non-empty and Renown >= `100` (`GF 823`) after first rename. | Verify Owner (`14`), validate name filter & non-empty (`38` `InvalidResidenceName`, `39` `MustHaveResidenceName`), charge `100` Renown if `IsPropertyRenamed` (`65`), and sync `0x04DF` + `0x010E`. |
-| **Neighbors & Visiting (`0x0512..0x0519`, `0x0531`)** | UI checks non-empty target string; `0x0518` toggles `0 <-> 1` (`Account = 2` locked in Lua). | Enforce faction/realm/online/duplicate/full neighbor checks (`41..53`), privacy level (`54` `Neighbor_PrivilegeRestricted`), and target existence (`19` `InvalidResidence`, `56` `CommunityNotFound`). |
+| **Rename / Privacy / Options (`0x0529`, `0x00C9`, `0x050E`)** | `0x050E` enforces `split < 6` (`FUN_14009dfc0`); UI checks name non-empty and Renown >= `100` (`GF 823`) after first rename. | Verify Owner (`14`), validate name filter & non-empty (`47` `InvalidResidenceName`, `48` `MustHaveResidenceName`), charge `100` Renown if `IsPropertyRenamed` (`65`), and sync `0x04DF` + `0x010E`. |
+| **Neighbors & Visiting (`0x0512..0x0519`, `0x0531`)** | UI checks non-empty target string; `0x0518` toggles `0 <-> 1` (`Account = 2` locked in Lua). | Enforce faction/realm/online/duplicate/full neighbor checks (`3..13`, `19`, `43`, `44`, `46`), privacy level (`49` `Neighbor_PrivilegeRestricted`), and target existence (`38` `InvalidResidence`, `62` `CommunityNotFound`). |

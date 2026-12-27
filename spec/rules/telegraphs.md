@@ -225,8 +225,9 @@ In Stormtalon's Lair, **Blade-Wind the Invoker** casts *Thunder Cross* (`Spell4 
 
 ### 5.2 Server-Only (`[unproven]`) Boundary
 
-1. **Server-only `telegraphDamageFlags` bits (`[unproven]`):** Beyond the client-tested bits (`0x40` & `0x100` server-only/hide in `FUN_140542d90`, `0x1000` `SpellPositionA`, `0x2000` phase-relative clock, `0x4000` `SpellPositionB`, `0x20000` freeze rotation on unit-attached telegraph, `0x40000` omit unit-list attachment, `0x80000`/`0x100000`/`0x200000`/`0x400000`/`0x1000000` interruptible/color styling in `FUN_140549e10`/`FUN_14054ae10`), remaining bits (such as `0x20` on `TD[1853]`) govern server-side hit evaluation or rendering shaders not branched on in `FUN_140546e60`.
-2. **Trailing `SpellPositionA.unknown_18` (`+0x18`) & `SpellPositionB.unknown_1c` (`+0x1c`) (`[unproven]`):** Both are stored at `tel + 0x7c`, and `SpellPositionA.unknown_18` is passed as `param_7` to `FUN_140545d40 -> FUN_1406008c0` only when `unit_id` is absent from the world (`0` works for all standard world coordinates).
+**Server-only `telegraphDamageFlags` bits (`[unproven]`):** Beyond the client-tested bits (`0x40` & `0x100` server-only/hide in `FUN_140542d90`, `0x1000` `SpellPositionA`, `0x2000` phase-relative clock, `0x4000` `SpellPositionB`, `0x20000` freeze rotation on unit-attached telegraph, `0x40000` omit unit-list attachment, `0x80000`/`0x100000`/`0x200000`/`0x400000`/`0x1000000` interruptible/color styling in `FUN_140549e10`/`FUN_14054ae10`), remaining bits (such as `0x20` on `TD[1853]`) govern server-side hit evaluation or rendering shaders not branched on in `FUN_140546e60`.
+
+The trailing `SpellPositionA.unknown_18` (`+0x18`) and `SpellPositionB.unknown_1c` (`+0x1c`) are the unit the position is relative to, a platform, or 0 for a place in the world: the effect models put there move with it ([spell-animation.md](spell-animation.md) §6.1) `[code]`. A telegraph keeps it at `tel + 0x7c`.
 
 ---
 

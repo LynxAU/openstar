@@ -2,8 +2,9 @@
 //! inside the particles' pass and in the order the effects come ([`FxDraw`]). The strips' vertices are laid here each
 //! frame, for they face the camera; the depth, the textures and the blends are the particles'.
 //!
-//! **PROVISIONAL**: the texture sampler repeats (its state is not traced, but the ribbons run U past 1), and the depth
-//! is tested whatever `rec+0x20` says, as the particles' is.
+//! The texture sampler repeats, where the client goes by the texture's own flags for each axis (header slot `0x1C0`,
+//! `+0x04`: clamp, wrap, mirror or border; `spec/rules/spell-animation.md` §5.1), and the depth is tested whatever `rec+0x20`
+//! says, as the particles' is.
 
 use super::particle_pass::{blend_state, ParticleDraw};
 use super::*;

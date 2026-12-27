@@ -92,7 +92,7 @@ dropped (`world + 0x75d8`).
   to the move's height, and action 150 (`MoveDown`, polled) takes 1 off. `[code]` No shipped input map binds `MoveDown`
   `[data]`, so a player dives by looking down.
 - The move is cut to a length of 1 and given the gear's speed for mode 1 ([locomotion.md](locomotion.md) §4.1): a player's 6 m/s,
-  2.25 walking, 3 backwards, times `prop[100]`. The sprint's own factor (`GameFormula` 1072) is left out, and an evade dash does
+  2.25 walking, 3 backwards, times `prop[100]`. The roads' factor (`GameFormula` 1072) is left out, and an evade dash does
   not start (`FUN_14039eff0` wants mode 0 and state `0x100`). `[code]`
 
 Then the water has its say, with `top = feet + draught` (`0x1403a4c97` to `0x1403a500b`): `[code]`

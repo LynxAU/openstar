@@ -9,10 +9,8 @@
 //! `GetPendingAccountItemGroups` reads the pending items `account_inventory` keeps.
 //!
 //! `GetEntitlementCount` reads the entitlements `entitlement` keeps; `GetMaxEntitlementCount` the `Entitlement.tbl`
-//! rows.
-//!
-//! Not yet: the other entitlement natives (`GetAccountEntitlement(s)`, `GetCharacterEntitlement(s)`,
-//! `GetEntitlementInfo`).
+//! rows. The other entitlement natives (`GetAccountEntitlement(s)`, `GetCharacterEntitlement(s)`, `GetEntitlementInfo`)
+//! are that module's too.
 
 use std::rc::Rc;
 

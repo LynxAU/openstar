@@ -12,9 +12,9 @@
 //! ItemDurability and 0x0569 ItemMove, with each item's rune layout and socketed runes from 0x056B ItemInstanceData
 //! and 0x056D ItemSlotValues ([`RuneLayout`], [`ItemLevels`]; read by `runecrafting`).
 //!
-//! Not here: item power (`GetItemPower`, curve `FUN_14040f660`), the rune
-//! getters of `Game.ItemData`, imbuements and the other ~40 methods, and template items (`Item2.flags & 0x4000`, whose
-//! data comes from a per-character row picked through `GameFormula` 0x4be): those use their own row (PROVISIONAL).
+//! Not here: item power (`GetItemPower`, curve `FUN_14040f660`) and some 30 of the 79 methods
+//! (`docs/LUA_NATIVES_TODO.md`). A template item (`Item2.flags & 0x4000`) reads its own row for everything, where the
+//! client takes most fields from the row `GameFormula` 0x4be names (74201, `spec/rules/item-data.md`).
 //! `GetDetailedInfo`, `GetRuneSlots` and the other getters item tooltips use are in [`crate::item_tooltip`].
 
 use std::collections::HashMap;
@@ -109,8 +109,8 @@ pub struct Item2Row {
     /// `prerequisiteId`.
     pub prerequisite: u32,
     /// `itemDisplayId`, or when that is 0 the display of the item's `itemSourceId` entry (`FUN_1404445d0`,
-    /// `FUN_140444130`); the host resolves it. **PROVISIONAL**: an item with `flags` 0x4000 and no display of its
-    /// own, which the client can take from its template item, keeps 0.
+    /// `FUN_140444130`); the host resolves it. An item with `flags` 0x4000 and no display of its own keeps 0, where
+    /// the client takes its template row's (`0x140444973`).
     pub item_display: u32,
     /// `itemColorSetId`: the `ItemColorSet.tbl` row of its colours (record `+0x188`).
     pub color_set: u32,
@@ -1003,7 +1003,7 @@ impl Units {
             }
             return;
         }
-        // It is added as new, 0x025E's are not (PROVISIONAL, the client's flag argument is not traced).
+        // It is added as new, 0x025E's are not: the client's flag (`FUN_1403b77d0`, item `+0x8c`) is 1 here and 0 there.
         self.new_items.borrow_mut().insert(r.item_guid);
         self.fire_item_gained(r.item_id, r.stack_count, reason, r.item_guid);
         self.request_event(Throttled::UpdateInventory);

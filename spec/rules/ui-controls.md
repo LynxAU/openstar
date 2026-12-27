@@ -30,10 +30,12 @@ drawn unscaled, so a glyph's solid pixels have the exact text colour.
     Guild tab.
   - `GuildRoster.lua:696`, `CirclesMain.lua:608` and `CommunitiesMain.lua:602` uncheck by hand the buttons whose
     windows they hid, with the comment "Since we aren't using AttachWindow".
-- It is the window's own shown flag that counts, not whether its ancestors are shown.
-
-**PROVISIONAL:** when the client copies the state (in `Show`, each frame, or as it draws), that no `ButtonCheck` /
-`ButtonUncheck` event comes of it, and that `IsChecked` reads the same state. The reader of `+0x618` has not been found.
+- It is the window's own show value that counts, not whether its ancestors are shown.
+- **How.** The Button's update (`0x140131130`, vtable `0x140b57c60` `+0xe0`) does it each frame: with an attached window, and
+  while the mouse does not hold the button down (`+0x59c` bit 0x20), it sets the button's checked bit (`+0x59c` bit 0x40) to
+  whether the window's show value (`+0x288`) is above 0. It writes the bit alone, so no `ButtonCheck` or `ButtonUncheck` comes of
+  it, and `IsChecked` (`0x140131910` -> `FUN_1401301f0`) reads the same byte. An attached window that was destroyed is let go
+  there `[code]`.
 
 ## 2. Button labels
 

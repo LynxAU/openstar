@@ -13,8 +13,8 @@
 //! PlayerCounterUpdate set the character's currencies, 0x0966 AccountCurrencyList and 0x0967 AccountCurrencyUpdate
 //! the account's, 0x096F AccountWeeklyOmnibits the OmniBits of the week.
 //!
-//! Not here: `AddToTooltip` / `AppendToTooltip` (tooltip windows), and an exchange item's denomination, name and
-//! count (the item's icon and name, and how many the player holds).
+//! Not here: an exchange item's denomination, name and count (the item's icon and name, and how many the player
+//! holds).
 
 use std::collections::HashMap;
 use std::rc::Rc;

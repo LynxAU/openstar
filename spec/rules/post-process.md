@@ -51,7 +51,10 @@ edges, one mip level. The scene lies in `+0x670`.
    ([full-screen-effects.md](full-screen-effects.md) §5):
    1. the bloom (`FUN_140258740`) into `+0x800`;
    2. the grade (`FUN_140258cc0`) from `+0x670` into `+0x678`. The two are then exchanged.
-2. Whatever the scene draws in its state `0x16`. **PROVISIONAL**: not read.
+2. In its state `0x16` (`0x140360c73`) the scene lays the telegraphs' picture over the frame (`FUN_14035f590`,
+   [telegraphs.md](telegraphs.md) §6.3). Before that, by its flags at `+0x80`, it has the sky manager (its `+0x120`) draw the
+   skies' weather (`0x140360cb9`; [weather.md](weather.md) §3), so neither the bloom nor the grade touches it, and then calls
+   `FUN_14035ce90` or the sky manager's vtable `+0x88` (`FUN_1407cf2f0`). **PROVISIONAL**: what those two draw was not read.
 3. `FUN_14025a590` (vtable `+0x40`), as the scene ends (`0x140361004`): `+0x670` to the back buffer (§5).
 4. The full screen effects, then the UI. Neither is smoothed.
 
@@ -149,8 +152,9 @@ anisotropy, so those change nothing.
 - The exponent of a sky without a post track is 1, not `ppp.gamma`.
 - The cubes are added up on the processor, when the skies or their shares change. All the skies in effect
   take part ([weather.md](weather.md) §4), which can be five: the place's four and the one over them.
-- The outline of the unit under the mouse is drawn before the grade; when the client draws it is not read
-  ([unit-highlight.md](unit-highlight.md)).
+- The outline of the unit under the mouse goes over the scene and its particles. The client draws it before the grade too, but
+  already in state 7 (`0x1403605f4..0x140360606`), so what the scene draws in the later states lies over it
+  ([unit-highlight.md](unit-highlight.md) §3.3).
 
 ## 7. Compared with the client `[measured]`
 

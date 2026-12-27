@@ -144,7 +144,7 @@ sequenceDiagram
 
 ### 2.1 Local Player vs. Non-Local Unit Death (`FUN_14045e740` -> `FUN_14045ec90`) `[code]`
 
-1. **Non-mortal `unit_kind` Guard (`0x14045e758`):** `FUN_14045e740(unit, is_dead)` immediately returns without setting `unit + 0x250` if `unit_kind <= 0x24` and `(0x1042ce5d12ULL >> unit_kind) & 1 != 0` (`Pickup`, `Simple`, `Ghost 23`, harvest/prop kinds — see [creature-presentation.md](creature-presentation.md)) `[code]`.
+1. **Non-mortal `unit_kind` Guard (`0x14045e758`):** `FUN_14045e740(unit, is_dead)` immediately returns without setting `unit + 0x250` if `unit_kind <= 0x24` and `(0x1042ce5d12ULL >> unit_kind) & 1 != 0` (`Chest 1`, `Door 4`, `Simple 10`, `Ghost 23` and others — see [creature-presentation.md](creature-presentation.md) §1.3) `[code]`.
 2. **Why Local Player Death Requires `0x088C` + `0x01B3`:** Non-local units update health through [0x0937-UnitHealth.md](../protocol/0x0937-UnitHealth.md) (`FUN_1403db710`), which calls `FUN_14045e740(unit, 1)` automatically when `current_health == 0 && dead_at_zero == 1`. The local player's health arrives via [0x092F-PlayerHealth.md](../protocol/0x092F-PlayerHealth.md), which **never** calls `FUN_14045e740`. To kill the local player, the server **must** send `0x088C UnitDeathState(dead = 1)` (setting `player + 0x250 = 1`) **and** `0x01B3 PlayerControlState(is_dead = 1)` (setting `world + 0x1b68 = 1` and opening `death.lua`) `[code]`.
 3. **Client Side Effects on Local Player Death (`FUN_14045ec90`):**
    - Aborts any active spell cast (`FUN_140540070`) and cancels any active Client Side Interaction (`FUN_1403bf1a0`) `[code]`.
@@ -204,6 +204,7 @@ Before lethal damage triggers death, the server evaluates active `effectType = 1
 3. **Auto-Release Countdown (`fForceRezTimer`, `world + 0x1b78`):**
    - When `0x01B3.force_rez_timer_ms > 0` (typically `360,000 ms` = `6 min` in open world/instances `[candidate]`), `death.lua` displays `Death_AutoRelease` (`MM:SS.d`) at the bottom of the dialog `[lua]`.
    - **Silent Client Expiry (`FUN_1403c98c0`):** When `now_filetime >= *(u64 *)(world + 0x1b78)`, `FUN_1403c98c0` sets `*(u64 *)(world + 0x1b78) = 0`, returns `0`, and **sends no packet to the server** `[code]`. The **server** must track auto-release expiration and force-revive the player (at the holocrypt or instance exit) on its own timer!
+   - `0x01B3(is_dead = 0)` resets none of the timers: `FUN_1403c1080` writes them only when `is_dead != 0`, so `fForceRezTimer` keeps counting down after the revive `[code]`.
 
 ### 3.3 PvP Arena & Battleground Overrides (`death.lua:234–260`, `0x05E5`) `[code][lua]`
 
@@ -219,7 +220,7 @@ When `MatchingGameLib.IsInPVPGame()` is true, `death.lua` inspects the active ma
 - `"ShowIncapacitationBar"` and `"HideIncapacitationBar"` **do not exist** anywhere in `WildStar64.exe` `[code]`.
 - `"ForceResurrect"` and `"ScriptResurrect"` appear **only** in localized combat-log/string token tables (`0x1409d2138`, `0x140affd58`, `0x1409d2148`, `0x140affd70`), never in `FUN_1400ea3e0` Apollo event dispatchers `[code]`.
 - Real resurrection dialog dismissal always occurs via **`0x01B3(is_dead = 0)`** (`ShowResurrectDialog`) or **`MatchExited`** (`0x05C0`) `[code][lua]`.
-- **Where the two dialog events fire (checked 2026-12-22)** `[code]`: in `FUN_1403c1080` the dead branch `jmp`s and the alive branch (`0x1403c12c3`) falls through to the same `0x1403c1309`, which calls `FUN_140425850`, so `ShowResurrectDialog` fires for **every** `0x01B3` (not only when dying; only a death with no player unit, an assert, skips it). `0x01AB` (`0x1403ee11c`) does nothing without a player unit, and calls `FUN_140425910` (`UpdateResurrectDialog`) only when `player + 0x250 != 0`, so it never passes `bIsDead == false` to close the window.
+- **Where the two dialog events fire** `[code]`: in `FUN_1403c1080` the dead branch `jmp`s and the alive branch (`0x1403c12c3`) falls through to the same `0x1403c1309`, which calls `FUN_140425850`, so `ShowResurrectDialog` fires for **every** `0x01B3` (not only when dying; only a death with no player unit, an assert, skips it). `0x01AB` (`0x1403ee11c`) does nothing without a player unit, and calls `FUN_140425910` (`UpdateResurrectDialog`) only when `player + 0x250 != 0`, so it never passes `bIsDead == false` to close the window.
 
 ---
 
@@ -294,7 +295,7 @@ A full scan of `Spell4Base.tbl`, `Spell4.tbl`, `Spell4Effects.tbl`, `WildStar64.
 
 > [!WARNING]
 > **`death.lua` Does NOT Listen to `InstanceSetBusy` Directly!**
-> `0x0555 InstanceSetBusy(is_busy)` (`0x1403f1065`) writes `*(u32 *)(world + 0x1b84) = is_busy`, sets `world + 0x6f98 = 1` (locking gear/LAS swaps), and blocks living players' `0x4d` out-of-combat corpse-resurrect callouts (`FUN_140609d70`), **but `death.lua` has zero references to `InstanceSetBusy`** `[code][lua]`.
+> `0x0555 InstanceSetBusy(is_busy)` (`0x1403f1065`) writes `*(u32 *)(world + 0x1b84) = is_busy`, sets `world + 0x6f98 = 1` (the units' activations are worked out again), and blocks living players' `0x4d` out-of-combat corpse-resurrect callouts (`FUN_140609d70`), **but `death.lua` has zero references to `InstanceSetBusy`** `[code][lua]`.
 >
 > Instead, `death.lua:268–270` shows `EldanFrame` whenever **`bHolocrypt or bExitInstance`** is true, and enables the **"Revive at Holocrypt"** button inside `EldanFrame` **iff `bHolocrypt` (`0x02`) is true**!
 
@@ -311,7 +312,7 @@ Therefore, in Dungeons, Adventures, Expeditions, and Raids, the server **must** 
 ### 6.2 Holocrypt Units & In-Instance Repair Vendors (`Creature2.tbl`) `[table]`
 
 - **Open-World & Settler Holocrypt Props:** `Creature2` rows `32097` (*Generic Respawn*), `32450` (*Holo-Crypt*), `47640`, `47882`, `47883` (`CreationTypeEnum = 10/11`, `displayGroupId = 28535`) `[table]`.
-- **Dungeon / Expedition / Raid Repair Holocrypts:** `Creature2` rows **`33306`** (*Ruins of Kel Voreth Holocrypt*), **`36495`** (*[Dungeon] Generic Holocrypt - Repairs*), **`69024`** (*Fragment Zero Holocrypt*), and **`58374`** (*Datascape Holocrypt*) carry **`activationFlags = 1024` (`0x400`)**, which many other active props have too, and like every unit `vendor + 0x36d8 != 0`, doubling as **in-instance repair vendors** so wiped groups can repair broken gear without leaving the dungeon `[code][table]`.
+- **Dungeon / Expedition / Raid Repair Holocrypts:** `Creature2` rows **`33306`** (*Ruins of Kel Voreth Holocrypt*), **`36495`** (*[Dungeon] Generic Holocrypt - Repairs*), **`69024`** (*Fragment Zero Holocrypt*), and **`58374`** (*Datascape Holocrypt*) have, like every unit, `vendor + 0x36d8 != 0` (all but `33306` also **`activationFlags = 1024` (`0x400`)**, which many other active props have too), doubling as **in-instance repair vendors** so wiped groups can repair broken gear without leaving the dungeon `[code][table]`.
 - **Server-Side Checkpoint Unlocking:** `MapZonePOI.tbl` contains `0` holocrypt rows; holocrypt respawn coordinates (`WorldLocation2.tbl`) and progressive checkpoint unlocks (e.g., Stormtalon's Lair string `0xa73af` *"Enable the Invoker's Holocrypt"* after defeating Blade-Wind the Invoker) are **100% server-tracked** (`[table][unproven]` exact per-zone/per-boss `WorldLocation2` mapping).
 
 ### 6.3 Where You Return by Context & `GameLib.RezType` `[code][table][lua]`
@@ -324,16 +325,6 @@ Therefore, in Dungeons, Adventures, Expeditions, and Raids, the server **must** 
 | **Expeditions / Adventures / Dungeons (`World 3180, 1319, 1232, 1149, 1437, 3173, 382, 1336`)** | *(Omitted in Dungeons/Raids; Expeditions optional `[unproven]`)* | **Stays inside the instance** at entrance `WorldLocation2` or latest unlocked boss/stage holocrypt (disabled while `IsInstanceBusy`) | Caster's coordinates inside instance (e.g. Healer bot or Esper `33273`) | **Revives outside via `0x00AD`:** returns to saved pre-entry open-world `(world_id, pos, yaw)` if entered via Content Finder (plus `0x05C0 MatchExited`, **keeping `primary_group` membership** so `0x0606 TransferIntoMatch` / `0x0411` re-entry works!), or outside the walk-in `InstancePortal` in `World 22`/`51` if walked in `[code][lua]`. |
 | **PvP Arenas (`DeathmatchPool`)** | *(Not offered)* | *(Disabled; `0` lives -> `"No lives remaining!"` via `0x05E5`)* | *(If rules allow)* | `0x015A(0x20)` / Leave Match -> `0x00AD` to pre-entry world |
 | **PvP Battlegrounds (`WaveRespawn`)** | `death.lua` hidden immediately; server wave timer revives dead players at team base holocrypt | *(Wave-driven)* | *(Not offered)* | Leave Match (`0x05BE`) |
-
-### 6.4 Checked on the test server (2026-12-14) `[capture]`
-
-With the headless client (`openstar-lua` `death.rs`, the `death` / `resurrect` commands) on the LAN test server:
-
-- Killing the character (a GM command) arrives as `0x088C(dead = 1)` then `0x01B3(is_dead = 1, rez_options_mask = 0x03, rez_cost = 30, death_penalty_ms ~= 3,100, wake_here_cooldown_ms = 0, force_rez_timer_ms ~= 598,000)`, with `dead_camera_unit_id` = the player's own unit.
-- `0x015A(unit_id = player, 0x02, 0)` is answered with `0x088C(dead = 0, revive_health = 1200 = MaxHP)`, `0x01B3(is_dead = 0, rez_options_mask = 0)` and a `ServerChangeWorld` to the holocrypt in the same world.
-- `0x015A(0x01, 0)` (with 1,000 credits held) and `0x015A(0x40, 0)` (not on offer) got no answer: the player stayed dead. Whether that is this server's rule for `WakeHere` or a missing condition is **`[unproven]`**; the `0x02` request with the same encoding works.
-- This server sends no `0x01AB` on world entry: `world + 0x1b6c` stays `0` while alive (so the `0x4d` callout gate of `§4.2` stays shut).
-- As the client keeps them, the timers are not reset by `0x01B3(is_dead = 0)` (`FUN_1403c1080` writes them only when `is_dead != 0`): `fForceRezTimer` keeps counting down after the revive.
 
 ---
 
@@ -414,10 +405,10 @@ Durability decay is **100% server-computed** and pushed per affected item via [0
 ### 7.6 Scanned Containers, Vendor Repair (`0x014C` / `0x014D`), & Guild Bank Repair `[code][table][lua]`
 
 1. **The 4 Containers Included in Repair-All (`FUN_1406f8e80`, `FUN_1406f8d90`, `FUN_14065f740`, `FUN_1403c2a20`):**
-   - Scans **`world + 0xa0`** (`location 0` **Equipped**), **`world + 0xb8`** (`location 1` **Inventory**), **`world + 0x118`** (`location 8`), and **`world + 0x130`** (`location 9`) `[code]` (locations from `FUN_1403ac780`, see [_BANK.md](../protocol/_BANK.md) §3.1; corrected 2026-12-15 from `9` and `5`).
+   - Scans **`world + 0xa0`** (`location 0` **Equipped**), **`world + 0xb8`** (`location 1` **Inventory**), **`world + 0x118`** (`location 8`), and **`world + 0x130`** (`location 9`) `[code]` (locations from `FUN_1403ac780`, see [_BANK.md](../protocol/_BANK.md) §3.1).
    - **Excludes** `world + 0xd0` (`location 2` **Character Bank**) and `world + 0xe8` (`location 10` **Shared Realm Bank**) — banked gear is never repaired by **Repair All** `[code]`.
 2. **Active Repair Vendor Gate & Strict `<` Cash Quirk (`FUN_14050ce90`, `FUN_1403c28f0`, `FUN_1403c2a20`):**
-   - Requires an open vendor interaction (`*(int *)(world + 0x6644) == 0x31`) whose unit has `*(int *)(vendor_unit + 0x36d8) != 0` (`GameLib.IsRepairVendor` `FUN_14050ce90`). `FUN_140456960` sets it to 1 for every unit it registers (`0x140457871`) and nothing clears it, so **every vendor repairs**, whatever its `activationFlags` (corrected 2026-12-23). The vendors include town repair vendors, dungeon holocrypts `33306`/`36495`/`69024`/`58374`, and Guild Perk `28` `Spell4 52787` *Repair Machine Summon* -> `Creature2 51704` for `600,000 ms` = `10 min` `[code][table]`.
+   - Requires an open vendor interaction (`*(int *)(world + 0x6644) == 0x31`) whose unit has `*(int *)(vendor_unit + 0x36d8) != 0` (`GameLib.IsRepairVendor` `FUN_14050ce90`). `FUN_140456960` sets it to 1 for every unit it registers (`0x140457871`) and nothing clears it, so **every vendor repairs**, whatever its `activationFlags`. The vendors include town repair vendors, dungeon holocrypts `33306`/`36495`/`69024`/`58374`, and Guild Perk `28` `Spell4 52787` *Repair Machine Summon* -> `Creature2 51704` for `600,000 ms` = `10 min` `[code][table]`.
    - **C++ Strict Inequality Quirk:** `FUN_14050cf00`, `FUN_1403c28f0`, and `FUN_1403c2a20` test `playerCash <= repairCost` -> fail (`0x80004005`), requiring **`repairCost < playerCash`** (`at least 1 Copper` left over) for personal-Credit repairs `[code]`.
 3. **Guild Bank Repair & `0x014C` -> `0x014D` Settlement:**
    - When `bUseGuildFunds` is selected in `Vendor.lua`, `FUN_1403c28f0` / `FUN_1403c2a20` checks the player's `GuildType_Guild` rank allowance (`rankLimit - guild->repairedToday` at `guild + 0x268`; `Vendor.lua:21` treats `>= 2,000p` as unlimited) and sends [0x014C-VendorRepair.md](../protocol/0x014C-VendorRepair.md) with `guild_id != 0` and `available_funds = remainingAllowance` `[code][lua]`.
