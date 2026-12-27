@@ -25,9 +25,11 @@ const TURN_WEAPON: f32 = 11.459156;
 const TURN: f32 = 3.819_718_6;
 /// A turn's sample nearer than this to the one before it, squared, is left out.
 const TURN_STEP_SQUARED: f32 = 0.001;
-/// How fast a trail's narrowing (flag `0x2`) forgets the section before it, per second between them
-/// (`DAT_140c42250`).
+/// How many times a second a trail's narrowing (flag `0x2`) halves what it keeps of the section before it, by the time
+/// between them (`DAT_140c42250`).
 const NARROW_RATE: f32 = 50.0;
+/// What the three sines of a random wave (flag `0x800`) multiply its argument by (`0x14032230e..0x1403224af`).
+const WAVE_FACTORS: [f32; 3] = [2.0, 1.5, 0.9];
 
 /// Cross-section 4's kind: the parent's `WEAPONTRAIL` points.
 const CROSS_WEAPON: u8 = 4;
@@ -837,13 +839,12 @@ impl Wave {
         let phase = self.turned + left * self.phase;
         let wave = self.amplitude
             * if self.random {
-                // Three weights, then three factors, from a generator seeded with the birth.
-                // **PROVISIONAL**: what the factors multiply is lost in the pseudocode; taken as the whole phase.
+                // Three weights, then three turns, from a generator seeded with the birth.
                 let mut rng = Rng::new(u64::from(s.born_ms).wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
                 let weights: [f32; 3] = std::array::from_fn(|_| rng.range(0.0, 1.0));
-                let factors: [f32; 3] = std::array::from_fn(|_| rng.range(0.0, 1.0));
+                let turns: [f32; 3] = std::array::from_fn(|_| rng.range(0.0, std::f32::consts::PI));
                 let sum: f32 = weights.iter().sum();
-                let mix: f32 = weights.iter().zip(factors).map(|(w, f)| w * (phase * f).sin()).sum();
+                let mix: f32 = (0..3).map(|i| weights[i] * (phase * WAVE_FACTORS[i] + turns[i]).sin()).sum();
                 if sum == 0.0 { 0.0 } else { mix / sum }
             } else {
                 phase.sin()
@@ -990,9 +991,9 @@ impl Strip {
         if self.narrows {
             f = across.length();
             if let (Some((before, remaining)), false) = (*narrow, self.chain) {
-                // **PROVISIONAL**: the weight's arguments are lost; it falls with the time between the two.
+                // `0x140324585..0x1403245cc`.
                 let apart = (s.remaining - remaining).abs() as f32 * 0.001;
-                f += (before - f) * (-NARROW_RATE * apart).exp();
+                f += (before - f) * (-std::f32::consts::LN_2 * NARROW_RATE * apart).exp();
             }
             *narrow = Some((f, s.remaining));
         }
