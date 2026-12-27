@@ -44,6 +44,8 @@ pub struct Model {
     /// `+0x4D8`; `spec/rules/swimming.md` §1).
     pub middle: f32,
     pub draught: f32,
+    /// How high above its origin the camera looks at it, near and far ([`FocusHeights`]).
+    pub focus: std::sync::Arc<FocusHeights>,
     /// Skeleton bones with their animation tracks (empty for static models).
     /// Camera rigs like `Camera_Login.m3` are expressed entirely as animated
     /// bones; see [`Bone`].
@@ -555,6 +557,32 @@ pub struct BoneLimits {
     pub scale: [[f32; 3]; 2],
 }
 
+/// The heights above the model's origin of the two points a camera that follows it looks at, by the time on the
+/// sequences' timeline: header `0x370` (near, the model's vtable `+0x448`, `FUN_1402fc980`) and `0x350` (far, `+0x438`,
+/// `FUN_1402fc900`), `f32` tracks. The words before them (`0x368`, `0x348`) name the bones they were made from. Every
+/// player body has both; a model with an empty one gives none (`+0x440`, `+0x430`). `spec/rules/camera.md` §5.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FocusHeights {
+    pub near: Vec<(u32, f32)>,
+    pub far: Vec<(u32, f32)>,
+}
+
+impl FocusHeights {
+    /// The heights at `track_ms`, near then far: between two keys the line from one to the other, past the ends the
+    /// end's. **PROVISIONAL**: how the client reads between keys was not traced; the bones' tracks are read so.
+    pub fn at(&self, track_ms: f32) -> [Option<f32>; 2] {
+        let of = |keys: &[(u32, f32)]| {
+            let next = keys.partition_point(|&(t, _)| t as f32 <= track_ms);
+            match (next.checked_sub(1).map(|i| keys[i]), keys.get(next)) {
+                (Some((t0, a)), Some(&(t1, b))) => Some(a + (b - a) * (track_ms - t0 as f32) / (t1 - t0).max(1) as f32),
+                (Some((_, a)), None) | (None, Some(&(_, a))) => Some(a),
+                (None, None) => None,
+            }
+        };
+        [of(&self.near), of(&self.far)]
+    }
+}
+
 /// A single decoded vertex.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vertex {
@@ -996,6 +1024,9 @@ const BONE_LIMITS_RECORD_SIZE: usize = 0x4C;
 /// for physics presets; the id lookup at `0x338` and the PreGame scripts'
 /// camera ids show they are cameras. As with attachments, the lookup is not read.
 const SLOT_CAMERAS: usize = 0x328;
+/// The track descriptors of the heights a camera looks at ([`FocusHeights`]).
+const HEADER_FOCUS_FAR: usize = 0x350;
+const HEADER_FOCUS_NEAR: usize = 0x370;
 const CAMERA_RECORD_SIZE: usize = 56;
 const CAMERA_FOV_TRACK: usize = 0x10;
 const HEADER_MIDDLE: usize = 0x388;
@@ -1168,6 +1199,11 @@ impl Model {
             aabb_min,
             aabb_max,
             middle: f32_at(bytes, HEADER_MIDDLE)?,
+            // Not needed to draw the model: without them a camera looks at the height it has by itself.
+            focus: std::sync::Arc::new(FocusHeights {
+                near: read_f32_track(bytes, HEADER_SIZE, HEADER_FOCUS_NEAR).unwrap_or_default(),
+                far: read_f32_track(bytes, HEADER_SIZE, HEADER_FOCUS_FAR).unwrap_or_default(),
+            }),
             draught: f32_at(bytes, HEADER_DRAUGHT)?,
             bones: std::sync::Arc::new(bones),
             animations,
@@ -2493,6 +2529,19 @@ mod tests {
         assert!(m.layer_reads_textures(2) && !m.layer_reads_textures(3));
     }
     use super::*;
+
+    #[test]
+    fn focus_heights_are_read_along_the_timeline() {
+        // A Granok male's first keys: a stand, then a sequence that lifts it.
+        let far = vec![(1667, 2.2449), (147_667, 2.2449), (150_000, 2.5108)];
+        let focus = FocusHeights { near: vec![(1667, 2.7326)], far };
+        assert_eq!(focus.at(0.0), [Some(2.7326), Some(2.2449)]);
+        assert_eq!(focus.at(100_000.0), [Some(2.7326), Some(2.2449)]);
+        let [_, Some(between)] = focus.at(148_833.5) else { panic!() };
+        assert!((between - 2.37785).abs() < 1e-4, "{between}");
+        assert_eq!(focus.at(9.0e6), [Some(2.7326), Some(2.5108)]);
+        assert_eq!(FocusHeights::default().at(0.0), [None, None]);
+    }
 
     fn write_u16(b: &mut [u8], at: usize, v: u16) {
         b[at..at + 2].copy_from_slice(&v.to_le_bytes());

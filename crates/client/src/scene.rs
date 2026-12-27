@@ -4047,6 +4047,8 @@ struct Animator {
     shuffles: Option<[f32; 2]>,
     /// The model's middle and draught ([`Model::middle`]).
     extent: [f32; 2],
+    /// How high the camera looks at it ([`Model::focus`]).
+    focus: Arc<openstar_vfs::m3::FocusHeights>,
     /// The model's events and sounds, on the sequences' timeline.
     events: Vec<openstar_vfs::m3::ModelEvent>,
     sounds: Arc<openstar_vfs::m3::ModelSounds>,
@@ -4294,6 +4296,7 @@ impl Animator {
             body_type: None,
             shuffles: shuffle_seconds(anims),
             extent: [model.middle, model.draught],
+            focus: model.focus.clone(),
             events: model.events.clone(),
             sounds: model.sounds.clone(),
             priorities: HashMap::new(),
@@ -6440,6 +6443,7 @@ mod tests {
             pose_layers: Default::default(),
             shuffles: None,
             extent: [1.0, 1.5],
+            focus: Arc::default(),
             events: Vec::new(),
             sounds: Arc::default(),
             priorities: HashMap::new(),
