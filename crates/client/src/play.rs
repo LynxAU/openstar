@@ -33,7 +33,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use openstar_lua::openstar_ui::draw::{DrawList, Quad, TexRef};
 use openstar_lua::openstar_ui::geom::Rect;
 use openstar_net::{NetEvent, NetHandle, Status};
@@ -114,6 +114,10 @@ pub const ACTION_TOGGLE_WALK: u32 = 39;
 const ACTION_TOGGLE_AUTORUN: u32 = 40;
 /// `InputAction.tbl` 119, ToggleWeapons.
 pub const ACTION_TOGGLE_WEAPONS: u32 = 119;
+const ACTION_CAMERA_UP: u32 = 41;
+const ACTION_CAMERA_DOWN: u32 = 42;
+const ACTION_CAMERA_LEFT: u32 = 43;
+const ACTION_CAMERA_RIGHT: u32 = 44;
 const ACTION_CAMERA_IN: u32 = 45;
 const ACTION_CAMERA_OUT: u32 = 46;
 const ACTION_MOUSE_LOOK: u32 = 47;
@@ -2392,7 +2396,9 @@ impl WorldSession {
             (self.autorun, self.jump) = (false, false);
             self.dash.stop();
         }
-        let held = |id: u32| (!dead && (input.is_action_down(id) || self.held_actions.contains(&id))) as i32;
+        let down = |id: u32| input.is_action_down(id) || self.held_actions.contains(&id);
+        let held = |id: u32| (!dead && down(id)) as i32;
+        let looks = |one: u32, other: u32| f32::from(down(one)) - f32::from(down(other));
         let (mouse_turn, mouse_look) = (held(ACTION_MOUSE_TURN), held(ACTION_MOUSE_LOOK));
         let forward = held(ACTION_MOVE_FORWARD) | self.autorun as i32 | (mouse_turn & mouse_look);
         let ahead = forward - held(ACTION_MOVE_BACKWARD);
@@ -2424,6 +2430,10 @@ impl WorldSession {
             // The dead only look around (PROVISIONAL).
             looking: mouse_look != 0 || (dead && self.dragging),
             keys: if mouse_turn != 0 { 0.0 } else { (left - right) as f32 },
+            look_keys: Vec2::new(
+                looks(ACTION_CAMERA_UP, ACTION_CAMERA_DOWN),
+                looks(ACTION_CAMERA_LEFT, ACTION_CAMERA_RIGHT),
+            ),
             moving,
         };
         let faced = self.yaw;

@@ -79,7 +79,9 @@ The world holds the camera at `world + 0x71a0`; offsets below are the camera's u
   stays. `[code]`
 - **While MouseTurn is down** the turn keys strafe (`FUN_1404dac20`). `[code]`
 - **MouseTurn and MouseLook together** move forward (`FUN_1404daac0`). `[code]`
-- Actions 41 to 44 turn the offset by keys, at the turn keys' speed: 41 and 42 the pitch, 43 and 44 the yaw. `[code]`
+- **Look keys.** CameraUp, CameraDown, CameraLeft and CameraRight (41 to 44) turn the offset, wanted and shown, at the
+  turn keys' speed and with their ease, the pitch as fast as the yaw. `camera.invertMouse` swaps up and down. Nothing is
+  folded for them, and the figure stays as it is. `[code]` `InputMap_Base.xml` binds no key to them. `[data]`
 - The input manager captures the mouse while either is down (`FUN_1404d7830`). `[code]`
 
 ## 3. The figure's facing (`FUN_1403a25c0`, `FUN_14062b9f0`)
@@ -201,8 +203,8 @@ What plays on it:
 
 ## 9. What Openstar does (`crates/client/src/world_camera.rs`)
 
-Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the look keys (41 to 44) and the near
-and far heights of a model (players have none). **PROVISIONAL**:
+Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the near and far heights of a model
+(players have none). **PROVISIONAL**:
 
 - an effect of type 2 on the vehicle the player rides does not play, nor one that finds its seven channels taken;
 - the camera of a passenger does not lean with the vehicle;

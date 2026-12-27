@@ -40,8 +40,8 @@ The chain from a physical key to an input action follows the client and uses the
      windows. Examples are `ToggleInventory`, `InvokeOptionsDialog` and `ToggleZoneMap`.
    - Communicator (6) takes the last communicator call, or hands in the first quest that can be by communicator, on
      each dispatch (`FUN_1404d7a10`, `0x1404d7b2a` -> `FUN_14043c700`; `Units::call_contact`).
-   - Movement (actions 24–29), mouse turn (32), mouse look (47) and camera zoom (45, 46) are handled in
-     [play.rs](../crates/client/src/play.rs). The movement follows the client's update (`FUN_1403a25c0`, §6.7):
+   - Movement (actions 24–29), mouse turn (32), mouse look (47), the look keys (41–44) and camera zoom (45, 46) are
+     handled in [play.rs](../crates/client/src/play.rs). The movement follows the client's update (`FUN_1403a25c0`, §6.7):
      - the player walks at 3 m/s and runs at 8 m/s, or 4 m/s backwards;
      - ToggleAutoRun (40) runs forward until MoveForward or MoveBackward goes down;
      - ToggleWalk (39) steps `player.moveSpeed` from run to walk to sprint, as game command 6 does (sprinting is the
@@ -167,7 +167,9 @@ built (spec §6.9, §6.10). What is left:
   Keybind window can.
 - The camera follows `spec/rules/camera.md` (`world_camera.rs`): MouseTurn turns the figure, MouseLook looks around
   it, both together run forward, and the turn keys strafe while MouseTurn is down. Hits, dashes and spells shake it
-  (`camera_shake.rs`), and it leans into a turn at a run. The look keys (41 to 44) are not built.
+  (`camera_shake.rs`), and it leans into a turn at a run.
+- The look keys, CameraUp to CameraRight (41 to 44), turn the view about the figure as MouseLook does, at the turn keys'
+  speed. The base map gives them no key; the Keybind window can.
 - Turning speed, inverted mouse and the field of view now come from their console variables (`play.rs`'s
   `PlaySettings`, docs/OPTIONS_SETTINGS.md). `input.cascadeModifiers`, `input.doubleClickTime` and
   `input.clickTime` still keep their defaults in the dispatch.

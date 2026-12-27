@@ -6,7 +6,7 @@
 //! The camera's own model ([`crate::camera_shake`]) and the lean of the figure into a turn move it a little from there.
 //!
 //! It looks along a base direction, which the figure faces, plus an offset from it. Turning (MouseTurn, the turn
-//! keys) moves the base; free look (MouseLook) moves the offset and leaves the figure alone.
+//! keys) moves the base; free look (MouseLook, the look keys) moves the offset and leaves the figure alone.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -92,6 +92,8 @@ pub struct Steer {
     pub looking: bool,
     /// The turn keys: 1 left, -1 right.
     pub keys: f32,
+    /// The look keys, CameraUp to CameraRight: x 1 up, -1 down, y 1 left, -1 right.
+    pub look_keys: Vec2,
     /// The figure is told to move.
     pub moving: bool,
 }
@@ -122,12 +124,12 @@ pub struct Surroundings<'a, W: TriangleSource> {
 pub struct WorldCamera {
     /// The direction the figure faces (`+0x38`, `+0x34`).
     base: Vec2,
-    /// What free look adds (`+0x220`), and that eased (`+0x230`).
+    /// What free look and the look keys add (`+0x220`), and that eased (`+0x230`).
     offset: Vec2,
     eased_offset: Vec2,
-    /// The turn keys' speed now, on the base (`+0x214`) and the offset (`+0x244`).
+    /// The keys' speed now, on the base's yaw (`+0x214`) and on the offset (`+0x240`).
     key_speed: f32,
-    key_offset_speed: f32,
+    key_offset_speed: Vec2,
     /// Mouse movement not applied yet, pixels.
     mouse: Vec2,
     was_moving: bool,
@@ -168,7 +170,7 @@ impl WorldCamera {
             offset,
             eased_offset: offset,
             key_speed: 0.0,
-            key_offset_speed: 0.0,
+            key_offset_speed: Vec2::ZERO,
             mouse: Vec2::ZERO,
             was_moving: false,
             wanted: distance,
@@ -241,7 +243,10 @@ impl WorldCamera {
         let up = if set.invert_mouse { mouse.y } else { -mouse.y };
         let look = Vec2::new(up * MOUSE_PITCH, -mouse.x);
         let looking = s.looking && !s.turning;
-        let keys = if s.turning { 0.0 } else { s.keys * KEY_RATE * set.turn_keyboard };
+        let rate = KEY_RATE * set.turn_keyboard;
+        let keys = if s.turning { 0.0 } else { s.keys * rate };
+        // `camera.invertMouse` turns the look keys round too.
+        let mut look_keys = s.look_keys * Vec2::new(if set.invert_mouse { -rate } else { rate }, rate);
         if s.turning {
             self.fold();
             self.base += look;
@@ -253,12 +258,16 @@ impl WorldCamera {
         } else if keys != 0.0 {
             self.fold();
         }
-        // The turn keys turn the figure; under free look the view stays where it is.
+        // The turn keys turn the figure; under free look the view stays where it is. The look keys turn the view alone.
+        look_keys.y -= if looking { keys } else { 0.0 };
         let ease = 1.0 - left_after(dt, KEY_HALF_LIFE);
         self.key_speed += (keys - self.key_speed) * ease;
-        self.key_offset_speed += (if looking { -keys } else { 0.0 } - self.key_offset_speed) * ease;
+        self.key_offset_speed += (look_keys - self.key_offset_speed) * ease;
         if keys == 0.0 && self.key_speed.abs() < 1e-3 {
-            (self.key_speed, self.key_offset_speed) = (0.0, 0.0);
+            self.key_speed = 0.0;
+        }
+        if look_keys == Vec2::ZERO && self.key_offset_speed.abs().max_element() < 1e-3 {
+            self.key_offset_speed = Vec2::ZERO;
         }
         // Setting off, the figure turns to where the camera looks.
         if s.moving && !self.was_moving && !looking {
@@ -269,8 +278,8 @@ impl WorldCamera {
         self.base.x = self.base.x.clamp(-FRAC_PI_2, FRAC_PI_2);
         let (lowest, highest) = (-FRAC_PI_2 - self.base.x, FRAC_PI_2 - self.base.x);
         for offset in [&mut self.offset, &mut self.eased_offset] {
-            offset.y = wrap(offset.y + self.key_offset_speed * dt);
-            offset.x = offset.x.clamp(lowest, highest);
+            *offset += self.key_offset_speed * dt;
+            *offset = Vec2::new(offset.x.clamp(lowest, highest), wrap(offset.y));
         }
         let turned = s.moving || s.turning || self.key_speed != 0.0;
         if set.reorient && (s.moving || s.turning) && !looking {
@@ -564,6 +573,28 @@ mod tests {
         }
         assert!(cam.facing() > 0.3);
         assert!((cam.base.y + cam.eased_offset.y).abs() < 1e-4);
+    }
+
+    #[test]
+    fn look_keys_turn_the_view_and_not_the_figure() {
+        let looked = |set: &CameraSettings, s: Steer| {
+            let mut cam = WorldCamera::new(0.0, 0.0, 0.0, 10.0);
+            let turned = (0..60).fold(false, |t, _| cam.steer(DT, s, set) || t);
+            assert!(!turned && cam.facing() == 0.0 && cam.pitch() == 0.0);
+            cam.eased_offset
+        };
+        let set = CameraSettings::default();
+        let keys = |x, y| Steer { look_keys: Vec2::new(x, y), ..Default::default() };
+        // A second at the turn keys' speed, less the 0.07 s it takes to come to it.
+        let far = KEY_RATE * (1.0 - KEY_HALF_LIFE / std::f32::consts::LN_2);
+        let near = |a: Vec2, b: Vec2| assert!(a.distance(b) < 0.02, "{a} {b}");
+        near(looked(&set, keys(0.0, 1.0)), Vec2::Y * far);
+        near(looked(&set, keys(0.0, -1.0)), Vec2::NEG_Y * far);
+        near(looked(&set, keys(1.0, 0.0)), Vec2::X * far);
+        near(looked(&CameraSettings { invert_mouse: true, ..set }, keys(1.0, 0.0)), Vec2::NEG_X * far);
+        near(looked(&CameraSettings { turn_keyboard: 0.5, ..set }, keys(0.0, 1.0)), Vec2::Y * far * 0.5);
+        // No further up than straight up.
+        assert_eq!(looked(&CameraSettings { turn_keyboard: 2.0, ..set }, keys(1.0, 0.0)), Vec2::X * FRAC_PI_2);
     }
 
     #[test]
