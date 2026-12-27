@@ -569,6 +569,19 @@ flags into a move `[code]`:
     contour, about the wanted velocity's own part along it (2.1), and nothing up. By this rule it has some 2 m/s² left up the
     face, and Openstar's climbs. A unit whose footing stayed loose would creep so.
   - Its place moved at (-4.4, 4.65, 0.0) m/s on the steady climb, 1.17 times that velocity. Openstar's moves at the velocity.
+  **A climb's place runs ahead of its velocity.** A move into a contact is tried as a step first (`FUN_1407ba0d0`: up by
+  two thirds of the vertical radius, across by the heading, down again; taken when what it gains across, as a share of the
+  whole way, is at least the slide's share and the place it comes down holds). Then the step is moved in its own way
+  (`FUN_1407bb5f0` with its flag): up, across by `(v + a * 0.05) dt` **as it is**, not laid along the ground, and down by
+  as much as it went up. `a` holds the part that presses into the slope, so the lifted shape is carried further across
+  before it comes down `[code]`. `[measured]` 2026-12-27 on planar ramps (world 1346, a run of 7.93 m/s straight up,
+  controller read at about 22 Hz): the controller's speed was the run's times the cosine of the slope (5.19, 5.05, 4.93,
+  4.79 m/s on 48.37, 49.90, 51.34, 52.70 degrees; 4.33 on 53.97, where the grip is nearly used up), its direction about
+  41 to 43 degrees whatever the ramp, and the place went 3.94, 3.67, 3.54, 3.45 and 3.00 m/s across, which is 0.42 to 0.55
+  more than the velocity's part across. That is 0.033 to 0.044 of `gravity cos sin`, where the reading has 0.05; Openstar
+  takes 0.038 (**PROVISIONAL**). With it, and with a walk that turns into a slide keeping the speed it had along the ground
+  it came off, a run gets through one 2 m cell of 55.18 degrees in a 51.34 degree ramp and is stopped by one in a 52.70
+  degree ramp, by one of 56.31 and by two of 55.18, as the real client is.
   **Steep ground.** The same test decides what holds: with `P(A)` the pull along the ground and `N` the push
   into it, the shape starts to slide when `|P(A)| > +0x110 * |N|`, which for gravity alone is ground steeper than
   50° for a unit of gravity 32, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45°

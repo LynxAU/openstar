@@ -833,6 +833,11 @@ pub const GRAVITY: f32 = 32.0;
 const STATIC_FRICTION: f32 = 1.191_753_6;
 /// The kinetic friction at a grip of 1 (`tan 45°`, `0x140c447c0`): what holds a slide back.
 const KINETIC_FRICTION: f32 = 1.0;
+/// How far ahead of its velocity a climb's place runs, as a share of the push into the slope (s). **PROVISIONAL**: by the
+/// reading it is the step's 0.05 ([`LEAD`]). `[measured]` 2026-12-27 on planar ramps of 48.4 to 54.0 degrees (world 1346)
+/// the real client's place went 0.42 to 0.55 m/s faster across than its controller's velocity, which is 0.033 to 0.044 of
+/// `gravity cos sin` (25.6 at a player's 0.8), 0.038 in the mean. Why it is less than 0.05 was not read.
+const CLIMB_LEAD: f32 = 0.038;
 /// The steepest face a walk runs up as a slide rather than stops at as a wall (cosine of about 75°).
 /// **PROVISIONAL**: the controller has no such limit; it keeps a walk into a near-upright face from flickering
 /// between the two states here.
@@ -1048,7 +1053,14 @@ impl Mover {
     /// `dt` seconds. The caller holds it while the ground under it is not
     /// loaded, or it falls through.
     pub fn advance(&self, body: &mut Body, wanted: Vec3, dt: f32, world: &impl TriangleSource) {
-        let across = Vec3::new(wanted.x, 0.0, wanted.z);
+        let mut across = Vec3::new(wanted.x, 0.0, wanted.z);
+        // A climb goes by steps (`FUN_1407ba0d0`), and a step moves the lifted shape by `v + a * 0.05` as it is, not laid
+        // along the ground (`FUN_1407bb5f0`, its branch for a step): what of the acceleration presses into the slope
+        // carries it further across before it comes down again. So the place outruns the velocity on a climb.
+        let g = body.ground;
+        if body.grounded && g.y > 1e-3 && across.x * g.x + across.z * g.z < 0.0 {
+            across -= Vec3::new(g.x, 0.0, g.z) * (CLIMB_LEAD * self.gravity * g.y * dt);
+        }
         // On the ground the move goes along it (`FUN_1407b8e80` lays the move along the ground): swept level into
         // rising ground it would slide up it and lose `1 - cos²` of its way across, more of it the more frames
         // a second.
@@ -1115,7 +1127,8 @@ impl Mover {
                     let n = space.footing(at, n, false);
                     let velocity = if dt > 0.0 { (across + Vec3::Y * along(n)) / dt } else { Vec3::ZERO };
                     body.grounded = space.friction.holds_moving(n, self.pull, velocity, false);
-                    body.ground = if body.grounded { n } else { Vec3::ZERO };
+                    // A walk that turns into a slide keeps the ground it came off, for the speed it had along it.
+                    body.ground = if body.grounded { n } else { g };
                     // Walked onto ground too steep to hold it: it slides from here.
                     (body.sliding, body.slope) = (!body.grounded, if body.grounded { Vec3::ZERO } else { n });
                     body.loose = body.sliding;
@@ -2514,8 +2527,34 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_that_turns_into_a_slide_keeps_the_ground_it_came_off() {
+        // 45 degrees up along +x to x = 0, then 60 degrees: the walk's grip goes at the bend, and the slide that follows
+        // needs the ground the walk had for the speed it brings along (the world session lays its velocity on it).
+        let (k, steep) = (1.0f32, 60f32.to_radians().tan());
+        let (a, b) = (Vec3::new(-20.0, -20.0 * k, -50.0), Vec3::new(0.0, 0.0, -50.0));
+        let (c, d) = (Vec3::new(0.0, 0.0, 50.0), Vec3::new(-20.0, -20.0 * k, 50.0));
+        let (e, f) = (Vec3::new(20.0, 20.0 * steep, -50.0), Vec3::new(20.0, 20.0 * steep, 50.0));
+        let world = Tris(vec![[a, c, b], [a, d, c], [b, f, e], [b, c, f]]);
+        let mover = Mover::new(0.8, 2.6);
+        let mut body = Body { position: Vec3::new(-3.0, -3.0 + 0.3, 0.0), ..Default::default() };
+        for _ in 0..60 {
+            mover.advance(&mut body, Vec3::ZERO, 1.0 / 60.0, &world);
+        }
+        assert!(body.grounded, "{body:?}");
+        let had = body.ground;
+        for _ in 0..120 {
+            if body.sliding {
+                break;
+            }
+            mover.advance(&mut body, Vec3::new(4.0 / 60.0, 0.0, 0.0), 1.0 / 60.0, &world);
+        }
+        assert!(body.sliding && !body.grounded, "{body:?}");
+        assert!(body.slope.y < 0.6 && (body.ground - had).length() < 0.05, "{body:?}");
+    }
+
+    #[test]
     fn a_walk_up_a_slope_covers_its_way_at_any_frame_rate() {
-        // 40° up along +x: the horizontal move asked for is the horizontal move made, at 30 or 144 frames a second.
+        // 40° up along +x: the horizontal move made is the one asked for, at 30 or 144 frames a second...
         let k = 40f32.to_radians().tan();
         let (a, b) = (Vec3::new(-50.0, -50.0 * k, -50.0), Vec3::new(50.0, 50.0 * k, -50.0));
         let (c, d) = (Vec3::new(50.0, 50.0 * k, 50.0), Vec3::new(-50.0, -50.0 * k, 50.0));
@@ -2531,8 +2570,10 @@ mod tests {
             for _ in 0..(fps as usize) {
                 mover.advance(&mut body, Vec3::new(6.0 / fps, 0.0, 0.0), 1.0 / fps, &world);
             }
+            // ...and what a climb's step adds to it ([`CLIMB_LEAD`]), the same at either rate.
+            let ahead = CLIMB_LEAD * mover.gravity * 40f32.to_radians().cos() * 40f32.to_radians().sin();
             let went = body.position.x - from;
-            assert!((went - 6.0).abs() < 0.3, "{fps} fps: went {went} of 6");
+            assert!((went - 6.0 - ahead).abs() < 0.3, "{fps} fps: went {went} of {}", 6.0 + ahead);
         }
     }
 
