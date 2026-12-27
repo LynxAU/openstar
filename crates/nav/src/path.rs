@@ -51,7 +51,7 @@ pub struct Walls {
 
 /// A climb (rise over run) that costs nothing extra: 39 degrees.
 pub const GENTLE: f32 = 0.8;
-/// The highest ledge a mover steps onto at nearly any angle ([`EASY_STEP`] has the numbers).
+/// The highest ledge that costs nothing extra: what a mover glides over without a step ([`EASY_STEP`]).
 pub const LEDGE: f32 = 0.13;
 
 impl Walls {
@@ -86,9 +86,9 @@ impl Walls {
 /// starts by a wall, or a corner in a doorway, keeps the clearance from its next metres on.
 pub const SMOOTH_FREE: f32 = 1.5;
 
-/// The agent's radius (m), somewhat more than the 0.4 the client's mover is given for the player (`collision.rs`):
+/// The agent's radius (m), somewhat more than the 0.8 the client's mover is given for the player (`collision.rs`):
 /// a line kept to cells whose centres are this plus half a cell's diagonal from a wall keeps this far from it.
-pub const AGENT_R: f32 = 0.6;
+pub const AGENT_R: f32 = 0.9;
 
 /// Keeping off walls as players do (ESTIMATES): moves within 2 m of a wall cost up to 2.75 times as much, and lines keep
 /// [`AGENT_R`] off.

@@ -9,15 +9,19 @@ use glam::Vec3;
 use openstar_nav::grid::{mid, CELL, CELLS, NO_REGION};
 use openstar_vfs::FileSystem;
 
-use crate::collision::{Body, Mover, TriangleSource};
+use crate::collision::{floor_under, Body, Mover, TriangleSource};
 use crate::play::{air_velocity, slope_velocity, AIR_DRAG, RUN_SPEED};
-use openstar_lua::openstar_rules::vehicle::Drive;
+use openstar_lua::openstar_rules::vehicle::{player_box, Drive};
+use openstar_lua::openstar_rules::Formulas;
 use crate::nav_ground::{new_search, window_round, Grid, Grids, Ground, NoWay, MARGIN};
 
 const USAGE: &str = "usage: --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [save <file.nav>] [look <x> <y> <z>]...
+  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [gravity <multiplier>]
   plans the way from the place to each `to` and walks it; `random`: between that many pairs of floors within that
   radius (m) of the place, all in the largest joined part of the grid there; `save`: the grid, for the nav crate's examples;
-  `look`: the grid's floors round a place and the triangles the mover meets there";
+  `look`: the grid's floors round a place and the triangles the mover meets there; `land`: drops the mover there and tells
+  where it comes to rest, and on what; `run`: runs it straight from the one place to the other; `gravity`: the unit's
+  GravityMultiplier (1), a player's being 0.8 where a server says so";
 
 const FRAME: f32 = 1.0 / 60.0;
 /// A corner is reached this near to it, in the plane (m).
@@ -34,6 +38,8 @@ struct Walked {
     missed: Option<Vec3>,
     seconds: f32,
     body: Body,
+    /// The highest it got.
+    top: f32,
 }
 
 impl Walked {
@@ -48,9 +54,25 @@ impl Walked {
     }
 }
 
+/// What walks: the player's mover, and how it goes.
+struct Walker {
+    mover: Mover,
+    drive: Drive,
+}
+
+impl Walker {
+    /// A player on foot whose `GravityMultiplier` is `gravity`.
+    fn new((half, height): (f32, f32), gravity: f32) -> Walker {
+        const GRAVITY_MULTIPLIER: u32 = 130;
+        let speeds = (Drive::ON_FOOT.walk, Drive::ON_FOOT.run);
+        let drive = Drive::new(speeds, None, false, |id| if id == GRAVITY_MULTIPLIER { gravity } else { 1.0 }, None);
+        let mover = Mover { gravity: drive.weight(), pull: drive.weight(), grip: drive.grip, ..Mover::new(half, height) };
+        Walker { mover, drive }
+    }
+}
+
 /// Walk `way` with the mover, a frame at a time, from the ground under `from`.
-fn walk(world: &impl TriangleSource, from: Vec3, way: &[Vec3]) -> Walked {
-    let mover = Mover::new(crate::play::PLAYER_HALF_WIDTH, crate::play::PLAYER_HEIGHT);
+fn walk(world: &impl TriangleSource, Walker { mover, drive }: &Walker, from: Vec3, way: &[Vec3]) -> Walked {
     let mut body = Body { position: from + Vec3::Y * 0.3, ..Default::default() };
     for _ in 0..60 {
         if body.grounded {
@@ -59,16 +81,16 @@ fn walk(world: &impl TriangleSource, from: Vec3, way: &[Vec3]) -> Walked {
         mover.advance(&mut body, Vec3::ZERO, FRAME, world);
     }
     let (mut seconds, mut slide) = (0.0, None::<Vec3>);
-    let mut velocity = Vec3::ZERO;
+    let (mut velocity, mut top) = (Vec3::ZERO, body.position.y);
     let mut way = way.iter().copied();
-    let Some(mut corner) = way.next() else { return Walked { at: body.position, missed: None, seconds, body } };
+    let Some(mut corner) = way.next() else { return Walked { at: body.position, missed: None, seconds, body, top } };
     let (mut nearest, mut nearest_at) = (f32::MAX, 0.0);
     loop {
         let mut left = Vec3::new(corner.x - body.position.x, 0.0, corner.z - body.position.z);
         while left.length() <= REACHED {
             let Some(next) = way.next() else {
                 let missed = ((corner.y - body.position.y).abs() > END_HEIGHT).then_some(corner);
-                return Walked { at: body.position, missed, seconds, body };
+                return Walked { at: body.position, missed, seconds, body, top };
             };
             (corner, nearest, nearest_at) = (next, f32::MAX, seconds);
             left = Vec3::new(corner.x - body.position.x, 0.0, corner.z - body.position.z);
@@ -77,7 +99,7 @@ fn walk(world: &impl TriangleSource, from: Vec3, way: &[Vec3]) -> Walked {
             (nearest, nearest_at) = (left.length(), seconds);
         }
         if seconds - nearest_at > STUCK_AFTER || body.position.y < from.y - 500.0 {
-            return Walked { at: body.position, missed: Some(corner), seconds, body };
+            return Walked { at: body.position, missed: Some(corner), seconds, body, top };
         }
         // As the world session moves the figure (`play.rs`), its run held toward the corner.
         let target = left.clamp_length_max(RUN_SPEED * FRAME) / FRAME;
@@ -92,7 +114,7 @@ fn walk(world: &impl TriangleSource, from: Vec3, way: &[Vec3]) -> Walked {
         } else {
             slide = None;
             if body.grounded {
-                velocity = slope_velocity(velocity, target, body.ground, FRAME, &Drive::ON_FOOT);
+                velocity = slope_velocity(velocity, target, body.ground, FRAME, drive);
             } else {
                 velocity = air_velocity(velocity, target, AIR_DRAG, FRAME);
                 body.fall_speed -= AIR_DRAG * body.fall_speed * FRAME;
@@ -106,6 +128,7 @@ fn walk(world: &impl TriangleSource, from: Vec3, way: &[Vec3]) -> Walked {
             }
         }
         seconds += FRAME;
+        top = top.max(body.position.y);
         log::trace!(target: "nav", "at {:.3?} grounded {} sliding {} ground {:.2?} slope {:.2?} to {corner:.2?}", body.position, body.grounded, body.sliding, body.ground, body.slope);
     }
 }
@@ -152,7 +175,7 @@ fn floors(grid: &Grid, at: Vec3, radius: f32) -> Vec<(u32, Vec3)> {
 pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let mut numbers = Vec::new();
     let (mut goals, mut random, mut save) = (Vec::new(), None, None);
-    let mut looks = Vec::new();
+    let (mut looks, mut lands, mut runs, mut gravity) = (Vec::new(), Vec::new(), Vec::new(), 1.0);
     let mut it = args.iter();
     let place_of = |v: &[f32]| (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]));
     while let Some(a) = it.next() {
@@ -164,16 +187,25 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
                 _ => anyhow::bail!(USAGE),
             },
             "look" => looks.push(place_of(&some(3)).ok_or_else(|| anyhow::anyhow!(USAGE))?),
+            "land" => lands.push(place_of(&some(3)).ok_or_else(|| anyhow::anyhow!(USAGE))?),
+            "run" => {
+                let ends = (place_of(&some(3)), place_of(&some(3)));
+                runs.push(ends.0.zip(ends.1).ok_or_else(|| anyhow::anyhow!(USAGE))?);
+            }
+            "gravity" => gravity = *some(1).first().ok_or_else(|| anyhow::anyhow!(USAGE))?,
             "save" => save = it.next().cloned(),
             n => numbers.push(n.parse::<f32>().map_err(|_| anyhow::anyhow!(USAGE))?),
         }
     }
     let [world_id, x, y, z] = numbers[..] else { anyhow::bail!(USAGE) };
     let from = Vec3::new(x, y, z);
+    let formulas = crate::units::table(&fs, "ClientData://DB/GameFormula.tbl").and_then(|t| Formulas::from_tbl(&t).ok());
+    let shape = formulas.map_or((crate::play::PLAYER_HALF_WIDTH, crate::play::PLAYER_HEIGHT), |f| player_box(&f));
     let mut ground = Ground::new(fs, world_id as u32).ok_or_else(|| anyhow::anyhow!("no world {world_id}"))?;
 
     let mut places = goals.clone();
     places.push(from);
+    places.extend(lands.iter().copied().chain(runs.iter().flat_map(|r| [r.0, r.1])));
     if let Some((_, r)) = random {
         places.extend([from - Vec3::new(r, 0.0, r), from + Vec3::new(r, 0.0, r)]);
     }
@@ -205,6 +237,12 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let world = ground.triangles();
     let mut search = new_search();
     looks.iter().for_each(|at| look(&grid, &world, *at));
+    let walker = Walker::new(shape, gravity);
+    lands.iter().for_each(|at| land(&world, &walker, *at));
+    for &(a, b) in &runs {
+        let w = walk(&world, &walker, a, &[b]);
+        tell(&format!("the run from {} to {}, up to {:.2}", place(a), place(b), w.top), &w);
+    }
 
     for &to in &goals {
         println!("{} to {}: {:.1} m in a straight line", place(from), place(to), from.distance(to));
@@ -214,11 +252,11 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
         match way {
             Ok(way) => {
                 println!("  planned in {took:.1} ms: {:.1} m, {} corners: {}", length(from, &way), way.len(), way.iter().map(|c| place(*c)).collect::<Vec<_>>().join(" "));
-                tell("the way", &walk(&world, from, &way));
+                tell("the way", &walk(&world, &walker, from, &way));
             }
             Err(e) => println!("  no way ({took:.1} ms): {e}"),
         }
-        tell("the straight line", &walk(&world, from, &[to]));
+        tell("the straight line", &walk(&world, &walker, from, &[to]));
     }
 
     let Some((pairs, radius)) = random else { return Ok(()) };
@@ -239,7 +277,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
         let took = start.elapsed().as_secs_f32() * 1000.0;
         plans += took;
         slowest = slowest.max(took);
-        straight += usize::from(walk(&world, a, &[b]).missed.is_none());
+        straight += usize::from(walk(&world, &walker, a, &[b]).missed.is_none());
         let way = match way {
             Ok(way) => way,
             Err(e) => {
@@ -248,7 +286,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
                 continue;
             }
         };
-        let w = walk(&world, a, &way);
+        let w = walk(&world, &walker, a, &way);
         match w.missed {
             None => {
                 arrived += 1;
@@ -273,7 +311,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
         let flat = |f: &Vec3| (f.x - to.x).hypot(f.z - to.z) + (f.y - to.y).abs();
         let Some(a) = ours.iter().map(|f| f.1).min_by(|a, b| flat(a).total_cmp(&flat(b))).filter(|a| flat(a) < 8.0) else { continue };
         cut += 1;
-        if grid.way(&mut search, a, to) == Err(NoWay::CutOff) && walk(&world, a, &[to]).missed.is_none() {
+        if grid.way(&mut search, a, to) == Err(NoWay::CutOff) && walk(&world, &walker, a, &[to]).missed.is_none() {
             reached += 1;
             println!("  not joined, yet walked: {} to {}", place(a), place(to));
         }
@@ -330,9 +368,62 @@ fn look(grid: &Grid, world: &impl TriangleSource, at: Vec3) {
     }
 }
 
+/// Drop the mover at `at` and tell where it comes to rest.
+fn land(world: &impl TriangleSource, Walker { mover, .. }: &Walker, at: Vec3) {
+    let (mut body, mut slide) = (Body { position: at, ..Default::default() }, Vec3::ZERO);
+    for _ in 0..300 {
+        if body.sliding {
+            mover.slide(&mut body, &mut slide, Vec3::ZERO, FRAME, world);
+        } else {
+            slide = Vec3::ZERO;
+            mover.advance(&mut body, Vec3::ZERO, FRAME, world);
+        }
+    }
+    let (p, under) = (body.position, floor_under(world, body.position + Vec3::Y, 10.0));
+    let (n, over) = (body.ground, under.map_or(f32::NAN, |y| p.y - y));
+    let footing = Walked { at: p, missed: None, seconds: 0.0, body, top: p.y }.footing();
+    println!(
+        "  dropped at {}: rests at ({:.3}, {:.3}, {:.3}), {footing} (normal {n:.3?}), {over:.3} m over the ground under its middle",
+        place(at), p.x, p.y, p.z
+    );
+}
+
 fn tell(what: &str, w: &Walked) {
     match w.missed {
         None => println!("  {what}: arrives at {} after {:.1} s", place(w.at), w.seconds),
         Some(c) => println!("  {what}: stuck at {} after {:.1} s, going to {}, {}", place(w.at), w.seconds, place(c), w.footing()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collision::Triangle;
+
+    /// A floor with a ledge `high` across it at x 0.
+    struct Ledge(f32);
+
+    impl TriangleSource for Ledge {
+        fn triangles_in_box(&self, _: Vec3, _: Vec3, out: &mut Vec<Triangle>) {
+            let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+            let h = self.0;
+            let quads = [
+                [at(-50.0, 0.0, -50.0), at(-50.0, 0.0, 50.0), at(0.0, 0.0, 50.0), at(0.0, 0.0, -50.0)],
+                [at(0.0, h, -50.0), at(0.0, h, 50.0), at(50.0, h, 50.0), at(50.0, h, -50.0)],
+                [at(0.0, 0.0, -50.0), at(0.0, 0.0, 50.0), at(0.0, h, 50.0), at(0.0, h, -50.0)],
+            ];
+            out.extend(quads.iter().flat_map(|[a, b, c, d]| [[*a, *b, *c], [*a, *c, *d]]));
+        }
+    }
+
+    #[test]
+    fn a_run_takes_a_ledge_at_any_angle_up_to_a_step() {
+        let walker = Walker::new((crate::play::PLAYER_HALF_WIDTH, crate::play::PLAYER_HEIGHT), 0.8);
+        for degrees in [0.0f32, 30.0, 60.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let (from, to) = (Vec3::new(-5.0 * cos, 0.0, -5.0 * sin), Vec3::new(4.0 * cos, 0.0, 4.0 * sin));
+            let climbs = |high: f32| walk(&Ledge(high), &walker, from, &[to + Vec3::Y * high]).missed.is_none();
+            assert!(climbs(0.3) && climbs(0.85) && !climbs(1.4), "{degrees} degrees off");
+        }
     }
 }
