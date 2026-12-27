@@ -932,8 +932,8 @@ impl WindowTree {
         }
     }
 
-    /// Whether the mouse is inside `id` (`FUN_1400d0f30`'s `+0x1c` bit 0x80): in its rect, and in its parent's client
-    /// rect unless it is `NoClip`.
+    /// Whether the mouse is inside `id` (`FUN_1400d0f30`'s `+0x1c` bit 0x80): in its rect, and unless it is `NoClip` where
+    /// its parent lets it have the mouse ([`WindowTree::child_reached`]).
     pub(crate) fn mouse_inside(&self, mut id: WindowId, x: f32, y: f32) -> bool {
         loop {
             let Some(w) = self.get(id) else { return false };
@@ -942,7 +942,8 @@ impl WindowTree {
             }
             match w.parent {
                 Some(p) if !w.no_clip => {
-                    if !self.get(p).is_some_and(|w| w.client.contains(x, y)) {
+                    let relative = w.relative_to_client;
+                    if relative && !self.get(p).is_some_and(|w| w.client.contains(x, y)) {
                         return false;
                     }
                     id = p;

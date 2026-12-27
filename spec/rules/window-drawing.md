@@ -106,11 +106,15 @@ of the 7484 frames) or leave it out (583); none has `"0"` `[data]`. Two of those
 | 1 | transform | `+0x58` |
 | 2 | clip rect | `+0x60` replaces it, `+0x68` intersects it |
 | 4 | depth | `+0x90(n)` raises it by `n`, `+0x88` starts a new layer |
-| 0x10 | opacity | `+0xb8` |
+| 8 | saturation | `+0x98` sets it, `+0xa0` multiplies it (`0x140285a40`, `0x140285a50`) |
+| 0x10 | tint, its alpha the opacity | `+0xa8` sets it, the colour halved (`0x140285a70`), `+0xb0` multiplies it (`0x140285ae0`); `+0xb8` the opacity |
 
 `+0x40` is `FUN_1402849e0`, `+0x48` `FUN_140284c30`. Bit 4's state is a number that `+0x80` sets (0 to 1), a layer and a depth.
 `+0x90` (`FUN_140285a30`) adds to the depth. `+0x88` (`FUN_140285a00`) counts one up in the renderer itself (`+0x188`), which no
 restore undoes, takes the count as the layer, and sets the depth to 0.
+
+**A sprite's colour.** `FUN_140286030` multiplies the tint by the colour the sprite is drawn in (its frame's times its caller's), holds the product in 0 to 1 and packs it into
+bytes; `SpriteVS` doubles its red, green and blue. As the tint is kept halved, a texel is brightened to twice its colour at most, whatever the colour says: `Spell4Runner.tbl` 7 has a green of 255.
 
 ## 4. Clipping `[code]`
 
@@ -118,6 +122,15 @@ restore undoes, takes the count as the layer, and sets the depth to 0.
 when the window has `NoClip` (flag bit 16) and its second argument is 0. In `FUN_1400cf460` the window's class paint
 and text, and the children with `RelativeToClient` (bit 8), are clipped to the client rect as well. The children of a
 `NoClip` window are clipped to it.
+
+**The mouse** `[unproven]`. The code reads as going by the client rect for every child, `RelativeToClient` or not: `FUN_1400d0f30` gives a child without `NoClip` the mouse only with bit
+0x40 of its parent's `+0x1c` (`0x1400d1011`), which it sets when the mouse is in `+0x2cc`..`+0x2d8` (`0x1400d111d`), the window less its template's margins (`FUN_1400cb960`, the only
+writer). A press asks for the bit that follows from it (`FUN_140130ce0`, `FUN_1400d2120`). By that a child without `RelativeToClient` would be dead where it stands on its parent's border: the
+lowest 15 and the rightmost 10 pixels of the "Got it!" of the stock `TutorialForm_Large`, and most of its "Don't show any tutorials". The real client was seen to have no such dead part
+(the owner, 2026-12-26), so something in this reading is missing; the loader (`0x1400f6d60`) and both callers of the walk (`0x1400e6fca`, `0x1401578b1`) do not explain it.
+**Openstar deviates on purpose**: a child has the mouse where it is drawn, in the client rect with `RelativeToClient` and in its parent's whole rect without.
+
+The walk is made once a frame, after the drawing (`FUN_14003e110` for the screens before the world, `0x1403ebfa0` in it), so a window that comes up under a resting mouse has it `[code]`.
 
 ## 5. Depth
 

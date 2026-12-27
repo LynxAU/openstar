@@ -906,13 +906,9 @@ fn realm_incoming(incoming: Incoming, tx: &Sender<NetEvent>) -> Vec<InnerFrame> 
             emit(tx, NetEvent::MovementControl(m));
         }
         AnyMessage::UnitCommands(c) => emit(tx, NetEvent::EntityCommand(c)),
-        // Out of the world for the character screen: it asks for the characters as it is made (`FUN_1403b6a80`,
-        // `FUN_140020bc0`).
+        // The character screen asks for the characters, once it is made (spec 0x0594 "Behaviour"): not here.
         AnyMessage::LeaveWorld(m) => {
-            if Failure::left_world(m.to_character_select, m.reason.into()).is_none() {
-                reply(frame_of(&CharacterListRequest {}));
-                emit(tx, NetEvent::Log("<- LeaveWorld (0x0594), -> CharacterListRequest (0x07E0)".into()));
-            }
+            emit(tx, NetEvent::Log("<- LeaveWorld (0x0594)".into()));
             emit(tx, NetEvent::Message(Box::new(AnyMessage::LeaveWorld(m))));
         }
         AnyMessage::CharacterSelectFail(f) => {

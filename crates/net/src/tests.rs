@@ -461,17 +461,13 @@ fn picking_another_realm_leaves_with_its_redirect() {
 }
 
 #[test]
-fn a_logout_asks_for_the_characters_again() {
+fn a_logout_leaves_asking_for_the_characters_to_the_character_screen() {
     use openstar_protocol::wire::LeaveWorld;
-    let (tx, _rx) = mpsc::channel();
-    let leave = |to_character_select, reason| {
-        let m = AnyMessage::LeaveWorld(LeaveWorld { to_character_select, reason });
-        realm_incoming(Incoming::Message(Box::new(m)), &tx)
-    };
-    let replies = leave(true, 0);
-    assert_eq!(replies[0].opcode().unwrap(), CharacterListRequest::OPCODE);
-    // Idle too long, and to the error screen: nothing yet.
-    assert!(leave(true, 7).is_empty() && leave(false, 0).is_empty());
+    let (tx, rx) = mpsc::channel();
+    let leave = AnyMessage::LeaveWorld(LeaveWorld { to_character_select: true, reason: 0 });
+    // Asked for at once, the server's list has the time of the logout before.
+    assert!(realm_incoming(Incoming::Message(Box::new(leave)), &tx).is_empty());
+    assert!(rx.try_iter().any(|e| matches!(e, NetEvent::Message(m) if matches!(*m, AnyMessage::LeaveWorld(_)))));
 
     let mut c = Conn::new(Pipe::default(), ConnState::World);
     send_or_log(&mut c, frame_of(&CharacterListRequest {})).unwrap();

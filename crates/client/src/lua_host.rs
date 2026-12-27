@@ -1236,6 +1236,8 @@ impl LuaHost {
             if let Some((x, y)) = self.mouse {
                 under.borrow_mut().mouse_move(x, y);
             }
+        } else if self.mouse.is_some() {
+            under.borrow_mut().refresh_hover();
         }
     }
 
