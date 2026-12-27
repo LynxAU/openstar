@@ -2287,6 +2287,7 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 if let Some(w) = t.get_mut(this.0) {
                     w.shown = false;
                 }
+                t.interrupt(this.0, false);
                 t.sound(this.0, |s| &s.close);
                 t.push_event("WindowClosed", this.0, Vec::new());
             }
@@ -2298,6 +2299,9 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         with_tree(lua, |t, _| {
             if let Some(w) = t.get_mut(this.0) {
                 w.shown = true;
+                if w.interrupt_control {
+                    t.interrupt(this.0, true);
+                }
             }
             t.sound(this.0, |s| &s.invoke);
             let root = t.root_of(this.0);
@@ -2782,11 +2786,11 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         "PauseAnim",
         "SetAnimElapsedTime",
         "SetAnimPlaybackRate",
-        "ClearInterrupt",
-        "SetInterrupt",
     ] {
         stub(m, "Window", name);
     }
+    m.add_method("SetInterrupt", |lua, this, ()| with_tree(lua, |t, _| t.interrupt(this.0, true)));
+    m.add_method("ClearInterrupt", |lua, this, ()| with_tree(lua, |t, _| t.interrupt(this.0, false)));
     m.add_method("IsAnimPlaying", |_, _, _: Variadic<Value>| Ok(false));
     m.add_method("GetAnimElapsedTime", |_, _, _: Variadic<Value>| Ok(0.0));
     m.add_method("GetFrame", |lua, _, _: Variadic<Value>| {

@@ -86,11 +86,11 @@ impl Default for CameraSettings {
 /// What the player does to the camera this frame.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Steer {
-    /// MouseTurn is down: the mouse turns the figure and the camera.
+    /// MouseTurn is down, or automatic mouse mode on: the mouse turns the figure and the camera.
     pub turning: bool,
     /// MouseLook is down: the mouse looks around the figure.
     pub looking: bool,
-    /// The turn keys: 1 left, -1 right.
+    /// The turn keys: 1 left, -1 right, 0 where they strafe.
     pub keys: f32,
     /// The look keys, CameraUp to CameraRight: x 1 up, -1 down, y 1 left, -1 right.
     pub look_keys: Vec2,
@@ -244,7 +244,7 @@ impl WorldCamera {
         let look = Vec2::new(up * MOUSE_PITCH, -mouse.x);
         let looking = s.looking && !s.turning;
         let rate = KEY_RATE * set.turn_keyboard;
-        let keys = if s.turning { 0.0 } else { s.keys * rate };
+        let keys = s.keys * rate;
         // `camera.invertMouse` turns the look keys round too.
         let mut look_keys = s.look_keys * Vec2::new(if set.invert_mouse { -rate } else { rate }, rate);
         if s.turning {

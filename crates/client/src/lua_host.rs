@@ -1063,9 +1063,17 @@ impl LuaHost {
     /// Whether the mouse is over a window: one of the in-game UI's, or anything while the Options screen or the store
     /// covers the world.
     pub fn mouse_over_window(&self) -> bool {
-        self.tree.borrow().hover().is_some()
-            || self.options.as_ref().is_some_and(|o| o.visible())
-            || self.store.as_ref().is_some_and(|s| s.visible())
+        self.tree.borrow().hover().is_some() || self.covers_world()
+    }
+
+    /// Whether the Options screen or the store covers the world.
+    pub fn covers_world(&self) -> bool {
+        self.options.as_ref().is_some_and(|o| o.visible()) || self.store.as_ref().is_some_and(|s| s.visible())
+    }
+
+    /// Whether a window of the in-game UI wants the mouse ([`WindowTree::interrupts`]).
+    pub fn interrupts(&self) -> bool {
+        self.tree.borrow().interrupts()
     }
 
     /// The console variables.

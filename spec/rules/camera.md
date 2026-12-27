@@ -16,6 +16,9 @@ client_functions:
   - FUN_1402f02e0
   - FUN_1402f80c0
   - FUN_1402fc550
+  - FUN_14055a260
+  - FUN_14055a370
+  - FUN_14055a3f0
   - FUN_1405767d0
   - FUN_1405787d0
   - FUN_1405b5070
@@ -83,6 +86,33 @@ The world holds the camera at `world + 0x71a0`; offsets below are the camera's u
   turn keys' speed and with their ease, the pitch as fast as the yaw. `camera.invertMouse` swaps up and down. Nothing is
   folded for them, and the figure stays as it is. `[code]` `InputMap_Base.xml` binds no key to them. `[data]`
 - The input manager captures the mouse while either is down (`FUN_1404d7830`). `[code]`
+
+### 2.1 Automatic mouse mode (`world + 0x7330`, `FUN_14055a3f0`, `FUN_14055a260`)
+
+With one of the `player.mouseLookWhile*` console variables on (all off by default; four of them are the mouse look
+boxes of the Options screen) the mouse turns the figure with no button held.
+
+- **What asks for it** (`+4`, worked out each frame by `FUN_14055a3f0`): `mouseLookWhileMoving` with the player's
+  state 0x2, or that of what they ride; `mouseLookWhileIdle` without it; `mouseLookWhileCombat` with the player in
+  combat (`unit + 0x2ac`). `[code]`
+- **What holds it off** (`FUN_14055a260`), each by itself: the game's window not having the focus; a cinematic or
+  another state over the world's (`world + 0x28` of 4); a pending placement of kind 4, 7 or 8 (`FUN_1403a1600`)
+  without `mouseLookWhilePositionalAOESpell`; and without `mouseLookWhileUI`, a window that wants the mouse or
+  `*0x140c659f0` set, which was not followed. `[code]`
+- **A window wants the mouse** (`ui + 0xd00`, a set of windows) once `Invoke` opens one whose form has
+  `InterruptControl` (`+0x290` bit 34; `FUN_1400ca060`) or a script calls `SetInterrupt` on it, until it closes, ends
+  or `ClearInterrupt` is called. `Show` does neither. `[code]` 67 stock forms have the attribute: the bag, the vendor,
+  the dialog and the like. `[data]`
+- **ExplicitMouseLook** (118, Ctrl and the key left of 1) turns it off when it is on, and lets it be again on the next
+  press (`+8` 2). **ExplicitMouseLookHold** (205, that key alone) holds it off while down (`+0xc` 2), until the focus
+  goes or a window that wanted the mouse is gone. Neither turns it on. `[code][data]`
+- **While it is on** the mouse is captured and turns the base as MouseTurn does, whatever button is down
+  (`FUN_1404d7830`, `FUN_140641350`); both buttons do not run forward (`FUN_1404daac0`); the turn keys strafe, but for
+  `mouseLookWhileIdle` without `mouseLookWhileMoving`, and without `mouseLookWhileCombat` in combat, where they turn
+  (`FUN_1404dac20`, `FUN_14055a370`). The bindings are looked up with context bit 0x1000, a click on a unit targets
+  it, and Interact prefers the target to what is near ([key-bindings.md](key-bindings.md) §6.10,
+  [interaction.md](interaction.md) §2). `[code]`
+- `player.mouseLookCrosshair` (on by default) is read by nothing in the binary but the console. `[code]`
 
 ## 3. The figure's facing (`FUN_1403a25c0`, `FUN_14062b9f0`)
 
@@ -206,6 +236,8 @@ What plays on it:
 Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the near and far heights of a model
 (players have none). **PROVISIONAL**:
 
+- in automatic mouse mode no window hears the mouse's presses and wheel; no spell waits for its place to be picked, so
+  `mouseLookWhilePositionalAOESpell` does nothing; a passenger does not move;
 - an effect of type 2 on the vehicle the player rides does not play, nor one that finds its seven channels taken;
 - the camera of a passenger does not lean with the vehicle;
 - a sphere is swept instead of the box, sized for our near plane (0.25 m) in a 16:9 window;

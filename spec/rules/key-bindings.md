@@ -760,12 +760,12 @@ The sort is `FUN_1401d3110`; whether it is stable is not known.
   actions by name or by position.
 - The `EventType` parser of the `+0x1b0` loader, and whether the wheel's buttons press with `can_hold` 0.
 - What `FUN_140466b90`, `FUN_14039e1a0`, the unit flag `+0x24 & 1`, `+0x54` and the actor's
-  vtable `+0x108` test in the targeting (§6.10), and what automatic mouse mode (`FUN_14055a260`) depends on beyond
-  `DAT_140c635f0 + 0x40 & 0x2000`.
+  vtable `+0x108` test in the targeting (§6.10). (Automatic mouse mode, `FUN_14055a260`, is in
+  [camera.md](camera.md) §2.1.)
 - What the held-flag timers of §6.6 (GameFormula 493) change in §6.7's directions, and the name of the bool
   console variable at `0x140c44a80` that walks while action 9 is down.
 - Escape's steps that touch `world + 0x6ce8`, `world + 0x6648` and `DAT_140c659f8 + 200` (§6.8): what those
-  states are, and what action 205 is.
+  states are. (Action 205 is ExplicitMouseLookHold, [camera.md](camera.md) §2.1.)
 - The flag at `*(world + 0x78) + 0x2ac` that stops a save, and the record `+0x84` the save tests: `FUN_1406f4860`
   does not write it, so for the Keybind addon's records it is whatever the stack held (Openstar tests the action's
   category). Action 33 is never cleaned of reserved keys; which action that is in `InputAction.tbl` is not checked.

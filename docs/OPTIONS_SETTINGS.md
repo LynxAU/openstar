@@ -79,7 +79,9 @@ Everything else depends on this layer. What the binary showed, and where it is b
   binary and not yet compared with the running client.
 - **Shake.** `camera.shake` has hits, dashes and spells move the camera (`camera_shake.rs`, `spec/rules/camera.md` §8).
 - **Lean.** `camera.lean` moves the camera to the inside of a turn made at a run.
-- **Not built.** The `player.mouseLook*` modes.
+- **Mouse look by itself.** `player.mouseLookWhileIdle`, `...Moving`, `...Combat` and `...UI` have the mouse turn the
+  figure with no button held (`spec/rules/camera.md` §2.1). `player.mouseLookWhilePositionalAOESpell` has nothing to act
+  on yet.
 
 **Graphics quality (done in part, `crates/client/src/graphics.rs`).**
 - **View distance.** `lod.viewDistance` is how far the world's tiles are streamed and the distance the fog closes. The
@@ -142,7 +144,7 @@ The rest of the table is still to do:
 
 | Area | Variables | What they would drive |
 |---|---|---|
-| Movement and mouse look | `player.mouseLookWhile*`, `player.clickToMove` | movement and input in `play.rs` and `world_input.rs`, following `spec/rules` |
+| Movement | `player.clickToMove` | movement and input in `play.rs` and `world_input.rs`, following `spec/rules` |
 
 Before wiring up each variable, confirm from the binary what its values mean: units, enum values, ranges. Mark
 anything not confirmed **PROVISIONAL**, as elsewhere.

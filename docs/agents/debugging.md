@@ -207,7 +207,7 @@ The renderer can be checked without anyone looking at the screen:
   capture a tooltip, a hovered window or an actor of the PreGame stage under the mouse.
 - `OPENSTAR_DRIVEN=1` is for a script that drives the window by messages it posts to it (`WM_MOUSEMOVE`, `WM_LBUTTONDOWN`,
   `WM_KEYDOWN`; `PrintWindow` with flag 3 takes the picture): the posted mouse stays on the PreGame stage although the real
-  one is elsewhere.
+  one is elsewhere, and automatic mouse mode (`spec/rules/camera.md` §2.1) works without the focus.
 - `OPENSTAR_DRIVE=<file>` runs the lines another program appends to that file in the window client once a world is in
   (`drive.rs`), and logs what they give to the target `drive`: `lua <code>` (`lua return ...` prints), `pos` (with the state, mode and
   velocity the server is told), `near [<n>]` (the units

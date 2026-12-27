@@ -1072,6 +1072,7 @@ impl WindowTree {
             if let Some(w) = self.get_mut(id) {
                 w.shown = false;
             }
+            self.interrupt(id, false);
             self.sound(id, |s| &s.close);
             self.push_event("WindowClosed", id, vec![]);
             closed = true;
@@ -1767,7 +1768,10 @@ mod tests {
         tree.get_mut(b).unwrap().shown = false;
         tree.get_mut(deco).unwrap().escapable = true;
         tree.take_events();
+        tree.interrupt(a, true);
+        assert!(tree.interrupts());
         assert!(tree.close_escapable());
+        assert!(!tree.interrupts(), "a closed window wants the mouse no more");
         let closed: Vec<_> = names(&mut tree).into_iter().filter(|(e, _)| e == "WindowClosed").map(|(_, n)| n).collect();
         // The hidden one stays as it was and raises nothing; the root, not escapable, stays shown.
         assert_eq!(closed, ["A", "Deco"]);

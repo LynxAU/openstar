@@ -1,5 +1,5 @@
-//! `spec/rules/camera.md` §8: what moves the player's camera besides their hand. The shake of a hit, and the lean into a
-//! turn at a run.
+//! `spec/rules/camera.md` §2.1 and §8: when the mouse turns the camera with no button held, and what moves the camera
+//! besides the player's hand: the shake of a hit, and the lean into a turn at a run.
 
 use std::f32::consts::TAU;
 
@@ -19,6 +19,64 @@ const LEAN_RATE: f32 = 4.0;
 /// Times a second it halves without one: the rate the body turns at, slower in the water.
 const REST_RATE: f32 = 32.0;
 const REST_RATE_SWIMMING: f32 = 8.0;
+
+/// `player.mouseLookWhile*`: when the mouse turns the figure and the camera with no button held.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AutoLookSettings {
+    pub idle: bool,
+    pub moving: bool,
+    pub combat: bool,
+    /// `mouseLookWhileUI`: also while a window wants the mouse.
+    pub ui: bool,
+}
+
+impl AutoLookSettings {
+    /// Whether the turn keys still turn the figure in automatic mouse mode, where they strafe otherwise
+    /// (`FUN_14055a370`): with it on for standing alone.
+    pub fn keys_turn(&self, in_combat: bool) -> bool {
+        self.idle && !self.moving && !(self.combat && in_combat)
+    }
+}
+
+/// Automatic mouse mode (`world + 0x7330`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AutoLook {
+    /// A window wants the mouse (`+0`).
+    interrupted: bool,
+    /// What the player does asks for it (`+4`).
+    due: bool,
+    /// ExplicitMouseLook has it off until it is pressed again (`+8`).
+    off: bool,
+    /// ExplicitMouseLookHold has it off while it is down (`+0xc`).
+    held_off: bool,
+}
+
+impl AutoLook {
+    /// A frame (`FUN_14055a3f0`): `interrupted` while a window wants the mouse, `focused` while the game has the keys, and
+    /// whether the player moves and is in combat.
+    pub fn update(&mut self, set: &AutoLookSettings, interrupted: bool, focused: bool, moving: bool, in_combat: bool) {
+        let was_interrupted = std::mem::replace(&mut self.interrupted, interrupted);
+        self.due = set.moving && moving || set.idle && !moving || set.combat && in_combat;
+        if was_interrupted || !focused {
+            self.held_off = false;
+        }
+    }
+
+    /// Whether it is on (`FUN_14055a260`), the game having the keys.
+    pub fn is_on(&self, set: &AutoLookSettings) -> bool {
+        !self.held_off && (set.ui || !self.interrupted) && !self.off && self.due
+    }
+
+    /// ExplicitMouseLook (118): off if it is on, and no longer off if it was.
+    pub fn toggle(&mut self, set: &AutoLookSettings) {
+        self.off = !self.off && self.is_on(set);
+    }
+
+    /// ExplicitMouseLookHold (205) went down or up.
+    pub fn hold(&mut self, down: bool, set: &AutoLookSettings) {
+        self.held_off = down && (self.held_off || self.is_on(set));
+    }
+}
 
 /// The sequence the camera plays when the player is hit with `strength`, the hit's flash
 /// ([`crate::highlight::hit_strength`]; `FUN_14045e9e0`).
@@ -48,6 +106,50 @@ mod tests {
     use std::f32::consts::PI;
 
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn the_mouse_turns_by_itself_as_asked() {
+        let set = AutoLookSettings { moving: true, combat: true, ..Default::default() };
+        let mut auto = AutoLook::default();
+        let mut on = |interrupted, moving, in_combat| {
+            auto.update(&set, interrupted, true, moving, in_combat);
+            auto.is_on(&set)
+        };
+        assert_eq!([on(false, false, false), on(false, true, false), on(false, false, true)], [false, true, true]);
+        assert!(!on(true, true, true), "a window wants the mouse");
+        let ui = AutoLookSettings { ui: true, ..set };
+        auto.update(&ui, true, true, true, false);
+        assert!(auto.is_on(&ui));
+        // Standing alone leaves the turn keys to turn.
+        let idle = AutoLookSettings { idle: true, ..Default::default() };
+        assert!(idle.keys_turn(true) && !set.keys_turn(false));
+        assert!(!AutoLookSettings { combat: true, ..idle }.keys_turn(true));
+    }
+
+    #[test]
+    fn its_keys_only_turn_it_off() {
+        let set = AutoLookSettings { moving: true, ..Default::default() };
+        let mut auto = AutoLook::default();
+        auto.toggle(&set);
+        auto.update(&set, false, true, true, false);
+        assert!(auto.is_on(&set), "a press while it was not on did nothing");
+        auto.toggle(&set);
+        assert!(!auto.is_on(&set));
+        auto.toggle(&set);
+        assert!(auto.is_on(&set));
+        auto.hold(true, &set);
+        assert!(!auto.is_on(&set));
+        auto.hold(false, &set);
+        assert!(auto.is_on(&set));
+        // Losing the keys, or a window that came and went, lets the held one go.
+        auto.hold(true, &set);
+        auto.update(&set, false, false, true, false);
+        assert!(auto.is_on(&set));
+        auto.hold(true, &set);
+        auto.update(&set, true, true, true, false);
+        auto.update(&set, false, true, true, false);
+        assert!(auto.is_on(&set));
+    }
 
     #[test]
     fn a_full_hit_shakes_the_most() {

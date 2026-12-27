@@ -152,7 +152,7 @@ built (spec §6.9, §6.10). What is left:
   nodes. DefaultAttack sends 0x00E3 as is. Left: walking to a unit out of reach, the path missions' rows (2, 28..35,
   74), the arrows Interact shows with no unit but a quest's, a challenge's and the nav point's (none is drawn yet), and the class's basic attack spell and its range.
 - **Unknown tests.** The visibility test `FUN_140466b90`, a few unit flags and the actor test of the tab target
-  are skipped, as is the mount redirect of `SetTarget`. Automatic mouse mode is always off.
+  are skipped, as is the mount redirect of `SetTarget`.
 - **The drop range.** With `player.stickyTargeting` off the client drops a target past GameFormula 1009's range.
 - **Motion bits.** Sitting, lying down and sprinting are not set; running is our run motion.
 - **Sound.** The target sounds (0x27, 0x5c) do not play.
@@ -170,6 +170,10 @@ built (spec §6.9, §6.10). What is left:
   (`camera_shake.rs`), and it leans into a turn at a run.
 - The look keys, CameraUp to CameraRight (41 to 44), turn the view about the figure as MouseLook does, at the turn keys'
   speed. The base map gives them no key; the Keybind window can.
+- With the Options screen's mouse look boxes (`player.mouseLookWhileIdle`, `...Moving` and `...Combat`) the mouse turns
+  the figure with no button held (automatic mouse mode, `spec/rules/camera.md` §2.1), except while a window that wants
+  the mouse is open. ExplicitMouseLook (118) and ExplicitMouseLookHold (205) turn it off. The box for positional spells
+  does nothing, as no spell waits here for its place to be picked.
 - Turning speed, inverted mouse and the field of view now come from their console variables (`play.rs`'s
   `PlaySettings`, docs/OPTIONS_SETTINGS.md). `input.cascadeModifiers`, `input.doubleClickTime` and
   `input.clickTime` still keep their defaults in the dispatch.

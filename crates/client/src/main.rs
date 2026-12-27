@@ -857,6 +857,7 @@ impl App {
             if let Some(drive) = &mut self.drive {
                 drive.tick(session, &self.lua, self.net.as_ref());
             }
+            session.set_covered(self.lua.interrupts(), self.lua.covers_world());
             session.tick(gfx, self.net.as_ref(), self.game.as_ref().map(|g| &*g.units));
             if let Some(game) = &mut self.game {
                 // The streamed tile's zone, so crossing into a tile reads nothing on this thread.
@@ -890,7 +891,7 @@ impl App {
                 }
                 let motion = session.player_motion();
                 game.units.set_player_motion(motion);
-                self.world_input.context = game.units.input_context(motion, false);
+                self.world_input.context = game.units.input_context(motion, session.auto_looking());
             }
             // Headless captures wait for the loading screen to go.
             let loading = session.is_loading() || session.awaits_first_cast();
@@ -1579,7 +1580,13 @@ impl ApplicationHandler for App {
                 // While a mouse look holds the cursor, its movement is not the UI's.
                 // Nor is anything while a cinematic has the picture. **PROVISIONAL**: the client only draws the windows no
                 // more; whether they still take the mouse was not read.
+                // **PROVISIONAL**: nor are its presses and its wheel in automatic mouse mode, where no window was aimed at.
+                let pressed = matches!(
+                    event,
+                    WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, .. } | WindowEvent::MouseWheel { .. }
+                );
                 let held = session.mouse_captured() && matches!(event, WindowEvent::CursorMoved { .. })
+                    || session.auto_looking() && pressed
                     || session.is_locked() && !matches!(event, WindowEvent::ModifiersChanged(_));
                 let ui_took = !held && self.lua.screen() == Screen::InGame && self.lua.window_event(&event);
                 let always = matches!(
@@ -2283,7 +2290,7 @@ fn target_action(
     use openstar_lua::targeting::{pick_tab_target, ClickOutcome, TargetAction};
     let outcome = match action {
         TargetAction::Select => {
-            units.select(settings.sticky_targeting, settings.mouse_turning(input), false);
+            units.select(settings.sticky_targeting, settings.mouse_turning(input), session.auto_looking());
             ClickOutcome::Done
         }
         TargetAction::MouseInteract => units.mouse_interact(),

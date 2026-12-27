@@ -71,6 +71,7 @@ use winit::event::WindowEvent;
 use crate::backdrop::CameraPose;
 use crate::renderer::GfxContext;
 use crate::scene::{ModelCue, Scene, UnitDraw, WeaponSequences, WeaponUse, SHEATH_SEQUENCES};
+use openstar_lua::openstar_rules::camera::{AutoLook, AutoLookSettings};
 use openstar_lua::openstar_rules::dash::{STATE_ROLL, STATE_ROLL_BACK, STATE_ROLL_RECOVERY};
 use openstar_lua::openstar_rules::death::SEQ_DEATH;
 use openstar_lua::openstar_rules::locomotion::{self, stance_one_shot, stance_sequence, BodyTurn, Stance, TurnPose};
@@ -121,6 +122,9 @@ const ACTION_CAMERA_RIGHT: u32 = 44;
 const ACTION_CAMERA_IN: u32 = 45;
 const ACTION_CAMERA_OUT: u32 = 46;
 const ACTION_MOUSE_LOOK: u32 = 47;
+/// They turn automatic mouse mode off: until the next press, and while it is down.
+const ACTION_EXPLICIT_MOUSE_LOOK: u32 = 118;
+const ACTION_EXPLICIT_MOUSE_LOOK_HOLD: u32 = 205;
 /// Down in the water (`0x1403a2de7`). No input map binds it.
 const ACTION_MOVE_DOWN: u32 = 150;
 /// Movement send interval until `ServerInstanceSettings` gives one.
@@ -180,6 +184,8 @@ const FORMULA_STAND_BLEND: u32 = 270;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlaySettings {
     pub camera: CameraSettings,
+    /// When the mouse turns the figure with no button held.
+    pub auto_look: AutoLookSettings,
     /// `player.moveSpeed` (0..2), which ToggleWalk cycles: 0 walks, 1 sprints, 2 runs (`FUN_1403a25c0` picks the
     /// walk gear for 0, `FUN_1403980a0` casts the sprint spell for 1). **PROVISIONAL**: 1 runs; the sprint spell is
     /// not cast.
@@ -196,6 +202,7 @@ impl Default for PlaySettings {
     fn default() -> Self {
         PlaySettings {
             camera: CameraSettings::default(),
+            auto_look: AutoLookSettings::default(),
             move_speed: MOVE_SPEED_RUN,
             walk: WalkSettings::default(),
             double_tap_to_dash: true,
@@ -207,13 +214,17 @@ impl Default for PlaySettings {
 impl PlaySettings {
     /// The variables a change of which is read again.
     pub fn affected_by(name: &str) -> bool {
-        const NAMES: [&str; 11] = [
+        const NAMES: [&str; 15] = [
             "camera.fovY",
             "camera.distanceMax",
             "camera.invertMouse",
             "camera.reorient",
             "camera.shake",
             "camera.lean",
+            "player.mouseLookWhileIdle",
+            "player.mouseLookWhileMoving",
+            "player.mouseLookWhileCombat",
+            "player.mouseLookWhileUI",
             "player.turningSpeedKeyboard",
             "player.turningSpeedMouse",
             "player.moveSpeed",
@@ -232,7 +243,14 @@ impl PlaySettings {
             Some(CVar::Number(n)) => *n as f32,
             _ => default,
         };
+        let on = |name: &str| matches!(cvars.value(name), Some(CVar::Bool(true)));
         PlaySettings {
+            auto_look: AutoLookSettings {
+                idle: on("player.mouseLookWhileIdle"),
+                moving: on("player.mouseLookWhileMoving"),
+                combat: on("player.mouseLookWhileCombat"),
+                ui: on("player.mouseLookWhileUI"),
+            },
             camera: CameraSettings {
                 fov_y_deg: num("camera.fovY", d.camera.fov_y_deg),
                 distance_max: num("camera.distanceMax", d.camera.distance_max),
@@ -511,8 +529,17 @@ pub struct WorldSession {
     hold: Vec<u32>,
     /// How long after `OPENSTAR_WORLD_CAST`'s first cast it does (`OPENSTAR_WORLD_HOLD=<keys>@<ms>`).
     hold_delay: Option<Duration>,
-    /// MouseTurn or MouseLook is down: the mouse moves the camera, not the cursor.
+    /// MouseTurn or MouseLook is down, or automatic mouse mode on: the mouse moves the camera, not the cursor.
     dragging: bool,
+    /// Automatic mouse mode, whether it is on, and what it goes by: whether a window wants the mouse or covers the world,
+    /// and whether the game has the keys.
+    auto_look: AutoLook,
+    auto_looks: bool,
+    interrupted: bool,
+    covered: bool,
+    focused: bool,
+    /// `OPENSTAR_DRIVEN`: a script has the keys, whoever has the focus.
+    driven: bool,
     cursor: Option<(f64, f64)>,
     /// The cursor's trail for the camera drag, which a put-back does not break (`CursorTrack`).
     cursor_track: crate::world_input::CursorTrack,
@@ -964,6 +991,12 @@ impl WorldSession {
                 })
                 .collect(),
             dragging: false,
+            auto_look: AutoLook::default(),
+            auto_looks: false,
+            interrupted: false,
+            covered: false,
+            focused: true,
+            driven: std::env::var_os("OPENSTAR_DRIVEN").is_some(),
             cursor: None,
             cursor_track: Default::default(),
             cursor_hold: None,
@@ -1309,7 +1342,57 @@ impl WorldSession {
         }
     }
 
-    /// Whether a mouse button holds the camera (the input manager's mouse look, `mgr + 0x6a874`).
+    /// Whether a window wants the mouse ([`openstar_ui::WindowTree::interrupts`]), and whether the Options screen or the
+    /// store covers the world.
+    pub fn set_covered(&mut self, interrupted: bool, covered: bool) {
+        (self.interrupted, self.covered) = (interrupted, covered);
+    }
+
+    /// Whether automatic mouse mode is on: the mouse turns the figure with no button held.
+    pub fn auto_looking(&self) -> bool {
+        self.auto_looks
+    }
+
+    /// Automatic mouse mode this frame (`FUN_14055a3f0`, `FUN_14055a260`), and the mouse with it.
+    ///
+    /// **PROVISIONAL**: `player.mouseLookWhilePositionalAOESpell` has nothing to hold off, as no spell waits for its place
+    /// to be picked here; what else holds it off (`0x140c659f0`) was not followed; and a passenger's vehicle does not
+    /// count as moving.
+    fn look_by_itself(&mut self, units: &openstar_lua::Units, input: &KeyBindings, locked: bool) {
+        let set = self.settings.auto_look;
+        let moving = self.state & 0x2 != 0;
+        let focused = self.focused || self.driven;
+        self.auto_look.update(&set, self.interrupted, focused, moving, self.in_combat(units));
+        let on = focused && !self.covered && !locked && !self.loading && self.auto_look.is_on(&set);
+        if on != self.auto_looks {
+            log::debug!("automatic mouse mode {}", if on { "on" } else { "off" });
+            self.auto_looks = on;
+            units.set_auto_look(on);
+            if !locked {
+                self.capture_mouse(input);
+            }
+            input.set_mouse_look(self.dragging);
+        }
+    }
+
+    fn in_combat(&self, units: &openstar_lua::Units) -> bool {
+        self.unit.and_then(|id| units.get(id).map(|u| u.in_combat)).unwrap_or(false)
+    }
+
+    /// The mouse is the camera's while a button or automatic mouse mode has it (`FUN_1404d7830`).
+    fn capture_mouse(&mut self, input: &KeyBindings) {
+        let down = |action| input.is_action_down(action);
+        self.dragging = self.auto_looks || down(ACTION_MOUSE_TURN) || down(ACTION_MOUSE_LOOK);
+        self.cursor_hold = if self.dragging { self.cursor_hold.or(self.cursor) } else { None };
+    }
+
+    /// Whether the turn keys strafe (`FUN_1404dac20`): MouseTurn is down, or automatic mouse mode does the turning.
+    fn turn_keys_strafe(&self, units: Option<&openstar_lua::Units>, mouse_turn: bool) -> bool {
+        let fights = units.is_some_and(|u| self.in_combat(u));
+        mouse_turn || self.auto_looks && !self.settings.auto_look.keys_turn(fights)
+    }
+
+    /// Whether the mouse holds the camera (the input manager's mouse look, `mgr + 0x6a874`).
     pub fn mouse_captured(&self) -> bool {
         self.dragging
     }
@@ -1429,10 +1512,10 @@ impl WorldSession {
     /// **PROVISIONAL**: what each does is ours; see the module comment.
     pub fn input_action(&mut self, ev: &ActionEvent, input: &KeyBindings) {
         match ev.action {
-            ACTION_MOUSE_TURN | ACTION_MOUSE_LOOK => {
-                self.dragging = input.is_action_down(ACTION_MOUSE_TURN) || input.is_action_down(ACTION_MOUSE_LOOK);
-                self.cursor_hold = if self.dragging { self.cursor_hold.or(self.cursor) } else { None };
-            }
+            ACTION_MOUSE_TURN | ACTION_MOUSE_LOOK => self.capture_mouse(input),
+            // The first is bound Click, which has no release.
+            ACTION_EXPLICIT_MOUSE_LOOK => self.auto_look.toggle(&self.settings.auto_look),
+            ACTION_EXPLICIT_MOUSE_LOOK_HOLD => self.auto_look.hold(ev.down, &self.settings.auto_look),
             // MoveForward and MoveBackward going down stop autorun (`FUN_1404d97a0`, `FUN_1404d9870`); the strafes
             // and turns do not.
             ACTION_MOVE_FORWARD | ACTION_MOVE_BACKWARD if ev.down => self.autorun = false,
@@ -1497,8 +1580,11 @@ impl WorldSession {
                 true
             }
             // Every key and button is let go with no action going up (`KeyBindings::release_all`).
-            WindowEvent::Focused(false) => {
-                (self.dragging, self.cursor_hold) = (false, None);
+            WindowEvent::Focused(focused) => {
+                self.focused = *focused;
+                if !focused {
+                    (self.dragging, self.cursor_hold) = (false, None);
+                }
                 false
             }
             _ => false,
@@ -1509,8 +1595,9 @@ impl WorldSession {
     /// screen's edge (the client captures the mouse meanwhile, `FUN_1404d7830`). Follow it with
     /// [`WorldSession::cursor_put_back`].
     pub fn cursor_strayed(&self) -> Option<(f64, f64)> {
-        // One put-back at a time: until it is heard of, the cursor is still reported where it strayed to.
-        if self.cursor_track.waiting() {
+        // One put-back at a time: until it is heard of, the cursor is still reported where it strayed to. And none in a
+        // window without the focus, whose cursor a script moves (`OPENSTAR_DRIVEN`).
+        if self.cursor_track.waiting() || !self.focused {
             return None;
         }
         let (hold, now) = (self.cursor_hold?, self.cursor?);
@@ -1571,6 +1658,9 @@ impl WorldSession {
         let cc = if locked { CcHold { no_move: true, no_turn: true } } else { cc };
         if locked {
             (self.dragging, self.cursor_hold, self.autorun) = (false, None, false);
+        }
+        if let (Some(units), Some(input)) = (units, &input) {
+            self.look_by_itself(units, input, locked);
         }
         let walk_span = crate::frame_profile::span("tick: walk");
         if !self.loading {
@@ -2400,11 +2490,14 @@ impl WorldSession {
         let held = |id: u32| (!dead && down(id)) as i32;
         let looks = |one: u32, other: u32| f32::from(down(one)) - f32::from(down(other));
         let (mouse_turn, mouse_look) = (held(ACTION_MOUSE_TURN), held(ACTION_MOUSE_LOOK));
-        let forward = held(ACTION_MOVE_FORWARD) | self.autorun as i32 | (mouse_turn & mouse_look);
+        // Not both buttons where the mouse turns by itself (`FUN_1404daac0`).
+        let both = mouse_turn & mouse_look & !self.auto_looks as i32;
+        let forward = held(ACTION_MOVE_FORWARD) | self.autorun as i32 | both;
         let ahead = forward - held(ACTION_MOVE_BACKWARD);
         let (left, right) = (held(ACTION_TURN_LEFT), held(ACTION_TURN_RIGHT));
-        // The turn keys strafe while the mouse does the turning (`FUN_1404dac20`).
-        let side = (held(ACTION_STRAFE_RIGHT) | (right & mouse_turn)) - (held(ACTION_STRAFE_LEFT) | (left & mouse_turn));
+        // The turn keys strafe while the mouse does the turning.
+        let strafe = self.turn_keys_strafe(units, mouse_turn != 0) as i32;
+        let side = (held(ACTION_STRAFE_RIGHT) | (right & strafe)) - (held(ACTION_STRAFE_LEFT) | (left & strafe));
         // Up in the water with the jump key, down with the other.
         let rise = if swims { (self.swimming.rise as i32 & held(ACTION_JUMP)) - held(ACTION_MOVE_DOWN) } else { 0 };
         let steered = ahead != 0 || side != 0 || left != right || rise > 0;
@@ -2426,10 +2519,10 @@ impl WorldSession {
         // Jump going down is refused while the figure may not move (`FUN_1404d9f20`).
         self.jump &= !cc.no_move;
         let steer = Steer {
-            turning: mouse_turn != 0,
+            turning: mouse_turn != 0 || self.auto_looks && !dead,
             // The dead only look around (PROVISIONAL).
             looking: mouse_look != 0 || (dead && self.dragging),
-            keys: if mouse_turn != 0 { 0.0 } else { (left - right) as f32 },
+            keys: if strafe != 0 { 0.0 } else { (left - right) as f32 },
             look_keys: Vec2::new(
                 looks(ACTION_CAMERA_UP, ACTION_CAMERA_DOWN),
                 looks(ACTION_CAMERA_LEFT, ACTION_CAMERA_RIGHT),

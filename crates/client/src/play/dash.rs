@@ -112,11 +112,12 @@ impl WorldSession {
         let input = units.key_bindings();
         let down = |id| input.is_action_down(id);
         let mouse_turn = down(ACTION_MOUSE_TURN);
+        let strafe = self.turn_keys_strafe(Some(units), mouse_turn);
         let keys = MoveKeys {
-            forward: down(ACTION_MOVE_FORWARD) || self.autorun || (mouse_turn && down(ACTION_MOUSE_LOOK)),
+            forward: down(ACTION_MOVE_FORWARD) || self.autorun || (mouse_turn && down(ACTION_MOUSE_LOOK) && !self.auto_looks),
             backward: down(ACTION_MOVE_BACKWARD),
-            left: down(ACTION_STRAFE_LEFT) || (mouse_turn && down(ACTION_TURN_LEFT)),
-            right: down(ACTION_STRAFE_RIGHT) || (mouse_turn && down(ACTION_TURN_RIGHT)),
+            left: down(ACTION_STRAFE_LEFT) || (strafe && down(ACTION_TURN_LEFT)),
+            right: down(ACTION_STRAFE_RIGHT) || (strafe && down(ACTION_TURN_RIGHT)),
         };
         let (double_tap, back) = (self.settings.double_tap_to_dash, self.settings.dash_backward);
         let Some(asked) = Asked::by_action(ev.action, ev.double_hold(), double_tap, keys, back) else { return };
