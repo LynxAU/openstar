@@ -142,6 +142,16 @@ fn spawn_posture(r: &RegisterWorldUnit) -> (u32, u32) {
     }
 }
 
+/// A unit and the sequence its emote has it stand in, 0 for none.
+#[derive(Debug, Clone)]
+pub struct Emoting {
+    pub creature: u32,
+    /// Its model's file: the display's, or a figure's body.
+    pub model: Option<String>,
+    pub emote: u32,
+    pub stands: u16,
+}
+
 /// What the world draws of a `Creature2DisplayInfo` row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DisplayModel {
@@ -1302,6 +1312,19 @@ impl Entities {
         if sequence != 0 || effect != 0 {
             self.emote_cues.push(EmoteCue::Once { unit, sequence, effect, seed: m.seed });
         }
+    }
+
+    /// What `unit` is drawn with and stands in by its emote, for the headless report ([`crate::headless_emotes`]).
+    pub fn emoting(&self, unit: u32, fs: &FileSystem) -> Option<Emoting> {
+        let tables = self.tables.as_ref()?;
+        let e = if Some(unit) == self.player { &self.player_look } else { self.units.get(&unit)? };
+        let model = match tables.displays.get(&e.display_id) {
+            Some(d) => Some(d.path.clone()),
+            None => tables.appearance(e).and_then(|(a, _)| crate::costume::resolve_body_path(fs, a.race, a.sex)),
+        };
+        let stands = tables.emotes.get(e.emote).filter(|_| e.posture == POSTURE_EMOTE).map_or(0, |r| r.stand);
+        // One that stands for a prop of the map has no model of its own.
+        Some(Emoting { creature: e.creature_id, model: model.filter(|_| e.prop.is_none()), emote: e.emote, stands })
     }
 
     /// What the emotes since the last call have to be played.
