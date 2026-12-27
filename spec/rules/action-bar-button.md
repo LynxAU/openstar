@@ -145,9 +145,17 @@ only shown while the player carries a potion (`RedrawPotions`) `[lua]`.
   same names with `_Red` for the second (the left one's is `_Izq1_Red`). Codes 3 and 4 are named.
 - **Place of a sprite** (`0x1406c63f9` to `0x1406c692f`). By itself it is centred in the line at its own width. After a
   prefix it starts a pixel after the text, in whole pixels, and the text is moved left by half the sprite's width plus one.
-  Its top is centred over the long font's line, and it reaches down to that line's end.
-- **No binding.** For an unknown action or an unbound slot the text is the constant at `0x140b39ff8`: a bullet (U+0095)
-  between two apostrophes.
+  Its top is centred over the long font's line, and it reaches down to that line's end. The art is 14 by 7 pixels, the top
+  of a mouse with one of its buttons filled. The real-client capture of 2026-12-26, a bar in automatic mouse mode, has the
+  left button's in red and the right one's in white, in the same place and size as Openstar's `[capture]`.
+- **No binding.** For an unknown action or an unbound slot the text is the constant at `0x140b39ff8`: U+0095 between two
+  apostrophes, in the long font as it has three characters `[code]`. 0x95 is the bullet in Windows-1252, so a bullet was
+  most likely meant. As a code point it is a control character: Uniscribe, which lays the text out
+  ([text-layout.md](text-layout.md)), gives it the space's glyph and no advance in the hotkey font, and each apostrophe 3
+  pixels `[measured]`. So the real client shows two short ticks 3 pixels apart `[capture]` (the real-client capture of
+  2026-12-26).
+  **DELIBERATE DEVIATION**, agreed with the owner on 2026-12-26: Openstar writes the bullet, U+2022, between the
+  apostrophes. The hotkey fonts' face, Segoe UI, has it.
 - **Font.** The long hotkey font for more than one character, else the short one.
 - **Place with `DrawShortcutBottom`.** Centred (text flags 1) in the bottom line of the client rect, as high as the
   **long** font's line whichever font the text takes. A mouse sprite moves the text left by half its width plus one.
@@ -466,7 +474,6 @@ the art shows while it is above 0, its frames from the start.
 
 - Of the check (§6.2) Openstar leaves out: the instance's and the zone's bans, the recent event (17), an item's level, reagents, costs in the vitals
   20 to 24, how the target moves, its immunities and group, duels between players, the angle and the line of sight, a ground reticle's place, and bonus charges.
-- Openstar writes nothing for an unbound key (§3.2).
 - `[unproven]` Which way the cooldown event of §8 goes; that it is the end is taken from the check and the art's names.
 - Not built, of §7 and §8: the pet and vehicle bars' jitter, the soft glow of failure 112, the premium banner, and the
   one runner whose prerequisite needs type 92, the Spellslinger's Flame Burst (`prerequisites.md`).

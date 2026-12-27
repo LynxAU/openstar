@@ -76,14 +76,19 @@ fn a_buttons_key_is_slot_1_or_in_automatic_mouse_mode_slot_2_else_the_first() {
     let mut b = bindings();
     let names = ["Both", "Interact", "Select", "Nothing"];
     b.list = (1..).zip(names).map(|(id, name)| InputAction { id, name: name.into(), ..Default::default() }).collect();
-    let key = |id, auto| b.button_key(id, auto).map(|k| (k.text, k.mouse.map(|s| s[1])));
+    let key = |id, auto| {
+        let k = b.button_key(id, auto);
+        (k.text, k.mouse.map(|s| s[1]))
+    };
+    let none = ("'\u{2022}'".to_string(), None);
     // A button with no sprite is named; the wheel is one, after its modifiers.
-    assert_eq!(key(1, false), Some(("".into(), None)), "the test's texts name no fourth button");
-    assert_eq!(key(1, true), Some(("S-".into(), Some("BK3:UI_BK3_MouseKey_BottomBar_ScrUp_Red"))));
+    assert_eq!(key(1, false), ("".into(), None), "the test's texts name no fourth button");
+    assert_eq!(key(1, true), ("S-".into(), Some("BK3:UI_BK3_MouseKey_BottomBar_ScrUp_Red")));
     for auto in [false, true] {
-        assert_eq!(key(2, auto), Some(("F".into(), None)));
-        assert_eq!(key(3, auto), Some(("A-".into(), Some("BK3:UI_BK3_MouseKey_BottomBar_Rght_Red"))));
-        assert_eq!((key(4, auto), key(9, auto)), (None, None));
+        assert_eq!(key(2, auto), ("F".into(), None));
+        assert_eq!(key(3, auto), ("A-".into(), Some("BK3:UI_BK3_MouseKey_BottomBar_Rght_Red")));
+        // An action with no key, and none at all: a bullet between two apostrophes.
+        assert_eq!((key(4, auto), key(9, auto)), (none.clone(), none.clone()));
     }
 }
 

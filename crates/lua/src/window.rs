@@ -317,7 +317,7 @@ pub(crate) fn update_action_buttons(lua: &Lua) {
             .as_ref()
             .and_then(|(u, _)| {
                 let action = crate::action_bar::button_action(&w.content_type, w.content_id)?;
-                u.key_bindings().button_key(action, u.auto_look())
+                Some(u.key_bindings().button_key(action, u.auto_look()))
             })
             .unwrap_or_default();
         (w.shortcut_hotkey, w.shortcut_mouse_key) = (key.text, key.mouse);

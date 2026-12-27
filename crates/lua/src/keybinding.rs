@@ -216,6 +216,14 @@ pub struct ButtonKey {
     pub mouse: Option<[&'static str; 2]>,
 }
 
+/// What an ActionBarButton writes for an action with no key: a bullet between two apostrophes.
+///
+/// **DELIBERATE DEVIATION**, agreed with the owner on 2026-12-26. The client's literal (`0x140b39ff8`) has U+0095 there, the
+/// bullet's byte in Windows-1252 kept as a code point. That is a control character, for which Uniscribe gives a blank
+/// glyph without width, so the real client shows the two apostrophes alone (real-client capture of 2026-12-26). This is
+/// U+2022, the bullet most likely meant (`spec/rules/action-bar-button.md` §3.2).
+pub const BUTTON_NO_KEY: &str = "'\u{2022}'";
+
 /// The mouse buttons and wheel turns an ActionBarButton draws a sprite for, by code, with the one it takes while its text
 /// is not white (`FUN_1406c3de0`, `+0x9a8` to `+0xb58`).
 const BUTTON_MOUSE_SPRITES: [(u32, [&str; 2]); 5] = [
@@ -493,20 +501,18 @@ impl KeyBindings {
 
     /// The key an ActionBarButton shows for action `id` (`FUN_1406c5f80`): slot 1 when it is bound, else slot 0. In
     /// automatic mouse mode (`auto_look`) it is slot 2, whose bindings hold only then in the stock map, else slot 0.
-    /// Asked on every paint, so a change of the mode shows at once. `None` for an unknown or unbound action
+    /// Asked on every paint, so a change of the mode shows at once. An unknown or unbound action has [`BUTTON_NO_KEY`]
     /// (`spec/rules/action-bar-button.md` §3.2).
-    ///
-    /// PROVISIONAL: for no binding the client writes the string at `0x140b39ff8`, which is not drawn here.
-    pub fn button_key(&self, id: u32, auto_look: bool) -> Option<ButtonKey> {
-        let name = &self.action_by_id(id)?.name;
+    pub fn button_key(&self, id: u32, auto_look: bool) -> ButtonKey {
         let bound = |k: &Key| matches!(k.device, DEVICE_KEYBOARD | DEVICE_MOUSE);
         let slots = if auto_look { [2, 0] } else { [1, 0] };
-        let key = slots.into_iter().find_map(|slot| self.key(name, slot).filter(bound))?;
+        let key = self.action_by_id(id).and_then(|a| slots.into_iter().find_map(|slot| self.key(&a.name, slot).filter(bound)));
+        let Some(key) = key else { return ButtonKey { text: BUTTON_NO_KEY.into(), mouse: None } };
         let sprite = (key.device == DEVICE_MOUSE).then(|| BUTTON_MOUSE_SPRITES.iter().find(|s| s.0 == key.code)).flatten();
-        Some(match sprite {
+        match sprite {
             Some(&(_, sprites)) => ButtonKey { text: self.modifier_text(key, false), mouse: Some(sprites) },
             None => ButtonKey { text: self.key_text(key), mouse: None },
-        })
+        }
     }
 
     /// `$(keybinding=id)` (`FUN_1404de480`): the action's slot 0 named long, else its slot 1; `None` for an unknown

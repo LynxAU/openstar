@@ -288,8 +288,8 @@ fn the_frame_update_gives_each_button_its_key() {
     assert_eq!(key("Innate"), "R");
     // ABar 13 is ActionBar1_Slot2, Ctrl+2 (0xb3d95 is "C").
     assert_eq!(key("Small"), format!("<{}>-2", 0xb3d95));
-    // An unbound action, and slots without a shortcut, show none.
-    assert_eq!(key("Gadget"), "");
+    // An unbound action shows a bullet between apostrophes, and slots without a shortcut nothing.
+    assert_eq!(key("Gadget"), "'\u{2022}'");
     assert_eq!(key("Empty"), "");
     assert_eq!(key("Unknown"), "");
 

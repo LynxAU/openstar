@@ -343,7 +343,7 @@ pub struct Window {
     /// AbilityItemWindow's ability icon (`+0x410`) is kept here too.
     pub shortcut_icon: String,
     /// The key an ActionBarButton's shortcut is bound to, as its paint writes it under the icon (`+0x5e8`,
-    /// `FUN_1406c5f80`). Empty without a shortcut, an input action or a key.
+    /// `FUN_1406c5f80`). Empty without a shortcut or an input action.
     pub shortcut_hotkey: String,
     /// The sprites of the mouse button that is its key, as it is and red, drawn after the text, which is then the key's
     /// modifiers (`+0x9a8` to `+0xb58`).
