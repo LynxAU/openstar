@@ -278,11 +278,14 @@ table that follows it at `0x140b709c0` is another class's.
   | `0x21` pressed | 2 with `spell.holdToContinueCasting` on (`DAT_140c45e50`), else 1 |
   | `0x22` released inside | 0 |
   | `0x23` released outside | 3 |
-  | `0x1f` | 2, unless `spell.holdToContinueCasting` is on |
+  | `0x1f` held down | 2, unless `spell.holdToContinueCasting` is on |
 
   The states are the key's (`key-bindings.md`, the action bar key): 2 presses, 0 releases, 1 and 3 are only
   remembered. The key calls 1 and then 2 at once or from its timer (`FUN_1404da870`); the mouse path starts no timer.
-  What sends `0x1f` was not found (no call of `+0x238` loads it as a constant) `[unproven]`.
+  `0x1f` comes from the Button's update (`FUN_140131130`, vtable `+0xe0`): each frame it steps the state machine at
+  `button + 0x400` (`FUN_1400c4090`) and signals its answer plus 0x1e. The answer is 1, once, when the button (any but
+  the check kind) has been held for the time at `+0x18c` of the machine (0.25 s), and 2, signal `0x20`, each time the
+  interval at `+0x190` (0.25 s) passes on a held button of the third kind `[code]`.
 - **Outside the button.** With `spell.holdToContinueCasting` on, a release outside passes 3, which sends nothing
   (`FUN_1405c9900`): the ability stays held until a later release reaches it `[code]`.
 - **Dragging** (`FUN_1406c8740`): while pressed, with `DAT_140c1d18f` clear or `+0xc20` set, once the mouse is more
@@ -458,7 +461,7 @@ the art shows while it is above 0, its frames from the start.
   one runner whose prerequisite needs type 92, the Spellslinger's Flame Burst (`prerequisites.md`).
 - Openstar writes a mouse button's short name instead of its sprite (§3.2).
 - Openstar writes no key on a button without `DrawShortcutBottom`.
-- `[unproven]` What sends signal `0x1f` (§5); Openstar sends nothing for it.
+- Openstar sends nothing for signal `0x1f` (§5).
 - Not built, of the mouse: dragging a shortcut (`FUN_1406c8740`, `FUN_1406c8fb0`), the vacuum's sound, and the
   activates of the potion and of the built-ins §5.2 does not list but the disembark button's (8, `0x14077eff0`).
 - Not built: automatic mouse mode, the count of an item's shortcut, and the bars whose shortcuts are not modelled (a

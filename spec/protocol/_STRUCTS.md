@@ -305,7 +305,7 @@ Field types in the body tables: `f32` marks a field the codec reads with the 32-
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 32 | u32 | `value` | type 0: time in ms (sender's clock: client clock in 0x0637, server clock in 0x0638); type 1: platform unit id (`0` = none); type 24 (`SetState`, `unit+0x1070`): movement state bitmask (`0x00001` Stationary, `0x00002` Moving [enables `unit+0x1320` gear search], `0x00004` Sliding, `0x00008` Falling, `0x00010`/`0x00020` ForcedSlide, `0x00040` Jumping, `0x00080` Pitch3DMode, `0x00100` Grounded, `0x00200` InWater, `0x00400` Hovering, `0x00800` DoubleJumping, `0x01000`/`0x02000`/`0x04000` EvadeDash, `0x08000`/`0x10000`/`0x20000` KnockdownRoll, `0x40000` SuppressTurnLean); type 27 (`SetMode`, `unit+0x1088`): `0` Land, `1` Swim, `2` Hover, `3` Fly — see [locomotion.md](../rules/locomotion.md) `[code][table]` |
+| 0 | 32 | u32 | `value` | type 0: time in ms (sender's clock: client clock in 0x0637, server clock in 0x0638); type 1: platform unit id (`0` = none); type 24 (`SetState`, `unit+0x1070`): movement state bitmask (`0x00001` Stationary, `0x00002` Moving [enables `unit+0x1320` gear search], `0x00004` Airborne, `0x00008` Falling, `0x00010` Sliding, `0x00020` SlidingLong, `0x00040` Jumping, `0x00080` Pitch3DMode, `0x00100` Grounded, `0x00200` InWater, `0x00400` Hovering, `0x00800` DoubleJumping, `0x01000`/`0x02000`/`0x04000` EvadeDash, `0x08000`/`0x10000`/`0x20000` KnockdownRoll, `0x40000` SuppressTurnLean); type 27 (`SetMode`, `unit+0x1088`): `0` Land, `1` Swim, `2` Hover, `3` Fly — see [locomotion.md](../rules/locomotion.md) `[code][table]` |
 
 ## CommandFlag
 
@@ -618,7 +618,7 @@ A deflect, as the UI sees it, is not a `combat_result` value: the combat log has
 | 1 | 8 | u8 | `flags` | unit role mask (`+0x04`): bits `0..2` match `TelegraphDamage.targetTypeFlags` (`0x01` = caster, `0x02` = primary target [also matched when `targetTypeFlags == 0`], `0x04` = secondary hit target, `FUN_140546e60`); bit `2` (`0x04`) also plays impact visuals on `unit_id` when a target is added in `0x0818` (`FUN_14053f710`); bits `3..7` `[unproven]` `[code][table]` |
 | 2 | struct | Vector3 | `position` | world placement position (`+0x08..+0x13` -> `tel+0x60` in `FUN_140549e10`, and fallback origin in `FUN_140545d40` when `unit_id` is absent) `[code]` |
 | 3 | 32 | f32 | `yaw` | world placement yaw in radians (`+0x14` -> `tel+0x70` in `FUN_140549e10` when `telegraphDamageFlags & 0x1000`) `[code]` |
-| 4 | 32 | u32 | `unknown_18` | the unit `position` is relative to, `0` for the world (`+0x18`): a world model placed at the entry has it as its anchor, whose matrix carries the position each frame (`FUN_140543630` case 6, `FUN_14071e3f0`; [spell-animation.md](../rules/spell-animation.md) §6). Also stored at `tel+0x7c` (`FUN_140549e10`) and passed as final argument of `FUN_140543630` -> `FUN_140545d40` -> `FUN_1406008c0` when `unit_id` is not in the world `[code]` |
+| 4 | 32 | u32 | `unknown_18` | the unit `position` is relative to, a platform, or `0` for the world (`+0x18`): a world model placed at the entry has it as its anchor, whose matrix carries the position each frame (`FUN_140543630` case 6, `FUN_14071e3f0`; [spell-animation.md](../rules/spell-animation.md) §6). Also stored at `tel+0x7c` (`FUN_140549e10`) and passed as final argument of `FUN_140543630` -> `FUN_140545d40` -> `FUN_1406008c0` when `unit_id` is not in the world `[code]` |
 
 ## SpellPositionB
 
@@ -631,7 +631,7 @@ A deflect, as the UI sees it, is not a `combat_result` value: the combat log has
 | 2 | 8 | u8 | `flags` | placement flags (`+0x08`, unread by `FUN_140546e60`) `[code][unproven]` |
 | 3 | struct | Vector3 | `position` | world placement position (`+0x0c..+0x17` -> `tel+0x60` in `FUN_140549e10` when `telegraphDamageFlags & 0x4000`) `[code]` |
 | 4 | 32 | f32 | `yaw` | world placement yaw in radians (`+0x18` -> `tel+0x70` in `FUN_140549e10` when `telegraphDamageFlags & 0x4000`) `[code]` |
-| 5 | 32 | u32 | `unknown_1c` | stored at `tel+0x7c` (`FUN_140549e10` on `targetTypeFlags & 0x08`; `+0x1c`) `[code][unproven]` |
+| 5 | 32 | u32 | `unknown_1c` | the unit `position` is relative to, a platform, or `0` for the world (`+0x1c`), as `SpellPositionA.unknown_18`; stored at `tel+0x7c` (`FUN_140549e10` on `targetTypeFlags & 0x08`; [telegraphs.md](../rules/telegraphs.md)) `[code]` |
 
 ## SpellMissileInfo
 
@@ -2044,7 +2044,7 @@ Inline in `read FUN_14007b1f0`, fixed 46 bits (`0x2e`), in-memory size `0x08`. E
 
 ## PublicEventStatSet
 
-`read FUN_14007b930`, in-memory size `0x10`. Bitmask-compressed PublicEvent scoreboard stat vector unpacked by `FUN_1405f8c40` (used in `0x00D6`, `0x0130`, `0x0137`, and `PublicEventParticipantStats`). Added 2026-11-18.
+`read FUN_14007b930`, in-memory size `0x10`. Bitmask-compressed PublicEvent scoreboard stat vector unpacked by `FUN_1405f8c40` (used in `0x00D6`, `0x0130`, `0x0137`, and `PublicEventParticipantStats`). Also registered as message 0x0139, for which the world dispatcher has no case (`0x1403f16a4` holds its default). Added 2026-11-18.
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|

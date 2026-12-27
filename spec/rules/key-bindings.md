@@ -681,7 +681,9 @@ player's own cast with `Spell4TargetMechanics.targetType` 2, 3, 4, 7 or 8, the n
 Stored at `world + 0x75d0` and handed to the input manager (`vtable + 0x178`, `mgr + 0x6a7a8`) `[code]`:
 
 - No target: 0x1. A known target that is not flagged (`+0x24 & 1`) and passes `FUN_140466b90`: by the player's
-  disposition to it, hostile 0x2, neutral 0x8, friendly 0x4; flagged or failing the test, 0x4.
+  disposition to it, hostile 0x2, neutral 0x8, friendly 0x4; flagged or failing the test, 0x4. `FUN_140466b90(player,
+  unit)` fails for a harvest node the player may not work ([ability-queue.md](ability-queue.md)) and for a unit with no
+  creature record (`+0x18` 0).
 - The player: `+0x1b8` 1 → 0x80, 2 → 0x100; `+0x1070 & 0x40` → 0x20; `+0x1088` 1 → 0x40; `+0x1320` 4 → 0x10,
   5 → 0x200.
 - Automatic mouse mode (`FUN_14055a260(world + 0x7330)`) → 0x1000.
@@ -762,7 +764,7 @@ The sort is `FUN_1401d3110`; whether it is stable is not known.
 
 - Which keyset `world + 0x7590` holds before 0x025E CharacterInitialize sets it, and whether keysets 0..2 match
   actions by name or by position.
-- What `FUN_140466b90`, the unit flag `+0x24 & 1` and the actor's vtable `+0x108` test in the targeting (§6.10), and what the
+- What the unit flag `+0x24 & 1` and the actor's vtable `+0x108` test in the targeting (§6.10), and what the
   fields of `world + 0x7330` hold by which `FUN_14055a260` tells automatic mouse mode, beside
   `DAT_140c635f0 + 0x40 & 0x2000`, `player.mouseLookWhilePositionalAOESpell` (`DAT_140c4d430`) and `player.mouseLookWhileUI`
   (`DAT_140c4d3b0`).

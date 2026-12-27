@@ -281,7 +281,7 @@ Each individual creature swing is driven end-to-end by server packets:
 
 All intervals below combine dual-swing `#1 + #2` auto-attack spell IDs per caster instance. **`Pure Swing Med` (`pure_med`)** is the median across casters of uninterrupted back-to-back auto-attack gaps (no intervening special ability); **`All-Gap Med` (`all_med`)** includes special-ability cast pauses.
 
-#### Part 1: Stormtalon's Lair (Trash & Bosses — Phase 1 Priority) `[retail-log][table]`
+#### Part 1: Stormtalon's Lair (Trash & Bosses) `[retail-log][table]`
 
 | Creature Name | `Creature2.ID` (Norm L20 / Vet L50) | Auto-Attack `Spell4` IDs (`#1` / `#2`) | Swing Mode | `castTime` | Pulls | Swings | Pure Swing Med (`pure_med`) | Pure Gap `p25 / p50 / p75` (`n`) | All-Gap Med (`all_med`) | Nominal AI Tier |
 |---|---|---|---|---:|---:|---:|---:|---|---:|---|

@@ -61,7 +61,7 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `--dump-account <email> <password>` logs in to the live server and dumps
   each character's real costume, and whether its customization values give the same one. `OPENSTAR_ATLAS_SKIP=<slot>,...` drops atlas layers.
   `--dump-change-world <email> <password> [<index>]` enters the world with
-  that character and prints the decoded `ServerChangeWorld`, its World.tbl row
+  that character and prints the decoded 0x00AD WorldEntryPrepare, its World.tbl row
   and the terrain under the spawn. `--dump-spawn <world> <x> <y> <z>` prints
   that spawn report offline for any position.
   `--dump-particles <m3 path> [<seconds>]` runs a model's particle emitters and ribbons at

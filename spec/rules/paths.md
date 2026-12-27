@@ -1,6 +1,5 @@
 ---
-title: Client Player Paths — Settler Builds & Buffs, Explorer Vistas / Surveys / Hunts, Scientist Scanbot & Datacubes, and Soldier Holdouts (Phase 1)
-scope: phase-1
+title: Client Player Paths — Settler Builds & Buffs, Explorer Vistas / Surveys / Hunts, Scientist Scanbot & Datacubes, and Soldier Holdouts
 status: derived
 date: 2026-11-19
 client_functions:
@@ -494,7 +493,7 @@ With `nearest` set the list is then sorted (`FUN_1401c3280`) by `FUN_14056c1e0`,
 - **World Unit Inspection (`0x08B6`, `FUN_14047c4b0`, `Unit:GetSettlerImprovementInfo` `FUN_140657e40`):**
   - Spawned improvement props receive S2C [0x08B6-PathMessage08B6.md](../protocol/0x08B6-PathMessage08B6.md) (`unit_id`, `group_id`, `duration_ms`, `owner_names[]`, `tier_entries[]`), setting `unit + 0x3728 = group_id` (`Unit:IsSettlerImprovement` `FUN_140657c10`) and `unit + 0x3704 = (duration_ms == 0xFFFFFFFF ? 0xFFFFFFFF : tick + duration_ms)` `[code]`.
   - `ToolTips.lua` and `BuildMap.lua` call `Unit:GetSettlerImprovementInfo()` to display remaining duration, `arOwnerNames`, and per-tier contributor names (`nTier = tier_index + 1`), and `Unit:GetSettlerRewardName()` (`FUN_140657d40`) on `flags & 1` avenue rewards `[code][lua]`.
-- **Standard Phase-1 Settler Buff & Utility Stations (`PathSettlerImprovement.spell4IdDisplay`):**
+- **Standard Settler Buff & Utility Stations (`PathSettlerImprovement.spell4IdDisplay`):**
   - **Stat & Progression Buff Kiosks** (typically `10–20 min` duration on interaction): `Travel Speed Boost` (`Spell4 #24948` T1 / `#31480` T2: run + mount speed), `Settler Healing Boost` (`#31500` / `#31501`: `+50%` HP regen), `Settler Shield Capacity Boost` (`#31497`: `+15%` max shield), `Settler Shield Charging Boost` (`#31503`: `+20%` shield regen), `Settler Reactive Shield Charger` (`#31523`: proc shield restore on hit), `Settler Assault Boost` (`#72139`: `+5%` AP), `Settler Critical Hit Boost` (`#31507` / `#31508`: crit severity), `Settler Max Endurance Boost` (`#34706`: `+10%` sprint endurance), `Experience Boost` (`#25859`: XP gain), `Reputation Boost` (`#36510` / `#36666`: kill rep), `Harvester's Intuition` (`#28883`: tradeskill yield), `Settler Path Boost` (`#27372`: `+10%` `PathXpMultiplier` + Settler resource yield), `Settler Physical Resist` (`#31322`), `Settler Stealth` (`#27362`: `60s` invisibility), `Settler Sanctuary` (`#31165`: safe-zone aura), and **Selector Kiosks** (`Attribute Boost Selection` `#31308`, `Resistance Boost Selection` `#31325`, `Combat Aid Selection` `#31360` -> dialogue choice `SpellEffect 23`) `[table]`.
   - **Service & Cross-Path Minuet Stations**: `Vendbot` (`#40766`), `Merchant` (`#40746`), `Recycler` (`#40751`), `Mailbox` (`#40752`), `Bank Box` (`#40755`), `Taxi` (`#40753`), plus cross-path **Minuets** (`maxBundles = 1`, e.g. `Hydro-Grow Sprinkler` `#69071` unlocked further by Scientist/Explorer, `Relic Swap Meet` `#69377` unlocked by Explorer, `Strip Mine` `#69374` unlocked by Soldier) `[table]`.
 - **Builder Usage Notification (`0x0672`, `FUN_14042dcb0`):**
@@ -725,9 +724,9 @@ Soldier `Holdout` missions (`type 0`, `98` missions -> `PathSoldierEvent.tbl` + 
 
 ---
 
-## 7. Phase-1 Zone Census (Path Episodes, Missions & Datacubes) `[table]`
+## 7. L1–22 Zone Census (Path Episodes, Missions & Datacubes) `[table]`
 
-Every Phase-1 zone has **4 `PathEpisode.tbl` rows** (one per path `0..3`), and every non-capital Phase-1 episode grants a zone Path Supply Bag via `PathReward.tbl` (`pathRewardTypeEnum == 2`, `Item2` `15484..15507`, `19232..19250`) `[table]`:
+Every zone below has **4 `PathEpisode.tbl` rows** (one per path `0..3`), and every non-capital episode among them grants a zone Path Supply Bag via `PathReward.tbl` (`pathRewardTypeEnum == 2`, `Item2` `15484..15507`, `19232..19250`) `[table]`:
 
 | Tier | Zone (`WorldZone.tbl` ID) | Soldier (`0`) Ep & Missions (`0:Hold, 4:Assn, 5:Demo, 6:Resc, 7:SWAT`) | Settler (`1`) Ep & Missions (`19:Hub, 21:Inf, 25:May, 26:Sher, 27:Sct`) | Scientist (`2`) Ep & Missions (`2:Scan, 14:Chk, 22:Exp, 23:Surv, 24:DC`) | Explorer (`3`) Ep & Missions (`3:Area, 12:Door, 13:Hunt, 15:Vis, 16:Zone, 17:Act, 18:PM`) | Zone `Datacube.tbl` Rows (`0:DC, 1:Chron, 2:Journ`) |
 |---|---|---|---|---|---|---|

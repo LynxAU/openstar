@@ -1,5 +1,5 @@
 ---
-title: Nameplate and Unit-Frame Placement for Remote Units, 3D Model Attachments, Scale, and Relog / AOI Ordering (Phase 1)
+title: Nameplate and Unit-Frame Placement for Remote Units, 3D Model Attachments, Scale, and Relog / AOI Ordering
 status: derived
 date: 2026-11-20
 client_functions:
@@ -264,7 +264,7 @@ Every UI tick (`WorldFixedWindow` vtable `+0xe0`, `FUN_1406c3500`), if `wfw + 0x
    - Default anchors in `TargetFrame.lua` place the player frame around horizontal anchor `0.24` (bottom `1.0`) and the remote target frame symmetrically around `0.76` (bottom `1.0`), overridden by saved user positions via `"WindowManagementAdd"` `[lua]`. Nothing on the wire moves a unit frame on screen.
 2. **3D Unit-Frame Portrait Framing (`CostumeWindow` `TargetModel`, `FUN_1404670b0`) `[code][table][lua][xml]`**:
    - Inside `TargetFrame.xml`, `<Window Class="CostumeWindow" Name="TargetModel" Camera="Target" FallbackCamera="Portrait" .../>` renders the selected remote unit via `wndModel:SetCostumeToCreatureId` / unit costume binding `[lua][xml]`.
-   - **`ModelCamera.tbl` Selection**: camera `"Target"` (`ModelCamera.tbl` ID **`2`**, or **`48` `HoverboardTarget`** when `TargetFrame.lua` detects a hoverboard mount), with `"Portrait"` (ID **`1`**) as the form's `FallbackCamera` `[table][lua][xml]`; where the client looks for them on the model is not read ([costume-window.md](costume-window.md) §3). `FUN_140620de0` has nothing to do with it: it moves a missile's models with its unit `[code]`.
+   - **`ModelCamera.tbl` Selection**: camera `"Target"` (`ModelCamera.tbl` ID **`2`**, or **`48` `HoverboardTarget`** when `TargetFrame.lua` detects a hoverboard mount), with none of its own to fall back on: the form's `FallbackCamera="Portrait"` is an attribute of the `ModelWindow`, which a CostumeWindow does not read `[code][table][lua][xml]`; where the client looks for them on the model is not read ([costume-window.md](costume-window.md) §3). `FUN_140620de0` has nothing to do with it: it moves a missile's models with its unit `[code]`.
    - **Level of detail (`FUN_1401dfee0`)**: transforms the center of `model->vt[+0x490]` (`ModelBounds` `+0x20..0x28`) by `model->vt[+0x50]` and gives the costume (its `vt[+0x38]`) the size of a pixel at that distance from the camera. It frames nothing `[code]`.
    - **Portrait Override Costume (`Creature2.creature2DisplayInfoIdPortraitOverride`, `FUN_1404670b0`)**: if non-zero (`+0x2b4` in `Creature2.tbl`), `CUnit` builds a dedicated portrait `CCostume` at `unit + 0xcc8` so colossal/non-standard models frame cleanly in `TargetFrame` `[code][table]`.
    - **Async Model-Ready Refresh (`FUN_140601260`)**: when `FUN_140459330` finishes binding a newly streamed `unit + 0x16e8` model, `FUN_140601260` notifies active `CostumeWindow` controls so portraits targeted during streaming update without re-targeting `[code]`.

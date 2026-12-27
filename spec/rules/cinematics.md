@@ -89,7 +89,7 @@ client_tables:
 A cinematic is not a movie ([movies.md](movies.md)) but a list of commands with times that the server sends and the
 client carries out in the world: units made for it, the camera, effects, texts, sound and fades. The landing a new
 Veteran sees on first entering Nexus is one. Read from the disassembly of build 16042 (`[code]`) and its tables
-(`[table]`), and from what the test server sends (`[live]`, 2026-12-25). Openstar: `openstar_rules::cinematic` (the
+(`[table]`), and tried on the scenes of §9 (2026-12-25). Openstar: `openstar_rules::cinematic` (the
 director), `openstar_rules::spline`, `crates/client/src/play/cutscene.rs`, `openstar_lua::cinematic`.
 
 Only the Novice opening was compared with the running client (its pictures of 2026-12-24).
@@ -315,9 +315,11 @@ Of the stock addons only `Cinematics` has to do with them. It hears `CinematicsN
 `GameLib.UIStartCinematics`, `UIExitCinematics`, `WhiteOutFadeIn` and `WhiteOutFadeOut` bring and take the bars and a
 white cover; no stock addon calls them.
 
-## 9. What the test server sends `[live]`
+## 9. The scenes it was tried on
 
-As a new character first enters the world. All begin with flags 7 and skip mode 2.
+The openings a new character sees on the test server, which chose them: they show what the client can be asked to do, not what the
+retail game played. The creatures and paths are rows of `Creature2.tbl` and `Spline2.tbl` `[table]`. All begin with flags 7 and
+skip mode 2.
 
 | start | world | id | length | scene |
 |---|---:|---:|---:|---|
@@ -327,9 +329,8 @@ As a new character first enters the world. All begin with flags 7 and skip mode 
 | Veteran, Draken, Chua | 870 | 35 | 18.5 s | only texts, a sound and the path 72364, which `Spline2.tbl` does not have |
 | Novice, Human | 3460 | 0 | 50 s | Dorian Walker's introduction (73425 to 73446), two cameras and a white fade, skies and render passes changed |
 
-The Aurins' zone also has an ordinary unit of creature 48242 where the ship lands. This server numbers its units
-`0x4000....`, so the client takes them for actors and 0x0220 does not hide them: two ships are seen until the one that
-flies has come down into the other.
+An ordinary unit with an id of `0x4000....` is an actor to the client (§4), so 0x0220 does not hide it: such a ship standing where
+the Aurins' lands is seen beside the one that flies, until that has come down into it.
 
 ## 10. Not known
 

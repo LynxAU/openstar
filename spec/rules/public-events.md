@@ -1,5 +1,5 @@
 ---
-title: Client Public Events, Live Events, Objective Types, Timers, Scoring, Medals, Scoreboards, and UI Presentation (Phase 1)
+title: Client Public Events, Live Events, Objective Types, Timers, Scoring, Medals, Scoreboards, and UI Presentation
 status: derived
 date: 2026-11-21
 client_functions:
@@ -323,7 +323,7 @@ Lua bindings (`FUN_140684850`, `FUN_140762360`, `FUN_1406b8510`) expose:
 
 ### 3.1 `PublicEvent.PublicEventType_*` (`FUN_140687d40`) `[code][table]`
 
-| Value | Lua Constant (`FUN_140687d40`) | Valid Rows | Description / Phase-1 Usage |
+| Value | Lua Constant (`FUN_140687d40`) | Valid Rows | Description / L1–22 Usage |
 |---|---|---|---|
 | `0` | `PublicEventType_WorldEvent` | `224` | Open-world dynamic events, holdouts, world bosses, story instances. |
 | `1` | `PublicEventType_Dungeon` | `13` | 5-player Dungeons & 20-player Raids (Protogames Academy `667`, STL `145`, KV `161`, Skullcano `148`, SSM `166`, Ultimate Protogames `594`, Coldblood Citadel `907`, GA `159`, DS `157`). |
@@ -486,7 +486,7 @@ Both `CPublicEventClient` (`FUN_1405f8180`) and `CPublicEventObjectiveClient` (`
   - `event.start_tick = now_ms - msg.elapsed_time_ms` (`event + 0x20`).
   - `event.timer_paused = msg.timer_paused` (`event + 0x1c`); if `timer_paused != 0`, `event.pause_tick = now_ms` (`event + 0x24`).
   - `PublicEvent:GetElapsedTime()` returns `(timer_paused ? pause_tick : now_ms) - start_tick` (clamped `>= 0`, in **milliseconds**!), while `PublicEvent:GetTotalTime()` returns `PublicEvent.failureTimeMs` (also in **milliseconds**). Stock Lua computes remaining time as `(pe:GetTotalTime() - pe:GetElapsedTime()) / 1000` `[lua]`.
-- **On `PublicEventObjectiveEntry` (`0x0112`, `0x0132`) or `0x0139` (`FUN_1405f41a0`):**
+- **On `PublicEventObjectiveEntry` (`0x0112`, `0x0132`):**
   - `obj.start_tick = now_ms - entry.elapsed_time_ms` (`objective + 0x38`).
   - `obj.is_busy = entry.is_busy` (`objective + 0x28`); if `is_busy != 0`, `obj.busy_tick = now_ms` (`objective + 0x3c`).
   - `PublicEventObjective:GetElapsedTime()` and `GetTotalTime()` likewise return **milliseconds**, freezing while `IsBusy()` is true or after the objective reaches `Succeeded (2)` / `Failed (3)`.
@@ -521,7 +521,7 @@ Both `CPublicEventClient` (`FUN_1405f8180`) and `CPublicEventObjectiveClient` (`
 | [0x06F9](../protocol/0x06F9-PublicEventObjectiveStartNotify.md) | S2C | `PublicEventObjectiveStartNotify` | `FUN_1405f5610`: fires `PublicEventObjectiveStartMessage(peoObjective)` when `localizedTextIdStart != 0`. |
 | [0x0134](../protocol/0x0134-PublicEventObjectiveStateUpdate.md) | S2C | `PublicEventObjectiveStateUpdate` | `FUN_1405f3680`: live counter/status/ratio/union update (`PublicEventObjectiveState`), firing `PublicEventObjectiveUpdate`. |
 | [0x0133](../protocol/0x0133-PublicEventObjectiveSecondaryUpdate.md) | S2C | `PublicEventObjectiveSecondaryUpdate` | `FUN_1405f37e0`: updates `objective + 0x14` (`PublicEventObjectiveNotificationMode` `0..5`) via `vt+0x1c8`, firing `PublicEventObjectiveUpdate`. |
-| `0x0139` | S2C | *(Objective Timer Update)* | `FUN_1405f41a0` (`vt+0x148`): updates objective `is_busy` and `elapsed_time_ms` (`vt+0x1c0`), firing `PublicEventObjectiveUpdate`. |
+| `0x0139` | S2C | *(`PublicEventStatSet` alone)* | None: the message is the stat set (`FUN_14007b930`, [_STRUCTS.md](../protocol/_STRUCTS.md)), and the world dispatcher has no case for it (`0x1403f16a4`). |
 | [0x0131](../protocol/0x0131-PublicEventLocationUpdate.md) | S2C | `PublicEventLocationUpdate` | `FUN_1405f5010` -> `FUN_1405f3e60`/`f00`/`fa0`: adds/removes/clears event or objective `WorldLocation2.tbl` IDs (`PublicEvent*LocationAdded` / `Removed`). |
 | [0x0138](../protocol/0x0138-PublicEventObjectiveRegionUpdate.md) | S2C | `PublicEventObjectiveRegionUpdate` | `FUN_1405f50f0` -> `FUN_1405f4040`/`0f0`: adds/removes `(world_zone_id, hex_group_id)` map regions on an objective. |
 | [0x0136](../protocol/0x0136-PublicEventTimerUpdate.md) | S2C | `PublicEventTimerUpdate` | `FUN_1405f3750`: updates event `timer_paused` and `elapsed_time_ms`, firing `PublicEventUpdate`. |
@@ -586,9 +586,9 @@ Openstar: `crates/lua/src/quest_target.rs`, without the types 7, 26, 27, 28 and 
 
 ---
 
-## 7. Phase-1 Zone & Instance Inventory (`PublicEvent.tbl`) `[table]`
+## 7. L1–22 Zone & Instance Inventory (`PublicEvent.tbl`) `[table]`
 
-### 7.1 Phase-1 Open-World Zones (`WorldZone.tbl` + Subzones) `[table]`
+### 7.1 Open-World Zones (`WorldZone.tbl` + Subzones) `[table]`
 
 Note: Open-world dynamic events frequently split into a top-level `WorldEvent` (`type == 0`, often with `worldZoneId == 0` on the static row and the concrete zone supplied in `0x0112.world_zone_id`) plus zone-bound `SubEvent` (`type == 11`) rows:
 
@@ -606,7 +606,7 @@ Note: Open-world dynamic events frequently split into a top-level `WorldEvent` (
 | L14–22 | Auroria (`WZ 36`, sub `694`, caves) | `1` `WorldEvent` + `17` `SubEvent`s (`WZ 36`) + `Demonclaw Pass` (`WZ 694`) | **King Honeygrave** / hive & Dominion warfront events. |
 | Capitals & Housing | Thayd (`WZ 122`), Illium (`WZ 2191`), Housing (`WZ 1630`) | Thayd: `3` (`1` `SubEvent`, `2` `Holiday` `776, 891`); Illium: `5` (`2` `WorldEvent`, `1` `SubEvent`, `2` `Holiday` `733, 890`); Housing: `1` (`WZ 1630` + Plugs `WZ 2096..2101`) | Capital holiday events & Housing plug mini-dungeons/challenges. |
 
-### 7.2 Phase-1 Shiphands, Adventures, Dungeons, & Battlegrounds `[table]`
+### 7.2 Shiphands, Adventures, Dungeons, & Battlegrounds `[table]`
 
 | Category | `PE ID` | `Type` | `World` (`WorldZone`) | `Flags` | Objectives | `medalSum` | Name |
 |---|---|---|---|---|---|---|---|

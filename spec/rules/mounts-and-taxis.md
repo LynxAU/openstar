@@ -166,7 +166,7 @@ opcodes:
 
 # Mounts, Mount Bar, Riding Progression & Client-Side Taxis (Level 1–20)
 
-Personal mounts and taxis for Phase 1 (Levels 1–20), from `WildStar64.exe` (Build 16042), client `.tbl` data, and stock Carbine UI addons (`Collectables.lua`, `MountCustomization.lua`, `ActionBarFrame.lua`, `SprintMeter.lua`, `TargetFrame.lua`, `FloatText.lua`, `CombatLog.lua`, `TaxiMap.lua`). It goes with [vehicles.md](vehicles.md), [../protocol/_MOUNTS.md](../protocol/_MOUNTS.md), and [../protocol/_TAXI.md](../protocol/_TAXI.md).
+Personal mounts and taxis at levels 1–20, from `WildStar64.exe` (Build 16042), client `.tbl` data, and stock Carbine UI addons (`Collectables.lua`, `MountCustomization.lua`, `ActionBarFrame.lua`, `SprintMeter.lua`, `TargetFrame.lua`, `FloatText.lua`, `CombatLog.lua`, `TaxiMap.lua`). It goes with [vehicles.md](vehicles.md), [../protocol/_MOUNTS.md](../protocol/_MOUNTS.md), and [../protocol/_TAXI.md](../protocol/_TAXI.md).
 
 **In Openstar**: `openstar-lua`'s `collectibles` (§2.1, §4), `vehicle` (riders, seats, getting off) and `taxi` (§6.1, §6.2).
 
@@ -369,7 +369,7 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
 
 ---
 
-## 6. Client-Side Taxis: `CTaxiManager`, `TaxiMap.lua`, Flight & Phase-1 Catalog `[code][table][lua]`
+## 6. Client-Side Taxis: `CTaxiManager`, `TaxiMap.lua`, Flight & L1–20 Catalog `[code][table][lua]`
 
 ### 6.1 `CTaxiManager` (`DAT_140c659d0`), Faction Ordering & Node Usability `[code][table]`
 
@@ -431,7 +431,7 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
 2. **Arrival & Touchdown (`C2S 0x063A SplineEnd` / server timer):**
    - **[0x083A TaxiRideEffect](../protocol/0x083A-TaxiRideEffect.md)** `{}` (plays `soundEventIdLanding` while `player + 0xc0 == taxi_unit_id`) -> **`0x08C7`** `{taxi_unit_id, player_unit_id}` -> **`0x0638`** on `player_unit_id` (`SetTime` + `SetPosition(dest)` + `SetRotation(dest_rot)`) -> **`0x0636`** `{token, reset_commands = 1, player_unit_id}` -> **`0x0355`** `{taxi_unit_id}`.
 
-### 6.4 Phase-1 (Level 1–20) Taxi Nodes, Routes, Shuttles & Geometric `Spline2` Matches `[table]`
+### 6.4 Level 1–20 Taxi Nodes, Routes, Shuttles & Geometric `Spline2` Matches `[table]`
 
 #### A. Cross-World Starter / Housing Shuttles (`flightPathTypeEnum == 1` -> `0x00AD`) `[table]`
 
@@ -448,7 +448,7 @@ Beyond explicit `Dismount` (`InputAction 0x25` / `GCBar 8`), `Mount` toggle (`In
 
 #### B. Standard Kiosk Flight-Path Network (Olyssia `World 51` Exile & Alizar `World 22` Dominion, L6–20+) `[table]`
 
-Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoint error at both kiosk and landing pad) to a directional `Spline2.tbl` path in the same `worldId`:
+Every standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoint error at both kiosk and landing pad) to a directional `Spline2.tbl` path in the same `worldId`:
 
 | Continent (`worldId`) | `TaxiRoute` (`Fwd` / `Rev`) | Node A (`ID`, Kiosk `C2`, `tier`, `autoLvl`) $\leftrightarrow$ Node B (`ID`, Kiosk `C2`, `tier`, `autoLvl`) | Copper (`Fwd` / `Rev`) | Matched `Spline2.ID` (`Fwd` / `Rev`) `[candidate]` |
 |---|---|---|---|---|
@@ -479,7 +479,7 @@ Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoi
 | **Dominion (`w=22`)** Auroria | `84` / `85` | `62` *Gildgrass Airfield* (`t=3`) $\leftrightarrow$ `63` *Fort Glory* (`t=3`) | `1194c` / `1194c` | `9532` / `9537` |
 | **Dominion (`w=22`)** Auroria | `87` / `86` | `61` *Protostar Cubig Farms* (`t=3`) $\leftrightarrow$ `63` *Fort Glory* (`t=3`) | `1194c` / `1194c` | `9540` / `9539` |
 
-#### C. Phase-1 Settler Taxi Networks (`flags & 0x4`, `132c` per Leg) & Rapid-Transport-Only Nodes (`taxiNodeTypeEnum == 2`) `[table]`
+#### C. L1–20 Settler Taxi Networks (`flags & 0x4`, `132c` per Leg) & Rapid-Transport-Only Nodes (`taxiNodeTypeEnum == 2`) `[table]`
 
 - **Settler Taxis (`0x07EA` `0x2E` `FlightPathSettler`, `contentTier = 1 -> 132c`):**
   - **Algoroc (`w=51`):** Nodes `10..13` (`Routes 13..16`, `Splines 5532/5572, 5529/5573`, Speeder Vendors `14135, 14156, 20500, 20501`) and XAS Base/Vikoli `101..104` (`Routes 133/134`, `Splines 10914/10913`, NPCs `36242, 36243`).
@@ -488,7 +488,7 @@ Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoi
   - **Deradune (`w=22`):** Nodes `93..100` (`Routes 127..132`, `Splines 10584..10589`, NPCs `11703, 35088, 35089, 35091`).
   - **Ellevar (`w=22`):** Nodes `65..66` (`Route 90`, `Spline 10597`) and `153..161` (`Routes 198..204`, `Splines 14661, 14663, 14666, 14668..14670, 14673`, NPCs `47783, 47788..47790`).
   - **Auroria (`w=22`):** Nodes `26..31, 33, 34, 36` (`Routes 37..42, 44, 45, 47..50, 54`, `Splines 7135, 7138, 7139, 7141..7143, 7430, 7431, 7565, 7566, 7568, 7569, 7581`, NPCs `25210..25212, 26676, 26707, 26708`) and KV Borderlands `58 -> 59` (`Route 79`, `Spline 9502`, NPC `31962` -> *Assault on Kel Voreth*).
-- **Phase-1 Rapid-Transport-Only Destinations (`taxiNodeTypeEnum == 2`, auto-unlocked at `autoUnlockLevel`):**
+- **L1–20 Rapid-Transport-Only Destinations (`taxiNodeTypeEnum == 2`, auto-unlocked at `autoUnlockLevel`):**
   - **Exile (`w=51`):** Algoroc `207..211` (`L3, L4, L5, L7, L7`), Celestion `212..214` (`L5, L7, L8`), Thayd `215, 253, 264, 265` (`L10`), Galeras `216..219` (`L12, L15, L17, L17`), Whitevale `220..224` (`L20`).
   - **Dominion (`w=22`):** Deradune `228..230` (`L3, L5, L7`), Ellevar `231..233` (`L3, L7, L5`), Illium `234, 254, 262, 263` (`L10`), Auroria `235..237` (`L15, L13, L13`), Whitevale (`w=51`) `223..227` (`L20`).
 
@@ -502,4 +502,4 @@ Every Phase-1 standard `TaxiRoute` below resolves unambiguously (`< 26 m` endpoi
 | **Mount Bar & Summon Cast** | `ActionBarFrame` `"AbilityBookChange"` -> `SetShortcutMount` (`world + 0x7F6C`), `GCBar 26` (`FUN_14077fc00`/`14077fc70`), `DDNonCombat` -> `0x016A` (`type = 4`, slots `12..47`), `FUN_1403d8c10` -> `0x009A` cast (`1500 ms`), `Spell4Conditions` 11-bit mask (`0x3EF`: blocks `InCombat 0x002`, `Moving 0x008`, `Swimming 0x100`, `Jumping 0x200`, `Falling 0x004`, allows `Stealth 0x010`), `Prereq 16018`/`35184`, `GF 1173 = 1.0 m` water gate, toggle vs. `world + 0x6648 = 4` mount-swap deferral. | — |
 | **Mount Flair & World Visuals** | `PetCustomizationLib` (`PetType 0..2`, `PetFlairType 0..7`, 0-based `MountSlot 0..3` / `HoverboardSlot 0..2`), 512-bit MSB-first `0x012E`/`0x068D` bitmap (`unlockBitIndex00/01`), `0x07ED` -> `0x012F`/`0x068B`, `Visual16` world attachments (`slot 65` hoverboard `dataBits04`, `slots 66..69` `PetFlair.itemDisplayId00/01` via `0x0262` `entries_b8` & `0x0933`). | Exact failure enum values (`0..15`) in `0x068B.result`. |
 | **Speed, Combat & Auto-Dismount** | `12.8 m/s * rider.prop[191] * mount.prop[100]`, on a road out of combat `GF 1072 = 1.07x`, in-combat `Mount/Hoverboard Sprint` (`56476`/`56621` `1.50x`, `-25` Endurance / `250 ms`), no client `0x01AF` on `0x0908` combat entry, `ClusterTargetMini` Mount HP bar (`maxHealth > 0`) + `FloatText` + `0x0247` kind `25`, `UnitVehicle.flags & 0x400` subzone `WorldZone.flags` `0x10`/`0x100` auto-`0x01AF` (`FUN_1403c9500`), the indoor capsule check's auto-`0x01AF`, and that of a wedged non-hoverboard mount. | Exact retail mount MaxHP curve by rider level and whether mount HP depletion applies an additional brief slow/daze alongside `0x0247` kind `25` forced dismount. |
-| **Client-Side Taxis & Flight** | `TaxiNode.tbl` / `TaxiRoute.tbl` schemas, `0x0262 -> 0x019B -> 0x0188` ordering, `FUN_1404ad9b0` / `FUN_1404ada70` (`autoUnlockLevel`), `FUN_1404ad310` / `FUN_1404ad660` min-copper DFS routing, `GF 952 = 132.75` & `GF 1307/1310/1323` pricing, `IsTutorialZone` (`WorldZone.flags & 0x4`), `Event_CancelTaxiVendor` `0x2F`/`0x2D` close bug -> `0x0237`, `EntityCommand` `5/16` & `6/17` flight + `0x083A` landing, Phase-1 nodes/routes/shuttles. | Authoritative server `TaxiRoute -> Spline2` table (geometrically matched to `< 26 m` in §6.4B `[candidate]`), retail `speed` (`-1.0f` vs constant) and `endpoint_flags` (`0x5` vs `0`) in `CommandPosition6`. |
+| **Client-Side Taxis & Flight** | `TaxiNode.tbl` / `TaxiRoute.tbl` schemas, `0x0262 -> 0x019B -> 0x0188` ordering, `FUN_1404ad9b0` / `FUN_1404ada70` (`autoUnlockLevel`), `FUN_1404ad310` / `FUN_1404ad660` min-copper DFS routing, `GF 952 = 132.75` & `GF 1307/1310/1323` pricing, `IsTutorialZone` (`WorldZone.flags & 0x4`), `Event_CancelTaxiVendor` `0x2F`/`0x2D` close bug -> `0x0237`, `EntityCommand` `5/16` & `6/17` flight + `0x083A` landing, L1–20 nodes/routes/shuttles. | Authoritative server `TaxiRoute -> Spline2` table (geometrically matched to `< 26 m` in §6.4B `[candidate]`), retail `speed` (`-1.0f` vs constant) and `endpoint_flags` (`0x5` vs `0`) in `CommandPosition6`. |

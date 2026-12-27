@@ -70,7 +70,7 @@ the root `Cargo.toml` `[workspace.dependencies]`; crates use `dep.workspace = tr
 - `ARCHITECTURE.md`: RE findings and how they map to the code (transport,
   framing, crypto, STS, world connection, renderer).
 - `docs/ARCHIVE_FORMAT.md`: `.index`/`.archive` format.
-- `docs/WORLD_LOADING.md`: what `ServerChangeWorld` carries and how the client turns
+- `docs/WORLD_LOADING.md`: what 0x00AD WorldEntryPrepare carries and how the client turns
   a world id into files (World.tbl, `.map`, `.area` tiles, loading screen).
 - `docs/CHARACTERS.md`: how appearance data resolves to models and textures, then
   the open character rendering issues, plus debugging tips.

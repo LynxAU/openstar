@@ -1,5 +1,5 @@
 ---
-title: Client Spell Effects, Crowd Control, Forced Movement, Shields/Absorbs, Stealth, Auras, and Combat Floaters (Phase 1)
+title: Client Spell Effects, Crowd Control, Forced Movement, Shields/Absorbs, Stealth, Auras, and Combat Floaters
 status: derived
 date: 2026-11-19
 client_functions:
@@ -169,7 +169,7 @@ supporting_opcodes:
 
 # Client Spell Effects, Crowd Control, Forced Movement, Shields/Absorbs, Stealth, Auras, and Combat Floaters
 
-This specification defines what `WildStar64.exe` (Build 16042) computes locally versus what it expects the server to report over the wire for every `Spell4Effects.tbl` `effectType` used in Phase 1 (class kits at levels 1–20, Tier 1–2 AMPs, Path abilities at levels 1–20, movement/dash spells, open-world creatures in Phase-1 zones up to level 22, and **Stormtalon's Lair**).
+This specification defines what `WildStar64.exe` (Build 16042) computes locally versus what it expects the server to report over the wire for every `Spell4Effects.tbl` `effectType` used by the low-level spells (class kits at levels 1–20, Tier 1–2 AMPs, Path abilities at levels 1–20, movement/dash spells, open-world creatures up to level 22, and **Stormtalon's Lair**).
 
 Related specifications:
 - [_COMBAT.md](../protocol/_COMBAT.md) — cast/target-node wire flow.
@@ -194,24 +194,24 @@ When [0x07F4-SpellGo.md](../protocol/0x07F4-SpellGo.md) (`FUN_14053e5a0` -> `FUN
    - **Unit/UI presentation & visual overrides (7 IDs, 7 classes):** `18` (`Scale`, `FUN_1405d8bd0`), `36` (`SummonMount`, `FUN_1405da180`), `75` (`ChangeIcon`, `FUN_1405d9a20`), `76` (`ItemVisualSwap`, `FUN_1405d9be0`), `82` (`ChangeDisplayName`, `FUN_1405d9db0`), `95` (`FullScreenEffect`, `FUN_1405da280`), `99` (`MimicDisplayName`, `FUN_1405d9f80`).
 3. **All other 128 `SpellEffectType` IDs** fall into the `default` branch of `FUN_140718120`, allocating the base `CSpellEffect` (`vtable 0x140b6e240`), whose apply and remove methods are **no-ops** beyond tracking effect lifetime (`delay_ms`, `duration_ms`, `effect_instance_id` at `effect + 0x64`) for buff-bar timers (`FUN_140717990`) `[code]`. Every gameplay outcome of those 128 effect types (`UnitPropertyModifier` `11`, `VitalModifier` `1`, `Absorption` `29`, `ModifyInterruptArmor` `52`, `Stealth` `83`, `SpellDispel` `53`, `Proc` `14`, `Proxy` `26`, `SummonCreature` `21`, etc.) **must be sent explicitly by the server** using the corresponding unit/player/world S2C opcodes `[code]`.
 
-### 1.2 Phase-1 Spell & Effect Census `[table]`
+### 1.2 Low-Level Spell & Effect Census `[table]`
 
 - **`Spell.CodeEnumSpellEffectType` (`0x140c34140`):** registers **150** named enum values (`1..149` and `151`; `150` does not exist; `17` `UNUSED*` / retired IDs have `0` rows in `Spell4Effects.tbl`, while `18` legacy rows use `effectType = 0`, yielding **134** distinct `effectType` values globally across `131,010` `Spell4Effects.tbl` rows) `[code][table]`.
-- **Phase-1 transitive spell set (`6,124` `Spell4.tbl` rows):** spans L1–20 class abilities/innates/pets/tiers 0–4 (`3,042`), Tier 1–2 AMPs (`630`), L1–20 Path spells (`538`), Dash/Knockdown-Dash spells (`8`), Phase-1 L1–22 creature spells (`1,845`), and **Stormtalon's Lair** encounter spells (`176` direct + transitive proxy/sub-spells) `[table]`.
-- **Phase-1 coverage:** uses **92** distinct `effectType` IDs (including **24** in Stormtalon's Lair: `{3, 4, 7, 8, 9, 10, 11, 14, 17, 19, 21, 26, 28, 35, 46, 51, 60, 65, 71, 80, 81, 95, 97, 107}`) `[table]`.
+- **The low-level spells, `P1` below, with all they lead to (`6,124` `Spell4.tbl` rows):** spans L1–20 class abilities/innates/pets/tiers 0–4 (`3,042`), Tier 1–2 AMPs (`630`), L1–20 Path spells (`538`), Dash/Knockdown-Dash spells (`8`), L1–22 creature spells (`1,845`), and **Stormtalon's Lair** encounter spells (`176` direct + transitive proxy/sub-spells) `[table]`.
+- **Coverage:** they use **92** distinct `effectType` IDs (including **24** in Stormtalon's Lair: `{3, 4, 7, 8, 9, 10, 11, 14, 17, 19, 21, 26, 28, 35, 46, 51, 60, 65, 71, 80, 81, 95, 97, 107}`) `[table]`.
 
 ---
 
-## 2. Phase-1 `Spell4Effects` Reference Matrix `[code][table][lua]`
+## 2. `Spell4Effects` Reference Matrix `[code][table][lua]`
 
 In the table below:
 - **Exec:** **`CLIENT`** = dedicated `CSpellEffect` subclass in `FUN_140718120`; **`HYBRID`** = client runs local prediction/visuals/rendezvous, server owns state/authority; **`SERVER`** = base no-op `CSpellEffect` (`0x140b6e240`), 100% driven by server S2C messages.
 - **`STL`** marks the 24 effect types used in **Stormtalon's Lair**.
 - `db0..db9` denote `Spell4Effects.dataBits00..dataBits09` (`int32` bit-patterns reinterpreted as `float` where noted `f32`).
 
-### 2.1 All 92 Phase-1 `SpellEffectType` IDs `[code][table]`
+### 2.1 The 92 `SpellEffectType` IDs of the Low-Level Spells `[code][table]`
 
-| ID | `CodeEnumSpellEffectType` | P1 Rows | Exec | `dataBits` & Effect Parameters (`[table]` / `[code]`) | Client Behaviour & Required S2C / C2S Wire Messages | Phase-1 / STL Examples |
+| ID | `CodeEnumSpellEffectType` | P1 Rows | Exec | `dataBits` & Effect Parameters (`[table]` / `[code]`) | Client Behaviour & Required S2C / C2S Wire Messages | Low-Level / STL Examples |
 |---:|---|---:|---|---|---|---|
 | `1` | `VitalModifier` | 228 | `SERVER` | `db0`=vital (`GameLib.CodeEnumVital`), `db1`=op, `db2`=amount/mode | Base no-op. Server sends [0x0935](../protocol/0x0935-UnitStatFloat.md) (Focus `1`, Innates `2..9`, `23..25`), [0x0938](../protocol/0x0938-UnitStatInteger.md) (Shield `20`), [0x092F](../protocol/0x092F-PlayerHealth.md)/[0x0937](../protocol/0x0937-UnitHealth.md) (HP), opt. [0x0247](../protocol/0x0247-CombatLog.md) kind `16` (`CombatLogVitalModifier`). | Esper *Telekinetic Strike* (`150`, `+1` Psi Point) |
 | `2` | `SpellCounter` | 9 | `SERVER` | `db3`=counter/vital target | Base no-op. Server updates Sprint/Dash meter via [0x0935](../protocol/0x0935-UnitStatFloat.md) (`stat 8` Sprint, `stat 9` Dash). | *Sprint* (`1316`), *Dash* (`25293..25296`) |
@@ -226,7 +226,7 @@ In the table below:
 | `11` | `UnitPropertyModifier` (`STL`) | 1,292 | `SERVER` | `db0`=`UnitProperty2` ID (`0..196`), `db1`=op, `db2`/`db3`=`f32` | Base no-op. Server recomputes the unit's `UnitProperty2` slot and sends [0x093A-UnitProperties.md](../protocol/0x093A-UnitProperties.md) (`fBase`, `fValue`). | *Sprint* (`1316`, `prop[100]` MoveSpeed), *Havoc Ray* (`224`) |
 | `13` | `Script` | 1 | `SERVER` | `db0`=server script ID | Base no-op (`[unproven]` server script hook). | *Q544 Lightning Overload* (`206`) |
 | `14` | `Proc` (`STL`) | 478 | `SERVER` | `db0`=trigger mask, `db1`=triggered `Spell4` ID, `db2`=`f32` chance, `db5`=ICD ms | Base no-op. Server evaluates proc gates/RNG/ICD (`[unproven]`) and casts `db1` via [0x07FF](../protocol/0x07FF-SpellStart.md) + [0x07F4](../protocol/0x07F4-SpellGo.md) + [0x07FE](../protocol/0x07FE-SpellFinish.md). | *Sprint* (`1316`), *Killing Spree Holder* (`22831`), *Vulnerable* (`27029`) |
-| `15` | `UnitStateSet` (`STL`) | 2 | `SERVER` | `db0`=unit state enum | Base no-op. Server sends [0x093C-UnitPostureStateUpdate.md](../protocol/0x093C-UnitPostureStateUpdate.md) / [0x0889-UnitDisplayFlags.md](../protocol/0x0889-UnitDisplayFlags.md). | *Spectral Escape* (`42580`), *Wilderrun Trap* (`47818`) |
+| `15` | `UnitStateSet` | 2 | `SERVER` | `db0`=unit state enum | Base no-op. Server sends [0x093C-UnitPostureStateUpdate.md](../protocol/0x093C-UnitPostureStateUpdate.md) / [0x0889-UnitDisplayFlags.md](../protocol/0x0889-UnitDisplayFlags.md). | *Spectral Escape* (`42580`), *Wilderrun Trap* (`47818`) |
 | `16` | `Resurrect` | 13 | `SERVER` | `db0`=`f32` HP pct/flat, `db1`=`f32` shield/focus | Base no-op. Server offers/applies rez via [0x01AB](../protocol/0x01AB-ResurrectOptions.md)/[0x01B3](../protocol/0x01B3-PlayerControlState.md), [0x088C](../protocol/0x088C-UnitDeathState.md), [0x092F](../protocol/0x092F-PlayerHealth.md)/[0x0937](../protocol/0x0937-UnitHealth.md), [0x0247](../protocol/0x0247-CombatLog.md) kind `23`. | Medic *Resuscitate* (`30330`), Esper *Resurrect* (`32935`) |
 | `17` | `Fluff` (`STL`) | 966 | `SERVER` | Cosmetic/aura placeholder (`db0..3` visual/tag params) | Base no-op; keeps target node & `Spell4VisualGroup` VFX alive for `duration_ms` and shows buff icon if `Spell4.uiFlags` allows. | *Virtue of Strength* (`1771`), *Talking Effect* (`1085`) |
 | `18` | `Scale` | 30 | `CLIENT` | `db0`=`f32` scale mult, `db1`=blend-in ms, `db2`=blend-out ms | `FUN_1405d8bd0` scales `unit+0xe94`/`+0xe98` (`clamped [0.1, 10.0]`) over `db1` (or `0.1 * dur` `GF[189]`, or `1000` ms `GF[191]` if infinite); divides by `db0^stacks` on removal. | *Killing Spree* (`22832`, `1.25x`), *Bulletproof* (`14283`) |
@@ -306,7 +306,7 @@ In the table below:
 | `148` | `SharedHealthPool` | 4 | `SERVER` | Links target/caster health damage | Base no-op. Server splits incoming damage (`[unproven]` ratio) and updates health via [0x092F](../protocol/0x092F-PlayerHealth.md)/[0x0937](../protocol/0x0937-UnitHealth.md). | Medic *Barrier* (`41369`, `60231..60233`) |
 | `151` | `PersonalDmgHealMod` | 31 | `SERVER` | `db0`=category, `db1`=op, `db2`=`f32` mult | Base no-op. Server applies caster-specific damage/heal multiplier (`0.8x`, etc.) when resolving `DamageDescription`. | Stalker *Unsteady Miasma* (`41491`, `56391`) |
 
-### 2.2 Remaining Global `SpellEffectType` IDs Outside Phase-1 Seed `[code][table]`
+### 2.2 The Other `SpellEffectType` IDs `[code][table]`
 
 Six additional `effectType` IDs used in higher-level dungeons/raids have dedicated client handlers or dedicated S2C unit-state opcodes and are documented in full below:
 
@@ -320,7 +320,7 @@ Six additional `effectType` IDs used in higher-level dungeons/raids have dedicat
 | `144` | `HealingAbsorption` | 7 | `SERVER` | Base no-op; server sets max/current healing absorb via [0x093D](../protocol/0x093D-UnitStatMax.md) (`stat=26`) + [0x0938](../protocol/0x0938-UnitStatInteger.md) (`stat=26`) and logs [0x0247](../protocol/0x0247-CombatLog.md) kind `35` `[code][lua]`. |
 
 All remaining `CodeEnumSpellEffectType` IDs instantiate base `CSpellEffect` (`0x140b6e240`, server-driven):
-- **Used in non-Phase-1 rows (36 IDs):** `0` (*legacy unnamed*, 18), `25` `ProxyChannel` (6), `38` `GiveSchematic` (1,171), `41` `TradeSkillProfession` (3), `45` `NpcLootTableModify` (2), `48` `WarplotTeleport` (2), `49` `CraftItem` (1), `57` `AddSpell` (4), `58` `AddSpellEffect` (25), `59` `SuppressSpellEffect` (16), `62` `VacuumLoot` (5), `67` `TitleRevoke` (1), `68` `VendorPriceModifier` (3), `85` `PathActionExplorerDig` (3), `89` `NpcForceFacing` (79), `94` `ProxyChannelVariableTime` (86), `101` `GrantXP` (6), `110` `LearnDyeColor` (223), `113` `RewardBuffModifier` (3), `116` `HousingEscape` (1), `119` `PathMissionIncrement` (2), `120` `GrantLevelScaledXP` (11), `122` `GrantLevelScaledPrestige` (12), `124` `WarplotPlugUpgrade` (1), `125` `UnlockMount` (221), `126` `SetMatchingEligibility` (8), `127` `UnlockInlaidAugment` (281), `129` `TemporarilyUnflagPvp` (1), `130` `SupportStuck` (2), `131` `MiniMapIcon` (3), `134` `ModifyRestedXP` (3), `135` `HousingPlantSeed` (20), `136` `UnlockVanityPet` (278), `137` `SummonVanityPet` (280), `139` `RapidTransport` (2), `149` `Kill` (17) `[code][table]`.
+- **Used only by other spells (36 IDs):** `0` (*legacy unnamed*, 18), `25` `ProxyChannel` (6), `38` `GiveSchematic` (1,171), `41` `TradeSkillProfession` (3), `45` `NpcLootTableModify` (2), `48` `WarplotTeleport` (2), `49` `CraftItem` (1), `57` `AddSpell` (4), `58` `AddSpellEffect` (25), `59` `SuppressSpellEffect` (16), `62` `VacuumLoot` (5), `67` `TitleRevoke` (1), `68` `VendorPriceModifier` (3), `85` `PathActionExplorerDig` (3), `89` `NpcForceFacing` (79), `94` `ProxyChannelVariableTime` (86), `101` `GrantXP` (6), `110` `LearnDyeColor` (223), `113` `RewardBuffModifier` (3), `116` `HousingEscape` (1), `119` `PathMissionIncrement` (2), `120` `GrantLevelScaledXP` (11), `122` `GrantLevelScaledPrestige` (12), `124` `WarplotPlugUpgrade` (1), `125` `UnlockMount` (221), `126` `SetMatchingEligibility` (8), `127` `UnlockInlaidAugment` (281), `129` `TemporarilyUnflagPvp` (1), `130` `SupportStuck` (2), `131` `MiniMapIcon` (3), `134` `ModifyRestedXP` (3), `135` `HousingPlantSeed` (20), `136` `UnlockVanityPet` (278), `137` `SummonVanityPet` (280), `139` `RapidTransport` (2), `149` `Kill` (17) `[code][table]`.
 - **Zero rows in `Spell4Effects.tbl` (17 IDs):** `39` `UNUSED039`, `40` `UNUSED040`, `54` `UNUSED054`, `61` `UNUSED061`, `63` `UNUSED063`, `70` `UNUSED070`, `72` `UNUSED072`, `74` `UNUSED074`, `91` `UNUSED091`, `102` `UNUSED102`, `103` `UNUSED103`, `104` `UNUSED104`, `114` `UNUSED114`, `115` `UNUSED115`, `140` `DisallowPvP`, `141` `GoMap`, `147` `ReturnMap` (`150` absent) `[code][table]`.
 
 ---
@@ -582,7 +582,7 @@ Client movement authority hinges on `*(int *)(unit + 0xd50)` (`!= 0` on the loca
 
 The 16 modes dispatch to three local movement generators `[code][table]`:
 
-| Modes (`db0`) | Generator Function | Kinematics & Local `EntityCommand`s Sent in C2S `0x0637` | Phase-1 / STL Examples |
+| Modes (`db0`) | Generator Function | Kinematics & Local `EntityCommand`s Sent in C2S `0x0637` | Low-Level / STL Examples |
 |---|---|---|---|
 | `0, 1, 2, 7, 8` | `FUN_14039fb30` (**Instant Blink / Teleport**) | Sweeps/snaps immediately to destination (`0` forward blink, `1` backward/offset blink, `8` target snap). Emits `{ SetPlatform(0), SetPosition(dest, blend=0), SetVelocity(0), SetMove(0), [SetRotation] }`. | SS *Gate* (`34355`, mode `0`, `20m`), Medic *Restrictor* (`38279`, mode `1`, `12m`), Medic *Urgency* (`41551`, mode `0`, `20m`) |
 | `3, 4, 5, 6, 9, 10` | `FUN_14039fff0 -> FUN_1407bbf40` (**Simulated Path / Parabolic Arc**) | Simulates ground slide or parabolic arc ($g_{\text{arc}} = 8 H / T^2$) through world collision over `db3` ms and locks WASD (`unit+0xdf4 = 1`). Emits `{ SetPlatform(0), SetPositionKeys(3), SetStateKeys(25), SetVelocity(0)/Defaults, SetMove(0)/Defaults, [SetRotationTimed(20) or SetRotation(14)], SetMode(0) }`. | Warrior *Leap* (`48251->48279`, mode `3`, `20m`, `500ms`, `H=4m`), Stalker *Pounce* (`42677`, mode `9`, `250ms`), Engi *Blitz* (`35504`, mode `9`, `H=3m`), STL *Debris Smash* (`26546`, mode `4`) |

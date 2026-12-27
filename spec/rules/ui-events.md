@@ -122,7 +122,8 @@ So a first request goes out at once and further ones within the interval make on
 | `ExperienceGained` | `iUSii` | `FUN_1403c8760`, 0x01AC ExperienceGained | on the message ([its spec](../protocol/0x01AC-ExperienceGained.md)) |
 | `CombatMomentum` | `iiS` | `0x1403c7969` (`FUN_1403c76d0`), `0x1403c7e0c` (`FUN_1403c7ac0`) | 0x0919 types 23 to 28 ([its spec](../protocol/0x0919-PlayerCounterUpdate.md)) |
 
-Seen in Openstar on a live session: credits added give `PlayerCurrencyChanged`; an item added
+Seen in a live session on the test server (2026-12-23; which client was run is not recorded): credits added give
+`PlayerCurrencyChanged`; an item added
 `ItemAdded(data, 1, 21, instance)` then `UpdateInventory`; its deletion `ItemRemoved(data, 1, 15)` then
 `UpdateInventory`; a durability change `ItemDurabilityUpdate(item, points before)` for each item and
 `PersonaUpdateCharacterStats`; a level gained `PlayerLevelChange(level, 0, 0)` 2 s after the stat. `ItemModified` was not
@@ -158,7 +159,7 @@ dispatcher's own body (`FUN_1403ec6a0`). `SetPlayerPath` is 0x06BC PathInitializ
 taken only with a player unit, calls the handler `FUN_1404927d0` and fires the event straight after it `[code]`. `PVPDeathmatchPoolUpdated` ("ii", the lives left to team 1 and team 2) is 0x05E5's, whose case (`0x1403efa1f`)
 stores both and fires it `[code]`.
 
-Seen in Openstar on a live session: a teleport to another world gives `PendingWorldRemovalCancel`,
+Seen in the same session: a teleport to another world gives `PendingWorldRemovalCancel`,
 `P2PCancelTrade(1)`, `ChangeWorld`, `PlayerChanged`, `PlayerPathRefresh`, `SetPlayerPath`, `ZoneCompletionUpdated`,
 `PlayerEnteredWorld`; `CharacterCreated` comes only at the first entry.
 

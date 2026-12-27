@@ -1,5 +1,5 @@
 ---
-title: Content Finder, Bot-Assisted Group Queueing, Dungeon Instance Lifecycle, Medals, and Loot Roll Ordering (Phase 1)
+title: Content Finder, Bot-Assisted Group Queueing, Dungeon Instance Lifecycle, Medals, and Loot Roll Ordering
 status: derived
 date: 2026-11-20
 client_functions:
@@ -346,7 +346,7 @@ When teleporting into or out of a dungeon (`0x00AD` -> `FUN_1403b6de0` -> `FUN_1
 
 ---
 
-## 2. Client Tables, Per-`MatchType` Capabilities & Phase-1 Catalog `[code][table][lua]`
+## 2. Client Tables, Per-`MatchType` Capabilities & L1–20 Catalog `[code][table][lua]`
 
 ### 2.1 Static Per-`MatchType` Capability Matrix (`DAT_140b51560`) `[code]`
 
@@ -395,7 +395,7 @@ The surrender mask `0x116` (`1, 2, 4, 8`, `FUN_1407694b0`) and the role requirem
 | `5` | Stalker | `0x05` (`1 \| 4`) | `Tank` (`0`), `DPS` (`2`) |
 | `7` | Spellslinger | `0x06` (`2 \| 4`) | `Healer` (`1`), `DPS` (`2`) |
 
-### 2.3 Phase-1 (L1–20 + Kel Voreth) Content Finder & Portal Catalog `[table]`
+### 2.3 L1–20 (+ Kel Voreth) Content Finder & Portal Catalog `[table]`
 
 In Build 16042, `MatchMakingLib.GetMatchMakingEntries(eMatchType, bVeteran, bSkipLevelCheck)` (`FUN_14076b940`) populates `MatchMaker.lua` from `MatchingGameMap.tbl` (`flags & 0x01` enabled) joined to `MatchingGameType.tbl` (`flags & 0x01` enabled, `(flags >> 5 & 1) == bVeteran`, `(flags >> 8 & 1) == 0`):
 
@@ -528,7 +528,7 @@ For a human player to group, queue, fight, roll on loot, and inspect stats along
 Both return the `MatchQueueResult` as a number; on `6` (`Role`) the native also raises generic error `0x57` (`FUN_1403cc530`, text `0x4b204`).
 
 1. **Arguments.** `FUN_14073a630` collects the `Game.MatchMakingEntry` userdata of argument 1's array part (others skipped); none gives `9` (`InvalidGame`). `FUN_1405bf1d0` needs argument 2 to be a table (else `9`) and reads `bAsMercenary`, `bVeteran` and `bFindOthers` only when they are booleans, `arRoles` only when it is a table (bit `n` for each value `n < 3`), and `nPrimeLevel` only when it is a number; missing fields are 0.
-2. **Sort.** With two entries or more, `FUN_14076d3a0` sorts them (a sort of indices, `FUN_14001fec0`, through the trampoline `0x14004f5f0`) by `FUN_14076d340`: `MatchType`, then the veteran flag (`entry + 0x04 != 0`), then whether the entry has a map (`+0x10`), then whether it has a game type (`+0x18`), each without before with. The order of entries it holds equal is `[unproven]`.
+2. **Sort.** With two entries or more, `FUN_14076d3a0` sorts them (a sort of indices, `FUN_14001fec0`, through the trampoline `0x14004f5f0`) by `FUN_14076d340`: `MatchType`, then the veteran flag (`entry + 0x04 != 0`), then whether the entry has a map (`+0x10`), then whether it has a game type (`+0x18`), each without before with. Entries it holds equal keep their order: the sort takes the lower index first (`0x14001ffa8`, [store-ui.md](store-ui.md)) `[code]`.
 3. **Random entries** (no map, no game type), each `MatchType` once (later random entries of a type already taken are skipped, and pass 4 skips the type too). The entry's veteran flag replaces `bVeteran` for this and every later request. Solo: no current match or a finished one, and no pending game (`+0xd0`, `+0xac`, `+0xb4`), else `1` (`InGame`); an entry of the type that is not the current match's (`FUN_1405bfb30`) gives `14` (`UnableToQueue`); `MatchType` `1` / `2` with no roles gives `6`; else [0x05F8 QueueRandomMatch](../protocol/0x05F8-QueueRandomMatch.md) `{type, options, roles}`. As a group the same, after a first test that the match is over (`+0x10c == 16` or `+0x154`) and the player leads the primary group (the member at `group + 0x68` has the leader identity `group + 0x10` / `+0x18`), else `7` (`NotInGroup`); it sends [0x05F9 QueueRandomPartyMatch](../protocol/0x05F9-QueueRandomPartyMatch.md).
 4. **Map and game-type entries**, in runs of consecutive entries of one `MatchType`: for `3`, `4`, `6` the run keeps the last entry's game type id (`*entry+0x18`), for the others it collects the map ids (`*entry+0x10`) without duplicates; an entry with only the other pointer is ignored. Each run (as a group first the leader test, else `7`) is validated by `FUN_1405c48e0(mgr, &type = 16, gameId, maps, asGroup)`, which fills in `type`:
    - the game type (`FUN_1405c47e0`), when there is one: `MatchingGameType` row missing or without flag `0x1` `9`; `type = row.matchTypeEnum`; solo the player's level (`unit + 0x38`) outside `[minLevel, maxLevel]` `2`, behaviour `0x200` with `mgr + 0x1b0` clear `7`; as a group `FUN_1405c2fd0(mgr, type, row, null)`; then `type == 3` solo `7`; a type other than the row's `4`;
@@ -687,7 +687,7 @@ Immediately after `0x0061` / `0x05BF`, send:
    - Opening the live scoreboard (`PublicEventStats.lua`) calls `pe:RequestScoreboard(true)` ([0x06FA](../protocol/0x06FA-PublicEventRequestScoreboard.md)).
    - Server responds with [0x0130 PublicEventLiveStatsUpdate](../protocol/0x0130-PublicEventLiveStatsUpdate.md) containing `teams[1]` (`team_id = 1`) and **`participants[5]`** (the human + all 4 bots, each with `name`, `class_id`, `faction_id`, `team_id = 1`, and `PublicEventStatSet` tracking `Damage=0`, `Kills=3`, `Deaths=4`, `Healed=5`, `MedalPoints=13`, and custom stats `200..205`) `[code][lua]`.
 
-### 7.3 Phase-1 Dungeon Objectives & Medal Point Budgets (`PublicEventObjective.tbl`) `[table]`
+### 7.3 Dungeon Objectives & Medal Point Budgets (`PublicEventObjective.tbl`) `[table]`
 
 | Dungeon (`PublicEvent`) | Main Boss & Gate Stages (`cat = 0`) | Optional & Path Objectives (`cat = 1, 2`) | Challenge & Timer Bonus Objectives (`cat = 3` / `ty = 25`) | Max Table `medalPointValue` Sum |
 |---|---|---|---|---|
@@ -813,7 +813,7 @@ Once `0x05BE` sets `+0x154 = 1`:
 |---|---|---|
 | `CMatchingManager`, `CGroupManager` 2-slot swap, `CLootManager`, `CCharacterNameCache` (`world+0x67e8`) | **Proven** | `[code]` Decompiled end-to-end (`FUN_1405bf1d0..FUN_1405c48e0`, `FUN_140602320`, `FUN_1405fe2f0..FUN_1405ff500`, `FUN_1403f82f0`/`590`). |
 | `DAT_140b51560` per-`MatchType` `option_mask` & `behavior_flags`, class role masks, `GF 618`/`838`/`1036`/`1123`/`1128` | **Proven** | `[code][table]` Exact constants extracted from `WildStar64.exe` (the capability table from `.rdata`, §2.1) and `GameFormula.tbl`. |
-| Phase-1 dungeon/expedition/adventure catalog (`MGM 70`, `MGM 10`, `MGM 11` L25 note, `PE 667`/`145`/`161` objectives) | **Proven** | `[table]` Extracted from Build 16042 `.tbl` files. |
+| L1–20 dungeon/expedition/adventure catalog (`MGM 70`, `MGM 10`, `MGM 11` L25 note, `PE 667`/`145`/`161` objectives) | **Proven** | `[table]` Extracted from Build 16042 `.tbl` files. |
 | Bot `unit_kind = 20` + `0x0598` name-cache seeding + `group.flags = 0x0008` + post-join `0x0466`/`0x0467` | **Proven** | `[code][lua]` Required by `FUN_140456960`, `FUN_1403db510`/`610` (`NULL` callback!), `FUN_140769450`, and `GroupDisplay.lua`. |
 | Group frame & Content Finder role tags/icons (`GroupMember.flags` `0x0020`/`0x0040`/`0x0080` + `0x1000 bRoleLocked` in `0x0427`/`0x0405`/`0x0437`/`0x0408` vs `0x01`/`0x02`/`0x04` matchmaking `role_mask`) | **Proven** | `[code][table][lua]` `FUN_1406054d0` / `FUN_1400fafe0` (`0x140c39100`), `GroupDisplay.lua` (`"$1n (Tank/Healer/DPS)"` `0x6e52e..0x6e530`, `Group_RaidRoleLock` on `0x0437`), `RaidFrameBase.lua` (`sprRaid_Icon_Role*`). Whether retail touched open-world `member.flags` via `0x0437` during queue wait or normalized multi-bit `0x041A.role_mask` is `[unproven]`. |
 | `DungeonMedals.lua` (`ShouldShowMedalsUI` `0x1000` Normal vs `0x2000` Vet + `0x0137`/`0x013B` personal `MedalPoints`) | **Proven** | `[code][table][lua]` `FUN_14068be30`, `DungeonMedals.lua`, `PublicEventStats.lua`. |

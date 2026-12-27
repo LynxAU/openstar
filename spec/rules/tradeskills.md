@@ -631,7 +631,7 @@ Both right-clicking a node (`FUN_14039d8c0`) and pressing basic attack while tar
 
 ### 6.2 Complete Tiers 1–2 Gathering Nodes, Prerequisites & Tools Catalog `[table]`
 
-| Profession (`ID`) | Tier (`TierID`, `XP/node`) | Node `Prerequisite.tbl` Gate | Phase-1 (`L1–20`) Node `Creature2` IDs & Variants `[table]` | Matching `WeaponTool` (`ItemLocation(0, 6)`) `[table]` |
+| Profession (`ID`) | Tier (`TierID`, `XP/node`) | Node `Prerequisite.tbl` Gate | `L1–20` Node `Creature2` IDs & Variants `[table]` | Matching `WeaponTool` (`ItemLocation(0, 6)`) `[table]` |
 |---|---|---|---|---|
 | **Mining (`13`)** | **T1 Novice** (`8`, `60 XP`) | `Prereq 8038` (`Mining >= T1`) | **Iron Node** (`18563, 24518, 32036, 35612`, L6–10), *Copper Node* (`23339`), *Bloodstone Node* (`27966`), **Disguises 1–3** (`18564..18566` hostile mimics, `diff=2`), **Iron Wurm** (`22763`, `diff=4` rare tunnel spawn) | `12631` *Novice's Laser Pickaxe* (`ilvl=10`, `99c`, spell `42389`, `10,000 ms` channel, `10 m`) or `81893` *Harvesting Multi-Tool* (spell `82517`, `6,500 ms`) |
 | **Mining (`13`)** | **T2 Apprentice** (`21`, `180 XP`) | `Prereq 35190` (**`Mining >= T2` AND `Level >= 15`**; `12730` `Mining >= T2` on `32037/32039`) | **Titanium Node** (`20408, 24582, 27968, 32037, 32039, 34032, 35673, 35674`, L12–20), **Disguises 1–3** (`22365..22367, 34216..34219`), **Titanium Wurm** (`34004, 36602`, `diff=4`) | `19023` *Apprentice's Laser Pickaxe* (`ilvl=20`, `1,000` Crafting Vouchers, spell `42390`, `9,000 ms`, `10 m`) |

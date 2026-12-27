@@ -1,5 +1,5 @@
 ---
-title: Client Quest System, Objective Types, Tracker, Checklists, Timers, Escorts, Communicator, Share, and Abandon (Phase 1)
+title: Client Quest System, Objective Types, Tracker, Checklists, Timers, Escorts, Communicator, Share, and Abandon
 status: derived
 date: 2026-11-19
 client_functions:
@@ -207,11 +207,11 @@ related_opcodes:
   - 0x0943
 ---
 
-# Client Quest System, Objective Types, Tracker, Checklists, Timers, Escorts, Communicator, Share, and Abandon (Phase 1)
+# Client Quest System, Objective Types, Tracker, Checklists, Timers, Escorts, Communicator, Share, and Abandon
 
-This document specifies how `WildStar64.exe` (Build 16042) represents quests, evaluates every `QuestObjective.tbl` type, drives the Quest Tracker / Quest Log / Zone Map / Hint Arrow / Overhead Icon UI, tracks checklists, counts down quest and objective timers, handles Phase-1 escorts, triggers Datachron communicator calls, and executes quest-share and abandon flows. Quest XP and reputation reward formulas are covered in [experience.md](experience.md) (`§5`), quest cash payout in [money-and-loot.md](money-and-loot.md) (`§4.1`), and packet bit layouts in [../protocol/_QUESTING.md](../protocol/_QUESTING.md) and [../protocol/_TRADESKILL-QUESTS.md](../protocol/_TRADESKILL-QUESTS.md).
+This document specifies how `WildStar64.exe` (Build 16042) represents quests, evaluates every `QuestObjective.tbl` type, drives the Quest Tracker / Quest Log / Zone Map / Hint Arrow / Overhead Icon UI, tracks checklists, counts down quest and objective timers, handles escorts, triggers Datachron communicator calls, and executes quest-share and abandon flows. Quest XP and reputation reward formulas are covered in [experience.md](experience.md) (`§5`), quest cash payout in [money-and-loot.md](money-and-loot.md) (`§4.1`), and packet bit layouts in [../protocol/_QUESTING.md](../protocol/_QUESTING.md) and [../protocol/_TRADESKILL-QUESTS.md](../protocol/_TRADESKILL-QUESTS.md).
 
-**Phase-1 scope in `Quest2.tbl` / `QuestObjective.tbl` `[table]`:** `Quest2.tbl` contains **5,194** quests, of which **3,109** are Phase-1 relevant (`0 < conLevel <= 25`, or `conLevel == 0` with `preq_level <= 25`), referencing **3,791** non-empty objective slots across `QuestObjective.tbl` (**10,031** total rows; **40** non-zero `type` IDs total, **32** used in Phase 1).
+**The low-level quests (`P1` below) in `Quest2.tbl` / `QuestObjective.tbl` `[table]`:** `Quest2.tbl` contains **5,194** quests, of which **3,109** are of level 25 or below (`0 < conLevel <= 25`, or `conLevel == 0` with `preq_level <= 25`), referencing **3,791** non-empty objective slots across `QuestObjective.tbl` (**10,031** total rows; **40** non-zero `type` IDs total, **32** used by these quests).
 
 ---
 
@@ -365,9 +365,9 @@ Site", which the unmodified client shows there. Openstar (`content_finder.rs`) s
 
 ### 2.2 Complete `QuestObjective.type` Matrix (`WildStar64.exe` + `QuestObjective.tbl`) `[code][table]`
 
-All **32 Phase-1 objective types** are listed first (marked **Yes** in the **P1** column), followed by the **8 non-Phase-1 types** (`P1 = 0`, L50 endgame or unreferenced rows) for completeness across all 10,031 rows:
+All **32 objective types of the low-level quests** are listed first (marked **Yes** in the **P1** column), followed by the **8 others** (`P1 = 0`, L50 endgame or unreferenced rows) for completeness across all 10,031 rows:
 
-| `type` (Hex) | `.tbl` Rows / **P1 Refs** | `data` Foreign Key | Client Local Evaluation (`FUN_140550c50` Unit Indicator / `FUN_140551d40` Fallback / `$objective` / UI) | Wire `0x0361` `count` Mode & Server Trigger | Phase-1 Quest Examples (`Quest2` ID) |
+| `type` (Hex) | `.tbl` Rows / **P1 Refs** | `data` Foreign Key | Client Local Evaluation (`FUN_140550c50` Unit Indicator / `FUN_140551d40` Fallback / `$objective` / UI) | Wire `0x0361` `count` Mode & Server Trigger | Low-Level Quest Examples (`Quest2` ID) |
 |---|---:|---|---|---|---|
 | **`2`** (`0x02`) | 598 / **295** | `Creature2.tbl` `[code][table]` | **Kill indicator** (`*is_kill=1`) when `unit.creature2Id == data` `[code]`. Fallback `0x4c2` (`"Kill $^$1# "`); `$objective.creature` `[code]`. | **Per-mille `0..1000`** if `count > 1` & `!(flags & 0x200)`, else discrete `0..count` `[code]`. Server increments on matching mob kill/assist `[unproven: credit split]`. | `Q6326` (*One Last Breath*, `c=6`), `Q3765` (*He's the Brains*, `c=4`, `flags=0x204` discrete) |
 | **`3`** (`0x03`) | 350 / **192** | `Creature2.tbl` `[code][table]` | **Talk indicator** (`0x200208` mask + NPC talk icon `FUN_140553110`) when `unit.creature2Id == data` `[code]`. Fallback `0x4c3` (`"Talk to $^$1n"`); `$objective.creature` `[code]`. | Discrete (`0..1`, rarely `>1`). Server advances on NPC interaction / dialog (`0x07EA` -> `0x0357`) `[code][table]`. | `Q3170` (*Blood for Blood*), `Q3668` (*Indigenous Intelligence*) |
@@ -401,7 +401,7 @@ All **32 Phase-1 objective types** are listed first (marked **Yes** in the **P1*
 | **`41`** (`0x29`) | 2 / **1** | PvP kill filter / `0` `[table]` | PvP player-kill objective `[table]`. | Discrete `0..count`. Server increments on enemy player kill/assist `[table]`. | `Q10145` (*Time to Duel*, `c=10`) |
 | **`44`** (`0x2c`) | 7 / **4** | Combat feat subtype (`Multi-Kill`, `Interrupt`, `Evade`) `[table]` | Combat mastery/contract objective; client displays authored text & discrete/bar progress `[table]`. | Discrete `0..count`. Server increments on double-kill, interrupt, or dash-evade `[table]`. | Combat training / Contract objectives |
 | **`47`** (`0x2f`) | 2 / **2** | `0` (`data = 0`) `[table]` | `"Complete Challenges"` objective `[table]`. | Discrete `0..count`. Server increments when any Challenge completes `[table]`. | `Q10503` (*Challenge Accepted*, `c=15`) |
-| *`19`* (`0x13`) | 2 / *0* | Unreferenced (`0` quests link these 2 rows) `[table]` | No special client case `[code]`. | Unused in Phase 1 `[table]`. | *(Unreferenced `.tbl` rows)* |
+| *`19`* (`0x13`) | 2 / *0* | Unreferenced (`0` quests link these 2 rows) `[table]` | No special client case `[code]`. | Unused by the low-level quests `[table]`. | *(Unreferenced `.tbl` rows)* |
 | *`27`* (`0x1b`) | 1 / *0* | `PathSoldierActivate.tbl` `[code][table]` | Handled identically to Type `28` in `FUN_1405517a0` `[code]`. | Unreferenced in `Quest2.tbl` `[table]`. | *(Unreferenced `.tbl` row)* |
 | *`29`* (`0x1d`) | 2 / *0* | `Quest2.tbl` `[table]` | Unreferenced in `Quest2.tbl` `[table]`. | Unused `[table]`. | *(Unreferenced `.tbl` row)* |
 | *`39`* (`0x27`) | 2 / *0* | `0` (`L50` only) `[table]` | Complete max-level quests (L50 Contract) `[table]`. | Discrete `0..count` (L50 only) `[table]`. | L50 Contracts |
@@ -495,7 +495,7 @@ Multi-stage quests combine bits `0x001` and `0x002` across `IsObjectiveVisible` 
 
 | `flags & 0x03` | P1 Rows | `IsObjectiveVisible` (`FUN_140550f70`) | `CanCompleteObjective` (`FUN_140553790`) | Authored Multi-Stage Pattern |
 |---|---:|---|---|---|
-| `0x00` | 2,628 | Visible immediately (unless `0x008` Hidden). | Completable immediately. | Standard parallel Phase-1 objective. |
+| `0x00` | 2,628 | Visible immediately (unless `0x008` Hidden). | Completable immediately. | Standard parallel objective. |
 | **`0x03`** (`0x01\|0x02`) | **1,000** (1,960 total) | Hidden until **all** prior required (`!(flags & 0x20)`) objectives `0 .. idx-1` are **completed**. | Locked until **all** prior required objectives `0 .. idx-1` are **completed**. | **First objective of a new sequential stage** (unlocks & reveals when previous stage finishes). |
 | **`0x01`** (`0x01` only) | **127** (196 total) | Hidden until **all** prior non-hidden (`!(flags & 0x08)`) objectives `0 .. idx-1` are **visible**. | Completable iff every prior objective `k` is either completed or itself completable. | **Additional parallel objective in the same stage** placed immediately after a `0x03` barrier objective: reveals and unlocks simultaneously with that `0x03` objective! |
 | **`0x02`** (`0x02` only) | **36** (98 total) | Visible immediately from quest accept (unless `0x008` Hidden). | Locked until **all** prior required objectives `0 .. idx-1` are **completed**. | **Up-front previewed final step** whose unit indicators and timers stay locked until prior steps complete. |
@@ -609,10 +609,10 @@ A `questDirectionId` that is 0 or has no row stands for the manager's empty obje
 
 `CQuest::IsObjectiveChecklist(obj_idx)` (`FUN_1405517a0`, exposed to Lua as `Quest:IsObjectiveChecklist`) returns `true` for **only** `[code]`:
 
-1. **`type == 10` (`0x0a`)** — Generic / `TargetGroup` checklist (52 rows, 18 in Phase 1).
-2. **`type == 13` (`0x0d`)** — Scan / spell `TargetGroup` checklist (3 rows, 1 in Phase 1).
-3. **`type == 14` (`0x0e`)** — Interact / collect `TargetGroup` checklist (426 rows, 188 in Phase 1).
-4. **`type == 18` (`0x12`)** — Talk-to-NPCs `TargetGroup` checklist (35 rows, 22 in Phase 1).
+1. **`type == 10` (`0x0a`)** — Generic / `TargetGroup` checklist (52 rows, 18 in `P1`).
+2. **`type == 13` (`0x0d`)** — Scan / spell `TargetGroup` checklist (3 rows, 1 in `P1`).
+3. **`type == 14` (`0x0e`)** — Interact / collect `TargetGroup` checklist (426 rows, 188 in `P1`).
+4. **`type == 18` (`0x12`)** — Talk-to-NPCs `TargetGroup` checklist (35 rows, 22 in `P1`).
 5. **`type == 27` (`0x1b`) or `type == 28` (`0x1c`)** — **only when** `PathSoldierActivate.tbl[obj.data].soldierActivateModeEnum` (`row + 0x10`; `FUN_140223380` looks the row up in the table whose descriptor, `0x140a6c0e8`, is named `PathSoldierActivate`) is **`1` or `2`** (`*(int*)(row + 0x10) - 1U < 2`) `[code][table]`.
 
 `QuestObjectiveChecklistItem.tbl` (**1,026** rows: `ID`, `questObjectiveId`, `localizedTextId`) defines the ordered sub-item labels (`0 .. N-1`, up to 32 bits) displayed when expanding a checklist objective `[table]`.
@@ -633,11 +633,11 @@ A `questDirectionId` that is 0 or has no row stands for the manager's empty obje
 
 ### 6.1 Quest-Level vs. Objective-Level Timers `[code][table]`
 
-- **Quest-Level Timer (`Quest2.maxTimeAllowedMS`, `quest2 + 0x120`)**: **14** quests total, **12** in Phase 1 (e.g. `Q2910`, `Q3127`, `Q3514`, `Q4051`, ranging from `30,000 ms` to `1,800,000 ms`) `[table]`.
+- **Quest-Level Timer (`Quest2.maxTimeAllowedMS`, `quest2 + 0x120`)**: **14** quests total, **12** in `P1` (e.g. `Q2910`, `Q3127`, `Q3514`, `Q4051`, ranging from `30,000 ms` to `1,800,000 ms`) `[table]`.
   - Started when `ActiveQuestEntry` enters `Accepted (1)` (`FUN_1406111a0` / `FUN_140611310`): sets `entry + 0x4c` (`node + 0x74`) = `tick_ms` (`DAT_140c636a8`), and `entry + 0x48` (`pulseTime`) = `tick_ms + 10000` `[code]`.
   - Restored on login `0x035F QuestInit` (`FUN_1406118a0`): if `time_remaining_ms != 0 && maxTimeAllowedMS != 0`, reconstructs `start_ms = (tick_ms - maxTimeAllowedMS) + time_remaining_ms` `[code]`.
   - `Quest:GetQuestTimeRemaining()` (`FUN_140667f00` -> `FUN_140553630`) returns `maxTimeAllowedMS - (tick_ms - start_ms)` while `tick_ms - start_ms <= maxTimeAllowedMS`, else `0` `[code]`.
-- **Objective-Level Timer (`QuestObjective.maxTimeAllowedMS`, `obj + 0x28`)**: **39** objectives total, **28** in Phase 1 (e.g. `Q6485` *Unstable Accelerite* `60,000 ms` `Type 17`) `[table]`.
+- **Objective-Level Timer (`QuestObjective.maxTimeAllowedMS`, `obj + 0x28`)**: **39** objectives total, **28** in `P1` (e.g. `Q6485` *Unstable Accelerite* `60,000 ms` `Type 17`) `[table]`.
   - Stored per objective at `entry + 0x50 + 4*idx` (`6 x uint32`).
   - On quest accept (`FUN_1406111a0`), `entry + 0x50 + 4*idx` is initialized to `tick_ms` **only** for objectives where `CanCompleteObjective` (`FUN_140553790`) is initially non-zero; sequential-locked (`0x02`) later-stage objectives start at `0` `[code]`.
   - **Sequential Unlock Start (`FUN_1405fb830`)**: whenever S2C `0x0361` completes objective `k`, the client loops over `j = k+1 .. count-1` and sets `entry + 0x50 + 4*j = tick_ms` for any newly completable objective whose start timestamp was `0` `[code]`.
@@ -654,9 +654,9 @@ A `questDirectionId` that is 0 or has no row stands for the manager's empty obje
 
 ---
 
-## 7. Escorts in Phase 1 `[code][table][unproven]`
+## 7. Escorts `[code][table][unproven]`
 
-`QuestObjective.tbl` has **no dedicated "Escort" objective type** `[code][table]`. Across all **42 Phase-1 escort, follow, prisoner-delivery, and moving-defense quests**, escorts are authored out of standard objective types combined with server AI splines/follow behavior `[table]`:
+`QuestObjective.tbl` has **no dedicated "Escort" objective type** `[code][table]`. Across all **42 low-level escort, follow, prisoner-delivery, and moving-defense quests**, escorts are authored out of standard objective types combined with server AI splines/follow behavior `[table]`:
 
 1. **`Type 5` (Scripted Spline / Follow Escort — most common)**: NPC walks a waypoint spline or follows the player; server script sends `0x0361` when the NPC reaches the destination (`Q5101` *A Sticky Situation*, `Q6588` *Fair Trade*, `Q6878`, `Q4945`, `Q5014`, `Q9170`) `[table]`.
 2. **`Type 12` (Interact `Creature2` to Start or Deliver)**: Player activates a captive/pack animal (`0x0356`) to begin or finish escorting (`Q4749` *Deliver the Supplies* — `Creature2 = 16629 'Pack Kurg'`; `Q7018` *Seizing the Saboteur* slot 2) `[table]`.

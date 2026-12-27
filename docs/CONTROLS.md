@@ -149,7 +149,7 @@ The context bits, the mouse's press, release and lookup, the unit under the curs
 - **Interacting.** The activation rows nothing decides yet (listed in `activation.rs`), the arrow Interact shows for a
   challenge (a quest's and the nav point's are drawn), and the class's basic attack spell, its range and the walk to it:
   DefaultAttack sends 0x00E3 as is.
-- **Unknown tests.** The visibility test `FUN_140466b90`, a few unit flags and the actor test of the tab target
+- **Tests left out.** The harvest-node test `FUN_140466b90` (`spec/rules/ability-queue.md`), a few unit flags and the actor test of the tab target
   are skipped, as is the mount redirect of `SetTarget`. Automatic mouse mode is always off.
 - **The drop range.** With `player.stickyTargeting` off the client drops a target past GameFormula 1009's range.
 - **Motion bits.** Sitting, lying down and sprinting are not set; running is our run motion.

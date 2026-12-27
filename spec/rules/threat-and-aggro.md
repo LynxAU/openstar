@@ -171,9 +171,9 @@ Although the client does not run AI detection, `FUN_1404584b0` and `FUN_1404585c
 | `109` | `Can see through stealth` (`543680`) | `0.0` | `0.0` | `1.0` | Boolean (`1.0` on **436** `Creature2` rows: tutorial/quest spotlights `39102`/`53216`, sentries, dungeon/raid bosses, world bosses `24740`/`26190`/`26732`/`29688`; zero `.text` readers at `unit + 0x928`/`0x92c`) `[table][code]`. |
 | `124` | `Max Threat vs Creature` | `0.0` | `40.0` | `1.0` | **NPC-vs-NPC threat cap on friendly protectees** (`[candidate]` proven by `Creature2OverrideProperties` join across **134** rows: Soldier Holdout / quest defend targets carry level-tiered caps so players can peel attackers off them in one hit — `120.0` at L1–4 e.g. `13142`/`26696`/`28297`, `250.0` at L7–11 e.g. `13691`/`14060`/`24527`, `488.0` at L14–20 e.g. `16908`/`21746`/`22321`/`24650`/`26143`/`26414`, `1170.0` at L36–50, `1830.0` at L50; `0.0` on adventure bosses `25967..25970`, `39151`, `39362`; zero `.text` readers at `unit + 0x9a0`/`0x9a4`) `[table][code]`. |
 | `132` | `Threat Multiplier` (`543647`) | `1.0` | `1.0` | `1.0` | Unit-wide outgoing threat multiplier (`[table]`; overridden to `0.1`–`0.2` on friendly escort troopers `17284`/`21845`/`23645` and `3.0`–`5.0` on tank NPCs; modified on players by tank stances, AMPs, and buffs via `effectType = 11`, zero `.text` combat readers at `unit + 0x9e0`/`0x9e4`) `[table][code]`. |
-| `173` | `Menace` (`766116`) | `0.0` | `0.0` | `0.0` | Primal Matrix / endgame world threat stat (`flags = 0x24`; read only by Lua `Unit:GetMenace()` in `FUN_14064ebd0` at `unit + 0xb2c`; zero Phase-1 overrides) `[code][table]`. |
+| `173` | `Menace` (`766116`) | `0.0` | `0.0` | `0.0` | Primal Matrix / endgame world threat stat (`flags = 0x24`; read only by Lua `Unit:GetMenace()` in `FUN_14064ebd0` at `unit + 0xb2c`; zero overrides on L1–22 creatures) `[code][table]`. |
 
-Additionally, `Spell4Effects` **`effectType = 77` (`AggroImmune`, 67 rows, 10 in Phase 1)** — e.g. *Spectral Escape* (`42580`), *Beverage Endorsement* (`47274`) — is a client base no-op (`FUN_140718120`) that suppresses server proximity aggro while active `[code][table]`.
+Additionally, `Spell4Effects` **`effectType = 77` (`AggroImmune`, 67 rows, 10 of them low-level)** — e.g. *Spectral Escape* (`42580`), *Beverage Endorsement* (`47274`) — is a client base no-op (`FUN_140718120`) that suppresses server proximity aggro while active `[code][table]`.
 
 ### 2.3 Pre-Combat Awareness (`0x0879`, `0x0902`) & Aggro Sting (`0x0876`) `[code][table]`
 
@@ -223,8 +223,8 @@ Player tank stances, cooldowns, and AMPs scale `prop[132]` (`Threat Multiplier`)
 #### C. Direct Threat Spells (`effectType = 46` & `47`, Server-Evaluated) `[code][table]`
 
 Both `46` and `47` use the base `CSpellEffect` no-op vtable on the client (`FUN_140718120`):
-- **`effectType = 46` (`ThreatModification`, 152 rows, 9 in Phase 1):** `dataBits00` selects the operation (`0` = multiply existing threat by `f32(dataBits01)` and/or add flat `dataBits02`/`dataBits03`, e.g. Medic *Calm* `41603` `0.75x`; `2` = drop/wipe threat, e.g. Stalker *Tactical Retreat* *Drop Threat* `34298`) `[table][candidate]`.
-- **`effectType = 47` (`ThreatTransfer`, 32 rows, 10 in Phase 1):** transfers fraction `f32(dataBits01)` under mode `dataBits00` (`0..3`), e.g. Engineer *Code Red* (`41602`, `0.25`), Esper *Geist* *Enrage* (`36737`, `0.75`), Stalker *Nano Spike* (`88335`, `0.02`), Engineer *Portable Black Hole* (`88385`, `0.05`) `[table][candidate]`.
+- **`effectType = 46` (`ThreatModification`, 152 rows, 9 of them low-level):** `dataBits00` selects the operation (`0` = multiply existing threat by `f32(dataBits01)` and/or add flat `dataBits02`/`dataBits03`, e.g. Medic *Calm* `41603` `0.75x`; `2` = drop/wipe threat, e.g. Stalker *Tactical Retreat* *Drop Threat* `34298`) `[table][candidate]`.
+- **`effectType = 47` (`ThreatTransfer`, 32 rows, 10 of them low-level):** transfers fraction `f32(dataBits01)` under mode `dataBits00` (`0..3`), e.g. Engineer *Code Red* (`41602`, `0.25`), Esper *Geist* *Enrage* (`36737`, `0.75`), Stalker *Nano Spike* (`88335`, `0.02`), Engineer *Portable Black Hole* (`88385`, `0.05`) `[table][candidate]`.
 
 ### 3.2 `Taunt` (`CCState 13`) and `Pacify` / `DeTaunt` (`CCState 14`) `[code][table][lua]`
 

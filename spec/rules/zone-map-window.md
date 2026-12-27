@@ -253,7 +253,8 @@ wider than high such an object stops short of the side `[code]`. Openstar does t
 
 **PROVISIONAL**
 
-- `tInfo` and `tOptions` are read by functions not seen (`FUN_140770630`, `FUN_140770490`). A missing colour is taken as
+- `tInfo`'s keys are those of [minimap-window.md](minimap-window.md) §7 (`FUN_140770630`); what reads `tOptions`
+  (`FUN_140770490`) was not seen. A missing colour is taken as
   white; no option is known for bit `0x40`.
 - A region's marker is 32 pixels square, starts visible and is not highlighted. `[capture]` The three Scientist missions'
   icons are 32 pixels square at the missions' indicators, and their hexes are not lit.

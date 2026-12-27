@@ -1,5 +1,5 @@
 ---
-title: Quest-State Phasing, Plane Shifts, Group Visibility & Environment Triggers (Phase 1)
+title: Quest-State Phasing, Plane Shifts, Group Visibility & Environment Triggers
 status: derived
 date: 2026-11-19
 client_functions:
@@ -108,9 +108,9 @@ related_opcodes:
   - 0x08AC
 ---
 
-# Quest-State Phasing, Plane Shifts, Group Visibility, and Environment Triggers (Phase 1)
+# Quest-State Phasing, Plane Shifts, Group Visibility, and Environment Triggers
 
-This document specifies how `WildStar64.exe` (Build 16042) determines what each player sees in the world as quests, spells, and story vignettes progress, which Phase-1 (`L1–22`) episodes use phasing (with a complete worked case study of the Galeras **Q4508 *Taken Away*** Pell raid at the XAS Forward Camp), and the exact packet sequences the server must send when a quest step changes a player's phase.
+This document specifies how `WildStar64.exe` (Build 16042) determines what each player sees in the world as quests, spells, and story vignettes progress, which `L1–22` episodes use phasing (with a complete worked case study of the Galeras **Q4508 *Taken Away*** Pell raid at the XAS Forward Camp), and the exact packet sequences the server must send when a quest step changes a player's phase.
 
 ---
 
@@ -172,7 +172,7 @@ $$\text{match}(\text{wl2}) \iff \bigl(\text{wl2.worldId} == \text{world->GetWorl
 - `0x00000001` (base Phase `0` only): **4,847** rows (`14.5%`).
 - `0x00000000` (disabled/never matches): **2** rows.
 - **Non-trivial phased masks (`786` rows):**
-  - **Exclude-raid/vignette masks** (hide normal town quest pins while the player is inside a Phase-1 `0x2` raid vignette!): `0x000FFFFD` (`432` rows across Algoroc & Galeras, all phases `0..19` *except* Phase `1`), `0x0000FFFD` (`5` rows in Northern Wilds Ancient Tower & Algoroc Silo 14), `0x000000FD` (`18` rows, `6` of them in Algoroc).
+  - **Exclude-raid/vignette masks** (hide normal town quest pins while the player is inside a phase 1 (`0x2`) raid vignette!): `0x000FFFFD` (`432` rows across Algoroc & Galeras, all phases `0..19` *except* Phase `1`), `0x0000FFFD` (`5` rows in Northern Wilds Ancient Tower & Algoroc Silo 14), `0x000000FD` (`18` rows, `6` of them in Algoroc).
   - **Specific vignette or post-progression masks:** `0x00000010` (Phase `4` only, `52` rows), `0x00000004` (Phase `2` only, `48` rows, e.g. Northern Wilds `Q5582`/`Q5610`), `0x00040000` (Phase `18`, `29` rows), `0x00000201` (Phases `{0, 9}`, `18` rows, Stormwing Fortress), `0x00000005` (Phases `{0, 2}`, `18` rows, XAS Forward Camp / Gallow / Whitevale), `0x000FFFFF` (`46` rows), `0x00000021` (Phases `{0, 5}`, `12` rows, Galeras Tempest Refuge), `0x0000FFFF` (`23` rows), `0x00080001` (`10` rows), `0x00010001` (`7` rows), `0x0000000D` (Phases `{0, 2, 3}`, `3` rows, XAS Forward Camp `WL#12335`), `0x00000011` (Phases `{0, 4}`, `6` rows, Algoroc Excavation Base Camp / Belle's Field Lab), `0x00000080` (Phase `7` only, `1` row, Galeras Sandswept Pass `WL#12393`) `[table]`.
 
 ### 2.3 `PrerequisiteType` `24` & `25` (`world + 0x6750`, Bit-Index Test) `[code][table]`
@@ -237,7 +237,7 @@ return false;
 > - **`PrerequisiteType 232` (Plane)** uses **`TEST`** (`value` = raw bitmask, so `val = 4` tests mask `0x04`, bit `2`)!
 
 All **10** `Prerequisite.tbl` rows using `PrerequisiteType 232` (`val = 1`, `2`, or `4`) and all **16** `Spell4Effects.tbl` rows using **`SpellEffectType 133` (`ChangePlane`, server-executed no-op on client in `FUN_140718120`)** form a single cohesive system `[code][table]`:
-- **Spellslinger *Void Slip* (`Spell4` `58428`, Tiers `2..9` `58437..58444`, innate utility unlocked in Phase 1; plus *Homeward Bound* AMP `56975` and Warplot/Dungeon Void mechanics `43923, 70511, 70512, 79236, 79237`):**
+- **Spellslinger *Void Slip* (`Spell4` `58428`, Tiers `2..9` `58437..58444`, an innate utility; plus *Homeward Bound* AMP `56975` and Warplot/Dungeon Void mechanics `43923, 70511, 70512, 79236, 79237`):**
   - Applies `SpellEffectType 133` with `duration = 3500..5900 ms`, `delay = 200 ms`, `dataBits = [4, 4, 0, 0, 1, 0]` (shifting the caster into **Void Plane `0x04`** while active, and back to **`0x00`** on expiry/cancel) `[table]`.
   - When the server sends `0x0172 { 4, 4 }` on *Void Slip* entry:
     1. **`ClientEvent` `#137` (`WorldSky 394` exterior, `actionType = 0`) and `#183` (`WorldSky 394` interior+exterior, `actionType = 5`)** trigger via `eventTypeEnum == 9` (`mgr + 0x180`), testing `Prerequisite #28187` (`T232 cmp = 1, val = 4`) and swapping the player's skybox to the purple *SpellSlinger Void Plane Sky* (`WorldSky 394`, `blend = 1`) `[code][table]`.
@@ -374,7 +374,7 @@ Openstar: `openstar-rules`' `client_event.rs` (the events that set a sky) and `o
 
 ---
 
-## 7. Phase-1 Phased Vignettes Catalog (`L1–22`) `[table]`
+## 7. Phased Vignettes Catalog (`L1–22`) `[table]`
 
 ### 7.1 Worked Case Study: Galeras `Q4508` (*Taken Away*) Pell Raid at the XAS Forward Camp `[table]`
 
@@ -409,7 +409,7 @@ flowchart LR
    - Completing the rescue/ritual chain (**`Q4510` + `Q4512`** / **`Q4511` *Storm's Breath***, whose turn-in at Alchemist Adair `#16599` uses **`WL#12335` with `phases = 0x0D` = `{0, 2, 3}`**) transitions the player to **Phase 3 (`bit 3 = 0x08`)** `[table]`.
    - In Phase `3` (`visible_phase_mask` bit `3` set), **`Prerequisite #26414` (`T24 cmp = 1, val = 3`)** automatically evaluates `true` on the client (`0x14049e640`) for Armin (`#16594`), Returned Jayna (`#16595`), Alchemist Adair (`#16599`), and XAS Researchers (`#22025..22028`), switching their idle animation (`unit + 0x35d0`) to celebration sequence **`5555`** `[code][table]`.
 
-### 7.2 Complete Phase-1 Regional Phasing & `ClientEvent` Inventory (`L1–22`) `[table]`
+### 7.2 Complete Regional Phasing & `ClientEvent` Inventory (`L1–22`) `[table]`
 
 | Zone (`worldId`) | Vignette / Hub & Level | Phase / Plane Masks & `Spell4` IDs | Key Quests, `WorldLocation2` & `ClientEvent` / `.area` Prop IDs |
 |---|---|---|---|
@@ -418,7 +418,7 @@ flowchart LR
 | **Northern Wilds (`w = 426`)** | Crash Site (`z = 595`) & *Ancient Tower* (`z = 728/852`, `L3–5`) | **Phase `2` (`0x04`)** on `WL#7960..7965, 8095..8127`; **`0xFFFD`** (exclude Phase `1`) on `WL#13567`. | `Q5582` (*Data Grab*) & `Q5610` (*Dreg Mutations*) require `occupied & 0x04 != 0` (`WL#8102`); `Q3953` uses `0xFFFD`; `Q3486` (*Empowered Tower*) triggers `CE#10, 11` (`WorldSky 134`, `delay = 13500 ms`), `CE#45..47` (`SoundZoneKit 112/113`), and `.area` Eldan Tower storm prop `328289` (`CE#32, 33, 35`) `[table]`. |
 | **Crimson Isle (`w = 870`)** | Act 1 Finale Shield Generator (`L3–5`) | Base Phase `0` (`0x01`) + `ClientEvent` skybox & `.area` prop states. | `Q5573` / `Q5575`: `CE#106, 107, 240` (`WorldSky 248` / `123`, `delay = 1000 ms`) and `.area` Shield Generator prop `1373867` (`CE#129..131`, `delay = 2000 ms`, `at = 1 -> 2`) `[table]`. |
 | **Levian Bay (`w = 1387`)** | *Star-Comm Basin* (`z = 1306/1309`, `L3–6`) | Base Phase `0` (`0x01`) + `ClientEvent` skybox & Power Pod `.area` props. | `Q5860` / `Q5868` (`CE#135, 136, 274` `WorldSky 397/404/308`; teleporter prop `1099272` `CE#159`); `Q5867` Power Pods `1162640, 1163057, 1162937` (`CE#111..113`) `[table]`. |
-| **Algoroc (`w = 51`)** | *Tremor Ridge*, *Gallow* (`z = 21/773`), & *Grim's Lumber Mill* (`z = 715`, `L6–11`) | **`0x000FFFFD`** (`300+` `WL` rows excluding **Phase `1` `0x02`** during town raid/vignettes!) + **`0x05` (`{0, 2}`)** post-event Gallow (`WL#14808`). | During Gallow / Tremor Ridge / Lumber Mill Phase-1 (`0x02`) vignettes (`Q4785` *Emergency Extraction*, `Q4786` *An Explosive Disruption*, `Q4741` *Breakout*, `Q4743` *Fiery Vengeance*), normal `0xFFFFD` quest pins hide while `0xFFFFF` pins (`WL#12705, 12994, 13019..13021`) stay visible; post-saved Gallow uses `0x05` (`Q5084`, `Q5171` *Keeping It Steel*) `[table]`. |
+| **Algoroc (`w = 51`)** | *Tremor Ridge*, *Gallow* (`z = 21/773`), & *Grim's Lumber Mill* (`z = 715`, `L6–11`) | **`0x000FFFFD`** (`300+` `WL` rows excluding **Phase `1` `0x02`** during town raid/vignettes!) + **`0x05` (`{0, 2}`)** post-event Gallow (`WL#14808`). | During Gallow / Tremor Ridge / Lumber Mill phase 1 (`0x02`) vignettes (`Q4785` *Emergency Extraction*, `Q4786` *An Explosive Disruption*, `Q4741` *Breakout*, `Q4743` *Fiery Vengeance*), normal `0xFFFFD` quest pins hide while `0xFFFFF` pins (`WL#12705, 12994, 13019..13021`) stay visible; post-saved Gallow uses `0x05` (`Q5084`, `Q5171` *Keeping It Steel*) `[table]`. |
 | **Algoroc (`w = 51`)** | *Exo-Site 14*, *Annihilator Silo 14* & *Excavation Base Camp* (`z = 28, 786, 1886, 2849`, `L9–13`) | **Phase `4` (`0x10`)** / **`0x11` (`{0, 4}`)** (`WL#13275, 13276`) + **`0xFFFD` / `0xFFFFD`**. | `Q4830` (*Dangerous Science*), `Q4832` (*Unconventional Technology*), `Q4834` (*Trouble at the Excavation*), `Q4856` (*The Best Offense*), `Q4978` (*Coming in Hot!*), `Q4982` (*Following Orders*), `Q4988` (*The Core of Stonemore*), `Q4989` (*Clear a Path to Belle*), `Q5469`. `Q4978` & `Q4982` use `Prereq #5575` (`PT 24 val = 4`, Phase 4) on `AltReceiver00`; `Q4829` (*Precision Strike*) flips `.area` WorldDestroyer prop `1052194` (`CE#71..74`) `[table]`. |
 | **Deradune (`w = 22`)** | *Bloodfire Savannah*, *Jagged Rock Cove* & *Wildwood Grove* (`L6–11`) | **`0x80001` (`{0, 19}`)** (`10` `WL` rows) + `ClientEvent` skyboxes & `.area` props. | `Q3160` (*Cornered Prey*): wrecked ship `.area` prop `217874` (`CE#97, 98`); `Q5634` (*Wildwood Terraformer*): skybox `WorldSky 158 -> 52` (`CE#84, 86`) + Terraformer `.area` prop `315391` (`CE#91..94`); LiveEvent `37` Bloodsky (`CE#18, 26`) `[table]`. |
 | **Ellevar (`w = 22`)** | *Lightreach*, *Mozyk Quarry* (`z = 60`), *Honeyworks* (`z = 742`) & *Webwood* (`L6–17`) | **`0x10001` (`{0, 16}`)** (`Q3977, Q3985`); **`Spell 36101` (`Phase 2 = 0x04`)** on `Q6889`. | `Q6889` (*Webwood Spiderbot* disguise vehicle) shifts player to Phase `2` (`0x04`, `Eff#81247`); `Q6589` / `Q6578` Stormtalon hurricane -> clear sky (`CE#120..123`, `WorldSky 329 -> 14`, `delay = 12000 ms`); `Q6879` (`CE#138`, `WorldSky 397`) `[table]`. |

@@ -325,31 +325,23 @@ For a controlled `kind == 3` (or steered `kind == 9`) vehicle:
    - `FUN_14039e130` (`0x14039e130`): returns `1` iff `UnitVehicle.vehicleTypeEnum` is in **`{2, 3, 7}`** (`2` Air/Flyer, `3` Flying Hoverbike, `7` Starship/Airship), placing `FUN_1403a25c0` in 3D air domain `3` (`walkAir` / `runAir` for horizontal and vertical pitch/climb/dive, `[code]`).
    - `FUN_14039e210` (`0x14039e210`) / `FUN_14047bf60`: `vehicleTypeEnum == 4` (`Hoverboard`) or `UnitVehicle.flags & 0x80000` skims water (`runHover` / `runLand`); `vehicleTypeEnum == 4` or `UnitVehicle.flags & 0x40000` allows airborne double-jump (`[code]`).
    - `UnitVehicle.flags & 0x100` (`FUN_1403a25c0` @ `0x1403a4761`): suppresses jump takeoff (`uVar27 = ((flags & 0x100) == 0)`, e.g. `UV 317` *Mark IX Rocket Bike* `flags = 0x2900`, `UV 352` *Explosive Mammodin* `0x9c9`, `UV 482` *Defense Turret* `0x9140`, `[code]`+`[table]`).
-3. **Property & sprint multipliers (`FUN_1405b45e0` @ `0x1405b45e0`, `FUN_1403a25c0`, `[code]`+`[table]`):**
+3. **Property & road multipliers (`FUN_1405b45e0` @ `0x1405b45e0`, `FUN_1403a25c0`, `[code]`+`[table]`):**
    - Multiplied by **`vehicle.MoveSpeedMultiplier`** (`unit + 0x8e4`, `UnitProperty2` `100`, default `1.0`).
    - **Not** multiplied by the rider's `MountSpeedMultiplier` (`unit + 0xbbc`, `UnitProperty2` `191`), because `FUN_1405b45e0` explicitly requires `Creature2.CreationTypeEnum == 7` (`kind == 7` Mount) (`[code]`).
-   - Out-of-combat vehicle sprint (`FUN_1403a25c0`, `IsVehicleUnit(controlled_unit) != 0`) multiplies speed by **`GameFormula 1072` (`0x430`) `datafloat01 = 1.07`** (vs `datafloat0 = 1.12` on foot, `[code]`+`[table]`). Directional evade dash (`0x00DE`) is disabled while `IsVehicleUnit` (`[code]`).
+   - On a road and out of combat, `FUN_1403a25c0` (`IsVehicleUnit(controlled_unit) != 0`) multiplies speed by **`GameFormula 1072` (`0x430`) `datafloat01 = 1.07`** (vs `datafloat0 = 1.12` on foot, `[code]`+`[table]`; [key-bindings.md](../rules/key-bindings.md) §6.7). Directional evade dash (`0x00DE`) is disabled while `IsVehicleUnit` (`[code]`).
 
-### 7.4 Server Gateway (`Play`) Speed Envelope & Map Passenger Lockstep (`[code]`+`[table]`+`[inferred]`)
+### 7.4 Taking Over a Vehicle and Its Passengers (`[code]`+`[table]`)
 
-Because `C2S 0x0637` moves `vehicle_unit_id` at the vehicle's `Creature2DisplayInfo` / `UnitVehicle` speeds rather than the player's on-foot run speed (`8.0 m/s`), the server gateway (`Play`) and map simulation must apply four rules while a session controls a steered vehicle:
-
-1. **Re-anchor on control handoff (`[code]`+`[inferred]`):**
-   - Boarding a parked or freshly spawned vehicle (`0x0636` naming `vehicle_unit_id`) starts `FUN_14057a450` at **`vehicle`'s world position** (`vehicle + 0xf70..0xf78`), which can stand up to boarding range (`3–20 m`) from the player's last on-foot `0x0637`. `Play` must re-anchor its movement guard to `vehicle`'s world position (resetting the client-time delta) on `0x0636(vehicle_unit_id)`, and re-anchor back to the unseat world position on `0x08C7` + `0x0636(player_unit_id)`.
-2. **Vehicle-derived speed envelope in `Play` (`[code]`+`[table]` + `BEST GUESS`):**
-   - Let `v_base` be the vehicle's base horizontal run speed from `Creature2` -> `Creature2DisplayGroupEntry` -> `Creature2DisplayInfo` and `UnitVehicle.vehicleTypeEnum`:
-     - `vehicleTypeEnum` in `{2, 3, 7}` (3D air domain, `FUN_14039e130`): `v_base = max(runLand, runHover, runWater, runAir)` (fallback `24.0 m/s` when `display_info == NULL`, `[code]`+`[table]`).
-     - All other `vehicleTypeEnum` values (`{0, 1, 4, 5, 6, 8, 9}`): `v_base = max(runLand, runHover, runWater)` (fallback `8.0 m/s`; `runAir` is excluded because ground creature display rows default `runAir` to `30.0 m/s` while `runLand` is `10.0 m/s`, `[table]`).
-   - Multiply by `vehicle.MoveSpeedMultiplier` (`UnitProperty2` `100`, `0.0` on rooted/stationary turrets), out-of-combat vehicle sprint `1.07` (`GameFormula 1072` `datafloat01`, `[code]`+`[table]`), and **`BEST GUESS` gateway tolerance `1.2`** (matching `mount::SpeedConfig::tolerance` for client frame-time quantization and step-up projection):
-     $$\text{max\_horizontal\_speed} = v_{\text{base}} \times \text{MoveSpeedMultiplier}_{\text{vehicle}} \times 1.07 \times 1.2$$
-     *(Example: Galeras `Q4670` `Mark IX Rocket Bike` `Creature2 22404`, `UnitVehicle 317`, `DisplayInfo 25062` `runLand = 20.0 m/s` -> `25.68 m/s`, accepting `20.0–21.4 m/s` driving/sprinting while rejecting `> 25.68 m/s` overspeed; `10.0 m/s` walkers/probes -> `12.84 m/s`; stationary `MoveSpeedMultiplier = 0` turrets -> `0.0 m/s`.)*
-   - **Vertical & downhill slope-slide envelope (`[code]` + `BEST GUESS`):**
-     - Going up (`p.y >= prev.y`, `v.y >= 0.0`): `0.0` when `max_horizontal_speed == 0.0` and `(UnitVehicle.flags & 0x100) != 0`; for 3D flyers (`vt` in `{2, 3, 7}`), `max_horizontal_speed`; for ground/hover vehicles, `max_horizontal_speed` (climbing up to a `45°` slope at full speed), raised to at least **`BEST GUESS` `20.0 m/s`** when jumping is enabled (`(UnitVehicle.flags & 0x100) == 0`).
-     - Going down (`p.y < prev.y`, `v.y < 0.0`): vertical speed keeps the world fall envelope (`max_fall_speed`, **`BEST GUESS` `150.0 m/s`**) because `no_jump` vehicles still fall under gravity off ledges (`FUN_1403a25c0`, `[code]`). When a mobile (`max_horizontal_speed > 0`) `kind == 3` vehicle slides down an unwalkable slope or bounces off an angled ledge under gravity (`rig13` Ellevar `Q6889` `32563` *Webwood Spiderbot* `SetVelocity [-12.703125, -22.609375, -8.6015625]`, `vh = 15.34 m/s > 12.84 m/s`), `CScene` sweep-and-slide projects gravitational fall speed along the slope tangent, adding horizontal slide speed on top of `runLand`. `Play` therefore widens horizontal allowance during downward motion (`max_horizontal_speed > 0`) to `min(max_horizontal_speed + 2.0 * (-v.y), max(player_max_horizontal_speed, max_horizontal_speed))` on `SetVelocity` and `min(max_horizontal_speed * dt + 2.0 * (prev.y - p.y), max(player_max_horizontal_speed, max_horizontal_speed) * dt) + slack_m` on `SetPosition` (**`BEST GUESS` `2.0x`** slope-projection factor covering unwalkable slopes down to `~26.6°`, bounded by the world on-foot horizontal cap `40.0 m/s`), while keeping flat/uphill `max_horizontal_speed` and rooted turrets (`max_horizontal_speed == 0`) unchanged.
-   - **Closed-zone pull-back target (`[code]`+`[inferred]`):** if a steered batch enters a closed zone, `0x0639` / `0x0638 SetPosition(last_open)` / `0x0636` must address **`vehicle_unit_id`** (the currently controlled unit), not `player_unit_id`.
-3. **Map simulation & co-passenger lockstep (`[code]`+`[inferred]`):**
-   - Accepted `MoveInput` reports from the pilot update **`vehicle_unit_id`**'s map position, height, yaw, and spatial-grid cell, emitting `0x0638 UnitCommands` for `vehicle_unit_id` to watchers (skipping the pilot's on-foot `MountSide` / dash pull-back check).
-   - Every passenger seated on `vehicle_unit_id` (the pilot and all co-passengers in `seat_type` `0..2`, e.g. `Exile Precession Bomber` `UV 258` or `Projectionbot` `UV 389`) has its server-side world position `(x, y, z)`, `yaw`, `platform = vehicle_unit_id`, and spatial-grid cell updated in lockstep with `vehicle_unit_id` on the same step (without emitting redundant world-space `0x0638` moves for passengers, since every viewer already attaches `passenger + 0xf00 = vehicle_unit_id` via `0x086F` + `SetPlatform`).
+- `0x0636` naming `vehicle_unit_id` starts `FUN_14057a450` at the **vehicle's** world position (`vehicle + 0xf70..0xf78`), so the
+  first `0x0637` after boarding can be up to the boarding range (`3–20 m`) from the player's last one on foot. After `0x08C7` +
+  `0x0636(player_unit_id)` the moves are the player's again (`[code]`+`[inferred]`).
+- `runAir` counts only for `vehicleTypeEnum` `{2, 3, 7}` (§7.3): the display rows of ground creatures hold `runAir = 30.0 m/s` beside a
+  `runLand` of `10.0 m/s` (`[table]`).
+- *(Example: Galeras `Q4670` `Mark IX Rocket Bike` `Creature2 22404`, `UnitVehicle 317`, `DisplayInfo 25062`: `runLand = 20.0 m/s`, `21.4 m/s`
+  on a road.)*
+- A vehicle that cannot jump (`UnitVehicle.flags & 0x100`) still falls under gravity off a ledge (`FUN_1403a25c0`, `[code]`).
+- Passengers need no world-space `0x0638` of their own: each viewer attaches them (`passenger + 0xf00 = vehicle_unit_id`) through
+  `0x086F` + `SetPlatform`, and they move with the vehicle (`[code]`).
 
 ---
 

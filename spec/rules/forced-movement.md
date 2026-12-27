@@ -435,7 +435,7 @@ Every frame (and immediately at the end of `0x0638` handler `FUN_14057a830`), th
 
 ---
 
-## 6. Worked Examples & Phase-1 Reference `[code][table]`
+## 6. Worked Examples & Reference `[code][table]`
 
 ### 6.1 End-to-End Worked Example: Warrior *Leap* (`Spell4 48251`, Tier 2) `[code][table]`
 
@@ -487,7 +487,7 @@ Every frame (and immediately at the end of `0x0638` handler `FUN_14057a830`), th
 | **Medic** | *Restrictor* (`38279` / `60003`) | `effectType 3` | `1` | `12.0` | `250` (ignored by blink) | `0` | `0x00`; instant backward blink + spawns field `38287`/`60011` `[code][table]` |
 | **Medic** | *Extricate* (`42241` / `59847`) | `effectType 3` (on ally) | `9` | `<= 25.0` | `250` (`delay=200`/`266`) | `H = 3.0m` ($g=384$) | `db5 = 3` (`0x01\|0x02`): pulls ally onto Medic over `250ms` arc `[table]` |
 
-### 6.3 Phase-1 & Stormtalon's Lair Creature Forced-Movement Examples `[code][table]`
+### 6.3 L1–22 & Stormtalon's Lair Creature Forced-Movement Examples `[code][table]`
 
 Because creatures always have `unit + 0xD50 == 0`, when a creature casts a self-charge/leap (`tgtFlags = 0x1`), the server **must** emit `0x0638` for the creature; when a creature knocks back or pulls a **player** (`tgtFlags = 0x2` / `0x4`) via `effectType 3`, the hit player's client executes `FUN_1405d6c10` from `0x07F4` and reports `0x0637` (which the server relays to other players as `0x0638`):
 

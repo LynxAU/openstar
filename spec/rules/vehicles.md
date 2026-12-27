@@ -1,5 +1,5 @@
 ---
-title: Client Vehicle, Mount, Seat, Vehicle Bar, and Phase-1 Vehicle Quest Rules (Including World 3460 Novice Tutorial)
+title: Client Vehicle, Mount, Seat, Vehicle Bar, and L1–20 Vehicle Quest Rules (Including World 3460 Novice Tutorial)
 status: derived
 date: 2026-11-19
 client_functions:
@@ -153,9 +153,9 @@ supporting_opcodes:
   - 0x093A
 ---
 
-# Client Vehicle, Mount, Seat, Vehicle Bar, and Phase-1 Vehicle Quest Rules
+# Client Vehicle, Mount, Seat, Vehicle Bar, and L1–20 Vehicle Quest Rules
 
-This document specifies how `WildStar64.exe` (Build 16042) represents, boards, seats, drives, flies, aims from, and exits vehicles across the **World 3460 Novice Tutorial** (both factions) and **all Phase-1 (L1–20) quests, Path missions, Challenges, and Shiphand expeditions**.
+This document specifies how `WildStar64.exe` (Build 16042) represents, boards, seats, drives, flies, aims from, and exits vehicles across the **World 3460 Novice Tutorial** (both factions) and **all L1–20 quests, Path missions, Challenges, and Shiphand expeditions**.
 
 For low-level packet bit layouts, cross-reference [../protocol/_VEHICLES.md](../protocol/_VEHICLES.md), [../protocol/_MOUNTS.md](../protocol/_MOUNTS.md), and [../protocol/_TAXI.md](../protocol/_TAXI.md). Confidence tags follow [README.md](README.md) (`[code]`, `[table]`, `[lua]`, `[candidate]`, `[unproven]`).
 
@@ -292,7 +292,7 @@ In Part 4 (`WorldZone 4965 / 5969` *Protostar's Model Skyplot*, visited by both 
 
 ### 2.3 `UnitVehicle.vehicleTypeEnum` (`0..9`) — Complete Client Dispatch `[code][table]`
 
-| Enum | Rows | Archetype | Exact Client Code Predicates & Physics Effects (`[code]`) | Phase-1 / Representative Examples (`[table]`) |
+| Enum | Rows | Archetype | Exact Client Code Predicates & Physics Effects (`[code]`) | L1–20 / Representative Examples (`[table]`) |
 |---|---|---|---|---|
 | `0` | `323` | **Ground / Walker / Turret** | Standard ground physics; default `Medium` posture unless overridden. | `Protostar Cloner Probe` (`UV 385`), `Projectionbot` (`UV 389`), `Spirit Vind` (`UV 417`), `Copperworth Farmbot` (`UV 396`), `Runt` (`UV 413`), `Exile Stinger` (`UV 288`), `Standard Equivar` (`UV 1`) |
 | `1` | `75` | **Bike / Speeder** | `FUN_14046cdc0` (`(0x10a >> vt) & 1 != 0`) blends bike turn-banking sequences `0xa4`/`0xa5`. | `Mark IX Rocket Bike` (`UV 317`), `Explosive Mammodin` (`UV 352`), `Maintenance Probe` (`UV 400`), `Exile Precession Bomber` (`UV 258`), `Lifty the Lifter` (`UV 597`), `Uniblade`/`Grinder` (`UV 167`) |
@@ -361,7 +361,7 @@ What rides over water (`FUN_14047bf60`: `vehicleTypeEnum` 4, 6 or 7, or flag `0x
    - `FUN_140479560` enables `ActivationType 0x1B` on a target unit when: (a) `IsVehicleUnit` (`kind` in `{3, 7, 9}`), (b) **`kind != 7`** (personal mounts cannot be click-boarded), (c) unit is non-hostile to `local_player`, and (d) `FUN_14047ba70(vehicle)` finds at least one unoccupied Pilot, Passenger, or Gunner seat in `vehicle + 0x190` vs `UnitVehicle` (`[code]`). (The server can also force bit `27` = `0x08000000` via [0x07EA SetInteraction](../protocol/0x07EA-SetInteraction.md).)
    - Right-clicking / pressing `F` invokes `FUN_14039e260(vehicle_id)`, which validates `vehicle != NULL`, `local_player != NULL`, `IsVehicleUnit(vehicle)`, and `*(u32 *)(local_player + 0xc0) == 0` (not already mounted), then sends **[0x01B0 VehicleBoardRequest](../protocol/0x01B0-VehicleBoardRequest.md) `{ vehicle_unit_id = vehicle_id, seat_type = 3, seat_index = 0 }`** (`seat_type = 3` means *"server chooses best open seat"*) (`[code]`).
 2. **Activatable Controller / Prop / Quest NPC (`ActivationType 0x00` `"Generic"` / `0x02` `"Spell"` / Quest Giver):**
-   - Used by most Phase-1 quests (`Q10527/10532` `Hoverboard Projector` `73419` -> `Spell 86744`; `Q4670` `Mark IX Rocket Bike` prop `17195` -> `Spell 39310`; `Q6673` `Fire Suppressor` `30875` -> `Spell 1817`; `Q6346/6440` `Projectionbot Supply` `29491/28231` -> `Spell 1817`; `Q6889` `Spiderbot Controller` `32564` -> `Spell 36063`; `Q5444` dialog with `Engineer Biba` `10749`; `Ch511` `Runt` `33486` -> Yes/No CSI `Spell 54654`) (`[table]`).
+   - Used by most L1–20 quests (`Q10527/10532` `Hoverboard Projector` `73419` -> `Spell 86744`; `Q4670` `Mark IX Rocket Bike` prop `17195` -> `Spell 39310`; `Q6673` `Fire Suppressor` `30875` -> `Spell 1817`; `Q6346/6440` `Projectionbot Supply` `29491/28231` -> `Spell 1817`; `Q6889` `Spiderbot Controller` `32564` -> `Spell 36063`; `Q5444` dialog with `Engineer Biba` `10749`; `Ch511` `Runt` `33486` -> Yes/No CSI `Spell 54654`) (`[table]`).
    - Client sends normal interaction/cast (`0x0174` / `0x022F`), and on cast completion the server spawns (or reuses) the vehicle and seats the player (`[code][table]`).
 3. **Spell-Driven Vehicle/Mount Summon (`SpellEffectType 6` vs `SpellEffectType 36`):**
    - **`SpellEffectType 6` (`SummonVehicle`):** `FUN_140718120` binds base no-op `CSpellEffect` (`vtable 0x140ac98d8`) — **100% server-driven** (`dataBits00 = creature2Id`, `dataBits01 = unitVehicleId`, `dataBits02 = autoBoard`, e.g. `Spell 39310` & re-summon `Spell 29420` -> `[22404, 317, 1]`) (`[code][table]`).
@@ -487,7 +487,7 @@ When a `VehicleBar` spell uses ground reticle targeting (`Spell4Base.spell4Targe
 
 ---
 
-## 5. Phase-1 (L1–20) Vehicle Quests: Deep-Dives & Complete Catalog `[code][table][lua]`
+## 5. L1–20 Vehicle Quests: Deep-Dives & Complete Catalog `[code][table][lua]`
 
 ### 5.1 Galeras `Q4767` — *Pack Your Bags* (L14, Southwestern Galeras): `Exile Stinger` Bombing Flight `[code][table]`
 
@@ -549,7 +549,7 @@ When a `VehicleBar` spell uses ground reticle targeting (`Spell4Base.spell4Targe
 
 ---
 
-### 5.3 Complete Catalog of Phase-1 (L1–20) Vehicle Quests & Activities `[code][table]`
+### 5.3 Complete Catalog of L1–20 Vehicle Quests & Activities `[code][table]`
 
 #### A. Player-Piloted (`kind == 3`) & Armed (`ABSS`-Equipped) L1–20 Quests
 
@@ -588,7 +588,7 @@ All quests below use unarmed `unit_kind = 9` transports (`0x0262` -> `0x086F` ->
 | **`Q4649`** *That Boar Means War* | L20 (both factions in `Quest2.tbl`), Auroria | `Obj 6383`: Unlock `C2=17151` | `C2=17151` (*Otis*, `UV 227`, `vt=0`, `12.8 m/s`) | Rides rescued warboar Otis back to Deathwood Ranch. |
 | **`Q4930`** *Getting Out Alive* | L21 (`preqL=18`) Exile, E Galeras | `Obj 8156`: Ride `C2=18515` | `C2=18515 'Stinger Transport'` (`UV 260`, `vt=0`, `30.0 m/s`) | Extraction flight from Stormwing Fortress (`WL 27767`) to Skywatch (`WL 27753`). |
 
-#### C. Phase-1 Mount / Hoverboard Race Quests (`kind == 7`), Pseudo-Vehicle Bars, and Path/Challenge/Shiphand Vehicles
+#### C. L1–20 Mount / Hoverboard Race Quests (`kind == 7`), Pseudo-Vehicle Bars, and Path/Challenge/Shiphand Vehicles
 
 1. **L10–15 Capital & Open-World Mount Races (`kind == 7` + `prop 191` Ring Boosts):**
    - **`Q10115` (*zTrack: Celestial River Rush*, Celestion), `Q10116` (*zTrack: Savannah Speedway*, Deradune), `Q10117` (*zTrack: Whitevale Wipeout*, Whitevale)** (`conLevel = 13`, `preq_level = 10`, both factions): player rides a hoverboard (`vehicleTypeEnum == 4`) to `Starting Line` (`71711 / 71866 / 71848`, `Spell 82412`), then hits `Checkpoint 1..4` -> `Finish Line` (`Obj 19335..19340`, `19366..19371`, `19359..19364`), using `Holoring` (`71689/71690`), `Hoverboard Speed Boost` (`71695/72038/72039`), and `Knock To` jump ramps (`71910/71950/71951`) (`[table]`).

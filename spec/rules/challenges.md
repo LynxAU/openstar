@@ -1,5 +1,5 @@
 ---
-title: Client Challenges, Medals, Timers, Sharing, Challenge Reward Tracks, Zone Completion, and UI Presentation (Phase 1)
+title: Client Challenges, Medals, Timers, Sharing, Challenge Reward Tracks, Zone Completion, and UI Presentation
 status: derived
 date: 2026-11-19
 client_functions:
@@ -377,7 +377,7 @@ Every handled `0x00C6` case (except `13` without a definition; `16` does too, `0
 
 ---
 
-## 8. Phase-1 Zone, Challenge, ZoneCompletion, & RewardTrack Census `[table]`
+## 8. L1–22 Zone, Challenge, ZoneCompletion, & RewardTrack Census `[table]`
 
 | Tier | Zone (`WorldZone.tbl` ID) | Valid `Challenge.tbl` Rows | Type Breakdown (`0:Combat, 1:Abil, 2:Gen, 4/5:Item, 7:Check`) | `ZoneCompletion` Target (`Exile` / `Dom`) | `RewardTrack` ID & Milestones (`RewardTrackRewards` Rows) |
 |---|---|---|---|---|---|
