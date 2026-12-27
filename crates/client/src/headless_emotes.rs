@@ -77,13 +77,13 @@ impl EmoteWatch {
                 EmoteCue::Once { sequence, .. } => Some(sequence).filter(|&s| s != 0),
                 EmoteCue::Stand { .. } => None,
             });
-            let Some(unit) = self.entities.emoting(m.unit_id, &self.fs) else {
+            let Some(unit) = self.entities.emoting(m.unit_id, m.emote_id.into(), &self.fs) else {
                 self.unknown += 1;
                 continue;
             };
             let (how, sequence) = match once {
                 Some(s) => ("plays", s),
-                None => ("stands in", if unit.emote == u32::from(m.emote_id) { unit.stands } else { 0 }),
+                None => ("stands in", unit.stands),
             };
             let model = unit.model.unwrap_or_default();
             let has = self.has(&model, sequence);

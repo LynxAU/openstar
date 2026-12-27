@@ -142,13 +142,12 @@ fn spawn_posture(r: &RegisterWorldUnit) -> (u32, u32) {
     }
 }
 
-/// A unit and the sequence its emote has it stand in, 0 for none.
+/// A unit and the sequence an emote has it stand in, 0 for none.
 #[derive(Debug, Clone)]
 pub struct Emoting {
     pub creature: u32,
     /// Its model's file: the display's, or a figure's body.
     pub model: Option<String>,
-    pub emote: u32,
     pub stands: u16,
 }
 
@@ -1241,6 +1240,8 @@ impl Entities {
             }
             // `FUN_14045bf30`: unit `+0x1b8`, the last at `+0x1bc`.
             AnyMessage::UnitPostureStateUpdate(p) => {
+                // An emote still waiting for the tables came before it, and is over.
+                self.early_emotes.retain(|m| m.unit_id != p.unit_id);
                 self.set_posture(p.unit_id, p.state_enum.into(), p.visual_or_emote_id.into());
             }
             AnyMessage::UnitEmote(m) => self.emote(m),
@@ -1314,17 +1315,18 @@ impl Entities {
         }
     }
 
-    /// What `unit` is drawn with and stands in by its emote, for the headless report ([`crate::headless_emotes`]).
-    pub fn emoting(&self, unit: u32, fs: &FileSystem) -> Option<Emoting> {
+    /// What `unit` is drawn with and `emote` has it stand in, for the headless report ([`crate::headless_emotes`]).
+    pub fn emoting(&self, unit: u32, emote: u32, fs: &FileSystem) -> Option<Emoting> {
         let tables = self.tables.as_ref()?;
         let e = if Some(unit) == self.player { &self.player_look } else { self.units.get(&unit)? };
         let model = match tables.displays.get(&e.display_id) {
             Some(d) => Some(d.path.clone()),
             None => tables.appearance(e).and_then(|(a, _)| crate::costume::resolve_body_path(fs, a.race, a.sex)),
         };
-        let stands = tables.emotes.get(e.emote).filter(|_| e.posture == POSTURE_EMOTE).map_or(0, |r| r.stand);
+        let row = tables.emotes.get(emote).filter(|r| r.posture == Some(POSTURE_EMOTE) && e.rides.is_none());
+        let stands = row.map_or(0, |r| r.stand);
         // One that stands for a prop of the map has no model of its own.
-        Some(Emoting { creature: e.creature_id, model: model.filter(|_| e.prop.is_none()), emote: e.emote, stands })
+        Some(Emoting { creature: e.creature_id, model: model.filter(|_| e.prop.is_none()), stands })
     }
 
     /// What the emotes since the last call have to be played.
@@ -2304,6 +2306,21 @@ mod tests {
             .into();
         e.on_message(&AnyMessage::RegisterWorldUnit(r));
         assert_eq!(e.placements()[0].sequences, [1621, 150]);
+    }
+
+    #[test]
+    fn a_posture_stands_over_an_emote_that_waited_for_the_tables() {
+        let mut e = Entities::with_tables(tables());
+        e.on_net_event(&register(7, 21312, [0.0; 3]));
+        e.tables = None;
+        let emote = UnitEmote { emote_id: 53, seed: 5, unit_id: 7, target_unit_id: 0, has_target: true, silent: true };
+        e.on_message(&emote.into());
+        e.on_message(&openstar_protocol::wire::UnitPostureStateUpdate { unit_id: 7, state_enum: 3, visual_or_emote_id: 0 }.into());
+        let (tx, rx) = mpsc::channel();
+        tx.send(tables()).unwrap();
+        e.pending_tables = Some(rx);
+        assert!(e.poll_tables());
+        assert_eq!(e.placements()[0].sequences, [1118, 150]);
     }
 
     #[test]
