@@ -331,16 +331,20 @@ pub(crate) fn draw_progress(
     ticks(out, &p.tick_on, res, p.shown);
     // PROVISIONAL: `UseTextRect` (`TextX`, `TextY`, `TextWidth`, `TextHeight`) is not acted on; no stock form sets it.
     if !w.text.is_empty() && (hovered || !p.flag("DrawTextOnFlyby")) {
-        let mut at = r;
-        if at.height() < 16.0 {
-            (at.top, at.bottom) = (at.top - 8.0, at.bottom + 8.0);
-        }
-        // The class starts with the flags 0x25. PROVISIONAL: a form that sets any of its own replaces them.
-        let centred = TextFlags { center: true, vcenter: true, singleline: true, ..TextFlags::default() };
-        let flags = if w.flags == TextFlags::default() { centred } else { w.flags };
+        let (at, flags) = text_place(w, r);
         let style = crate::font::TextStyle { font: res.fonts.table.resolve(&w.font), color: w.text_color };
         draw_text(res, &[(&w.text, &style)], at, flags, opacity, clip, out);
     }
+}
+
+/// Where the bar `w` of client rect `r` draws its text and with which flags: the rect, made 8 higher each way when it
+/// is under 16 high, and the form's `DT_*` attributes alone, so the top left without any (`0x1400f7248`).
+fn text_place(w: &Window, r: Rect) -> (Rect, TextFlags) {
+    let mut at = r;
+    if at.height() < 16.0 {
+        (at.top, at.bottom) = (at.top - 8.0, at.bottom + 8.0);
+    }
+    (at, w.flags)
 }
 
 /// The glow at the end of a straight fill `part`: at its own size on the edge's middle, or with `SizeEdgeGlowToBar` as
@@ -528,6 +532,14 @@ mod tests {
         let mut out = DrawList::default();
         tree.draw(&mut res, &mut out);
         out
+    }
+
+    #[test]
+    fn a_bars_text_goes_where_its_form_says_and_top_left_without_a_word() {
+        let (tree, _) = setup();
+        let w = tree.get(tree.get(tree.roots()[0]).unwrap().children()[0]).unwrap();
+        let (at, flags) = text_place(w, Rect::new(0.0, 0.0, 100.0, 10.0));
+        assert_eq!((at, flags), (Rect::new(0.0, -8.0, 100.0, 18.0), TextFlags::default()));
     }
 
     #[test]
