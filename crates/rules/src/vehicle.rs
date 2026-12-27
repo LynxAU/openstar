@@ -308,6 +308,13 @@ impl Drive {
         }
     }
 
+    /// The same on ground with the flags `ground` of its zone map ([`locomotion::ground_gravity`]): less gravity, and as
+    /// much more grip.
+    pub fn over(self, ground: u8) -> Drive {
+        let share = locomotion::ground_gravity(ground);
+        Drive { gravity: self.gravity * share, grip: self.grip / share, ..self }
+    }
+
     /// Gravity as it has it where it is, the water bearing some of its weight.
     pub fn weight(&self) -> f32 {
         self.gravity * self.wading.weight
@@ -340,11 +347,22 @@ impl Drive {
     }
 }
 
-/// Half the width and the height of the box the client moves a hoverboard in, the same as a player on foot (world
-/// `+0x6ff0`, `GameFormula` 1059, `0x1403a25c0`'s start; anything else ridden has row 1060's). It rides on water no
-/// deeper than half that height over its feet.
-pub fn hoverboard_box(formulas: &crate::Formulas) -> (f32, f32) {
+/// Half the width and the height of the box the client moves a player on foot in, and a hoverboard (world `+0x6ff0`,
+/// `GameFormula` 1059, `0x1403a25c0`'s start): 0.8 and 2.6 in the shipped table. A board rides on water no deeper than
+/// half that height over its feet.
+pub fn player_box(formulas: &crate::Formulas) -> (f32, f32) {
     (formulas.float(1059, 0, 0.2535), formulas.float(1059, 1, 1.9286))
+}
+
+/// The same for anything else the player drives (world `+0x7010`, `GameFormula` 1060, `FUN_1403e70d0`): 0.75 m to the
+/// sides, 1 m behind to 2.5 m ahead and 3 m high, of which the mover takes the mean of the two half widths
+/// (`FUN_1407b6330`), 1.25.
+///
+/// **PROVISIONAL**: that the shape's middle stays over the unit's place, where the box's is 0.75 m ahead of it, and what
+/// the client has without the row (here the shipped values).
+pub fn vehicle_box(formulas: &crate::Formulas) -> (f32, f32) {
+    let [side, height, back, ahead] = [(0, 0.75), (1, 3.0), (2, -1.0), (3, 2.5)].map(|(i, or)| formulas.float(1060, i, or));
+    ((side + (ahead - back) * 0.5) * 0.5, height)
 }
 
 /// How soon after the last 0x01AF another may go out, ms (`FUN_14039e400`).
@@ -364,6 +382,24 @@ mod tests {
     /// `UnitVehicle` 411, the tutorial's hoverboard.
     fn hoverboard() -> UnitVehicle {
         UnitVehicle { kind: 4, flags: 0x80c40, seats: [vec![4], vec![], vec![]] }
+    }
+
+    #[test]
+    fn the_boxes_are_the_tables() {
+        use crate::formula::FormulaRow;
+        let row = |f: [f32; 4]| FormulaRow { floats: [f[0], f[1], f[2], f[3], 0.0], ..Default::default() };
+        let formulas = crate::Formulas::from_rows([(1059, row([0.8, 2.6, 0.8, 0.0])), (1060, row([0.75, 3.0, -1.0, 2.5]))]);
+        assert_eq!((player_box(&formulas), vehicle_box(&formulas)), ((0.8, 2.6), (1.25, 3.0)));
+    }
+
+    #[test]
+    fn low_gravity_ground_lightens_and_grips() {
+        let low = Drive::ON_FOOT.over(0x02);
+        assert_eq!((low.gravity, low.grip), (24.0, 1.0 / 0.75));
+        assert_eq!(Drive::ON_FOOT.over(0x04).gravity, 16.0);
+        // Halon Ring has both.
+        assert_eq!(Drive::ON_FOOT.over(0x86).gravity, 8.0);
+        assert_eq!(Drive::ON_FOOT.over(0x99), Drive::ON_FOOT);
     }
 
     #[test]

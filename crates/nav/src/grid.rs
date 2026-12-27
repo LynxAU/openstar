@@ -67,11 +67,11 @@ pub const NO_GROUND: u8 = 3;
 
 /// The agent's height: the box the client's mover is given for the player (`Mover::new` in the client's
 /// `collision.rs`, whose numbers these are; a test there compares them).
-pub const AGENT_H: f32 = 1.8;
+pub const AGENT_H: f32 = 2.6;
 /// The highest ledge the agent steps onto: a third of its height (`FUN_1407ba0d0`).
 pub const STEP: f32 = AGENT_H / 3.0;
-/// The highest ledge it steps onto at most angles: it slides along one it meets at an angle instead where that takes it
-/// as far (tried with the client's mover at its run: 0.7 m head on, 0.42 at 30 degrees off, 0.13 at 60).
+/// The highest ledge of a way that has a choice. The mover steps onto [`STEP`] from any side, but by a rule that is in part
+/// a guess (`STEP_MIN_RATIO` in the client's `collision.rs`): by the other reading of the client half a metre is its most.
 pub const EASY_STEP: f32 = 0.42;
 /// The steepest walkable surface (the controller's static friction, `tan 50` degrees, `FUN_1403a25c0`), and the most
 /// one step may climb: a cell of it, 0.6 m (0.84 to the cell across the corner), or a ledge, and the eighths.
@@ -79,7 +79,7 @@ pub const MAX_SLOPE_DEG: f32 = 50.0;
 /// The steepest one it walks up without trouble: above it the controller's grip leaves a run up next to no speed, and
 /// what it slides on it does not stop on (the kinetic friction, `tan 45` degrees).
 pub const EASY_SLOPE_DEG: f32 = 45.0;
-pub const CLIMB: f32 = 0.75;
+pub const CLIMB: f32 = 1.0;
 pub const CLIMB_DIAG: f32 = 1.0;
 
 /// How far the middle of the `k`th cell of a tile's row or column lies from the tile's corner.

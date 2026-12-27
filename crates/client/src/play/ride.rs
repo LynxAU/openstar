@@ -10,7 +10,7 @@ use super::*;
 use crate::collision::{Triangle, TriangleSource};
 use openstar_lua::openstar_rules::locomotion::Motion as Legs;
 use openstar_lua::openstar_rules::vehicle::{
-    hoverboard_box, Drive, UnitVehicle, SEQ_BOARD_DISMOUNT, SEQ_BOARD_MOUNT, SEQ_BOARD_STAND_STOP, SEQ_MOUNT_DISMOUNT,
+    player_box, vehicle_box, Drive, UnitVehicle, SEQ_BOARD_DISMOUNT, SEQ_BOARD_MOUNT, SEQ_BOARD_STAND_STOP, SEQ_MOUNT_DISMOUNT,
 };
 use openstar_lua::openstar_rules::{CombatUnit, Vehicles};
 use openstar_lua::vehicle::KIND_MOUNT;
@@ -112,8 +112,9 @@ impl WorldSession {
             }
         };
         let board = steered.and_then(|v| units.unit_vehicle(v)).is_some_and(UnitVehicle::is_hoverboard);
-        let (half, height) = if board { hoverboard_box(units.formulas()) } else { (PLAYER_HALF_WIDTH, PLAYER_HEIGHT) };
-        self.mover = Mover { gravity: self.mover.gravity, pull: self.mover.pull, ..Mover::new(half, height) };
+        let on_foot = steered.is_none() || board;
+        let (half, height) = if on_foot { player_box(units.formulas()) } else { vehicle_box(units.formulas()) };
+        self.mover = Mover::new(half, height);
         if steered.is_none() && self.stealths.hides(player) {
             let factor = locomotion::stealth_factor(units.formulas(), true);
             self.drive_by.run *= factor;
@@ -261,7 +262,7 @@ mod tests {
     #[test]
     fn a_board_called_in_shallow_water_sets_off_without_a_hitch() {
         // The client's box for it, of the shipped table. The board is called in water up to 1 m deep.
-        let mover = Mover::new(0.8, 2.6);
+        let mover = Mover::new(PLAYER_HALF_WIDTH, PLAYER_HEIGHT);
         for depth in [0.05, 0.15, 0.5, 1.0] {
             for (dt, to) in [(1.0 / 120.0, Vec3::X), (1.0 / 60.0, Vec3::X), (1.0 / 35.0, Vec3::new(0.6, 0.0, 0.8))] {
                 let at = Vec3::new(4181.0127, -952.5347 - depth, -639.93524);

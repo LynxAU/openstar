@@ -5,6 +5,7 @@
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "ClientData://path/to/file" [out]
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "terrain:Map/Eastern[@x,z]"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "water:Map/Eastern"
+//!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "ground:Map/Eastern"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "text:0x9160f,108"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "dgn:ClientData://Art/Structure/.../Foo.dgn"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "i3:ClientData://Art/.../building.i3"
@@ -83,6 +84,9 @@ fn main() -> ExitCode {
         // counts, the height range and how many props stand on the terrain;
         // `terrain:<map asset>@<x>,<z>` prints the terrain height there.
         Some(t) if t.starts_with("terrain:") => terrain(&fs, &t["terrain:".len()..]),
+        // `ground:<map asset>` counts the samples of the zone maps with each bit but the zone's slot, and lists the cells
+        // with low gravity.
+        Some(t) if t.starts_with("ground:") => ground(&fs, &t["ground:".len()..]),
         // `water:<map asset>` lists every cell's water: its type, layers, size and box.
         Some(t) if t.starts_with("water:") => water(&fs, &t["water:".len()..]),
         // `dgn:Archive://path.dgn` prints a building: its structure, its dressings and each one's first props.
@@ -735,6 +739,34 @@ fn tbl_value(table: &openstar_vfs::tbl::Tbl, rec: usize, field: usize) -> String
         FieldType::String => format!("{:?}", table.get_string(rec, field)),
         _ => table.get_uint(rec, field).to_string(),
     }
+}
+
+/// How much of the ground of map `asset` has each bit of its zone maps (`TerrainCell::ground_flags`), and the cells with
+/// low gravity (bits 1 and 2), one a line, for finding places to try them.
+fn ground(fs: &FileSystem, asset: &str) -> ExitCode {
+    use openstar_vfs::area;
+    let all = (0..128u8).flat_map(|z| (0..128u8).map(move |x| (x, z)));
+    let tiles: Vec<(u8, u8)> = all.filter(|&(x, z)| fs.find(&tile_path(asset, x, z)).is_some()).collect();
+    let mut counts = [0usize; 8];
+    let mut maps = 0;
+    for (x, z) in tiles {
+        for cell in area::load_tile(fs, asset, x, z).iter().flat_map(|a| &a.cells) {
+            let Some(map) = &cell.zone_map else { continue };
+            maps += 1;
+            for bit in [0, 1, 2, 5, 6, 7] {
+                let set = map.iter().filter(|b| **b & 1 << bit != 0).count();
+                counts[bit] += set;
+                if set > 0 && matches!(bit, 1 | 2) {
+                    let at = map.iter().position(|b| b & 1 << bit != 0).unwrap_or(0);
+                    let place = |tile: u8, c: u8, i: usize| area::tile_origin(tile) + c as f32 * area::CELL_SIZE + i as f32 * 0.5 + 0.25;
+                    let (px, pz) = (place(x, cell.x, at % area::ZONE_MAP_SIDE), place(z, cell.z, at / area::ZONE_MAP_SIDE));
+                    println!("{z:02x}{x:02x} cell {:2},{:2} bit {bit}: {set} samples, the first at {px}, {pz}", cell.x, cell.z);
+                }
+            }
+        }
+    }
+    println!("{maps} zone maps; samples with each bit: {counts:?}");
+    ExitCode::SUCCESS
 }
 
 /// Every sheet of water of map `asset`, one a line, for finding places to look at.
