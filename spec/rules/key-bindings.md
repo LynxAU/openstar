@@ -582,6 +582,24 @@ flags into a move `[code]`:
   takes 0.038 (**PROVISIONAL**). With it, and with a walk that turns into a slide keeping the speed it had along the ground
   it came off, a run gets through one 2 m cell of 55.18 degrees in a 51.34 degree ramp and is stopped by one in a 52.70
   degree ramp, by one of 56.31 and by two of 55.18, as the real client is.
+  **The contacts are several, and the edges of the faces beside count.** Each step gathers the triangles round the shape
+  and makes of each one it reaches a contact (`FUN_1407b74e0`): the triangle, in the shape's unit space, is kept when it
+  meets the box of 1.00001 round the middle and faces it (`FUN_1407b6f20`); the middle is placed among the nine planes of
+  the triangle's face, edges and corners and the nearest of those gives the contact's direction (`FUN_1407b7c60`,
+  `FUN_1407b7d00`). The directions are sorted, those the same within `DAT_140c3c7a8` are joined, and each is multiplied by
+  one over the radii (`+0x1c0`) and made of unit length, which makes it the world's normal: the list at `DAT_140c7f870`
+  (count `DAT_140c7f878`) `[code]`. `[measured]` 2026-12-27, world 22 at (-2700.0, -688.1, -4097.9), running west: two
+  contacts, (0.6425, 0.6854, 0.3427), which is the face stood on, and (0.6719, 0.7167, 0.1868), then (0.6677, 0.7122,
+  0.2168): the edge of the face ahead, changing as the shape nears it.
+  `FUN_1407b89b0` and `FUN_1407b8e80` take and give world vectors: the scales at `+0x1d0` (the radii 0.8, 1.3, 0.8) and
+  `+0x1c0` (one over them) with the matrices at `+0x320` (world to unit space) and `+0x2e0` (back) cancel, as read from the
+  controller's memory. With one contact `FUN_1407b89b0` takes out what points into it. With more, it gives the vector's
+  part along the nearest direction that enters none of them: it goes over the corners and edges of the region of
+  directions the contacts leave free (the triples at `DAT_140c7f890`, made by `FUN_1407b8180`) and keeps the one with the
+  greatest share of the vector `[code]`. For two contacts that both stand in the way that is their crease: for the two
+  measured above the crease is (-0.729, 0.684, 0.000), up the slope along the heading with nothing across, which is why
+  the unit keeps its line on a slope tilted across its way, and why its stored velocity on a climb points 39 to 43
+  degrees up whatever the ramp. **Not built**: Openstar's ground rule knows one normal.
   **Steep ground.** The same test decides what holds: with `P(A)` the pull along the ground and `N` the push
   into it, the shape starts to slide when `|P(A)| > +0x110 * |N|`, which for gravity alone is ground steeper than
   50° for a unit of gravity 32, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45°
