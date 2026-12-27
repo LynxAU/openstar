@@ -476,8 +476,12 @@ Then, when the `+0x50` switch is on:
 2. The interval is drawn, `randi(interval)`; when that is below 1 it is 1, otherwise the client draws it again. The
    accumulator gains `dt / interval`, scaled by the LOD and the particle quality setting (tables at
    `DAT_140c42510..DAT_140c42610`, `[unproven]` values). The table at `DAT_140c42610` is the console variable
-   `particle.envParticleScale` (1.0 by default), applied when the object's byte `+0x426` is 0; that this byte tells the
-   environment particles apart is `[unproven]`.
+   `particle.envParticleScale` (1.0 by default), applied when the object's byte `+0x426` is 0. The scale is on the
+   accumulator's gain, so a burst keeps its `randi(burst)` and the live particles their most; bursts only come further
+   apart. The sky files' snow is thinned by it (`[capture]`, `weather.md` §7). What the byte `+0x426` is and who sets
+   it is `[unproven]`, and with it which other emitters the scale thins (a spell's, a placed prop's). The Options
+   screen calls it "Particle Scale" and says it "Sets the amount of particles to show on campfires and such" (texts
+   630661 and 632506, `[data]`), and offers 1, 0.5, 0.25 and 0.1 (`Options.lua`, `OnParticleScaleRadio`).
 3. Its whole part `w` is taken off, and `randi(burst) × w` particles spawn, cut so that live particles stay at most
    `min(max particles, 1024)`. A spawn budget at object `+0x178` (`-1` = none) stops the burst when it runs out
    `[unproven]` source.
@@ -709,7 +713,8 @@ The snow of the Landing Site (`Snow_HeavyDirectional_WTE.m3`, world 426 at 4126.
 client with the same field of view (`camera.fovY` 120) at the same place: the flakes (lighting 2, normal map
 `Normal\Snow_Clump_01.tex`, unlit share 0.5) are grey-blue and shaded there. The brightest pixel of the spots larger than 60 pixels, dots
 included, is (117, 137, 203) in the median; Openstar's was (167, 179, 237) with unlit flakes and is (128, 160, 232) with
-the light above. Count and size agree (`weather.md` §7).
+the light above. Count and size agree (`weather.md` §7; the client's particle scale was not written down for that
+comparison).
 
 ## 10. Not yet traced
 
