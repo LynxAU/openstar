@@ -404,6 +404,9 @@ are steering and riding: **the bar stays lit on a mount**, whose rider a press g
     `FUN_1403b2240`: a unit that cannot be a target (96: `+0x528` above 0, or on a taxi), its conditions (the results
     106 to 121) and crowd control, a player or not (102, 103; `Spell4ValidTargets.targetBitmask` 0x01, 0x04), a unit of kind 24, 25 or 27 (305; 0x100), the range
     below, the spell's angle (101) unless `propertyFlags` bit 18, and the line of sight (166).
+    `+0x528` is counter 6 of 0x08F4 (`0x08F4-UnitIndexedValue.md`), whose message also takes the target from the player when
+    the counter leaves 0. The counters 3 to 5 and 7 to 12 are immunities against a school of spells (`Spell4Base.school` 0 to
+    2; all, those that harm, those that help) and give 92 (`FUN_1403b43f0`); at which step was not read.
 11. Only if the target did not fail: `prerequisiteIdCasterCast` (151), else `prerequisiteIdTargetCast` (281).
 
 **What a press does with them.** Only the answers of steps 1, 2, 3, 10 and 11 keep a press from being sent (`ability-queue.md` §3.1); the caster's states, cooldowns and costs only
@@ -473,7 +476,12 @@ the art shows while it is above 0, its frames from the start.
 ## Open
 
 - Of the check (§6.2) Openstar leaves out: the instance's and the zone's bans, the recent event (17), an item's level, reagents, costs in the vitals
-  20 to 24, how the target moves, its immunities and group, duels between players, the angle and the line of sight, a ground reticle's place, and bonus charges.
+  20 to 24, how the target moves, its group, duels between players, the angle and the line of sight, a ground reticle's place, and bonus charges. Of the 5565 `Spell4` rows of
+  class abilities (`Spell4Base.spell4SpellTypesIdSpellType` 5) none has a zone, a reagent, an event to follow or a target that must not move, and 27 (conditions 38) a
+  target that must not swim `[table]`; of the 1544 aimed at a unit whose angle is asked, 89 have a
+  `Spell4TargetAngle` row with one (87 of them 180 degrees), the rest row 1, which has none.
+- `[unproven]` Whether a cast on its own caster (types 0 and 2) is refused while that caster is invulnerable (96), and whether an immune target (92) keeps a press from
+  being sent. Openstar refuses neither.
 - `[unproven]` Which way the cooldown event of §8 goes; that it is the end is taken from the check and the art's names.
 - Not built, of §7 and §8: the pet and vehicle bars' jitter, the soft glow of failure 112, the premium banner, and the
   one runner whose prerequisite needs type 92, the Spellslinger's Flame Burst (`prerequisites.md`).

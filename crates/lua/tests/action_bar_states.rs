@@ -12,6 +12,7 @@ use openstar_lua::openstar_ui::{UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
     AbilityCharges, ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemAdd,
     ItemLocation, ItemRecord, RegisterWorldUnit, SpellCooldown, SpellFinishWithReason, SpellStart,
+    UnitIndexedValue,
 };
 use openstar_lua::collectibles::{MountData, MountEffect};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
@@ -372,4 +373,64 @@ fn a_cost_in_the_classes_own_vital_is_paid_from_its_resource() {
     // No class of another vital is refused for it.
     bar.units.update(PLAYER, |u| (u.class_id, u.resources[1]) = (MEDIC + 1, 0.0));
     assert_eq!(bar.look("Gamma"), LIT);
+}
+
+/// `FUN_1403b2240`: a unit with counter 6 of 0x08F4 cannot be a target; the player lets go of one that turns so.
+#[test]
+fn an_invulnerable_target_refuses_what_is_cast_at_it() {
+    let bar = Bar::new();
+    let counter = |unit_id, index, value| {
+        bar.units.apply(&AnyMessage::UnitIndexedValue(UnitIndexedValue { unit_id, index, value }));
+    };
+    let target = || bar.units.update(PLAYER, |u| u.target = FOE);
+    bar.units.set_unit_positions([(FOE, [10.0, 0.0, 0.0])].into_iter());
+    target();
+    assert_eq!(bar.look("Heal"), LIT);
+    bar.units.drain_requests();
+    counter(FOE, 6, 1);
+    assert_eq!(bar.units.player_target(), 0);
+    assert!(matches!(&bar.units.drain_requests()[..], [ClientRequest::Target(t)] if t.target_unit_id == 0));
+    // Targeted again it stays so, and the press is kept back.
+    target();
+    assert_eq!((bar.look("Heal"), bar.look("Strike")), (DARK, LIT), "one round its caster does not ask");
+    assert_eq!(bar.press(1), 0);
+    counter(FOE, 6, 2);
+    assert_eq!(bar.units.player_target(), FOE, "it was invulnerable before");
+    counter(FOE, 6, 0);
+    assert_eq!(bar.look("Heal"), LIT);
+    // What the player is immune to stops no spell of theirs, and an index past the 24 is left alone.
+    counter(PLAYER, 6, 1);
+    counter(FOE, 24, 1);
+    assert_eq!((bar.look("Heal"), bar.look("Bolster"), bar.look("Strike")), (LIT, LIT, LIT));
+}
+
+#[test]
+fn a_target_on_a_taxi_cannot_be_one() {
+    let bar = Bar::new();
+    let taxi = 3;
+    bar.units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: taxi, ..Default::default() }));
+    bar.units.update(PLAYER, |u| u.target = FOE);
+    bar.units.set_unit_positions([(FOE, [10.0, 0.0, 0.0])].into_iter());
+    bar.units.update(FOE, |u| u.riding = (taxi, 0, 0));
+    bar.units.update(taxi, |u| u.kind = 7);
+    assert_eq!(bar.look("Heal"), LIT, "a mount is no taxi");
+    bar.units.update(taxi, |u| u.kind = 9);
+    assert_eq!(bar.look("Heal"), DARK);
+}
+
+/// `FUN_1403b43f0`: the target's counters against a school of spells.
+#[test]
+fn a_target_immune_to_the_school_darkens_the_spell() {
+    let bar = Bar::new();
+    let counter = |index, value| {
+        bar.units.apply(&AnyMessage::UnitIndexedValue(UnitIndexedValue { unit_id: FOE, index, value }));
+    };
+    bar.units.update(PLAYER, |u| u.target = FOE);
+    bar.units.set_unit_positions([(FOE, [10.0, 0.0, 0.0])].into_iter());
+    // Against spells of school 0 that help: this one harms.
+    counter(10, 1);
+    assert_eq!(bar.look("Heal"), LIT);
+    counter(7, 1);
+    assert_eq!(bar.look("Heal"), DARK);
+    assert_eq!(bar.units.player_target(), FOE);
 }

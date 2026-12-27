@@ -44,6 +44,13 @@ pub const NO_CHARGES: u16 = 182;
 pub const NO_WEAPON: u16 = 169;
 pub const TARGET_MUST_BE_PARTY: u16 = 286;
 pub const TARGET_CANNOT_BE_PET: u16 = 305;
+pub const TARGET_IMMUNE: u16 = 92;
+pub const TARGET_INVULNERABLE: u16 = 96;
+
+/// How many immunity counters a unit has (`unit + 0x510`, 0x08F4), and the one of a unit that cannot be a target at all
+/// (`+0x528`).
+pub const IMMUNITIES: usize = 24;
+pub const INVULNERABLE: usize = 6;
 
 /// A prompt a spell's button shows while a prerequisite holds (`Spell4.spell4RunnerId00/01` and their columns).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -80,6 +87,8 @@ pub struct CastRules {
     pub persistence: [u32; 2],
     /// `Spell4Base.weaponSlot`.
     pub weapon_slot: u32,
+    /// `Spell4Base.school` (descriptor `+0xf4`).
+    pub school: u32,
     /// `Spell4TargetMechanics.flags`.
     pub mechanic_flags: u32,
     /// `Spell4ValidTargets.targetBitmask`.
@@ -110,6 +119,14 @@ impl CastRules {
             _ => false,
         };
         refused.then_some(TARGET_WRONG_FACTION)
+    }
+
+    /// `FUN_1403b43f0`: 92 for a target with a counter against the spell's school (0 to 2): 3 to 5 stop every spell of it, 7
+    /// to 9 those that harm and 10 to 12 those that help (`spec/protocol/0x08F4-UnitIndexedValue.md`).
+    pub fn immunity_failure(&self, counters: &[u32; IMMUNITIES]) -> Option<u16> {
+        let school = usize::try_from(self.school).ok().filter(|&s| s < 3)?;
+        let of_kind = if self.mechanic_flags & MECHANIC_HELPFUL != 0 { 10 } else { 7 };
+        (counters[3 + school] != 0 || counters[of_kind + school] != 0).then_some(TARGET_IMMUNE)
     }
 
     /// Whether a cast goes to the caster unless their target is a friend (`FUN_14055bdc0`): a helpful spell that may be
@@ -153,12 +170,13 @@ impl CastRuleTable {
         let valid = pairs(t.valid_targets, "targetBitmask", "targetBitmask")?;
         let b = |name| column(t.base, name);
         let (b_id, b_mechanic, b_valid) = (b("ID")?, b("spell4TargetMechanicId")?, b("spell4ValidTargetId")?);
-        let b_weapon = b("weaponSlot")?;
+        let (b_weapon, b_school) = (b("weaponSlot")?, b("school")?);
         let flags = |rows: &HashMap<u32, (u32, u32)>, id| rows.get(&id).map_or(0, |r| r.0);
-        let bases: HashMap<u32, (u32, u32, u32)> = (0..t.base.row_count)
+        let bases: HashMap<u32, [u32; 4]> = (0..t.base.row_count)
             .map(|r| {
                 let mechanic = flags(&mechanics, t.base.u32(r, b_mechanic));
-                (t.base.u32(r, b_id), (mechanic, flags(&valid, t.base.u32(r, b_valid)), t.base.u32(r, b_weapon)))
+                let valid = flags(&valid, t.base.u32(r, b_valid));
+                (t.base.u32(r, b_id), [mechanic, valid, t.base.u32(r, b_weapon), t.base.u32(r, b_school)])
             })
             .collect();
         let s = |name| column(t.spell4, name);
@@ -173,7 +191,7 @@ impl CastRuleTable {
         ];
         let row = |r: usize| {
             let at = |c| t.spell4.u32(r, c);
-            let (mechanic_flags, valid_targets, weapon_slot) = bases.get(&at(base_id)).copied().unwrap_or_default();
+            let [mechanic_flags, valid_targets, weapon_slot, school] = bases.get(&at(base_id)).copied().unwrap_or_default();
             let of = |rows: &HashMap<u32, (u32, u32)>, c| rows.get(&at(c)).copied().unwrap_or_default();
             let rules = CastRules {
                 vertical_range: t.spell4.f32(r, vertical),
@@ -183,6 +201,7 @@ impl CastRuleTable {
                 target_prerequisite: at(prerequisite),
                 persistence: persistence.map(at),
                 weapon_slot,
+                school,
                 mechanic_flags,
                 valid_targets,
                 group_list: at(group_list),
@@ -360,6 +379,21 @@ mod tests {
         assert_eq!(all(of(0x10, 0x02)), [true, true, true]);
         assert_eq!(of(0x10, 0).faction_failure(HOSTILE, true), Some(TARGET_WRONG_FACTION));
         assert!(of(0x0B, 0).falls_back_to_caster() && !of(0x09, 0).falls_back_to_caster());
+    }
+
+    #[test]
+    fn a_school_is_stopped_for_all_or_for_what_harms_or_helps() {
+        let refused = |school, mechanic_flags, counter: usize| {
+            let mut counters = [0; IMMUNITIES];
+            counters[counter] = 1;
+            CastRules { school, mechanic_flags, ..Default::default() }.immunity_failure(&counters).is_some()
+        };
+        let (harms, helps) = (MECHANIC_ON_ENEMIES, MECHANIC_HELPFUL);
+        assert!(refused(1, harms, 4) && refused(1, helps, 4), "every spell of school 1");
+        assert!(!refused(0, harms, 4) && !refused(2, harms, 4));
+        assert!(refused(2, harms, 9) && !refused(2, helps, 9));
+        assert!(refused(0, helps, 10) && !refused(0, harms, 10));
+        assert!(!(0..IMMUNITIES).any(|i| refused(3, harms, i)), "none stops a spell without a school");
     }
 
     #[test]
