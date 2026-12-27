@@ -1045,6 +1045,11 @@ impl WorldSession {
         }
     }
 
+    /// `particle.envParticleScale`: how much of its particles the weather spawns ([`crate::graphics`]).
+    pub fn set_particle_scale(&mut self, scale: f32) {
+        self.weather.amount = scale;
+    }
+
     pub fn is_loading(&self) -> bool {
         self.loading
     }

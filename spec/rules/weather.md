@@ -1,7 +1,7 @@
 ---
 title: "Weather: the sky files' particulate models"
 status: derived
-date: 2026-12-22
+date: 2026-12-27
 client_functions:
   - FUN_1407d24d0
   - FUN_1407d6820
@@ -125,12 +125,20 @@ or inherits its motion, and 41 feel the wind (snow 2, rain 0.1, fireflies 0.04).
 Four emitters, `Dust_Dirt_BRN`'s and `Mist_Light_BLU`'s among them, have an "on" switch that is always 0, so they never
 spawn as the simulation reads.
 
+The Options screen's Particle Scale (`particle.envParticleScale`, 0 to 1) thins them: it multiplies what an emitter's
+spawn accumulator gains, not the burst or the most that live (`particles.md` §7.1 step 2). `Snow_HeavyDirectional_WTE`
+so has a tenth as many flakes at 0.1, about 65 dot clumps and 130 flakes about the viewer where 1 gives 660 and 1024.
+Its two emitters are both velocity-aligned, `+0x960` 1.5 and 2: at 1 to 2 m the dot clumps are 1.5 to 3.75 m long and
+the flakes, at 0.1 to 0.15 m, up to 0.3 m, which is why both look like streaks near the camera. `[data]`
+
 ## 6. What is not built
 
 Openstar (`vfs::sky::blend`, `world_sky.rs`, `scene/skies.rs`) blends all three groups: 1 is the sky of the building's room the
 camera is in (`structure-i3.md` §4) and 2 the one a client event sets (`phasing.md` §6.3), fading as §4 has it. Where a cell names no sky the last ones stay; the client takes
 the world's default, whose source was not read. The skies' models are drawn sky by sky, the heaviest first, where the client
 sorts them all together. The place is the player's position, or where a scripted camera looks. The particles feel no wind (`spec/rules/particles.md` §10).
+The particle scale is applied to every emitter of the sky's models and of the water's motes (**PROVISIONAL**: measured on
+the snow alone), and to no other emitters; which others the client thins is not known.
 
 ## 7. Compared with the client
 
@@ -155,3 +163,12 @@ size on the screen goes with `1 / tan(fovY / 2)`: at the default `camera.fovY` o
 The clumps of dots (the model's first emitter, unlit) were still brighter than the client's, (196, 208, 250) against (156,
 174, 190) at their brightest. Both emitters are fogged in the client, and in Openstar (`fog.md` §4) since that comparison;
 whether that closes the gap has not been measured.
+
+**The particle scale** (2026-12-27, same place, noon, both at 1804 × 1042 with `camera.fovY` 120, `lod.viewDistance` 256
+and `particle.envParticleScale` 0.1; one screenshot of the client, 16 frames of Openstar at each setting). Openstar did
+not read the variable then, and its picture was full of streaks where the client's had a few flakes. In the upper half of
+the picture, against a frame without weather, its bright pixels (over 20 of 255) went from 5543 to 1206 on average once
+it did (at 1: 5260; two frames without weather differ in 428). In a patch of 630 × 120 pixels that is only sky and far
+mountain, counting dots within 31 pixels as one streak, the client's screenshot has 4, Openstar at 0.1 had 9.5 (5 to 15)
+and has 2.3 (0 to 4). One screenshot says that the client thins the snow, not by how much. The scale the client had
+for the counts in the table above was not written down. `[capture]` `[measured]`
