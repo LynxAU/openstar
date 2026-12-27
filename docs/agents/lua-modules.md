@@ -55,6 +55,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `world_window`: the `WorldFixedWindow`s that hang from units (nameplates): `SetUnit`, `IsOnScreen`, and their placing each frame through the host's `WorldView`.
 - `dash`: the player's evade dash and knockdown break: the client's checks, 0x00DE / 0x015C and `DashCastSuccess` / `DashCastFail`.
 - `ui_event`, `combat_log`: the Apollo events those messages raise (`CombatLog*`, `DamageOrHealingDone`, `SpellCastFailed`, buff and CC events).
+- `hit`: the damage and healing on its way to a unit: its number, combat-log entry and flash wait for the missile or the swing, timed by the host (`Units::time_hits`).
 - `ui_throttle`: the UI manager's throttled events (`UpdateInventory`, `PlayerCurrencyChanged`, `AccountCurrencyChanged`, `MoneyTradeLimitChanged`, `Group_Updated`, `PersonaUpdateCharacterStats`, `UpdateRewardProperties`), asked for with `Units::request_event` and fired by `Units::set_clock`.
 - `death`: the local player's death state, its `ShowResurrectDialog` / `UpdateResurrectDialog` events and its resurrect requests.
 - `gamelib`: `GameLib` over that store, and a drag's item location, `DragDropDataToItemLocation` / `ItemLocationToDragDropData`.
@@ -109,7 +110,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `friendship`: The character friends, ignores, rivals and friend invites from 0x03BE / 0x03B5 / 0x03C3 / 0x03CB / 0x03CA / 0x03BA / 0x03BB, `FriendshipLib.GetList` / `GetById` / `GetInviteList` / `GetInviteById` / `IsLoaded` / `IsLocked`, the account friends and invites from 0x03A3 / 0x03B0 / 0x039F / 0x03A0 with `GetAccountById` / `GetAccountInviteById`, the `AddByName` / `Remove` / `RespondToInvite` requests, and the note, type, lock, account-invite, display-name, private-note and residence setters.
 - `galactic_archive`: The Galactic Archive's articles from 0x0104 / 0x0102, `GalacticArchiveArticle.GetArticles` and the article and entry objects.
 - `game_command`: The game commands of `GameLib.GetGameCommand`.
-- `game_exit`: The exit manager's logout countdown from 0x0092, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp` and `ExitNow` with 0x00BF / 0x00C0.
+- `game_exit`: The exit manager's logout countdown from 0x0092 and its end, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp` and `ExitNow` with 0x00BF / 0x00C0.
 - `gc_bar`: The world's 36 built-in shortcuts (`GCBar`) an `ActionBarButton` can show.
 - `generic_error`: The `GenericError` event of 0x0106, 0x0110 and 0x056A and of the client's own refusals, with the two code-to-text tables (`Units::generic_error`, `Units::item_error`).
 - `generic_unlock`: The generic unlocks from 0x0981..0x0985, `GameLib.GetUnlocksForType` and `GameLib.ConfirmPartialUnlock` with its 0x0400 request.

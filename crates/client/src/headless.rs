@@ -42,6 +42,7 @@ use openstar_protocol::commands::{
 use openstar_protocol::wire::{AnyMessage, ClientUnitCommands, TargetUnitChanged};
 use openstar_vfs::FileSystem;
 
+use crate::cast_anim::CastAnimations;
 use crate::config::DataConfig;
 use crate::lua_host::{load_ui_resources, VfsFiles};
 use crate::nav_worker::{Planner, Told, Way};
@@ -218,12 +219,14 @@ commands:
   store                 whether the in-game store is open, and its addons' states and errors
   slua <code>           run Lua in the store's environment
   olua <code>           run Lua in the Options screen's state
+  camp [<character>]    leave for the character list as the Options screen's button does, its countdown to the end, and enter
+                        the world again with that character (index or name); without one that is the end
   help                  this text
   quit                  log out and exit";
 
 /// Run the headless client until `quit`, the end of stdin or of the script.
 /// Returns an error when the session fails or a `verify` check fails.
-pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::Result<()> {
+pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, mut opts: Options) -> anyhow::Result<()> {
     let data_dir = data_cfg.resolve_data_dir();
     let fs = match FileSystem::mount(&data_dir) {
         Ok(fs) => Some(Arc::new(fs)),
@@ -237,8 +240,24 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
     if let Some(host) = &opts.host {
         cfg.host = host.clone();
     }
-    let crate::Login { handle, mut characters, messages: pregame, server_time, realm } =
-        crate::login_keeping_messages(&cfg, &opts.email, &opts.password)?;
+    let mut login = crate::login_keeping_messages(&cfg, &opts.email, &opts.password)?;
+    let stdin = opts.interactive.then(spawn_stdin);
+    // The character list, a character in the world, and back to the list with `camp`.
+    while let Some(next) = play(fs.as_ref(), login, &mut opts, stdin.as_ref())? {
+        login = next;
+    }
+    Ok(())
+}
+
+/// Enter the world with `login`'s character `opts` names and run its commands there; the login again, with the list the
+/// server sent, when the player went back to it, and then `opts` has what is still to do.
+fn play(
+    fs: Option<&Arc<FileSystem>>,
+    login: crate::Login,
+    opts: &mut Options,
+    stdin: Option<&Receiver<String>>,
+) -> anyhow::Result<Option<crate::Login>> {
+    let crate::Login { handle, mut characters, messages: pregame, server_time, realm } = login;
     println!("{} character(s):", characters.len());
     for (i, ch) in characters.iter().enumerate() {
         println!(
@@ -246,22 +265,22 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
             ch.name, ch.id, ch.level, ch.world_id, ch.position
         );
     }
-    let units = Rc::new(crate::units::load(fs.as_deref()));
+    let units = Rc::new(crate::units::load(fs.map(|fs| &**fs)));
     units.set_wall_clock(std::sync::Arc::new(crate::wall_clock::SystemClock));
     for m in &pregame {
         units.apply_pregame(m);
     }
     if !opts.roster.is_empty() {
-        let data = Rc::new(crate::charscreen::CreationData::load(fs.as_deref()));
+        let data = Rc::new(crate::charscreen::CreationData::load(fs.map(|fs| &**fs)));
         let screen = crate::charscreen::CharScreen::new(data, Rc::clone(&units));
         screen.set_roster(characters);
         for m in &pregame {
             screen.apply(m);
         }
-        crate::roster::run(&handle, &screen, &opts.roster)?;
+        crate::roster::run(&handle, &screen, &std::mem::take(&mut opts.roster))?;
         if opts.commands.is_empty() && !opts.interactive {
             handle.disconnect();
-            return Ok(());
+            return Ok(None);
         }
         characters = screen.roster();
     }
@@ -281,7 +300,7 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
     info.character_id.set(ch.id);
     *info.character_names.borrow_mut() = characters.iter().map(|c| c.name.clone()).collect();
     *info.account_name.borrow_mut() = opts.email.clone();
-    if let Some((name, token)) = realm {
+    if let Some((name, token)) = realm.clone() {
         *info.realm_name.borrow_mut() = Some(name);
         info.realm_token.set(token);
     }
@@ -290,8 +309,12 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
         info.set_server_filetime(server, client);
     }
     let mut session = Session::new(handle, Rc::clone(&units), Rc::clone(&info));
-    session.zones = fs.clone().map(crate::world::ZoneProbe::new);
-    session.planner = fs.clone().map(Planner::new);
+    session.zones = fs.cloned().map(crate::world::ZoneProbe::new);
+    session.planner = fs.cloned().map(Planner::new);
+    if let (Some(fs), true) = (fs, opts.ui) {
+        session.casts = Some(CastAnimations::new(Arc::clone(fs), false));
+        units.host_times_hits();
+    }
 
     // The console variables and their settings files: `Machine.ini` and `User.ini` first, then the Options
     // screen's environment, which the client builds once at startup (FUN_140042520) and whose documents are ready
@@ -299,7 +322,7 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
     // then the session's account, realm and character files.
     let cvars = openstar_lua::new_console_variables();
     let mut settings = crate::user_data::SettingsFiles::open(&cvars);
-    let ui_parts = match (&fs, opts.ui) {
+    let ui_parts = match (fs, opts.ui) {
         (Some(fs), true) => {
             let res = Rc::new(RefCell::new(load_ui_resources(fs, &mut |line| log::info!("{line}"))));
             let options = crate::options_ui::OptionsUi::new(
@@ -332,17 +355,31 @@ pub fn run(cfg: &ServerConfig, data_cfg: &DataConfig, opts: Options) -> anyhow::
         ui.print_report(false);
     }
 
-    let stdin = if opts.interactive { Some(spawn_stdin()) } else { None };
     if opts.interactive {
         println!("type `help` for commands");
     }
-    let result = session.run(opts.commands, stdin, &mut ui);
+    let result = session.run(std::mem::take(&mut opts.commands), stdin, &mut ui);
     // Leaving the world closes the in-game UI, whose addons save their data (FUN_140539640).
     if let Some(ui) = &ui {
         ui.close();
     }
     settings.close(&cvars);
-    result
+    let Some(rest) = result? else { return Ok(None) };
+    // As in the window client, not before the world is closed.
+    session.net.send(&openstar_protocol::wire::CharacterListRequest {});
+    // The realm's own messages came with the login, the account's come with each list.
+    let next = crate::await_characters(session.net)?;
+    let mut messages = pregame;
+    messages.extend(next.messages);
+    if let Some(name) = session.camp_to.take() {
+        opts.character = Some(name);
+        opts.commands = rest;
+    } else if stdin.is_none() {
+        println!("{} character(s) again; done", next.characters.len());
+        next.handle.disconnect();
+        return Ok(None);
+    }
+    Ok(Some(crate::Login { messages, realm: next.realm.or(realm), ..next }))
 }
 
 /// Read stdin lines on a thread (blocking reads can't share the main loop).
@@ -416,8 +453,38 @@ struct Session {
     failures: Vec<String>,
     /// The terrain zone under our unit, read each loop (`None` without game data).
     zones: Option<crate::world::ZoneProbe>,
+    /// The casts as the window client follows them, for how long a hit is on its way to its unit. `None` without the
+    /// addons, who alone hear of it.
+    casts: Option<CastAnimations>,
     /// The scripted cinematics: nothing is shown of them, but the server is told what a client that shows them tells it.
     director: cinematic::Director,
+    /// The character `camp` goes on with.
+    camp_to: Option<String>,
+    /// 0x0594 took us out of the world, for the character list.
+    left: bool,
+}
+
+/// The units as points, with no figures: a hit that waits for its caster's animation waits for nothing here.
+struct PointStage<'a> {
+    player: Option<(u32, (glam::Vec3, f32))>,
+    positions: &'a HashMap<u32, [f32; 3]>,
+    fallbacks: HashMap<u16, u16>,
+}
+
+impl crate::cast_anim::Stage for PointStage<'_> {
+    fn weapon_class(&self, _: u32) -> u32 {
+        0
+    }
+    fn place(&self, unit: u32) -> Option<(glam::Vec3, f32)> {
+        let own = self.player.filter(|&(id, _)| id == unit).map(|(_, place)| place);
+        own.or_else(|| self.positions.get(&unit).map(|&at| (at.into(), 0.0)))
+    }
+    fn player(&self) -> Option<u32> {
+        self.player.map(|(id, _)| id)
+    }
+    fn fallbacks(&self) -> &HashMap<u16, u16> {
+        &self.fallbacks
+    }
 }
 
 /// How a walk goes to its goal.
@@ -456,6 +523,8 @@ enum Block {
     Until(Instant),
     Stopped,
     Where,
+    /// 0x0594, which ends the session.
+    Left,
 }
 
 /// What a command asks of the queue.
@@ -502,7 +571,10 @@ impl Session {
             verify: None,
             failures: Vec::new(),
             zones: None,
+            casts: None,
             director: cinematic::Director::default(),
+            camp_to: None,
+            left: false,
         }
     }
 
@@ -582,6 +654,9 @@ impl Session {
                 self.units.change_world(cw.world_id);
                 self.zone_report = ZoneReport::default();
                 self.positions.clear();
+                if let Some(casts) = &mut self.casts {
+                    casts.clear();
+                }
                 self.cast_target = 0;
             }
             NetEvent::PlayerUnit(u) => {
@@ -630,6 +705,13 @@ impl Session {
                 let relocation_ms = self.units.formulas().int(cinematic::RELOCATION_FORMULA, 0, 0);
                 cutscene::direct(&mut self.director, &m, relocation_ms, now);
                 match &*m {
+                    AnyMessage::LeaveWorld(l) => {
+                        println!("out of the world (0x0594: to the characters {}, reason {})", l.to_character_select, l.reason);
+                        if let Some(f) = openstar_net::Failure::left_world(l.to_character_select, l.reason.into()) {
+                            anyhow::bail!("{}", f.detail);
+                        }
+                        self.left = true;
+                    }
                     // 0x0162: the world was refused.
                     AnyMessage::CharacterSelectFail(f) => {
                         anyhow::bail!("character select refused by the server (0x0162 result {})", f.result)
@@ -665,18 +747,30 @@ impl Session {
                 if !self.units.apply(&m) {
                     log::trace!("net: {} (0x{:04X})", m.name(), m.opcode());
                 }
+                self.follow_cast(&m);
             }
         }
         Ok(())
     }
 
-    /// The main loop: events, commands, movement, UI timers.
+    /// Times the hits of the message `units` just took ([`Units::time_hits`]) and drops what else the casts show.
+    fn follow_cast(&mut self, m: &AnyMessage) {
+        let Some(casts) = &mut self.casts else { return };
+        let place = self.unit.map(|unit| (unit, (self.position.into(), self.yaw)));
+        let stage = PointStage { player: place, positions: &self.positions, fallbacks: HashMap::new() };
+        casts.on_message(m, &self.units, &stage);
+        // This also takes the tables once they are read.
+        casts.take(&stage, true);
+        drop((casts.take_effects(), casts.take_sounds(), casts.take_missiles()));
+    }
+
+    /// The main loop: events, commands, movement, UI timers. The commands left when the server took us out of the world.
     fn run(
         &mut self,
         script: Vec<String>,
-        stdin: Option<Receiver<String>>,
+        stdin: Option<&Receiver<String>>,
         ui_slot: &mut Option<IngameUi>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<Vec<String>>> {
         let mut queue: VecDeque<String> = script.into();
         let mut block = Block::None;
         let mut stdin_open = stdin.is_some();
@@ -700,13 +794,16 @@ impl Session {
                 self.units.set_player_zone(zones.zone(self.world_id, self.position[0], self.position[2]));
             }
             loop {
+                if self.left {
+                    return Ok(Some(queue.into()));
+                }
                 match self.net.events.try_recv() {
                     Ok(ev) => self.on_event(ev)?,
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => anyhow::bail!("connection closed"),
                 }
             }
-            if let Some(rx) = &stdin {
+            if let Some(rx) = stdin {
                 loop {
                     match rx.try_recv() {
                         Ok(line) => queue.extend(split_commands(&line)),
@@ -726,7 +823,7 @@ impl Session {
                 }
                 let Some(cmd) = queue.pop_front() else { break };
                 match self.command(&cmd, ui)? {
-                    Some(Flow::Quit) => return self.finish(),
+                    Some(Flow::Quit) => return self.finish().map(|()| None),
                     Some(Flow::Block(b)) => block = b,
                     Some(Flow::Expand(cmds)) => {
                         for c in cmds.into_iter().rev() {
@@ -765,8 +862,12 @@ impl Session {
             }
             let still = self.target.is_none() && self.units.walking_to().is_none() && self.dash.is_none();
             let idle = queue.is_empty() && matches!(block, Block::None) && still;
+            if self.units.quits() {
+                println!("the client closes");
+                return self.finish().map(|()| None);
+            }
             if idle && !stdin_open {
-                return self.finish();
+                return self.finish().map(|()| None);
             }
 
             if self.dash.is_some() {
@@ -794,7 +895,7 @@ impl Session {
                     options.update(dt);
                     let outcome = options.handle_requests(Some(&ui.runtime));
                     if outcome.quit {
-                        return self.finish();
+                        return self.finish().map(|()| None);
                     }
                     // `ReloadUI` (FUN_1400446d0): the reload at the top of the next pass.
                     ui.options_reload = outcome.reload;
@@ -843,6 +944,7 @@ impl Session {
             Block::Until(t) => Instant::now() >= *t,
             Block::Stopped => self.target.is_none() && self.units.walking_to().is_none() && self.dash.is_none(),
             Block::Where => self.where_done(),
+            Block::Left => false,
         };
         if done {
             *block = Block::None;
@@ -910,6 +1012,12 @@ impl Session {
         match cmd {
             "help" | "?" => println!("{HELP}"),
             "quit" | "exit" => return Ok(Some(Flow::Quit)),
+            // As the Options screen's button does, the countdown to its end.
+            "camp" => {
+                self.camp_to = Some(rest.to_owned()).filter(|name| !name.is_empty());
+                self.units.request_exit(openstar_lua::game_exit::CAMP);
+                return Ok(Some(Flow::Block(Block::Left)));
+            }
             "pos" => println!(
                 "we are at {} yaw {:.1}° (world {}, control {})",
                 fmt_pos(self.position),

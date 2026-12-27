@@ -193,6 +193,11 @@ impl Skin {
     pub const GLOW: u16 = 2;
     /// [`Skin::scope`] of one that covers only the submeshes naming its group.
     pub const OF_GROUP: u16 = 3;
+
+    /// Whether it is a glow that goes to the model its own hangs on (`FUN_140300fd0`, from `0x140304900`).
+    pub fn glows_on_holder(&self) -> bool {
+        self.kind == Self::GLOW && self.scope != Self::OF_GROUP && self.mask.is_some()
+    }
 }
 
 /// One `0xB8`-byte record of header slot `0x0F0`: an animated render state, evaluated each frame over its parent's
@@ -270,6 +275,11 @@ impl Model {
         let named = submesh.skin.and_then(|i| self.skins.get(i)).filter(|s| s.scope == Skin::OF_GROUP).map(|s| s.group);
         let covers = move |s: &Skin| s.mask.is_some() && (s.scope != Skin::OF_GROUP || Some(s.group) == named);
         (0..self.skins.len()).filter(move |&i| covers(&self.skins[i]))
+    }
+
+    /// Whether it has a glow for the unit it hangs on: one of its whole model ([`Skin::scope`]).
+    pub fn glows_on_holder(&self) -> bool {
+        self.skins.iter().any(Skin::glows_on_holder)
     }
 
     /// The gating key of a geoset id: `None` = ungated (always drawn: the id is out
@@ -688,6 +698,11 @@ pub struct Material {
 }
 
 impl Material {
+    /// [`Material::type_id`] of a decal: the client does not draw its submesh but what is in view within 4 units of the
+    /// submesh's plane, coloured by its layers (`FUN_140310f70`, `0x14032af00`, `DecalPS`; `spec/rules/spell-animation.md`
+    /// §5.5).
+    pub const DECAL: u32 = 2;
+
     /// The `ModelPS` layer-combine family for [`Material::combine`]
     /// (`DAT_140b64088`: modes 0..11 → 0, 1, 2, 3, 4, 5, 6, 6, 7, 7, 8, 8; out of
     /// range → 0, as `FUN_14030e690` leaves it).
@@ -720,6 +735,14 @@ impl Material {
     /// Material flag `0x4`: draw both faces (no back-face culling).
     pub fn is_two_sided(&self) -> bool {
         self.flags & 0x4 != 0
+    }
+
+    /// Whether the client lays it on units alone: a decal ([`Material::DECAL`]) whose flags name the one kind of surface
+    /// `0x200` and none of `0x20`, `0x80` and `0x100` (`FUN_14025c730`, `0x14025c7db` and `0x14025ccdb`). **PROVISIONAL**:
+    /// that `0x200` is the units is from the data (`Shadow_Smoke_PlayerDecalOnly_PPL.m3` has these flags); who writes the
+    /// stencil was not read.
+    pub fn is_decal_on_units(&self) -> bool {
+        self.type_id == Self::DECAL && self.flags & 0x3a0 == 0x200
     }
 
     /// Index into [`Model::textures`] for this material's diffuse (albedo) map.

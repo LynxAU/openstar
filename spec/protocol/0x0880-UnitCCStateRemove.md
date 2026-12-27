@@ -29,7 +29,10 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Behaviour
 
-- Each record removed takes the visual effects it holds (`record + 0x30..0x40`, started by `FUN_14045d440`, see [0x087F](0x087F-UnitCCStateSet.md)) with it; those of the state's other causes play on. **PROVISIONAL**: neither `FUN_14045d9c0` nor the record's destructor (vtable `0x140b66fc8`) was read for this. The effects are taken to end as a cast's do (a sequence effect goes on to its death, an effect model is released or plays its death), the ones with a duration of their own as well, since the record holds the handle of each.
+- Each record removed takes the visual effects it holds (`record + 0x30..0x40`, started by `FUN_14045d440`, see [0x087F](0x087F-UnitCCStateSet.md)) with it; those of the state's other causes play on. How each effect ends depends on whether the unit rolls out of a knockdown or waits after it (`unit + 0x1070 & 0x38000`) `[code]`:
+  - **not so:** the handle's vtable `+0x20`. A sequence with a loop goes on to its death, after its birth if that still plays, and one without plays to its end (`FUN_14071aa90`). An effect model that lasts until its cause ends (`VisualEffect.flags & 4`, or a duration of -1) plays its death, or is released when it has none; one with a time of its own plays on (`FUN_14071c1e0`).
+  - **so:** the handle's `+0x28(0, 1)`. A sequence is taken off its channel at once, with no death (`FUN_14071ab20`), so that the figure rolls and does not get up. An effect model that lasts and has a birth and a death plays the death; any other is released on the spot, its particles with it (`FUN_14071c2e0`).
+- The effects of a state do not come back: a sequence that starts on a unit whose model is not there yet fails (`FUN_14071a400` tests `unit + 0x16e8`) and nothing starts it again, while an effect model needs no model of the unit's to be made (`FUN_14071c0b0`). A unit in a state when it comes into view so shows the effect models and not the animation, in the client too `[code]`.
 
 ## Evidence
 

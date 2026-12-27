@@ -27,6 +27,8 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; neste
 ## Behaviour
 
 - `FUN_140020bc0` is the sole sender of `0x07E0`; that S2C [0x0117 CharacterList](0x0117-CharacterList.md) is the server's response is inferred from the login/logout flow `[inferred]`.
+- It goes out only after the character screen's window strata and addons are loaded (`FUN_14003db40`, before the send in the same function) `[code]`: 138 to 266 ms after
+  0x0594 in 13 logouts (real-client captures of 2026-12-25 and 2026-12-26) `[capture]`. Asked at once, the test server's list may still have the logout before: twice in eight.
 
 ## Evidence
 

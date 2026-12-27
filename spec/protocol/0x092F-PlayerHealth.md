@@ -28,7 +28,7 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; neste
 ## Behaviour
 
 - Fires `UI_HealthChanged(health, max_health)` (`"ii"`) before writing `health`, and `RefreshHealthShieldBar` after `[code][lua]`.
-- Environmental fall/suffocate floaters (`flags` bits `0x40` / `0x200`) are the only damage floaters emitted by a vitals message; spell damage floaters come from [0x07F4](0x07F4-SpellGo.md), [0x07F6](0x07F6-SpellReflectedDamage.md), and [0x07F8](0x07F8-SpellEffectDamageList.md) (`DamageDescription`), while combat-log lines come from [0x0247](0x0247-CombatLog.md) `[code]`.
+- Environmental fall/suffocate floaters (`flags` bits `0x40` / `0x200`) are the only damage floaters emitted by a vitals message, with the arguments `"UUiiibS"` = no caster, the player, 6 or 7, the loss, 0, false, an empty name (one fewer than a spell's; a loss with both bits is type 7; a real-client capture of 2026-12-26 of a fall has these seven, with type 6); spell damage floaters come from [0x07F4](0x07F4-SpellGo.md), [0x07F6](0x07F6-SpellReflectedDamage.md), and [0x07F8](0x07F8-SpellEffectDamageList.md) (`DamageDescription`), while combat-log lines come from [0x0247](0x0247-CombatLog.md) `[code]`.
 - Maximum health comes from unit properties ([0x093A](0x093A-UnitProperties.md)) / integer stats ([0x0938](0x0938-UnitStatInteger.md)) `[code]`.
 
 ## Evidence

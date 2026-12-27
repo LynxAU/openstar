@@ -44,6 +44,11 @@ length, then length UTF-16LE units (see `_MACHINERY.md`); nested `struct`s are i
 ## Behaviour
 
 - `FUN_140021540` converts each `CharacterEntry` into its `0x330`-byte client slot (`FUN_1400201f0`) and Lua `tChar` table (`FUN_1400235d0` with `nIndex = i + 1`), builds the optional `{ nCharacterRemoveTime, nCharacterIndex }` table when `{unknown_40, last_character_id}` matches an entry, and fires `CharacterList` (`"iTTi"`) `[code]`.
+- **Which character is selected** is the stock `CharacterSelect.lua`'s doing: the one with the greatest `fLastLoggedOutDays` that is not disabled, else the first of the list
+  `[lua]`. The client keeps no memory of its own. The entry's days are counted from now, below 0 for the past, and 0 (never played) gives no `fLastLoggedOutDays`
+  (`0x14002056a`, `0x140023ae2`) `[code]`.
+- The test server sends whole seconds, the clock's second of the list less that of the logout. The character just left has 0 when both fall in the same second, and then the
+  one played before it is selected: so the list of 8 of 13 logouts of the real client (captures of 2026-12-25 and 2026-12-26) `[capture]`.
 
 ## Evidence
 

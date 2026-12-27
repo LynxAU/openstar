@@ -72,7 +72,7 @@ use crate::renderer::GfxContext;
 use crate::scene::{ModelCue, Scene, UnitDraw, WeaponSequences, WeaponUse, SHEATH_SEQUENCES};
 use openstar_lua::openstar_rules::dash::{STATE_ROLL, STATE_ROLL_BACK, STATE_ROLL_RECOVERY};
 use openstar_lua::openstar_rules::death::SEQ_DEATH;
-use openstar_lua::openstar_rules::locomotion::{self, ready_one_shot, ready_sequence, BodyTurn, Stance, TurnPose};
+use openstar_lua::openstar_rules::locomotion::{self, stance_one_shot, stance_sequence, BodyTurn, Stance, TurnPose};
 use openstar_lua::openstar_rules::spell_visual::locomotion_class;
 use openstar_lua::openstar_rules::swim::STATE_IN_WATER;
 use openstar_lua::openstar_rules::vehicle::Drive;
@@ -129,6 +129,8 @@ const DEFAULT_INTERVAL: Duration = Duration::from_millis(125);
 /// loading screen allows more.
 const UPLOAD_BUDGET: Duration = Duration::from_millis(6);
 const LOADING_UPLOAD_BUDGET: Duration = Duration::from_millis(60);
+/// What other uploads may have taken of a frame for a figure still to be uploaded in it.
+const UPLOAD_SLACK: Duration = Duration::from_millis(1);
 /// The loading screen gives up waiting for the props after this long.
 const LOADING_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -408,6 +410,8 @@ const WEAPON_CLASSES: u32 = 10;
 /// How a unit's legs play a motion's sequences.
 struct Legs<'a> {
     ready: bool,
+    /// In stealth: it goes crouched, with its weapon drawn.
+    stealthed: bool,
     weapon: u32,
     /// How the unit moves (`SetMode`): one that swims has sequences of its own.
     mode: u32,
@@ -416,20 +420,27 @@ struct Legs<'a> {
 }
 
 impl Legs<'_> {
-    /// What to play for `id`, best first: ready, its combat sequence as the weapon has it, before `id` itself.
+    /// What to play for `id`, best first: ready or in stealth, that stance's sequence as the weapon has it, before `id`
+    /// itself.
     fn chain(&self, id: u16) -> Vec<u16> {
         let plain = sequence_chain(self.fallbacks, self.casts.sequence(id, self.mode, 0));
-        if !self.ready {
+        if self.plain() {
             return plain;
         }
-        let mut chain = sequence_chain(self.fallbacks, self.casts.sequence(ready_sequence(id), self.mode, self.weapon));
+        let own = stance_sequence(id, self.ready, self.stealthed);
+        let mut chain = sequence_chain(self.fallbacks, self.casts.sequence(own, self.mode, self.weapon));
         chain.extend(plain);
         chain
     }
 
-    /// The same for a one-shot, empty for one a ready unit skips.
+    /// The same for a one-shot, empty for one the stance skips.
     fn one_shot(&self, id: u16) -> Vec<u16> {
-        if self.ready && ready_one_shot(id).is_none() { Vec::new() } else { self.chain(id) }
+        if stance_one_shot(id, self.ready, self.stealthed).is_none() { Vec::new() } else { self.chain(id) }
+    }
+
+    /// Whether it plays the plain sequences.
+    fn plain(&self) -> bool {
+        !self.ready && !self.stealthed
     }
 }
 
@@ -467,6 +478,8 @@ pub struct WorldSession {
     models_uploaded: usize,
     /// Humanoid units' assembled figures and creature units' held items waiting for upload, by key.
     figures: VecDeque<(String, entities::Assembled)>,
+    /// How long the last figure took to upload.
+    figure_took: Duration,
     /// The tiles that must arrive before the loading screen goes.
     spawn_tiles: Vec<TileId>,
     loading: bool,
@@ -696,6 +709,9 @@ impl cast_anim::Stage for WorldStage<'_> {
     fn passes(&self, unit: u32, id: u32) -> bool {
         self.units.is_some_and(|u| u.check_prerequisite(unit, id) == Some(true))
     }
+    fn event_ms(&self, delay: &crate::scene::EventDelay, seed: u16) -> Option<f32> {
+        self.scene?.event_delay_ms(delay, seed, self.player)
+    }
     fn rolling(&self, unit: u32) -> bool {
         let state = if Some(unit) == self.player { self.state } else { self.entities.state(unit) };
         state & (STATE_ROLL | STATE_ROLL_BACK | STATE_ROLL_RECOVERY) != 0
@@ -841,6 +857,8 @@ struct WorldStage<'a> {
     fallbacks: &'a HashMap<u16, u16>,
     areas: &'a HashMap<TileId, Arc<Area>>,
     units: Option<&'a Units>,
+    /// The scene the units are drawn in, for what waits on their animations as a message comes.
+    scene: Option<&'a crate::scene::Scene>,
 }
 
 impl WorldSession {
@@ -888,6 +906,7 @@ impl WorldSession {
             models: VecDeque::new(),
             models_uploaded: 0,
             figures: VecDeque::new(),
+            figure_took: Duration::ZERO,
             loading: true,
             loading_since: now,
             server_ready: offline,
@@ -1215,9 +1234,11 @@ impl WorldSession {
     pub fn player_motion(&self) -> PlayerMotion {
         let running = self.motion == Motion::Run || self.steering.is_some() && self.move_input;
         let moving = self.steering.is_some() && self.move_input || !matches!(self.motion, Motion::Stand);
+        let surface = self.water_at(self.position + Vec3::Y * self.swimming.extent.middle);
         PlayerMotion {
             jumping: self.jumping,
             swimming: self.swimming.on,
+            depth: surface.map_or(0.0, |y| (y - self.position.y).max(0.0)),
             running,
             in_air: self.state & 0x4 != 0,
             moving,
@@ -1246,8 +1267,8 @@ impl WorldSession {
     }
 
     /// Take a message for the units' animations, once `units` has applied it: the cast it starts and whether a unit
-    /// is dead are read from there.
-    pub fn on_spell_message(&mut self, m: &AnyMessage, units: &openstar_lua::Units) {
+    /// is dead are read from there. `scene` tells when a hit falls in its caster's animation.
+    pub fn on_spell_message(&mut self, m: &AnyMessage, units: &openstar_lua::Units, scene: Option<&crate::scene::Scene>) {
         self.entities.follow_deaths(m, units);
         let stage = WorldStage {
             entities: &self.entities,
@@ -1258,11 +1279,13 @@ impl WorldSession {
             fallbacks: &self.fallbacks,
             areas: &self.areas,
             units: Some(units),
+            scene,
         };
         self.casts.on_message(m, units, &stage);
         self.unit_effects.on_message(m);
         self.telegraphs.on_message(m, units);
-        self.highlights.on_events(&units.drain_events(), units);
+        // Nothing here reads them.
+        drop(units.drain_events());
         let now = self.cinematic_now();
         self.cutscene.on_message(m, now);
         match m {
@@ -1505,6 +1528,20 @@ impl WorldSession {
         };
         self.go_along(units);
         drop(walk_span);
+        log::trace!(
+            target: "figure",
+            "t {} at {:?} v {:?} mode {} state {:x} pitch {:.4} lay {:.4} lift {:.4} camera {:.4} {:.4}",
+            self.started.elapsed().as_millis(),
+            self.position.to_array(),
+            [self.velocity.x, self.body.fall_speed, self.velocity.z],
+            self.swimming.mode(),
+            self.state,
+            self.swimming.lie.pitch,
+            self.swimming.lie.lay,
+            self.swimming.lift,
+            self.camera.facing(),
+            self.camera.pitch()
+        );
         let stream_span = crate::frame_profile::span("tick: stream");
         self.stream(gfx, units);
         self.drop_offline_loot(units);
@@ -1548,6 +1585,9 @@ impl WorldSession {
             let looked_through = self.cutscene.view.is_none() && self.camera.first_person();
             scene.set_world_passes_off(director.passes_off());
             scene.hide_world_player(looked_through || director.hides(player.unwrap_or(0), true));
+            if let Some(units) = units {
+                self.highlights.on_landed(&units.drain_landed(), units);
+            }
             self.highlights.tick(dt, units, self.entities.positions().map(|(unit, ..)| unit));
             // What the effects on the units did to their colours on the last frame.
             let over = player.map_or(StateValue::DEFAULT, |p| self.spell_fx.overlay(p));
@@ -1587,6 +1627,16 @@ impl WorldSession {
                 self.entities.set_riders(|unit| {
                     units.and_then(|u| u.get(unit).map(|u| u.riding.0)).filter(|&vehicle| vehicle != 0)
                 });
+                self.entities.fit_vehicles(|vehicle| {
+                    let units = units?;
+                    let rider = units.unit_vehicle(vehicle)?.fits(&units.get(vehicle)?.seats)?;
+                    units.get(rider).filter(|r| r.riding.0 == vehicle).map(|_| rider)
+                });
+                self.entities.set_stealthed(|unit| {
+                    let units = units.filter(|_| self.stealths.hides(unit))?;
+                    let player = units.get(unit).is_some_and(|u| crate::telegraph::PLAYER_KINDS.contains(&u.kind));
+                    Some(locomotion::stealth_factor(units.formulas(), player))
+                });
                 self.bind_props();
                 self.entities.tick();
                 // Each unit's loop, its one-shot and the stand's blend, as the player's figure plays them.
@@ -1608,6 +1658,7 @@ impl WorldSession {
                     let sequences = if held != 0 && stands { vec![held, SEQ_STAND] } else { p.sequences };
                     let legs = Legs {
                         ready: fighting || ready(units, p.unit, scene.unit_ready(p.unit, player)),
+                        stealthed: self.stealths.hides(p.unit),
                         weapon: class,
                         mode: self.entities.mode(p.unit),
                         casts: &self.casts,
@@ -1622,7 +1673,8 @@ impl WorldSession {
                         legs_class: sequences.first().map_or(1, |&id| locomotion_class(id)),
                         one_shot: p.one_shot.map(|(id, _)| legs.one_shot(id)).unwrap_or_default(),
                         replay: p.one_shot.is_some_and(|(_, replay)| replay),
-                        blend_ms: p.stopped.then_some(self.stand_blend_ms).flatten(),
+                        // Into the plain stand alone (`FUN_14046cdc0`, state 0x28).
+                        blend_ms: (p.stopped && legs.plain()).then_some(self.stand_blend_ms).flatten(),
                         death: p.death.map(|id| death_chain(&self.fallbacks, id)).unwrap_or_default(),
                         held: p.held,
                         weapon: weapon_use(units, p.unit, class, &self.sheath_sequences, offline),
@@ -1635,6 +1687,7 @@ impl WorldSession {
                             && !self.cutscene.director.hides(p.unit, self.entities.is_player(p.unit)),
                         acts: p.actor.is_some(),
                         attached: p.actor.and_then(|a| a.attached).or(hangs).or(p.hangs),
+                        rides: hangs.is_some(),
                         prop: p.prop,
                     }
                 });
@@ -1651,6 +1704,7 @@ impl WorldSession {
             let class = player.map_or(0, |p| self.entities.weapon_class(p));
             let legs = Legs {
                 ready: fighting || player.is_some_and(|p| scene.unit_ready(p, player) || ready(units, p, false)),
+                stealthed: player.is_some_and(|p| self.stealths.hides(p)),
                 weapon: class,
                 mode: if self.steering.is_some() { 0 } else { self.swimming.mode() },
                 casts: &self.casts,
@@ -1665,7 +1719,11 @@ impl WorldSession {
                 let (motion, one_shot, stopped) = self.entities.legs(ride.vehicle)?;
                 Some(ride.legs(units.vehicles(), motion, one_shot, stopped))
             });
-            let base = riding.as_ref().map_or(vec![self.motion.sequence()], |r| r.loops.clone());
+            // **PROVISIONAL**: out of stealth a run this fast plays the plain run still, where the client's gear would have it
+            // sprint too.
+            let sprints = legs.stealthed && self.sprints();
+            let legs_play = if sprints && self.motion == Motion::Run { locomotion::SEQ_SPRINT } else { self.motion.sequence() };
+            let base = riding.as_ref().map_or(vec![legs_play], |r| r.loops.clone());
             let chain: Vec<u16> = base.iter().flat_map(|&id| legs.chain(id)).collect();
             // Starting to run from standing plays Default_Run_Start first; the
             // stop back to standing blends over GameFormula's time. A jump
@@ -1683,12 +1741,14 @@ impl WorldSession {
                 (Motion::Stand, Motion::Run) => Some(SEQ_RUN_START),
                 (w, Motion::Jump) if w != Motion::Jump => Some(SEQ_JUMP_START),
                 (Motion::Jump, Motion::Stand) => Some(SEQ_JUMP_LAND),
+                (Motion::Jump, Motion::Run) if sprints => Some(locomotion::SEQ_JUMP_LAND_SPRINT),
                 (Motion::Jump, Motion::Run) => Some(SEQ_JUMP_LAND_RUN),
+                (Motion::Jump, Motion::Backward) if legs.stealthed => Some(locomotion::SEQ_JUMP_LAND_BACKWARDS),
                 _ => None,
             };
             let dashed = matches!(was, Motion::Dash(_));
             let lead_in = match lead_in {
-                Some(id) if legs.ready || dashed => {
+                Some(id) if !legs.plain() || dashed => {
                     legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
                 }
                 plain => plain,
@@ -1702,9 +1762,10 @@ impl WorldSession {
                 _ => lead_in,
             };
             let changed = self.ride.is_some() != ride.is_some();
-            // Only coming to a stand blends over that time (state 0x28); the ready stance and the plain stand
-            // trade places over their own.
-            let blend = (self.motion == Motion::Stand && was != Motion::Stand && !cc.no_move && !dashed && !changed && !self.swimming.on)
+            // Only coming to the plain stand blends over that time (state 0x28); it and the other stands trade places over
+            // their own.
+            let stops = self.motion == Motion::Stand && was != Motion::Stand && legs.plain();
+            let blend = (stops && !cc.no_move && !dashed && !changed && !self.swimming.on)
                 .then_some(self.stand_blend_ms)
                 .flatten();
             let death = self.entities.player_death();
@@ -1731,6 +1792,7 @@ impl WorldSession {
                 fallbacks: &self.fallbacks,
                 areas: &self.areas,
                 units,
+                scene: None,
             };
             if let Some(units) = units {
                 self.loot.start_effects(units, &mut self.casts, &stage);
@@ -1875,6 +1937,7 @@ impl WorldSession {
                 meshes.extend(sky_meshes);
                 scene.set_particles(particles);
                 scene.set_effect_meshes(meshes);
+                scene.set_unit_glows(self.spell_fx.take_glows(), player);
                 scene.set_screen_effects(self.screen_fx.tick(dt, units));
                 let size = 2.0 * scene.clutter_settings().distance;
                 let movers = self.entities.positions().map(|(unit, at, _)| (unit, at));
@@ -2137,6 +2200,10 @@ impl WorldSession {
         // Held items wait for their creature's model, which places them.
         let mut waiting = Vec::new();
         while start.elapsed() < budget {
+            // A figure takes as long as the whole budget: one that comes on top of other uploads waits for the next frame.
+            if !self.loading && start.elapsed() + self.figure_took > budget && start.elapsed() > UPLOAD_SLACK {
+                break;
+            }
             let Some((key, assembled)) = self.figures.pop_front() else { break };
             let t = Instant::now();
             let Some(scene) = gfx.scene_mut() else { continue };
@@ -2144,6 +2211,7 @@ impl WorldSession {
             match assembled {
                 entities::Assembled::Figure(costume, textures, animator) => {
                     scene.world_add_character(key.clone(), &costume, &textures, animator);
+                    self.figure_took = t.elapsed();
                 }
                 entities::Assembled::Held { model, pieces, textures } => {
                     if !scene.world_add_held(key.clone(), &model, &pieces, &textures) {
@@ -2325,8 +2393,12 @@ impl WorldSession {
         // once (`FUN_1403a25c0`, spec/rules/key-bindings.md §6.7). Otherwise it is dropped, not kept for later.
         let (launch, airtime) = jump_launch(drive.jump_height, drive.gravity);
         if swims {
+            if let Some(units) = units {
+                units.set_on_road(false);
+            }
             return self.swim_on(dt, (ahead, side, rise), speed, (launch, airtime), &drive, cc, (faced, dead, ours));
         }
+        let speed = speed * self.road(units);
         let mut jumped = false;
         // What it jumps from need not hold it: a slide refuses it only once that has gone on for half a second (state
         // 0x20), or while it carries the figure up. Just off the ground the jump waits for it: the controller adds the
@@ -2531,6 +2603,36 @@ impl WorldSession {
             (None, true) => Motion::Jump,
             _ => motion,
         }
+    }
+
+    /// Whether the figure's run is in the sprint's gear ([`locomotion::gear`]), by the server's sprint or anything else that
+    /// speeds it up.
+    fn sprints(&self) -> bool {
+        let speeds = locomotion::gear_speeds(self.drive_by.walk, self.drive_by.run);
+        locomotion::gear(&speeds, 0.0, self.move_target.length()) == 5
+    }
+
+    /// How much faster the figure goes for the road it is on ([`locomotion::road_factor`]), 1 off one and in combat. The
+    /// player's buff for it follows.
+    ///
+    /// **PROVISIONAL**: the client asks the scene for the ground under the unit, what is nearest of the terrain and the
+    /// props; what it has for a prop was not read. A figure that stands on one, a bridge say, is taken to be on no road.
+    fn road(&self, units: Option<&openstar_lua::Units>) -> f32 {
+        let Some(units) = units else { return 1.0 };
+        let fights = self.steering.or(self.unit).and_then(|id| units.get(id).map(|u| u.in_combat)).unwrap_or(false);
+        let on = self.on_road() && !fights;
+        units.set_on_road(on);
+        if on { locomotion::road_factor(units.formulas(), self.steering.is_some()) } else { 1.0 }
+    }
+
+    fn on_road(&self) -> bool {
+        /// How far over the terrain the figure still stands on it, m.
+        const NEAR: f32 = 0.5;
+        let Vec3 { x, y, z } = self.body.position;
+        let Some((id, tile)) = area::tile_at(x, z).and_then(|id| Some((id, self.areas.get(&id)?))) else { return false };
+        let (x, z) = (x - area::tile_origin(id.0), z - area::tile_origin(id.1));
+        tile.ground_flags(x, z) & area::GROUND_ROAD != 0
+            && (!self.body.grounded || tile.height_at(x, z).is_some_and(|ground| y - ground < NEAR))
     }
 
     /// The units that swim keep off the bottom ([`Entities::set_floors`]).
@@ -2888,7 +2990,7 @@ impl WorldView for SceneView<'_> {
 /// Where a place of the world is on a screen of `size` pixels (`FUN_1406c2fc0`, `spec/rules/nameplate-placement.md`
 /// §2.3 step 6): the clip position over |w|, so a place behind the camera still has one, with a negative depth. It is
 /// on the screen in front of the camera and inside the viewport.
-fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]) -> ScreenPoint {
+pub(crate) fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]) -> ScreenPoint {
     let clip = view_proj * Vec3::from_array(at).extend(1.0);
     let p = clip.truncate() / clip.w.abs().max(f32::MIN_POSITIVE);
     let (x, y) = ((p.x + 1.0) * 0.5 * size.0, (1.0 - p.y) * 0.5 * size.1);
@@ -2974,7 +3076,8 @@ mod tests {
     fn a_ready_unit_falls_back_to_the_plain_sequences() {
         let casts = CastAnimations::without_tables();
         let fallbacks = HashMap::from([(7669, 152), (153, 152)]);
-        let legs = |ready| Legs { ready, weapon: 9, mode: 0, casts: &casts, fallbacks: &fallbacks };
+        let stance = |ready, stealthed| Legs { ready, stealthed, weapon: 9, mode: 0, casts: &casts, fallbacks: &fallbacks };
+        let legs = |ready| stance(ready, false);
         assert_eq!(legs(false).chain(SEQ_STAND), [150]);
         assert_eq!(legs(true).chain(SEQ_STAND), [151, 150]);
         assert_eq!(legs(true).chain(SEQ_RUN), [7669, 152, 152]);
@@ -2982,6 +3085,11 @@ mod tests {
         assert!(legs(true).one_shot(SEQ_RUN_START).is_empty());
         assert_eq!(legs(false).one_shot(SEQ_RUN_START), [1589]);
         assert_eq!(legs(true).one_shot(SEQ_JUMP_LAND), [160, 159]);
+        // In stealth, for a body with none of its sequences too.
+        let hidden = |ready| stance(ready, true);
+        assert_eq!((hidden(false).chain(SEQ_STAND), hidden(true).chain(SEQ_STAND)), (vec![5642, 150], vec![151, 150]));
+        assert_eq!((hidden(false).chain(SEQ_RUN), hidden(true).chain(SEQ_RUN)), (vec![5643, 152], vec![5643, 152]));
+        assert!(hidden(false).one_shot(SEQ_RUN_START).is_empty() && !hidden(false).plain());
     }
 
     #[test]

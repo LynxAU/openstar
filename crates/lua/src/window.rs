@@ -52,6 +52,9 @@ use crate::host::{host, AddonId};
 use crate::window_methods::WINDOW_CLASS_METHODS;
 use crate::ApiModule;
 
+/// A grid's cells' Lua data, by (row, column).
+type GridCells = HashMap<(usize, usize), Stored>;
+
 /// The window system attached to a Lua state (mlua app data).
 pub struct UiHost {
     pub tree: Rc<RefCell<WindowTree>>,
@@ -64,9 +67,9 @@ pub struct UiHost {
     /// `Window:SetData`.
     data: RefCell<HashMap<WindowId, Stored>>,
     /// Other per-window values scripts set and read back.
-    props: RefCell<HashMap<(WindowId, &'static str), Stored>>,
-    /// Grid cell Lua data, by (window, row, column), 1-based.
-    cells: RefCell<HashMap<(WindowId, usize, usize), Stored>>,
+    props: RefCell<HashMap<WindowId, HashMap<&'static str, Stored>>>,
+    /// Each grid's cells' Lua data, by (row, column), 1-based.
+    cells: RefCell<HashMap<WindowId, GridCells>>,
     /// The userdata of each live window, in the registry (`stored`): there can be more windows than mlua has
     /// reference slots.
     cache: RefCell<HashMap<WindowId, mlua::RegistryKey>>,
@@ -132,21 +135,26 @@ impl UiHost {
         if ids.is_empty() {
             return;
         }
-        let gone: HashSet<WindowId> = ids.iter().copied().collect();
-        self.cache.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.data.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.props.borrow_mut().retain(|k, _| !gone.contains(&k.0));
-        self.cells.borrow_mut().retain(|k, _| !gone.contains(&k.0));
+        fn drop_of<T>(map: &RefCell<HashMap<WindowId, T>>, ids: &[WindowId]) {
+            let mut map = map.borrow_mut();
+            if !map.is_empty() {
+                ids.iter().for_each(|id| drop(map.remove(id)));
+            }
+        }
+        drop_of(&self.cache, ids);
+        drop_of(&self.data, ids);
+        drop_of(&self.props, ids);
+        drop_of(&self.cells, ids);
         // The destructor (FUN_1405bab80) leaves the buff manager.
-        self.buff_units.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.world_windows.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.actor_windows.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.tooltip_cells.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.tooltip_cash.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.action_data.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.bags.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.zone_maps.borrow_mut().retain(|k, _| !gone.contains(k));
-        self.tooltip_items.borrow_mut().retain(|k, _| !gone.contains(k));
+        drop_of(&self.buff_units, ids);
+        drop_of(&self.world_windows, ids);
+        drop_of(&self.actor_windows, ids);
+        drop_of(&self.tooltip_cells, ids);
+        drop_of(&self.tooltip_cash, ids);
+        drop_of(&self.action_data, ids);
+        drop_of(&self.bags, ids);
+        drop_of(&self.zone_maps, ids);
+        drop_of(&self.tooltip_items, ids);
     }
 
     /// Whether a `BuffContainerWindow` shows `unit`, which lets that unit's buff events through
@@ -461,14 +469,22 @@ fn with_tree<R>(lua: &Lua, f: impl FnOnce(&mut WindowTree, &UiHost) -> R) -> mlu
 }
 
 fn get_prop(lua: &Lua, id: WindowId, key: &'static str) -> mlua::Result<Value> {
-    ui(lua)?.props.borrow().get(&(id, key)).map_or(Ok(Value::Nil), |v| v.get(lua))
+    ui(lua)?.props.borrow().get(&id).and_then(|p| p.get(key)).map_or(Ok(Value::Nil), |v| v.get(lua))
 }
 
 fn set_prop(lua: &Lua, id: WindowId, key: &'static str, v: Value) -> mlua::Result<()> {
     let ui = ui(lua)?;
     if ui.tree.borrow().contains(id) {
-        ui.props.borrow_mut().insert((id, key), Stored::new(lua, v)?);
+        let v = Stored::new(lua, v)?;
+        ui.props.borrow_mut().entry(id).or_default().insert(key, v);
     }
+    Ok(())
+}
+
+/// Keep `v` for the cell (row, column) of the grid `id`.
+fn set_cell(lua: &Lua, id: WindowId, at: (usize, usize), v: Value) -> mlua::Result<()> {
+    let v = Stored::new(lua, v)?;
+    ui(lua)?.cells.borrow_mut().entry(id).or_default().insert(at, v);
     Ok(())
 }
 
@@ -810,7 +826,7 @@ impl XmlDoc {
 fn node_table(lua: &Lua, node: &FormNode, tag: &str) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set("__XmlNode", tag)?;
-    for (k, v) in &node.attrs {
+    for (k, v) in node.attrs.iter() {
         t.set(k.as_str(), v.as_str())?;
     }
     let mut i = 1;
@@ -953,7 +969,7 @@ fn load_doc(lua: &Lua, path: &str) -> mlua::Result<Option<(String, Rc<FormDoc>)>
 // --- LoadForm and dispatch ---
 
 /// Find `A:B:C` (a top-level form, then nested controls) in a document.
-fn find_form(doc: &FormDoc, name: &str) -> Option<FormNode> {
+fn with_form<R>(doc: &FormDoc, name: &str, then: impl FnOnce(&FormNode) -> R) -> Option<R> {
     let mut parts = name.split(':');
     let top = doc.form(parts.next()?)?;
     let mut node: &FormNode = &top;
@@ -964,7 +980,7 @@ fn find_form(doc: &FormDoc, name: &str) -> Option<FormNode> {
             .find(|c| c.name == part)
             .or_else(|| node.find(part))?;
     }
-    Some(node.clone())
+    Some(then(node))
 }
 
 /// `Apollo.LoadForm(xmlDocOrFile, strForm, parent, tHandler)` (FUN_14011cf30).
@@ -982,10 +998,10 @@ pub fn load_form(
         _ => return Err(mlua::Error::runtime("LoadForm: expected an XmlDoc or a file name")),
     };
     let Some(doc) = doc else { return Ok(None) };
-    let Some(node) = find_form(&doc, form) else {
+    if with_form(&doc, form, |_| ()).is_none() {
         log::warn!(target: "ui", "LoadForm: no form `{form}`");
         return Ok(None);
-    };
+    }
     let addon = host(lua).current_addon();
     let key = ui.handler_key(handler, addon);
 
@@ -1013,7 +1029,8 @@ pub fn load_form(
         }
         _ => Parent::Default,
     };
-    let id = tree.create_form(&node, parent, key, &ui.res.borrow());
+    let made = with_form(&doc, form, |node| tree.create_form(node, parent, key, &ui.res.borrow()));
+    let Some(id) = made else { return Ok(None) };
     // PROVISIONAL: WindowLoad is queued rather than called during LoadForm.
     let mut subclassed = Vec::new();
     for d in tree.descendants(id) {
@@ -3148,7 +3165,7 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 Some(g.rows.len())
             })?;
             if let (Some(r), false) = (row, data.is_nil()) {
-                ui(lua)?.cells.borrow_mut().insert((this.0, r, 1), Stored::new(lua, data)?);
+                set_cell(lua, this.0, (r, 1), data)?;
             }
             Ok(row)
         },
@@ -3163,7 +3180,7 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     let clear = |cols: bool| {
         move |lua: &Lua, this: &Wnd, ()| {
-            ui(lua)?.cells.borrow_mut().retain(|k, _| k.0 != this.0);
+            ui(lua)?.cells.borrow_mut().remove(&this.0);
             write(lua, this.0, |w| {
                 if let Some(g) = &mut w.grid {
                     g.clear_rows();
@@ -3186,20 +3203,17 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             })
         })?;
         if removed.is_some() {
-            let mut cells = ui.cells.borrow_mut();
-            let moved: Vec<_> = cells
-                .keys()
-                .filter(|k| k.0 == this.0 && k.1 >= row)
-                .copied()
-                .collect();
-            let mut keep = Vec::new();
-            for k in moved {
-                let v = cells.remove(&k).unwrap();
-                if k.1 > row {
-                    keep.push(((k.0, k.1 - 1, k.2), v));
+            if let Some(cells) = ui.cells.borrow_mut().get_mut(&this.0) {
+                let moved: Vec<_> = cells.keys().filter(|k| k.0 >= row).copied().collect();
+                let mut keep = Vec::new();
+                for k in moved {
+                    let v = cells.remove(&k).unwrap();
+                    if k.0 > row {
+                        keep.push(((k.0 - 1, k.1), v));
+                    }
                 }
+                cells.extend(keep);
             }
-            cells.extend(keep);
         }
         Ok(())
     });
@@ -3316,18 +3330,17 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 }
             })?;
             if ok.is_some() && !data.is_nil() {
-                ui(lua)?.cells.borrow_mut().insert((this.0, row, col), Stored::new(lua, data)?);
+                set_cell(lua, this.0, (row, col), data)?;
             }
             Ok(())
         },
     );
     m.add_method("SetCellLuaData", |lua, this, (row, col, data): (usize, usize, Value)| {
-        ui(lua)?.cells.borrow_mut().insert((this.0, row, col), Stored::new(lua, data)?);
-        Ok(())
+        set_cell(lua, this.0, (row, col), data)
     });
     for name in ["GetCellData", "GetCellLuaData"] {
         m.add_method(name, |lua, this, (row, col): (usize, usize)| {
-            ui(lua)?.cells.borrow().get(&(this.0, row, col)).map_or(Ok(Value::Nil), |v| v.get(lua))
+            ui(lua)?.cells.borrow().get(&this.0).and_then(|c| c.get(&(row, col))).map_or(Ok(Value::Nil), |v| v.get(lua))
         });
     }
     for name in [

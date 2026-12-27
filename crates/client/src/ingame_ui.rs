@@ -604,6 +604,7 @@ impl GameState {
         let info = Rc::new(GameInfo::default());
         *info.wall_clock.borrow_mut() = Some(Rc::new(crate::wall_clock::SystemClock));
         units.set_wall_clock(std::sync::Arc::new(crate::wall_clock::SystemClock));
+        units.host_times_hits();
         GameState {
             units: Rc::new(units),
             info,

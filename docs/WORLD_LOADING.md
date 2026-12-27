@@ -553,7 +553,7 @@ From `WildStar64.exe` (Ghidra):
 | 9 | 2178 | 33 × 33 u16 | `_Low` heightmap, 8-unit spacing, same encoding as bit 0 |
 | 10 | 4 | 2 u16 | `_Low`: min and max raw height |
 | 13 | 4624 | DXT5 68 × 68 (65 used) | colour map, slot 5: RGB tint, ~0x80 neutral; alpha = the shadow baked into the ground |
-| 16 | 4096 | 64 × 64 u8 | zone map, one byte per half unit: `(b >> 3) & 3` picks one of bit 28's ids (also slot 10 with flag 0x8000); bit 0x20 keeps the clutter off |
+| 16 | 4096 | 64 × 64 u8 | zone map, one byte per half unit: `(b >> 3) & 3` picks one of bit 28's ids (also slot 10 with flag 0x8000); bit 0x01 is a road, on which a player out of combat goes faster (`spec/rules/key-bindings.md` §6.7), 0x02 and 0x04 lighten gravity there; bit 0x20 keeps the clutter off |
 | 17 | 2312 | DXT1 68 × 68 | blend map of layers 0–3, slot 3 (`FUN_14037eab0`) |
 | 18 | 2312 | DXT1 68 × 68 | slot 4, what the blend map's compression lost: × (31/15, 63/31, 31/15) − 1 is added to it (`FUN_1402da040`, `spec/rules/clutter.md` §3). The terrain we draw leaves it out |
 | 19, 20, 31 | 2312 | DXT1 | the sea's: its layers' weights, finer steps of those, its colour (`spec/rules/water.md` §1) |
@@ -713,7 +713,8 @@ meshes and units that collide.
 - Shape (`FUN_1407b6330`): an upright ellipsoid fitted in the unit's box
   (+0x20 min, +0x30 max): vertical radius = half the box height, both
   horizontal radii = the mean of the X and Z half-widths, centred at the
-  box's mid-height. Which box the units pass in is not traced.
+  box's mid-height. The box of the unit the player moves is `GameFormula` 1059 on foot and on a hoverboard, 1.6 m wide
+  and 2.6 high, and 1060 on any other vehicle (`FUN_1403a25c0`'s start; `spec/rules/vehicles.md` §2.6).
 - Move (slot +0x28, `FUN_1407ba850(dt)`): up to 64 collide-and-slide
   iterations over the step. The triangles around the path are cached
   (`FUN_1407b64c0`), turned into contact planes in the ellipsoid's unit
@@ -742,7 +743,7 @@ The step's threshold is the share of the wanted move that plain sliding got
 taken only when it gains at least as much as sliding would. Each step phase
 is a straight move to the first hit, not a slide.
 
-Not traced yet: the unit code that fills the mover's box and position and
+Not traced yet: the unit code that fills the mover's position and
 calls it each frame, gravity and falling, the slope limit values, and the
 props' "has collision" answer.
 

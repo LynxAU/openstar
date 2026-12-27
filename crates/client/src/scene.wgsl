@@ -790,16 +790,16 @@ struct SkinPass {
 
 // A model skin (`scene.rs` `skin_block`, `spec/rules/spell-animation.md` §5.2), as the `ModelPS` permutations with
 // cb3 read it (forward shaders 10025 and 10028, keys 0x9DB0 and 0x9DD0). The mask takes layer 3's coordinates.
-fn skin_pass(in: VsOut, k: mat4x4<f32>) -> SkinPass {
-    let mask = textureSample(skin_mask, samp, animated_uv(in, 3u));
+fn skin_pass(in: VsOut, k: mat4x4<f32>, masks: texture_2d<f32>, ramps: texture_2d<f32>) -> SkinPass {
+    let mask = textureSample(masks, samp, animated_uv(in, 3u));
     let m = dot(mask, k[1]) * k[2].x + k[2].y;
     var out: SkinPass;
     out.gate = select(0.0, select(1.0, mask.a, k[0].z > 0.5), m >= k[0].y);
     // **PROVISIONAL**: the ramp is held at its ends (its sampler, s13, is not traced; a dissolve run to its end
     // reads twice the ramp's length, which would bring the mesh back if it wrapped).
-    let size = vec2<f32>(textureDimensions(skin_ramp));
+    let size = vec2<f32>(textureDimensions(ramps));
     let u = clamp(k[0].x - m, 0.5 / size.x, 1.0 - 0.5 / size.x);
-    out.ramp = textureSampleLevel(skin_ramp, samp, vec2<f32>(u, (k[0].w + 0.5) / size.y), 0.0);
+    out.ramp = textureSampleLevel(ramps, samp, vec2<f32>(u, (k[0].w + 0.5) / size.y), 0.0);
     return out;
 }
 
@@ -916,7 +916,7 @@ fn layered(in: VsOut) -> vec4<f32> {
     var glow = false;
     if (pc.glow.w > 0.5 && pc.light_dir.x > 0.5) {
         let k = lighting.items[u32(pc.light_dir.x + 0.5) - 1u].world;
-        let s = skin_pass(in, k);
+        let s = skin_pass(in, k, skin_mask, skin_ramp);
         glow = k[2].z > 1.5;
         if (glow) {
             diffuse = vec3<f32>(0.0);
@@ -1144,6 +1144,25 @@ fn fs_faded_alpha(in: VsOut) -> @location(0) vec4<f32> {
 fn fs_faded_additive(in: VsOut) -> @location(0) vec4<f32> {
     let c = shade(in);
     return vec4<f32>(c.rgb, c.a * item_opacity());
+}
+
+// The glow an effect that hangs on a unit gives the unit's own model (`scene.rs` `Scene::draw_unit_glows`,
+// `spec/rules/spell-animation.md` §5.2): the effect's mask and ramp, from its own material set, over each submesh of the
+// unit, by the unit's coordinates and opacity. light_dir.x is one more than its skin's block, as in `layered`.
+@group(4) @binding(9) var unit_skin_mask: texture_2d<f32>;
+@group(4) @binding(10) var unit_skin_ramp: texture_2d<f32>;
+
+@fragment
+fn fs_unit_glow(in: VsOut) -> @location(0) vec4<f32> {
+    let k = lighting.items[u32(pc.light_dir.x + 0.5) - 1u].world;
+    let s = skin_pass(in, k, unit_skin_mask, unit_skin_ramp);
+    let a = clamp(shadow_opacity(in, 0u, colour0, mask0) * in.colour.a, 0.0, 1.0);
+    if (a < max(mat.info.z, 1.0 / 255.0)) {
+        discard;
+    }
+    let at = (lighting.items[u32(pc.params.w + 0.5)].world * vec4<f32>(in.model_pos, 1.0)).xyz;
+    let glow = s.gate * s.ramp.a * k[3].a * s.ramp.rgb * k[3].rgb * (1.0 - fog_amount(at));
+    return vec4<f32>(glow * a * item_opacity(), 1.0);
 }
 
 // The outline's mask (`scene/outline.rs`): 1 wherever `fs_main` leaves a pixel.

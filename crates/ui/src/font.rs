@@ -14,15 +14,19 @@
 //! - `Face` → file: by name (`Segoe UI Semibold` → `seguisb.ttf`); see [`face_file`].
 //! - Shadow is a 1 px down-right black copy, outline a 1 px black ring.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hash};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::color::Color;
 use crate::glyph::{Bitmap, BitmapFont, LineMetrics, TrueType};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FontDef {
-    pub name: String,
-    pub face: String,
+    pub name: Arc<str>,
+    pub face: Arc<str>,
     /// Points.
     pub size: f32,
     pub bold: bool,
@@ -41,11 +45,14 @@ impl FontDef {
 pub struct FontTable {
     defs: HashMap<String, FontDef>,
     aliases: HashMap<String, String>,
+    /// What [`resolve`](Self::resolve) gave for each name as it was asked for, since the last file was read.
+    resolved: RefCell<HashMap<String, FontDef>>,
 }
 
 impl FontTable {
     pub fn load_xml(&mut self, xml: &str) -> Result<usize, roxmltree::Error> {
         let doc = roxmltree::Document::parse(xml.trim_start_matches('\u{feff}'))?;
+        self.resolved.get_mut().clear();
         let mut n = 0;
         for node in doc.root_element().children().filter(|n| n.is_element()) {
             let Some(name) = node.attribute("Name") else {
@@ -55,8 +62,8 @@ impl FontTable {
             match node.tag_name().name() {
                 "Font" => {
                     let def = FontDef {
-                        name: name.to_owned(),
-                        face: node.attribute("Face").unwrap_or("Segoe UI").to_owned(),
+                        name: name.into(),
+                        face: node.attribute("Face").unwrap_or("Segoe UI").into(),
                         size: node
                             .attribute("Size")
                             .and_then(|v| v.trim().parse().ok())
@@ -85,6 +92,15 @@ impl FontTable {
     /// Resolve a font or alias name (case-insensitive), falling back to
     /// `Default`, then to a built-in 10 pt Segoe UI.
     pub fn resolve(&self, name: &str) -> FontDef {
+        if let Some(def) = self.resolved.borrow().get(name) {
+            return def.clone();
+        }
+        let def = self.look_up(name);
+        self.resolved.borrow_mut().insert(name.to_owned(), def.clone());
+        def
+    }
+
+    fn look_up(&self, name: &str) -> FontDef {
         let mut key = name.trim().to_ascii_lowercase();
         for _ in 0..8 {
             if let Some(d) = self.defs.get(&key) {
@@ -159,6 +175,9 @@ pub struct GlyphEntry {
     /// Offset of the bitmap's top edge above the baseline.
     pub top: f32,
     pub advance: f32,
+    /// For a font with an outline: where the black ring round the glyph is, a texel wider and higher on each side, at full
+    /// strength ([`ring_of`]).
+    pub ring: Option<(u16, u16)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -167,6 +186,20 @@ struct GlyphKey {
     px: u16,
     ch: char,
     slanted: bool,
+    outlined: bool,
+}
+
+/// The coverage of a glyph drawn eight times, one texel off to each side and corner: what they leave of what is under them,
+/// one over the other.
+fn ring_of(w: u32, h: u32, coverage: &[u8]) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let mut left = vec![1.0f32; (w + 2) * (h + 2)];
+    for (dx, dy) in [(0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)] {
+        for (i, &c) in coverage.iter().enumerate().filter(|(_, c)| **c != 0) {
+            left[(i / w + dy) * (w + 2) + i % w + dx] *= 1.0 - f32::from(c) / 255.0;
+        }
+    }
+    left.into_iter().map(|l| ((1.0 - l) * 255.0).round() as u8).collect()
 }
 
 /// A single-channel coverage atlas, packed in shelves. When it fills up it is
@@ -175,7 +208,8 @@ pub struct GlyphAtlas {
     pub width: u32,
     pub height: u32,
     pixels: Vec<u8>,
-    dirty: bool,
+    /// The rows that changed since [`take_dirty`](Self::take_dirty), the first and past the last.
+    dirty: Option<(u32, u32)>,
     generation: u64,
     cursor: (u32, u32),
     row_height: u32,
@@ -188,7 +222,7 @@ impl GlyphAtlas {
             width,
             height,
             pixels: vec![0; (width * height) as usize],
-            dirty: true,
+            dirty: None,
             generation: 0,
             cursor: (0, 0),
             row_height: 0,
@@ -210,7 +244,7 @@ impl GlyphAtlas {
         self.cursor = (4, 0);
         self.row_height = 4;
         self.generation += 1;
-        self.dirty = true;
+        self.dirty = Some((0, self.height));
     }
 
     /// Pack a `w`×`h` bitmap; `None` when it does not fit in an empty atlas.
@@ -235,7 +269,8 @@ impl GlyphAtlas {
         }
         self.cursor.0 += w + pad;
         self.row_height = self.row_height.max(h + pad);
-        self.dirty = true;
+        let (first, end) = self.dirty.unwrap_or((y, y));
+        self.dirty = Some((first.min(y), end.max(y + h)));
         Some((x as u16, y as u16))
     }
 
@@ -248,8 +283,8 @@ impl GlyphAtlas {
         self.generation
     }
 
-    /// True if the pixels changed since the last call (clears the flag).
-    pub fn take_dirty(&mut self) -> bool {
+    /// The rows whose pixels changed since the last call, the first and past the last.
+    pub fn take_dirty(&mut self) -> Option<(u32, u32)> {
         std::mem::take(&mut self.dirty)
     }
 }
@@ -338,7 +373,23 @@ pub struct Fonts {
     faces: Vec<Option<Face>>,
     face_index: HashMap<&'static str, u16>,
     pub atlas: GlyphAtlas,
+    /// The layouts [`layout_text`](Self::layout_text) made, by the hash of what they are of. Their glyphs are where the
+    /// atlas of `laid_generation` has them.
+    laid: HashMap<u64, Laid>,
+    laid_generation: u64,
 }
+
+/// A layout kept by [`Fonts::layout_text`], and what it is of.
+struct Laid {
+    text: String,
+    font: FontDef,
+    color: Color,
+    wrap: Option<f32>,
+    layout: Rc<Layout>,
+}
+
+/// So many layouts are kept; then they are let go of and those still drawn are made again.
+const MAX_LAID: usize = 4096;
 
 impl Fonts {
     /// `loader` reads a file from `UI/Fonts/` by file name (`"segoeui.ttf"`).
@@ -349,6 +400,8 @@ impl Fonts {
             faces: Vec::new(),
             face_index: HashMap::new(),
             atlas: GlyphAtlas::new(2048, 2048),
+            laid: HashMap::new(),
+            laid_generation: 0,
         }
     }
 
@@ -392,16 +445,21 @@ impl Fonts {
     fn glyph(&mut self, face: u16, def: &FontDef, ch: char) -> Option<GlyphEntry> {
         let px = def.pixel_size() as u16;
         let slanted = slanted(face_file(&def.face, def.bold, def.italic), def.italic);
-        let key = GlyphKey { face, px, ch, slanted };
+        let key = GlyphKey { face, px, ch, slanted, outlined: def.outline };
         if let Some(e) = self.atlas.entries.get(&key) {
             return Some(*e);
         }
         let g = self.faces[face as usize].as_mut()?.glyph(px, ch, slanted)?;
+        let ring = (def.outline && !g.coverage.is_empty()).then(|| ring_of(g.width, g.height, &g.coverage));
+        let ring = ring.and_then(|ring| self.atlas.insert(g.width + 2, g.height + 2, &ring));
+        let had = self.atlas.generation;
         let (x, y) = if g.coverage.is_empty() {
             (0, 0)
         } else {
             self.atlas.insert(g.width, g.height, &g.coverage)?
         };
+        // The glyph itself may have had the atlas cleared; without the ring it is drawn the long way.
+        let ring = ring.filter(|_| self.atlas.generation == had);
         let entry = GlyphEntry {
             x,
             y,
@@ -410,6 +468,7 @@ impl Fonts {
             left: g.left as f32,
             top: g.top as f32,
             advance: g.advance,
+            ring,
         };
         self.atlas.entries.insert(key, entry);
         Some(entry)
@@ -419,6 +478,31 @@ impl Fonts {
     /// `DT_WORDBREAK`. `\n` always breaks.
     pub fn layout(&mut self, runs: &[(&str, &TextStyle)], wrap_width: Option<f32>) -> Layout {
         self.layout_spaced(runs, wrap_width, 0.0)
+    }
+
+    /// [`layout`](Self::layout) of one run, kept for the next time the same is asked for: a window's text is drawn every
+    /// frame and seldom changes.
+    pub fn layout_text(&mut self, text: &str, style: &TextStyle, wrap: Option<f32>) -> Rc<Layout> {
+        if self.laid_generation != self.atlas.generation() || self.laid.len() >= MAX_LAID {
+            self.laid.clear();
+            self.laid_generation = self.atlas.generation();
+        }
+        let of = (text, &*style.font.name, style.font.size.to_bits(), style.color.to_array().map(f32::to_bits), wrap.map(f32::to_bits));
+        let key = {
+            let mut h = self.laid.hasher().build_hasher();
+            of.hash(&mut h);
+            std::hash::Hasher::finish(&h)
+        };
+        if let Some(l) = self.laid.get(&key) {
+            if l.text == text && l.font == style.font && l.color == style.color && l.wrap == wrap {
+                return Rc::clone(&l.layout);
+            }
+        }
+        // Should the atlas fill up meanwhile, its new generation has this one made again too.
+        let layout = Rc::new(self.layout(&[(text, style)], wrap));
+        let (font, color) = (style.font.clone(), style.color);
+        self.laid.insert(key, Laid { text: text.to_owned(), font, color, wrap, layout: Rc::clone(&layout) });
+        layout
     }
 
     /// [`layout`](Self::layout) with `spacing` pixels more below each line.
@@ -517,7 +601,7 @@ impl Fonts {
             font: self.table.resolve(font),
             color: Color::WHITE,
         };
-        let l = self.layout(&[(text, &style)], None);
+        let l = self.layout_text(text, &style, None);
         (l.width, l.height)
     }
 }
@@ -619,10 +703,10 @@ mod tests {
         let mut t = FontTable::default();
         assert_eq!(t.load_xml(FONTS).unwrap(), 5);
         let h = t.resolve("crb_headerlarge");
-        assert_eq!((h.face.as_str(), h.size), ("Cube Offc Cond", 14.0));
-        assert_eq!(t.resolve("Chain").name, "CRB_Header14");
+        assert_eq!((&*h.face, h.size), ("Cube Offc Cond", 14.0));
+        assert_eq!(&*t.resolve("Chain").name, "CRB_Header14");
         assert!(t.resolve("CRB_Interface11_BO").outline);
-        assert_eq!(t.resolve("Missing").name, "Default");
+        assert_eq!(&*t.resolve("Missing").name, "Default");
         assert_eq!(face_file("Segoe UI Semibold", false, false), "seguisb.ttf");
         assert_eq!(face_file("Cube Offc Cond", false, false), "CubeOffcCond.ttf");
     }
@@ -712,6 +796,32 @@ mod tests {
     }
 
     #[test]
+    fn a_text_is_laid_out_once() {
+        let (mut fonts, style) = courier();
+        let first = fonts.layout_text("A A", &style, None);
+        assert!(Rc::ptr_eq(&first, &fonts.layout_text("A A", &style, None)));
+        assert_eq!(first.width, fonts.layout(&[("A A", &style)], None).width);
+        let red = TextStyle { color: Color::rgba(1.0, 0.0, 0.0, 1.0), ..style.clone() };
+        assert_eq!(fonts.layout_text("A A", &red, None).glyphs[0].color, red.color);
+        let wrapped = fonts.layout(&[("A A", &style)], Some(9.0)).line_widths;
+        assert_eq!(fonts.layout_text("A A", &style, Some(9.0)).line_widths, wrapped);
+        // The glyphs are somewhere else once the atlas was cleared.
+        fonts.atlas.reset();
+        assert!(!Rc::ptr_eq(&first, &fonts.layout_text("A A", &style, None)));
+    }
+
+    #[test]
+    fn a_ring_is_eight_glyphs_over_one_another() {
+        let ring = ring_of(2, 1, &[255, 128]);
+        assert_eq!(ring.len(), 4 * 3);
+        // A corner has one copy of the first texel; above the second there is one of each and one more to its right.
+        assert_eq!((ring[0], ring[3]), (255, 128));
+        assert_eq!(ring_of(1, 1, &[128]), [128, 128, 128, 128, 0, 128, 128, 128, 128]);
+        // Two half covered ones, one over the other, leave a quarter.
+        assert_eq!(ring_of(2, 1, &[128, 128])[1], 192);
+    }
+
+    #[test]
     fn leaves_out_what_a_control_mark_hides() {
         let (mut fonts, style) = courier();
         assert_eq!(fonts.layout(&[("A\u{1c}AA;A", &style)], None).width, 18.0);
@@ -730,8 +840,11 @@ mod tests {
     fn atlas_packs_and_resets() {
         let mut a = GlyphAtlas::new(16, 16);
         let g0 = a.generation();
+        assert_eq!(a.take_dirty(), Some((0, 16)));
+        assert_eq!(a.take_dirty(), None);
         let p = a.insert(4, 4, &[255; 16]).unwrap();
         assert_eq!(p, (4, 0));
+        assert_eq!(a.take_dirty(), Some((0, 4)));
         assert!(a.insert(20, 2, &[0; 40]).is_none());
         for _ in 0..8 {
             a.insert(6, 6, &[1; 36]);

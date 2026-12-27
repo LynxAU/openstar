@@ -30,7 +30,7 @@ use openstar_lua::openstar_rules::spell_visual::{
 };
 use openstar_lua::openstar_rules::missile::{self, CastStage, End, LaunchCast, MissileRow, SpellMissiles, TelegraphPlace};
 use openstar_lua::openstar_rules::{CcVisuals, SpellCast, SpellCasts};
-use openstar_lua::Units;
+use openstar_lua::{Hit, Units};
 use openstar_protocol::wire::generated::structs::{SpellMissileInfo, SpellPositionA, SpellPositionB, Vector3};
 use openstar_protocol::wire::AnyMessage;
 use openstar_vfs::FileSystem;
@@ -152,6 +152,10 @@ pub trait Stage {
     fn passes(&self, _unit: u32, _id: u32) -> bool {
         false
     }
+    /// When the event `delay` waits for falls in its unit's animation, ms; `None` for one that has none, or is not drawn.
+    fn event_ms(&self, _delay: &EventDelay, _seed: u16) -> Option<f32> {
+        None
+    }
     /// Whether `unit` rolls out of a knockdown or waits after it (`SetState` 0x38000).
     fn rolling(&self, _unit: u32) -> bool {
         false
@@ -205,6 +209,13 @@ type Places = HashMap<(u32, u32), Recorded>;
 
 /// The telegraphs the casts in progress placed (`cast + 0x378`), by casting id, then `TelegraphDamage` id and unit.
 type TelegraphPlaces = BTreeMap<(u32, u16, u32), TelegraphPlace>;
+
+/// How long the missiles the server sent take to each unit, delay and flight, by casting id and unit (`cast + 0x1f8`,
+/// which `FUN_1405450f0` fills as it launches them): the first of a unit counts.
+type Flights = HashMap<(u32, u32), u32>;
+
+/// The model event an effect that does not wait for a missile waits for (`ModelEvent.tbl` 2, `Hit`; `0x1405d7955`).
+const EVENT_HIT: u32 = 2;
 
 /// What a cast does to the sounds of its units.
 #[derive(Debug, Clone, PartialEq)]
@@ -280,8 +291,10 @@ pub enum EffectCommand {
     },
     /// The cast ended: its effects that last until then end (`FUN_14053ff40`).
     Stop { cast: u32 },
-    /// All it plays ends, what has a duration of its own too: a crowd-control state is over.
+    /// All it plays ends, what has a duration of its own too.
     End { cast: u32 },
+    /// All it plays goes at once, but for what lasts until then and has a death, which it plays.
+    Cut { cast: u32 },
 }
 
 /// One cause of a crowd-control state on a unit and what it plays (the record `FUN_14045d440` adds, whose `+0x30..`
@@ -305,6 +318,7 @@ pub struct CastAnimations {
     casts: HashMap<u32, Live>,
     places: Places,
     telegraphs: TelegraphPlaces,
+    flights: Flights,
     commands: Vec<ActionCommand>,
     sounds: Vec<CastSound>,
     effects: Vec<EffectCommand>,
@@ -370,6 +384,7 @@ impl CastAnimations {
             casts: HashMap::new(),
             places: Places::new(),
             telegraphs: TelegraphPlaces::new(),
+            flights: Flights::new(),
             commands: Vec::new(),
             sounds: Vec::new(),
             effects: Vec::new(),
@@ -388,6 +403,7 @@ impl CastAnimations {
         self.casts.clear();
         self.places.clear();
         self.telegraphs.clear();
+        self.flights.clear();
         self.commands.clear();
         self.sounds.clear();
         self.effects.clear();
@@ -399,6 +415,9 @@ impl CastAnimations {
 
     /// Take a spell message, once `units` has applied it.
     pub fn on_message(&mut self, m: &AnyMessage, units: &Units, stage: &dyn Stage) {
+        // Before a SpellGo's missiles fly: `FUN_14053e5a0` applies the effects first (`FUN_14053d680`), so that the
+        // missiles the same message sends do not count for them.
+        units.time_hits(|hit| self.hit_wait_ms(hit, stage));
         match m {
             AnyMessage::SpellStart(s) => self.server_start(s.casting_id, (&s.positions_a, &s.positions_b), units, stage),
             AnyMessage::SpellStartOwn(s) => self.server_start(s.casting_id, (&s.positions_a, &s.positions_b), units, stage),
@@ -450,10 +469,11 @@ impl CastAnimations {
     /// Show the crowd-control states `unit` is in: the effects of each cause that is new start, those of each that is
     /// gone end (`FUN_14045d440`; 0x0880).
     ///
-    /// The state's effects end two ways (`FUN_14045d9c0`): on a unit that rolls out of the knockdown by the handle's
-    /// `+0x28(0, 1)`, on any other by its `+0x20`. **PROVISIONAL**: neither was read. The second ends them as a cast's
-    /// do, those with a duration of their own too; the first is taken to drop them at once, so that the figure rolls
-    /// and does not get up.
+    /// The state's effects end two ways (`FUN_14045d9c0`), by their handles' `+0x20` or, on a unit that rolls out of the
+    /// knockdown, `+0x28(0, 1)`. The first has a sequence go on to its death (`FUN_14071aa90`) and a model that lasts
+    /// until its cast ends do so too, where one with a time of its own plays on (`FUN_14071c1e0`). The second takes a
+    /// sequence off at once, so that the figure rolls and does not get up (`FUN_14071ab20`), and a model but for one that
+    /// lasts and has a death, which it plays (`FUN_14071c2e0`).
     fn sync_cc(&mut self, unit: u32, units: &Units, stage: &dyn Stage) {
         let now = units.get(unit).map(|u| u.cc.clone()).unwrap_or_default();
         let is = |p: &CcPlay, state, instance_id| p.unit == unit && (p.state, p.instance_id) == (state, instance_id);
@@ -464,7 +484,7 @@ impl CastAnimations {
             if !keep {
                 commands.push(if rolling { ActionCommand::Cut { cast: p.key } } else { ActionCommand::End { cast: p.key } });
                 sounds.push(CastSound::Stop { cast: p.key });
-                effects.push(EffectCommand::End { cast: p.key });
+                effects.push(if rolling { EffectCommand::Cut { cast: p.key } } else { EffectCommand::Stop { cast: p.key } });
             }
             keep
         });
@@ -617,7 +637,7 @@ impl CastAnimations {
         self.places.extend(places.into_iter().map(|(unit, p)| ((casting_id, unit), p)));
         self.telegraphs.extend(telegraphs);
         let Some(t) = &self.tables else { return };
-        let arrival = |unit, other| t.arrival_ms(&live.cast, &[], (unit, other), stage);
+        let arrival = |unit, other| t.arrival_ms(casting_id, &live.cast, &self.flights, (unit, other), stage);
         let plays = t.visuals.start(&spell, &cast, &|unit, id| stage.passes(unit, id), &arrival);
         log::debug!("cast {casting_id}: spell {} by {} at {} starts, {} plays", cast.spell4_id, cast.caster,
             cast.target, plays.len());
@@ -672,8 +692,10 @@ impl CastAnimations {
             self.sounds.push(CastSound::Stop { cast: casting_id });
         }
         let Some(t) = &self.tables else { return };
-        let sent = t.sent_flights(&live.cast, live.phase, missiles);
-        let arrival = |unit, other| t.arrival_ms(&live.cast, &sent, (unit, other), stage);
+        for (unit, ms) in t.sent_flights(&live.cast, live.phase, missiles) {
+            self.flights.entry((casting_id, unit)).or_insert(ms);
+        }
+        let arrival = |unit, other| t.arrival_ms(casting_id, &live.cast, &self.flights, (unit, other), stage);
         let plays = t.visuals.go(&live.spell, &live.cast, phase, targets, &|unit, id| stage.passes(unit, id), &arrival);
         log::debug!("cast {casting_id}: goes ({}), {} targets, {} plays", live.cast.executions, targets.len(), plays.len());
         let out = (&mut self.commands, &mut self.effects, &mut self.sounds);
@@ -697,6 +719,23 @@ impl CastAnimations {
         }
     }
 
+    /// How long after the server's delay a hit reaches its unit (`FUN_1405d77a0`): an effect that comes by missile has
+    /// the missile's way and the caster's animation event that missile waits for; any other the `Hit` event of the
+    /// caster's animation, 0 when that has none.
+    fn hit_wait_ms(&self, hit: &Hit, stage: &dyn Stage) -> u32 {
+        let (Some(t), Some(live)) = (&self.tables, self.casts.get(&hit.casting_id)) else { return 0 };
+        let event_ms = |event| {
+            let ms = t.event_delay(live, event, stage).and_then(|delay| stage.event_ms(&delay, live.seed));
+            ms.map_or(0, |ms| ms as u32)
+        };
+        if !hit.by_missile {
+            return event_ms(EVENT_HIT);
+        }
+        let Some(row) = t.missiles.first(hit.spell4_id) else { return 0 };
+        let way = t.arrival_ms(hit.casting_id, &live.cast, &self.flights, (hit.target, hit.caster), stage);
+        way + event_ms(row.event)
+    }
+
     /// The cast ended for `reason`, a `Spell4CastResult` (`FUN_14053e1b0`).
     fn finish(&mut self, casting_id: u32, reason: u32) {
         if self.casts.remove(&casting_id).is_some() {
@@ -704,6 +743,7 @@ impl CastAnimations {
             self.hit.remove(&casting_id);
             self.places.retain(|(cast, _), _| *cast != casting_id);
             self.telegraphs.retain(|(cast, ..), _| *cast != casting_id);
+            self.flights.retain(|(cast, _), _| *cast != casting_id);
             self.commands.push(ActionCommand::Stop { cast: casting_id });
             self.sounds.push(CastSound::Stop { cast: casting_id });
             self.effects.push(EffectCommand::Stop { cast: casting_id });
@@ -861,8 +901,7 @@ impl Tables {
         }
     }
 
-    /// How long the missiles a `0x07F4` sends take to each unit (`cast + 0x1f8`, which `FUN_1405450f0` fills as it launches
-    /// them): the first of a unit counts.
+    /// How long the missiles a `0x07F4` sends take to each unit ([`Flights`]).
     fn sent_flights(&self, cast: &VisualCast, phase: i32, missiles: &[SpellMissileInfo]) -> Vec<(u32, u32)> {
         let rows = self.missiles.sent(cast.spell4_id, phase);
         let Some(row) = rows.first() else { return Vec::new() };
@@ -872,10 +911,10 @@ impl Tables {
     /// How long after a row's own delay what the cast's missile brings plays on `unit`, worked from `other` (either 0 for
     /// none), as `FUN_140543460` has it: the flight the server sent for it, else the way between the two at the missile's
     /// speed. Without two units it is the way from the caster to the cast's target.
-    ///
-    /// **PROVISIONAL**: only the flights the same message sends count, where the client keeps the cast's.
-    fn arrival_ms(&self, cast: &VisualCast, sent: &[(u32, u32)], (unit, other): (u32, u32), stage: &dyn Stage) -> u32 {
-        if let Some((_, ms)) = sent.iter().find(|(to, _)| *to == unit) {
+    fn arrival_ms(
+        &self, casting_id: u32, cast: &VisualCast, sent: &Flights, (unit, other): (u32, u32), stage: &dyn Stage,
+    ) -> u32 {
+        if let Some(ms) = sent.get(&(casting_id, unit)) {
             return *ms;
         }
         let between = unit != 0 && other != 0 && unit != other;
@@ -1122,6 +1161,39 @@ mod tests {
         assert_eq!(casts.take_missiles().last(), Some(&MissileCommand::End { cast: 3, reason: 34 }));
     }
 
+    /// Telekinetic Strike's missile (125 m/s, a birth of 1 ms) at units 1 and 2, by unit 3 at 50 m: what its effects
+    /// wait for, as the client works it out.
+    #[test]
+    fn a_hit_waits_for_its_missile_or_for_the_swing() {
+        let hit = |target, by_missile| Hit::on_its_way(5, 7, (3, target), by_missile);
+        let row = |id, kind| MissileRow {
+            id, kind, speed: 125.0, birth_ms: 1.0, phase_flags: u32::MAX, target_flags: 2, ..MissileRow::default()
+        };
+        let mut casts = CastAnimations::without_tables();
+        let missiles = SpellMissiles::from_rows([(7, vec![row(1, 2), row(2, 0)], 0.0)]);
+        casts.tables = Some(Tables { missiles, ..Tables::default() });
+        let mut stage = Two { attacker: Vec3::X * 25.0, fallbacks: HashMap::new() };
+        let cast = VisualCast { spell4_id: 7, caster: 3, target: 1, ..VisualCast::default() };
+        let start = |casts: &mut CastAnimations, stage: &Two| {
+            casts.start(5, cast, (SpellCast::default(), 0), ((Vec3::ZERO, 0.0), Vec::new(), TelegraphPlaces::new()), stage);
+        };
+        start(&mut casts, &stage);
+        // 50 and 25 m off.
+        assert_eq!([1, 2].map(|unit| casts.hit_wait_ms(&hit(unit, true), &stage)), [401, 201]);
+        assert_eq!(casts.hit_wait_ms(&hit(1, false), &stage), 0, "nothing to swing");
+        // Nearer now.
+        stage.attacker = Vec3::X * 37.5;
+        assert_eq!(casts.hit_wait_ms(&hit(2, true), &stage), 101);
+        // The first missile the server sent a unit counts, in later messages too, until the cast is over.
+        let sent = |unit, ms| SpellMissileInfo { unknown_10: unit, unknown_c: ms, ..SpellMissileInfo::default() };
+        casts.go(5, 0, (&[], &[sent(2, 700), sent(2, 900)]), &stage);
+        casts.go(5, 0, (&[], &[sent(2, 50)]), &stage);
+        assert_eq!([1, 2].map(|unit| casts.hit_wait_ms(&hit(unit, true), &stage)), [401, 700]);
+        casts.finish(5, SPELL_REMOVED);
+        assert!(casts.flights.is_empty());
+        assert_eq!(casts.hit_wait_ms(&hit(1, true), &stage), 0, "a cast that is not known");
+    }
+
     impl Stage for Two {
         fn weapon_class(&self, _: u32) -> u32 {
             0
@@ -1130,6 +1202,7 @@ mod tests {
             match unit {
                 1 => Some((Vec3::ZERO, 0.0)),
                 2 => Some((self.attacker, 0.0)),
+                3 => Some((Vec3::X * 50.0, 0.0)),
                 _ => None,
             }
         }
@@ -1199,7 +1272,7 @@ mod tests {
             let mut take = |m: AnyMessage| {
                 units.apply(&m);
                 casts.on_message(&m, &units, &stage);
-                let ended = |c: &EffectCommand| matches!(c, EffectCommand::End { .. });
+                let ended = |c: &EffectCommand| matches!(c, EffectCommand::Stop { .. });
                 let ends: Vec<_> = casts.take_effects().into_iter().filter(ended).collect();
                 (casts.cc.iter().map(|p| (p.instance_id, p.key)).collect::<Vec<_>>(), ends)
             };
@@ -1224,7 +1297,7 @@ mod tests {
             assert_eq!(take(go(6, 71)), (vec![first, second], vec![]));
             // One cause goes and the other plays on.
             let gone = UnitCCStateRemove { unit_id: unit, effect_instance_id: 70, ..Default::default() };
-            let end = |(_, cast)| vec![EffectCommand::End { cast }];
+            let end = |(_, cast)| vec![EffectCommand::Stop { cast }];
             assert_eq!(take(AnyMessage::UnitCCStateRemove(gone)), (vec![second], end(first)));
             let gone = UnitDestroy { unit_id: unit, ..Default::default() };
             assert_eq!(take(AnyMessage::UnitDestroy(gone)), (vec![], end(second)));

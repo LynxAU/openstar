@@ -138,7 +138,7 @@ In `FUN_1405b5070` (`0x1405b70ee`, decompiled lines `7021..7050`):
 
 ```c
 float horiz_move_speed = sqrtf(local_move_x * local_move_x + local_move_z * local_move_z);
-if (IsHoverboard(unit) || IsMount(unit)) {
+if (IsHoverboard(unit) || IsStarship(unit)) { // FUN_14047c060, FUN_14047c120: UnitVehicle.vehicleTypeEnum 4, 7
     horiz_move_speed *= *(float *)(unit + 0x12c4); // world scale
 }
 uint32_t gear = 2; // Gear 2 = Idle
@@ -254,12 +254,12 @@ The client has **two** gear-speed functions with a critical distinction `[code]`
      S_5 \text{ (Sprint Fwd)} &= \max(1.5 \cdot R,\; W)
      \end{aligned}$$
 - **`FUN_1405b45e0(unit, mode, gear)` — Effective Controller Speed (used by `FUN_1403a25c0` local player movement):**
-  Clamps `gear == 5 -> 4` (local sprint uses `GameFormula 1072` `1.12x` foot / `1.07x` mount multiplier in `FUN_1403a25c0` instead of `1.5x`), mirrors owner speed $\times$ `GameFormula 1279` (`datafloat0 = 1.0`) for out-of-combat pets (`unit_kind` `24`/`25`) at gears `0, 4, 5`, multiplies by rider `prop[191]` (`MountSpeedMultiplier`, `rider + 0xbbc`) when `unit_kind == 7` (Mount), and finally multiplies by **`prop[100]` (`Move Speed Multiplier`, `unit + 0x8e4`, `0x5c4 + 100 * 8`)** `[code][table]`.
+  Clamps `gear == 5 -> 4` (a road's `GameFormula 1072` `1.12x` foot / `1.07x` mount multiplier in `FUN_1403a25c0` does not change the gear), mirrors owner speed $\times$ `GameFormula 1279` (`datafloat0 = 1.0`) for out-of-combat pets (`unit_kind` `24`/`25`) at gears `0, 4, 5`, multiplies by rider `prop[191]` (`MountSpeedMultiplier`, `rider + 0xbbc`) when `unit_kind == 7` (Mount), and finally multiplies by **`prop[100]` (`Move Speed Multiplier`, `unit + 0x8e4`, `0x5c4 + 100 * 8`)** `[code][table]`.
   - **Implication for snared / hasted units:** Because `FUN_1405b5070` calls **`FUN_1405b4780` (unbuffed)** rather than `FUN_1405b45e0`, a heavily snared player or creature whose actual move speed drops below the `Walk -> Run` cutoff automatically downshifts from `gear 4` (Run) to `gear 3` (Walk), while a heavily hasted unit upshifts into `gear 5` (Sprint)!
 
 ### 4.2 Exact Gear Search Algorithm & Speed Cutoffs (`FUN_1405b5070`) `[code][table]`
 
-Given horizontal local move speed $v = \sqrt{m_x^2 + m_z^2}$ (multiplied by `unit + 0x12c4` world scale on hoverboards `vt == 4` and mounts `vt == 7`) and the 6-float interpolation weight table at `0x140b6d840` `[code]`:
+Given horizontal local move speed $v = \sqrt{m_x^2 + m_z^2}$ (multiplied by `unit + 0x12c4` world scale on hoverboards `vt == 4` and starships `vt == 7`) and the 6-float interpolation weight table at `0x140b6d840` `[code]`:
 
 $$w[0..5] = \{\; 0.75,\; 0.10,\; 0.00,\; 0.10,\; 0.50,\; 0.75 \;\}$$
 
@@ -356,6 +356,25 @@ When `unit + 0x1344` is `0x24`, `0x25`, or `0x26`, `FUN_14046ecc0(unit)` (`0x140
 > **Sheath bits 4 and 0x10** are held clear by the actions on channels 4 and 5 and set again 2000 ms after the channel empties, so a player stays ready for 2 s after a cast: [spell-animation.md](spell-animation.md) §4.1 `[code]`. `unit + 0x1354` is set while the unit twists toward its target (`FUN_14046cdc0`, `0x14046da8f`) `[code]`.
 
 > **Note on Creature Sheath Bits (`unit + 0x142c`) `[code][table]`:** `CUnit::CUnit` (`FUN_140454380` line `438`) writes `*(u64 *)(unit + 0x1428) = 0x3e`, setting `unit + 0x1428 = 0x3e` and **`unit + 0x142c = 0`**, unless `0x0262.entries_88` includes stat ID `15` (`0x0f`) with non-zero value (`*(u32 *)(unit + 0x1428) = *(u32 *)(unit + 0x142c) = 0x3f`) or weapon sheath updates (`FUN_140470650`). For unarmed monster models, both branches resolve identically because `7671 -> 153` (`Default_Walk`) and `7669 -> 152` (`Default_Run`) via `ModelSequence.FallBackID`. For **armed humanoid NPCs** (whose weapon item maps `7671`/`7669` via `ModelSequenceByWeapon.tbl` rows `141`/`143` to `1H_Walk_Combat` `7611` / `1H_Run_Combat` `7609` with weapons drawn), send `entries_88` stat ID `15 = 1` in `0x0262` when the NPC should patrol with weapons sheathed (`153` / `152` -> `1H_Walk` `685` / `1H_Run` `679`), and toggle `0x089A` (`in_combat = 1`) when entering combat `[code][table]`.
+
+#### 5.2.1 In Stealth `[code][table]`
+
+A unit is in stealth for its legs while `unit + 0x54 > 1`: from the moment 0x08F5 says so, through the second it fades, until 0x08F5 takes it back ([spell-effects.md](spell-effects.md) §9). Nothing else marks it: no state bit, mode or stand state goes with it. The sequences are asked for by the plain rules each frame, so a unit goes into its crouch and out of it by the ordinary blend of the new sequence (150 ms in the players' models).
+
+| Animation state | In stealth | Which comes first |
+|---|---|---|
+| stand (`0x27`, `0x28`; `FUN_14046e720`, `0x14046ec2c..0x14046ec6a`) | `5642` `Default_Stealth_Stand` | a posture or an emote, then `151` in combat (`+0x2ac`), aiming (`+0x1354`) or, a player (kind 20) alone, with a sheath bit clear (`FUN_140482370`), then stealth |
+| moves (`0x24..0x26`; `FUN_14046ecc0`) | `7796` walk, `5643` run, `7797` sprint, `5644` backwards | a strafe, then stealth, then the combat moves |
+| landing to a stand | `0x19`: `7802` | ready (`0x1a`), then stealth |
+| landing into a run, a sprint, a backpedal | `0x1c`: `7803`, `0x1f`: `7863`, `0x22`: `7804` | stealth, then ready |
+
+- The start of a move (`0x25`) asks `FUN_14046ecc0` too, which has no start sequence in stealth: the loop begins at once. The 250 ms blend of the stop (`0x28`) is for `150` alone, so stealth has none, nor has a ready stand.
+- Jumps, falls, strafes, dashes and rolls have no stealth sequence. A strafe needs a ready unit as ever, so a sideways run in stealth out of combat is the crouched run turned a quarter.
+- `ModelSequence.FallBackID`: `5642 -> 150`, `5643 -> 153`, `5644 -> 154`, `7796` and `7797 -> 5643`, `7802 -> 5642`, `7803 -> 5643`, `7804 -> 5644`, `7863 -> 7803`. `ModelSequenceByMode` has the plain swim, hover and fly sequences for the first five; `ModelSequenceByWeapon` has no row for any `[table]`. The players' bodies have all but `7863`, except the Granok's and the Chua's, which have none and stay upright `[data]`.
+- Going into stealth draws the weapon ([spell-animation.md](spell-animation.md) §4.2) with `6709` `Default_Unsheath` on channel 6, whose class holds the whole body over the stand (15 over 10). A unit that stood sheathed is therefore upright until that has played, 1.5 s for a human with claws and 0.8 s for an Aurin, and crouches then `[code][data]`. The real client's Aurin does so 0.8 s after the cast `[capture]`.
+- **Speed.** A player's run is `GameFormula` 747 `datafloat0` = 0.9 of its own, 7.2 m/s, for the controller and the gears alike (§4.1); the walk is the race's as before. With `prop[100]` at 1.5 that is 10.8 m/s, over the sprint's cut-off of 9.9.
+
+**In Openstar**: `openstar_rules::locomotion::stance_sequence` and `stealth_factor`, for the player (`play.rs`) and the other units (`entities.rs`). **PROVISIONAL**: the player's own figure plays the sprint only in stealth; out of it a run at any speed plays `152`, where §4.2 has gear 5.
 
 ### 5.3 Stride-Synchronized Playback Speed Scaling (`.m3` `piVar11[7]`) `[code]`
 

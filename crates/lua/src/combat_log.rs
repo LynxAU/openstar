@@ -413,7 +413,7 @@ impl Units {
     }
 
     /// The combat-log entry the client makes itself for a damage or heal effect (`FUN_1405d79f0` / `FUN_1405d8350`
-    /// -> `FUN_140563a00` -> `FUN_140563dc0`): kind 12 (`CombatLogHeal`) for effects 10 and 118, kind 4
+    /// -> `FUN_140563a00` -> `FUN_140563dc0`), made once the effect reaches the unit ([`crate::hit`]): kind 12 (`CombatLogHeal`) for effects 10 and 118, kind 4
     /// (`CombatLogDamageShields`) for 138, else kind 3 (`CombatLogDamage`). Unlike 0x0247's kind 3 it always
     /// carries the spell and the combat result. `FUN_14060b2b0` then needs a player involved (`FUN_14060b170`) and
     /// the gate on the caster (`FUN_14060b250`), and fires it (`FUN_14060afe0`) for the caster's or the target's
@@ -421,8 +421,8 @@ impl Units {
     ///
     /// **PROVISIONAL**: `bTargetVulnerable` comes from state on the target the client keeps (unit + 0x368 /
     /// 0x378), not kept here, so it is always false; `bPeriodic` comes from a field of the effect's row (`+ 0x24 >
-    /// 0`, `0x1405d7e6b`), taken to be a non-zero `Spell4Effects.tickTime`; the client fires after the effect's
-    /// delay, and skips spells whose descriptor has bit 31 at + 0x108 (`FUN_14060b250`); the multi-hit component (`DamageDescription.components[0]`: `CombatLogMultiHit`, `CombatLogMultiHeal`, or
+    /// 0`, `0x1405d7e6b`), taken to be a non-zero `Spell4Effects.tickTime`; the client
+    /// skips spells whose descriptor has bit 31 at + 0x108 (`FUN_14060b250`); the multi-hit component (`DamageDescription.components[0]`: `CombatLogMultiHit`, `CombatLogMultiHeal`, or
     /// `CombatLogDeflect` with `bMultiHit`) is not built.
     pub(crate) fn log_effect(
         &self,

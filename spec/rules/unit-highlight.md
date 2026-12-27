@@ -131,7 +131,7 @@ telegraph colours and was not read.
 
 Separately from the outline, each frame a colour is added to the unit's model (`vtable + 0xd8(model, rgba)`):
 
-- **The flash when hit.** `unit + 0x35c8` is the flash's strength; it falls by `dt / (2 * GameFormula 0x3BC)`
+- **The flash when hit.** `unit + 0x35c8` is the flash's strength, set by `FUN_14045e9e0` (below); it falls by `dt / (2 * GameFormula 0x3BC)`
   a second (the row's float, 0.15 by default). The colour is the strength times a setting: `(0.5, 0.5, 0.5, 1)`
   for the player's own unit (`0x140c47a80`) and `(1, 0, 0, 1)` for any other (`0x140c47b40`) `[code]`. The
   `GameFormula.tbl` of build 16042 holds 0.09 in row 0x3BC `[data]`, so 0.15 is what stands in without the row.
@@ -144,11 +144,20 @@ Separately from the outline, each frame a colour is added to the unit's model (`
 kind, range)`) for the bracket drawn around a usable unit; the kinds and the range are in its body and were not
 written up.
 
-`FUN_14045e9e0(unit, amount, ...)` sets a second strength at `unit + 0x35cc` from damage as a share of the unit's
-maximum health (GameFormula 0x3BA: 10, 67 and 33 percent) and plays effect 0xFC on the model with it; this is the
-hit effect, not the outline. The strength is `amount / (max health × the first percentage)`; below 1, that times the
-second and at least the third; capped at 1 `[code]`. The table of build 16042 holds 6, 100 and 40 in row 0x3BA's
-`datafloat0..02` `[data]`: 10, 67 and 33 are what stand in without the row.
+`FUN_14045e9e0(unit, amount, attacker)` runs when damage reaches the unit, after the effect's wait
+([spell-effects.md](spell-effects.md) §3.2), with `DamageDescription.raw_damage` as the amount. Its strength is
+`amount / (max health × the first percentage)` of GameFormula 0x3BA (10, 67 and 33 percent); below 1, that times the
+second and at least the third, a hit of 0 too; capped at 1. It goes, where it is the larger, to `[code]`:
+
+- `unit + 0x35c8`, the flash, when the unit is the local player's (`world + 0x78`), whoever hit it, or when the local player
+  hit it. So what others do to each other makes no flash;
+- `unit + 0x35cc` on any unit, and with it effect 0xFC on the model of one in stealth (`+0x12f8` set).
+
+For the local player's own unit it also shakes the camera: the model at `world + 0x71b8` plays `ModelSequence` 7718
+(`Cam_Shake_Wound_Intense`) for a full strength of 1, else 7717 (`Cam_Shake_Wound`) `[code][table]`. **PROVISIONAL**: that
+model was not looked into, and neither the shake nor effect 0xFC is built.
+The table of build 16042 holds 6, 100 and 40 in row 0x3BA's `datafloat0..02` `[data]`: 10, 67 and 33 are what stand in
+without the row.
 
 ## 5. The ring under the target (`world + 0x6630`, `FUN_14055bac0`)
 

@@ -99,6 +99,10 @@ The renderer can be checked without anyone looking at the screen:
   runs one in the Options screen's environment each time it opens, e.g. to pick
   a page for a capture (`crates/client/src/options_ui.rs`). F8 toggles the dev log
   (`OPENSTAR_LOG_OVERLAY=1` opens it at startup).
+- `openstar --ui-bench <units> [<frames>] [<Creature2 id>,...]` times the in-game UI's frame with that many units in view, offline and
+  with no window (`crates/client/src/ui_bench.rs`): the stock addons, their nameplates moving, up to the draw list. It prints the frame
+  that made the units, the second after it and the steady frames; `OPENSTAR_FRAME_PROFILE` adds the phases, and an
+  `OPENSTAR_LUA_SCRIPT` can turn on nameplates the options hold back, or call the part of an addon to be timed each frame.
 - `openstar --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [look <x> <y> <z>]...
   [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the
@@ -117,10 +121,14 @@ The renderer can be checked without anyone looking at the screen:
   asked for before it is there waits for it, and with no way the walk is straight and says so. The walker is a point set on the
   grid's floors: it is not stopped by anything, and does not jump. `move` and `forward` are always straight.
   `bar <slot>` presses and releases an action bar slot's key, `innate` the class innate's.
+  With the addons, damage numbers wait for the spell's missile as in the window; there are no figures, so what waits for a
+  caster's animation does not (`RUST_LOG=info,openstar::cast_anim=debug,openstar_lua::hit=debug` tells each wait).
   `--roster` runs character list commands before the world (`crates/client/src/roster.rs`): `list`, `create <race>
   <class> <male|female> <exile|dominion> <path> [novice|expert|50] <First Last>` with default looks, `rename <First Last>
   = <First Last>` and `delete <First Last>` (at once, without asking). Each prints the server's answer and the list;
   alone they end the run, with `--char` or `--cmd` it goes on into the world.
+  `camp [<character>]` leaves the world for the character list as the Options screen's button does, its countdown to the end, and
+  enters it again with that character: the whole way round of 0x00BF, 0x0092, 0x00C0, 0x0594 and 0x07E0.
   `csi [start|yes|no|down|up|pick <n>|cancel]` shows or plays the client-side interaction a cast opened (a terminal's confirmation).
   `dash [forward|back|left|right]` dashes, or breaks a knockdown, and waits for its end.
   `click <x> <y> [<x2> <y2>]` presses and releases the left mouse button on the in-game UI (laid out at 1920x1080
@@ -170,7 +178,7 @@ The renderer can be checked without anyone looking at the screen:
   root's and a hold's; `crates/client/src/screen_fx.rs`).
   `OPENSTAR_WORLD_FLASH=<strength> [other]` holds a hit flash of that strength (0 to 1) on the player, in the
   player's own colour or, with `other`, the other units' (`crates/client/src/highlight.rs`).
-  `OPENSTAR_WORLD_STEALTH=1` holds the player in stealth, see-through (`crates/client/src/stealth.rs`).
+  `OPENSTAR_WORLD_STEALTH=1` holds the player in stealth, see-through and crouched (`crates/client/src/stealth.rs`).
   `OPENSTAR_WORLD_CC=<CCStates id> [<Spell4Effects id>]` holds that crowd-control state's visual effects on the player (0
   stun, 1 sleep, 8 knockdown), or those that spell effect shows instead (`crates/client/src/cast_anim.rs`).
   `OPENSTAR_WORLD_COMBAT=1` has the offline player and `OPENSTAR_WORLD_CREATURE`'s creature fight: their weapons are drawn
@@ -218,6 +226,8 @@ The renderer can be checked without anyone looking at the screen:
   posted for them, the fight's combat and difficulty states, the UI sounds asked for and what the engine could not do. `OPENSTAR_WORLD` plays its zone's sound too.
 - `RUST_LOG=info,move=debug` logs the player's slides on steep ground (where each starts and ends, the face's
   normal and the speed); `move=trace` also logs the walk's position, velocity and ground normal every frame.
+- `RUST_LOG=info,figure=trace` logs the player's figure every frame: its place, velocity, mode and state, how it lies in the
+  water (`spec/rules/swimming.md` §6) and the camera's yaw and pitch, to set beside a measurement of the real client.
 - `cargo run --release -p openstar-audio --example render_event -- <Patch dir> <event name or hash> [<seconds>] [<out.wav>] [<second>:<state event> ...]`
   plays an event of `SoundEvent.tbl`, or writes it to a WAV file (outside the repository) and prints its loudness.
   State events (`4:Set_State_Zone_Mood_02`) are posted on the way, to hear music change over, and states set by number

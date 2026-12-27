@@ -305,7 +305,7 @@ impl WindowTree {
                 dst: w.client,
                 src: Rect::new(0.0, 0.0, width, height),
                 tile: None,
-                tex: TexRef::Preview { id, mask },
+                tex: TexRef::Preview { id, mask: mask.map(Box::new) },
                 color: [1.0, 1.0, 1.0, opacity],
             },
             clip,
@@ -1072,7 +1072,11 @@ pub fn draw_text(
         Vec::new()
     };
     let joined: Vec<(&str, &TextStyle)> = joined.iter().map(|(t, s)| (t.as_str(), *s)).collect();
-    let layout = res.fonts.layout(if joined.is_empty() { runs } else { &joined }, wrap);
+    let runs = if joined.is_empty() { runs } else { &joined };
+    let layout = match *runs {
+        [(text, style)] => res.fonts.layout_text(text, style, wrap),
+        _ => std::rc::Rc::new(res.fonts.layout(runs, wrap)),
+    };
     let align = if flags.center {
         Align::Center
     } else if flags.right {
@@ -1133,7 +1137,7 @@ pub(crate) fn emit_layout(
         let dst = Rect::new(x.round(), y.round(), x.round() + gw.w as f32, y.round() + gw.h as f32);
         let src = Rect::new(gw.x as f32, gw.y as f32, (gw.x + gw.w) as f32, (gw.y + gw.h) as f32);
         let a = g.color.a * opacity;
-        let mut quad = |pass: Pass, dx: f32, dy: f32, color: [f32; 4]| {
+        let quad = |out: &mut DrawList, pass: Pass, dx: f32, dy: f32, color: [f32; 4]| {
             out.set_pass(pass);
             out.push_clipped(
                 Quad {
@@ -1146,17 +1150,32 @@ pub(crate) fn emit_layout(
                 clip,
             )
         };
-        if g.outline {
+        if let Some((x, y)) = g.glyph.ring.filter(|_| g.outline && a >= 1.0 && out.is_plain()) {
+            // The eight below at once.
+            out.set_pass(Pass::Shadow);
+            let (w, h) = (f32::from(gw.w) + 2.0, f32::from(gw.h) + 2.0);
+            let (x, y) = (f32::from(x), f32::from(y));
+            out.push_clipped(
+                Quad {
+                    dst: Rect::new(dst.left - 1.0, dst.top - 1.0, dst.right + 1.0, dst.bottom + 1.0),
+                    src: Rect::new(x, y, x + w, y + h),
+                    tile: None,
+                    tex: TexRef::Glyphs,
+                    color: [0.0, 0.0, 0.0, 1.0],
+                },
+                clip,
+            );
+        } else if g.outline {
             // Three of the copies lie over each other along an edge: together they are as opaque as the text, so that
             // fading text does not fade to black. **PROVISIONAL**: how the client fades an outline is not read.
             let each = 1.0 - (1.0 - a.clamp(0.0, 1.0)).cbrt();
             for (dx, dy) in [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.0, 1.0), (1.0, 1.0)] {
-                quad(Pass::Shadow, dx, dy, [0.0, 0.0, 0.0, each]);
+                quad(out, Pass::Shadow, dx, dy, [0.0, 0.0, 0.0, each]);
             }
         } else if g.shadow {
-            quad(Pass::Shadow, 1.0, 1.0, [0.0, 0.0, 0.0, a * 0.8]);
+            quad(out, Pass::Shadow, 1.0, 1.0, [0.0, 0.0, 0.0, a * 0.8]);
         }
-        quad(Pass::Text, 0.0, 0.0, [g.color.r, g.color.g, g.color.b, a]);
+        quad(out, Pass::Text, 0.0, 0.0, [g.color.r, g.color.g, g.color.b, a]);
     }
     out.set_pass(Pass::Sprite);
 }
@@ -1255,6 +1274,26 @@ mod tests {
         table.load_xml(r#"<Fonts><Font Name="C" Face="Courier" Size="12"/></Fonts>"#).unwrap();
         res.fonts = crate::font::Fonts::new(table, fon);
         res
+    }
+
+    #[test]
+    fn an_outline_is_one_quad_unless_it_fades() {
+        let mut res = with_font();
+        res.fonts.table.load_xml(r#"<Fonts><Font Name="O" Face="Courier" Size="12" GfxFont_Outline="1"/></Fonts>"#).unwrap();
+        let style = TextStyle { font: res.fonts.table.resolve("O"), color: Color::WHITE };
+        let screen = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let mut drawn = |opacity| {
+            let mut list = DrawList::default();
+            draw_text(&mut res, &[("A", &style)], Rect::new(10.0, 10.0, 90.0, 90.0), TextFlags::default(), opacity, &screen, &mut list);
+            list.quads
+        };
+        let (solid, fading) = (drawn(1.0), drawn(0.5));
+        assert_eq!((solid.len(), fading.len()), (2, 9));
+        assert_eq!(solid[0].dst, fading[..8].iter().fold(fading[8].dst, |b, q| {
+            Rect::new(b.left.min(q.dst.left), b.top.min(q.dst.top), b.right.max(q.dst.right), b.bottom.max(q.dst.bottom))
+        }));
+        assert_eq!(solid[0].src.width(), solid[0].dst.width());
+        assert_eq!(solid[1].dst, fading[8].dst);
     }
 
     #[test]
@@ -1597,12 +1636,12 @@ mod tests {
         assert_eq!(label("Bottom", "", false), None, "no key, no label");
         // In the hotkey font's line at the bottom, which the icon leaves free; red while it cannot be used.
         let (short, font, color) = label("Bottom", "R", false).unwrap();
-        assert_eq!((font.as_str(), color), ("Short", Color::WHITE));
+        assert_eq!((&*font, color), ("Short", Color::WHITE));
         assert_eq!((short.left, short.right, short.bottom), (50.0, 100.0, 60.0));
         assert_eq!(label("Bottom", "R", true).unwrap().2, Color::rgba(0.8, 0.0, 0.0, 1.0));
         // A key of more than one character takes the long font, whose line is the label's either way.
         let (long, font, _) = label("Bottom", "C-1", false).unwrap();
-        assert_eq!(font, "Long");
+        assert_eq!(&*font, "Long");
         assert_eq!(long, short);
         // Without DrawShortcutBottom, or with the base button's own art, none is written.
         assert_eq!(label("Over", "R", false), None);

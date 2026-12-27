@@ -61,6 +61,7 @@ mod stage;
 mod stealth;
 mod spell_fx;
 mod spell_missile;
+mod ui_bench;
 mod ui_movie;
 mod ui_render;
 mod ui_zone_map;
@@ -303,8 +304,6 @@ struct App {
     after_error: AfterError,
     /// Whether the STS server can be reached: the servers asked about, the answers to come and the last one.
     sts_watch: Option<(String, std::sync::mpsc::Receiver<bool>, bool)>,
-    /// Close at the end of the frame.
-    quit: bool,
     /// The last input, and the last 0x0241.
     input_at: std::time::Instant,
     kept_alive_at: std::time::Instant,
@@ -388,7 +387,6 @@ impl App {
             session: SessionData::default(),
             after_error: AfterError::Login(None),
             sts_watch: None,
-            quit: false,
             input_at: std::time::Instant::now(),
             kept_alive_at: std::time::Instant::now(),
             server_picker,
@@ -741,10 +739,6 @@ impl App {
             // comes with the characters, or with this.
             AnyMessage::QueueStatus(_) if screen == Screen::Login => self.wait_for_characters(),
             AnyMessage::LeaveWorld(m) if self.world.is_some() => {
-                if self.game.as_ref().is_some_and(|g| g.units.quits(true)) {
-                    self.quit = true;
-                    return;
-                }
                 let failure = openstar_net::Failure::left_world(m.to_character_select, m.reason.into());
                 self.leave_world();
                 match failure {
@@ -752,6 +746,11 @@ impl App {
                         self.login.status = Status::ConnectingWorld;
                         self.forget_characters();
                         self.wait_for_characters();
+                        // Last, as the client does (`FUN_140020bc0`: its addons first): the server takes a moment to
+                        // write down when the character left, by which the screen selects it.
+                        if let Some(net) = &self.net {
+                            net.send(&openstar_protocol::wire::CharacterListRequest {});
+                        }
                     }
                     Some(f) => {
                         let text = self.lua.format_text(f.text_id, &f.arg);
@@ -1021,7 +1020,7 @@ impl App {
                 // The action bar's debounce timers (`openstar_lua::action_bar`).
                 let bar = openstar_lua::action_bar::ActionBarSettings::read(self.lua.cvars());
                 game.units.action_bar_tick(bar, self.world_input.now_ms());
-                if game.units.quits(false) {
+                if game.units.quits() {
                     event_loop.exit();
                 }
                 for r in game.units.drain_requests() {
@@ -1173,9 +1172,6 @@ impl App {
             self.lua.set_servers(&line);
         }
         self.keep_alive();
-        if self.quit {
-            event_loop.exit();
-        }
     }
 
     fn handle_action(&mut self, action: PreGameAction, event_loop: &ActiveEventLoop) {
@@ -1340,7 +1336,8 @@ impl App {
             game.on_net_event(&ev);
             // The animations follow the casts the units now have.
             if let (Some(session), NetEvent::Message(m)) = (&mut self.world, &ev) {
-                session.on_spell_message(m, &game.units);
+                let scene = self.gfx.as_ref().and_then(|gfx| gfx.scene());
+                session.on_spell_message(m, &game.units, scene);
             }
         }
         if let (Some(p), Some(in_world), NetEvent::Message(m)) = (probe, in_world, &ev) {
@@ -1812,6 +1809,11 @@ fn main() -> anyhow::Result<()> {
     if let Some(i) = args.iter().position(|a| a == "--texture-memory") {
         return texture_report::run(Arc::new(FileSystem::mount(data_cfg.resolve_data_dir())?), &args[i + 1..]);
     }
+    // Dev tool: `--ui-bench <units> [<frames>] [<Creature2 id>,...]` times the in-game UI with that many units in view
+    // (`ui_bench.rs`), offline and with no window.
+    if let Some(i) = args.iter().position(|a| a == "--ui-bench") {
+        return ui_bench::run(Arc::new(FileSystem::mount(data_cfg.resolve_data_dir())?), &args[i + 1..]);
+    }
     // Dev tool: `--dump-movie [<BinkMovie.tbl id or path>]` prints what a movie's header says (`movies.rs`), offline.
     if let Some(i) = args.iter().position(|a| a == "--dump-movie") {
         return movies::dump(&FileSystem::mount(data_cfg.resolve_data_dir())?, args.get(i + 1).map(String::as_str));
@@ -1978,8 +1980,11 @@ fn login_keeping_messages(cfg: &ServerConfig, email: &str, password: &str) -> an
     println!("connecting to {}:{} as {email}", cfg.host, cfg.port);
     let handle = openstar_net::connect(cfg.clone());
     handle.submit_credentials(email.to_string(), password.to_string());
+    await_characters(handle)
+}
 
-    // Pump events until characters arrive, the session fails, or we time out.
+/// Pump events until characters arrive, the session fails, or we time out.
+fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut messages = Vec::new();
     let mut server_time = None;

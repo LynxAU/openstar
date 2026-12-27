@@ -26,6 +26,9 @@ const SHIELD_EFFECT: u32 = 1000;
 const POISON_EFFECT: u32 = 2000;
 const STRIKE_EFFECT: u32 = 4000;
 const SHIELD_TEXT: u32 = 77;
+/// The spell a road's buff is of, without `GameFormula` 0x43C.
+const ROAD: u32 = 6648;
+const ROAD_TEXT: u32 = 78;
 
 fn store() -> Rc<Units> {
     let spells = SpellCasts::from_spells([
@@ -36,6 +39,7 @@ fn store() -> Rc<Units> {
         (POISON, SpellCast { spell_class: 38, ..Default::default() }),
         (HIDDEN, SpellCast { ui_flags: 1 << 2, ..Default::default() }),
         (STRIKE, SpellCast::default()),
+        (ROAD, SpellCast { description_text_id: ROAD_TEXT, ..Default::default() }),
     ]);
     let timings = EffectTimings::from_effects([
         (SHIELD_EFFECT, EffectTiming { duration_ms: 10_000, ..Default::default() }),
@@ -240,4 +244,26 @@ fn lua_get_buffs_and_spells() {
         eval("u:GetBuffs().arBeneficial[1].splEffect == u:GetBuffs().arBeneficial[1].splEffect"),
         mlua::Value::Boolean(true)
     ));
+}
+
+#[test]
+fn a_road_gives_the_player_a_buff_while_they_are_on_it() {
+    let units = store();
+    units.set_on_road(true);
+    assert!(units.buffs(CASTER).is_empty(), "nobody is the player");
+    units.set_player(Some(CASTER));
+    units.drain_events();
+    units.set_on_road(true);
+    units.set_on_road(true);
+    let buffs = units.buffs(CASTER);
+    assert_eq!(buffs.len(), 1);
+    let b = &buffs[0];
+    assert_eq!((b.spell4_id, b.count, b.text_id, b.class), (ROAD, 1, ROAD_TEXT, 9));
+    units.set_clock(60_000);
+    assert_eq!(units.buff_time_remaining_ms(b), 0, "it never runs out");
+    let added = CombatEvent::BuffAdded { unit: CASTER, buff_id: b.id, spell4_id: ROAD };
+    assert_eq!(buff_events(&units), [added]);
+    units.set_on_road(false);
+    assert!(units.buffs(CASTER).is_empty());
+    assert_eq!(buff_events(&units), [CombatEvent::BuffRemoved { unit: CASTER, buff_id: b.id, spell4_id: ROAD }]);
 }

@@ -153,13 +153,13 @@ impl Cinematic {
                 dst: screen,
                 src: screen,
                 tile: None,
-                tex: TexRef::Movie(MoviePicture {
+                tex: TexRef::Movie(Box::new(MoviePicture {
                     id: MovieId::Screen,
                     size: (width, height),
                     keep_aspect: true,
                     overlay: None,
                     mask: None,
-                }),
+                })),
                 color: [1.0; 4],
             },
             &screen,

@@ -531,17 +531,20 @@ flags into a move `[code]`:
   (`FUN_1407bb5f0`, not read). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
   The player's own shown position is the raw one: the easing of `FUN_140783690` is skipped for the controlled
   unit (`+0xd54`, [`locomotion.md`](locomotion.md) §1.1) `[code]`.
-- **Sprint out of combat.** After the gear's speed, `FUN_1403a25c0` multiplies the move by `GameFormula` 1072
+- **Roads.** After the gear's speed, `FUN_1403a25c0` multiplies the move by `GameFormula` 1072
   (`0x430`) `datafloat0` (1.12; 1.1 without the row) on foot, or `datafloat01` (1.07) when the controlled unit's
   vtable `+0x20` says it is a vehicle, while the unit's `+0x1778` has bit 0 and it is not in combat (`+0x2ac`
-  clear) nor in the three states of `local_40c` / `local_408` / `local_42c` (not read; `local_42c` also picks the
-  gears) `[code][table]`. The gear stays 4, so the run sequence plays: 8 × 1.12 is under the sprint gear's cutoff
-  ([`locomotion.md`](locomotion.md) §4.1). **PROVISIONAL**: nothing in the code writes `+0x1778` directly (two
-  reads, at `0x1403a453d` and `0x1403a45a2`), so what sets bit 0 is not known and Openstar does not apply this
-  factor. The speed a player has out of combat comes from `prop[100]`, which the gear's speed is multiplied by
+  clear), swimming (`+0x1088` 1), flying (3) or in the state of `local_42c` (`world + 0x70a4` and `+0x70a8`, not
+  followed; it also picks the gears) `[code][table]`. The gear stays 4, so the run sequence plays: 8 × 1.12 is under the sprint gear's cutoff
+  ([`locomotion.md`](locomotion.md) §4.1). Bit 0 is a road's: `+0x1778` is the flags of the ground under
+  the unit, at `+0x38` of what `FUN_1405b5070` asks the scene for each frame (`CScene` vtable `+0x1b8`, `FUN_14036d040`,
+  into the unit's `+0x1740`), and on terrain that is the byte of the cell's zone map at `trunc(64 · frac)`
+  (`FUN_140387780`, the `.area` cell's field 16, `docs/WORLD_LOADING.md`). While it holds the player has a buff for it, "Buff
+  given by moving on the road" ([spell-effects.md](spell-effects.md) §4.2) `[code][table]`. **PROVISIONAL**: what a prop has there
+  was not read; Openstar takes none, so a bridge is no road. The speed a player has out of combat comes from `prop[100]`, which the gear's speed is multiplied by
   (`FUN_1405b45e0`, unit `+0x8e4`).
-  Bits 1 and 2 of the same field cut the gravity by 0.25 and 0.5 (the modifiers of the jump's `g` above). The factor
-  applies to a dash as to a run `[code]`.
+  Bits 1 and 2 of the same field cut the gravity by 0.25 and 0.5 (the modifiers of the jump's `g` above; not built). The
+  factor applies to a dash and a knockdown break as to a run `[code]`.
 - **Sprint key.** Each frame `FUN_140398360` wants the sprint while a move key or autorun is down
   (`DAT_140c89aa0`, `FUN_1404daac0`, `FUN_1404dab80`, `FUN_1404dacf0`, `FUN_1404dad90`, `+0x70b8`) and either
   `+0x6824` is set or `SprintModifier` (action 33) is down. Starting it (`FUN_1403980a0`, `+0x6820` clear): in

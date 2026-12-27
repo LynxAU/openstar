@@ -25,9 +25,9 @@ pub enum TexRef {
     MapTile(Arc<str>),
     /// The picture the client renders of a costume window's model ([`crate::costume`]), as big as the window and with
     /// premultiplied colour, cut out by `mask`'s alpha.
-    Preview { id: PreviewId, mask: Option<PreviewMask> },
+    Preview { id: PreviewId, mask: Option<Box<PreviewMask>> },
     /// The picture a movie is at ([`crate::movie`]).
-    Movie(MoviePicture),
+    Movie(Box<MoviePicture>),
 }
 
 /// What cuts a [`TexRef::Preview`] out: the alpha of the texels of `src` in `texture`, stretched over the window.
@@ -112,6 +112,11 @@ impl Transform {
 /// Source rect for a solid fill from the glyph atlas.
 pub const SOLID_SRC: Rect = Rect::new(0.5, 0.5, 1.5, 1.5);
 
+/// The most a texel's colour is multiplied by. The renderer keeps half the tint (`+0xa8`, `0x140285a70`), multiplies it by
+/// what `+0xb0` was given and by the sprite's colour, and holds the product in 0 to 1 as it packs it into bytes
+/// (`FUN_140286030`); `SpriteVS` doubles it again. `Spell4Runner.tbl` has a tint of 255.
+const BRIGHTEST: f32 = 2.0;
+
 /// What of a picture is drawn over the rest at the same depth (renderer `+0xe8`, 0 but while a text is drawn:
 /// `FUN_1402ba770` sets 1 for its outline or shadow and 2 for its letters).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -149,6 +154,9 @@ pub struct DrawList {
     mask: Option<Vec<(f32, f32)>>,
     /// The corners of the turned quads by their index in `quads`, in rising order ([`corners`](Self::corners)).
     turned: Vec<(usize, Vec<Corner>)>,
+    /// Kept for [`sort`](Self::sort): the quads as they were, and the order they go in.
+    unsorted: Vec<Quad>,
+    order: Vec<u128>,
     alpha_mask: Option<Arc<AlphaMask>>,
     /// The quads with an alpha mask, as `turned` ([`alpha_mask`](Self::alpha_mask)).
     masked: Vec<(usize, Arc<AlphaMask>)>,
@@ -221,6 +229,11 @@ impl DrawList {
         Some(&self.turned[at].1)
     }
 
+    /// Whether what follows is drawn where it says, without a [`Transform`].
+    pub fn is_plain(&self) -> bool {
+        self.transform.is_none()
+    }
+
     /// The depth the next quads get. A window puts back the one it started at when it is done.
     pub fn depth(&self) -> Depth {
         self.current
@@ -249,20 +262,29 @@ impl DrawList {
 
     /// Put the quads added since the last call in the order they are drawn in.
     pub fn sort(&mut self) {
-        let keys = std::mem::take(&mut self.keys);
-        if keys.is_sorted() {
+        if self.keys.is_sorted() {
+            self.keys.clear();
             return;
         }
-        let first = self.quads.len() - keys.len();
-        let added = self.quads.split_off(first);
-        let mut added: Vec<_> = keys.into_iter().zip(added).enumerate().collect();
-        added.sort_by_key(|(_, (k, _))| *k);
+        let first = self.quads.len() - self.keys.len();
+        // Only the keys are sorted, each with its quad's place, which also keeps equal ones in order: with many nameplates
+        // there are thousands of quads, and moving them about took longer than making them.
+        let mut order = std::mem::take(&mut self.order);
+        order.clear();
+        order.extend(self.keys.drain(..).zip(0u32..).map(|((d, pass), old)| {
+            // `i32`'s order as an unsigned number.
+            let depth = d.depth as u32 ^ 1 << 31;
+            u128::from(d.layer) << 96 | u128::from(depth) << 64 | (pass as u128) << 32 | u128::from(old)
+        }));
+        // The stable sort makes use of the runs that are in order already, and there are many.
+        order.sort();
+        let was = |key: &u128| *key as u32 as usize;
         let last = self.turned.last().map(|t| t.0).max(self.masked.last().map(|m| m.0));
         let last = last.max(self.greyed.last().map(|g| g.0));
         if last.is_some_and(|i| i >= first) {
-            let mut to = vec![0; added.len()];
-            for (new, (old, _)) in added.iter().enumerate() {
-                to[*old] = first + new;
+            let mut to = vec![0; order.len()];
+            for (new, key) in order.iter().enumerate() {
+                to[was(key)] = first + new;
             }
             self.turned.iter_mut().filter(|t| t.0 >= first).for_each(|t| t.0 = to[t.0 - first]);
             self.turned.sort_by_key(|t| t.0);
@@ -271,7 +293,18 @@ impl DrawList {
             self.greyed.iter_mut().filter(|g| g.0 >= first).for_each(|g| g.0 = to[g.0 - first]);
             self.greyed.sort_by_key(|g| g.0);
         }
-        self.quads.extend(added.into_iter().map(|(_, (_, q))| q));
+        let mut unsorted = std::mem::take(&mut self.unsorted);
+        if first == 0 {
+            std::mem::swap(&mut unsorted, &mut self.quads);
+        } else {
+            unsorted.extend(self.quads.drain(first..));
+        }
+        self.quads.extend(order.iter().map(|key| {
+            let left = Quad { dst: Rect::default(), src: Rect::default(), tile: None, tex: TexRef::Glyphs, color: [0.0; 4] };
+            std::mem::replace(&mut unsorted[was(key)], left)
+        }));
+        unsorted.clear();
+        (self.unsorted, self.order) = (unsorted, order);
     }
 
     /// Add `q`, transformed ([`push_transform`](Self::push_transform)) and clipped to `clip`, which is on the screen,
@@ -307,7 +340,10 @@ impl DrawList {
         self.push(q);
     }
 
-    fn push(&mut self, q: Quad) {
+    fn push(&mut self, mut q: Quad) {
+        let [rgb @ .., a] = &mut q.color;
+        rgb.iter_mut().for_each(|c| *c = c.clamp(0.0, BRIGHTEST));
+        *a = a.clamp(0.0, 1.0);
         if let Some(m) = &self.alpha_mask {
             self.masked.push((self.quads.len(), m.clone()));
         }
@@ -415,6 +451,15 @@ mod tests {
         assert_eq!((l.saturation(0), l.saturation(1)), (1.0, 0.4));
         l.clear();
         assert_eq!(l.saturation(1), 1.0);
+    }
+
+    #[test]
+    fn a_colour_brightens_to_twice_the_texel_at_most() {
+        let (mut l, r) = (DrawList::default(), Rect::new(0.0, 0.0, 10.0, 10.0));
+        for color in [[0.0, 255.0, 0.0, 1.0], [1.4, 0.56, -1.0, 3.0]] {
+            l.push_clipped(Quad { color, ..quad(r) }, &r);
+        }
+        assert_eq!([l.quads[0].color, l.quads[1].color], [[0.0, 2.0, 0.0, 1.0], [1.4, 0.56, 0.0, 1.0]]);
     }
 
     fn quad(dst: Rect) -> Quad {

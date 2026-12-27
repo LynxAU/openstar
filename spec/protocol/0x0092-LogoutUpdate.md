@@ -32,6 +32,7 @@ the field's offset in the client's in-memory struct, which is how the codec addr
 
 - Cancel branch (`time_remaining_ms == 0 && (manager.requested == 0 || cancel)`): clears exit-manager state and fires `PlayerCampCancel` `[code]`.
 - Start branch: sets `end_time = clock + time_remaining_ms`, sets pending event to the locally requested one (`1` camp, `2` quit) or `1` when server-initiated, copies `info` to `manager + 0x20`, and fires `PlayerCampStart` `[code]`. Thus `time_remaining_ms == 0` with `cancel == 0` after a client request is an immediate logout ready for [0x00C0 LogoutConfirm](0x00C0-LogoutConfirm.md) `[code]`.
+- The countdown's end is the client's to act on: it sends [0x00C0](0x00C0-LogoutConfirm.md) for a camp, or waits for the player for a quit (`FUN_14054ef20`, there) `[code]`.
 - When logout completes, the server sends [0x0594 LeaveWorld](0x0594-LeaveWorld.md) (`_WORLD-ENTRY.md`) `[code]`.
 
 ## Evidence

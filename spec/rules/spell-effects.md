@@ -336,21 +336,48 @@ Ordinary floating combat numbers **never** come from `0x0937`/`0x092F` health up
 3. **Reflected damage:** [0x07F6-SpellReflectedDamage.md](../protocol/0x07F6-SpellReflectedDamage.md) (`FUN_1405a5800` -> `FUN_14053f3f0`) delivers `DamageDescription` outside the cast's target list and emits `CombatLogReflect` locally `[code]`.
 4. **Fall & suffocation damage:** [0x092F-PlayerHealth.md](../protocol/0x092F-PlayerHealth.md) (`FUN_1403da0b0`) emits `DamageOrHealingDone` directly with `damage_type = 6` (`Fall`, flag `0x40`) or `7` (`Suffocate`, flag `0x200`) `[code]`.
 
-### 3.2 Missile Flight & Impact-Event Floater Delay (`FUN_140543460`, `FUN_140563930`) `[code][table]`
+### 3.2 Missile Flight & Impact-Event Floater Delay (`FUN_1405d77a0`, `FUN_140543460`, `FUN_140563930`) `[code][table]`
 
-When `FUN_1405d79f0` or `FUN_1405d8350` processes a `DamageDescription`, it does **not** always show the number immediately `[code]`:
-- For a spell with a missile it waits for the impact, by `FUN_140543460(cast, unit, other)`, in ms `[code]`:
+When `FUN_1405d79f0` or `FUN_1405d8350` processes a `DamageDescription`, it does **not** always show the number immediately. Both
+effect classes are applied by `FUN_1405d77a0`, which works out the wait and hands it to the handler `[code]`:
+- **How long.** The server's own `SpellEffectInfo.delay_ms`, plus, by `Spell4Effects.flags & 1` of the effect's row `[code]`:
+  - **set** (the effect comes with the spell's missile; 2996 of 29445 damage rows and 189 of 3098 heal rows `[table]`): `FUN_140543460(cast,
+    target, caster)` below, and the time of the missile row's `modelEventIdDelayedBy` in the caster's cast animation (`FUN_140542e70`). A
+    spell with no missile adds nothing;
+  - **clear**: the time of the model event 2 (`ModelEvent.tbl` `Hit`) in the caster's cast animation (the primary effect's sequence, `cast +
+    0x58`, fitted to the caster's weapon and mode by `FUN_140470540`, with the cast's seed), nothing when it has none. So the number of a
+    sword's blow comes as the blow lands, not as the message does.
+  A hit that comes through a proxy has no such wait: Relentless Strikes' damage is spell 70033, whose visual group has no primary
+  caster effect, so `cast + 0x58` stays 0. The server times it instead, by the proxy effect's `delayTime` (266 ms on 32078, whose
+  own `Hit` event is at 267 ms) `[table][data]`; its message came 277 ms after the 0x07F4, and the number is due at once.
+- **What waits.** The unit's flash (`FUN_1405642c0` -> `FUN_14045e9e0`, damage only; [unit-highlight.md](unit-highlight.md) §4), the floating
+  number (`FUN_140563930`) and the combat-log entry (`FUN_140563a00`), each on a timer of its own of the same length, started in that
+  order. With no wait each is done on the spot. The unit's health does not wait (it is a message of its own), nor do the kill's voice
+  line and the gibs, which `FUN_1405d79f0` does itself `[code]`.
+- **What does not.** A 0x07F8 tick (`FUN_14053f340` passes a wait of 0) and a reflected hit (0x07F6, `FUN_14053f3f0`, which calls the
+  number's function itself and makes no flash) `[code]`.
+- The missile's way, by `FUN_140543460(cast, unit, other)`, in ms `[code]`:
   1. If `0x07F4.missiles[]` sent the unit a missile, that one's whole flight, `clientDelay + SpellMissileInfo.delay_offset_ms` (the map `cast + 0x1f8`, which
-     `FUN_1405450f0` fills; the first of a unit stays).
+     `FUN_1405450f0` fills; the first of a unit stays). A 0x07F4 applies its effects before it launches its missiles
+     (`FUN_14053e5a0`: `FUN_14053d680`, then `FUN_1405450f0`, then the visuals), so the numbers of the message that sends a missile do
+     not go by it, and its visuals do.
   2. Else by the row in the spell's **first** missile slot (`spell4ClientMissileId00`, whatever its type), 0 without one:
      `clientDelay + (castStage 0 ? birthDuration : 0) + flight`, where `flight = distance / speedMps * 1000 + Spell4.minMissileSpeed` (0 with a speed of 0;
      the minimum speed is added to the ms as it is). The distance is between the feet (`+0x11e0`) of the two units; with one of them missing or both the same it is
      the caster's and the cast's target's. Two units in one place give 0 altogether; an unknown `other` leaves only the first two terms.
   The visuals and sounds of a `Spell4Visual` row with `stageFlags` 0x10 wait as long on top of their own delays (`FUN_140543630`; 3747 of the 47283 rows `[table]`),
-  `unit` being the one they play on. Telekinetic Strike's impact on five units came after 252 to 315 ms, later the farther off (real-client capture of
-  2026-12-25). Openstar: `openstar-rules`' `missile.rs` (`arrival_ms`) and `spell_visual.rs`; the damage numbers do not wait yet.
-- `FUN_140563930(world, delay_ms, payload)` schedules `FUN_140563ad0` after `delay_ms` (or calls it immediately when `delay_ms <= 0`), synchronizing the floating number, target flinch animation, and sound with visual projectile impact `[code]`.
-- **Relevance filter (`FUN_140563ad0`):** fires Apollo event `DamageOrHealingDone(unitCaster, unitTarget, eDamageType, nDamageAmount, nShieldDamaged, nAbsorptionAmount, bCritical)` (`FUN_140429630`) **only** when the caster, target, or either unit's pet owner (`unit + 0x2b0`) is the local player (`*(world + 0x78)`) or locally controlled unit (`*(world + 0x6490)`), and `combat_result != 0` (`Avoid`) `[code]`.
+  `unit` being the one they play on. Telekinetic Strike's impact on five units came after 252, 263, 264, 290 and 315 ms (real-client capture of
+  2026-12-25): they stood 2.13, 3.51, 4.02, 6.95 and 10.16 m off, 18, 29, 33, 56 and 82 ms by the rule at 125 m/s and a birth of 1 ms, and
+  the rest is the row's own wait for the caster's `Hit` event, 233 ms into `Esper_Cast_Action_03` in `Human_M.m3` `[table][data]`.
+  Openstar: `openstar-rules`' `missile.rs` (`arrival_ms`) and `spell_visual.rs`, `openstar-lua`'s `hit.rs` for what waits, and the
+  client's `cast_anim.rs` (`hit_wait_ms`) for how long.
+- `FUN_140563930(world, delay_ms, payload)` schedules `FUN_140563ad0` after `delay_ms` (or calls it immediately when `delay_ms` is 0) `[code]`.
+- **Relevance filter** (tested by the handlers as the message comes, `0x1405d7b88` and `0x1405d8380`): fires Apollo event `DamageOrHealingDone(unitCaster, unitTarget, eDamageType, nDamageAmount, nShieldDamaged, nAbsorptionAmount, bCritical)` (`FUN_140429630`) **only** when the caster, target, or either unit's pet owner (`unit + 0x2b0`) is the local player (`*(world + 0x78)`) or locally controlled unit (`*(world + 0x6490)`), and `combat_result != 0` (`Avoid`) `[code]`.
+- **No filter by what the target is** `[code]`: from the damage handlers over the floater's native (`FUN_140750ce0`) to the combat log's
+  gates and emitters (`FUN_1403c2ee0`, `FUN_14060b170`, `FUN_14060bd50`) nothing reads the target's display or UI flags but
+  bit 0x8 of the first (scaled) and `NoGib`. A unit no nameplate or mouse shows, as `Creature2` 40526 (`flags` 0x6093, `uiFlags`
+  0x2F, `Legion's Way Shooting Range Invisible Target 1 - ...`), has its number and its log line like any other when the server
+  names it in 0x07F4. A cast sends the player's target at most (0x009A, 0x04DB): whom an area hits is the server's.
 
 ### 3.3 Damage & Heal Subtypes, Shield-Heal Split, & `FloatText.lua` Presentation `[code][lua]`
 
@@ -418,7 +445,7 @@ WildStar has **no standalone buff/aura wire message**: every buff or debuff on a
 - **Detaching (`FUN_140717fa0`):** a node that goes removes its `casting_id` from `buff + 0x40`; with none left the entry is unlinked (`FUN_1405bbef0`), otherwise its start becomes the first remaining cast's node `+0x30` on that unit `[code]`.
 - **Duration updates:** `fTimeRemaining` is computed from the longest active `CSpellEffect` timer on the node (or `Spell4.spellDuration` for `castMethod == 10`). [0x0812-SpellEffectDuration.md](../protocol/0x0812-SpellEffectDuration.md) updates one effect's remaining ms (`FUN_14053f620`: sets `effect + 0xbc`, raises the node's `+0x48` to it when the buff's remaining time is shorter, then restarts the buff's timer at the current clock with the node's time and the `castMethod == 10` rule above); [0x080F-SpellTargetDurationReset.md](../protocol/0x080F-SpellTargetDurationReset.md) recomputes the buff timer `[code]`.
 - **Removal:** [0x07F5-SpellEffectRemoved.md](../protocol/0x07F5-SpellEffectRemoved.md) / [0x07F7-PlayerEffectRemoved.md](../protocol/0x07F7-PlayerEffectRemoved.md) ends one effect instance; [0x0811-SpellTargetsRemoved.md](../protocol/0x0811-SpellTargetsRemoved.md) detaches the unit's target node and fires `BuffRemoved`; [0x0819-SpellTargetEffectsExpired.md](../protocol/0x0819-SpellTargetEffectsExpired.md) expires `castMethod == 10` target effects; [0x07FE-SpellFinish.md](../protocol/0x07FE-SpellFinish.md) destroys the cast object and cleans up all remaining target nodes `[code][lua]`.
-- **Buff events (`FUN_1405bbc70` `BuffAdded`, `FUN_1405bc0d0` `BuffUpdated`, `FUN_1405bbef0` `BuffRemoved`):** each fires `"UT"` = the unit and the buff's table (`FUN_1405bc680`, the same keys as `Unit:GetBuffs`), on the buff manager singleton `DAT_140c65b88` (`FUN_1405bbbb0`). They fire only for a unit the manager's map at `+0x30` holds, which is the units a `BuffContainerWindow` shows (`SetUnit` = `FUN_1405bac80` registers the window under its unit with `FUN_1405bc390`, the destructor `FUN_1405bab80` unregisters it with `FUN_1405bc5a0`), or else for a unit whose group (`unit + 0x18a0`) is the local player's and not 0. A buff on any other unit changes `Unit:GetBuffs` silently. `BuffRemoved`'s table is built before the entry is freed `[code]`. The local player's own buffs are re-announced through `FUN_1403a0b80` / `FUN_1403a0c50` (`world + 0x6828`, a buff entry on the player's list fired with `BuffAdded` / `BuffRemoved`) `[code]`; what that entry is (`+0x54` = the player's id) is `[unproven]`.
+- **Buff events (`FUN_1405bbc70` `BuffAdded`, `FUN_1405bc0d0` `BuffUpdated`, `FUN_1405bbef0` `BuffRemoved`):** each fires `"UT"` = the unit and the buff's table (`FUN_1405bc680`, the same keys as `Unit:GetBuffs`), on the buff manager singleton `DAT_140c65b88` (`FUN_1405bbbb0`). They fire only for a unit the manager's map at `+0x30` holds, which is the units a `BuffContainerWindow` shows (`SetUnit` = `FUN_1405bac80` registers the window under its unit with `FUN_1405bc390`, the destructor `FUN_1405bab80` unregisters it with `FUN_1405bc5a0`), or else for a unit whose group (`unit + 0x18a0`) is the local player's and not 0. A buff on any other unit changes `Unit:GetBuffs` silently. `BuffRemoved`'s table is built before the entry is freed `[code]`. The buff of a road is the client's own: `FUN_1403a0980` makes one entry (`world + 0x6828`) of the spell in `GameFormula` 0x43C `dataint0` (6648, "Buff given by moving on the road" `[table]`), class bits 9, count 1, without end or caster, its text the spell's caster text or else its action bar tooltip. `FUN_1403a0b80` puts it on the local player's list with `BuffAdded`, and `FUN_1403a0c50` takes it off with `BuffRemoved`, as they go on and off a road out of combat ([key-bindings.md](key-bindings.md) §6.7) `[code]`.
 
 ---
 

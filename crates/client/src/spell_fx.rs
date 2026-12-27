@@ -36,7 +36,7 @@ use openstar_vfs::FileSystem;
 
 use crate::cast_anim::EffectCommand;
 use crate::particles::{FxModel, FxSims, Layer, MeshPose, SpawnMesh, StateValue, Trail, TRAIL_CENTER, TRAIL_POINTS};
-use crate::scene::{EffectMeshDraw, EventDelay, FxDraw, View};
+use crate::scene::{EffectMeshDraw, EventDelay, FxDraw, UnitGlow, View};
 
 /// `Default_Stand`, played when the table names no sequence (`FUN_14071c0b0`).
 pub(crate) const SEQ_STAND: u16 = 150;
@@ -464,12 +464,14 @@ pub struct SpellEffects {
     plays: u64,
     /// What the effects on each unit do to the colours of its model ([`FxModel::overlay`]), as last advanced.
     overlays: HashMap<u32, StateValue>,
+    /// The glows of the effects on the units they hang on, as last advanced.
+    glows: Vec<UnitGlow>,
 }
 
 impl SpellEffects {
     /// Start the worker thread the models load on.
     pub fn new(fs: Arc<FileSystem>) -> SpellEffects {
-        SpellEffects { loader: FxLoader::new(fs, "spell-fx"), effects: Vec::new(), plays: 0, overlays: HashMap::new() }
+        SpellEffects { loader: FxLoader::new(fs, "spell-fx"), effects: Vec::new(), plays: 0, overlays: HashMap::new(), glows: Vec::new() }
     }
 
     /// What the effects held on `unit` do to the colours of its model, [`StateValue::DEFAULT`] for nothing. The client
@@ -482,6 +484,12 @@ impl SpellEffects {
     pub fn clear(&mut self) {
         self.effects.clear();
         self.overlays.clear();
+        self.glows.clear();
+    }
+
+    /// The glows of the effects on the units they hang on, as last advanced ([`crate::scene::Scene::set_unit_glows`]).
+    pub fn take_glows(&mut self) -> Vec<UnitGlow> {
+        std::mem::take(&mut self.glows)
     }
 
     /// Start an effect once its delay and `event_ms`, the time of the event it waits for, are over.
@@ -515,6 +523,10 @@ impl SpellEffects {
                 EffectCommand::End { cast } => {
                     self.effects.retain_mut(|e| e.cast != cast || e.run.as_mut().is_some_and(Run::end));
                 }
+                // `FUN_14071c2e0(0, 1)`.
+                EffectCommand::Cut { cast } => self.effects.retain_mut(|e| {
+                    e.cast != cast || e.play.duration_ms.is_none() && e.run.as_mut().is_some_and(Run::end)
+                }),
             }
         }
     }
@@ -585,7 +597,7 @@ impl SpellEffects {
         }
         let particles = runs().flat_map(|(_, r)| r.fx.draws(&r.sims, &r.layers, r.tint)).collect();
         let meshes = runs()
-            .filter(|(_, r)| r.fx.has_body() && !r.skin.is_empty())
+            .filter(|(_, r)| (r.fx.has_body() || r.fx.model().glows_on_holder()) && !r.skin.is_empty())
             .map(|(e, r)| EffectMeshDraw { outline: None,
                 id: e.id,
                 path: e.play.path.clone(),
@@ -597,6 +609,11 @@ impl SpellEffects {
                 lights: r.fx.lights(&r.layers, r.root, r.world, &r.skin),
             })
             .collect();
+        let glows = runs().filter(|(e, r)| e.world.is_none() && !r.skin.is_empty()).filter_map(|(e, r)| {
+            let skins = r.fx.holder_skin_values(&r.layers, e.play.item_slot != 0)?;
+            Some(UnitGlow { unit: e.play.unit, effect: e.id, skins })
+        });
+        self.glows = glows.collect();
         self.overlays = overlays;
         (particles, meshes)
     }
@@ -950,6 +967,19 @@ pub(crate) mod tests {
         let mut plain = Life::new(&ModelPlay { birth: false, ..play(None) }, &m);
         assert_eq!(plain.advance(100.0, &m), Some(1100));
         assert!(!plain.end(&m));
+    }
+
+    /// A crowd-control state's effects: one that lasts with it, one of its own time, one still to start.
+    #[test]
+    fn what_ends_leaves_a_timed_effect_and_what_is_cut_does_not() {
+        for (command, left) in [(EffectCommand::Stop { cast: 1 }, 2), (EffectCommand::Cut { cast: 1 }, 1)] {
+            let mut fx = SpellEffects { loader: FxLoader::idle(), effects: Vec::new(), plays: 0, overlays: HashMap::new(), glows: Vec::new() };
+            fx.add(1, play(None), 0.0, 0, None);
+            fx.add(1, play(Some(5000)), 0.0, 0, None);
+            fx.add(2, play(Some(5000)), 0.0, 0, None);
+            fx.apply(vec![command], |_, _| None);
+            assert_eq!(fx.effects.len(), left);
+        }
     }
 
     pub(crate) fn play(duration_ms: Option<u32>) -> ModelPlay {

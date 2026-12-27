@@ -41,7 +41,7 @@ const GAME_FORMULA: &str = "ClientData://DB/GameFormula.tbl";
 pub const HIT_RADIUS: f32 = 1.2;
 /// `Units::disposition`'s friendly, and the unit kinds that are players (a player and its ghost).
 const FRIENDLY: u32 = 2;
-const PLAYER_KINDS: [u32; 2] = [20, 23];
+pub(crate) const PLAYER_KINDS: [u32; 2] = [20, 23];
 
 /// The telegraph settings of the Options screen's Combat page.
 #[derive(Debug, Clone, PartialEq)]

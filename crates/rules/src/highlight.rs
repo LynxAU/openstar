@@ -24,19 +24,17 @@ pub const PULSE_COLOUR: [f32; 3] = [0.45, 0.35, 0.04];
 /// The pulse's phase, in radians a second (`0x140c47960`).
 const PULSE_RATE: f32 = 4.0;
 
-/// The strength of a hit of `amount` on a unit with `max_health`: the amount as a share of GameFormula 0x3BA's first
-/// percentage of the maximum health; below 1, that times the second percentage and at least the third; capped at 1.
-/// No hit for an amount or a maximum health of 0.
+/// The strength of a hit of `amount` (`DamageDescription.raw_damage`) on a unit with `max_health` (`FUN_14045e9e0`): the
+/// amount as a share of GameFormula 0x3BA's first percentage of the maximum health; below 1, that times the second
+/// percentage and at least the third, which a hit of 0 has too; capped at 1.
 ///
-/// This is `FUN_14045e9e0`'s strength, which it keeps in `unit + 0x35cc` with effect 0xFC. **PROVISIONAL**: it is
-/// used as the flash's strength (`unit + 0x35c8`), whose writer was not read.
+/// The client keeps it as the flash's strength (`unit + 0x35c8`) on the player's own unit and on what the player hits,
+/// and on every unit at `+ 0x35cc`, for effect 0xFC on one in stealth.
 pub fn hit_strength(formulas: &Formulas, amount: u32, max_health: u32) -> f32 {
-    if amount == 0 || max_health == 0 {
-        return 0.0;
-    }
     let [full, factor, floor] = [0, 1, 2].map(|i| formulas.float(HIT_FORMULA, i, HIT_PERCENTS[i]) / 100.0);
     let share = amount as f32 / (max_health as f32 * full);
-    let strength = if share < 1.0 { (share * factor).max(floor) } else { share };
+    // 0 of 0 is no number, and takes the floor as the client's comparisons do.
+    let strength = if share >= 1.0 { share } else { (share * factor).max(floor) };
     strength.min(1.0)
 }
 
@@ -52,7 +50,7 @@ pub struct Highlight {
 }
 
 impl Highlight {
-    /// Flash at `strength`. **PROVISIONAL**: a weaker hit during a stronger flash leaves it as it is.
+    /// Flash at `strength`; a weaker hit during a stronger flash leaves it as it is.
     pub fn hit(&mut self, strength: f32) {
         self.flash = self.flash.max(strength.clamp(0.0, 1.0));
     }
@@ -101,8 +99,8 @@ mod tests {
         // Below it, the share times 0.67, and no less than 0.33.
         assert!(near(hit_strength(&none, 80, 1000), 0.8 * 0.67));
         assert!(near(hit_strength(&none, 1, 1000), 0.33));
-        assert_eq!(hit_strength(&none, 0, 1000), 0.0);
-        assert_eq!(hit_strength(&none, 5, 0), 0.0);
+        assert!(near(hit_strength(&none, 0, 1000), 0.33) && near(hit_strength(&none, 0, 0), 0.33));
+        assert_eq!(hit_strength(&none, 5, 0), 1.0);
         // The table's row stands before the fallbacks: 6, 100 and 40 percent.
         let table = rows([6.0, 100.0, 40.0], 0.09);
         assert_eq!(hit_strength(&table, 60, 1000), 1.0);

@@ -10,7 +10,7 @@ use openstar_lua::openstar_wire::{
     UnitCombatState, UnitDeathState, UnitDestroy, UnitHealth, UnitProperties as UnitPropertiesMsg, UnitPropertyValue,
     UnitStatFloat, UnitStatInteger, UnitStatMax,
 };
-use openstar_lua::{stat, LuaRuntime, Units};
+use openstar_lua::{stat, EventArg, LuaRuntime, Units};
 
 fn int(stat: u8, v: u32) -> RegisterUnitEntries88 {
     RegisterUnitEntries88 { stat, body: RegisterUnitEntries88Body::Tag0(RegisterUnitEntries88Tag0 { value_0: v }) }
@@ -84,6 +84,32 @@ fn health_messages_split_by_player() {
     let u = units.get(0x10).unwrap();
     assert_eq!(u.health, 0);
     assert!(u.dead);
+}
+
+/// `FUN_1403da0b0`: what a fall (0x40) or the want of breath (0x200) took shows as damage of type 6 or 7 from nobody.
+#[test]
+fn a_fall_and_the_want_of_breath_show_what_they_took() {
+    let units = store();
+    register_player(&units);
+    units.set_player(Some(0x10));
+    let shown = |health, flags| {
+        units.drain_ui_events();
+        units.apply(&AnyMessage::PlayerHealth(PlayerHealth { unit_id: 0x10, health, flags }));
+        let events = units.drain_ui_events();
+        let shown: Vec<_> = events.iter().filter(|e| e.name == "DamageOrHealingDone").map(|e| e.args.clone()).collect();
+        (shown, events.iter().any(|e| e.name == "Breath_FlashEvent"))
+    };
+    let of = |kind, lost| {
+        let (none, whom) = (EventArg::Nil, EventArg::Unit(0x10));
+        let rest = [EventArg::Int(kind), EventArg::Int(lost), EventArg::Int(0), EventArg::Bool(false), EventArg::Str(String::new())];
+        [vec![none, whom], rest.to_vec()].concat()
+    };
+    assert_eq!(shown(800, 0), (vec![], false));
+    assert_eq!(shown(650, 0x40), (vec![of(6, 150)], false));
+    assert_eq!(shown(600, 0x200), (vec![of(7, 50)], true));
+    // Nothing lost shows nothing.
+    assert_eq!(shown(600, 0x40), (vec![], false));
+    assert_eq!(shown(700, 0x200), (vec![], true));
 }
 
 #[test]

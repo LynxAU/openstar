@@ -293,6 +293,8 @@ pub struct Units {
     pub(crate) buffs: RefCell<HashMap<u32, Vec<Buff>>>,
     /// The next buff id (`DAT_140c1e664`).
     pub(crate) next_buff_id: Cell<u32>,
+    /// The buff of the road the player is on, with their unit ([`Units::set_on_road`]).
+    pub(crate) road_buff: Cell<Option<(u32, u32)>>,
     /// Casts in flight by `casting_id` (`DAT_140c65b70 + 0x7a0`).
     pub(crate) casts: RefCell<HashMap<u32, Cast>>,
     /// Casts the local player asked for, by client cast id, until the server answers (0x07FD / 0x07FC).
@@ -301,6 +303,8 @@ pub struct Units {
     clock: Cell<u32>,
     /// Combat events since the host last drained them.
     pub(crate) events: RefCell<Vec<CombatEvent>>,
+    /// The damage and healing on its way ([`crate::hit`]).
+    pub(crate) hits: RefCell<crate::hit::Hits>,
     /// The properties a newly registered unit starts from (`UnitProperty2.defaultValue`).
     defaults: UnitProperties,
     pub(crate) units: RefCell<HashMap<u32, UnitState>>,
@@ -1114,10 +1118,12 @@ impl Units {
             tooltip_data: Default::default(),
             buffs: RefCell::new(HashMap::new()),
             next_buff_id: Cell::new(1),
+            road_buff: Cell::new(None),
             casts: RefCell::new(HashMap::new()),
             pending: RefCell::new(HashMap::new()),
             clock: Cell::new(0),
             events: RefCell::new(Vec::new()),
+            hits: RefCell::default(),
             defaults,
             units: RefCell::new(HashMap::new()),
             player: Cell::new(None),
@@ -1463,6 +1469,7 @@ impl Units {
 
     pub fn set_clock(&self, ms: u32) {
         self.clock.set(ms);
+        self.land_hits();
         self.expire_ready_check();
         self.expire_world_removal();
         self.expire_pending_game();
@@ -1477,6 +1484,7 @@ impl Units {
         self.update_loot_units();
         self.update_vacuum();
         self.update_walk_over();
+        self.update_exit();
     }
 
     /// The messages Lua calls asked to send since the last call, in order.
@@ -1491,12 +1499,6 @@ impl Units {
     /// The combat events since the last call.
     pub fn drain_events(&self) -> Vec<CombatEvent> {
         std::mem::take(&mut *self.events.borrow_mut())
-    }
-
-    /// Whether `Spell4Effects` row `effect_id` damages a unit's health: effect types 8, 12 and 33, the damage
-    /// types of [`Units::log_effect`] but 138, which damages shields alone.
-    pub fn effect_damages(&self, effect_id: u32) -> bool {
-        matches!(self.effect_timings.get(effect_id).effect_type, 8 | 12 | 33)
     }
 
     /// Cast `casting_id`, if it is in flight.
@@ -1563,7 +1565,9 @@ impl Units {
         self.drop_csi();
         self.units.borrow_mut().clear();
         self.casts.borrow_mut().clear();
+        self.hits.borrow_mut().clear();
         self.buffs.borrow_mut().clear();
+        self.road_buff.set(None);
         self.pending.borrow_mut().clear();
         self.vending.borrow_mut().stock.clear();
         self.loot.borrow_mut().clear();

@@ -417,7 +417,8 @@ cast art and the ready flash (§8), the prompt, the interrupt flash and the off-
   creature) or no runner is asked any more; the first whose `prerequisiteIdRunner` holds is shown (display `+0xe8`).
 - `Spell4Runner.tbl` gives the sprite, its tint and its speed `[table]`: 1 `sprAS_Prompt_Interrupt`, 2
   `sprAS_Prompt_Interrupt2`, 3 `sprAS_Prompt_Resource` (also the constructor's), 4 `sprAS_Prompt_Stealth`, 5
-  `sprActionBar_OrangeBorder`, 7 `sprAS_Prompt_Interrupt` again, for the tutorial quests' "use this ability".
+  `sprActionBar_OrangeBorder`, 7 `sprAS_Prompt_Interrupt` again, for the tutorial quests' "use this ability". The tints are white but that of 7, (0, 255, 0, 1), which
+  the renderer holds to twice the art's green (`window-drawing.md` §3).
 
 What the prerequisites ask `[table]`: a class resource to be high enough (an Esper's builders and finishers at full Psi
 Points, 4918; a Warrior's above 250; a Medic's four actuators out of combat), a buff of a proc (`15`: the Spellslinger's
