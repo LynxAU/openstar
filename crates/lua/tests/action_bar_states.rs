@@ -6,13 +6,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::openstar_rules::cast_rules::{CastRules, Runner, RunnerArt};
-use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
+use openstar_lua::openstar_rules::{EffectTimings, Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_ui::tree::ShortcutState;
 use openstar_lua::openstar_ui::{UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
     AbilityCharges, ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemAdd,
-    ItemLocation, ItemRecord, RegisterWorldUnit, SpellCooldown, SpellFinishWithReason, SpellStart,
+    ItemLocation, ItemRecord, ItemStackCount, RegisterWorldUnit, SpellCooldown, SpellEffectInfo, SpellFinish,
+    SpellFinishWithReason, SpellGo, SpellStart, SpellTargetInfo, UnitIndexedValue,
 };
+use openstar_lua::item::{ItemData, ItemDef, ItemSpecialRow};
 use openstar_lua::collectibles::{MountData, MountEffect};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
 use openstar_lua::targeting::PlayerMotion;
@@ -30,6 +32,11 @@ const BASH: (u32, u32) = (550, 5501);
 const GAMMA: (u32, u32) = (560, 5601);
 /// `Class.tbl` 4.
 const MEDIC: u32 = 4;
+/// An effect of type 90 that gives Mines three charges more.
+const MORE_MINES: u32 = 145891;
+/// A potion and the spell it casts.
+const POTION: u32 = 4000;
+const DRINK: u32 = 5701;
 const IN_STEALTH: u32 = 13653;
 const STEALTH_PROMPT: u32 = 4;
 
@@ -46,6 +53,7 @@ impl UiFiles for Files {
                 <Control Class="ActionBarButton" Name="Bolster" ContentType="LASBar" ContentId="4"/>
                 <Control Class="ActionBarButton" Name="Bash" ContentType="LASBar" ContentId="5"/>
                 <Control Class="ActionBarButton" Name="Gamma" ContentType="LASBar" ContentId="6"/>
+                <Control Class="ActionBarButton" Name="Potion" ContentType="GCBar" ContentId="27"/>
             </Form></Forms>"#
                 .to_vec()
         })
@@ -77,6 +85,7 @@ impl Bar {
             (BASH.1, SpellCast { target_type: 2, ..spell(BASH) }),
             (GAMMA.1, SpellCast { target_type: 2, innate_costs: [(18, 1), (0, 0)], ..spell(GAMMA) }),
             (MINES.1, SpellCast { charges: [2, 10_000, 1], ..spell(MINES) }),
+            (DRINK, SpellCast { base_id: 570, tier: 1, ..Default::default() }),
         ]);
         for (base, id) in [STRIKE, HEAL, MINES, GHOSTLY, BOLSTER, BASH, GAMMA] {
             spells.add_tier(base, 1, id);
@@ -101,9 +110,12 @@ impl Bar {
         spells.cast_rules.set_runner_art(STEALTH_PROMPT, art);
         let mut stealth = PrerequisiteRow::default();
         stealth.entries[0] = PrerequisiteEntry { kind: 116, comparison: 1, ..Default::default() };
+        let mut timings = EffectTimings::default();
+        timings.add_bonus_charges(MORE_MINES, MINES.0, 3);
         let units = Rc::new(
             Units::new(Formulas::from_rows([]))
                 .with_spells(spells)
+                .with_effect_timings(timings)
                 // Strike also calls a mount (its effect of type 36), for the depth of water that refuses one.
                 .with_mounts(MountData { effects: HashMap::from([(STRIKE.1, MountEffect::default())]), ..Default::default() })
                 .with_class_resources(HashMap::from([(MEDIC, [5, 18, 18, 18, 18, 18, 0, 16])]))
@@ -139,6 +151,11 @@ impl Bar {
         let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
         rt.attach_ui(Rc::clone(&tree), Rc::new(RefCell::new(UiResources::empty())), Rc::new(Files));
         rt.attach_units(Rc::clone(&units));
+        rt.attach_items(Rc::new(ItemData {
+            items: HashMap::from([(POTION, ItemDef { icon: "Icon".into(), special: 1, ..Default::default() })]),
+            specials: HashMap::from([(1, ItemSpecialRow { spell_on_activate: DRINK, ..Default::default() })]),
+            ..Default::default()
+        }));
         rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
         rt.exec("Test", "t.lua", br#"W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/T.xml"), "Main", nil, {})"#).unwrap();
         units.set_clock(1000);
@@ -372,4 +389,138 @@ fn a_cost_in_the_classes_own_vital_is_paid_from_its_resource() {
     // No class of another vital is refused for it.
     bar.units.update(PLAYER, |u| (u.class_id, u.resources[1]) = (MEDIC + 1, 0.0));
     assert_eq!(bar.look("Gamma"), LIT);
+}
+
+/// `FUN_1403b2240`: a unit with counter 6 of 0x08F4 cannot be a target; the player lets go of one that turns so.
+#[test]
+fn an_invulnerable_target_refuses_what_is_cast_at_it() {
+    let bar = Bar::new();
+    let counter = |unit_id, index, value| {
+        bar.units.apply(&AnyMessage::UnitIndexedValue(UnitIndexedValue { unit_id, index, value }));
+    };
+    let target = || bar.units.update(PLAYER, |u| u.target = FOE);
+    bar.units.set_unit_positions([(FOE, [10.0, 0.0, 0.0])].into_iter());
+    target();
+    assert_eq!(bar.look("Heal"), LIT);
+    bar.units.drain_requests();
+    counter(FOE, 6, 1);
+    assert_eq!(bar.units.player_target(), 0);
+    assert!(matches!(&bar.units.drain_requests()[..], [ClientRequest::Target(t)] if t.target_unit_id == 0));
+    // Targeted again it stays so, and the press is kept back.
+    target();
+    assert_eq!((bar.look("Heal"), bar.look("Strike")), (DARK, LIT), "one round its caster does not ask");
+    assert_eq!(bar.press(1), 0);
+    counter(FOE, 6, 2);
+    assert_eq!(bar.units.player_target(), FOE, "it was invulnerable before");
+    counter(FOE, 6, 0);
+    assert_eq!(bar.look("Heal"), LIT);
+    // What the player is immune to stops no spell of theirs, and an index past the 24 is left alone.
+    counter(PLAYER, 6, 1);
+    counter(FOE, 24, 1);
+    assert_eq!((bar.look("Heal"), bar.look("Bolster"), bar.look("Strike")), (LIT, LIT, LIT));
+}
+
+#[test]
+fn a_target_on_a_taxi_cannot_be_one() {
+    let bar = Bar::new();
+    let taxi = 3;
+    bar.units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: taxi, ..Default::default() }));
+    bar.units.update(PLAYER, |u| u.target = FOE);
+    bar.units.set_unit_positions([(FOE, [10.0, 0.0, 0.0])].into_iter());
+    bar.units.update(FOE, |u| u.riding = (taxi, 0, 0));
+    bar.units.update(taxi, |u| u.kind = 7);
+    assert_eq!(bar.look("Heal"), LIT, "a mount is no taxi");
+    bar.units.update(taxi, |u| u.kind = 9);
+    assert_eq!(bar.look("Heal"), DARK);
+}
+
+/// `FUN_1403b43f0`: the target's counters against a school of spells.
+#[test]
+fn a_target_immune_to_the_school_darkens_the_spell() {
+    let bar = Bar::new();
+    let counter = |index, value| {
+        bar.units.apply(&AnyMessage::UnitIndexedValue(UnitIndexedValue { unit_id: FOE, index, value }));
+    };
+    bar.units.update(PLAYER, |u| u.target = FOE);
+    bar.units.set_unit_positions([(FOE, [10.0, 0.0, 0.0])].into_iter());
+    // Against spells of school 0 that help: this one harms.
+    counter(10, 1);
+    assert_eq!(bar.look("Heal"), LIT);
+    counter(7, 1);
+    assert_eq!(bar.look("Heal"), DARK);
+    assert_eq!(bar.units.player_target(), FOE);
+}
+
+/// `FUN_1405da3f0`: an effect of type 90 on the player raises the most charges an ability has while it lasts.
+#[test]
+fn an_effect_gives_an_ability_more_charges() {
+    let bar = Bar::new();
+    let charges = |charges| {
+        bar.units.apply(&AnyMessage::AbilityCharges(AbilityCharges { spell4_base_id: MINES.0, charges }));
+        bar.state("Mines").count
+    };
+    let gives = |casting_id, unit_id, duration_ms| {
+        let caster_unit_id = PLAYER;
+        let start = SpellStart { casting_id, spell4_id: BASH.1, caster_unit_id, ..Default::default() };
+        bar.units.apply(&AnyMessage::SpellStart(start));
+        let effect = SpellEffectInfo {
+            spell4_effect_id: MORE_MINES,
+            effect_instance_id: casting_id,
+            duration_ms,
+            ..Default::default()
+        };
+        let targets = vec![SpellTargetInfo { unit_id, effects: vec![effect], ..Default::default() }];
+        bar.units.apply(&AnyMessage::SpellGo(SpellGo { casting_id, targets, ..Default::default() }));
+    };
+    assert_eq!(charges(5), "2");
+    gives(1, FOE, 0);
+    assert_eq!(charges(5), "2", "another's is not the player's");
+    gives(2, PLAYER, 0);
+    assert_eq!(charges(9), "5");
+    bar.units.apply(&AnyMessage::SpellFinish(SpellFinish { casting_id: 2, ..Default::default() }));
+    assert_eq!(charges(9), "2");
+    // One with a length ends by itself.
+    gives(3, PLAYER, 4000);
+    assert_eq!(charges(9), "5");
+    bar.units.set_clock(5000);
+    assert_eq!(charges(9), "2");
+}
+
+/// The potion's button is an item shortcut: how many the player holds, and the cooldown of the item's spell.
+#[test]
+fn the_potion_shows_how_many_are_left_and_its_cooldown() {
+    let bar = Bar::new();
+    let add = |item_guid, slot, stack_count| {
+        let location = ItemLocation { location: 1, slot };
+        let item = ItemRecord { item_guid, item_id: POTION, location, stack_count, ..Default::default() };
+        bar.units.apply(&AnyMessage::ItemAdd(ItemAdd { item, ..Default::default() }));
+    };
+    let cooldown = |name: &str| {
+        let mut out = None;
+        bar.tree.borrow_mut().for_each_window_mut(|_, w| {
+            if w.name == name {
+                out = Some((w.shortcut_cooldown.gone, w.shortcut_cooldown.text.clone()));
+            }
+        });
+        out.unwrap()
+    };
+    assert_eq!(bar.state("Potion").count, "", "none chosen");
+    add(20, 0, 7);
+    add(21, 3, 5);
+    let choose = format!("require 'GameLib' assert(GameLib.SetShortcutPotion({POTION}))");
+    bar.rt.exec("Test", "p.lua", choose.as_bytes()).unwrap();
+    let s = bar.state("Potion");
+    assert_eq!((s.count.as_str(), s.refused), ("12", false));
+    assert_eq!(cooldown("Potion"), (0.0, String::new()));
+    let m = ItemStackCount { item_guid: 20, stack_count: 6, ..Default::default() };
+    bar.units.apply(&AnyMessage::ItemStackCount(m));
+    bar.cooldown(1, DRINK, 40_000);
+    bar.units.set_clock(11_000);
+    assert_eq!(bar.state("Potion").count, "11");
+    assert_eq!(cooldown("Potion"), (0.25, "30s".to_owned()));
+    assert_eq!(cooldown("Strike"), (0.0, String::new()));
+    bar.cooldown(1, STRIKE.1, 8000);
+    bar.units.set_clock(13_000);
+    bar.state("Strike");
+    assert_eq!(cooldown("Strike"), (0.25, "6s".to_owned()));
 }

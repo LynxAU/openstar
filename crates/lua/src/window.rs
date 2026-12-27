@@ -329,7 +329,12 @@ pub(crate) fn update_action_buttons(lua: &Lua) {
             },
             None => ShortcutState::default(),
         };
-        let shown = shortcut.as_ref().and_then(|(u, s)| Some(u.shown_cooldown(s.spell4_id?))).unwrap_or_default();
+        let item = shortcut.as_ref().and_then(|(_, s)| s.item);
+        if let Some(item) = item {
+            w.shortcut_state.count = item.count.to_string();
+        }
+        let of = shortcut.as_ref().and_then(|(u, s)| Some((*u, s.spell4_id.or(item.and_then(|i| i.spell4_id))?)));
+        let shown = of.map(|(u, spell)| u.shown_cooldown(spell)).unwrap_or_default();
         w.shortcut_cooldown = ShortcutCooldown {
             gone: shown.fraction,
             global: shown.global,

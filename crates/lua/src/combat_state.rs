@@ -1,6 +1,7 @@
 //! Combat state around the casts: tagging, health limits, crowd control, threat and the local player's
 //! cooldowns. Each handler cites the client function or spec it mirrors (`spec/protocol/_COMBAT.md`).
 
+use openstar_rules::cast_rules::{IMMUNITIES, INVULNERABLE};
 use openstar_rules::creature::effective_level;
 use openstar_rules::screen_effect::{ScreenChange, Wanted, CC_BLIND};
 use openstar_rules::CcHold;
@@ -113,6 +114,16 @@ impl Units {
             AnyMessage::UnitThreatEntry(m) => {
                 self.update(m.unit_id, |u| set_aggro(&mut u.aggro, m.other_unit_id, m.aggro_value));
             }
+            // 0x1403ed7a3: the counter, and a unit that turns invulnerable is the player's target no more.
+            AnyMessage::UnitIndexedValue(m) if usize::from(m.index) < IMMUNITIES => {
+                let index = usize::from(m.index);
+                let mut before = 0;
+                self.update(m.unit_id, |u| before = std::mem::replace(&mut u.immunities[index], m.value));
+                if index == INVULNERABLE && before == 0 && m.value != 0 && self.player_target() == m.unit_id {
+                    self.target_unit(0);
+                }
+            }
+            AnyMessage::UnitIndexedValue(_) => {}
             AnyMessage::TargetThreatList(m) => self.threat_list(m.unit_id, &m.threat_unit_ids, &m.threat_values),
             AnyMessage::SpellCooldown(m) => self.set_cooldown(m.r#type, m.spell4_id, m.cooldown_id, m.duration_ms),
             // FUN_14046b440.

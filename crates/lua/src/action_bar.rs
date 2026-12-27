@@ -704,7 +704,7 @@ impl Units {
             return self.gc_bar(content_id);
         }
         let spell4_id = self.button_shortcut_spell(content_type, content_id)?;
-        Some(crate::gc_bar::Builtin { spell4_id: Some(spell4_id), icon: self.spells.icon(spell4_id).to_owned() })
+        Some(crate::gc_bar::Builtin { spell4_id: Some(spell4_id), icon: self.spells.icon(spell4_id).to_owned(), item: None })
     }
 
     /// The controlled unit's target, 0 for none.

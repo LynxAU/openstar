@@ -70,6 +70,8 @@ pub struct GcBar {
     spell: [u32; BUILTINS],
     /// Each built-in's icon string (`+0x10`).
     icon: [String; BUILTINS],
+    /// What the potion's item shows, while the player holds any.
+    potion: Option<ItemShown>,
 }
 
 impl Default for GcBar {
@@ -78,6 +80,7 @@ impl Default for GcBar {
             spell: [0; BUILTINS],
             // `FUN_1405b3270` copies each command's icon into its icon string.
             icon: std::array::from_fn(|i| crate::game_command::fixed_icon(i as u32).to_owned()),
+            potion: None,
         }
     }
 }
@@ -97,6 +100,16 @@ pub fn is_modelled(id: i32) -> bool {
 pub struct Builtin {
     pub spell4_id: Option<u32>,
     pub icon: String,
+    /// An item shortcut's item.
+    pub item: Option<ItemShown>,
+}
+
+/// What a button shows of its item shortcut (type 1): how many the player holds (`FUN_1403ae990`) and the spell the item
+/// casts, whose cooldown it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemShown {
+    pub count: u32,
+    pub spell4_id: Option<u32>,
 }
 
 impl Units {
@@ -108,7 +121,8 @@ impl Units {
         let bar = self.gc_bar.borrow();
         let i = id as usize;
         let spell = (i != POTION && bar.spell[i] != 0).then_some(bar.spell[i]);
-        Some(Builtin { spell4_id: spell, icon: bar.icon[i].clone() })
+        let item = bar.potion.filter(|_| i == POTION);
+        Some(Builtin { spell4_id: spell, icon: bar.icon[i].clone(), item })
     }
 
     /// The `Spell4` id bound to built-in `id`, 0 for none.
@@ -224,15 +238,18 @@ pub(crate) fn refresh(lua: &Lua, units: &Units, id: i32) {
 /// `FUN_14077fce0`: the potion built-in takes the potion shortcut's item (`FUN_1405c7ad0`), then `FUN_1405c8ec0`'s
 /// item case: while the player holds the item in locations 0, 1, 8 or 9 (`FUN_1403ac840` with 0x303) and it has an
 /// `Item2` row (`FUN_140444550`), the icon string becomes the item's icon (`FUN_1400b5df0`, `+0x1e8`) when that is
-/// not empty. Otherwise it keeps the icon it had. **PROVISIONAL**: the item's spell (`FUN_1405c8600`) is not
-/// consulted, and `+0x144` is taken as clear.
+/// not empty. Otherwise it keeps the icon it had. The button also shows how many the player holds and the cooldown of the
+/// item's spell ([`ItemShown`]). **PROVISIONAL**: what refuses the item does not show, and `+0x144` is taken as clear.
 fn refresh_potion(lua: &Lua, units: &Units) {
+    units.gc_bar.borrow_mut().potion = None;
     let item = units.shortcut_potion.get();
-    if item == 0 || units.item_count(POTION_SCAN_MASK, item) == 0 {
+    let count = units.item_count(POTION_SCAN_MASK, item);
+    if item == 0 || count == 0 {
         return;
     }
     let data = crate::item::data(lua);
     let Some(def) = data.items.get(&item) else { return };
+    units.gc_bar.borrow_mut().potion = Some(ItemShown { count, spell4_id: crate::bag_window::use_spell(units, &data, def) });
     if !def.icon.is_empty() {
         units.gc_bar.borrow_mut().icon[POTION] = def.icon.clone();
     }
@@ -362,5 +379,7 @@ mod tests {
         add_item(&u, 1, 0, POTION_ITEM);
         assert_eq!(icon(&lua, &u, 27), "IconSprites:Icon_Potion");
         assert_eq!(u.gc_bar(27).unwrap().spell4_id, None);
+        assert_eq!(u.gc_bar(27).unwrap().item, Some(ItemShown { count: 1, spell4_id: None }));
+        assert_eq!(u.gc_bar(26).unwrap().item, None);
     }
 }
