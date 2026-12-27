@@ -91,6 +91,10 @@ impl Tokens for GameTokens<'_> {
     fn bind_point(&self) -> Option<String> {
         self.units.bind_point_name().map(str::to_string)
     }
+
+    fn over_communicator(&self) -> bool {
+        self.units.dialog_comm_creature() != 0 || self.units.communicator.borrow().making_text
+    }
 }
 
 /// The number after `name` in `prop` ("data03", "lasData09ms"), below `limit` (vtable `+0xb8`).

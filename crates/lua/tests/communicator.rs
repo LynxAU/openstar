@@ -356,6 +356,25 @@ fn text_message(text_id: u32) -> AnyMessage {
     })
 }
 
+/// `$?c` gives its first part while a 0x073A's text is being made (or the dialog is open), else its second.
+#[test]
+fn a_texts_communicator_choice_knows_it_is_told_over_the_communicator() {
+    let text: openstar_lua::communicator::TextLookup =
+        std::sync::Arc::new(|id| (id == 101).then(|| "See you $?c/over the comm/here;.".to_string()));
+    let called = CommRow { flags: 1, text: "See you $?c/over the comm/here;.".into(), ..row(1) };
+    let data = CommunicatorData::new(vec![called], HashMap::new(), HashMap::new()).with_text(text);
+    let units = world(Vec::new()).with_communicator(data);
+    let said = |units: &Units| match events(units).pop().unwrap().1.remove(2) {
+        EventArg::Str(s) => s,
+        other => panic!("not a text: {other:?}"),
+    };
+    units.apply(&text_message(101));
+    assert_eq!(said(&units), "See you over the comm.");
+    // A row's text is made before any dialog shows it.
+    units.apply(&message(1, false));
+    assert_eq!(said(&units), "See you here.");
+}
+
 #[test]
 fn communicator_text_shows_rowless_spam() {
     let units = world(Vec::new());
