@@ -79,7 +79,9 @@ Each piece goes to the renderer's `+0xe8` as a texture rect, the rect it maps to
   size is skipped.
 - `+0x38` clear: the piece maps to a rect **of the piece's own size** at the place's top left, and the area is still
   the whole place. So the piece is drawn unscaled. Where the place is larger the piece repeats, starting at the top
-  left, and the last tile is cut; where it is smaller the piece is cut.
+  left, and the last tile is cut; where it is smaller the piece is cut. The renderer (`FUN_140286030`) gives the shader the piece's
+  corner and size in the texture and the inverse of the size, to take the coordinate modulo the piece with, and the piece less
+  half a texel on each side, to keep it in.
 
 `+0x38` is the frame's `Stretchy`, and a frame without the attribute tiles. The sheets write only `Stretchy="1"` (6901
 of the 7484 frames) or leave it out (583); none has `"0"` `[data]`. Two of those without it in the real client:
@@ -92,8 +94,6 @@ of the 7484 frames) or leave it out (583); none has `"0"` `[data]`. Two of those
 
 **PROVISIONAL**
 
-- The repeating itself happens inside the renderer's `+0xe8`, which is not read. It is concluded from its arguments
-  and the captures above.
 - An `<AutoButton>` never has `Stretchy`, and Openstar stretches its pieces (`FUN_1401054f0`, which builds its
   frames, is not read for `+0x38`).
 
@@ -146,7 +146,7 @@ The part of a text is the renderer's `+0xe8`: 0, but 1 while the outline or shad
 The Stalker's `CenterMeterText` stands before `Base` in its form, at the depth that the pictures in `Base` have, and shows over
 them. (Its `NewControlDepth` of 1 raises what comes after it just as much.)
 
-`FUN_1400d0a00` raises the depth by twice the window's `+0x2a0` (`NewControlDepth`), **then** saves the state, draws
+`FUN_1400d0a00` raises the depth by twice the window's `+0x2a0` (`NewControlDepth`, 0 when below; `0x1400f732d..0x1400f7370`), **then** saves the state, draws
 the window and its children, and restores it `[code]`. The parent saves only the clip (mask 2) around each child. So a
 window's own raise stays for the siblings after it, and their raises add up, until the parent restores its state; what
 is raised inside the window is undone. A window that is hidden or fully transparent returns before the raise.
@@ -179,7 +179,6 @@ far they are raised. All three show in the real client `[capture]`:
 
 **PROVISIONAL**
 
-- `+0x2a0` is taken as `NewControlDepth`.
 - Pictures of equal depth are drawn in the order they come, where the client goes by the state at `+0x40` and by the texture's
   address.
 - Openstar has one group of pixies and draws the second group of adornments with the first. The raises inside the

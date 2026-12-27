@@ -70,13 +70,15 @@ This document specifies how the unmodified WildStar client executes, reports, re
 
 All rules are derived from read-only inspection of `WildStar64.exe` (Build 16042) and the client's binary `.tbl` tables. Confidence tags follow [README.md](README.md#1-confidence-marks--provenance-boundary).
 
+**In Openstar**: the evade dash and the knockdown break (§3.4) are built, and other units move by `0x0638`. The spell effects that move the player themselves (`effectType 3` and `142`: §2, §3.1 to §3.3) are not.
+
 ---
 
-## 1. Protocol Audit & Movement Authority Split `[code]`
+## 1. Messages & Movement Authority Split `[code]`
 
-### 1.1 Protocol Audit Summary `[code]`
+### 1.1 The Messages Involved `[code]`
 
-Auditing the message registry (`FUN_14006c290`), the world packet dispatcher (`FUN_1403ec6a0`), and `protocol/` establishes the complete set of wire messages involved in forced movement:
+The complete set of wire messages involved in forced movement (message registry `FUN_14006c290`, world packet dispatcher `FUN_1403ec6a0`):
 
 | Opcode | Direction | Spec | Role in Forced Movement |
 |---|---|---|---|
@@ -87,10 +89,10 @@ Auditing the message registry (`FUN_14006c290`), the world packet dispatcher (`F
 | `0x0635` | C2S | [0x0635-ControlAck.md](../protocol/0x0635-ControlAck.md) | Client acknowledgement sent when `0x0636` or `0x0639` toggles local control (`FUN_14057aa10`, `FUN_14057ab40`) `[code]`. |
 | `0x00DE` | C2S | [0x00DE-Dash.md](../protocol/0x00DE-Dash.md) | Notifies the server (`direction` `1..4`: `1` Forward, `2` Backward, `3` Left, `4` Right) when the local player starts a double-tap / keybound Evade Dash (`FUN_14039eff0`); physics still stream via `0x0637` `[code]`. |
 | `0x015C` | C2S | [0x015C-KnockdownBreak.md](../protocol/0x015C-KnockdownBreak.md) | Notifies the server (`direction` `1..4`: `1` Forward, `2` Backward, `3` Left, `4` Right) when a knocked-down player triggers a prone breakout roll (`FUN_14039f600`); physics stream via `0x0637` `[code]`. |
-| `0x081A` | S2C | [0x081A-SplineCreate.md](../protocol/0x081A-SplineCreate.md) | **Newly specced:** registers a server-authored dynamic spline (`spline_id >= *(u32 *)(world + 0x7ab0)`) in `world + 0x7ac0` (`FUN_140633d80`) for `EntityCommand` types `5, 6, 16, 17` `[code]`. |
-| `0x081B` | S2C | [0x081B-SplineCloneOffset.md](../protocol/0x081B-SplineCloneOffset.md) | **Newly specced:** clones a static or dynamic spline with an `(offset.x, offset.z)` shift and per-node `Y` heights (`FUN_140633fe0`) `[code]`. |
-| `0x081C` | S2C | [0x081C-SplineDestroy.md](../protocol/0x081C-SplineDestroy.md) | **Newly specced:** destroys a dynamic spline in `world + 0x7ac0` (`FUN_1406342a0`) `[code]`. |
-| `0x081D` | C2S | [0x081D-SplineKeepAliveQuery.md](../protocol/0x081D-SplineKeepAliveQuery.md) | **Newly specced:** reports dynamic splines cached `>= 900,000` ms every `600,000` ms (`FUN_140634390`) `[code]`. |
+| `0x081A` | S2C | [0x081A-SplineCreate.md](../protocol/0x081A-SplineCreate.md) | Registers a server-authored dynamic spline (`spline_id >= *(u32 *)(world + 0x7ab0)`) in `world + 0x7ac0` (`FUN_140633d80`) for `EntityCommand` types `5, 6, 16, 17` `[code]`. |
+| `0x081B` | S2C | [0x081B-SplineCloneOffset.md](../protocol/0x081B-SplineCloneOffset.md) | Clones a static or dynamic spline with an `(offset.x, offset.z)` shift and per-node `Y` heights (`FUN_140633fe0`) `[code]`. |
+| `0x081C` | S2C | [0x081C-SplineDestroy.md](../protocol/0x081C-SplineDestroy.md) | Destroys a dynamic spline in `world + 0x7ac0` (`FUN_1406342a0`) `[code]`. |
+| `0x081D` | C2S | [0x081D-SplineKeepAliveQuery.md](../protocol/0x081D-SplineKeepAliveQuery.md) | Reports dynamic splines cached `>= 900,000` ms every `600,000` ms (`FUN_140634390`) `[code]`. |
 | `0x07FF` / `0x07F4` | S2C | [0x07FF-SpellStart.md](../protocol/0x07FF-SpellStart.md), [0x07F4-SpellGo.md](../protocol/0x07F4-SpellGo.md) | Deliver `Spell4VisualGroup` animations/VFX/SFX to all viewers and trigger `CSpellEffectForcedMove` (`3`) / `CSpellEffectVectorSlide` (`142`) **only** on the locally controlled target (`unit + 0xD50 != 0`) `[code]`. |
 | `0x087F` / `0x0881` | S2C | [0x087F-UnitCCStateSet.md](../protocol/0x087F-UnitCCStateSet.md), [0x0881-UnitTetherAnchor.md](../protocol/0x0881-UnitTetherAnchor.md) | Apply CC state flags/animations (`Knockdown` `8`, `Knockback` `16`, `Push` `17`, `Pull` `18`, `Position Switch` `19`, `Tether` `20`) and tether anchor leash `[code][table]`. |
 
@@ -188,7 +190,7 @@ Used by continuous vortex/conveyor fields such as Engineer *Portable Black Hole*
 
 ## 3. What the Caster's / Local Target's Own Client Expects (`0x0637`) `[code][table]`
 
-Yes — whenever the locally controlled unit (`unit + 0xD50 != 0`) executes a leap, dash, blink, or client-side knockback/pull, **the client moves itself immediately and reports the movement to the server via C2S [0x0637 ClientUnitCommands](../protocol/0x0637-ClientUnitCommands.md)** (`FUN_14057a190` -> `FUN_14057a2c0`, prefixed with `SetTime(clock + 2 * send_interval_ms)`). Each execution family emits a distinct `EntityCommand` batch:
+Whenever the locally controlled unit (`unit + 0xD50 != 0`) executes a leap, dash, blink, or client-side knockback/pull, **the client moves itself immediately and reports the movement to the server via C2S [0x0637 ClientUnitCommands](../protocol/0x0637-ClientUnitCommands.md)** (`FUN_14057a190` -> `FUN_14057a2c0`, prefixed with `SetTime(clock + 2 * send_interval_ms)`). Each execution family emits a distinct `EntityCommand` batch:
 
 ### 3.1 Family 1 — Instant Blink (`FUN_14039fb30`, Modes `0, 1, 2, 7, 8`) `[code]`
 
@@ -246,7 +248,7 @@ Neither Evade Dash (`Spell4 25293..25296` foot, `45648..45651` spaceship; `innat
 | Global cooldown | `SpellCoolDown` 114 (`250 ms`), started with the request ([global-cooldown.md](global-cooldown.md)) `[code][table]` | the same, but for a break the ability queue covers (317) `[code][table]` |
 | Local visual | Plays `GF 508` (`0x1fc`) = `Spell4VisualGroup 4912` -> `SV 5098` -> `VE 6306` (`ModelSequence 5437` `Cam_Dash_FWD`) `[code][table]` | Handled by `SetState` `0x8000` / `0x10000` prone-roll animations `[code][table]` |
 
-*(Erratum note: an earlier revision of the table above listed `1..4` as `Left, Right, Forward, Back` by assuming linear indexing into `GameFormula[419..422]` / `[477..480]`. In the binary, `FUN_14039ef50` (`0x00DE`), `FUN_14039f590` (`0x015C`), keybind cases `0xA2..0xA5` in `FUN_1404d7a10`, WASD double-tap handlers `FUN_1404d97a0..1404d9a10`, and `FUN_1403a25c0` (`0x1403a2933..0x1403a2971`) all map `1 = Forward, 2 = Backward, 3 = Left, 4 = Right`, matching [0x00DE-Dash.md](../protocol/0x00DE-Dash.md).)* `[code]`
+The directions do not index `GameFormula[419..422]` / `[477..480]` in order. `FUN_14039ef50` (`0x00DE`), `FUN_14039f590` (`0x015C`), keybind cases `0xA2..0xA5` in `FUN_1404d7a10`, WASD double-tap handlers `FUN_1404d97a0..1404d9a10`, and `FUN_1403a25c0` (`0x1403a2933..0x1403a2971`) all map `1 = Forward, 2 = Backward, 3 = Left, 4 = Right`, matching [0x00DE-Dash.md](../protocol/0x00DE-Dash.md) `[code]`.
 
 #### 3.4.1 Exact 3D Coordinate Frame, `"Left"` Convention & Omnidirectional Diagonal Dash `[code][table]`
 
@@ -324,14 +326,11 @@ move of a unit that breaks out as well. **So the break does not move the unit wh
 roll's state, its time running, and moves with what is left of it once the server has taken the state away (0x0880), from
 a standstill, as the first frame is past. The facing does not turn meanwhile either `[code]`.
 
-**PROVISIONAL**: read, not seen on the real client. Openstar's requests were checked on the test server on 2026-12-23
-(headless, a level 3 Mechari): an evade dash each way was answered with a cast of its spell and 100 less of resource 7,
-and `!where` gave the position it ended at. Knocked down by `Spell4` 27309 on itself, the break was refused by the
-client's own wait at first; 1 s later 0x015C was answered within 0.4 s by a cast of 28770 and 0x0880, and the rest of
-the dash moved the unit 2 m.
+**PROVISIONAL**: the checks and events above, and a break that outlasts its first frames under the knockdown, are read and
+not seen on the real client. The speeds, the states and the break's start from rest are (§3.4.2, item 3).
 
-Openstar: `openstar-rules` `dash` (directions, spells, speeds, bits), `openstar-lua` `dash` (the checks, events and
-requests), `play/dash.rs` and `play.rs` in the client; the headless `dash` command.
+**In Openstar**: `openstar-rules` `dash` (directions, spells, speeds, bits), `openstar-lua` `dash` (the checks, events and
+requests), `play/dash.rs` and `play.rs` in the client; the headless `dash` command. A spaceship's dashes are not built.
 
 ---
 
@@ -361,7 +360,7 @@ For creatures/NPCs (which have no controlling client), pulled/knocked-back NPCs,
 
 Use whenever an NPC or server-driven unit performs an arc move (`modes 10..15`, or `modes 3..6, 9` with `db4 > 0` or `db6 > 0`, such as Stormtalon's *Storm Leap* `35347` or Warrior *Leap* if synthesized server-side).
 
- In `FUN_1407820a0` / `FUN_140782150`, `CommandPosition7` (`SetPositionBallistic`) integrates:
+In `FUN_1407820a0` / `FUN_140782150`, `CommandPosition7` (`SetPositionBallistic`) integrates:
 $$\mathbf{v}_0 = \frac{\mathbf{p}_{\text{end}} - \mathbf{p}_{\text{start}}}{T} + \left(0,\, \frac{1}{2} g T,\, 0\right), \qquad \mathbf{p}(t) = \mathbf{p}_{\text{start}} + \mathbf{v}_0 t - \left(0,\, \frac{1}{2} g t^2,\, 0\right)$$
 over $t \in [0, T]$ where $T = \text{duration\_ms} \times 0.001\,\text{s}$. At midpoint $t = T/2$, the height above the chord $\frac{1}{2}(\mathbf{p}_{\text{start}} + \mathbf{p}_{\text{end}})$ is $H = \frac{1}{8} g T^2$. Matching `FUN_1405d6c10` (`0x1405d6dad..0x1405d6ddc`):
 $$\text{duration\_ms} = \text{dataBits03}, \qquad \text{gravity} = \begin{cases} \dfrac{8.0 \cdot \text{dataBits06}}{(\text{dataBits03} \times 0.001)^2} & \text{if } \text{dataBits06} \neq 0 \\ \text{dataBits04} & \text{otherwise} \end{cases}$$
@@ -408,7 +407,7 @@ Every frame (and immediately at the end of `0x0638` handler `FUN_14057a830`), th
 
 `SetStateDefault` (`FUN_140716610` -> evaluator `FUN_1407831b0`) inspects the unit's active position track (`*(unit + 0xf60 + 0x80)`):
 - When the active position track has `vtable->GetKind() == 6` (`SetPositionBallistic`, `0x140b73cb8`), `track->gravity > 0.0f` (`+0x60`), and `clock < track->end_time` (`+0x68`), `FUN_1407831b0` **clears bit `0x100` (Grounded) and sets bit `0x40` (Jumping/Airborne)** in `unit + 0x1070` `[code]`.
-- `FUN_14046cdc0` maps `!0x100 && 0x40` to jump sequences `166` (`Default_JumpStart`) -> `167` (`Default_JumpLoop`) (resolved per rig via `FUN_1401db470`). As soon as `clock >= track->end_time`, `FUN_140782150` detaches the ballistic track (`FUN_14079ab20`), `FUN_1407831b0` restores `0x100` (Grounded), and `FUN_14046cdc0` plays `159` (`Default_JumpLandStand`) or `160` (`Default_JumpLandRun`) `[code][table]`.
+- `FUN_14046cdc0` maps `!0x100 && 0x40` to jump sequences `166` (`Default_JumpStart`) -> `167` (`Default_JumpLoop`) (resolved per rig via `FUN_1401db470`). As soon as `clock >= track->end_time`, `FUN_140782150` detaches the ballistic track (`FUN_14079ab20`), `FUN_1407831b0` restores `0x100` (Grounded), and `FUN_14046cdc0` plays the landing: `159` `Default_JumpLand` or `160` `Default_JumpLand_Combat` to a stand, `266` `Default_JumpLand_Run` into a run ([locomotion.md](locomotion.md) §5.1) `[code][table]`.
 - Similarly, when a player's `0x0637` `SetPositionKeys` + `SetStateKeys` (`types 3 + 25`) batch is relayed via `0x0638`, `SetStateKeys` drives `unit + 0x1070` through the exact airborne (`0x40`) -> grounded (`0x100`) transitions recorded by `FUN_1407bbf40` `[code]`.
 
 ### 5.2 Dash, Roll, Charge & Knockdown `SetState` (`Type 24`) / Observer Side & Back Dash Contract `[code][table]`
@@ -416,7 +415,7 @@ Every frame (and immediately at the end of `0x0638` handler `FUN_14057a830`), th
 1. **Evade Dash & Knockdown Roll (`SetState` bits in `unit + 0x1070`, read by `FUN_14046cdc0` & `FUN_1405b5070`):**
    - `ModelSequence.tbl` has **no** separate `Dash2Left` or `Dash2Right` clips — only `7423` (`Default_Dash2Front_Start`, anim state `6` from `state & 0x1000`) and `7427` (`Default_Dash2Back_Start`, anim state `11` from `state & 0x2000`), plus `6652` (`Default_ProneRoll_Forwards_Start`, anim state `0x10` from `state & 0x8000`) and `6646` (`Default_ProneRoll_Backwards_Start`, anim state `0x12` from `state & 0x10000`) `[code][table]`. A body without the rolls, as the human male, falls back to the dashes (`ModelSequence.FallBackID`) `[data]`.
    - These states come before every other in `FUN_14046cdc0`, crowd control's idle included, and play in `ModelBonePriority` class 43 (45 on every bone). What follows depends on the gear when the bits clear, and on the ready stance (`FUN_140482370`): from `6`, a stand `7424` / ready `7425`, gear 4 or 5 `7426` / `7674`; from `0xb`, a stand `7428` / `7429`, a backward gear `7430` / `7675`; from `0x10` and `0x12` a stand `6653` and `6649`; any other goes straight to its loop `[code][table]`.
-   - A crowd control state that ends while the unit rolls or waits after it (`0x38000`) ends its visual effects by the handle's vtable `+0x28(0, 1)` instead of `+0x20` (`FUN_14045d9c0`). **PROVISIONAL**: taken to cut them off, so that the figure does not play the knockdown's `5440` (getting up) over the roll `[code]`.
+   - A crowd control state that ends while the unit rolls or waits after it (`0x38000`) ends its visual effects by the handle's vtable `+0x28(0, 1)` instead of `+0x20` (`FUN_14045d9c0`). That takes a sequence off its channel at once (`FUN_14071ab20`), so the figure does not play the knockdown's `5440` (getting up) over the roll; [0x0880](../protocol/0x0880-UnitCCStateRemove.md) has both ways `[code]`.
    - **How the client animates Side (`3` Left, `4` Right) and Back (`2` Backward) dashes (`FUN_1405b5070` at `0x1405b67d7..0x1405b7335`):**
      - `FUN_1405b5070` updates the unit's visual root yaw (`unit + 0x12c8`, driving model matrix `unit + 0x1240`) from Channel `3` (`move`, `unit + 0x1030`) **only when `(state & 0x0002) != 0` (`Moving`) and `‖move‖² >= 1e-4`** (`DAT_140c4a548`) `[code]`.
      - For **Left (`3`) and Right (`4`) dashes** (`state & 0x1000`): $\mathbf{f} \cdot \hat{\mathbf{m}} = 0 > -0.5$ (`DAT_140b7a228`), so `unit + 0x12c8` turns $\pm 90^\circ$ to face the world-space `move` vector, while `(state & 0x3000) != 0` (or `& 0x18000` for knockdown roll) **suppresses** the `7544`/`7545` (`Default_StrafeLeft`/`Right`) override (`0x1405b7264`). Consequently, the visual mesh turns $90^\circ$ sideways and plays `Default_Dash2Front_Start` (`7423`) along the side-dash vector while logical unit facing (`unit + 0x1140`) stays forward `[code][table]`.
@@ -428,7 +427,7 @@ Every frame (and immediately at the end of `0x0638` handler `FUN_14057a830`), th
      4. **At dash end (`t = +500 ms`)**: clear `0x1000`/`0x2000` by sending `SetState(0x0100)` + `SetMove(0, 0, 0)` + `SetVelocity(0, 0, 0)` (if stopping) or `SetState(0x0102)` + normal run `SetMove` (if continuing to move) `[code]`.
 2. **Track-Synthesized Velocity & Move (`SetVelocityDefaults` `10` + `SetMoveDefaults` `13`):**
    - Position track evaluators `FUN_140781010` (`SetPosition`), `FUN_1407811d0` (`SetPositionKeys`), `FUN_1407813d0` (`SetPositionPath`), `FUN_140781860`/`140781d90` (`SetPositionSpline`/`Chain`), and `FUN_140782150` (`SetPositionBallistic`) all output instantaneous `(pos, velocity, move_dir)` `[code]`.
-   - Pairing a position track with `SetVelocityDefaults` + `SetMoveDefaults` copies that synthesized velocity and unit move direction onto `unit + 0x1120` / `unit + 0x1130`, driving locomotion speed blending when `unit + 0x1070` has `0x100` (grounded) + `0x02` (locomotion gear search; see upcoming `rules/locomotion.md`), whereas omitting `0x02` (or setting `SetVelocity(0)` + `SetMove(0)`) slides the unit in its current idle/wound/CC pose (ideal for passive knockbacks and pulls!) `[code]`.
+   - Pairing a position track with `SetVelocityDefaults` + `SetMoveDefaults` copies that synthesized velocity and unit move direction onto `unit + 0x1120` / `unit + 0x1130`, driving locomotion speed blending when `unit + 0x1070` has `0x100` (grounded) + `0x02` (locomotion gear search; see [locomotion.md](locomotion.md) §3), whereas omitting `0x02` (or setting `SetVelocity(0)` + `SetMove(0)`) slides the unit in its current idle/wound/CC pose (ideal for passive knockbacks and pulls!) `[code]`.
 3. **Spell Visuals (`0x07FF` / `0x07F4`) & Crowd-Control Visuals (`0x087F`):**
    - Ability-specific leap/dash animations, weapon trails, ground dust, and sounds come from `Spell4.spell4VisualGroupId` delivered by `0x07FF` / `0x07F4` (`stageType 1` cast / `stageType 2` impact in `Spell4Visual.tbl`) `[code][table]`.
    - In `CCStates.tbl`, `CCState 8` (*Knockdown*) carries `VisualEffect 6501` (`priority = 103`), playing `ModelSequence 5438` (`Default_KnockDownToBack_Start`) -> `5439` (`Default_KnockDownToBack_Loop_Ground`) -> `5440` (`Default_KnockDownToBack_GetUp_Combat`) `[table]`.

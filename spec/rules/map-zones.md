@@ -39,8 +39,7 @@ tables:
 # Map Zones and GetCurrentZoneMap
 
 `GameLib.GetCurrentZoneMap([idHint])` (`0x1406fb130`) tells the zone map, minimap, quest tracker, taxi map,
-welcome window, zone completion and level-up addons which map zone the player is in. Openstar implements it in
-`crates/lua/src/map_zone.rs`.
+welcome window, zone completion and level-up addons which map zone the player is in.
 
 ## 1. The map-zone manager
 
@@ -124,7 +123,7 @@ z = (-32768 - 55.425625 / 2) + 55.425625 * hexY  (+ 55.425625 / 2 for an odd hex
 1. The scan runs over columns `[hex(x - r, z - r).x - 1, hex(x + r, z + r).x + 2)` and rows
    `[hex(x - r, z - r).y - 1, hex(x + r, z + r).y + 2)`, each with the hex of §2, clamped to the world's own
    range `DAT_140c7ce10..1c`, which `FUN_140940c00` computes the same way (`- 1`, `+ 2`) from the world's
-   corners `DAT_140c7ce20` / `ce28` and `ce30` / `ce38`. **PROVISIONAL:** the far corner is taken as `+32768`.
+   corners `DAT_140c7ce20` / `ce28` (-32768) and `ce30` / `ce38` (+32768, set at `0x140941099`).
 2. Rows outer, columns inner, a hex is added when its centre is strictly within `radius` of `pos` on x/z:
    `cx = 1.5 * w * hexX - 32768`, `cz = h * (hexX % 2 + 2 * hexY) - 32768`, with `w = DAT_140c7ac4c = 32` and
    `h = DAT_140c7cdf8 = w * 0.8660254` (set at `0x1409410c0`), `32768 = DAT_140c45098`.
@@ -225,15 +224,12 @@ calls `FUN_1403c93a0`: the `WorldLocation2` row (`radius` `+0x04`, `position0..2
 `+0x28`) must exist and be in the current world; then it returns whether the squared 3D distance from the player
 (world `+0x78`, position `+0x11e0`) is below `radius^2`. The player is read without a null check `[code]`.
 
-## 9. Openstar
+## 9. In Openstar
 
-- The client loads the tables in `crates/client/src/units.rs` (`map_zone_tables`). The headless host passes
+- `crates/lua/src/map_zone.rs` has the search and the natives. The client loads the tables in `crates/client/src/units.rs` (`map_zone_tables`). The headless host passes
   the player's position each frame (`Units::set_player_position`).
 - `GetZoneMap`, `GetZoneExplorationPercent` and `IsInLocation` are in the same module; 0x01B4 is applied by
-  `Units::apply_zone_exploration`. **PROVISIONAL:** `IsInLocation` answers false without a player, where the
-  client would read through a null player.
-- **PROVISIONAL:** the order of a world's zones in the shared index is taken as `ID` order. `rtZoneRewardTrack`
-  is not set, because there is no `RewardTrackLib` yet. The native returns nothing without a player unit.
-- Checked against the live server (2026-12-14): world 1387 at `(-3573, -985, -6072)` gives map zone 22 "Levian
-  Bay" (`LevianBay`, continent 8, `nWorldId` 1387), whose edges (then with 0 for the two statics of §4) `fWest -4384`,
-  `fNorth -7299.9`, `fEast -1728`, `fSouth -4694.9` contain the position.
+  `Units::apply_zone_exploration`. `IsInLocation` answers false without a player, where the client would read
+  through a null player.
+- **PROVISIONAL:** the order of a world's zones in the shared index is taken as `ID` order: how `FUN_140446360` fills
+  the list at `+0x70` is not read. `rtZoneRewardTrack` is not set. The native returns nothing without a player unit.

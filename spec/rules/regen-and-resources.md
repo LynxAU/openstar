@@ -36,7 +36,7 @@ This document specifies how the WildStar client (`WildStar64.exe` Build 16042) r
 
 Wire cross-references:
 - [0x0937-UnitHealth.md](../protocol/0x0937-UnitHealth.md) — discrete `CurrentHealth` / `MaxHealth` sync.
-- [0x0938-UnitStatInteger.md](../protocol/0x0938-UnitStatInteger.md) — discrete `ShieldCapacityMax` (`20`), `ShieldCurrent` (`21`), `AbsorbCurrent` (`22`), `InterruptArmor` (`8`), and integer vitals.
+- [0x0938-UnitStatInteger.md](../protocol/0x0938-UnitStatInteger.md) — discrete current shield (`20`), interrupt armor (`21`), current absorb (`22`) and healing absorb (`26`); their maxima come with [0x093D](../protocol/0x093D-UnitStatMax.md) but for the shield's, which is `prop[41]`.
 - [0x0935-UnitStatFloat.md](../protocol/0x0935-UnitStatFloat.md) — float vitals (Focus, Sprint, Class Resources `0..7`).
 - [0x093A-UnitProperties.md](../protocol/0x093A-UnitProperties.md) — `UnitProperty2` updates.
 
@@ -64,8 +64,8 @@ WildStar shields act as a secondary health buffer that intercepts a fixed percen
 
 | Stat / Property | Source | Player Default (`UnitProperty2`) | Creature Default (`CreatureLevel[101]`) | Meaning |
 |---|---|---:|---:|---|
-| `ShieldCapacityMax` | `prop[41]` & `0x0938` stat `20` | `0.0` (from equipped Shield item, `GF 548`) | `CreatureLevel[L].val41 * mults` | Maximum shield points |
-| `ShieldCurrent` | `0x0938` stat `21` (`vtable+0x70`) | Server-synced | Server-synced | Current shield points |
+| `ShieldCapacityMax` | `prop[41]` | `0.0` (from equipped Shield item, `GF 548`) | `CreatureLevel[L].val41 * mults` | Maximum shield points |
+| `ShieldCurrent` | `0x0938` stat `20` (`vtable+0x70`) | Server-synced | Server-synced | Current shield points |
 | `AbsorbCurrent` | `0x0938` stat `22` | `0` | `0` | Temporary absorb barrier |
 | `ShieldMitigationMax` | `prop[175]` (`+0xb3c`) | `0.0` (`0.50` / item-set via `GF 1260`) | **`0.50`** (`50%`) | Fraction of incoming damage routed to Shield while `ShieldCurrent > 0` |
 | `ShieldRegenPct` | `prop[176]` (`+0xb44`) | **`0.25`** (`25%` of max per tick) | **`0.05`** (`5%` of max per tick) | Fraction of `ShieldCapacityMax` restored per regen tick after reboot |
@@ -123,12 +123,12 @@ where `GF[1267].datafloat01 = 1.0`.
 - **Eligibility Check (`FUN_1404823c0`) `[code]`**:
   A spell is scaled by `prop[136]` if and only if at least one of its 5 spell classification/group tags at `*(int32 (*)[5])(spell descriptor + 0x198)` equals **`1`**, **`2`**, or **`7`**. `FUN_140568540` fills those five from `Spell4.spell4TagId00..04` (`Spell4 + 0xe4..0xf8`), each only when `Spell4Tag.tbl` has the row (`FUN_14023b640`); rows 1, 2 and 7 exist in build 16042 `[code][table]` (Assault, Support, and Utility LAS ability categories; gadgets, potions, and internal proc cooldowns without `1/2/7` ignore `prop[136]`).
 - **Cooldown Calculation Pipeline (`FUN_1405ea630`, `FUN_14046a810`, `FUN_14046a890`) `[code]`**:
-  1. Read base cooldown in milliseconds `cdMs = **(uint32 **)(spell + 0x38)`; a null pointer gives 0 before step 3. The record at `spell + 0x38` is `{ cooldown ms, cooldown id 0, 1, 2 }`: `FUN_14046a890` (target type 3) and `Spell:GetCooldownRemaining` (`FUN_1405ea720`) read words 1..3 as the spell's cooldown groups (`Spell4.spellCoolDownId00..02`), so word 0 is taken as `Spell4.spellCoolDown` `[code][table]`. Where the record is built was not traced, so that last step is **PROVISIONAL**; for the abilities checked (e.g. `Spell4` 35870: `spellCoolDown = 24000`, `spellCoolDownId00 = 175`, `SpellCoolDown[175].cooldownTime = 24000`) the two sources agree anyway.
+  1. Read base cooldown in milliseconds `cdMs = **(uint32 **)(spell + 0x38)`; a null pointer gives 0 before step 3. The record at `spell + 0x38` is `{ cooldown ms, cooldown id 0, 1, 2 }`, which `FUN_14055e180` fills from the `Spell4` row (`0x14055f238..0x14055f290`): `spellCoolDown` (`+0x24`), then those of `spellCoolDownId00..02` (`+0x12c..+0x134`) that are not 0, one after another, and 0 for the rest. `FUN_14046a890` (target type 3) and `Spell:GetCooldownRemaining` (`FUN_1405ea720`) read words 1 to 3 as the spell's cooldown groups `[code][table]`.
   2. If `FUN_1404823c0(spell) != 0`:
      $$\text{cdMs} = \text{uint32}\!\left(\text{float}(\text{cdMs}) \times \text{unit->prop}[136]\right)$$
   3. Apply active per-spell / per-group / per-cooldown-ID dynamic modifiers in `unit + 0x1610` (`FUN_14046a890`, matching target type `0=spellBaseId, 1=spell4Id, 2=spellGroup, 3=cooldownGroupId` and applying op `0 = min(orig, orig * val)`, `1 = cur * val`, `2 = clamp(cur + int(val), 0, INT_MAX)`, `3 = uint(val)`).
   4. Convert to seconds for UI display: `cdSec = float(cdMs) * 0.001`.
-  5. The CDR in step 2 is always the **local player's** (`world + 0x78`, `+0xa04`), and the binding returns 0 when there is no local player `[code]`. What fills the modifier list at `unit + 0x1610` (step 3) is not known.
+  5. The CDR in step 2 is always the **local player's** (`world + 0x78`, `+0xa04`), and the binding returns 0 when there is no local player `[code]`. The modifier list at `unit + 0x1610` (step 3) holds the unit's active effects of type 73, `ModifySpellCooldown` (`FUN_14046b7f0`; [global-cooldown.md](global-cooldown.md) §2).
 
 ---
 

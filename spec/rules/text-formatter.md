@@ -141,7 +141,7 @@ The condition picks a part from 0; past the end, the last one.
 | `g`, `g(arg)` | the argument's sex |
 | `p` | 0 in a group, 1 in an instance group, 2 in none |
 | `q` | 1 when the count is not 0 |
-| `c` | `[unproven]` a flag that is not identified |
+| `c` | 0 while the communicator's dialog is open (`0x140c7dc68`, the creature it shows, which `FUN_140554580` sets and an NPC's dialog clears) or the text of a 0x073A is being made (`0x140c7cd68`, `FUN_14043b880`), else 1 (the context's vtable `+0x88`, `0x1404de690`) `[code]` |
 
 ## 4. Tokens (`FUN_1400b8010`)
 
@@ -199,7 +199,7 @@ float of ms); then `tickTimeMs`, `durationMs`, `durationM`, `durationH`, `delayM
 |---|---|
 | `self` | a creature (`FUN_1404dc400`), blank without its row: its name, the faction `Creature2.factionId`, and the properties `faction`, `name` and `race` |
 | `target`, `player` | the local player (`FUN_1404db7e0`): name, sex, base faction, and the properties `faction`, `name`, `level` (the scaled level when there is one), `race` and `class` (`Race.tbl` / `Class.tbl`, `localizedTextIdNameFemale` for a female), `title`, `fulltitle` and `path` (texts 0x1b150..0x1b153) |
-| `quest`, `objectiveN` | the quest and its objectives, for callers that pass one; none of the natives below does |
+| `quest`, `objectiveN` | the quest and its objectives, for callers that pass one: an objective's description ([quests.md](quests.md) §4.2) and none of the natives below |
 
 | Native | Text and `self` |
 |---|---|
@@ -250,14 +250,13 @@ A click on a link (`FUN_140431a00`) reads its kind: `Location:<WorldLocation2 id
 Quest 3480's page in the Quest Log reads like the real client's: both creatures' names, "Ancient Tower" in the link's
 colour, and the reward items without their plural notes.
 
-
 On the test server a level 3 Stalker's Impale reads "Deal 140 physical damage to 2 foes and reduce the cooldown of
 Punish by 1.5 to 2.5s." from its `eff` and `spell` tokens, and its cost line "35 Suit Power". The numbers were not
 compared with the real client's.
 
 ## Open
 
-- What `$?c` asks.
+- Openstar always takes the second part of `$?c`.
 - The columns a creature argument's sex (`+0x15b & 3`) and race (`+0x15a`) come from; Openstar leaves both out, along
   with the player's `title` and the properties named after its race and path.
 - How the client reads the malformed closings some quest texts have (`< /text>`); Openstar takes them as `</text>`.

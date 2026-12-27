@@ -123,6 +123,8 @@ opacity is at least 1/255 are drawn from the head of the list:
 - That scene's light is not read. It is taken to have none: the models' materials are all glow, and row 2 (*BLK*) has a
   white texture and a black glow, so only without light is it black.
 - `UI\LowHPFX\LowHPFX.tex` and the models look as Openstar draws them; no capture of the real client was compared.
+- Openstar draws a model's submeshes in the order of their blend groups, where the client sorts its transparents, and leaves
+  out the models' particles (a few motes at the edges).
 
 ## 5. The colour they take, and the dead `[code]`
 

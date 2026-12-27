@@ -117,7 +117,7 @@ record table's nested data is measured from the end of the table, rounded up to 
 |---|---|---|---|
 | `0x2F8` | `0xA0` (160) | `FUN_14030c6a0` | **effects**: one per emitter or ribbon (§3) |
 | `0x308` | `0x50` (80) | `FUN_14030f4e0` | **force fields** the particles feel (§7.2) |
-| `0x318` | `0x190` (400) | `FUN_14030c7d0` | 400-byte records of animated tracks (`+0x10..+0x178`); `[unproven]` meaning, possibly lights |
+| `0x318` | `0x190` (400) | `FUN_14030c7d0` | the model's **lights** ([model-lights.md](model-lights.md) §1) |
 
 Verified against `Shock_Ball_BLE.m3` (missile and impact) and `Shock_BallBurst_BLU.m3`: 4, 8 and 4 effects; every
 track pointer resolves inside the file `[data]`.
@@ -688,7 +688,7 @@ multiplied by `cb0[20].rgb`. Alpha is not tinted. A spell's effect model takes i
 
 ### 9.4 Checked against the client
 
-Frida on the unmodified client (build 16042, in the world, casting): at `FUN_140315e90`'s entry the object's `+0x60`
+`[capture]` In the unmodified client (build 16042, in the world, casting), at `FUN_140315e90`'s entry the object's `+0x60`
 read 1.0 in most draws, else 2.0, 0.75, 1.2, 1.25, 1.75, 0.6, and values moving between 2.0 and 3.5; hardware write
 watchpoints on `+0x60` of new objects (after `FUN_14032f450`) caught `FUN_140317ec0` writing the constants and
 `FUN_140318b80` / `FUN_1403091c0` the moving ones, bound from `FUN_140313c20`. The models' `+0x38` tracks hold the same
@@ -726,8 +726,7 @@ the light above. Count and size agree (`weather.md` §7).
 - In the vertex shader: which way the corner UV's V runs on the screen (taken as down).
 - Emitter kind 1 (`FUN_140319e40`).
 - Ribbons: what §11.10 and §11.11 list.
-- The `0x318` records.
-- `VisualEffect.particle*` columns, and the wind.
+- `VisualEffect.particle*` columns but the tint (§9.3).
 
 ## 11. Ribbons
 
@@ -814,8 +813,7 @@ bytes the table leaves out are zero in all of them, `+0x3F8` apart. `[data]`
 the section's age (0 = birth, 1 = death): the points are tracks on the effect's timeline, evaluated first. Between two
 points the value is linear in the position; past the last point the last segment is extrapolated; two points at the
 same position give the later one's value; one point is a constant; with no points the section's value is left as it
-was. Ghidra lost the age argument of the calls; that it is `(life − remaining) / life`, the value computed just before
-them, is `[unproven]`.
+was. The age is `1 − remaining / life` (`0x14031f4a6`).
 
 **The data.** `[data]` All 34,712 `.m3` files; 606 models hold the 2,571 ribbons.
 
@@ -952,8 +950,8 @@ for cross-section 4, the render state of the effect's bone (bone `+0x06` → ins
 
 **Rounding turns off** (flag `0x8`), from the fourth birth after the switch goes on, when three are in the history. The
 bend is the sum of two angles between steps of the second point's path (index 1) through the last births and the
-current place: one between `newest − older` and `now − older`, the other, whose arguments Ghidra lost, by the
-zero-length tests around it between `older − newest` and `oldest − newest` `[unproven]`. In cross-section 0 a birth
+current place: one between `newest − older` and `now − older`, the other between `older − newest` and `oldest − newest`
+(`0x140320919..0x140320b4a`); a step without length gives 0. In cross-section 0 a birth
 writes only the history's index 0, though the history is sized by the point list, so index 1 keeps what its allocator
 (`FUN_1402626b0`, not read) left there: if that is 0 there is no bend, and the flag does nothing for the 379 trails of
 that kind that have it `[unproven]`. Then `n = ceil(bend × k)`, with `k` = 11.459156 (one
@@ -976,8 +974,8 @@ with `h00 = 2s³ − 3s² + 1`, `h01 = 3s² − 2s³`, `h10 = s³ − 2s² + s`,
 axis (its matrix's third row) with the tangent kind 1, else that of A − B. The points of cross-sections 1 to 3 are the
 point list through both bones, blended by `s` and moved so that their centre is `centre(s)`:
 `centre(s) − lerp(c_A, c_B, s) + lerp(p_A, p_B, s)`, `c` being `+0x18` and `p` the point through each bone. U starts at the oldest
-section's U less its distance from B × `+0x3B4`, through `fmod` (`FUN_1408fde98`, §7.4; the modulus is lost, 1 would
-leave the texture where it was `[unproven]`), and grows with the length. Colour, opacity and width come from the
+section's U less its distance from B × `+0x3B4`, through `fmod` by 1 (`FUN_1408fde98` at `0x1403202a4`, §7.4), which
+leaves the texture where it was, and grows with the length. Colour, opacity and width come from the
 curves at the fixed age of §11.2, so the chain does not fade over time; only the tracks and the on switch change it.
 The head is at A and the tail at B.
 
@@ -1027,8 +1025,9 @@ vector is 0 or they are parallel; `half = width × 0.5 × scale × f`; `o` = the
 | 2 | `centre + side × (half − o)` | 1 |
 
 `f` is 1, or with flag `0x2` the sine of the angle between the view and the direction. In mode 0 that is smoothed
-toward the neighbour's by a weight that falls exponentially with the time between them; its rate comes from a table
-(`DAT_140c42250`) that a setting (`*DAT_140c63750`) indexes; its first four entries are all 50.0 `[data]`.
+toward the neighbour's by a weight that halves with the time between them: `exp(−ln 2 × 50 × Δ)`, `Δ` the seconds between
+their remaining lives (`0x140324585..0x1403245cc`). The 50 comes from a table (`DAT_140c42250`, its first five entries all 50.0
+`[data]`) that a setting (`*DAT_140c63750`, at most `DAT_140c42240`, 1) indexes.
 
 **Cross-sections 1 to 4**: one vertex per point `p`: `centre + (p − w − centre) × width × scale`, with
 `w = (last point − first point) × wave` for wave kind 2, else 0. `V = share × +0x3B8`. Cross-section 3's points are
@@ -1038,9 +1037,10 @@ Catmull-Rom samples of the point list, `(list − 3) / (points − 1)` apart in 
 `0x20` the colour is `lerp(A, B, i / (points − 1))` (0, 0.5, 1 in cross-section 0), otherwise A.
 
 **The wave**: `sin(now ms × +0x468 + φ × +0x450) × +0x438`, with `φ` the section's remaining life ÷ life, × the length
-`+0x570` without flag `0x1000`. With flag `0x800` it is a weighted mean of three sines × `+0x438`; the three weights
-and the three factors come from six numbers of a generator seeded with the section's birth time, so a section keeps
-its own through its life. Which factor goes where in the sines' arguments is lost in the pseudocode `[unproven]`.
+`+0x570` without flag `0x1000`. With flag `0x800` it is a weighted mean of three sines × `+0x438`: of 2, 1.5 and 0.9 times
+that argument, each with a turn of its own added. The three weights, `rand(0, 1)`, and then the three turns, `rand(0, π)`, come
+from a generator seeded with the section's birth time, so a section keeps its own through its life; weights that add up to
+0 give no wave (`0x14032230e..0x1403224af`).
 Flags `0x2000` and `0x4000` multiply it by `saturate(distance / +0x480)`, the distance in metres from the head and
 from the tail (|ΔU| ÷ `+0x3B4`); with both, the smaller wave is kept.
 
@@ -1145,28 +1145,25 @@ depth write and `+0x150` the culling (none) `[unproven]`. Textures: t0 `+0x3C4`,
 
 ### 11.10 Not settled
 
-- `DAT_140c77870` (the ground probe's offset): a vector filled at run time, not in the file's data; and which setting
-  `*DAT_140c63750` is.
-- The second turning angle's arguments, the random wave's sine arguments and the curve samplers' age argument: lost in
-  the pseudocode; the instructions of `FUN_14031ee60`, `FUN_1403220c0` and `FUN_140323590` would settle them.
-- The modulus given to `0x1408fde98` (`fmod`). Read since and as taken: `0x1408fccb0` is `acos` (π/2 for a tiny
-  argument), `0x1401adf30` is the Catmull-Rom spline (weights `−t³/2 + t² − t/2`, `3t³/2 − 5t²/2 + 1`,
-  `−3t³/2 + 2t² + t/2`, `t³/2 − t²/2`), and slot 9 (`0x14032f870`) is active when the instance's `+0x5a0` and `+0x5a4`
-  and the object's `+0x178` are all not 0.
+- Which setting `*DAT_140c63750` is (§11.6).
 - `0x14031e150` is slot 8 (`+0x40`): it sets `+0x178` to its argument and `+0x540` to the clock (`+0x538`) less the
   interval (`+0x02`). Who calls it, and so when a ribbon is switched, is not read.
 - The device calls behind vtable `+0x150`, `+0x190` and `+0x198`.
 
-The textures' address modes are read since: each texture has its own sampler, by its record's flags
-(`spell-animation.md` §5.1). `[data]` The first texture of 839 ribbons that are not stretched wraps along U with a
-border along V, that of 110 wraps both ways, and that of 4 wraps along V alone. The 902 stretched ones have a border
-both ways.
+What the text above uses: `0x1408fccb0` is `acos` (π/2 for a tiny argument), `0x1401adf30` the Catmull-Rom spline (weights
+`−t³/2 + t² − t/2`, `3t³/2 − 5t²/2 + 1`, `−3t³/2 + 2t² + t/2`, `t³/2 − t²/2`), and slot 9 (`0x14032f870`) is active when the
+instance's `+0x5a0` and `+0x5a4` and the object's `+0x178` are all not 0. The ground probe's offset, `DAT_140c77870`, is
+(0, 1, 0, 0) (`0x1401a369f`).
 
-### 11.11 Openstar
+Each texture has its own sampler, by its record's flags (`spell-animation.md` §5.1). `[data]` The first texture of 839
+ribbons that are not stretched wraps along U with a border along V, that of 110 wraps both ways, and that of 4 wraps
+along V alone. The 902 stretched ones have a border both ways.
+
+### 11.11 In Openstar
 
 `crates/client/src/ribbons.rs` moves the ribbons and lays their vertices, `scene/ribbon_pass.rs` with `ribbon.wgsl`
-draws them, among the particles and in the effects' order. The effect models of spells, their missiles, the weather
-and `OPENSTAR_WORLD_FX` play them. Map props, mounts and gear do not play their effects at all, particles included.
+draws them, among the particles and in the effects' order. The effect models of spells, their missiles, the weather,
+the marks over units (`unit_marks.rs`), the PreGame stage (`stage.rs`) and `OPENSTAR_WORLD_FX` play them. Map props, mounts and gear do not play their effects at all, particles included.
 
 **Built**: both modes; cross-sections 0, 1, 2 and 4; the curves; U, the scrolls, the stretch, the flips, the turn and
 the sheet; the wave; acceleration, inherit, follow, the force fields and flag `0x40`; the extra sections round a turn;
@@ -1176,12 +1173,12 @@ the narrowing end; the texture blends; the tint and intensity; the soft edge; th
 streaks' colour, length and the way they narrow and fade behind the swords agree by eye; the two were not taken at the
 same moment, so nothing finer is measured. No capture of the client shows a beam or a weapon trail.
 
+**Otherwise than the client**: the random wave takes its three numbers as factors, from 0 to 1, of the sine's whole argument
+(§11.6), and the narrowing's weight is `exp(−50 Δ)`, without the ln 2 (§11.6).
+
 **PROVISIONAL**, where this spec is `[unproven]` or silent:
 
-- Rounding: the second angle's arguments, and no rounding in cross-section 0 (§11.4).
-- The random wave's three factors multiply the sine's whole argument (§11.6).
-- The narrowing's weight is `exp(−50 × the seconds between the two sections)` (§11.6).
-- The modulus of the chain's first U is 1 (§11.4).
+- No rounding in cross-section 0 (§11.4).
 - The model's motion and its speed for flag `0x40` are its place's change over the frame; the client reads the
   instance's `+0xB0` and its vtable `+0x58`.
 - Sections are kept in the world for every `rec+0x08`. 41 ribbons have mode 1 and 7 mode 0 `[data]`, whose sections'

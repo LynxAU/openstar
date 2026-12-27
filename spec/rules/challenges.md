@@ -146,46 +146,31 @@ In WildStar Reloaded (F2P / Build 16042), **Challenges** are timed or area-scope
 
 ### 2.1 `Challenge.tbl` (`643` rows) & `ChallengeTier.tbl` (`1,684` rows) `[code][table]`
 
-`FUN_14048cb50` loads every `Challenge.tbl` row whose `challengeTierId00` (`+0x28`) resolves in `ChallengeTier.tbl` (all `643` rows in Build 16042 pass validation; `0` rejected):
+`FUN_14048cb50` loads every `Challenge.tbl` row whose `challengeTierId00` (`+0x28`) resolves in `ChallengeTier.tbl` (all `643` rows in Build 16042 pass validation; `0` rejected) and copies it into a `0x60`-byte `CChallengeDef` (the methods' `def`) `[code][table]`:
 
-| `.tbl` Offset | Column | Type | Client Usage (`FUN_14048cb50`, `CChallengeDef`) |
+| `.tbl` Offset | Column | `def` Offset | Client Usage |
 |---|---|---|---|
-| `+0x00` | `ID` | `u32` | `Challenges:GetId()`; wire 14-bit `challenge_id`. |
-| `+0x04` | `challengeTypeEnum` | `u32` | Raw type `0, 1, 2, 4, 5, 7` (see §3.1 for **`5 -> 4` coercion**!). |
-| `+0x08` | `target` | `u32` | `TargetGroup.tbl` ID (`types 0, 7`), `Spell4.tbl` ID (`type 1`), or `0`. |
-| `+0x0c` | `challengeFlags` | `u32` | Behavior/UI bitfield (see §4.1). |
-| `+0x10` | `worldZoneId` | `u32` | `WorldZone.tbl` FK (`GetZoneInfo()`, `GetRewardTrack()`, Zone Completion category `2`). |
-| `+0x14` | `prerequisiteIdRestriction` | `u32` | `Prerequisite.tbl` FK (server/unlock gate). |
-| `+0x18` | `triggerVolumeIdRestriction` | `u32` | Server area volume ID (`in_start_area` / `left_area_flag`). |
-| `+0x1c` | `vector3TriggerVolumeOffset0..2` | `f32[3]` | Trigger volume offset. |
-| `+0x24` (`def+0x18`) | `completionCount` | `s32` | Max rewarded completions: `-1` (`0xffffffff`) on `638` rows (unlimited repeatable), `3` on `2` rows, `6` on `2` rows, `10` on `1` row (`IsFullyComplete()` `FUN_140685be0`). |
-| `+0x28..+0x30` | `challengeTierId00..02` | `u32[3]` | `ChallengeTier.tbl` FKs (`1` tier: `211` rows; `2` tiers: `40` rows; `3` tiers: `392` rows). |
-| `+0x34` | `virtualItemIdDisplay` | `u32` | Static `VirtualItem.tbl` ID (`FUN_14048d3d0`; if `0` and `challengeTypeEnum == 5`, synthesized dynamically from `entry.target_or_item_id`). |
-| `+0x38` | `startLocation` | `u32` | `WorldLocation2.tbl` FK (`GetStartLocation()`, `ShowHintArrow()`). |
-| `+0x3c..+0x40` | `mapZoneHexGroupId00..01` | `u32[2]` | `MapZoneHexGroup.tbl` FKs (`GetMapRegions()`). |
-| `+0x44` | `localizedTextIdName` | `u32` | `GetName()`. |
-| `+0x48` | `localizedTextIdDescription` | `u32` | `GetDescription()`. |
-| `+0x4c` | `localizedTextIdProgress` | `u32` | Counter label (`GetProgressText()`). |
-| `+0x50` | `localizedTextIdAreaRestriction` | `u32` | Subzone requirement label (`GetAreaRestrictionText()`). |
-| `+0x54` | `rewardTrackId` | `u32` | Explicit `RewardTrack.tbl` FK (`GetRewardTrack()`, e.g. `RT 15..28, 31..34, 36`). |
+| `+0x00` | `ID` | `+0x00` | `Challenges:GetId()`; wire 14-bit `challenge_id`. |
+| `+0x04` | `challengeTypeEnum` | `+0x04` | Raw type `0, 1, 2, 4, 5, 7` (see §3.1 for the `5 -> 4` coercion). |
+| `+0x08` | `target` | `+0x08` | `TargetGroup.tbl` ID (`types 0, 7`), `Spell4.tbl` ID (`type 1`), or `0`. |
+| `+0x0c` | `challengeFlags` | `+0x0c` | Behavior/UI bitfield (see §4.1). |
+| `+0x10` | `worldZoneIdRestriction` | `+0x1c` | The subzone the challenge is held to (`GetZoneRestrictionInfo()`). |
+| `+0x14` | `triggerVolume2IdRestriction` | `+0x20` | Server area volume ID (`in_start_area` / `left_area_flag`); on the client only `FUN_14048d940` below asks whether it is set. |
+| `+0x18` | `worldZoneId` | `+0x38` | `WorldZone.tbl` FK (`GetZoneInfo()`, Zone Completion category `2`). |
+| `+0x1c` | `worldLocation2IdIndicator` | `+0x3c` | `WorldLocation2.tbl` FK (`FUN_14048d940`). |
+| `+0x20` | `worldLocation2IdStartLocation` | `+0x24` | `WorldLocation2.tbl` FK (`FUN_14048d940`). |
+| `+0x24` | `completionCount` | `+0x18` | Max rewarded completions (`GetCompletionTotal`, `FUN_140685740`): `-1` (`0xffffffff`) on `638` rows (unlimited repeatable), `3` on `2` rows, `6` on `2` rows, `10` on `1` row (`IsFullyComplete()` `FUN_140685be0`). |
+| `+0x28..+0x30` | `challengeTierId00..02` | `+0x28`, `+0x2c..+0x34` | `ChallengeTier.tbl` FKs (`1` tier: `211` rows; `2` tiers: `40` rows; `3` tiers: `392` rows), looked up in order, stopping at the first that `ChallengeTier.tbl` lacks: how many were found, then each one's `count` (`0xffffffff` past the last). |
+| `+0x34` | `localizedTextIdName` | `+0x44` | `GetName()` (`FUN_140685cf0`). |
+| `+0x38` | `localizedTextIdProgress` | `+0x48` | `GetDescription()` (`FUN_140685db0`). |
+| `+0x3c` | `localizedTextIdAreaRestriction` | `+0x4c` | The line of `ChallengeAreaRestriction` (§5.2 case `7`). |
+| `+0x40` | `localizedTextIdLocation` | `+0x50` | `strLocationName` of `GetZoneRestrictionInfo()`. |
+| `+0x44` | `virtualItemIdDisplay` | `+0x40` | Static `VirtualItem.tbl` ID (`FUN_14048d3d0`; if `0` and `challengeTypeEnum == 5`, synthesized dynamically from `entry.target_or_item_id`). |
+| `+0x48` | `targetGroupIdRewardPane` | `+0x54` | `TargetGroup.tbl` FK. |
+| `+0x4c` / `+0x50` | `questDirectionIdActive` / `questDirectionIdInactive` | `+0x58` / `+0x5c` | `QuestDirection.tbl` FKs (`FUN_14048d940`). |
+| `+0x54` | `rewardTrackId` | `+0x14` | `RewardTrack.tbl` FK (`GetRewardTrack()`, e.g. `RT 15..28, 31..34, 36`). |
 
-**Correction (`FUN_14048cb50`, checked against the Build 16042 `Challenge.tbl` header) `[code][table]`:** the column list above does not match the table, whose columns in order are `ID`, `challengeTypeEnum`, `target`, `challengeFlags`, `worldZoneIdRestriction`, `triggerVolume2IdRestriction`, `worldZoneId`, `worldLocation2IdIndicator`, `worldLocation2IdStartLocation`, `completionCount`, `challengeTierId00..02`, `localizedTextIdName`, `localizedTextIdProgress`, `localizedTextIdAreaRestriction`, `localizedTextIdLocation`, `virtualItemIdDisplay`, `targetGroupIdRewardPane`, `questDirectionIdActive`, `questDirectionIdInactive`, `rewardTrackId`. `FUN_14048cb50` copies them into a `0x60`-byte `CChallengeDef` (the methods' `def`):
-
-| `def` offset | Column |
-|---|---|
-| `+0x00` / `+0x04` / `+0x08` / `+0x0c` | `ID` / `challengeTypeEnum` / `target` / `challengeFlags` |
-| `+0x14` | `rewardTrackId` |
-| `+0x18` | `completionCount` (`GetCompletionTotal`, `FUN_140685740`) |
-| `+0x1c` / `+0x20` | `worldZoneIdRestriction` / `triggerVolume2IdRestriction` |
-| `+0x24` | `worldLocation2IdStartLocation` |
-| `+0x28` | number of tiers: `challengeTierId00..02` looked up in order, stopping at the first that `ChallengeTier.tbl` lacks; a row whose `challengeTierId00` is missing is not loaded |
-| `+0x2c..+0x34` | each found tier's `count` (`0xffffffff` past the last) |
-| `+0x38` / `+0x3c` | `worldZoneId` / `worldLocation2IdIndicator` |
-| `+0x40` | `virtualItemIdDisplay` |
-| `+0x44` / `+0x48` / `+0x4c` / `+0x50` | `localizedTextIdName` (`GetName`, `FUN_140685cf0`) / `localizedTextIdProgress` / `localizedTextIdAreaRestriction` / `localizedTextIdLocation` |
-| `+0x54` / `+0x58` / `+0x5c` | `targetGroupIdRewardPane` / `questDirectionIdActive` / `questDirectionIdInactive` |
-
-The `Game.Challenges` getters (`FUN_1406850e0..`) return their "no value" result when there is no player (`DAT_140c65898 + 0x78`). `GetTimer` (`FUN_1406862d0`) is nil without a live entry, else `FUN_14048dd20`'s seconds left of the run (`+0x3c`) when `is_activated`, of the cooldown (`+0x44`) when `is_in_cooldown`, else 0, computed as `(float)(uint)(deadline - DAT_140c636a8) * 0.001f`; `GetDuration` (`FUN_1406863e0`) is `(float)duration_ms * 0.001f`; `IsInCooldown` (`FUN_140685ad0`) is true when `def.challengeFlags & 0x10` and `remaining_charges == 0`, else `is_in_cooldown`; `IsTimeTiered` (`FUN_140685950`) is `challengeFlags & 0x8`; `GetCurrentTier` / `GetCompletionCount` read the entry's `+0x20` / `+0x28` (0 without one). `GetDisplayTier` (`FUN_140685540`) reads the display-state map at `mgr + 0xd0`, not the entry. `GetZoneInfo` (`FUN_140685f70`) is `{ idZone = def+0x38, strZoneName }` and `GetZoneRestrictionInfo` (`FUN_1406860c0`) `{ idSubZone = def+0x1c, strLocationName = text(def+0x50), strSubZoneName }`, the zone names from `WorldZone.tbl` (`FUN_14024db80`, text id at row `+0x04`) and every missing text `""`; both are nil with no player. `GetDescription` (`FUN_140685db0`) passes `localizedTextIdProgress` (`def+0x48`) through the text formatter `FUN_1400b6f30` with no arguments; the texts sampled carry no tokens. `[code][table]`
+The `Game.Challenges` getters (`FUN_1406850e0..`) return their "no value" result when there is no player (`DAT_140c65898 + 0x78`). `GetTimer` (`FUN_1406862d0`) is nil without a live entry, else `FUN_14048dd20`'s seconds left of the run (`+0x3c`) when `is_activated`, of the cooldown (`+0x44`) when `is_in_cooldown`, else 0, computed as `(float)(uint)(deadline - DAT_140c636a8) * 0.001f`; `GetDuration` (`FUN_1406863e0`) is `(float)duration_ms * 0.001f`; `IsInCooldown` (`FUN_140685ad0`) is true when `def.challengeFlags & 0x10` and `remaining_charges == 0`, else `is_in_cooldown`; `IsTimeTiered` (`FUN_140685950`) is `challengeFlags & 0x8`; `GetCurrentTier` / `GetCompletionCount` read the entry's `+0x20` / `+0x28` (0 without one). `GetDisplayTier` (`FUN_140685540`) reads the display-state map at `mgr + 0xd0`, not the entry; `GetLastRewardTier` (`FUN_1406857d0`) the entry's `+0x24`. `GetZoneInfo` (`FUN_140685f70`) is `{ idZone = def+0x38, strZoneName }` and `GetZoneRestrictionInfo` (`FUN_1406860c0`) `{ idSubZone = def+0x1c, strLocationName = text(def+0x50), strSubZoneName }`, the zone names from `WorldZone.tbl` (`FUN_14024db80`, text id at row `+0x04`) and every missing text `""`; both are nil with no player. `GetDescription` (`FUN_140685db0`) passes `localizedTextIdProgress` (`def+0x48`) through the text formatter `FUN_1400b6f30` with no arguments; the texts sampled carry no tokens. `[code][table]`
 - `Game.Challenges:GetDistance` (`FUN_1406876b0`) is `FLT_MAX` unless the entry's `in_start_area` is set (`FUN_14048d5a0`); then the straight distance (no radius subtracted) from the player (`unit + 0x11e0`) to the `WorldLocation2` row `FUN_14048d940(mgr, id)` picks, when that row is in the world (`FUN_1403f8270(world, id, 0)`), else `FLT_MAX`. `FUN_14048d940`: a running challenge tries `questDirectionIdActive` (`def+0x58`), a stopped one with `worldZoneIdRestriction` `questDirectionIdInactive` (`def+0x5c`) through `FUN_140487750(id, 1)` (an id the manager lacks gives its empty id-0 object, so only the fallback runs) and `FUN_140487e40(object, 0, nullptr, 0, 0, 0, nullptr)`: no progress, no candidates, as active, fallback allowed ([quests.md](quests.md) §11), a nonzero answer being the location; failing that, a challenge with a restriction zone or trigger volume (`def+0x20`) that is not running points at `worldLocation2IdStartLocation` (`def+0x24`) when set; everything else at `worldLocation2IdIndicator` (`def+0x3c`). In Build 16042, 19 rows have an active and 11 an inactive quest direction. `[code][table]`
 
 **`ChallengeTier.tbl` (`rsz = 0x08`):**
@@ -209,7 +194,6 @@ The `Game.Challenges` getters (`FUN_1406850e0..`) return their "no value" result
 | `335` (`0x14f`) | `dataint0 = 8000` | `10000` ms | `FUN_14048e2b0` case `8`: `ChallengeCompleted` banner duration (`8,000` ms). |
 | `338` (`0x152`) | `dataint0 = 5000` | `5000` ms | `FUN_14048e2b0` case `11`: `ChallengeCooldownActive` warning duration (`5,000` ms). |
 | `435` (`0x1b3`) | `dataint0 = 30000` | `30000` ms | `FUN_14048e2b0` case `7`: World area-restriction visual indicator duration (`30,000` ms). |
-| `1015` (`0x3f7`) | `dataint0 = 1000` | `1000` ms | `CChallengeManager` tick/throttle interval (`1,000` ms). |
 | `1046` (`0x416`) | `dataint0 = 30000` | `30000` ms | `FUN_14048f960` (`0x00A9`): Shared challenge accept prompt timeout (`30,000` ms -> `30` s). |
 | `1268` (`0x4f4`) | `i0=100, i1=100, i2=100`, `f0=0.25` | `0` | `FUN_14079d2f0` / `FUN_140711110` (`ChallengesLib.GetRewardTrackPoints`): Incremental reward-track points per tier (`+100` Bronze = `100`, `+100` Silver = `200`, `+100` Gold = `300`); `datafloat0 = 0.25` `[candidate]` server repeat-completion multiplier. |
 
@@ -235,7 +219,8 @@ The `Game.Challenges` getters (`FUN_1406850e0..`) return their "no value" result
   - `0` = `ChallengeTier_Bronze`, `1` = `ChallengeTier_Silver`, `2` = `ChallengeTier_Gold`.
   - **1-Based vs 0-Based Indexing Contract `[code]`:**
     - `Challenges:GetCurrentTier()` (`entry + 0x20`) returns **`0` when no tier is earned yet**, and **`1` (Bronze), `2` (Silver), `3` (Gold)** during/after a run! Likewise `0x00C6` cases `8` (`ChallengeCompleted`) and `9` (`ChallengeTierAchieved`) receive 0-based `value` (`0..2`) on the wire and pass **`value + 1` (`1..3`)** to Lua!
-    - `Challenges:GetDisplayTier()` (`FUN_140685540` / `57d0`, reading `entry + 0x24`) returns `-1` (`nil`) when uncompleted, or **`0..2` (`ChallengeTier_Bronze..Gold`)** (`entry.display_tier`, highest medal achieved).
+    - `Challenges:GetDisplayTier()` (`FUN_140685540`) counts the same way: it returns the tier kept at `mgr + 0xd0` (§1), `0` when none is. `0x00C6` cases `1`, `8` and `9` write it.
+    - `Challenges:GetLastRewardTier()` (`FUN_1406857d0`) returns `entry + 0x24` (`display_tier`), which counts from 0: **`0..2` (`ChallengeTier_Bronze..Gold`)**, or `-1` when uncompleted; `0` without an entry.
 - **`ChallengesLib.ChallengeTimerFlags_*` (`0x140c37ad0`, `ChallengesLib.GetTimeRemaining(id, flags)` `FUN_14048dd20`):**
   - `1` (`0x1`) = `ChallengeTimerFlags_StartLocation`
   - `2` (`0x2`) = `ChallengeTimerFlags_Active` -> returns `(entry.active_deadline_ms - now_ms) * 0.001` if `entry.is_activated != 0`
@@ -288,7 +273,7 @@ When `ShouldDisplayPercentProgress()` is `true` and `!IsTimeTiered()`:
 | `+0x18` | `32` | `total_count` | Current tier target count (`GetTotalCount`; `> 1` check in `FUN_14048f880`). |
 | `+0x1c` | `32` | `progress_or_checklist_bits` | Multi-role word: (a) time-tiered current value when `flags & 0x8` (`FUN_140685210`); (b) Combat percent hundredths (`val * 0.01f`) in `FUN_14048f9f0`; (c) 32-bit target checklist mask for `type == 7` (`FUN_14048d610`). |
 | `+0x20` | `32` | `current_tier` | Current run tier: `0` = none, `1` = Bronze, `2` = Silver, `3` = Gold (`GetCurrentTier`). |
-| `+0x24` | `32` | `display_tier` | Best achieved `ChallengeTier` (`0..2` = Bronze..Gold, or `-1`/`0xffffffff` if never completed; `GetDisplayTier` `FUN_140685540`). |
+| `+0x24` | `32` | `display_tier` | Best achieved `ChallengeTier` (`0..2` = Bronze..Gold, or `-1`/`0xffffffff` if never completed; `GetLastRewardTier` `FUN_1406857d0`). |
 | `+0x28` | `32` | `completion_count` | Total completions (`GetCompletionCount`, `IsFullyComplete`; increments `ZoneCompletion` category `2` via `FUN_1404cf010` on initial receipt if `> 0` or on active->inactive transition when `== 1`). |
 | `+0x2c` | `1` | `in_start_area` | **`1` when player is inside the challenge start/eligible area** (`FUN_14048d5a0`, `AtChallengeStartLocation` `FUN_140710f40`, gates map regions/markers & item collection). |
 | `+0x30` | `1` | `is_activated` | `1` while challenge is running (`IsActivated`, timer flag `0x2`). |
@@ -385,7 +370,7 @@ Every handled `0x00C6` case (except `13` without a definition; `16` does too, `0
 1. **`ChallengeTracker.lua` (inside `ObjectiveTracker`) & `ChallengeDisplay.lua` (HUD Toast / Active Panel):**
    - Displays in-area eligible challenges (`AtChallengeStartLocation()` / `in_start_area == 1`), active challenges (`IsActivated()`), running timers (`ChallengesLib.GetTimeRemaining(id, ChallengeTimerFlags_All)`), live Bronze/Silver/Gold tier bars (`GetCurrentCount()`, `GetTotalCount()`, `GetAllTierCounts()`), `VirtualItem` clickables for `type == 5` (`ChallengeType_Item`), and the parent zone's `RewardTrack` progress bar (`clg:GetRewardTrack()`).
 2. **`ChallengeLog.lua` (Codex / Progression Window):**
-   - Groups all unlocked challenges (`ChallengesLib.GetActiveChallengeList()`) by `GetZoneInfo()`, showing best medal (`GetDisplayTier()`), `GetCompletionCount()`, cooldown timers, Locate (`ShowHintArrow()`), Start (`ActivateChallenge()`), Abandon (`AbandonChallenge()`), and the zone's `RewardTrack` milestone picker (`rt:GetAllRewards()`).
+   - Groups all unlocked challenges (`ChallengesLib.GetActiveChallengeList()`) by `GetZoneInfo()`, showing the medal (`GetDisplayTier()`), `GetCompletionCount()`, cooldown timers, Locate (`ShowHintArrow()`), Start (`ActivateChallenge()`), Abandon (`AbandonChallenge()`), and the zone's `RewardTrack` milestone picker (`rt:GetAllRewards()`).
 3. **`ZoneCompletion.lua`, `ZoneMap.lua`, & `MiniMap.lua`:**
    - `ZoneCompletion.lua` compares completed challenges in each `MapZone` (`DAT_140c65a20` category `2`) against `ZoneCompletion.tbl` (`challengeCount`).
    - `ZoneMap.lua` and `MiniMap.lua` plot `clg:GetStartLocation()` pins and `clg:GetMapRegions()` hex highlights when undiscovered/eligible.

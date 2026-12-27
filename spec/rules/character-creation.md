@@ -120,8 +120,8 @@ That the row is offered or allowed is not checked here, nor whether the account 
 (`"i>b"`); the stock `Character` addon does. When none did, `FUN_1400232f0` leaves the screen for the error screen with
 the text above.
 
-With an actor the client also writes `<user folder>\CreationCodes\<name> <date>.txt` with the character's slider code
-before sending; Openstar does not.
+With an actor the client also writes the character's slider code to a file before sending
+([character-customization.md](character-customization.md) §4.4); Openstar does not.
 
 ## 4. Slots and free level 50 characters `[code][table]`
 

@@ -210,8 +210,8 @@ opacity do goes by the bits, whoever made the unit.
 - **Hidden** (`0x140459ad6..0x140459b69`): an actor by its own flag. Any other unit only while the scripted camera is the
   one seen through (`C + 0x2b8`): when its kind is hidden (the players' flag for kind 0x14) and it is not among those kept
   (`D + 0xa0`), or when it was hidden by itself under this camera. 0x0220 for unit 0 sets the players' flag whatever
-  `players_only` says, and without that the others' as well. The player's own unit is also hidden unless
-  `world + 0x674c & world + 0x6750` is not 0, which is not followed here.
+  `players_only` says, and without that the others' as well. The player's own unit is also hidden while its phase masks
+  have no bit in common ([phasing.md](phasing.md) §2.1).
 - Flags 2 and 4: it does not fade in, and does not fade out (`GameFormula` 485); 8: its weapon is drawn.
 
 ## 5. The camera `[code]`
@@ -291,7 +291,8 @@ of its unit: 3977, on most of the sounds, is type 63, that the unit is the local
 3. **The text** (`world + 0x7488`) at the bottom, in the middle, 10 pixels up, in the font `Subtitle`, while the bars are on
    and `draw.subtitles` is, or the message forces it.
 4. **"Press ESC to Skip"** (`LocalizedText` 0xb807c) at the top right, 10 pixels in, in the same font, while the bars are on,
-   the cinematic has started and Escape would do something. A console variable (`0x140c45d90`, not named here) can hide it.
+   the cinematic has started and Escape would do something. A console variable (`0x140c45d80`) that is off would hide it;
+   it is on in the executable's data and none of the named variables is made there.
 
 With bars at the top and the bottom the field of view widens to make up for them (`FUN_1405d2cc0`): the tangent of its half
 is multiplied by `h / (h - 2 bar)`.
@@ -334,5 +335,5 @@ flies has come down into the other.
 
 - The render passes of 0x0227 not named in §2.1.
 - What the sphere of 0x0228's `height_offset` is for, and the prop its last two fields name.
-- `world + 0x674c` and `+0x6750` (§4).
-- How a sky of an effect comes in and goes, and the layer of its music among the others.
+- How a sky of an effect comes in and goes, and the layer of its music among the others above 5
+  ([audio.md](audio.md) §7.3).

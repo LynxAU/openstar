@@ -121,7 +121,8 @@ not, and both are at the same height `[measured]`.
 - A line exactly as wide as the window wraps `[measured]`, once: "You haven't unlocked any items!" is 186 wide in the
   Holo-Wardrobe's 186 pixel help text, and "items!" is on the next line.
 
-Openstar does so for every font. The function that lays the document out is not read yet. The window text margins (§5)
+Openstar does so for every font. Where a line ends and how far that moves down is in [text-formatter.md](text-formatter.md) §6
+(`FUN_140140390`); the rest of the document's layout is not read. The window text margins (§5)
 are not applied to a document: `FUN_140116a00` adds only global constants to the client rect `[code]`.
 
 ## 7. Open

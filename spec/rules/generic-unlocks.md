@@ -75,7 +75,7 @@ the entry's `GenericUnlockEntry` row missing the table is empty; otherwise:
 | `strPreviewSprite` | `spritePreview` |
 | `strUnlockName` | the text of `localizedTextIdDescription` (`0x14045229d`) |
 
-**Finding:** the labels are crossed against the message names of section 2: the flag the `Character*` messages set
+The labels are crossed against the message names of section 2: the flag the `Character*` messages set
 (`+0x08`) is the one the native calls `bAccountUnlocked`, and the `Account*` messages' flag (`+0x04`) is
 `bCharacterUnlocked` (`FUN_140451eb0` at `0x140452029` / `0x1404520f9`) `[code]`. Either the message specs' names
 or the client's labels are the wrong way round; no stock addon reads these keys, so there is no UI evidence yet.
@@ -101,11 +101,11 @@ its location (vtable `+0x20`) and calls `FUN_1404528b0(mgr, location, 1)`:
 been acquired.")` (`0xBA77B`), 1 `"Unlock Granted!"` (`0xBA787`), 2 `"This unlock is invalid."` (`0xBA77C`), 3 the
 event `ConfirmPartialUnlock(itemData)`, anything else nothing `[code]`.
 
-## 6. Openstar
+## 6. In Openstar
 
 - `GenericUnlocks` holds the tables and the manager; the client loads them in `crates/client/src/units.rs`
   (`generic_unlock_tables`). `Units::apply_generic_unlock` takes the messages before the world (through
   `apply_pregame`) and in it.
-- **PROVISIONAL:** the set is read from the item's own `Item2` row; `FUN_1404445d0` reads a template item's
-  (`flags & 0x4000`) from another row, which is not modelled. A Lua value that is not an item instance does
-  nothing.
+- The set is read from the item's own `Item2` row; the client reads a template item's (`flags & 0x4000`,
+  `FUN_1404445d0`) from another row ([item-data.md](item-data.md) §3), which is not built. A Lua value that is not an
+  item instance does nothing.

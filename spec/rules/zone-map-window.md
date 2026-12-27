@@ -61,7 +61,7 @@ of 1758 x 971 pixels.
 | `+0x2cc`..`+0x2d8` | the client rect |
 | `+0x408` | the player arrow's sprite (`SetPlayerArrowSprite`), first `sprMap_PlayerArrow` |
 | `+0x438` | the sprite behind a label, `sprMap_LabelBacker` |
-| `+0x470` | the labels' colour (`SetLabelTextColor`), first the one at `DAT_140b7b6f0` (not read) |
+| `+0x470` | the labels' colour (`SetLabelTextColor`), first the one at `DAT_140b7b6f0`, all of whose bytes are 0xff |
 | `+0x480` / `+0x4a8` | the loaded map zone / its continent |
 | `+0x4b0` | the sprites of the points of interest |
 | `+0x4c0` | ghost mode (`SetGhostWindow`) |
@@ -120,7 +120,9 @@ where the setter itself was not read.
 
 - `FUN_140528300`, a continent: its art fills the drawn rect, and its hexes (`MapContinent.tbl` `hexMinX`.., the edges as
   for a zone) the part of it from `imageOffsetX`, `imageOffsetY` on, scaled with the art. `s` is that part's world width
-  over its pixel width, for both axes. **PROVISIONAL**: the part's size (`FUN_140528400`) is not read. The width is
+  over its pixel width, for both axes. **PROVISIONAL**: the part's size. `FUN_140528400` takes the
+  hexes' extents over the longer one's quotient by the object's `+0x40` (wide) or `+0x44` (`FUN_140528590`), and what fills those two
+  was not read: as the image's own size the part would run past the art of the continents with an offset. In Openstar the width is
   taken as the image's less the offset on both sides, the height from it by the hexes' aspect. On four of the five
   continents with a map that also leaves `imageOffsetY` free below, to a percent; Arcterra (92) has an offset of its own
   kind, -60 by 160 `[data]`.
@@ -130,7 +132,7 @@ where the setter itself was not read.
 ### 2.1 Following the player `[code]`
 
 The frame update (`FUN_14052a8c0`) compares the player's x and z with those it last saw (`+0x550`, first the origin). When
-they moved by more than a threshold (`DAT_140c46288`, not read) it takes the new position into `+0x520`, works out §1.2
+they moved at all (the square of the way over 1e-5, `DAT_140c46288`) it takes the new position into `+0x520`, works out §1.2
 again, and in the panning modes `FUN_14052e160` centres the map on them, as `CenterOnPlayer` does, unless `+0x4c8` is
 set. A player who stands still leaves the pan alone.
 
@@ -169,15 +171,15 @@ A texel past the texture reads 0, so outside the zone's bounds the second pass t
 
 ### 3.3 The colours
 
-**PROVISIONAL**: the function that fills the palette, `FUN_14052a510` by its place in the constructor, is not read. The
-values are measured in the `[capture]`: divided by
-the shader's light and falloff, each fill is the same everywhere to within a grey level.
+`FUN_14052a510` fills the palette: a row for each overlay type from the types' own colours (`+0x628`, 0x60 bytes each), then
+these from constants (`0x140b7afa0`, `0x140b7b230`, `0x140b7afc0`, `0x140b7ad00`) `[code]`. The `[capture]` has the same,
+divided by the shader's light and falloff. Row 0 is the second pass's outside the bounds.
 
 | Row | Fill | Edge |
 |-----|------|------|
 | `n`, not in the zone | 38, 38, 38 | 89, 255, 255 |
 | `n + 1`, unexplored | 26, 64, 64 | 0, 0, 0 |
-| `n + 2`, explored | clear | not visible, nothing is higher |
+| `n + 2`, explored | clear | clear |
 | 0, outside the bounds (second pass) | 0, 0, 0 | clear |
 
 So the bright line is the border of the zone, and the black one that between explored and unexplored hexes.
@@ -243,15 +245,14 @@ fixed sizes. The tint is `+0x90`, or `+0xa0` when `+0x150` is set. The text `+0x
 
 `FUN_1407711c0` puts an object on the map. With `(x, z)` its place from the middle of the drawn rect in pixels, and `w`
 and `h` half the rect's sides less 20: past `h` it is moved along its line from the middle to `|z| = h` when `|x|` is then
-within `w`, else past `w` to `|x| = w` when `|z|` is then within `h`. A moved object is off the map: it gets the edge
-sprite and colour (`FUN_140770e90`), in its own size over its hotspot and turned to point away from the middle.
+within `w`, else past `w` to `|x| = h` when `|z|` is then within `h`. A moved object is off the map: it gets the edge
+sprite and colour (`FUN_140770e90`), in its own size over its hotspot and turned by `atan2(x, -z)`, from north to the object
+(`0x140771520..0x140771540`).
+In the second case the client scales by `h / |x|`, not `w / |x|` (`0x1407714fe..0x140771516`, `xmm2` the height's), so in a map
+wider than high such an object stops short of the side `[code]`. Openstar does the same.
 
 **PROVISIONAL**
 
-- The pseudocode of `FUN_1407711c0` uses `h` where `w` is meant in the second case, as if x were held to the height. Both
-  are followed as written; in a map wider than high such an object stops short of the side.
-- The two arguments of its angle are lost. The edge sprites point up from their hotspot, so they are turned from north
-  to the object.
 - `tInfo` and `tOptions` are read by functions not seen (`FUN_140770630`, `FUN_140770490`). A missing colour is taken as
   white; no option is known for bit `0x40`.
 - A region's marker is 32 pixels square, starts visible and is not highlighted. `[capture]` The three Scientist missions'

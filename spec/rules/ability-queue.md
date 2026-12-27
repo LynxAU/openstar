@@ -50,10 +50,11 @@ queued: an item's cast (`FUN_1403988d0` passes whether there is no item) and a d
 
 ### 2.1 A cast in progress (`FUN_1403afb10`) `[code]`
 
-**It holds nothing back in the client.** The test is there, but it is only made with the cast parameters' `+0x14` set. The parameters are cleared by each
-caller (`FUN_14039a040`, the abilities; `FUN_1403986f0`, items, pets and vehicles; `FUN_14039c430`; the dashes `FUN_14039eff0`), and none of them, nor
-`FUN_140398800` or `FUN_1403988d0` on the way, writes that field. On the real client the abilities that the global cooldown does not hold stay lit while a held
-Telekinetic Strike is cast (capture of 2026-12-26), and Openstar has no such test. What the test would say:
+**It holds nothing back in the client.** The test is there, but it is only made with the cast parameters' `+0x14` set.
+The parameters are cleared by each caller (`FUN_14039a040`, the abilities; `FUN_1403986f0`, items, pets and vehicles;
+`FUN_14039c430`; the dashes `FUN_14039eff0`), and none of them, nor `FUN_140398800` or `FUN_1403988d0` on the way,
+writes that field. On the real client the abilities that the global cooldown does not hold stay lit while a held
+Telekinetic Strike is cast (real-client capture of 2026-12-26), and Openstar has no such test. What the test would say:
 
 - The cast is the one the player's cast bar names (`player + 0x1600`, `FUN_140561c30`), else that of the vehicle the
   player rides (`FUN_14039df50`, `FUN_1404695e0`). A cast without a bar holds nothing back.
@@ -73,9 +74,12 @@ The player's cooldown list (`player + 0x1608`, `0x0804-SpellCooldown.md`) holds 
 | type 1, a spell | the entry's id is the pressed `Spell4` id | 15 `SpellCooldown` |
 | type 2, a group | the entry's id is one of the spell's `spellCoolDownId00..02` | 16 `SpellGroupCooldown` |
 
-A press-hold or charge-release spell (cast methods 2, 6 and 7) goes through `FUN_1403bfd60` first: while the player holds it (the set at
-`world + 0x1588`) the global cooldown its own press began does not refuse it. On the real client a held Soothe keeps its white key while the other keys turn
-red (capture of 2026-12-26). **PROVISIONAL** in Openstar: the spell of the cast in progress is taken to be the one in the set.
+A press-hold or charge-release spell (cast methods 2, 6 and 7) goes through `FUN_1403bfd60` first: while the player
+holds it, the global cooldown its own press began does not refuse it. Held means that the spell has an entry in the map
+at `world + 0x1588` (`0x1403bf980`), which is the map of the spell thresholds: `0x0816-SpellThresholdStart.md` makes the
+entry and `0x0814-SpellThresholdClear.md` takes it away. On the real client a held Soothe keeps its white key while the
+other keys turn red (real-client capture of 2026-12-26). **PROVISIONAL** in Openstar: `is_held` (`action_bar.rs`) takes
+the spell of the cast in progress for the held one and does not ask for its threshold entry (`spell_threshold.rs`).
 
 The longest of them is compared with the queue: longer refuses, no longer (equal included) can be queued. The refusal
 is the last kind of the table that is running, not the longest.
@@ -88,9 +92,10 @@ is the last kind of the table that is running, not the longest.
   (`0x140b6e570`, `0x140b6e3d0`, `0x140b66550`, `0x140b66630`, `0x140b66700`, or the base `0x140b6e4a0`), with:
   - `+0x88` (`0x140001ba0`): always 0, nothing to refuse;
   - `+0x98` (`0x1405e7be0`, through `+0xa0`, `0x1405e7b80`): the spell's two costs, each by `FUN_1403b3320`;
-  - `+0xb8` (`0x1405e7c30`): 17 when descriptor `+0x118` has bit 0x800 and its `+0x11c` is not the base spell last cast,
-    which `+0xc0` (`0x1405e7c60`) keeps from each `0x07FD`. Taken to be a spell that must follow another
-    **PROVISIONAL**; not built.
+  - `+0xb8` (`0x1405e7c30`): 17 (`SpellPreRequisites`) when descriptor `+0x118` (`flags` of the
+    `Spell4Prerequisites.tbl` row `Spell4Base.spell4PrerequisiteId` names) has bit 0x800 and its `+0x11c`
+    (`Spell4Base.spell4BaseIdPrerequisiteSpell`, both filled by `FUN_140568540`) is not the base spell last cast, which
+    `+0xc0` (`0x1405e7c60`) keeps from each `0x07FD`. So such a spell must follow another. Not built.
 
 ### 2.3 The answer `[code]`
 
@@ -135,13 +140,16 @@ makes the check go on after a failure. The value it returns is then only:
 - for an enemy (0) unless they have 0x10;
 - for a neutral unit (1) if the spell helps (0x01).
 
-A player whom `FUN_140466b90` refuses gives 181 first (not read, not built).
+A creature that `FUN_140466b90(player, target)` refuses gives 181 (`TradeskillTier`) first: a harvest node
+(`Creature2.tradeskillHarvestingInfoId`) whose `TradeskillHarvestingInfo.prerequisiteId` the player does not meet, or
+which stands on a plot of a residence the client knows (`+0x172c`, `FUN_1405b15c0`) while the player does not meet the
+prerequisite `GameFormula` 869 names (36343). Any other creature passes. Not built.
 
-`FUN_1403b1f40` is the check of an item's spell effects (28 cases by effect type: a target wanted, a mount or an unlock already had) and no part of a
-press.
+`FUN_1403b1f40` is the check of an item's spell effects (28 cases by effect type: a target wanted, a mount or an unlock
+already had) and no part of a press.
 
-Openstar does the same: the press goes out and the key is red, and one of the answers above stops it with `SpellCastFailed`. On the test server two presses of a builder 0.3 s apart
-both cast, the second held by the server (2026-12-23).
+Openstar does the same (`press_failure`, `cast_check.rs`): the press goes out and the key is red, and one of the answers
+above stops it with `SpellCastFailed`.
 
 ## 4. What replaces or clears a queued cast
 
@@ -160,17 +168,9 @@ letting go of the key does to a cast that waits, is the server's to decide `[inf
   which is `FUN_1405c8130`. It returns at once when nothing failed (list
   `+0x18`), so **a spell that can be queued looks like a free one**: there is no mark for the queue `[code]`.
 - With a failure the colour at `+0xd0` becomes (0.8, 0, 0), the red of the key (`action-bar-button.md` §3.3). A key is
-  thus red while a cooldown or a cast has more left than the queue, and turns white when the queue covers it `[code]`.
-
-## Not read
-
-| Function | What it would answer |
-|---|---|
-| `FUN_140466b90` | Which players may not be a target (181) |
+  thus red while a cooldown has more left than the queue, and turns white when the queue covers it `[code]`. A cast in
+  progress does not redden it (§2.1).
 
 ## Open
 
 - What the check in Openstar leaves out is in `action-bar-button.md`, "Open".
-- Whether a 0x04DB press during a cooldown really leaves the client (§3.1) can be seen in a capture of its traffic; none
-  has been taken.
-- Not checked against a server or a capture.

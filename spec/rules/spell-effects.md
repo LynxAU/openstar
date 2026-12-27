@@ -410,14 +410,14 @@ Special client-side rules in `FUN_1405d79f0`, `FUN_1405d8350`, and `FUN_140563ad
 
 ### 4.1 Target-Node-Backed Buff Model (`FUN_140717990`, `FUN_140453d90`) `[code][table]`
 
-WildStar has **no standalone buff/aura wire message**: every buff or debuff on a unit is a running spell cast (`casting_id`) that currently owns a target node (`node`, `0x68` bytes) in `unit + 0x15c8` `[code]`. When `FUN_140717990` attaches a target node during `0x07F4` or `0x0818`, it decides whether to allocate or merge a `CBuff` (`0x60` bytes, linked in `unit + 0x15f0`, newest first) using the spell descriptor's flags at `+0x10c` `[code][table]`. `FUN_140568540` fills those bits from the tables: `+0x10c` bits `0, 1, 2, 3, 4` are `Spell4.uiFlags` bits `2, 5, 6, 7, 4`, and bit `0x04000000` (beneficial) is `Spell4TargetMechanics.flags & 1` of the base spell's `spell4TargetMechanicId`. *(Corrected 2026-12-14 from the decompilation of `FUN_140568540`: an earlier reading took the low bits as `uiFlags` bits `0..3` and the beneficial bit from `Spell4HitResults`.)* `[code][table]`
+WildStar has **no standalone buff/aura wire message**: every buff or debuff on a unit is a running spell cast (`casting_id`) that currently owns a target node (`node`, `0x68` bytes) in `unit + 0x15c8` `[code]`. When `FUN_140717990` attaches a target node during `0x07F4` or `0x0818`, it decides whether to allocate or merge a `CBuff` (`0x60` bytes, linked in `unit + 0x15f0`, newest first) using the spell descriptor's flags at `+0x10c` `[code][table]`. `FUN_140568540` fills those bits from the tables: `+0x10c` bits `0, 1, 2, 3, 4` are `Spell4.uiFlags` bits `2, 5, 6, 7, 4`, and bit `0x04000000` (beneficial) is `Spell4TargetMechanics.flags & 1` of the base spell's `spell4TargetMechanicId`. `[code][table]`
 
 1. **Visibility gates (`Spell4.uiFlags`):** no `CBuff` is created if:
    - `(uiFlags & 0x04) != 0`: never a buff (e.g. *Sprint* `1316`, `uiFlags = 6`);
    - `(uiFlags & 0x20) != 0` and the node's unit is the caster (`cast + 0x154`);
    - `(uiFlags & 0x40) != 0` and the node's unit is the cast's target (`cast + 0x158`);
    - `(uiFlags & 0x80) != 0` and the node's unit is neither caster nor target;
-   - the spell object's `+0x50` is 0 **and** the node's `+0x48 + +0x4c` is 0 (no effect lasts). **`[unproven]`**: where the spell object's `+0x50` is set was not found (it is not written in `FUN_14055e180`); Openstar takes it as `Spell4.spellDuration != 0` `[code]`.
+   - the spell object's `+0x50` is 0 **and** the node's `+0x48 + +0x4c` is 0 (no effect lasts). `+0x50` is the spell's channel record, which only a `castMethod` of 1 or 3 has ([spell-tooltips.md](spell-tooltips.md) §0.2, §10) `[code]`. Openstar takes `Spell4.spellDuration != 0` for it (`openstar-rules`' `buff`).
 2. **Beneficial vs. Harmful (`Unit:GetBuffs`, `FUN_1406538a0`):**
    - `FUN_140717990` sets `buff + 0x14` low bits to **`1`** (`arBeneficial`) when descriptor `+0x10c & 0x04000000` (`Spell4TargetMechanics.flags & 1`, also `Spell:IsBeneficial`, `FUN_1405eb710`), else **`2`** (`arHarmful`) `[code][table]`. Checked against build 16042's tables: *Sprint* `1316` and *Purify* `38881` are beneficial, *Arcane Shock* `46160` is harmful `[table]`.
    - `Unit:GetBuffs()` (`FUN_1406538a0`) returns `{ arHarmful = {...}, arBeneficial = {...} }` (built in that order) by filtering `unit + 0x15f0` on `buff + 0x14` bit `2` vs bit `1` (`FUN_1404692d0`) `[code][lua]`.
@@ -661,21 +661,7 @@ Active `VectorSlide` effects link into the local controlled unit and are evaluat
 
 ---
 
-## 10. Client Modifiers vs. Server-Only (`[unproven]`) Boundaries `[code][unproven]`
-
-### 10.1 Summary of Client-Computed vs. Server-Reported Responsibilities `[code]`
-
-| Mechanic | Computed / Applied by Client (`[code]`) | Must Be Sent by Server (`[code]`) |
-|---|---|---|
-| **Damage / Heal Floaters** | `0x07F4`/`0x07F8` `DamageDescription` -> missile delay (`FUN_140543460`), `138` HP zeroing, `10` `prop[111]` shield split, `118` overload check, crit gibs (`GF[487]`). | `DamageDescription` amounts & `combat_result`; `0x07FB` deflects; `0x092F`/`0x0937`/`0x0938` vitals; `0x0247` log entries. |
-| **Auras / Buffs** | `CBuff` creation (`FUN_140717990`), `uiFlags` hiding, `arBeneficial`/`arHarmful`, `CodeEnumSpellClass` dispel/cancel flags, countdown display, `Spell4Visual` model attachment (`FUN_140541130`, `FUN_140578460`; see [spell-visuals-and-beams.md](spell-visuals-and-beams.md)). | `0x07FF`+`0x07F4` (both naming `target_unit_id` for Bucket-1 `targetTypeFlags & 0x02` visuals, **no** `0x07FE` while `VE.flags & 0x04` aura visual lives!) or `0x0262.entries_c8` (`UnitActiveSpell`) on late spawn; `0x0818` (`flags & 0x04`, Bucket-2 `& 0x04` only); `0x0810`/`0x0813` stacks; `0x0812`/`0x080F` timer changes; `0x0811`+`0x07FE` removal. |
-| **Crowd Control** | `unit+0x498` rendezvous, VFX/icons, Disarm/Subdue weapon hide, Disorient WASD shuffle, Blind screen FX, Knockdown Dash physics (`GF[481..483]`), Tether clamp (`unit+0x508/+0x50c`). | **Both** `0x087F` and `0x07F4` (`effectType 4`); `0x00C4` before Stun; `0x0881` for Tether; `0x0880` on end/break; `0x093A` snare speed. |
-| **Forced Movement** | Local unit (`unit+0xd50 != 0`): `effectType 3` (`ForcedMove` modes `0..15`) & `142` (`VectorSlide`), streaming C2S `0x0637` (`SetPosition` `2`, `SetPositionKeys` `3` + `SetStateKeys` `25`). | Remote/NPC units: `0x0638` (`SetPositionKeys` `3`, `CommandPositionPath` `4`, `SetPositionSpline` `5` + `0x081A`/`0x081B`, `CommandPosition7` `7`); server-forced local moves: `0x0639` + `0x0638` + `0x0636` (see [forced-movement.md](forced-movement.md)). |
-| **Absorbs & IA** | UI bar rendering & `0x0938(stat=21)` clamping against `prop[44] + (unit+0xc94)`. | **Both** `0x093D` (`stat 21/22/26` max) and `0x0938` (`stat 21/22/26` current); reset both to `0` on expiry. |
-| **Stealth** | `1000` ms fade (`GF[468]`), refraction/speed/damage shimmer, hostile target drop (`GF[771]`), `UnitDestroyed`/`UnitCreated`. | `0x08F5` (`stealthed 1/0`), `0x019F` stance, and `0x0355`/`0x0262` when out of detection range. |
-| **Cooldown / Spell Mods** | Local prediction for `55`, `56`, `73`, `90`, `108` and visual overrides `18`, `36`, `75`, `76`, `82`, `95`, `99`. | Authoritative enforcement + `0x0804` / `0x080E` / `0x0914` / `0x0885` when server state diverges. |
-
-### 10.2 Server-Only Spell-Effect Rules (`[unproven]`)
+## 10. Server-Only Spell-Effect Rules (`[unproven]`)
 
 The following decisions are never evaluated in `WildStar64.exe` and must be calibrated on the server from retail logs/captures `[unproven]`:
 1. **`Proc` (`14`) & `ForcedAction` (`24`) evaluation:** exact server event-bitmask meanings in `dataBits00`, internal cooldown (ICD) per-caster vs per-target tracking, and RNG roll order `[unproven]`.

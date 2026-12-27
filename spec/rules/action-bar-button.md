@@ -94,7 +94,9 @@ short one (`+0xbf8`, `ShortHotkeyFontAttribute`). It is then scaled about its ce
 ## 3. The key
 
 `FUN_1406c6db0` calls `FUN_1406c5f80(button, action)`, which writes the key, when bit 2 or bit 13 of the class flags is
-set and `FUN_1406c69b0(button)` gives an action (0 or more) `[code]`. Bit 2 is taken to be `DrawHotkey` `[unproven]`.
+set and `FUN_1406c69b0(button)` gives an action (0 or more) `[code]`. The bits are the attributes of the form in the
+order of the names at `0x140b395f0`, which `FUN_1406c98e0` reads: bit 2 is `DrawHotkey`, 7 `ProcessRightClick`, 11
+`UseBaseButtonArt`, 12 `DisallowDragDrop`, 13 `DrawShortcutBottom` and 14 `HideCoolDown` `[code]`.
 
 ### 3.1 The action (`FUN_1406c69b0`) `[code]`
 
@@ -130,16 +132,18 @@ only shown while the player carries a potion (`RedrawPotions`) `[lua]`.
 - **Name.** The short name (`key-bindings.md` §2, vtable `+0xf8` with `short` 1).
 - **Mouse.** The left, right and middle buttons and the wheel up and down (codes 0, 1, 2, 5, 6) are sprites instead,
   drawn after the short modifier prefix (vtable `+0x100`), or alone without one: pairs at `+0x9a8`, `+0xa08`, `+0xa68`,
-  `+0xac8` and `+0xb28`, the second of each (`+0x30`) while the text colour is not white. Codes 3 and 4 are named.
+  `+0xac8` and `+0xb28`, the second of each (`+0x30`) while the text colour is not white. The constructor
+  `FUN_1406c3de0` loads them: `BK3:UI_BK3_MouseKey_BottomBar_Izq`, `_Rght`, `_Scrll`, `_ScrUp` and `_ScrDwn`, and the
+  same names with `_Red` for the second (the left one's is `_Izq1_Red`). Codes 3 and 4 are named.
 - **No binding.** For an unknown action or an unbound slot the text is the constant at `0x140b39ff8`: a bullet (U+0095)
   between two apostrophes.
 - **Font.** The long hotkey font for more than one character, else the short one.
 - **Place with `DrawShortcutBottom`.** Centred (text flags 1) in the bottom line of the client rect, as high as the
   **long** font's line whichever font the text takes. A mouse sprite moves the text left by half its width plus one.
 - **Place without it.** The content rect (§2) with its left plus `LeftMargin` (`+0xc10`) and its top plus `TopMargin`
-  (`+0xc14`, `FUN_1406c98e0`), top left (flags 0),
-  or with word breaks (flags 0x10) for the long font. No stock form has `DrawHotkey="1"` without
-  `DrawShortcutBottom="1"` `[lua]`.
+  (`+0xc14`, `FUN_1406c98e0`), top left (flags 0), or with word breaks (flags 0x10) for the long font. A margin the form
+  does not name is 0: `FUN_1406c98e0` copies the four at `DAT_140c7ed50`, zeroed memory that nothing in the executable
+  writes. No stock form has `DrawHotkey="1"` without `DrawShortcutBottom="1"` `[lua]`.
 - **Too wide.** The text is measured first; wider than its rect, with the sprite, it is squeezed horizontally to fit.
 - **Colour.** The window's text colour (`+0x2c4`). There is no other colour here.
 
@@ -226,7 +230,7 @@ writes it. So `+0x100`, `FUN_1406c5d00`, runs once.
 
 ### What is drawn (`FUN_1406c5d00`, `FUN_1406c5a40`)
 
-Nothing without a display or with class flag bit 14 (`+0x298`). Otherwise, over the content rect (§2):
+Nothing without a display or with `HideCoolDown` (class flag bit 14). Otherwise, over the content rect (§2):
 
 - **The global cooldown** (`+0x80` set): the sprite at `+0x828`, `sprAS_GCD_OverlayFill`, in white, with the rect's
   bottom raised by the fraction gone of its height. The sprite is stretched into what is left, not cut: its bright lower
@@ -290,7 +294,8 @@ table that follows it at `0x140b709c0` is another class's.
 
 The paint draws the overlay at `+0x798`, the sprite `sprAS_ButtonPress` (loaded by `FUN_1406c3de0`), over the content
 rect after the icon while the button's state (`FUN_1400c39e0`) is 1 or 3, and also while the shortcut's key is held
-(§3.1). `FUN_1400c39e0` is not read; 1 and 3 are taken to be the two pressed states `[inferred]`. While the button is
+(§3.1). Both states have the pressed bit (0x40 of `+0x59c`); 3 also has the mouse inside (bit 0x80) and the button, or
+a window in it, as the UI manager's window under the mouse (`+0xb50`) `[code]`. 2 is the mouse over a button that is not pressed, 4 a disabled one. While the button is
 held, the pressed bit follows the mouse-inside bit (`FUN_1400c3f20`), so the art goes when the mouse leaves. The icon's
 1.4 tint is for the mouse being inside (`+0x1c` bit 0x80), pressed or not.
 
@@ -364,7 +369,8 @@ are steering and riding: **the bar stays lit on a mount**, whose rider a press g
 7. The cooldowns (14, 15, 16; `ability-queue.md`).
 8. For three states of the caster's crowd control row again, by the spell's `Spell4Base.school`: subdued unless it is 3 (268), disarmed with 1 or 2 (39), silenced
    with 0 (40). Step 6 has refused them already, so this only matters for which failure is the last.
-   The zone (140), a recent event the spell needs (17; `Spell4Base.spell4PrerequisiteId`'s flags against the list at `world + 0x7178`), the instance's
+   The zone (140), a recent event the spell needs (17; the `flags` of the `Spell4Prerequisites.tbl` row of `Spell4Base.spell4PrerequisiteId` against the list at `world + 0x7178`;
+   the class object asks for the spell to cast before it, `ability-queue.md` §2.2a), the instance's
    bans (252), then `casterInnateRequirement0/1`: vital, value and test (`FUN_1403b1780`,
    `FUN_1407a1750`: 0 to 4 are ==, >, >=, <, <=; 5 to 9 the same in percent). A Warrior's Rampage asks for 250 or more
    kinetic energy here, not as a cost `[table]`. With `propertyFlags` bit 2 the caster prerequisite will do instead.
@@ -450,10 +456,10 @@ the art shows while it is above 0, its frames from the start.
 - `[unproven]` Which way the cooldown event of §8 goes; that it is the end is taken from the check and the art's names.
 - Not built, of §7 and §8: the pet and vehicle bars' jitter, the soft glow of failure 112, the premium banner, and the
   one runner whose prerequisite needs type 92, the Spellslinger's Flame Burst (`prerequisites.md`).
-- `[unproven]` The mouse sprites' names; Openstar writes the button's short name.
-- `[unproven]` The four margins of a button that names none (`DAT_140c7ed50`, set at run time), taken as 0.
+- Openstar writes a mouse button's short name instead of its sprite (§3.2).
 - Openstar writes no key on a button without `DrawShortcutBottom`.
 - `[unproven]` What sends signal `0x1f` (§5); Openstar sends nothing for it.
-- Not built, of the mouse: dragging a shortcut (`FUN_1406c8740`, `FUN_1406c8fb0`), the vacuum's sound, and the activates of the built-ins §5.2 does not list and of the potion.
+- Not built, of the mouse: dragging a shortcut (`FUN_1406c8740`, `FUN_1406c8fb0`), the vacuum's sound, and the
+  activates of the potion and of the built-ins §5.2 does not list but the disembark button's (8, `0x14077eff0`).
 - Not built: automatic mouse mode, the count of an item's shortcut, and the bars whose shortcuts are not modelled (a
   click on one does nothing).

@@ -65,6 +65,8 @@ none, they do nothing. The two with two types compare them one after the other.
 | `Event_CancelMasterCraftsman` | `0x14042f410` | `0x57` | `MasterCraftsmanClose` |
 | `Event_CancelCommunityRegistration` | `0x14042f440` | `0x54` | `CommunityRegistrarClose` |
 
+**In Openstar**: all of them are built, in `openstar-lua`'s `interaction`.
+
 So a window opened with no NPC (the mail window, contracts or Holo-Wardrobe from their toggles) closes with no effect:
 the type is not theirs.
 
@@ -77,5 +79,5 @@ the type is not theirs.
 `HideInstanceGameModeDialog(true)`; `0x2D` `ShuttlePromptClose`; `0x2F` `TaxiWindowClose`; `0x41`
 `MannequinWindowClose`; `0x47` `WarPartyRegistrarClose` `[code]`.
 
-`CREDDExchangeWindowClose` (and the open event) fire only while `DAT_140c635f0 + 0x1708` is 0. **Unknown:** what sets
-that field.
+`CREDDExchangeWindowClose` (and the open event) fire only while `DAT_140c635f0 + 0x1708`, the game mode of the `-gmode`
+argument ([0x03E7](../protocol/0x03E7-RequestCREDDHistory.md)), is 0.

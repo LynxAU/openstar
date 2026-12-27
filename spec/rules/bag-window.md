@@ -85,8 +85,8 @@ The form (`FUN_1406d5a40`) also gives `NewQuestOverlaySprite` (default `QuestNew
   at least one. The Inventory addon calls it with 48 × 48 on each resize: 6 columns, 49 apart, in the stock window.
 - `SetBoxesPerRow(n)` sets the columns; squares that do not fit the width are drawn smaller, keeping their shape.
 - The rows are centred in the client width by the width of a full one and start 1 in from the client area's top; the
-  last row is filled from the left. **PROVISIONAL:** the client moves the padding (`+0x7d8`) a pixel each paint until it
-  is right; ours is right at once. The window scrolls by the rows' height.
+  last row is filled from the left. The client moves the padding (`+0x7d8`) a pixel each paint until it is right; in
+  Openstar it is right at once. The window scrolls by the rows' height.
 - `IgnoreMouse` does not stop a cell with an item from taking the mouse, nor any cell during a drag (`FUN_1406d3140`).
 
 **Check against the client:** a new character's Inventory window shows rows of 6, 6 and 4 squares, 49 apart
@@ -106,7 +106,7 @@ From the bottom up:
    | `+0x90`, `+0x94` | its spell is the current cast, without or with a channel record |
    | `+0x98`, `+0x9c` | for one paint, when the spell's own or a group's cooldown, or the global one, has ended |
    | `+0xa0` | its cast check failed with 112, `Target_CannotBe_Moving` (`FUN_1405c8130`) |
-   | `+0xe8` | nothing failed, and one of the two prerequisites at `+0x64` of the spell's `+0x08` record is met. **PROVISIONAL:** the row it then holds (`FUN_14023a540`) is not named |
+   | `+0xe8` | nothing failed, and one of the spell's two runners has its prerequisite met: the prompt of `action-bar-button.md` §7, whose `Spell4Runner.tbl` row it holds |
 2. The rarity border `UI_RarityBorder_<colour>` of the item's quality, 2 larger on each side.
 3. The count, when it is more than 1: white, right and bottom aligned, 2 in from the icon's sides.
 4. The cooldown of the item's spell (`FUN_1406c5a40`), unless it is the current cast. The global one, while it holds the
@@ -130,8 +130,9 @@ Not built: of the tint, the flags other than the current cast's; of the mark, wh
 
 ## 4. New items
 
-`FUN_1403b77d0` marks the items 0x0111 adds as new. **PROVISIONAL:** those of 0x025E are taken not to be, as the call's
-flag is not traced. `MarkAllItemsAsSeen` (`FUN_1406d6e80`) clears the container's marks, and asking for a move clears
+`FUN_1403b77d0(world, item, new)` puts an item in the player's containers and keeps its last argument as the item's new
+mark (`+0x8c`): 1 for the items 0x0111 adds (`FUN_1403b8380`), 0 for those of 0x025E (`0x1403b6343`) and of 0x025D
+(`FUN_1403b66c0`) `[code]`. `MarkAllItemsAsSeen` (`FUN_1406d6e80`) clears the container's marks, and asking for a move clears
 those of both items.
 
 ## 5. Sorting (`FUN_1406d78f0`, `FUN_1406d1c40`)

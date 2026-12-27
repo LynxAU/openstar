@@ -94,7 +94,7 @@ In WildStar, the red-triangle centre-screen boss alert banner and its matching `
 |---|---|---|---|---|---|
 | **[0x075B StoryPanelText](../protocol/0x075B-StoryPanelText.md)** (`window_type = 6`, `duration_ms > 0`) | `FUN_140642240` | `StoryPanelUrgent` (**red-triangle** banner) | `23` (`Datachron`, sender `""`) | `sound_event_id` if `!= 0` | **Inline boss mechanic alerts** (all STL alerts, dynamic Ravel signals) `[code][table]` |
 | **[0x075A StoryPanelById](../protocol/0x075A-StoryPanelById.md)** (`row.windowTypeId = 6`, `durationMS > 0`) | `FUN_140642060` | `StoryPanelUrgent` (**red-triangle** banner) | `23` (`Datachron`, sender `""`) | `row.soundEventId` if `!= 0` | Table-authored boss/quest `Urgent` alerts (`149` rows in `StoryPanel.tbl`) `[code][table]` |
-| **`0x075B` / `0x075A`** (`window_type = 8`, `duration_ms > 0`) | `FUN_140642240` / `2060` | `StoryPanelInformational` (`CRB_Basekit` toaster, no red triangle) | `23` (`Datachron`, sender `""`) | `sound_event_id` if `!= 0` | Non-urgent informational toasters (`308` rows in `StoryPanel.tbl`) `[code][table][lua]` |
+| **`0x075B` / `0x075A`** (`window_type = 8`, `duration_ms > 0`) | `FUN_140642240` / `2060` | `StoryPanelInformational` (`CRB_Basekit` toaster, no red triangle) | `23` (`Datachron`, sender `""`) | `sound_event_id` if `!= 0` | Non-urgent informational toasters (`62` rows in `StoryPanel.tbl`) `[code][table][lua]` |
 | **`0x075B` / `0x075A`** (`window_type = 0`, `duration_ms > 0`) | `FUN_140642240` / `2060` | **None** (`self.tVariants[0]` is `nil` in `StoryPanel.lua:63-70`) | `23` (`Datachron`, sender `""`) | `sound_event_id` if `!= 0` | **`[Datachron]`-only Weasel-formatted chat line** with no screen banner (`9` rows in `StoryPanel.tbl`, e.g. `1968..1971`) `[code][table][lua]` |
 | **[0x0759 StoryPanelDialogHide](../protocol/0x0759-StoryPanelDialogHide.md)** | `0x1403ee72a` | Hides all 8 `StoryPanel` variants immediately | None | None | Early dismissal of an active `StoryPanel` banner (`Spell4 64887` *Hide Messaging Signal*) `[code][table][lua]` |
 | **[0x01C6 ChatSystemTextId](../protocol/0x01C6-ChatSystemTextId.md)** / **[0x01CA ChatSystemText](../protocol/0x01CA-ChatSystemText.md)** (`channel = {23, 0}`) | `FUN_140403330` / `33a0` | None | `23` (`Datachron`) | None | Direct `[Datachron]` chat line (parameterless `LocalizedText` ID in `0x01C6`, or pre-formatted `wstring` in `0x01CA`) `[code]` |
@@ -139,16 +139,16 @@ In **0x075A `StoryPanelById`** (`FUN_140642060`), `row = FUN_1402402c0(msg->text
 | `window_type` | `GameLib.CodeEnumStoryPanel` | `StoryPanel.xml` Form | `StoryPanel.tbl` Rows | Visual Layout & Encounter Usage |
 |---|---|---|---|---|
 | `0` | *(unlisted)* | None (`tVariants[0] == nil`) | `9` | **`[Datachron]`-only mode:** `StoryPanel:OnStoryShow` returns early (`0 > 8` is false, `tVariants[0]` is `nil`), showing **no banner** while C++ still posts to `[Datachron]` chat (when `duration_ms > 0`, e.g. `StoryPanel 1968..1971` AH47 Augmentor scan lines) `[code][table][lua]` |
-| `1` | `Default` | `StoryPanelBubble` | `1,303` | Standard narrative parchment/electronic dialog box (`T = 139..322`) `[table][lua]` |
-| `2` | `Low` | `StoryPanelBubbleLow` | `322` | Lower-screen narrative dialog box (`B = -335..-152`) `[table][lua]` |
-| `3` | `Center` | `StoryPanelBubbleCenter` | `298` | Mid-screen narrative dialog box (`V = 0.5 ± 92`) `[table][lua]` |
-| `4` | `FullScreen` | `StoryPanelFullScreen` | `25` | Full-screen translucent dark narrative overlay (`CRB_HeaderGigantic`) `[table][lua]` |
-| `5` | `Whiteout` | `StoryPanelWhiteout` | `4` | Full-screen white flash narrative overlay `[table][lua]` |
+| `1` | `Default` | `StoryPanelBubble` | `1,921` | Standard narrative parchment/electronic dialog box (`T = 139..322`) `[table][lua]` |
+| `2` | `Low` | `StoryPanelBubbleLow` | `46` | Lower-screen narrative dialog box (`B = -335..-152`) `[table][lua]` |
+| `3` | `Center` | `StoryPanelBubbleCenter` | `203` | Mid-screen narrative dialog box (`V = 0.5 ± 92`) `[table][lua]` |
+| `4` | `FullScreen` | `StoryPanelFullScreen` | `19` | Full-screen translucent dark narrative overlay (`CRB_HeaderGigantic`) `[table][lua]` |
+| `5` | `Whiteout` | `StoryPanelWhiteout` | `2` | Full-screen white flash narrative overlay `[table][lua]` |
 | **`6`** | **`Urgent`** | **`StoryPanelUrgent`** | **`149`** | **Red-triangle boss/mechanic alert banner:** top-center (`L/R = 0.5 ± 225`, `T = 112..220`), frame `BK3:UI_BK3_StoryPanelAlert_Frame`, **left 64×64 red exclamation-triangle icon `BK3:UI_BK3_StoryPanelAlert_Icon`** at `(-6, 9)..(58, 73)`, flash overlay `BK3:UI_BK3_StoryPanelAlert_Highlight`, yellow `CRB_HeaderMedium` text (`UI_WindowTitleYellow`) `[code][table][lua]` |
-| `7` | `FullScreenBlackNoFlash` | `StoryPanelBlackout` | `5` | Full-screen opaque black transition text (`NoTransition`) `[table][lua]` |
-| `8` | `Informational` | `StoryPanelInformational` | `298` | Compact top-center informational toaster (`CRB_Basekit:kitBase_HoloBlue_TinyNoGlow`, `CRB_Interface11_BO`, no warning triangle) `[table][lua]` |
+| `7` | `FullScreenBlackNoFlash` | `StoryPanelBlackout` | `2` | Full-screen opaque black transition text (`NoTransition`) `[table][lua]` |
+| `8` | `Informational` | `StoryPanelInformational` | `62` | Compact top-center informational toaster (`CRB_Basekit:kitBase_HoloBlue_TinyNoGlow`, `CRB_Interface11_BO`, no warning triangle) `[table][lua]` |
 
-*(Note: `StoryPanel.tbl` also has `10` rows with legacy `windowTypeId = 9`, which `StoryPanel.lua:63` clamps to `1` (`Default`) because `eWindowType > #self.tVariants` `[table][lua]`.)*
+*(No row has a `windowTypeId` above `8` `[table]`; `StoryPanel.lua:63` would take one as `1` (`Default`), because `eWindowType > #self.tVariants` `[lua]`.)*
 
 #### `StoryPanelUrgent` (`window_type = 6`) Display, Line-Wrapping & Overwrite Rules `[lua]`
 
@@ -162,12 +162,12 @@ In `StoryPanel.lua:62-135`:
 
 - **`style` (`GameLib.CodeEnumStoryPanelStyle`, `@0x140c317d0`):**
   `0 = Default`, `1 = Paper`, `2 = Electronic`, `3 = Eldan`, `4 = Arcane`, `5 = Natural`, `6 = Exile`, `7 = Dominion` `[code][lua]`.
-  Although `FUN_14042a360` passes `style` as the 4th argument of `StoryPanelDialog_Show`, stock `StoryPanel:OnStoryShow(eWindowType, tLines, nDisplayLength)` (`StoryPanel.lua:62`) **only accepts 3 parameters and ignores `style` completely** `[lua]`. On the `149` `StoryPanel.tbl` `Urgent (6)` rows, designers wrote `0` (`Default`, 97 rows) or `2` (`Electronic`, 45 rows); sending `style = 0` on `0x075B` is always equivalent in stock UI `[table][lua]`.
+  Although `FUN_14042a360` passes `style` as the 4th argument of `StoryPanelDialog_Show`, stock `StoryPanel:OnStoryShow(eWindowType, tLines, nDisplayLength)` (`StoryPanel.lua:62`) **only accepts 3 parameters and ignores `style` completely** `[lua]`. On the `149` `StoryPanel.tbl` `Urgent (6)` rows, designers wrote mostly `0` (`Default`, 109 rows) or `2` (`Electronic`, 19 rows); sending `style = 0` on `0x075B` is always equivalent in stock UI `[table][lua]`.
 - **Duration (`duration_ms`):**
   Across all `149` `windowTypeId == 6` (`Urgent`) rows in `StoryPanel.tbl`, the Build 16042 duration distribution is `[table]`:
-  - **`5000 ms` (`5.0 s`) — `45` rows (modal default for boss mechanic alerts**, e.g. Redmoon Terror Laveka `2558..2571`, Matuk `2527..2528`, Metal Maw `2331/2345`).
+  - **`5000 ms` (`5.0 s`) — `45` rows (modal default for boss mechanic alerts**, e.g. Redmoon Terror Laveka `2558..2571`, Metal Maw `2331/2345`).
   - `1000 ms` (`1.0 s`) — `25` rows (per-second `5..1` countdown ticks).
-  - `6000 ms` (`6.0 s`) — `20` rows; `4000 ms` — `19` rows; `3000 ms` — `12` rows; `8000 ms` — `11` rows.
+  - `6000 ms` (`6.0 s`) — `20` rows (e.g. Matuk `2527..2528`); `8000 ms` — `11` rows; `2000 ms` — `10` rows; `7000 ms` — `9` rows; `10000 ms` — `8` rows; `4000 ms` — `6` rows.
   - Because `0x075B`-sent Stormtalon's Lair alerts do not store a row in `StoryPanel.tbl`, their exact retail millisecond values are server-only (`[unproven]`), with **`5000` ms** (`5.0 s`) calibrated from the `StoryPanel.tbl` `Urgent` modal standard `[table]`.
 - **Alert Audio (`sound_event_id` vs `0x0178 PlayAlertSound`):**
   - `128` of the `149` `Urgent (6)` rows in `StoryPanel.tbl` set **`soundEventId = 0`** (silent banner + `[Datachron]` line); the `21` audible rows use UI alert cues such as **`60383`** (`Play_UI_StoryPanel_Urgent`), **`7754`** (`Play_UI_AlertPopUp_GeneralOpen`), or **`5698`** (`Play_UI_60_MessageAlert_Digital`) `[table]`.
@@ -237,12 +237,12 @@ Decompilation of the `Spell4.tbl` client descriptor loader (`FUN_140568540`) and
 
 ### 4.2 Positive Table Proof: Retail's Server-Side `RavelSignal` (`effectType = 81`) & `[MESSAGING]` Spells `[table]`
 
-Although ignored by the client, `Spell4.tbl` and `Spell4Effects.tbl` ship with Carbine's server-side encounter hooks intact (`554` Phase-1 rows / `1,300+` global rows of `effectType = 81` `RavelSignal`, `226` `Spell4` rows with `ravelInstanceId != 0`, and `23` `Spell4` rows with `spell4IdCastEvent00..03 != 0`) `[table]`:
+Although ignored by the client, `Spell4.tbl` and `Spell4Effects.tbl` ship with Carbine's server-side encounter hooks intact (`5,262` rows of `effectType = 81` `RavelSignal`, `226` `Spell4` rows with `ravelInstanceId != 0`, and `23` `Spell4` rows with `spell4IdCastEvent00..03 != 0`) `[table]`:
 
 1. **Embedded `effectType = 81` (`RavelSignal`) on Boss Mechanic Spells `[table]`:**
-   When a boss spell starts, pulses, lands on a player, or is interrupted, its `Spell4Effects` row fires a server-side Ravel signal (`dataBits00` = signal delivery scope `1..5`, where `1` = caster/encounter script, `2` = radius broadcast using `dataBits03` float metres e.g. `100.0f`, `3` = team/warplot, `4` = target/instance, `5` = world/vignette; `dataBits01` = integer Ravel signal ID; `dataBits02` = optional integer payload; `targetFlags` = `1` Caster, `2` Target, `4` AoE Target) `[table]`:
+   When a boss spell starts, pulses, lands on a player, or is interrupted, its `Spell4Effects` row fires a server-side Ravel signal (`dataBits00` = signal delivery scope `1..5`, where `1` = caster/encounter script, `2` = radius broadcast using `dataBits05` float metres e.g. `100.0f`, `3` = team/warplot, `4` = target/instance, `5` = world/vignette; `dataBits01` = integer Ravel signal ID; `dataBits02` = optional integer payload; `targetFlags` = `1` Caster, `2` Target, `4` AoE Target) `[table]`:
    - **Targeted player mechanic (`targetFlags = 2`):** e.g. Stormtalon *Lightning Rod* (`Spell4 39793`) carries `Spell4Effects 87988` (`effectType = 81, targetFlags = 2, db0 = 4, db1 = 12648`) and `106182` (`db0 = 1, db1 = 15611`), passing the hit player (`targetFlags = 2`) to the Ravel script so it sends `0x075B` `330449` with `args[0] = { type = 4, unit_id = target, name = "LightningRod_Target" }`. Similarly, Aethros *Twister* (`Spell4 39648`) carries `Spell4Effects 90120` (`effectType = 81, targetFlags = 2, db0 = 1, db1 = 11708`) alongside `87275` (`effectType = 3` `ForcedMove` launch), signaling Ravel to send `0x075B` `328312` (`"A zephyr sweeps you off your feet!"`) to the launched player `[table]`.
-   - **Cast / Phase / Interrupt hooks (`targetFlags = 1`):** e.g. Stormtalon *Static Charge* (`39613` / Veteran `63127`: signals `12633`, `20726`), *Lightning Storm* (`39825` / `63116`: signals `12642`, `15612`), *Thunder Call* (`39633`: signal `12835` `r = 100 m`), *Static Wave* (`40014` / `40016`: signals `15608`, `15607`), Aethros *Air Shift* (`26621` / `70570`: signals `7920`, `12594`, `21891` with `db2 = 3` gusts), Aethros *Tempest* (`39682` Normal `30 s` / `63114` Veteran `15 s`: signals `12916`, `12592`, `15601`, `15606`), and *Tempest* MoO interrupt (`39683`: signals `12916`, `15605`) `[table]`.
+   - **Cast / Phase / Interrupt hooks (`targetFlags = 1`):** e.g. Stormtalon *Static Charge* (`39613` / Veteran `63127`: signal `12633`, on `63127` also `20726`), *Lightning Storm* (`39825` / `63116`: signals `12642`, `15612`), *Thunder Call* (`39633`: signal `12835` `r = 100 m`), *Static Wave* (`40014` / `40016`: signals `15608`, `15607`), Aethros *Air Shift* (`26621` / `70570`: signals `7920`, `12594`, `21891` with `db2 = 3` gusts), Aethros *Tempest* (`39682` Normal `30 s` / `63114` Veteran `15 s`: signals `12916`, `12592`, `15601`, `15606`), and *Tempest* MoO interrupt (`39683`: signals `12916`, `15605`) `[table]`.
 2. **Dedicated Server-Helper `[MESSAGING]` Spells (`Spell4.tbl`) `[table]`:**
    Carbine also authored zero-visual helper spells whose sole effect is `effectType = 81` (`RavelSignal`), allowing AI cast tables or cast-events to trigger boss VO barks and `0x075B` banners:
    - `Spell4 45583` — *Blade-Wind the Invoker Thunder Cross Messaging* (`[STL] e312 - Invoker - Thunder Cross - Messaging`, signal `15588`)
@@ -284,9 +284,9 @@ None of the active Stormtalon's Lair alert `LocalizedText` IDs below appear in `
 
 Separate from `0x075B` mechanic banners, Stormtalon's Lair bosses speak voiced combat lines over **[0x0753 UnitSay](../protocol/0x0753-UnitSay.md)** (`as_emote = 0, bubble_only = 0` -> `ChatChannel_NPCSay = 20` + 3D bubble + `FUN_140472ed0` VO; confirmed on `"NPC Say"` by `BossMods.lua:276-294` `[retail-addon]`) or **[0x075C UnitYell](../protocol/0x075C-UnitYell.md)** (`ChatChannel_NPCYell = 21`):
 
-1. **`Creature2ActionText.tbl` Combat Barks (On-Aggro / On-Kill / On-Death) `[table]`:**
+1. **`Creature2ActionText.tbl` Combat Barks (On-Kill / On-Death; `chanceToSayOnEnterCombat` is `0` in all three rows) and their Siblings in `en-US.bin` `[table]`:**
    - **Blade-Wind (`Creature2ActionText 708`, linked on `C2 17160` — apply to `33405` Veteran as well):**
-     - Aggro (`event 11`): `430096` (`"You dare face Stormtalon's champion?"`, also `331221..331223`, `534455..534472` scripted cast/phase barks).
+     - Aggro (no table row names these texts for it): `430096` (`"You dare face Stormtalon's champion?"`, also `331221..331223`, `534455..534472` scripted cast/phase barks).
      - Player Kill: `430069` (`"It is death to oppose the will of Stormtalon..."`), `430070` (`"The storm has destroyed you!"`), `430071` (`"Feeble outsiders. This cave shall be your tomb..."`).
      - Death: `430066` (`"Stormtalon... I have... failed you..."`), `430067` (`"The Masters... will be... displeased."`), `430068` (`"Soon... you all... will die..."`).
    - **Aethros (`Creature2ActionText 709`, linked on `C2 17166` — apply to `32703` Veteran as well):**
@@ -298,7 +298,7 @@ Separate from `0x075B` mechanic banners, Stormtalon's Lair bosses speak voiced c
      - *Static Wave* / *Lightning Rod* (`45599`, `45597`, `39793`): `430294..430298` (`430297` / `438383` `"STORMTALON HAS CHOSEN!"`), `430301..430305`, `430278..430282` (interrupted).
      - Player Kill: `430084..430087`; Death: `430080..430083` (`430081` `"I... AM... STORM... talon..."`).
 2. **Post-Boss Communicator Calls (`0x0757 CommunicatorMessage`) `[table]`:**
-   - `CommunicatorMessages 6753` (Exile, `Creature2 12953` Belle Walker, text `550170`) and `6758` (Dominion, `Creature2 28759` Axis Pheydra, text `550183`) fire after Blade-Wind's death (`flags & 1`), opening `CommDisplay` and posting `[Datachron] <Caller>: ...` `[code][table][lua]`.
+   - `CommunicatorMessages 6753` (Exile, `Creature2 58503` Belle Walker, text `550170`) and `6758` (Dominion, `Creature2 37434` Axis Pheydra, text `550183`) fire after Blade-Wind's death (`flags & 1`), opening `CommDisplay` and posting `[Datachron] <Caller>: ...` `[code][table][lua]`.
 
 ---
 

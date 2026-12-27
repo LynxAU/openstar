@@ -639,7 +639,9 @@ names the kit back, it is the kit of the nearest zone above that one which has o
 **Merging** (`FUN_1400ba9f0`) `[code]`. Each field is that of the highest layer whose kit has it set, else 0 (the dry
 level 1).
 
-Ours has layers 0 and 5 and not the environments, which the data leaves silent (§6.2): **PROVISIONAL** for the layers.
+Openstar has layers 0 and 5 and a visual effect's, only for the cinematics' (`sound.rs`, `set_place`), which goes over the
+others. It has no environments, which the data leaves silent (§6.2). **PROVISIONAL**: that a visual effect's layer lies
+over all of the "others" of the last row, which are not named.
 
 ### 7.4 Music (`FUN_1400bb6b0`)
 

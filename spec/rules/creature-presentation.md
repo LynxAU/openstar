@@ -239,7 +239,7 @@ Although `CCreatureDataManager` builds cumulative-weight trees for `Creature2Dis
 
 ### 1.3 Complete `unit_kind` (`0..36`) Dispatch, Lua `Unit:GetType()`, and Non-Mortal Bitmask `[code][lua]`
 
-`0x0262` carries a 6-bit `unit_kind` (`0..36`, stored at `unit + 0x80`). `FUN_140456960` (setup) and `FUN_140649e20` (`Unit:GetType()`) map all 37 values, while `FUN_140456960`, `FUN_14045ec90`, and `FUN_1405d79f0` test the **64-bit non-mortal bitmask `0x1042ce5d12`** (`kinds 1, 4, 6, 8, 10, 11, 12, 14, 15, 18, 19, 22, 23, 27, 30, 36`):
+`0x0262` carries a 6-bit `unit_kind` (`0..36`, stored at `unit + 0x80`). `FUN_140456960` (setup) and `FUN_140649e20` (`Unit:GetType()`) map all 37 values, while `FUN_140456960`, `FUN_14045ec90`, and `FUN_1405d79f0` test the **64-bit non-mortal bitmask `0x1042ce5d12`** (`kinds 1, 4, 8, 10, 11, 12, 14, 17, 18, 19, 22, 23, 25, 30, 36`):
 
 | `unit_kind` | Lua `Unit:GetType()` | `0x0262` Body Codec | Non-Mortal (`0x1042ce5d12`) | Presentation & Setup Notes (`FUN_140456960`, `FUN_140458a40`) |
 |---:|---|---|:---:|---|
@@ -249,7 +249,7 @@ Although `CCreatureDataManager` builds cumulative-weight trees for `Creature2Dis
 | `3` | `"Vehicle"` | `18b creature_id, 14b vehicle_id, passengers` | No | Multi-seat vehicle (`UnitVehicle.tbl` at `unit + 0xb8`). |
 | `4` | `"Door"` | `18b creature_id` | **Yes** | Door / boss barrier prop (normally bound via `0x0262.variant_f0` tag `1` to a static `.area`/`.dgn` `CWorldProp`); posture `3` (`AP_State0`) enables collision and `4` (`AP_State1`) opens/disables collision (`FUN_14045bf30`, `FUN_14046cdc0` -> `FUN_14037a1d0`; see [doors-and-barriers.md](doors-and-barriers.md)). |
 | `5` | `"Harvest"` | `18b creature_id` | No | Tradeskill harvest node (`tradeskillHarvestingInfoId`); live `0x07F2` erupts pinata immediately; `FUN_14045bd30` (`IsHardKill`) = `1`, so Lua `Unit:IsSoftKill()` (`FUN_140661420`) is always `false`. |
-| `6` | `"Corpse"` | `18b creature_id` | **Yes** | Static decorative corpse prop. |
+| `6` | `"Corpse"` | `18b creature_id` | No | Static decorative corpse prop. |
 | `7` | `"Mount"` | `18b creature_id, 14b vehicle_id, u32 owner_id, passengers` | No | Player mount; nameplate hidden while occupied in seat `(0, 0)`. |
 | `8` | `"Collectible"` | `18b creature_id, i8 quest_obj_bit` | **Yes** | Collectible object; activates slot `0x18` (`24`). |
 | `9` | `"Taxi"` | `18b creature_id, 14b vehicle_id, passengers` | No | Flight-path taxi (`vehicleTypeEnum == 5`, postures `3`/`4`/`13`). |
@@ -258,9 +258,9 @@ Although `CCreatureDataManager` builds cumulative-weight trees for `Creature2Dis
 | `12` | `"Mailbox"` | `18b creature_id` | **Yes** | Mailbox prop (`Activation 0x44` when `CreationTypeEnum == 12`). |
 | `13` | `"Turret"` | `18b creature_id, i8 quest_obj_bit` | No | Combat turret; mortal. |
 | `14` | `"InstancePortal"` | `18b creature_id, u32 lifetime_ms` | **Yes** | Instance portal (`instancePortalId`, `Activation 0x24`). |
-| `15` | `"Plug"` | `14b socket, 15b plug, 6b flags` | **Yes** | World/housing plug. |
+| `15` | `"Plug"` | `14b socket, 15b plug, 6b flags` | No | World/housing plug. |
 | `16` | `"Residence"` | `18b creature_id` | No | Housing residence unit. |
-| `17` | `"StructuredPlug"` | `18b creature_id, 2b, 14b` | No | Warplot / structured plug. |
+| `17` | `"StructuredPlug"` | `18b creature_id, 2b, 14b` | **Yes** | Warplot / structured plug. |
 | `18` | `"PinataLoot"` | `18b creature_id, u32 static_id, u32 count, 4b type` | **Yes** | Ground loot drop (normally spawned client-side by `0x07F2` `FUN_14047f770`). |
 | `19` | `"BindPoint"` | `18b creature_id` | **Yes** | Transmat / bind point (`bindPointId`, `Activation 0x26`). |
 | `20` | `"Player"` | Player body (`FUN_1400962d0`) | No | Player character (`unit_id` has high bits `0x40000000` in retail `[candidate]`). |
@@ -268,9 +268,9 @@ Although `CCreatureDataManager` builds cumulative-weight trees for `Creature2Dis
 | `22` | `"Trigger"` | Trigger volume array (`FUN_1400965c0`) | **Yes** | Client volume trigger. |
 | `23` | `"Ghost"` | Character-like body (`FUN_140096970`) | **Yes** | Ghost / spectator humanoid unit (grouped with `Player` `20` in Con checks). |
 | `24` | `"Pet"` | `18b creature_id, u32 owner_id, 15b, wstring` | No | Combat/vanity pet (`owner_id` at `unit + 0xc0`). |
-| `25` | `"Esper Pet"` | `18b creature_id, u32 owner_id, 15b` | No | Esper summoned pet (`owner_id` at `unit + 0xc0`). |
+| `25` | `"Esper Pet"` | `18b creature_id, u32 owner_id, 15b` | **Yes** | Esper summoned pet (`owner_id` at `unit + 0xc0`). |
 | `26` | `"World object"` | `1b flag` | No | Minimal world object. |
-| `27` | `"Scanner"` | Scanner body (`FUN_140096d30`) | **Yes** | Scientist scan bot. |
+| `27` | `"Scanner"` | Scanner body (`FUN_140096d30`) | No | Scientist scan bot. |
 | `28` | `"Camera"` | `1b flag` | No | Cinematic/cutscene camera unit. |
 | `29` | `"Trap"` | `18b creature_id, u32 aux` | No | Ground trap unit. |
 | `30` | `"DestructibleDoor"` | `18b creature_id` | **Yes** | Door whose collision toggles with posture `3` (`FUN_14045bf30`). |
@@ -415,7 +415,7 @@ Three distinct scale layers combine in `FUN_14047a940` and `FUN_1405b5070`:
 - **`Unit:GetGroupValue()` (`FUN_140656a80`)**: returns `Creature2Difficulty.groupValue` (`+0x14`: `0`, `5`, `20`, or `40`), displayed as the `"5+"` / `"20+"` / `"40+"` badge on `TargetFrame.lua` and `Nameplates.lua` `[code][table][lua]`.
 - **`Unit:GetCreatureRisk()` (`FUN_140654ff0`)**: maps `Rank` `0..1 -> 1` (Low), `2..3 -> 2` (Medium), `4..5 -> 3` (High) `[code]`.
 - **`Unit:IsElite()` (`FUN_1406567d0`)**: returns `true` iff the unit has a creature record and `(def.uiFlags & 0x40) != 0` (`def + 0x94`) or its `Creature2ArcheType` row (`FUN_1401f60a0` on `def + 0x10`; no row reads as `0x20`) is `12` (Elite) or `31` (MiniBoss); `false` without a record, "invalid unit" for a missing unit `[code][table]`.
-- **`Unit:GetArchetype()` (`FUN_14064a260`)**: `{ idArchetype = ID, strIcon = icon }` of the `Creature2ArcheType` row at `def + 0x10` (`FUN_1401f60a0`); `nil` for a missing unit, no creature record, or no row. Earlier note: exposes `Creature2ArcheType.tbl` localized name and icon (`Nameplates.lua` suppresses `"icon_archetype_blank"` on row `20 = Minion`) `[code][table][lua]`.
+- **`Unit:GetArchetype()` (`FUN_14064a260`)**: `{ idArchetype = ID, strIcon = icon }` of the `Creature2ArcheType` row at `def + 0x10` (`FUN_1401f60a0`); `nil` for a missing unit, no creature record, or no row (`Nameplates.lua` suppresses `"icon_archetype_blank"` on row `20 = Minion`) `[code][table][lua]`.
 - **Phase-1 "Prime" Terminology Note `[code][lua]`**: Build 16042 (`1.5.1.16042`, Drop 6 / F2P) predates the Primal Matrix `PrimeLevel` creature-scaling table (only dungeon/raid leaderboard structs carry a `prime_level` field, which is `0` in Phase 1). In Phase-1 UI (`TargetFrame.lua` `ktRankDescriptions`), "Prime" / Champion-tier creatures are represented via `Rank 3..5` (`Champion`, `Superior`, `Elite`), `groupValue >= 5` (`5+` Group / `20+` Raid), `IsElite()`, and `IsRare()` `[code][lua]`.
 
 ### 3.3 Level, Con Differential (`LevelDifferentialAttribute.tbl`), and `Unit:IsCertainDeath()` `[code][table][lua]`
@@ -426,7 +426,7 @@ Three distinct scale layers combine in `FUN_14047a940` and `FUN_1405b5070`:
    - If `(target.displayFlags & 0x08) != 0` (Static Con), uses `GF 717` (`0` vs players) or `GF 719` (`0` vs NPCs) `[code][table]`.
    - **`Unit:GetLevelDifferential(other)` (`FUN_140654a90`) does not return a band**: it calls the level-differential table's (`DAT_140c65a10`, vtable `0x140b68f28`: `+0x08` the loader `FUN_1404ccce0`, `+0x10` the band lookup `0x1404cd1b0`, `+0x18` `0x1404cd220`) slot `+0x18` with the two effective levels, which returns `other - self`; `nil` unless both are known units `[code]`.
    - `LevelDifferentialAttribute.tbl` maps $\Delta L$ to 9 Con bands (`0x1404cd1b0`: $\Delta L$ clamped to the table's range, then the row keyed by its `+0x08` column; 1 when none):
-     - `<= -4`: `1` Grey (`ff9aaea3`, trivial / 0 XP)
+     - `<= -4`: `1` Grey (`ff7d7d7d`, trivial)
      - `-3`: `2` Green | `-2`: `3` Cyan | `-1`: `4` Blue | `0`: `5` White | `+1`: `6` Yellow | `+2`: `7` Orange | `+3`: `8` Red | `>= +4`: `9` Magenta (`Impossible`) `[code][table][lua]`.
 2. **`Unit:IsCertainDeath()` ("??" Skull Replacement, `FUN_140654c00` & `FUN_14045b550`) `[code][table][lua]`**:
    - Returns `nil` (not `false`) for a missing unit, with no local player, when the unit has a controlling player (`FUN_14047dca0`: a player or ghost, or one's pet), or in a world of `World.tbl` type `3`, `8` or `9` (`FUN_14024acc0`, row `+0x14`) `[code]`.
@@ -614,9 +614,16 @@ Whenever the client plays any generic animation (`seqId < 7864`), **`FUN_1401db4
 | `7` | **Emote State** | `EmoteSequenceTransition.tbl` (`FUN_1403deec0`) | `Emotes[visual_or_emote_id].modelSequenceIdStandState` (`+0x54`) | Persistent emote/chair pose (`Emotes.StandState == 7`) `[code][table]`. |
 | `8` | **Posed** | — | `1664` (`State_Posed`) | Static mannequin / posed NPC `[code][table]`. |
 | `9` | **Dead** | — | `1213` (`State_Dead`) | Persistent corpse loop `[code][table]`. |
-| `10` | **Burrow** | `819` (`Default_Cast_Burrow_Down`) | `822` (`Default_Cast_Burrow_Loop`) | Underground burrowed creature `[code][table]`. |
+| `10` | **Burrow** | `819` (`Default_Cast_Burrow_Down`, from `0` and `7`) | `822` (`Default_Cast_Burrow_Loop`) | Underground burrowed creature `[code][table]`. |
 | `11` | **`AP_State3`** | `6667` (`0->3`), `6668` (`1->3`), `6669` (`2->3`) | `6670` (`AP_State3_Idle`) | Tertiary prop/creature state `[code][table]`. |
-| `12` | **Chair / Sit Alt** | Chair sit handler | Chair sequence (`7703..7707`) | Seated on world prop `[code][table]`. |
+| `12` | not known | — | as `0`: `FUN_14046e720`'s jump table (`0x14046ec88`) ends at `11` | — `[code]` |
+
+   Each of these goes round for as long as it lasts, whatever the model's own loop bit says: when a sequence of channel 0
+   ends, its callback (`FUN_140472190`) has `FUN_14046cdc0` choose and play again `[code]`. The screens of the Novice's
+   docking bay (`PRP_DestinationScreen_*`, posture 11) show it: their picture opens and closes within the 5 s of 6670,
+   which has no loop bit, and stays up in the real client `[capture]`. A sequence can also be one frame long and is then
+   held: the sim-mines of the same opening (`Creature2` 73463, 73667, 73668) are held in 1120, 0 ms, and lie still, where
+   their 150 drifts `[table][capture]`.
 
 4. **The unit's death (`FUN_14046e5f0`)**: picks the sequence a dead unit plays (§5.1), by posture, locomotion mode and cluster `[code][table]`.
 
@@ -649,7 +656,7 @@ Whenever the client plays any generic animation (`seqId < 7864`), **`FUN_1401db4
      - `eventType 0`: Spawn / Idle | `1`: Death | `2`: Enter Combat | `3`: Leave Combat | `6`: State Fallback (`0x0905`), playing `ModelSequence` + `VisualEffect` (`row + 0x30`) `[code][table]`.
 2. **`Creature2ActionText.tbl` Combat Barks (`FUN_14047cf40` & `FUN_1405d79f0`) `[code][table]`**:
    Referenced by `Creature2.creature2ActionTextId` (`+0x268`, `def + 0xdc`); rolls `rand(0, 100) <= chance` to display an NPC speech bubble + VO (`FUN_140472ed0`) on three client-detected triggers:
-   - **Aggro (`param_2 = 0`, `FUN_14047cf40`)**: 4 `LocalizedText` candidates (`+0x04..0x10`) + chance (`+0x14`) when entering combat (`0x0936` / `unit + 0x2ac`) `[code][table]`.
+   - **Aggro (`param_2 = 0`, `FUN_14047cf40`)**: 4 `LocalizedText` candidates (`+0x04..0x10`) + chance (`+0x14`) when entering combat ([0x089A](../protocol/0x089A-UnitCombatState.md), `unit + 0x2ac`) `[code][table]`.
    - **Death (`param_2 = 1`, `FUN_14047cf40` / `FUN_14045c500`)**: 4 `LocalizedText` candidates (`+0x18..0x24`) + chance (`+0x28`) when dying `[code][table]`.
    - **Killing Blow (`param_2 = 2`, `FUN_1405d79f0`)**: 4 `LocalizedText` candidates (`+0x2c..0x38`) + chance (`+0x3c`) when `DamageDescription.killed_target != 0` and the attacker is still alive `[code][table]`.
 3. **Proximity Greetings (`NPCGreeting.tbl`, `FUN_140722d30` & `FUN_1404cc0d0`) & Speech Bubbles (`FUN_140475ef0`) `[code][table][lua]`**:
@@ -681,7 +688,7 @@ posed (`unit + 0x134c`, 2 for a new unit and after its model is loaded again at 
 
   | When | Sequence |
   |---|---|
-  | a vehicle or mount whose vehicle type is not 5 **PROVISIONAL** | `1614` |
+  | a vehicle, mount or taxi (kinds 3, 7 and 9, `0x140482350`) but one whose `UnitVehicle.vehicleTypeEnum` is 5 | `1614` |
   | kind 27 | `165` |
   | posture 3 / 4 / 5 / 11 | `1111` / `1114` / `1117` / `6675` |
   | swimming (`unit + 0x1088` 1) | `692` |
@@ -731,7 +738,7 @@ WildStar does **not** use a corpse-click loot window on dead mobs (`Activation 0
    - The quality is the `Item2` or `VirtualItem` row's, for `AccountCurrency` `6` -> `7` and `9` -> `4`, else `0`; a non-zero third byte of `LootItem.unknown_34` replaces it.
    - At the timer's end (`FUN_14045ef50`) it takes posture `5` and stays over its spot. One with `explicit_only` flies to the player instead (below) and is destroyed.
    - **The two models** `[code][table]`: a unit of kind `18` does not have its display's model for its own (`unit + 0x16e8`). `FUN_140466ec0` (`0x140466ef2`) gives it **`Art\Icon\Animation\Default\Icon_Animation_Default_000.m3`** at scale 1, which draws nothing. When that is there, `FUN_140467f50` (`0x140468367..0x1404683ff`) makes the display's `assetPath` a second model, `unit + 0x3698`, playing `150`, and hangs it from attachment **`168`** of the first. So neither `Creature2.modelScale` nor the display's scale counts, only the quality's `SetScale`. Spell effects on the unit look for their points on the second (`FUN_14071cd00`); the outline's colour goes to it.
-   - The first model's sequences are what one sees, by the postures ([doors-and-barriers.md](doors-and-barriers.md) §3.1): `4` in the air is `1120`, a tumble that repeats in 1.07 s; `4 -> 5` is `1113`, 2.8 s in which it settles; `5` is `1122`, 3.3 s round: it turns once, tilted by 9 degrees, and bobs about 0.8 m over the ground (at size 1).
+   - The first model's sequences are what one sees, by the postures (§4.2): `4` in the air is `1120`, a tumble that repeats in 1.07 s; `4 -> 5` is `1113`, 2.8 s in which it settles; `5` is `1122`, 3.3 s round: it turns once, tilted by 9 degrees, and bobs about 0.8 m over the ground (at size 1).
    - A third model, `unit + 0x36a0` (`0x1404684d2..0x140468632`), hangs from point `22`: `ItemQuality.assetPathDieModel` for a drop in the roll set or the master-loot map, else `Icon_Attachment_QuestBang_000.m3` for an item with a non-zero `+0x1b0`. Not built.
 3. **`Creature2` model (`FUN_1403da850`), by `CodeEnumLootItemType`** `[code][table]`. No row, or `0`, gives **`17512`** (`Loot Pinata White Item (Generic) Icon`, `uiFlags = 47`):
    - **`0` (`StaticItem`)**: `LootPinataInfo.creature2IdChest` by `Item2` -> `Item2Type` -> `Item2Category` -> `Item2Family` (`FUN_1403d8d00`).
@@ -748,11 +755,6 @@ WildStar does **not** use a corpse-click loot window on dead mobs (`Activation 0
 7. **Pickup (S2C [0x08A5](../protocol/0x08A5-UnitDestroyedByEvent.md), `FUN_1403db050` -> `FUN_1403dab40`)** `[code][table][lua]`: fires Lua `"LootTakenBy"`, removes `loot_id` from `CLootManager`, launches **`Spell4ClientMissile`** `3898` (or `3956` from a unit of kind `8`; `FUN_140237680`, `FUN_1406008c0`) from the drop to who took it, with the path of the drop's own model (`+0x3698`) in place of the row's `modelPath`, at its quality's size and with its outline's colour, plays `LootSpell.visualEffectId` on `source_unit_id` when `cause_type == 7`, and destroys the `PinataLoot` unit (`"UnitDestroyed"`).
 
 `LootSpell.lootSpellPickupEnumFlags` (`+0x08`): `1` the vacuum leaves the drop, `2` it has no `Loot` activation, `4` it is not picked up by walking over it `[code]`.
-
-**On the test server (2026-12-23, headless):** a creature killed with a GM command, its loot taken:
-- The server sends the drops' units itself (`0x0262`, kind 18, before the `0x07F2`), then the `0x07F2` of the corpse, and a `local_ids` `0x07F2` owned by the player for account currency (`type 9`, `static_id 6`, `loot_id 0`, `explicit_only`). It sends the `0x07F2` of a corpse still holding loot again on entering the world.
-- Walking within reach of the money took it: `0x014F`, answered by `0x00DD`, `0x08A5` and, with the owner's last drop, `0x08A1`. The item beside it stayed.
-- The Interact key took an item (`0x014F`, then `0x08A5`, the item in the inventory), and the vacuum (`0x01AD`) the money and items left, money from 49 m.
 
 ---
 

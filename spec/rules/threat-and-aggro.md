@@ -131,13 +131,13 @@ The WildStar client runs **zero** creature AI, proximity aggro checks, social as
 | Struct + Offset | Type | Writer(s) | Reader(s) & Meaning |
 |---|---|---|---|
 | `unit + 0x108` | `u32` | `FUN_1403db7f0` (`0x0908`), `FUN_14055b0e0` (local `SetTarget`), `FUN_1403dffa0` (`0x0262`) | Primary target unit ID (`Unit:GetTarget()` in `FUN_140649cc0`, creature auto-facing in `FUN_14046cdc0`, slot-0 pin in `FUN_14055c0f0`) `[code]`. |
-| `unit + 0x10c` | `u32` | `FUN_140454380` (init `1`), `FUN_1403db7f0` (`FUN_14045a950`), `FUN_14055b0e0` | Target tracking mode (`1` = track/face `unit + 0x108`; `2` = suppress auto-facing toward `unit + 0x108` in `FUN_14046cdc0`) `[code]`. |
-| `unit + 0x148` / `+0x150` | RB-tree (`key=u32`, `val=u32`) | `FUN_14045bdc0` (`0x0908`, `0x090A`), cleared by `FUN_14045c500` on `0x089A` `in_combat=0` | Per-unit active threat map (`other_unit_id -> aggro_value > 0`). Queried by `FUN_14045bed0`: any non-zero entry forces `FUN_14045bac0` (`GetDispositionTo`) to return `Hostile (0)` between the two units `[code]`. |
+| `unit + 0x10c` | `u32` | `FUN_140454380` (init `1`), `FUN_1403db7f0` and the target change `FUN_14055b150` (both `FUN_14045a950`) | The unit's disposition toward its target (`0` hostile, `1` neutral, `2` friendly); `FUN_14046cdc0` does not turn it toward a friendly one `[code]`. |
+| `unit + 0x148` / `+0x150` | RB-tree (`key=u32`, `val=u32`) | `FUN_14045bdc0` (`0x0908`, `0x090A`), cleared by `FUN_14045c500` on `0x089A` `in_combat=0` | Per-unit active threat map (`other_unit_id -> aggro_value > 0`). Any non-zero entry makes `FUN_14045a950` (`GetDispositionTo`) return `Hostile (0)` between the two units (it walks the tree itself; `FUN_14045bed0` is the lookup the selection ring and the cursor use) `[code]`. |
 | `unit + 0x2ac` | `u32` (`bool`) | `FUN_14045c500` (`0x089A`), `0x0262` spawn | Authoritative in-combat flag (`Unit:IsInCombat()` in `FUN_140653ed0`, global `IsInCombat()` at `0x140044840`) `[code]`. |
 | `world + 0x6630` | `ptr` | `FUN_14055bac0` | Ground selection ring visual (`Selection_{Friendly,Neutral,Hostile}_{Sml,Med,Lrg}.m3`) under `ctrl->target_unit_id` `[code][table]`. |
 | `world + 0x66e8` / `+0x66f0` | `struct[5]` + `u64 count` | `FUN_14055c0f0` (`0x0909`), cleared by `FUN_14055b0e0` (`0x0185`) | Active target's cached 5-slot `{ u32 unit_id, u32 threat }` array `[code]`. |
 | `world + 0x7968` | `CCombatMusicManager` | `FUN_14062d1c0`, `FUN_14062d3f0`, `FUN_14062d5c0` | Per-`SoundCombatLoop.tbl` engaged-unit counter and 5-slot Wwise loop controller (`Combat Loop 1..5`) `[code][table]`. |
-| `world + 0x7a10` | `i32` | Init/reset `10`; min-clamped in `FUN_140472f70`; switched in `FUN_1406139c0` | Lowest `LevelDifferentialAttribute` ID (`1..9`, or `10` out of combat) among engaged enemies; drives Wwise battle-music intensity state group `4` (`0x98..0x9d`) `[code][table]`. |
+| `world + 0x7a10` | `i32` | Init/reset `10`; raised in `FUN_140472f70` (`0x14047323f..0x140473248`); switched in `FUN_1406139c0` | Highest `LevelDifferentialAttribute` ID (`1..9`, or `10` out of combat) among engaged enemies; drives Wwise battle-music intensity state group `4` (`0x98..0x9d`) `[code][table]`. |
 
 ---
 
@@ -148,7 +148,7 @@ The WildStar client runs **zero** creature AI, proximity aggro checks, social as
 > [!IMPORTANT]
 > Exhaustive schema inspection across all 270+ `.tbl` files in `ClientData.archive` and full cross-reference analysis of `WildStar64.exe` prove that **aggro radius, level-difference aggro scaling, creature-difficulty aggro modifiers, sight/FOV detection cones, and social aggro (assist / call-for-help radius) do not exist anywhere in the client binary or client data tables** (`[unproven]`):
 >
-> 1. **`Creature2.tbl` (174 columns, `0x2b8` bytes), `Creature2Difficulty.tbl` (24 rows), `Creature2ArcheType.tbl` (31 rows), `Creature2Tier.tbl` (27 rows), `CreatureLevel.tbl` (101 rows), `LevelDifferentialAttribute.tbl` (9 rows), and `Faction2.tbl`** contain **zero** aggro-radius, detection-range, assist-radius, or leash-distance columns `[table]`. (`Creature2.creature2FamilyId` `+0x170` and `creature2TractId` `+0x174` are foreign keys to server-side tables not shipped in `ClientData.archive` and are never copied into `CCreatureDef` by `FUN_140483d20` / `FUN_1404852b0` `[code][table]`.)
+> 1. **`Creature2.tbl` (173 columns, `0x2b8` bytes), `Creature2Difficulty.tbl` (24 rows), `Creature2ArcheType.tbl` (31 rows), `Creature2Tier.tbl` (27 rows), `CreatureLevel.tbl` (101 rows), `LevelDifferentialAttribute.tbl` (9 rows), and `Faction2.tbl`** contain **zero** aggro-radius, detection-range, assist-radius, or leash-distance columns `[table]`. (`Creature2.creature2FamilyId` `+0x170` and `creature2TractId` `+0x174` are foreign keys to server-side tables not shipped in `ClientData.archive` and are never copied into `CCreatureDef` by `FUN_140483d20` / `FUN_1404852b0` `[code][table]`.)
 > 2. **`CConManager` (`DAT_140c65a10`, backed by `LevelDifferentialAttribute.tbl` and `GF 780/781 = ±7` in `FUN_1404cd230`)** has **only** UI/Lua con-color callers (`FUN_14050be00`, `FUN_140654900`, `FUN_140654a90`, `FUN_140654b50`, `FUN_140665be0`, `FUN_14072da50`), `Quest:GetRewardXp` (`FUN_1405534b0`), and combat-music Con intensity (`FUN_140472f70` -> `world + 0x7a10`) `[code]`. The client never computes an aggro radius from level difference or `Creature2Difficulty` `[code]`. (See also [creature-combat-cadence.md](creature-combat-cadence.md) §5 for the dungeon trash aggro-radius and combat-log coordinate audit.)
 
 #### Client Radii That Must Not Be Confused With Creature Aggro or Leash `[code][table]`
@@ -230,10 +230,10 @@ Both `46` and `47` use the base `CSpellEffect` no-op vtable on the client (`FUN_
 
 Intimidate/Taunt and Pacify/DeTaunt are implemented as real **Crowd Control states** in `CCStates.tbl`, applied via `Spell4Effects` `effectType = 4` (`CCStateSet`):
 
-| `CCStates.ID` | Enum / `en-US.bin` Name | `flags` | DR Group (`diminishingReturnsGroup`) | Visual / Icon | Referenced `CCStateAdditionalData` Rows (`[table][candidate]`) |
+| `CCStates.ID` | Enum / `en-US.bin` Name | `flags` | DR (`ccStateDiminishingReturnsId`) | `visualEffectId00..02` | Referenced `CCStateAdditionalData` Rows (`[table][candidate]`) |
 |---|---|---|---|---|---|
-| `13` | `Taunt` (`264205` = `'Taunt'`) | `0x160` | `10` | `ccVisualEffect = 0`, `iconAsset = 'icon_cc_taunt'` | `AD 36` (`i0=0, f0=0.75`), `41` (`i0=0, f0=0.50`), `42` (`i0=1, f0=0.75, f1=1.20`), `43` (`i0=1, f0=0.50, f1=1.20`), `95` (`i0=0, f0=0.90`), `171` (`i0=1, f0=1.0`) — used by Warrior *Plasma Blast* (`32342`), *Atomic Surge* (`32351`), Stalker *Reaver* (`39941`), *Razor Storm* (`44602`), Engineer *Hyper Wave* (`41275`), *Code Red* (`41623`), Bruiser Bot *Blitz* (`51322`). (`f0` = non-taunter damage/threat multiplier or taunt effect parameter; `i0=1` + `f1=1.2` = top-threat match/lead multiplier `[candidate]`.) |
-| `14` | `DeTaunt` (`264206` = `'Pacify'`) | `0x160` | `5` | `ccVisualEffect = 0`, `iconAsset = 'icon_cc_detaunt'` | `AD 56` (`i0=0, f0=0.75`), `57` (`i0=0, f0=0.50`), `58` (`i0=1, f0=0.75, f1=0.25`), `59` (`i0=1, f0=0.50, f1=0.25`) — used by Esper *Fade Out* (`33081`), Medic *Calm* (`41603`). |
+| `13` | `Taunt` (`264205` = `'Taunt'`) | `0x01` | `10` | none | `AD 36` (`i0=0, f0=0.75`), `41` (`i0=0, f0=0.50`), `42` (`i0=1, f0=0.75, f1=1.20`), `43` (`i0=1, f0=0.50, f1=1.20`), `95` (`i0=0, f0=0.90`), `171` (`i0=1, f0=1.0`) — used by Warrior *Plasma Blast* (`32342`), *Atomic Surge* (`32351`), Stalker *Reaver* (`39941`), *Razor Storm* (`44602`), Engineer *Hyper Wave* (`41275`), *Code Red* (`41623`), Bruiser Bot *Blitz* (`51322`). (`f0` = non-taunter damage/threat multiplier or taunt effect parameter; `i0=1` + `f1=1.2` = top-threat match/lead multiplier `[candidate]`.) |
+| `14` | `DeTaunt` (`264206` = `'Pacify'`) | `0x01` | `5` | none | `AD 56` (`i0=0, f0=0.75`), `57` (`i0=0, f0=0.50`), `58` (`i0=1, f0=0.75, f1=0.25`), `59` (`i0=1, f0=0.50, f1=0.25`) — used by Esper *Fade Out* (`33081`), Medic *Calm* (`41603`). |
 
 **Client presentation of Taunt & Pacify (`[code][lua]`):**
 - S2C [0x087F-UnitCCStateSet.md](../protocol/0x087F-UnitCCStateSet.md) / [0x0880-UnitCCStateRemove.md](../protocol/0x0880-UnitCCStateRemove.md) (`FUN_14045d440`) sets bit `1 << 13` / `1 << 14` in the target's active CC state mask (readable by `Unit:IsInCCState(Unit.CodeEnumCCState.Taunt / DeTaunt)` and `TargetFrame.lua` / `Nameplates.lua` CC bars) `[code][lua]`.
@@ -248,8 +248,8 @@ Intimidate/Taunt and Pacify/DeTaunt are implemented as real **Crowd Control stat
 Inspection of all 198 stock Carbine `.lua` files in `ClientData.archive` proves that **zero stock Carbine addons subscribe to `TargetThreatListUpdated`, `TargetedByUnit`, or `UnTargetedByUnit`** `[lua]`. Carbine implemented the full C++/wire threat pipeline (`0x0185`, `0x0908`, `0x0909`, `0x090A`) for third-party Apollo threat-meter addons, while stock UI communicates aggro through four direct visual cues:
 
 1. **Target-of-Target (`TargetFrame.lua:862` `UpdateToTFrame`):** polls `unitTarget:GetTarget()` (`unit + 0x108`, written by `0x0908`) to show which player/pet currently holds primary aggro `[code][lua]`.
-2. **Creature Auto-Facing (`FUN_14046cdc0` at `0x14046d7f8`):** rotates a creature toward `unit + 0x108` whenever `unit + 0x10c != 2` `[code]`.
-3. **Per-Player Hostility Color Override (`unit + 0x148` -> `FUN_14045bac0`):** any non-zero entry for `(creature, player)` in `creature + 0x148` (inserted by `0x0908` or `0x090A`) forces `creature:GetDispositionTo(player)` to return **`Disposition.Hostile (0)`**, turning a yellow **`Neutral (1)`** creature's nameplate (`Nameplates.lua`), target frame (`TargetFrame.lua`), mouseover ring (`FUN_1403a2060`, VFX `1225`), and ground selection ring (`FUN_14055bac0`, `Selection_Hostile_{Sml,Med,Lrg}.m3`) **red** for every player on its threat table `[code][table][lua]`.
+2. **Creature Auto-Facing (`FUN_14046cdc0` at `0x14046d7f8`):** rotates a creature toward `unit + 0x108` whenever `unit + 0x10c != 2` (the target is not a friend) `[code]`.
+3. **Per-Player Hostility Color Override (`unit + 0x148` -> `FUN_14045a950`):** any non-zero entry for `(creature, player)` in `creature + 0x148` (inserted by `0x0908` or `0x090A`) forces `creature:GetDispositionTo(player)` to return **`Disposition.Hostile (0)`**, turning a yellow **`Neutral (1)`** creature's nameplate (`Nameplates.lua`), target frame (`TargetFrame.lua`), mouseover ring (`FUN_1403a2060`, VFX `1225`), and ground selection ring (`FUN_14055bac0`, `Selection_Hostile_{Sml,Med,Lrg}.m3`) **red** for every player on its threat table `[code][table][lua]`.
 4. **Empty-Target Melee Auto-Acquire (`FUN_14055bdc0`):** when `ctrl->target_unit_id == 0` and an enemy within `GF[325].f0 = 5.0 m` engages, the client can auto-select that attacker (sending C2S `0x0185`) `[code][table]`.
 
 ### 4.2 Per-Unit Target & Threat RB-Tree (`0x0908` vs. `0x090A`) `[code]`
@@ -350,7 +350,7 @@ S2C [0x089A-UnitCombatState.md](../protocol/0x089A-UnitCombatState.md) (`{ u32 u
 
 ### 6.3 Movement, Resource & Gameplay Gates `[code][table]`
 
-- **Out-of-Combat Passive Sprint Disabled (`GF[1072]` in `FUN_1403a25c0` at `0x1403a4559`):** when `*(ctrl + 0x2ac) == 0`, forward running receives `GF[1072].f0 = 1.12x` (`f1 = 1.07x` on mounts/vehicles) and passive sprint FX (`FUN_1403a0b80`); when `*(ctrl + 0x2ac) != 0`, that multiplier is stripped (`FUN_1403a0c50`) and sprinting requires spending Sprint meter (`Vital 6`) `[code][table]`.
+- **Road Speed Disabled (`GF[1072]` in `FUN_1403a25c0` at `0x1403a4559`):** the `1.12x` of a road on foot (`1.07x` on mounts and vehicles) and its buff (`FUN_1403a0b80`) need `*(ctrl + 0x2ac) == 0`; in combat both go (`FUN_1403a0c50`). The rule is in [key-bindings.md](key-bindings.md) §6.7 `[code][table]`.
 - **Pet Out-of-Combat Follow Boost Disabled (`GF[1279]` in `FUN_1405b45e0` at `0x1405b4652`):** applies only while `*(pet + 0x2ac) == 0` `[code][table]`.
 - **Focus Regeneration (`FUN_140650ca0`):** switches from `prop[108]` (out-of-combat Focus recovery) to `prop[107]` (in-combat Focus recovery) `[code][table]`.
 - **`Spell4Conditions` Bit `0x002` (`InCombat`, `FUN_1403afb10` at `0x1403afd5d`):** blocks spells carrying `casterConditionMask & 0x002` (such as Mount summon `0x3EF`, out-of-combat food/drinks, and revives) `[code][table]`.
@@ -373,14 +373,10 @@ S2C [0x089A-UnitCombatState.md](../protocol/0x089A-UnitCombatState.md) (`{ u32 u
 
 ---
 
-## 7. Provenance Summary `[code][table][lua][unproven]`
+## 7. Server-Only (`[unproven]`) Rules
 
-| Rule / Parameter | Status | Source |
-|---|---|---|
-| Aggro radius by level diff / `Creature2Difficulty`, sight cone, social aggro (assist radius) | **`[unproven]`** (100% server-only) | Absent from all 270+ `.tbl` schemas & `CConManager` (`DAT_140c65a10`) callers |
-| Leash distance, unreachable-target timer, evade regen policy, `0x0897` `kind != 4` meanings | **`[unproven]`** (100% server-only) | `FUN_1403db920` ignores all `kind != 4` |
-| Base threat per damage/heal & aggro target-switch hysteresis (`110%`/`130%`) | **`[unproven]`** (100% server-only) | Server sends resulting `u32` threat in `0x0908` / `0x0909` / `0x090A` |
-| Stealth & NPC-threat properties (`prop[106, 109, 124, 132, 173]`, `effectType 46, 47, 77`, `Spell4Effects.threatMultiplier`, `CCStates 13/14`) | **`[code][table]`** (`AD` params `[candidate]`) | `FUN_1404584b0`, `UnitProperty2.tbl`, `Creature2OverrideProperties.tbl`, `Spell4Effects.tbl`, `CCStates.tbl` |
-| Awareness (`0x0879`), stand-down (`0x0902`), aggro sting (`0x0876` `Play_GlobalAggro` `44598`) | **`[code][table]`** | `FUN_1403dc300`, `FUN_1403dc650`, `FUN_1403dc950`, `Creature2.tbl`, `UnitRace.tbl`, `Creature2Action.tbl`, `SoundEvent.tbl` |
-| Per-unit threat RB-tree (`unit+0x148`), `Neutral -> Hostile` override, 5-slot `0x0909` list, `"OUT OF RANGE"` evade floater & 7-step reset order | **`[code][table][lua]`** | `FUN_14045bdc0`, `FUN_14045bac0`, `FUN_14055c0f0`, `FUN_1403db920`, `FloatText.lua`, `TargetFrame.lua` |
-| In-combat (`unit+0x2ac`) 3D weapons/postures/barks, `SoundCombatLoop` + Con music, sprint/focus/condition gates, & 6-class HUD swaps | **`[code][table][lua]`** | `FUN_14045c500`, `FUN_1403a25c0`, `FUN_140472f70`, `FUN_1406139c0`, `ClassResources.lua`, `SprintMeter.lua` |
+| Rule / Parameter | Why the client does not show it |
+|---|---|
+| Aggro radius by level diff / `Creature2Difficulty`, sight cone, social aggro (assist radius) | Absent from all 270+ `.tbl` schemas & `CConManager` (`DAT_140c65a10`) callers (§2.1) |
+| Leash distance, unreachable-target timer, evade regen policy, `0x0897` `kind != 4` meanings | `FUN_1403db920` ignores all `kind != 4` (§5.1) |
+| Base threat per damage/heal & aggro target-switch hysteresis (`110%`/`130%`) | The server sends the resulting `u32` threat in `0x0908` / `0x0909` / `0x090A` (§3.1) |

@@ -25,6 +25,8 @@ client_functions:
   - FUN_140559920
   - FUN_1403ebe80
   - FUN_1403ad690
+  - FUN_140396940
+  - FUN_140459330
 ---
 
 # Interacting with units
@@ -32,6 +34,9 @@ client_functions:
 How the client decides what a unit offers, which unit the Interact key acts on, and what acting on it does. Which
 activations a unit has (`FUN_140479560`) is in `creature-presentation.md` §3.5; the keys and clicks that lead here
 are in `key-bindings.md` §6.10.4.
+
+**In Openstar**: `openstar-lua`'s `activation` (the rows), `interaction` (§2, §3) and `auto_walk` (§3.4); the head of
+`interaction.rs` lists what differs.
 
 ## 1. The activation table (`0x140c48150`)
 
@@ -198,7 +203,7 @@ In the order the function takes them; "ends" leaves the rows after it off:
 
 1. 64 `Loot` for a drop the loot manager lets the player take. A player (kind 20) then has only 77 `Resurrect`, when
    friendly, dead and `world + 0x1b6c & 4` with `world + 0x1b84` 0. A unit without a creature row ends here.
-2. 89 and 90 for a Scientist (`FUN_140570c90`, not read). 95 `QuestKill` or 96 `QuestTarget` (`FUN_1405a92c0`): an active
+2. 89 and 90 for a Scientist, by what is left to scan (`FUN_140570c90`, [0x08B3](../protocol/0x08B3-PathMessage08B3.md)). 95 `QuestKill` or 96 `QuestTarget` (`FUN_1405a92c0`): an active
    quest without `Quest2.flags` 0x80000 has an open objective with flag 0x80 that wants the unit (`FUN_140550c50`):
    95 for types 2 (its creature), 8 and 16 (its target group), 15 (what `unit + 0x138` names) and 46 (a hostile unit of
    that level); 96 for types 3, 9, 12 and 21 (its creature), 23 (its target group) and an objective's group at `+0x30`.
@@ -301,8 +306,9 @@ on (`+0x04`) and has a handler (`+0x40`).
    GameFormula 0x1B8 metres, 20) or in the wide cone (GameFormula 0x1B7, 160 degrees, out to GameFormula 0x1B9,
    5 m; the shipped table has 6 m for both reaches `[table]`, so only a target is ever out of a 6 m row's reach here), measured from the player's facing (`unit + 0x12c0`). One in the narrow cone beats one only in the wide
    cone; between two of the same kind the nearer wins. A unit whose model's `vtable + 0x108` test is set is
-   skipped. With none, the target is the candidate wherever it is. **PROVISIONAL**: what fills the list at `+0x6738` was
-   not read (`FUN_1403e86c8` empties it each frame).
+   skipped. With none, the target is the candidate wherever it is. The list at `+0x6738` holds the units whose row has a
+   handler: each unit's frame update (`FUN_140459330`, at `0x140459784`) puts itself on it by `FUN_140396940`, but for the
+   player and the unit they control, and `FUN_1403e86c8` empties it each frame `[code]`.
 2. **The choice** (`FUN_1403971c0`). Outside automatic mouse mode (`FUN_14055a260` false): the unit under the
    mouse (`world + 0x64c4`) if it qualifies and is within its row's range; else the nearby candidate; else the
    current target if it qualifies. In automatic mouse mode: the unit under the mouse, else the current target,
@@ -337,7 +343,7 @@ challenge's (`FUN_14048d680`) or the nav point's (`FUN_1403aa0a0`).
    two positions, each less its height at `+0x1324`, less both units' hit radii (the display's `hitRadius` at the unit's size, else the race's), and at least 0 `[code]`.
 3. Out of range: if the row's `+0x09` is set the player is moved toward the unit (`FUN_1405592f0(world + 0x70b0,
    unit, 3, _, max, _, row == 77)`, §3.4), else the call fails.
-4. In range: the handler runs. If it succeeds: `FUN_1403dd1c0(world, unitId)` when the row's `+0x0d` is set, the
+4. In range: the handler runs. If it succeeds: `FUN_1403dd1c0(world, unitId)`, the unit's hello ([audio.md](audio.md)), when the row's `+0x0d` is set, the
    Galactic Archive request (`FUN_14049aa10`, 0x0103) when the creature row has an article (`def + 0x170`), and
    any automatic move is ended (`FUN_1405598d0`).
 
@@ -372,12 +378,8 @@ The current interaction is `world + 0x6640` (unit) and `+0x6644` (row).
 1. With a unit: nothing happens if `FUN_1403add00(player, unit, range)` refuses (either is dead, out of the row's
    range plus 3, or `FUN_14045a950` is below 1), or if a trade is open (`world + 0x6718`).
 2. If unit and row are those already open and the row is one that opens a window, nothing happens.
-3. The interaction before is closed by its row with an event: `Dialog_Close` for the talk rows (11..19, 37, 51,
-   61..63), `CloseVendorWindow` for 49, and the matching `...Close` for the others (`ResourceConversionClose`,
-   `AbilitiesWindowClose`, `CraftingStationClose`, `ShuttlePromptClose`, `TaxiWindowClose`, `HideDye`,
-   `GuildRegistrarClose`, `GuildBankerClose`, `MarketplaceWindowClose`, `AuctionWindowClose`,
-   `TradeskillEngravingStationClose`, `HousingMannequinClose`, `CityDirectionsClose`, `CREDDExchangeWindowClose`,
-   `CommunityRegistrarClose`, `ContractBoardClose`, `BarberClose`, `MasterCraftsmanClose`, and so on).
+3. The interaction before is closed by its row with an event ([interaction-windows.md](interaction-windows.md) §2 and §3
+   have which).
 4. If `send`, 0x07EA SetInteraction `{unitId, row}` goes out. Closing is the same call with unit 0 and row 0x65.
 5. With a unit, the new row opens its window at once: 40, 41 `ResourceConversionOpen` (`U`); 42
    `ToggleAbilitiesWindow`; 43 `InvokeTradeskillTrainerWindow` (`U`); 45 `InvokeShuttlePrompt` (`U`); 46..48
@@ -391,22 +393,11 @@ The current interaction is `world + 0x6640` (unit) and `+0x6644` (row).
 Rows 37 (TalkTo) and 49 (Vendor) open nothing here: the client waits for the server's 0x0357 DialogStart and
 0x090B VendorItems (`InvokeVendorWindow`, `ui-events.md` §7).
 
-### 3.3 Talking, on the test server `[capture]`
+### 3.3 Talking `[code]`
 
-Seen on 2026-12-22 with Openstar headless in Northern Wilds (the trace log of the connection):
-
-- 0x07EA `{unit, 0x25}` is answered with 0x0357 DialogStart for a quest giver and for a plain `TalkTo` unit alike.
-- A quest giver (creature 50668, row 16 `QuestNew`) opens in TopicChoice with its quest and a Goodbye. Choosing the
-  quest and then its accept response sends 0x035B QuestAccept; 0x035C QuestState comes back and the unit's row
-  becomes 57 `QuestGivingEpisode`.
-- A plain unit (creature 12537, for which Openstar then had row 37 by its gossip columns; the client has none, §1.1a) has only
-  the Goodbye, so the build closes the dialog (`FUN_1405546b0`,
-  `0x0357-DialogStart.md`) and the closing 0x07EA `{0, 0x65}` goes out. No window shows; this is the client's rule,
-  not a missing request.
-
-On 2026-12-23 (Openstar): a quest giver (row 11, Crimson Isle) and a vendor (row 49, Deradune) were interacted with from 25 m
-and 9 m, and again from in reach. Each time the character stopped with 6 m between the edges, 0x07EA went out only then,
-and 0x0357, or 0x090B with 0x00BC, came back, as from in reach. A move of the player's own ended the walk with nothing sent.
+The dialog of [0x0357](../protocol/0x0357-DialogStart.md) opens in TopicChoice with the unit's quests and a Goodbye. For a unit
+that has only the Goodbye, `FUN_1405546b0` closes it as it builds it, and the closing 0x07EA `{0, 0x65}` goes out with no
+window shown.
 
 ### 3.4 The walk to a unit out of reach (`world + 0x70b0`) `[code]`
 
@@ -458,5 +449,5 @@ player. `FUN_140459330` counts `+0x3608` down each frame and sets `+0x18a8` agai
 
 ## Not read
 
-`FUN_1403dd1c0`, what fills the list at `world + 0x6738`, `FUN_140570c90`, `FUN_140480840`, `FUN_1404818e0`, `FUN_140571850`'s other rows, `unit + 0x1e4`, the prompts at `world + 0x7f20`, and what `FUN_14045a950` returns
-beyond "below 1 refuses".
+`FUN_140480840`, `FUN_1404818e0`, `FUN_140571850`'s other rows, what sets `unit + 0x1e4`, and the prompts at `world + 0x7f20`.
+`FUN_14045a950` gives a unit's disposition: 0 hostile, 1 neutral, 2 friendly ([0x0908](../protocol/0x0908-UnitTargetThreat.md)).
