@@ -103,8 +103,11 @@ fn walk(world: &impl TriangleSource, Walker { mover, drive }: &Walker, from: Vec
         if seconds - nearest_at > STUCK_AFTER || body.position.y < from.y - 500.0 {
             return Walked { at: body.position, missed: Some(corner), seconds, body, top };
         }
-        // As the world session moves the figure (`play.rs`), its run held toward the corner.
+        // As the world session moves the figure (`play.rs`), its run held toward the corner, with the grip the ground
+        // under it leaves.
         let target = left.clamp_length_max(RUN_SPEED * FRAME) / FRAME;
+        let drive = &drive.over(world.ground_flags(body.position));
+        let mover = &Mover { gravity: drive.weight(), grip: drive.grip, ..*mover };
         if body.sliding {
             let (n, g) = (body.slope, body.ground);
             let rise = if g.y > 1e-3 { -(g.x * velocity.x + g.z * velocity.z) / g.y } else { 0.0 };

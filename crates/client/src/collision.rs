@@ -46,6 +46,12 @@ pub trait TriangleSource {
     /// Append every triangle that may touch `[min, max]` (extra ones are
     /// fine: the mover tests them).
     fn triangles_in_box(&self, min: Vec3, max: Vec3, out: &mut Vec<Triangle>);
+
+    /// The flags of the ground under `at` (the terrain's zone map, unit `+0x1778`): a road, low gravity, ground to be slid
+    /// off. None but on the world's own terrain.
+    fn ground_flags(&self, _at: Vec3) -> u8 {
+        0
+    }
 }
 
 /// A drawn triangle with what it is made of.
@@ -745,6 +751,11 @@ impl TriangleSource for WorldTriangles<'_> {
     fn triangles_in_box(&self, min: Vec3, max: Vec3, out: &mut Vec<Triangle>) {
         terrain_triangles(self.areas, min, max, out);
         self.props.prop_triangles(min, max, false, out);
+    }
+
+    fn ground_flags(&self, at: Vec3) -> u8 {
+        let Some((id, tile)) = area::tile_at(at.x, at.z).and_then(|id| Some((id, self.areas.get(&id)?))) else { return 0 };
+        tile.ground_flags(at.x - area::tile_origin(id.0), at.z - area::tile_origin(id.1))
     }
 }
 

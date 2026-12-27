@@ -2741,7 +2741,7 @@ impl WorldSession {
         if on { locomotion::road_factor(units.formulas(), self.steering.is_some()) } else { 1.0 }
     }
 
-    /// The flags of the ground under the figure (unit `+0x1778`): a road, or low gravity.
+    /// The flags of the ground under the figure (unit `+0x1778`): a road, low gravity, or ground to be slid off.
     ///
     /// **PROVISIONAL**: the client asks the scene for the ground under the unit, what is nearest of the terrain and the
     /// props; what it has for a prop was not read. A figure that stands on one, a bridge say, is taken to have none.

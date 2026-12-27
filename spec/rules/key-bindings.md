@@ -530,6 +530,18 @@ flags into a move `[code]`:
   stand on 53° ground nearby it crept along the slope at 1.8 m/s and did not climb, where this rule leaves 2.3 m/s² up
   the face. Neither is explained: the wanted velocity `FUN_1407b8e80` gives on such ground, with one contact the move's
   part along the line where the plane of the move and its second vector meets the ground, was not followed through.
+  **Ground to be slid off.** The `c` above is 1 but where the ground under the unit has bit 7 of its flags (unit `+0x1778`,
+  the byte of the terrain's zone map at the unit's place, as for a road's bit 0 below): there it is the value at
+  `0x140c44820` `[code]`, which is 0.25 `[measured]`. So on ground painted with that bit a player of gravity 0.8 has the
+  frictions 0.3724 and 0.3125 for 1.4897 and 1.25, holds on nothing steeper than 20.4 degrees and slides off the rest. The
+  maps have the bit on the steep faces of their hillsides: it is what keeps a unit from climbing them, not their slope
+  alone. `[measured]` 2026-12-27, world 22, a run due west from (-2700, -688.16, -4097.9), the ground rule
+  (`FUN_1407ba940`) recorded at every step: the frictions were 1.4897 and 1.25 for 70 steps over ground of 47 to 54
+  degrees, then 0.3724 and 0.3125 for 10 steps from (-2710.6, -676.7, -4098.2) on, where the unit stood on a face of 51.2
+  degrees (normal 0.6661, 0.6269, 0.4041) and its sliding flag came on at once, then 1.4897 and 1.25 again as it left; the
+  zone map has 0x08 at (-2710.5, -4098.2) and 0x88 from (-2711.0, -4098.2) on up the hill. The unit got no higher than
+  -675.65 in three runs. Openstar takes the cap in `Drive::over` (`openstar-rules`, `locomotion::ground_grip`) and gets to
+  -676.03 on the same run.
   **Steep ground.** The same test decides what holds: with `P(A)` the pull along the ground and `N` the push
   into it, the shape starts to slide when `|P(A)| > +0x110 * |N|`, which for gravity alone is ground steeper than
   50° for a unit of gravity 32, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45°

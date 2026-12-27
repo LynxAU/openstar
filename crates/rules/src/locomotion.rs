@@ -156,6 +156,20 @@ pub fn ground_gravity(flags: u8) -> f32 {
     1.0 - LOW_GRAVITY.iter().filter(|(bit, _)| flags & bit != 0).map(|(_, less)| less).sum::<f32>()
 }
 
+/// The bit of the ground's flags that takes the grip from a unit over it: ground painted to be slid off, the steep
+/// faces of a hillside for one.
+pub const GROUND_SLIDE: u8 = 0x80;
+
+/// The most grip a unit has over ground with these flags, before its gravity is taken into it (`FUN_1403a25c0`,
+/// `0x1403a5395..0x1403a5403`: the frictions are multiplied by the least of the unit's own, property 110, and this; unit
+/// `+0x1778` bit 7 picks the value at `0x140c44820`). `[measured]` 2026-12-27, world 22 at (-2710.6, -676.7, -4098.2): as
+/// the real client's unit came onto ground whose zone map has the bit, its controller's frictions went from 1.4897 and
+/// 1.25 to 0.3724 and 0.3125, a quarter, and back as it left: there it slides off ground of 51 degrees that it stands on
+/// anywhere else.
+pub fn ground_grip(flags: u8) -> f32 {
+    if flags & GROUND_SLIDE != 0 { 0.25 } else { 1.0 }
+}
+
 /// What the run of a unit with no `Creature2DisplayInfo` row is multiplied by while it is in stealth (`FUN_1405b4780`,
 /// `GameFormula` 747): `datafloat0` for a player or a ghost, `datafloat01` for any other. Its walk is its race's.
 pub fn stealth_factor(formulas: &crate::Formulas, player: bool) -> f32 {
