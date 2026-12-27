@@ -12,7 +12,7 @@
 **Coverage:**
 
 - 877 of 1006 library natives built; 730 of the 730 the stock addons name.
-- 86 of 106 in-game globals built; 62 of the 66 the stock addons name.
+- 87 of 106 in-game globals built; 63 of the 66 the stock addons name.
 - 685 of 1208 object methods built; 566 of the 893 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
@@ -31,7 +31,6 @@ None.
 
 | Native | Client | Uses | Addons |
 |---|---|---|---|
-| `InvokeOptionsScreen` | `FUN_140511f40` | 4 | InterfaceMenuList |
 | `Interaction_Result` | `FUN_14050a350` | 3 | NCCB |
 | `GetMapTrackedUnitData` | `FUN_140511c80` | 1 | ZoneMap |
 | `Pet_SetStance` | `FUN_14050a270` | 1 | ClassResources |
@@ -1842,12 +1841,12 @@ None.
 
 ## In-game globals
 
-### _G  (86/106 built)
+### _G  (87/106 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `Print` | `FUN_140512010` | 5 | Achievements, ErrorDialog, Keybinding, LootNotificationWindow, MessageManager |
-| [ ] | `InvokeOptionsScreen` | `FUN_140511f40` | 4 | InterfaceMenuList |
+| [x] | `InvokeOptionsScreen` | `FUN_140511f40` | 4 | InterfaceMenuList |
 | [x] | `GetUnit` | `FUN_14050c130` |  |  |
 | [x] | `GetMouseOverUnit` | `FUN_14050c1d0` |  |  |
 | [x] | `BuyItemFromVendor` | `FUN_14050cd10` | 1 | Vendor |
