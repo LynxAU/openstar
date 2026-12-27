@@ -114,8 +114,9 @@ fn stand(fs: &FileSystem, prop: &Prop, models: &mut HashMap<String, Shown>) -> V
         }
     };
     if world::is_drawn_prop(prop) {
-        read(&prop.path, &|| world::parse_model(fs, &prop.path));
-        return vec![(prop.path.clone(), crate::backdrop::prop_transform(prop))];
+        let key = world::placed_key(prop);
+        read(&key, &|| world::parse_model(fs, &key));
+        return vec![(key, crate::backdrop::prop_transform(prop))];
     }
     let Some(building) = BuildingRef::of(prop) else { return Vec::new() };
     let (parts, sectors) = structure::load(fs, &building, |path| structure::read_structure(fs, path).map(Arc::new));

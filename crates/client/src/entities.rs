@@ -108,13 +108,19 @@ const UNDRAWN_KINDS: [u32; 3] = [21, 22, 28];
 /// The `unit_kind`s whose posture opens and closes the prop they stand for: `Door` and `DestructibleDoor`.
 const DOOR_KINDS: [u32; 2] = [4, 30];
 
+/// Whether a unit of `kind` in `posture` lets nobody through the prop it stands for: only a door in `AP_State0` does, and
+/// one in no state yet is open (`FUN_14046cdc0`). `None` for a unit that is no door, which leaves the prop as it is.
+pub(crate) fn shut(kind: u32, posture: u32) -> Option<bool> {
+    DOOR_KINDS.contains(&kind).then_some(posture == locomotion::POSTURE_STATE0)
+}
+
 /// The bits of the ids the client gives a cinematic's units.
 const ACTOR_IDS: u32 = 0xC000_0000;
 
 /// The guid of the prop a binding names (unit `+0x1708`, `+0x1710`); `None` for no prop. The second part is 0 for every
 /// prop of a map (`spec/rules/doors-and-barriers.md` §2.3). **PROVISIONAL**: one with it set, as a housing plug's, is told
 /// from no other and so left without a model.
-fn bound_guid(guid: u64, aux: u32) -> Option<u64> {
+pub(crate) fn bound_guid(guid: u64, aux: u32) -> Option<u64> {
     match (guid, aux) {
         (0, _) => None,
         (guid, 0) => Some(guid),
@@ -1458,10 +1464,9 @@ impl Entities {
         }
     }
 
-    /// The props that doors stand for and whether each lets nobody through: only a closed one does (`FUN_14046cdc0`).
-    pub fn doors(&self) -> impl Iterator<Item = (u64, bool)> + '_ {
-        let doors = self.units.values().filter(|e| DOOR_KINDS.contains(&e.kind) && e.bound.is_some());
-        doors.filter_map(|e| Some((e.prop?, e.posture == locomotion::POSTURE_STATE0)))
+    /// The props that units stand for and, of the doors, whether each lets nobody through ([`shut`]).
+    pub fn bound(&self) -> impl Iterator<Item = (u64, Option<bool>)> + '_ {
+        self.units.values().filter(|e| e.bound.is_some()).filter_map(|e| Some((e.prop?, shut(e.kind, e.posture))))
     }
 
     /// Send an actor along a path at `speed` metres a second, or as its nodes say below 0 (`FUN_1405cf290`).
@@ -2414,14 +2419,14 @@ mod tests {
         let p = &e.placements()[0];
         assert_eq!((p.unit, &*p.key, p.world, p.prop), (7, "display:prop:gate.m3", at, Some(55)));
         assert_eq!(p.sequences, [1118, 150]);
-        assert_eq!(e.doors().collect::<Vec<_>>(), [(55, true)]);
+        assert_eq!(e.bound().collect::<Vec<_>>(), [(55, Some(true))]);
         // It opens.
         let open = openstar_protocol::wire::UnitPostureStateUpdate { unit_id: 7, state_enum: 4, visual_or_emote_id: 0 };
         e.on_net_event(&NetEvent::Message(Box::new(AnyMessage::UnitPostureStateUpdate(open))));
         e.tick_at(10);
         let p = &e.placements()[0];
         assert_eq!((p.one_shot, &p.sequences[..]), (Some((1109, false)), &[1120, 150][..]));
-        assert_eq!(e.doors().collect::<Vec<_>>(), [(55, false)]);
+        assert_eq!(e.bound().collect::<Vec<_>>(), [(55, Some(false))]);
         e.tick_at(20);
         assert_eq!(e.placements()[0].one_shot, None);
         // The last to come has the prop, one with a cinematic's id before any other.

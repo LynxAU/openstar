@@ -671,11 +671,13 @@ dropped where the shape would slide by the same frictions, with 45° only for on
 - `m3::CollisionMesh` reads slot 0x490 (all records). The kd-tree walk
   visits the sides of each split that the query box reaches. A model collides by its
   first record, with every tree enabled: geoset visibility is not tracked.
-- A prop of a `.dgn` whose details name a sequence (kind 5,
+- A prop whose details name a sequence (kind 5,
   `spec/rules/structure-dgn.md` §4.2) stands in it, with the mesh that goes with it by slot 0x4A0
   (`world::prop_key`); the tutorial's docking bay has its gate open that way.
-  A prop that is a door to a unit (`spec/rules/doors-and-barriers.md`) collides while it is shut
-  (`CollisionWorld::set_doors`), but keeps the mesh it has.
+  This goes for the props of the `.area` files as for those of a building's dressing (`world::placed_key`): 14,932 of
+  their records name a sequence, 9,360 of them 1120. A state of one frame counts too, as the open airlocks have.
+  A prop that is a door to a unit collides while it is shut, with the mesh of its shut state, and not while it is open
+  (`CollisionWorld::set_bound`, `spec/rules/doors-and-barriers.md` §6).
 - `CollisionWorld` holds the props of the loaded tiles, and the sectors and props of the buildings they place,
   bucketed on a 32-unit grid once their model has arrived. Terrain triangles come from the
   loaded cells' quad fans, with holes skipped. Units are not collided with.

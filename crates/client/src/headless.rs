@@ -18,7 +18,8 @@
 //! - The player is a point: no collision and no gravity. `goto`, `approach` and the walk to a unit to interact with
 //!   follow a way over a walkable grid made of what the window client's mover collides with ([`crate::nav_worker`]), at
 //!   the height of its floors, and go in a straight line when there is none. This is a help for scripts: the client
-//!   finds no path for the player. `move` and `forward` are always straight, at the height they are given.
+//!   finds no path for the player. `move` and `forward` are always straight, at the height they are given. The grid has the
+//!   shut doors in it, and is made again as they open and shut.
 //! - The in-game addons and libraries are the window client's
 //!   ([`crate::ingame_ui`]).
 
@@ -39,11 +40,12 @@ use openstar_net::{NetEvent, NetHandle, ServerConfig, Status};
 use openstar_protocol::commands::{
     chat_channel, chat_line, last_position, movement_batch, set_position, set_rotation, Movement,
 };
-use openstar_protocol::wire::{AnyMessage, ClientUnitCommands, TargetUnitChanged};
+use openstar_protocol::wire::{AnyMessage, ClientUnitCommands, RegisterUnitVariantF0, TargetUnitChanged};
 use openstar_vfs::FileSystem;
 
 use crate::cast_anim::CastAnimations;
 use crate::config::DataConfig;
+use crate::entities;
 use crate::lua_host::{load_ui_resources, VfsFiles};
 use crate::nav_worker::{Planner, Told, Way};
 use crate::play::cutscene;
@@ -188,6 +190,7 @@ commands:
   verify [<m>]          walk <m> metres (default 5) and check the server followed
   units [<id>]          units the server registered; with an id (or `me`), its vitals, level and cast
   units near [<n>]      the <n> (default 10) nearest units with health, nearest first
+  doors                 the door units: the prop each stands for and whether it is shut
   combat [me|all|off]   which combat events to print (default: ours)
   abilities             our ability list: index, Spell4Base id, tier, Spell4 id
   target [<id>|nearest|none]  the unit our casts aim at (no argument: show it)
@@ -432,6 +435,10 @@ struct Session {
     route: Route,
     /// Plans the ways; `None` without game data.
     planner: Option<Planner>,
+    /// The units that stand for props of the map, as they came, each with its prop's guid; and what the planner was last
+    /// told of them: the props, and which are shut doors.
+    standing: Vec<(u32, u64)>,
+    bound: Vec<(u64, Option<bool>)>,
     /// Whether ways are planned at all (`path`).
     paths: bool,
     /// The unit the way was planned to for an interaction, 0 for none.
@@ -557,6 +564,8 @@ impl Session {
             target: None,
             route: Route::Straight,
             planner: None,
+            standing: Vec::new(),
+            bound: Vec::new(),
             paths: true,
             walk_unit: 0,
             walk_waited: false,
@@ -654,6 +663,11 @@ impl Session {
                 self.units.change_world(cw.world_id);
                 self.zone_report = ZoneReport::default();
                 self.positions.clear();
+                self.standing.clear();
+                self.bound.clear();
+                if let Some(planner) = &self.planner {
+                    planner.bound(cw.world_id, Vec::new());
+                }
                 if let Some(casts) = &mut self.casts {
                     casts.clear();
                 }
@@ -721,12 +735,18 @@ impl Session {
                         if let Some(p) = last_position(&r.entries_98) {
                             self.positions.insert(r.unit_id, p);
                         }
+                        self.standing.retain(|s| s.0 != r.unit_id);
+                        if let RegisterUnitVariantF0::Tag1(p) = &r.variant_f0 {
+                            self.standing.extend(entities::bound_guid(p.value_0, p.value_1.into()).map(|guid| (r.unit_id, guid)));
+                        }
                     }
                     AnyMessage::UnitDestroy(d) => {
                         self.positions.remove(&d.unit_id);
+                        self.standing.retain(|s| s.0 != d.unit_id);
                     }
                     AnyMessage::UnitDestroyedByEvent(d) => {
                         self.positions.remove(&d.info.removed_unit_id);
+                        self.standing.retain(|s| s.0 != d.info.removed_unit_id);
                     }
                     // 0x01C8: printed, and the `!where` reply (System channel) read.
                     AnyMessage::ChatMessage(c) => {
@@ -833,6 +853,7 @@ impl Session {
                     None => {}
                 }
             }
+            self.follow_doors();
             self.hear_planner();
             self.tell_move_speed();
             self.direct_cinematic();
@@ -1123,6 +1144,7 @@ impl Session {
                 ["near", n @ ..] => self.print_near(n.first().and_then(|n| n.parse().ok()).unwrap_or(10)),
                 _ => self.print_units(rest),
             },
+            "doors" => self.print_doors(),
             "abilities" => self.print_abilities(),
             "target" => match rest {
                 "" => println!("target: {}", self.fmt_target(self.cast_target)),
@@ -1920,6 +1942,51 @@ impl Session {
             }
             _ => Route::Straight,
         };
+    }
+
+    /// The props that units stand for, and of the doors whether each is shut. The last unit to come has the prop.
+    fn bound_props(&self) -> Vec<(u64, Option<bool>)> {
+        let of = |&(unit, guid): &(u32, u64)| self.units.get(unit).map(|u| (guid, entities::shut(u.kind, u.posture)));
+        self.standing.iter().filter_map(of).collect()
+    }
+
+    /// Tell the planner of the doors as they open and shut; a walk under way goes by a new way from here.
+    fn follow_doors(&mut self) {
+        let bound = self.bound_props();
+        if bound == self.bound {
+            return;
+        }
+        let doors = |of: &[(u64, Option<bool>)]| of.iter().filter(|b| b.1.is_some()).copied().collect::<Vec<_>>();
+        let (was, are) = (doors(&self.bound), doors(&bound));
+        self.bound = bound;
+        for &(guid, shut) in are.iter().filter(|d| !was.contains(d)) {
+            println!("door {guid:#x} is {}", if shut == Some(true) { "shut" } else { "open" });
+        }
+        for (guid, _) in was.iter().filter(|d| !are.iter().any(|a| a.0 == d.0)) {
+            println!("door {guid:#x} has no unit any more: it is shut");
+        }
+        let Some(planner) = &self.planner else { return };
+        planner.bound(self.world_id, self.bound.clone());
+        if let (true, Route::Asked { goal, within, .. } | Route::Along { goal, within, .. }) = (was != are, &self.route) {
+            let (goal, within) = (*goal, *within);
+            self.plan(goal, within);
+        }
+    }
+
+    /// Each door unit: its prop, its state and how far it is.
+    fn print_doors(&self) {
+        let mut doors = 0;
+        for &(unit, guid) in &self.standing {
+            let Some(u) = self.units.get(unit) else { continue };
+            let Some(shut) = entities::shut(u.kind, u.posture) else { continue };
+            doors += 1;
+            let at = self.positions.get(&unit).map_or("?".into(), |p| format!("{} ({:.1} m)", fmt_pos(*p), dist(*p, self.position)));
+            println!(
+                "  {unit:#x} {:?} creature {} kind {} prop {guid:#x} posture {}: {}, at {at}",
+                u.name, u.creature_id, u.kind, u.posture, if shut { "shut" } else { "open" }
+            );
+        }
+        println!("{doors} door(s), {} unit(s) that stand for props", self.standing.len());
     }
 
     /// Keep the planner's grid with us, and take what it tells.
