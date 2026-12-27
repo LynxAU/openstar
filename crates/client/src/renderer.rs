@@ -378,6 +378,7 @@ impl GfxContext {
         scene.set_view_distance(self.graphics.view_distance, self.graphics.far_fog_distance);
         scene.set_shadows(self.graphics.shadows)?;
         scene.set_clutter(self.graphics.clutter);
+        scene.set_land_lod(self.graphics.land_lod);
         scene.resize_telegraphs(Some((fs, self.surface_format.format)), target, self.depth_view);
         scene.resize_particles(self.depth_view, self.depth_format);
         scene.resize_outline(target, self.depth_view);
@@ -576,6 +577,7 @@ impl GfxContext {
             scene.set_view_distance(graphics.view_distance, graphics.far_fog_distance);
             scene.set_shadows(graphics.shadows)?;
             scene.set_clutter(graphics.clutter);
+            scene.set_land_lod(graphics.land_lod);
         }
         self.graphics = graphics;
         Ok(())

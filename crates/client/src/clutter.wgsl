@@ -1,5 +1,5 @@
-// The ground clutter (`clutter.rs`, `scene/clutter_pass.rs`), after the client's `ClutterVS` variant 3 and `ClutterPS`
-// variant 2 (`spec/rules/clutter.md` §5). It stands behind `scene.wgsl` and `fog.wgsl`, whose lighting and set 3 it
+// The ground clutter (`clutter.rs`, `scene/clutter_pass.rs`), after the client's `ClutterVS` variants 1 and 3 and `ClutterPS`
+// variants 0 and 2 (`spec/rules/clutter.md` §5). It stands behind `scene.wgsl` and `fog.wgsl`, whose lighting and set 3 it
 // uses: the client's writes the translucent G-buffer, which the deferred light, the fog and the composite then take.
 
 // Its textures hold their edges (`FUN_1403748e0` asks for them with address flags 0).
@@ -7,7 +7,7 @@
 // Rust: `scene/clutter_pass.rs` `ClutterBlock`.
 struct Clutter {
     view_proj: mat4x4<f32>,
-    // xyz: the eye.
+    // xyz: the eye; w: 1 where the normal maps are drawn (`lod.landLod` over 0).
     eye: vec4<f32>,
     // xy: the opacity's scale and offset by the distance; z: the wind map's texels a metre; w: its texels a side, 0
     // without wind.
@@ -120,7 +120,7 @@ fn fs_clutter(in: ClutterOut) -> @location(0) vec4<f32> {
     let share = clamp(dot(emissive, luma) / (dot(whole, luma) + 0.001), 0.0, 1.0);
     let stored = clamp(whole, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    let xy = vec2<f32>(mask.a, mask.g) * 2.0 - vec2<f32>(1.0);
+    let xy = (vec2<f32>(mask.a, mask.g) * 2.0 - vec2<f32>(1.0)) * clutter.eye.w;
     let z = sqrt(1.0 - min(dot(xy, xy), 1.0));
     let n = normalize(xy.x * normalize(in.tangent + vec3<f32>(1e-6)) + xy.y * normalize(in.bitangent + vec3<f32>(1e-6))
         + z * normalize(in.normal.xyz));
