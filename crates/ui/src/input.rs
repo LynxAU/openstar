@@ -189,7 +189,7 @@ impl WindowTree {
     /// DELIBERATE DEVIATION, agreed with the owner on 2026-12-26: the client's code reads as asking for the client rect either
     /// way (`FUN_1400d0f30`: bit 0x40 of the parent's `+0x1c`, set at `0x1400d111d` from `+0x2cc`..`+0x2d8` and asked for at
     /// `0x1400d1011`). That leaves the lower part of the stock `TutorialForm_Large`'s buttons dead, on the form's border,
-    /// and the real client was seen to have no such dead part.
+    /// and the real client has that dead part too (real-client capture of 2026-12-26): the owner wants them to work.
     pub(crate) fn child_reached(&self, c: WindowId, inside: bool, in_client: bool) -> bool {
         if self.get(c).is_some_and(|c| c.relative_to_client) { in_client } else { inside }
     }
