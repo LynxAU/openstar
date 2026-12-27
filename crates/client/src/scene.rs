@@ -237,6 +237,14 @@ const SKY_NEAR: f32 = 0.001;
 const DECAL_BIAS: f32 = -8.0;
 
 impl MaterialUniform {
+    /// Layer `k` of a terrain cell, for `scene.wgsl`'s `land`: its glow, its tiles a metre, and in `combine` how its maps
+    /// lie, one more than `Projection` (0 is no layer), with 4 more for one without a normal map.
+    fn set_land_layer(&mut self, k: usize, surface: &crate::world::LayerSurface, has_normal: bool) {
+        self.glow_colour[k] = surface.glow;
+        self.uv_scale[k] = if surface.meters_per_tile > 0.0 { 1.0 / surface.meters_per_tile } else { 1.0 };
+        self.combine[k] = surface.projection.min(2) as f32 + if has_normal { 1.0 } else { 5.0 };
+    }
+
     /// The legacy single-texture path (layer count 0).
     const LEGACY: MaterialUniform = MaterialUniform {
         info: [0.0; 4],

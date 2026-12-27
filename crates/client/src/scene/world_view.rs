@@ -548,13 +548,11 @@ fn destroy_pose(device: &ash::Device, allocator: &Arc<Mutex<Allocator>>, mut pos
     unsafe { device.destroy_descriptor_pool(pose.pool, None) };
 }
 
-/// A ground layer's colour map on the GPU (`None`: missing, drawn white) and
-/// its tiling.
+/// A ground layer's colour and normal map on the GPU (`None`: missing, drawn white or level) and
+/// how they lie.
 struct GroundTexture {
-    image: Option<GpuImage>,
-    meters_per_tile: f32,
-    /// [`world::GroundLayer::second_material`].
-    second_material: f32,
+    maps: [Option<GpuImage>; 2],
+    surface: world::LayerSurface,
 }
 
 /// A prop placed by one or more loaded tiles (a prop spanning tiles is
@@ -898,7 +896,7 @@ impl Scene {
         for (_, (image, _)) in w.textures.get_mut().by_path.drain() {
             destroy_image(device, allocator, Some(image));
         }
-        for image in w.ground.drain().filter_map(|(_, g)| g.image).chain(w.retired_images.drain(..).map(|(_, i)| i)) {
+        for image in w.ground.drain().flat_map(|(_, g)| g.maps).flatten().chain(w.retired_images.drain(..).map(|(_, i)| i)) {
             destroy_image(device, allocator, Some(image));
         }
         for (_, mut c) in w.characters.drain() {
@@ -2840,20 +2838,26 @@ impl Scene {
             if self.world.as_ref().is_none_or(|w| w.ground.contains_key(&layer.id)) {
                 continue;
             }
-            let image = layer.colour.as_ref().and_then(|colour| {
-                GpuImage::upload(
-                    &self.device, &self.allocator, self.queue, self.command_pool, colour, "world.ground",
-                )
-                .map_err(|e| crate::gpu_memory::log_failure("world: ground layer", &layer.id.to_string(), &e))
-                .ok()
-            });
+            let upload = |map: &Option<openstar_vfs::tex::Levels>| {
+                let upload = |map| {
+                    GpuImage::upload(&self.device, &self.allocator, self.queue, self.command_pool, map, "world.ground")
+                };
+                map.as_ref().map(upload).transpose()
+            };
             // One there was no memory for is tried again with the next tile that has it.
-            if image.is_none() && layer.colour.is_some() {
-                continue;
-            }
-            if let Some(w) = &mut self.world {
-                let (meters_per_tile, second_material) = (layer.meters_per_tile, layer.second_material);
-                w.ground.insert(layer.id, GroundTexture { image, meters_per_tile, second_material });
+            let maps = upload(&layer.colour).and_then(|colour| match upload(&layer.normal) {
+                Ok(normal) => Ok([colour, normal]),
+                Err(e) => {
+                    destroy_image(&self.device, &self.allocator, colour);
+                    Err(e)
+                }
+            });
+            match (maps, &mut self.world) {
+                (Ok(maps), Some(w)) => {
+                    w.ground.insert(layer.id, GroundTexture { maps, surface: layer.surface });
+                }
+                (Err(e), _) => crate::gpu_memory::log_failure("world: ground layer", &layer.id.to_string(), &e),
+                _ => {}
             }
         }
     }
@@ -2861,9 +2865,9 @@ impl Scene {
     /// Upload a tile's terrain as one static mesh in world space, drawn
     /// opaque through the shader's terrain path (`scene.wgsl`, `light_dir.w`
     /// = 3), one draw per cell. Set 2 carries the cell's four layer colour
-    /// maps (t0..t3), the tile's blend and colour map atlases (t4, t5) and the
-    /// layers' tiling (`uv_scale`); each distinct set of four layers in the
-    /// tile gets one set.
+    /// maps (images 0..3) and normal maps (4..7), the tile's blend and colour
+    /// map atlases (8, 9) and the layers' constants ([`MaterialUniform::set_land_layer`]);
+    /// each distinct set of four layers in the tile gets one set.
     fn build_terrain(&mut self, tile: &LoadedTile) -> Result<Mesh> {
         let terrain = &tile.terrain;
         let mut combos: Vec<[u32; 4]> = Vec::new();
@@ -2901,16 +2905,15 @@ impl Scene {
             let mut material = MaterialUniform::LEGACY;
             for (k, id) in combo.iter().enumerate() {
                 let Some(g) = w.ground.get(id) else { continue };
-                if let Some(img) = &g.image {
-                    views[k] = img.view;
+                for (at, map) in g.maps.iter().enumerate() {
+                    if let Some(map) = map {
+                        views[at * 4 + k] = map.view;
+                    }
                 }
-                material.height_scale[k] = g.second_material;
-                if g.meters_per_tile > 0.0 {
-                    material.uv_scale[k] = 1.0 / g.meters_per_tile;
-                }
+                material.set_land_layer(k, &g.surface, g.maps[1].is_some());
             }
-            views[4] = making.images[0].view;
-            views[5] = making.images[1].view;
+            views[8] = making.images[0].view;
+            views[9] = making.images[1].view;
             let offset = i * MATERIAL_UNIFORM_STRIDE;
             let bytes = bytemuck_cast(std::slice::from_ref(&material));
             uniforms[offset..offset + bytes.len()].copy_from_slice(bytes);
