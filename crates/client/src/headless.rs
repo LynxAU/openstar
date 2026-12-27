@@ -206,7 +206,8 @@ commands:
                         (after `interact`), or trade with it; repairs go through `lua RepairAllItemsVendor()`
   loot [take <id> [yes]|vacuum]  the drops we know of, or ask for one (`yes`: a bind-on-pickup one confirmed) or all;
                         rolls go through `lua GameLib.RollOnLoot(<id>, true)` and `lua GameLib.PassOnLoot(<id>)`
-  bar <slot>            press and release action bar slot 0..47's key, as the window's keys do
+  bar [<slot>]          press and release action bar slot 0..47's key, as the window's keys do; no argument: what each
+                        ActionBarButton showing a shortcut looks like
   innate                press and release the class innate ability's key (CastInnateAbility)
   click [<x> <y> [<x2> <y2>]]  the left button down at (x, y) and up there or at (x2, y2) on the in-game UI, laid out
                         at 1920x1080; no argument: the ActionBarButtons showing and what is on top of each
@@ -1254,7 +1255,10 @@ impl Session {
                     self.units.action_bar_key(slot, false, bar, now);
                     println!("pressed action bar slot {slot}");
                 }
-                None => println!("usage: bar <slot 0..47>"),
+                None => match ui {
+                    Some(ui) if args.is_empty() => bar_states(ui),
+                    _ => println!("usage: bar [<slot 0..47>]"),
+                },
             },
             "innate" => {
                 let bar = openstar_lua::action_bar::ActionBarSettings::read(&self.cvars);
@@ -2280,6 +2284,31 @@ fn click(ui: &IngameUi, args: &[&str]) {
         ui.runtime.dispatch_ui_events();
     }
     println!("clicked at {x:.0} {y:.0}, let go at {:.0} {:.0}", release.0, release.1);
+}
+
+/// The `bar` command without a slot: the state each visible ActionBarButton with a shortcut is drawn in
+/// (`spec/rules/action-bar-button.md` §4 to §8).
+fn bar_states(ui: &IngameUi) {
+    ui.runtime.update(0.0);
+    let tree = ui.tree.borrow();
+    for id in tree.all_windows() {
+        let shown = |w: &&openstar_lua::openstar_ui::tree::Window| {
+            w.class == "ActionBarButton" && !w.shortcut_icon.is_empty() && tree.is_visible(id)
+        };
+        let Some(w) = tree.get(id).filter(shown) else { continue };
+        let (s, c) = (&w.shortcut_state, &w.shortcut_cooldown);
+        let mut looks = Vec::new();
+        for (on, look) in [(s.refused, "red key"), (s.darkened, "dark"), (s.casting, "casting"), (!w.enabled, "disabled")] {
+            looks.extend(on.then(|| look.to_owned()));
+        }
+        looks.extend((s.saturation < 1.0).then(|| format!("saturation {}", s.saturation)));
+        looks.extend(s.prompt.as_ref().map(|p| format!("prompt {}", p.0)));
+        looks.extend((!s.count.is_empty()).then(|| format!("count {}, recharge {:.2}", s.count, s.recharge)));
+        let kind = if c.global { "global cooldown" } else { "cooldown" };
+        looks.extend((c.gone > 0.0 && c.gone < 1.0).then(|| format!("{kind} {:.2} gone {}", c.gone, c.text)));
+        let looks = if looks.is_empty() { "lit".to_owned() } else { looks.join(", ") };
+        println!("{} {} {} [{}] {}: {looks}", w.name, w.content_type, w.content_id, w.shortcut_hotkey, w.shortcut_icon);
+    }
 }
 
 fn lay_out_for_clicks(ui: &IngameUi) {
