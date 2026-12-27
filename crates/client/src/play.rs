@@ -1124,7 +1124,7 @@ impl WorldSession {
     }
 
     /// Bring the camera along once the figure has moved.
-    fn follow_with_camera(&mut self, dt: f32) {
+    fn follow_with_camera(&mut self, dt: f32, focus: [Option<f32>; 2]) {
         if self.loading {
             // Nothing to keep out of yet: start over once the world is there.
             self.camera.cut();
@@ -1136,6 +1136,7 @@ impl WorldSession {
         let at = Surroundings {
             feet: self.position,
             height: PLAYER_HEIGHT,
+            focus,
             world: &ViewTriangles { areas: &self.areas, props: &self.collision },
             ground: &ground,
             water: &water,
@@ -1648,7 +1649,9 @@ impl WorldSession {
         self.drop_offline_loot(units);
         self.set_offline_health(units);
         drop(stream_span);
-        self.follow_with_camera(dt);
+        // Where the figure's model has the camera look, in the sequence it plays (a player's size is 1).
+        let focus = gfx.scene_mut().map_or([None; 2], |scene| scene.player_focus());
+        self.follow_with_camera(dt, focus);
         if let Some(scene) = gfx.scene_mut() {
             self.tick_cinematic(self.world_ready || !self.loading, scene, net, units);
         }

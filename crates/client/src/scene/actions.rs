@@ -715,6 +715,7 @@ mod tests {
             pose_layers: Default::default(),
             shuffles: None,
             extent: [1.0, 1.5],
+            focus: Arc::default(),
             events: vec![ModelEvent { time_ms: 3301, event: 2 }],
             sounds: Default::default(),
             priorities: HashMap::new(),

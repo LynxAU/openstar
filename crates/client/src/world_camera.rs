@@ -38,6 +38,8 @@ const ZOOM_HALF_LIFE: f32 = 0.1 / 32.0;
 /// The point looked at, above the feet, for a model that names none (`+0x294`, `0x1405cfed0`). A model names one, for
 /// near and for far, with the tracks at its header's `0x170` and `0x150`; no player model has them.
 const FOCUS_HEIGHT: f32 = 2.1;
+/// Up to this distance the camera looks at the model's near point.
+const FOCUS_NEAR_UNTIL: f32 = 8.0;
 /// The distance is for this field of view; a wider one brings the camera nearer.
 const FOV_REFERENCE_DEG: f32 = 50.0;
 /// How far the eye stays above the ground, from 4 m away.
@@ -103,6 +105,10 @@ pub struct Surroundings<'a, W: TriangleSource> {
     /// The figure's feet and height.
     pub feet: Vec3,
     pub height: f32,
+    /// How high above the feet the model has the camera look, near and far, at the unit's size ([`FocusHeights`]).
+    ///
+    /// [`FocusHeights`]: openstar_vfs::m3::FocusHeights
+    pub focus: [Option<f32>; 2],
     pub world: &'a W,
     /// The height of the nearest ground at a point or up to so far below it: the terrain or what a mover stands on,
     /// not what lies above the point.
@@ -320,7 +326,12 @@ impl WorldCamera {
 
         // Up from the figure's middle, so a low ceiling keeps the focus under it.
         let middle = at.feet + Vec3::Y * at.height * 0.5;
-        let above = at.feet + Vec3::Y * FOCUS_HEIGHT;
+        // The model's near point, or the camera's own height; its far point, or the near one (`FUN_14062b9f0`). The
+        // focus goes from one to the other as the distance goes from 8 m to the longest (`FUN_14062bf20`).
+        let near = at.focus[0].unwrap_or(FOCUS_HEIGHT);
+        let far = at.focus[1].unwrap_or(near);
+        let out = (self.distance - FOCUS_NEAR_UNTIL) / (set.distance_max - FOCUS_NEAR_UNTIL).max(1e-3);
+        let above = at.feet + Vec3::Y * (near + (far - near) * out.clamp(0.0, 1.0));
         let focus = middle.lerp(above, sweep_sphere(at.world, at.radius, middle, above).unwrap_or(1.0));
 
         let back = -self.forward();
@@ -493,7 +504,7 @@ mod tests {
         world: &'a Tris, ground: &'a dyn Fn(Vec3, f32) -> Option<f32>, water: &'a dyn Fn(Vec3) -> Option<(f32, f32)>,
     ) -> Surroundings<'a, Tris> {
         let (feet, shake) = (Vec3::ZERO, Shake::default());
-        Surroundings { feet, height: 1.8, world, ground, water, radius: 0.3, lean: 0.0, shake }
+        Surroundings { feet, height: 1.8, focus: [None; 2], world, ground, water, radius: 0.3, lean: 0.0, shake }
     }
 
     fn follow(cam: &mut WorldCamera, seconds: f32, world: &Tris) {
@@ -658,6 +669,28 @@ mod tests {
             cam.follow(DT, &CameraSettings::default(), &at);
         }
         assert!(cam.pose().eye.distance(focus() + Vec3::Z * 10.0) < 1e-3, "{}", cam.pose().eye);
+    }
+
+    #[test]
+    fn the_focus_goes_from_the_models_near_point_to_its_far_one() {
+        // A Granok male's heights, and the eye's as measured in the client at 6.14 m and 10 m with 32 m the longest.
+        let (set, open) = (CameraSettings { distance_max: 32.0, ..CameraSettings::default() }, Tris(Vec::new()));
+        let ground = |_: Vec3, _: f32| None;
+        let eye = |distance: f32, focus: [Option<f32>; 2]| {
+            let mut cam = WorldCamera::new(0.0, 0.0, 0.0, distance);
+            let at = Surroundings { focus, height: 2.8, ..around(&open, &ground, &|_| None) };
+            for _ in 0..240 {
+                cam.follow(DT, &set, &at);
+            }
+            cam.pose().eye.y
+        };
+        let granok = [Some(2.7325), Some(2.2449)];
+        assert!((eye(6.14, granok) - 2.7325).abs() < 1e-3, "{}", eye(6.14, granok));
+        assert!((eye(10.0, granok) - 2.692).abs() < 1e-3, "{}", eye(10.0, granok));
+        // A model with a near point alone is looked at there, one with none at the camera's own height.
+        assert!((eye(10.0, [Some(1.5), None]) - 1.5).abs() < 1e-3);
+        assert!((eye(10.0, [None, Some(1.5)]) - (FOCUS_HEIGHT + (1.5 - FOCUS_HEIGHT) / 12.0)).abs() < 1e-3);
+        assert!((eye(10.0, [None; 2]) - FOCUS_HEIGHT).abs() < 1e-3);
     }
 
     #[test]

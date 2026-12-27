@@ -1224,6 +1224,17 @@ impl Scene {
         Some((figure.or_else(|| w.creatures.get(&pose.key))?.extent, lies(&pose.state.layers)))
     }
 
+    /// How high above its feet the camera looks at the shown character at size 1, near then far, in the sequence it
+    /// plays now ([`openstar_vfs::m3::FocusHeights`]). `None` each where the model does not say.
+    ///
+    /// **PROVISIONAL**: the client reads the tracks with the rest of the model's animated values (`FUN_140300dd0` with
+    /// flag 4); which of several sequences blended it reads them at was not traced. This takes the one that plays.
+    pub fn player_focus(&self) -> [Option<f32>; 2] {
+        let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
+        let anim = self.character.as_ref().and_then(|c| c.animator.as_ref());
+        anim.and_then(|a| Some(a.focus.at(a.layers.last()?.clip.track_time(now_ms)))).unwrap_or_default()
+    }
+
     /// Attachment point `id` (`ModelAttachment`) of `unit`'s figure or model in world space, as last posed; `player`
     /// is the shown character. With an `item` slot (`ItemSlot`) and side, the point of the item model the figure
     /// holds there ([`Animator::point`]). `None` for a unit not drawn or a model without that point.

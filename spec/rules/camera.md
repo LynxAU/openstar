@@ -1,7 +1,7 @@
 ---
 title: The Player's Camera in the World
 status: derived
-date: 2026-12-26
+date: 2026-12-27
 client_functions:
   - FUN_14036d040
   - FUN_140386280
@@ -16,6 +16,10 @@ client_functions:
   - FUN_1402f02e0
   - FUN_1402f80c0
   - FUN_1402fc550
+  - FUN_1402fc8c0
+  - FUN_1402fc900
+  - FUN_1402fc940
+  - FUN_1402fc980
   - FUN_14055a260
   - FUN_14055a370
   - FUN_14055a3f0
@@ -43,8 +47,8 @@ related_opcodes: []
 
 # The player's camera in the world
 
-Read from the binary's decompilation, tagged `[code]`, and from its data, `[data]`. Nothing here has been compared
-with the running client yet.
+Read from the binary's decompilation, tagged `[code]`, and from its data, `[data]`. Section 5's focus and eye and
+section 4's zoom steps have been compared with the running client, `[measured]`; the rest has not.
 The world holds the camera at `world + 0x71a0`; offsets below are the camera's unless they name the world. "Half-life
 `h`" means a gap keeps `2^(-dt / h)` of itself over a frame of `dt` seconds.
 
@@ -132,9 +136,21 @@ boxes of the Options screen) the mouse turns the figure with no button held.
 ## 5. Focus and eye (`FUN_14062b9f0`, `FUN_14062bf20`, `FUN_1405d0300`)
 
 - **Focus.** Two points above the unit's position, near and far. A model gives their heights, times the unit's scale
-  (`unit + 0x12c4`), with the animated tracks at its header's `0x170` (near) and `0x150` (far). Without the near track
-  the near point is at `+0x298`; without the far one it is the near point. `[code]` Every player body's tracks are
-  empty, so a player's focus is 2.1 m above the feet. `[data]`
+  (`unit + 0x12c4`): `f32` tracks on the sequences' timeline in the `.m3` file's header, the near one's descriptor at
+  `0x370` (the model's vtable `+0x440` asks whether it has one, `+0x448` reads it: `FUN_1402fc940`, `FUN_1402fc980`) and
+  the far one's at `0x350` (`+0x430`, `+0x438`: `FUN_1402fc8c0`, `FUN_1402fc900`). The words before them (`0x368`,
+  `0x348`) are the bones they were made from. A console variable each (`DAT_140c4e7e0`, `DAT_140c4e7a0`) lets them be
+  read. Without the near track the near point is at `+0x298`; without the far one it is the near point. `[code]`
+- Every player body has both tracks. At a stand: Granok male 2.733 m near and 2.245 m far, Human male 1.811 and 1.984,
+  Aurin female 1.329 and 1.512; other sequences have other heights (a Granok's go up to 5.67 m and down to 0.03 m).
+  `[data]` An earlier reading took the descriptors to be at `0x170` and `0x150` of the file, where there is nothing,
+  and the player's focus to be 2.1 m.
+- **Measured** (2026-12-27, a Granok male at a stand, size 1, field of view 120°, pitch −25°): the camera's near point
+  (`+0x40`, and `+0x2c0`) is 2.7325 m and its far point (`+0x260`, `+0x2b0`) 2.2449 m above the feet at every distance.
+  The point the eye is measured from (`+0x270`) is the near one at 6.14 m, 2.692 m up at 10 m, 2.556 m at 16.70 m and
+  the far one at 32 m: the line below. The eye (`+0x20`) is `distance * 50 / 120` from it, to the millimetre. The
+  wheel took the distance from 10 m to 6.1413 m in three steps, to 32 m, and from there to 16.7042 m in four and
+  10.2585 m in seven (§4). `[measured]`
 - The focus goes from the near point to the far one as the distance goes from 8 m to `camera.distanceMax`. `[code]`
 - Both points are swept up from the middle of the model's bounds and stop at what is overhead. `[code]`
 - **Eye.** `focus − look direction * distance shown * (50° / field of view shown)`. A wider view comes nearer. `[code]`
@@ -238,8 +254,12 @@ What plays on it:
 
 ## 9. What Openstar does (`crates/client/src/world_camera.rs`)
 
-Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the near and far heights of a model
-(players have none). **PROVISIONAL**:
+Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`). The near and far heights are read for the
+player's own figure, at the time of the sequence it plays; with them the eye is where the client's is at 10 m and at
+32 m, but for where the figure stands (2026-12-27). **PROVISIONAL**:
+
+- which of several blended sequences the client reads the heights at, and how it reads between two keys; a vehicle's
+  or a creature's heights are not used (the player's own figure alone is followed);
 
 - in automatic mouse mode no window hears the mouse's presses and wheel; no spell waits for its place to be picked, so
   `mouseLookWhilePositionalAOESpell` does nothing; a passenger does not move;
