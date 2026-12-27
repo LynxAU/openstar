@@ -6,13 +6,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::openstar_rules::cast_rules::{CastRules, Runner, RunnerArt};
-use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
+use openstar_lua::openstar_rules::{EffectTimings, Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_ui::tree::ShortcutState;
 use openstar_lua::openstar_ui::{UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
     AbilityCharges, ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemAdd,
-    ItemLocation, ItemRecord, RegisterWorldUnit, SpellCooldown, SpellFinishWithReason, SpellStart,
-    UnitIndexedValue,
+    ItemLocation, ItemRecord, RegisterWorldUnit, SpellCooldown, SpellEffectInfo, SpellFinish,
+    SpellFinishWithReason, SpellGo, SpellStart, SpellTargetInfo, UnitIndexedValue,
 };
 use openstar_lua::collectibles::{MountData, MountEffect};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
@@ -31,6 +31,8 @@ const BASH: (u32, u32) = (550, 5501);
 const GAMMA: (u32, u32) = (560, 5601);
 /// `Class.tbl` 4.
 const MEDIC: u32 = 4;
+/// An effect of type 90 that gives Mines three charges more.
+const MORE_MINES: u32 = 145891;
 const IN_STEALTH: u32 = 13653;
 const STEALTH_PROMPT: u32 = 4;
 
@@ -102,9 +104,12 @@ impl Bar {
         spells.cast_rules.set_runner_art(STEALTH_PROMPT, art);
         let mut stealth = PrerequisiteRow::default();
         stealth.entries[0] = PrerequisiteEntry { kind: 116, comparison: 1, ..Default::default() };
+        let mut timings = EffectTimings::default();
+        timings.add_bonus_charges(MORE_MINES, MINES.0, 3);
         let units = Rc::new(
             Units::new(Formulas::from_rows([]))
                 .with_spells(spells)
+                .with_effect_timings(timings)
                 // Strike also calls a mount (its effect of type 36), for the depth of water that refuses one.
                 .with_mounts(MountData { effects: HashMap::from([(STRIKE.1, MountEffect::default())]), ..Default::default() })
                 .with_class_resources(HashMap::from([(MEDIC, [5, 18, 18, 18, 18, 18, 0, 16])]))
@@ -433,4 +438,39 @@ fn a_target_immune_to_the_school_darkens_the_spell() {
     counter(7, 1);
     assert_eq!(bar.look("Heal"), DARK);
     assert_eq!(bar.units.player_target(), FOE);
+}
+
+/// `FUN_1405da3f0`: an effect of type 90 on the player raises the most charges an ability has while it lasts.
+#[test]
+fn an_effect_gives_an_ability_more_charges() {
+    let bar = Bar::new();
+    let charges = |charges| {
+        bar.units.apply(&AnyMessage::AbilityCharges(AbilityCharges { spell4_base_id: MINES.0, charges }));
+        bar.state("Mines").count
+    };
+    let gives = |casting_id, unit_id, duration_ms| {
+        let caster_unit_id = PLAYER;
+        let start = SpellStart { casting_id, spell4_id: BASH.1, caster_unit_id, ..Default::default() };
+        bar.units.apply(&AnyMessage::SpellStart(start));
+        let effect = SpellEffectInfo {
+            spell4_effect_id: MORE_MINES,
+            effect_instance_id: casting_id,
+            duration_ms,
+            ..Default::default()
+        };
+        let targets = vec![SpellTargetInfo { unit_id, effects: vec![effect], ..Default::default() }];
+        bar.units.apply(&AnyMessage::SpellGo(SpellGo { casting_id, targets, ..Default::default() }));
+    };
+    assert_eq!(charges(5), "2");
+    gives(1, FOE, 0);
+    assert_eq!(charges(5), "2", "another's is not the player's");
+    gives(2, PLAYER, 0);
+    assert_eq!(charges(9), "5");
+    bar.units.apply(&AnyMessage::SpellFinish(SpellFinish { casting_id: 2, ..Default::default() }));
+    assert_eq!(charges(9), "2");
+    // One with a length ends by itself.
+    gives(3, PLAYER, 4000);
+    assert_eq!(charges(9), "5");
+    bar.units.set_clock(5000);
+    assert_eq!(charges(9), "2");
 }

@@ -5,11 +5,13 @@
 
 use std::collections::HashMap;
 
+use openstar_rules::buff::FOREVER;
 use openstar_rules::cast::SpellCast;
 use openstar_rules::cast_rules::{self as rules, CastRules, RefusedLook, RunnerArt};
 use openstar_rules::unit::prop;
 use openstar_rules::CombatUnit;
 
+use crate::cast::CastEffect;
 use crate::combat_state::Cooldown;
 use crate::targeting::PlayerMotion;
 use crate::unit::{UnitState, Units};
@@ -351,14 +353,24 @@ impl Units {
         c.recharge = if left < most { c.recharge.or(Some((clock, recharge_ms))) } else { None };
     }
 
-    /// The most charges the ability with `base_id` has at its current tier and its recharge in ms, with the player's
-    /// cooldown modifier; `None` for one without any. **PROVISIONAL**: the bonus charges (`world + 0x6db8`, effect 90)
-    /// are not tracked.
+    /// The charges more the ability with `base_id` can have (`FUN_1405a76a0`, `world + 0x6db8`): those the effects of type 90 on
+    /// the player give it, each until it ends. One without a length stays while its cast does.
+    pub(crate) fn bonus_charges(&self, base_id: u32) -> u32 {
+        let (Some(player), clock, casts) = (self.player(), self.clock(), self.casts.borrow()) else { return 0 };
+        let on_player = casts.values().flat_map(|c| &c.targets).filter(|t| t.unit == player).flat_map(|t| &t.effects);
+        let lasts = |e: &CastEffect| matches!(e.end_ms, 0 | FOREVER) || clock.wrapping_sub(e.started_ms) < e.end_ms;
+        let of_ability = |e: &CastEffect| self.effect_timings.bonus_charges(e.effect_id).filter(|b| b.0 == base_id);
+        on_player.filter(|e| lasts(e)).filter_map(of_ability).map(|(_, more)| more).sum()
+    }
+
+    /// The most charges the ability with `base_id` has at its current tier, the [bonus](Units::bonus_charges) with it, and
+    /// its recharge in ms, with the player's cooldown modifier; `None` for one without any. **PROVISIONAL**: an ability
+    /// whose own count is 0 gets none from a bonus; whether the client has a charge record for one was not read.
     fn charge_record(&self, base_id: u32) -> Option<(u32, u32)> {
         let spell4_id = self.ability_by_base(base_id)?.1;
         let [most, recharge_ms, _] = self.spells.get(spell4_id)?.charges;
         let modifier = self.get(self.player()?)?.props.get(prop::COOLDOWN_REDUCTION_MODIFIER);
-        (most != 0).then_some((most, (recharge_ms as f32 * modifier) as u32))
+        (most != 0).then(|| (most + self.bonus_charges(base_id), (recharge_ms as f32 * modifier) as u32))
     }
 
     /// The charges left of `spell`'s ability, the most it has, and the part of the recharge that is left (`FUN_1405a6f40`).

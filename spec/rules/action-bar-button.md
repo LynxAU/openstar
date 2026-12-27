@@ -203,6 +203,12 @@ For an ability with charges (`Spell4.abilityChargeCount` and its bonus, `FUN_140
 charges left (`FUN_1405a6c30`, 0x0914) as `%d`, and `+0x8c` the part of the recharge that is **left** (`FUN_1405a6f40`:
 the timer against `Spell4.abilityRechargeTime` times the player's cooldown modifier, `+0xa04`).
 
+- **The bonus** (`FUN_1405a76a0`, `world + 0x6db8`) is what the effects of type 90 on the player add to the most an ability
+  can have: `dataBits00` the `Spell4Base` id, `dataBits01` how many (`spell-effects.md`), until each ends `[code]`. Of the
+  12 such effects five are for abilities with charges of their own (Assassinate 23274, 28756 and 16336), the other seven for
+  five abilities whose `abilityChargeCount` is 0 (21806, 35468, 38445, 20712, 24867) `[table]`. Openstar gives those five
+  none: whether the client has a charge record for them was not read.
+
 With the `+0x68` string set and the display's `+0x8c` above 0, the recharge bar is drawn over the rect the
 `RechargeBar*Anchor*` attributes give (`+0xb90`): the empty sprite (`+0x888`, `RechargeBarEmptyAttribute` in
 `RechargeBarEmptyColorAttribute`), then the full one (`+0x8b8`, `RechargeBarFull...`) clipped to the bottom 1 - `+0x8c` of
@@ -476,7 +482,7 @@ the art shows while it is above 0, its frames from the start.
 ## Open
 
 - Of the check (§6.2) Openstar leaves out: the instance's and the zone's bans, the recent event (17), an item's level, reagents, costs in the vitals
-  20 to 24, how the target moves, its group, duels between players, the angle and the line of sight, a ground reticle's place, and bonus charges. Of the 5565 `Spell4` rows of
+  20 to 24, how the target moves, its group, duels between players, the angle and the line of sight, and a ground reticle's place. Of the 5565 `Spell4` rows of
   class abilities (`Spell4Base.spell4SpellTypesIdSpellType` 5) none has a zone, a reagent, an event to follow or a target that must not move, and 27 (conditions 38) a
   target that must not swim `[table]`; of the 1544 aimed at a unit whose angle is asked, 89 have a
   `Spell4TargetAngle` row with one (87 of them 180 degrees), the rest row 1, which has none.
