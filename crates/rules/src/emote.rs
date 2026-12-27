@@ -100,16 +100,21 @@ mod tests {
             "ID", "NoArgAnim", "ArgAnim", "SelfAnim", "NotFoundAnim", "ChangesStandState", "StandState",
             "modelSequenceIdStandState", "visualEffectId",
         ];
-        // The cheer the server has its creatures do, a sit, and one that is played once.
-        let rows: [&[u32]; 3] = [
+        // Rows of the game's table (`real_emote_rows` in the client checks them): sigh, no, drink, sit and the cheer the
+        // server has its creatures do; and a made-up one played once, with a sequence for each target.
+        let rows: [&[u32]; 6] = [
+            &[1, 42, 42, 42, 42, 0, 0, 0, 0],
+            &[3, 1615, 1615, 1615, 1615, 1, 0, 0, 0],
+            &[5, 1840, 1840, 1840, 1840, 1, 7, 1840, 38973],
+            &[16, 1469, 1469, 1469, 1469, 1, 1, 1467, 0],
             &[53, 1621, 1621, 1621, 1621, 1, 7, 1621, 0],
-            &[5, 0, 0, 0, 0, 1, 1, 0, 0],
-            &[9, 1631, 1632, 1633, 1634, 0, 7, 0, 77],
+            &[900, 1631, 1632, 1633, 1634, 0, 7, 0, 77],
         ];
+        // Two of the table's six rows, and a made-up one for an emote before.
         let transitions = tbl(
             "EmoteSequenceTransition",
             &["ID", "emotesIdTo", "standStateFrom", "emotesIdFrom", "modelSequenceId"],
-            &[&[1, 53, 0, 0, 1697], &[2, 53, 7, 9, 1700]],
+            &[&[1, 17, 0, 0, 1697], &[5, 6, 0, 0, 1469], &[900, 17, 7, 9, 1700]],
         );
         Emotes::from_tbls(&tbl("Emotes", &columns, &rows), &transitions).unwrap()
     }
@@ -119,19 +124,24 @@ mod tests {
         let e = emotes();
         let cheer = e.get(53).unwrap();
         assert_eq!((cheer.posture, cheer.stand, cheer.sequence(At::Unknown)), (Some(POSTURE_EMOTE), 1621, 0));
-        assert_eq!((e.get(5).unwrap().posture, e.get(5).unwrap().sequence(At::Nobody)), (Some(1), 0));
-        let once = e.get(9).unwrap();
+        // Drink stands in what it would play. No plays on its feet; sit goes down by the posture's own transition.
+        let row = |id| e.get(id).unwrap();
+        assert_eq!((row(5).sequence(At::Nobody), row(5).visual_effect), (0, 38973));
+        assert_eq!((row(3).posture, row(3).sequence(At::Nobody)), (Some(0), 1615));
+        assert_eq!((row(16).posture, row(16).stand, row(16).sequence(At::Nobody)), (Some(1), 1467, 0));
+        assert_eq!((row(1).posture, row(1).sequence(At::Other)), (None, 42));
+        let once = e.get(900).unwrap();
         assert_eq!([At::Nobody, At::Other, At::Oneself, At::Unknown].map(|at| once.sequence(at)), [1631, 1632, 1633, 1634]);
         assert_eq!((once.posture, once.visual_effect), (None, 77));
-        assert!(e.get(1).is_none());
+        assert!(e.get(2).is_none());
     }
 
     #[test]
     fn a_transition_goes_by_the_emote_before_or_any() {
         let e = emotes();
-        assert_eq!(e.transition(0, 0, 53), Some(1697));
-        assert_eq!(e.transition(0, 9, 53), Some(1697));
-        assert_eq!(e.transition(7, 9, 53), Some(1700));
-        assert_eq!((e.transition(7, 5, 53), e.transition(0, 0, 9)), (None, None));
+        assert_eq!(e.transition(0, 0, 17), Some(1697));
+        assert_eq!(e.transition(0, 9, 17), Some(1697));
+        assert_eq!(e.transition(7, 9, 17), Some(1700));
+        assert_eq!((e.transition(7, 5, 17), e.transition(0, 0, 53)), (None, None));
     }
 }
