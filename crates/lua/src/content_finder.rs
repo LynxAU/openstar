@@ -12,7 +12,7 @@
 //!   candidates are shuffled with the C runtime's `rand()` (`FUN_140766220`), then stably sorted (`FUN_1404b3f40`:
 //!   a heap sort of indices that breaks ties by index) by `FUN_140764420` (PvE) or `FUN_140764550` (PvP), and the
 //!   first is pushed as a `Game.MatchMakingEntry` (`FUN_14073a540(L, row, 0)`).
-//! - `tQuestInfo`: the suggested quest of an episode nearest the player ([`Units::suggested_quest`]).
+//! - `tQuestInfo`: the suggested quest of the first episode in the client's order ([`Units::suggested_quest`]).
 //!
 //! The PvE order (`FUN_140764420`) is `level - minLevel` ascending (the highest minimum the player meets first),
 //! then `|(int)itemLevel - recommendedItemLevel|` ascending, where `itemLevel` is the player's average item level
@@ -26,13 +26,14 @@
 //! - The shuffle runs on an MSVC-style `rand()` state seeded with 1 (the CRT's default); the client shares that
 //!   state with every other `rand()` call and may seed it, so which of several equal rows comes first differs.
 //! - A prerequisite whose condition the checker here cannot evaluate ([`Units::check_prerequisite`] `None`) fails.
-//! - `tQuestInfo` (`FUN_140764a20`): the candidates' order (`FUN_140766060`) is taken as the distance to the hub,
-//!   which gives the real client's "Northern Wilds: Crash Site" for a level 3 Exile there. The accept checks are the
-//!   ones [`Units::quest_accept_check`] has. Of its keys `hubSuggested`, `epiSuggested`, `queSuggested`,
-//!   `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize` (`Quest2.groupSize`) are set; `bCanCall`,
-//!   `tLocation` and `tFactionInfo` are not, and no stock addon reads them. Whether the player is at the
-//!   `GameFormula` 0x91 level cap (default 50) picks one of two branches in `FUN_140765b00`, but both do the same.
+//! - `tQuestInfo` (`FUN_140764a20`): the accept checks are the ones [`Units::quest_accept_check`] has, which leaves out
+//!   the reputation thresholds (`FUN_140552eb0`), and the first such quest of the episode is taken. Of its keys
+//!   `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize`
+//!   (`Quest2.groupSize`) are set; `bCanCall`, `tLocation` and `tFactionInfo` are not, and no stock addon reads them.
+//!   Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
+//!   `FUN_140765b00`, but both do the same.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
@@ -393,25 +394,33 @@ impl Units {
     /// `FUN_140764640` walks the episodes on the state lists `mgr + 0x38`, `+0x58` and `+0x68` (the last starts with
     /// every `Episode.tbl` row, `FUN_140723ce0`). It keeps one whose con level (vtable `+0x18`) is within the margin of
     /// the player's level, whose hub (vtable `+0x80`) has a location, and which has a quest with
-    /// `questContentFinderTypeEnum` 0, in state 0, 1 or 5, whose `preq_level` is at most the player's plus the margin and
-    /// which passes the accept checks. The one with the nearest hub wins (**PROVISIONAL**, see the module docs, as is
-    /// taking the first such quest of the episode).
-    pub fn suggested_quest(&self) -> Option<SuggestedQuest> {
+    /// `questContentFinderTypeEnum` 0, in state 0, 1 or 5, whose `preq_level` is at most the player's plus the margin
+    /// and which passes the accept checks. The first in the order of `FUN_140766060` ([`SuggestedRank::order`]) wins, with
+    /// `world` the current one (see the module docs for what is **PROVISIONAL**).
+    pub fn suggested_quest(&self, world: u32) -> Option<SuggestedQuest> {
         self.player()?;
         let level = self.player_level();
         let margin = self.formulas().int(QUEST_LEVEL_MARGIN.0, 0, QUEST_LEVEL_MARGIN.1);
         let from = self.player_position.get();
-        let mut best: Option<(f32, SuggestedQuest)> = None;
+        let mut best: Option<(SuggestedRank, SuggestedQuest)> = None;
         for episode in self.suggestable_episodes() {
-            if self.episode_con_level(episode).abs_diff(level) > margin {
+            let con_level = self.episode_con_level(episode);
+            if con_level.abs_diff(level) > margin {
                 continue;
             }
             let hub = self.episode_hub(episode);
             let location = self.quest_data.hubs.get(&hub).map_or(0, |h| h.location);
             let Some(place) = self.path_data.world_locations.get(&location) else { continue };
             let [dx, dy, dz] = std::array::from_fn(|i| place.position[i] - from[i]);
-            let distance = (dx * dx + dy * dy + dz * dz).sqrt();
-            if best.as_ref().is_some_and(|(d, _)| *d <= distance) {
+            let rank = SuggestedRank {
+                active: matches!(self.episode_state(episode), 1 | 2),
+                level: con_level,
+                world: place.world,
+                distance: dx * dx + dy * dy + dz * dz,
+            };
+            // Equal ones keep the walk's order. Not a sort: a level above and one below the player's compare equal,
+            // so the order is not total.
+            if best.as_ref().is_some_and(|(b, _)| rank.order(b, level, world) != Ordering::Less) {
                 continue;
             }
             let quest = self.quests_of_episode(episode).into_iter().find(|&q| {
@@ -422,7 +431,7 @@ impl Units {
                 }) && self.quest_accept_check(q, SUGGESTED_QUEST_CHECKS) == 0
             });
             if let Some(quest) = quest {
-                best = Some((distance, SuggestedQuest { hub, episode, quest }));
+                best = Some((rank, SuggestedQuest { hub, episode, quest }));
             }
         }
         best.map(|(_, s)| s)
@@ -442,6 +451,44 @@ impl Units {
             });
         }
         MatchEntry::from_map(rows[0], &self.content_finder.types, 0)
+    }
+}
+
+/// What a suggested quest's episode is ordered by (`FUN_140766060`, comparing by `0x140764400` and `0x1407642f0`).
+#[derive(Debug, Clone, Copy)]
+struct SuggestedRank {
+    /// The episode's state is 1 or 2.
+    active: bool,
+    /// The episode's con level.
+    level: u32,
+    /// The hub's `worldId`.
+    world: u32,
+    /// The hub's squared distance from the player.
+    distance: f32,
+}
+
+impl SuggestedRank {
+    /// `Less` comes first (`spec/rules/quests.md` §1.4).
+    fn order(&self, other: &Self, player_level: u32, current_world: u32) -> Ordering {
+        // One at the player's level first, then the nearer of two on the same side of it.
+        let by_level = if self.level == other.level {
+            Ordering::Equal
+        } else if self.level == player_level {
+            Ordering::Less
+        } else if other.level == player_level {
+            Ordering::Greater
+        } else if (self.level > player_level) == (other.level > player_level) {
+            self.level.abs_diff(player_level).cmp(&other.level.abs_diff(player_level))
+        } else {
+            Ordering::Equal
+        };
+        let elsewhere = |world: u32| (world != current_world, world);
+        other
+            .active
+            .cmp(&self.active)
+            .then(by_level)
+            .then_with(|| elsewhere(self.world).cmp(&elsewhere(other.world)))
+            .then_with(|| self.distance.total_cmp(&other.distance))
     }
 }
 
@@ -662,7 +709,8 @@ impl ApiModule for ContentFinderLib {
                     if let Some(e) = u.suggested_match(false) {
                         t.set("matchPvP", e)?;
                     }
-                    if let Some(s) = u.suggested_quest() {
+                    let world = crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get());
+                    if let Some(s) = u.suggested_quest(world) {
                         let info = lua.create_table()?;
                         info.set("hubSuggested", crate::quest_log::LuaQuestHub(s.hub))?;
                         info.set("epiSuggested", crate::quest_log::LuaEpisode(s.episode))?;

@@ -359,9 +359,9 @@ fn suggests_the_nearest_hub_with_a_quest_for_the_player() {
         (3, QuestRow { gates: QuestGates { faction: 1, ..Default::default() }, ..at_level(3) }),
         // Within the margin of two levels.
         (4, QuestRow { group_size: 5, ..at_level(5) }),
-        (5, at_level(3)),
+        (5, at_level(5)),
     ]);
-    let picked = |units: &Units| units.suggested_quest().map(|s| (s.hub, s.episode, s.quest));
+    let picked = |units: &Units| units.suggested_quest(7).map(|s| (s.hub, s.episode, s.quest));
     assert_eq!(picked(&units), Some((4, 40, 4)));
     units.set_player_position([600.0, 0.0, 0.0]);
     assert_eq!(picked(&units), Some((5, 50, 5)));
@@ -370,6 +370,29 @@ fn suggests_the_nearest_hub_with_a_quest_for_the_player() {
     assert_eq!(picked(&units), None);
     units.update(PLAYER, |u| (u.initial_faction, u.level) = (EXILE, 20));
     assert_eq!(picked(&units), None);
+}
+
+/// `FUN_140766060`'s order (`spec/rules/quests.md` §1.4): the level before the hub's world, the world before the
+/// distance.
+#[test]
+fn suggested_quests_are_ordered_by_level_world_and_distance() {
+    let picked = |units: &Units, world| units.suggested_quest(world).map(|s| s.hub);
+    // Hub 1 is the nearest, hub 3 the only one at the player's level.
+    let units = quest_units(&[(1, at_level(5)), (2, at_level(4)), (3, at_level(3))]);
+    assert_eq!(picked(&units, 7), Some(3));
+    // The nearer level of two on one side of the player's.
+    let units = quest_units(&[(1, at_level(5)), (2, at_level(4))]);
+    assert_eq!(picked(&units, 7), Some(2));
+    // Above and below: the distance decides.
+    let units = quest_units(&[(1, at_level(4)), (2, at_level(2))]);
+    assert_eq!(picked(&units, 7), Some(1));
+    // Hub 2 is in the current world 8; from a third world, the lower world ID wins.
+    let (d, mut path) = quest_data(&[(1, at_level(3)), (2, at_level(3))]);
+    path.world_locations.get_mut(&502).unwrap().world = 8;
+    let units = Units::new(Formulas::from_rows([])).with_quest_data(d).with_path_data(path);
+    units.insert(PLAYER, UnitState { kind: 20, level: 3, initial_faction: EXILE, ..Default::default() });
+    units.set_player(Some(PLAYER));
+    assert_eq!((picked(&units, 8), picked(&units, 7), picked(&units, 9)), (Some(2), Some(1), Some(1)));
 }
 
 #[test]
