@@ -24,7 +24,7 @@
 //!
 //! **PROVISIONAL**: an effect whose unit is not drawn yet waits for it (the client queues it on the unit until its
 //! model loads, `FUN_140578460`), here for at most [`MAX_WAIT_MS`]; the turn of `VisualEffect.flags` 0x20 and the
-//! weapon points' offset (attachments 84, 85 and 187) are not applied; the rotation's order is X, Y, Z.
+//! weapon points' offset (attachments 84, 85 and 187) are not applied.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -731,10 +731,16 @@ pub(crate) fn facing(at: Vec3, toward: Vec3) -> Option<Mat4> {
     Some(Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), at.extend(1.0)))
 }
 
+/// A row's own three rotations: about Z, then X, then Y, in the model's own axes (`0x14071d84a..0x14071da35`, and
+/// `0x14071ea73` for one put in the world).
+fn own_turn(play: &ModelPlay) -> Quat {
+    let [x, y, z] = play.rotation.map(f32::to_radians);
+    Quat::from_euler(EulerRot::YXZ, y, x, z)
+}
+
 /// [`place`] at attachment point `point`, in `frame` when there is one.
 fn place_at(point: Mat4, frame: Option<Mat4>, play: &ModelPlay) -> Mat4 {
-    let [x, y, z] = play.rotation.map(f32::to_radians);
-    let rotation = Quat::from_euler(EulerRot::XYZ, x, y, z);
+    let rotation = own_turn(play);
     let scale = if play.scale > 0.0 { play.scale } else { 1.0 };
     let own = Mat4::from_scale_rotation_translation(Vec3::splat(scale), rotation, Vec3::ZERO);
     let size = point.x_axis.truncate().length();
@@ -762,8 +768,7 @@ fn place_at(point: Mat4, frame: Option<Mat4>, play: &ModelPlay) -> Mat4 {
 /// [`ModelPlay::offset_local`] and in metres without. At a unit's point an attach mode last moves it by the unit's reach
 /// toward or away from the other unit's point.
 ///
-/// **PROVISIONAL**: which rotation is about which axis (spec §6.2); `VisualEffect.flags` 0x20's turn, which one row on a
-/// telegraph asks for, is not applied.
+/// **PROVISIONAL**: `VisualEffect.flags` 0x20's turn, which one row on a telegraph asks for, is not applied.
 fn place_world(units: &impl FxUnits, play: &ModelPlay, place: &WorldPlace) -> Mat4 {
     let point = units.attachment(play.unit, play.attachment, (0, 0)).filter(|_| place.anchored);
     let other = units.position(play.other).filter(|_| play.other != 0);
@@ -793,11 +798,9 @@ fn place_world(units: &impl FxUnits, play: &ModelPlay, place: &WorldPlace) -> Ma
         size = world.x_axis.truncate().length();
     }
     let own_size = if play.unit_scale || size <= 0.0 { 1.0 } else { 1.0 / size };
-    let [x, y, z] = play.rotation.map(f32::to_radians);
-    // Z first, then X, then Y.
     world *= Mat4::from_scale_rotation_translation(
         Vec3::splat(play.scale * own_size),
-        Quat::from_euler(EulerRot::YXZ, y, x, z),
+        own_turn(play),
         Vec3::ZERO,
     );
     let unit = if play.offset_local { 1.0 } else { world.x_axis.truncate().length_recip() };
@@ -1154,6 +1157,16 @@ pub(crate) mod tests {
         assert!(close(at(place_world(&Two, &offset, &put(false, 0))), Vec3::new(10.0, 8.0, 9.0)));
         let local = ModelPlay { offset_local: true, ..offset };
         assert!(close(at(place_world(&Two, &local, &put(false, 0))), Vec3::new(13.0, 8.0, 9.0)));
+    }
+
+    #[test]
+    fn an_effect_at_its_point_turns_about_z_then_x_then_y() {
+        let turned = ModelPlay { rotation: [90.0, 90.0, 0.0], scale: 1.0, offset: [0.0; 3], ..play(None) };
+        let m = place_at(Mat4::IDENTITY, None, &turned);
+        assert!(close(m.y_axis.truncate(), Vec3::X) && close(m.x_axis.truncate(), Vec3::NEG_Z));
+        // +x goes to +y about Z and on to +z about X.
+        let m = place_at(Mat4::IDENTITY, None, &ModelPlay { rotation: [90.0, 0.0, 90.0], ..turned });
+        assert!(close(m.x_axis.truncate(), Vec3::Z) && close(m.y_axis.truncate(), Vec3::NEG_X));
     }
 
     #[test]
