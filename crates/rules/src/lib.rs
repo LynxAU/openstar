@@ -13,7 +13,7 @@
 //!   the power softcap and the PvP multipliers.
 //! - [`creature`]: `spec/rules/creature-stats.md` §1: a creature's base properties from its level, archetype,
 //!   difficulty and tier.
-//! - [`camera`]: `spec/rules/camera.md` §8: the camera's shake when the player is hit.
+//! - [`camera`]: `spec/rules/camera.md` §8: the camera's shake when the player is hit, and its lean into a turn.
 //! - [`cast`]: a cast's duration and whether it shows a cast bar (`spec/protocol/0x07FF-SpellStart.md`).
 //! - [`buff`]: `spec/rules/spell-effects.md` §4: which targets of a cast get a buff, how long it lasts and which
 //!   buff bar lists it.

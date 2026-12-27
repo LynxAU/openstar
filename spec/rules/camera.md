@@ -147,10 +147,17 @@ With `D` asked for, `d` shown and `c` what obstacles left, each frame:
 
 ## 8. Lean and shake
 
-- `camera.lean` (on by default) eases `unit + 0x1328` into `+0x2a4` and moves the view sideways by twice that. The
-  unit's value is written at the end of `FUN_1405b5070`: `clamp(−turn / 2π × m_z / run, −1, 1)`, eased by `exp(−4 ln2
-  dt)`, with `turn` how fast its facing turns (rad/s), `m_z` its move ahead and `run` its land speed of gear 4;
-  without a move it goes to 0 at the body's rate. A rider's is its vehicle's. `[code]`
+**The lean.** With `camera.lean` (on by default) the camera goes to the inside of a turn made at a run:
+
+- **The unit's value** (`unit + 0x1328`, the end of `FUN_1405b5070`) is `clamp(−turn / 2π × m_z / run, −1, 1)`: `turn`
+  how fast its facing turned since its last update (rad/s, left positive, so a turn to the left makes it negative; 0
+  while `+0xf24` is set, which was not followed), `m_z` its move (`+0x1130`) ahead, `run` its land speed of gear 4
+  (`FUN_1405b4780`, without what speeds or slows it). It goes there by `2^(−4 dt)`. Without a move (its square at most
+  1e-10) it goes to 0 by `2^(−32 dt)`, in the water by `2^(−8 dt)`. A rider's is its vehicle's. `[code]`
+- **The camera's** (`+0x2a4`) eases to that of the unit it is behind with §1's half-life, and is taken from the view
+  matrix's x twice over (`0x1405d23e2`): the eye moves along the view's own right by twice the value, in metres, and
+  the view does not turn or roll. `[code]`
+- The turn keys at their usual speed and an unhurried run come to 0.23, so 0.45 m to the side.
 
 **The camera's own model.** The world's camera holds two copies of `Art\Camera\Camera_Shake.m3` in a scene of their
 own (`world + 0x71b0`; the models at `+0x71b8` and `+0x71c0`, `FUN_14062b8a0`), both standing (sequence 150) on
@@ -194,10 +201,11 @@ What plays on it:
 
 ## 9. What Openstar does (`crates/client/src/world_camera.rs`)
 
-Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the look keys (41 to 44), the lean and
-the near and far heights of a model (players have none). **PROVISIONAL**:
+Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the look keys (41 to 44) and the near
+and far heights of a model (players have none). **PROVISIONAL**:
 
 - an effect of type 2 on the vehicle the player rides does not play, nor one that finds its seven channels taken;
+- the camera of a passenger does not lean with the vehicle;
 - a sphere is swept instead of the box, sized for our near plane (0.25 m) in a 16:9 window;
 - the figure is hidden while the distance shown is below 1 m: how the client hides it in first person is not traced;
 - the dead only look around;

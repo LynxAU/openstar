@@ -47,7 +47,7 @@ use openstar_vfs::area::{self, Area};
 use crate::collision::{floor_under, Body, CollisionWorld, LandTriangles, Mover, ViewTriangles, WorldTriangles};
 use crate::camera_shake::{CameraShake, Shake};
 use crate::cast_anim::{self, CastAnimations};
-use crate::world_camera::{CameraSettings, Steer, Surroundings, WorldCamera};
+use crate::world_camera::{self, CameraSettings, Steer, Surroundings, WorldCamera};
 use crate::telegraph::{GroundTelegraphs, TelegraphSettings};
 use crate::outline::{Marked, Outline};
 use crate::unit_sound::{NO_STEPS, UnitAudio, UnitHere, UnitSounds};
@@ -203,12 +203,13 @@ impl Default for PlaySettings {
 impl PlaySettings {
     /// The variables a change of which is read again.
     pub fn affected_by(name: &str) -> bool {
-        const NAMES: [&str; 10] = [
+        const NAMES: [&str; 11] = [
             "camera.fovY",
             "camera.distanceMax",
             "camera.invertMouse",
             "camera.reorient",
             "camera.shake",
+            "camera.lean",
             "player.turningSpeedKeyboard",
             "player.turningSpeedMouse",
             "player.moveSpeed",
@@ -234,6 +235,7 @@ impl PlaySettings {
                 invert_mouse: matches!(cvars.value("camera.invertMouse"), Some(CVar::Bool(true))),
                 reorient: !matches!(cvars.value("camera.reorient"), Some(CVar::Bool(false))),
                 shake: !matches!(cvars.value("camera.shake"), Some(CVar::Bool(false))),
+                lean: !matches!(cvars.value("camera.lean"), Some(CVar::Bool(false))),
                 turn_keyboard: num("player.turningSpeedKeyboard", d.camera.turn_keyboard),
                 turn_mouse: num("player.turningSpeedMouse", d.camera.turn_mouse),
             },
@@ -603,6 +605,8 @@ pub struct WorldSession {
     /// The camera's own model, and what it does to the view this frame.
     shake: CameraShake,
     shaken: Shake,
+    /// The lean of what the player moves, and where it faced when that was last worked out.
+    lean: (f32, f32),
     /// The colours added to the units' models: the flash of a unit that is hit.
     highlights: Highlights,
     stealths: Stealths,
@@ -1011,6 +1015,7 @@ impl WorldSession {
             casts: CastAnimations::new(fs_for_tables.clone(), offline),
             shake: CameraShake::new(&fs_for_tables),
             shaken: Shake::default(),
+            lean: (0.0, 0.0),
             highlights: Highlights::new(),
             stealths: Stealths::new(),
             sounds: UnitSounds::new(fs_for_tables.clone()),
@@ -1113,6 +1118,21 @@ impl WorldSession {
         self.sheet_at(eye).filter(|w| w.height > eye.y)
     }
 
+    /// Lean into the turn made in the last `dt` seconds ([`openstar_rules::camera::lean`]). The camera alone shows it.
+    ///
+    /// **PROVISIONAL**: a passenger has none; the client takes the vehicle's.
+    ///
+    /// [`openstar_rules::camera::lean`]: openstar_lua::openstar_rules::camera::lean
+    fn lean_into_the_turn(&mut self, dt: f32) {
+        let (lean, faced) = self.lean;
+        let turned = world_camera::wrap(self.yaw - faced);
+        let to = self.move_target.with_y(0.0);
+        let ahead = to.dot(Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos()));
+        let (run, swims) = (self.drive_by.run, self.swimming.on);
+        let lean = openstar_lua::openstar_rules::camera::lean(lean, dt, turned, ahead, to.length(), run, swims);
+        self.lean = (lean, self.yaw);
+    }
+
     /// Bring the camera along once the figure has moved.
     fn follow_with_camera(&mut self, dt: f32) {
         if self.loading {
@@ -1130,6 +1150,7 @@ impl WorldSession {
             ground: &ground,
             water: &water,
             radius: camera_radius(self.settings.camera.fov_y_deg),
+            lean: self.lean.0,
             shake: self.shaken,
         };
         let mut camera = self.camera.clone();
@@ -1138,11 +1159,12 @@ impl WorldSession {
         let pose = self.camera.pose();
         log::trace!(
             target: "camera",
-            "t {} eye {:.4?} forward {:.4?} fov {:.3} shake {:.4?} fov {:.3} facing {:.4}",
+            "t {} eye {:.4?} forward {:.4?} fov {:.3} lean {:.4} shake {:.4?} fov {:.3} facing {:.4}",
             self.started.elapsed().as_millis(),
             pose.eye.to_array(),
             pose.forward.to_array(),
             pose.fov_y.to_degrees(),
+            self.lean.0,
             self.shaken.offset.to_array(),
             self.shaken.fov_y_deg,
             self.yaw
@@ -1555,6 +1577,7 @@ impl WorldSession {
             _ => Motion::Stand,
         };
         self.go_along(units);
+        self.lean_into_the_turn(dt);
         drop(walk_span);
         log::trace!(
             target: "figure",

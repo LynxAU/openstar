@@ -3,7 +3,7 @@
 //! it back behind the figure (`FUN_1403a25c0`), and it eases, and keeps out of the world, each frame
 //! (`FUN_1405d0300`).
 //!
-//! The camera's own model ([`crate::camera_shake`]) moves it a little from there.
+//! The camera's own model ([`crate::camera_shake`]) and the lean of the figure into a turn move it a little from there.
 //!
 //! It looks along a base direction, which the figure faces, plus an offset from it. Turning (MouseTurn, the turn
 //! keys) moves the base; free look (MouseLook) moves the offset and leaves the figure alone.
@@ -11,6 +11,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Quat, Vec2, Vec3};
+use openstar_lua::openstar_rules::camera::LEAN_REACH;
 
 use crate::backdrop::CameraPose;
 use crate::camera_shake::Shake;
@@ -59,6 +60,8 @@ pub struct CameraSettings {
     pub reorient: bool,
     /// `camera.shake`: hits, dashes and spells move the camera.
     pub shake: bool,
+    /// `camera.lean`: it moves to the inside of a turn.
+    pub lean: bool,
     /// `player.turningSpeedKeyboard` and `player.turningSpeedMouse`.
     pub turn_keyboard: f32,
     pub turn_mouse: f32,
@@ -73,6 +76,7 @@ impl Default for CameraSettings {
             invert_mouse: false,
             reorient: true,
             shake: true,
+            lean: true,
             turn_keyboard: 1.0,
             turn_mouse: 1.0,
         }
@@ -105,6 +109,10 @@ pub struct Surroundings<'a, W: TriangleSource> {
     pub water: &'a dyn Fn(Vec3) -> Option<(f32, f32)>,
     /// How far from the eye anything solid must stay: the distance to the near plane's corners.
     pub radius: f32,
+    /// The figure's lean ([`openstar_rules::camera::lean`]).
+    ///
+    /// [`openstar_rules::camera::lean`]: openstar_lua::openstar_rules::camera::lean
+    pub lean: f32,
     /// What the camera's own model does ([`crate::camera_shake::CameraShake::tick`]).
     pub shake: Shake,
 }
@@ -128,9 +136,10 @@ pub struct WorldCamera {
     distance: f32,
     clear: f32,
     fov_y_deg: f32,
-    /// The turn of the view by the camera's own model.
+    /// The lean, eased (`+0x2a4`), and the turn of the view by the camera's own model.
+    lean: f32,
     turn: Quat,
-    /// Last frame's eye (`+0x280`), before the shake; `None` to start over.
+    /// Last frame's eye (`+0x280`), before the lean and the shake; `None` to start over.
     last_eye: Option<Vec3>,
     /// Something shortened the view last frame (`+0x2d4`); time left measuring from the focus (`+0x2e4`); how long
     /// the figure has been out of sight (`+0x2dc`).
@@ -166,6 +175,7 @@ impl WorldCamera {
             distance,
             clear: distance,
             fov_y_deg: CameraSettings::default().fov_y_deg,
+            lean: 0.0,
             turn: Quat::IDENTITY,
             last_eye: None,
             shortened: false,
@@ -350,10 +360,13 @@ impl WorldCamera {
             }
         }
         self.last_eye = Some(eye);
-        // By the camera's own model, in the view's axes, as far as nothing is in the way
+        // Sideways by the lean, then by the camera's own model, in the view's axes, as far as nothing is in the way
         // (`0x1405d23e2` to `0x1405d2790`).
+        let lean = if set.lean { at.lean } else { 0.0 };
+        self.lean += (lean - self.lean) * smooth;
         self.turn = shake.turn;
-        let moved = eye + self.axes() * shake.offset;
+        let axes = self.axes();
+        let moved = eye + axes * (Vec3::X * LEAN_REACH * self.lean + shake.offset);
         if (moved - eye).abs().max_element() > 0.001 {
             eye = eye.lerp(moved, sweep_sphere(at.world, at.radius, eye, moved).unwrap_or(1.0));
         }
@@ -472,7 +485,7 @@ mod tests {
         world: &'a Tris, ground: &'a dyn Fn(Vec3, f32) -> Option<f32>, water: &'a dyn Fn(Vec3) -> Option<(f32, f32)>,
     ) -> Surroundings<'a, Tris> {
         let (feet, shake) = (Vec3::ZERO, Shake::default());
-        Surroundings { feet, height: 1.8, world, ground, water, radius: 0.3, shake }
+        Surroundings { feet, height: 1.8, world, ground, water, radius: 0.3, lean: 0.0, shake }
     }
 
     fn follow(cam: &mut WorldCamera, seconds: f32, world: &Tris) {
@@ -631,12 +644,12 @@ mod tests {
     }
 
     #[test]
-    fn the_shake_moves_the_eye_in_the_views_axes() {
+    fn the_lean_and_the_shake_move_the_eye_in_the_views_axes() {
         let ground = |_: Vec3, _: f32| None;
-        let eye = |set: CameraSettings, shake, world: &Tris| {
+        let eye = |set: CameraSettings, lean, shake, world: &Tris| {
             // Looking along +x, so right is +z.
             let mut cam = WorldCamera::new(-FRAC_PI_2, 0.0, 0.0, 10.0);
-            let at = Surroundings { shake, ..around(world, &ground, &|_| None) };
+            let at = Surroundings { lean, shake, ..around(world, &ground, &|_| None) };
             for _ in 0..240 {
                 cam.follow(DT, &set, &at);
             }
@@ -648,12 +661,14 @@ mod tests {
             assert!(at.abs_diff_eq(to, 1e-3) && (view - fov).abs() < 1e-2, "{at} {view}");
         };
         let (set, open) = (CameraSettings::default(), Tris(Vec::new()));
+        near(eye(set, 0.5, Shake::default(), &open), Vec3::Z, 50.0);
+        near(eye(CameraSettings { lean: false, ..set }, 0.5, Shake::default(), &open), Vec3::ZERO, 50.0);
         let shake = Shake { offset: Vec3::new(0.1, 0.2, 0.3), turn: Quat::from_rotation_z(0.1), fov_y_deg: 55.0 };
-        near(eye(set, shake, &open), Vec3::new(-0.3, 0.2, 0.1), 55.0);
-        near(eye(CameraSettings { shake: false, ..set }, shake, &open), Vec3::ZERO, 50.0);
-        near(eye(CameraSettings { fov_y_deg: 100.0, ..set }, shake, &open), Vec3::new(-0.3, 0.2, 0.1), 110.0);
+        near(eye(set, 0.0, shake, &open), Vec3::new(-0.3, 0.2, 0.1), 55.0);
+        near(eye(CameraSettings { shake: false, ..set }, 0.0, shake, &open), Vec3::ZERO, 50.0);
+        near(eye(CameraSettings { fov_y_deg: 100.0, ..set }, 0.0, shake, &open), Vec3::new(-0.3, 0.2, 0.1), 110.0);
         // A wall 0.8 m to the right leaves it half a metre.
-        let (eye, _) = eye(set, Shake { offset: Vec3::X * 2.0, ..Shake::default() }, &wall(0.8, 40.0));
+        let (eye, _) = eye(set, 1.0, Shake::default(), &wall(0.8, 40.0));
         assert!((eye.z - 0.5).abs() < 0.01, "{eye}");
     }
 

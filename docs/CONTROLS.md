@@ -167,7 +167,7 @@ built (spec §6.9, §6.10). What is left:
   Keybind window can.
 - The camera follows `spec/rules/camera.md` (`world_camera.rs`): MouseTurn turns the figure, MouseLook looks around
   it, both together run forward, and the turn keys strafe while MouseTurn is down. Hits, dashes and spells shake it
-  (`camera_shake.rs`). The look keys (41 to 44) and the lean are not built.
+  (`camera_shake.rs`), and it leans into a turn at a run. The look keys (41 to 44) are not built.
 - Turning speed, inverted mouse and the field of view now come from their console variables (`play.rs`'s
   `PlaySettings`, docs/OPTIONS_SETTINGS.md). `input.cascadeModifiers`, `input.doubleClickTime` and
   `input.clickTime` still keep their defaults in the dispatch.
