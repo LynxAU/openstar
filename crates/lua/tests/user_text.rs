@@ -78,3 +78,22 @@ fn text_validity_by_type() {
     assert!(!check(&rt, "abc", "29"));
     assert!(!check(&rt, "abc", "-1"));
 }
+
+#[test]
+fn a_filter_class_asks_the_word_filter() {
+    let mut filter = openstar_lua::word_filter::WordFilter::default();
+    filter.add("rude", 1, 0);
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_word_filter(filter));
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(units);
+    rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
+    let v = rt
+        .eval(
+            "t",
+            "local G = require 'GameLib' local F = G.CodeEnumUserTextFilterClass \
+             return G.IsTextValid('so rude', 9, F.Strict), G.IsTextValid('so rude', 9, F.Standard), \
+               G.IsTextValid('so rude', 9, F.Low), G.IsTextValid('so rude', 9)",
+        )
+        .unwrap();
+    assert_eq!(format!("{v:?}"), "MultiValue([Boolean(false), Boolean(false), Boolean(true), Boolean(true)])");
+}

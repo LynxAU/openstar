@@ -404,7 +404,7 @@ mod requests {
         units.set_clock(800);
         eval(&rt, "FriendshipLib.SetPublicNote(42)");
         assert_eq!(notes(&units), ["42"]);
-        // A note past type 20's bound: InvalidPublicNote (32 in the client's enum). The throttle still counts it.
+        // A note past type 20's bound: 33, the enum's InvalidPublicDisplayName. The throttle still counts it.
         units.set_clock(5000);
         eval(&rt, &format!("FriendshipLib.SetPublicNote('{}')", "y".repeat(200)));
         assert!(notes(&units).is_empty());
@@ -415,7 +415,7 @@ mod requests {
         eval(&rt, "FriendshipLib.SetPublicNote('busy')");
         assert!(notes(&units).is_empty());
         rt.fire_unit_events();
-        assert_eq!(eval(&rt, "return table.concat(Results, ';')"), r#"MultiValue([String("nil:30;nil:32")])"#);
+        assert_eq!(eval(&rt, "return table.concat(Results, ';')"), r#"MultiValue([String("nil:30;nil:33")])"#);
     }
 }
 
@@ -829,6 +829,33 @@ mod setters {
         assert_eq!(sent, ["seen 500", "private 600 2 secret", "private 600 2 ", "name Nova"]);
         // Type 18 needs at least 3 characters.
         assert_eq!(results(&rt), r#"MultiValue([String("nil:33")])"#);
+    }
+
+    #[test]
+    fn the_word_filter_stops_account_notes_and_display_names() {
+        use openstar_lua::openstar_rules::Formulas;
+        use openstar_lua::word_filter::WordFilter;
+        use openstar_lua::{FriendshipLib, LuaRuntime, Units};
+        use std::rc::Rc;
+
+        let mut filter = WordFilter::default();
+        // Class 0 is in the display name's set alone, class 1 in the invite notes' too.
+        filter.add("mild", 0, 0);
+        filter.add("rude", 1, 0);
+        let units = Rc::new(Units::new(Formulas::from_rows([])).with_word_filter(filter));
+        let mut rt = LuaRuntime::new().unwrap();
+        rt.attach_units(Rc::clone(&units));
+        rt.register(FriendshipLib).unwrap();
+        eval(&rt, "FriendshipLib = require 'FriendshipLib'");
+        eval(&rt, RESULTS);
+        eval(&rt, "FriendshipLib.AccountAddByEmail('a@b.cd', 'so rude')");
+        units.set_clock(1000);
+        eval(&rt, "FriendshipLib.AccountAddByEmail('a@b.cd', 'so mild')");
+        units.set_clock(2000);
+        eval(&rt, "FriendshipLib.SetPublicDisplayName('Mild')");
+        let sent = units.drain_requests();
+        assert!(matches!(sent.as_slice(), [ClientRequest::FriendshipAccountAddByEmail(_)]), "{sent:?}");
+        assert_eq!(results(&rt), r#"MultiValue([String("nil:31;nil:39")])"#);
     }
 
     #[test]

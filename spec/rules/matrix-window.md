@@ -240,8 +240,8 @@ The natives:
 
 `FUN_1406e4880` keeps the pan in whole numbers between `left - w` and `right + w - 1`, and the same for the height, for the
 switch at `DAT_140c53e30` is on (a tunable without a name, on in the file; nothing writes it): `left` and `right` are the
-bounds at `+0x400`, set for the middle of the window as it was made, and `w` is half their distance times the zoom. Openstar
-does not limit the pan.
+bounds at `+0x400`, set for the middle of the window as it was made, and `w` is half their distance times the zoom.
+Openstar limits it so, taking a sector's box (not read) as its hex and the middle as the window's now.
 
 `FUN_1400cc900` makes the point it gets the window's own anchor (`+0x40`), from which a form with `SELF` anchor points counts
 its offsets ([nameplate-placement.md](nameplate-placement.md) §2.1). Openstar centres the window on the point instead.

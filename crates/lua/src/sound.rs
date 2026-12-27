@@ -32,6 +32,9 @@ pub enum SoundRequest {
     Context(u32),
     /// A spoken line, a `SoundEvent` ID. It waits for the ones before it (`FUN_140712c00`).
     Voice { speaker: Speaker, event: u32 },
+    /// The tutorial manager's one sound channel (`+0x60`, `crate::tutorial`): the `SoundEvent` to play on it, `None`
+    /// to stop it.
+    Tutorial(Option<u32>),
 }
 
 /// Who speaks a line.
@@ -48,6 +51,12 @@ impl Units {
     /// Asks the host for the sound of `SoundContext` row `id`.
     pub(crate) fn play_context_sound(&self, id: u32) {
         self.context_sounds.borrow_mut().push(SoundRequest::Context(id));
+    }
+
+    /// Plays `SoundEvent` `event` on the tutorial's channel, or stops what plays there.
+    pub(crate) fn tutorial_channel(&self, event: Option<u32>) {
+        self.tutorial_sound.set(event);
+        self.context_sounds.borrow_mut().push(SoundRequest::Tutorial(event));
     }
 
     /// Has `speaker` say the line of `SoundEvent` `event`, if there is one.

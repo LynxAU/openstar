@@ -137,4 +137,3 @@ between them `[data]`.
 ## 5. Where Openstar differs
 
 - `UseTextRect` is not acted on; no stock form sets it `[data]`.
-- A form that sets no `DT_*` flag gets the 0x25, centred, where the client has 0 (§3).

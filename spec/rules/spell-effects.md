@@ -417,7 +417,7 @@ WildStar has **no standalone buff/aura wire message**: every buff or debuff on a
    - `(uiFlags & 0x20) != 0` and the node's unit is the caster (`cast + 0x154`);
    - `(uiFlags & 0x40) != 0` and the node's unit is the cast's target (`cast + 0x158`);
    - `(uiFlags & 0x80) != 0` and the node's unit is neither caster nor target;
-   - the spell object's `+0x50` is 0 **and** the node's `+0x48 + +0x4c` is 0 (no effect lasts). `+0x50` is the spell's channel record, which only a `castMethod` of 1 or 3 has ([spell-tooltips.md](spell-tooltips.md) §0.2, §10) `[code]`. Openstar takes `Spell4.spellDuration != 0` for it (`openstar-rules`' `buff`).
+   - the spell object's `+0x50` is 0 **and** the node's `+0x48 + +0x4c` is 0 (no effect lasts). `+0x50` is the spell's channel record, which only a `castMethod` of 1 or 3 has ([spell-tooltips.md](spell-tooltips.md) §0.2, §10) `[code]`. Openstar asks `SpellCast::channel_record` (`openstar-lua`'s `buff.rs`).
 2. **Beneficial vs. Harmful (`Unit:GetBuffs`, `FUN_1406538a0`):**
    - `FUN_140717990` sets `buff + 0x14` low bits to **`1`** (`arBeneficial`) when descriptor `+0x10c & 0x04000000` (`Spell4TargetMechanics.flags & 1`, also `Spell:IsBeneficial`, `FUN_1405eb710`), else **`2`** (`arHarmful`) `[code][table]`. Checked against build 16042's tables: *Sprint* `1316` and *Purify* `38881` are beneficial, *Arcane Shock* `46160` is harmful `[table]`.
    - `Unit:GetBuffs()` (`FUN_1406538a0`) returns `{ arHarmful = {...}, arBeneficial = {...} }` (built in that order) by filtering `unit + 0x15f0` on `buff + 0x14` bit `2` vs bit `1` (`FUN_1404692d0`) `[code][lua]`.

@@ -4001,6 +4001,15 @@ fn settler_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut open
             }
         }
     }
+    // The hub a scout or infrastructure mission belongs to (the static path data's multimap, `0x1404911c0`).
+    for (mission_type, path, column) in [
+        (0x1b, "ClientData://DB/PathExplorerArea.tbl", "pathSettlerHubId"),
+        (0x15, "ClientData://DB/PathSettlerInfrastructure.tbl", "pathSettlerHubId00"),
+    ] {
+        let Some(t) = table(fs, path) else { continue };
+        let Some([id, hub]) = columns(&t, path, ["ID", column]) else { continue };
+        data.settler_mission_hubs.extend((0..t.row_count).map(|r| ((mission_type, t.u32(r, id)), t.u32(r, hub))));
+    }
     let path = "ClientData://DB/PathSettlerInfrastructure.tbl";
     if let Some(t) = table(fs, path) {
         let cols = [

@@ -170,6 +170,8 @@ fn ticks_need_the_effect_and_failures_stop_the_cast() {
         entries: vec![SpellTargetValue { casting_id: 3, target_unit_id: TARGET, value: 4 }],
     }));
     assert_eq!(units.cast(3).unwrap().targets[0].stacks, 4);
+    // A channel has a buff without a duration, so a change of its stacks is told.
+    assert!(matches!(units.drain_events()[..], [CombatEvent::BuffUpdated { count: 4, .. }]));
 
     units.apply(&AnyMessage::SpellTargetResults(SpellTargetResults {
         casting_id: 3,

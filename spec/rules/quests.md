@@ -318,7 +318,8 @@ The candidates are sorted (`FUN_140766060`, comparing by `0x140764400` and `0x14
 4. the hub nearer to the player (`FUN_140764640` works out the squared distance to its `WorldLocation2`).
 
 For a level 3 Exile at (4100, -666, -5166) in Northern Wilds that gives episode 314's hub 22, "Crash
-Site", which the unmodified client shows there. Openstar (`content_finder.rs`) sorts by the distance alone.
+Site", which the unmodified client shows there. Openstar (`content_finder.rs`) takes the first in this order without
+sorting, and its accept check leaves out bit 4 (reputation, §1.2).
 
 ### 1.5 Quest Wire Message Summary `[code]`
 

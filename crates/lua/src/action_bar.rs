@@ -11,6 +11,7 @@
 //!   id its refresh bound (`+0x118`).
 //! - **Mouse** (`FUN_1406c5860`, `spec/rules/action-bar-button.md` §5): a press on an ActionBarButton activates its
 //!   shortcut with 2 (1 with `spell.holdToContinueCasting` off), the release with 0 inside the button and 3 outside.
+//!   A press held 0.25 s signals `0x1f`, which activates with 2 when `spell.holdToContinueCasting` is off.
 //!   No timer is started. A built-in's activate is its own ([`Units::activate_builtin`]).
 //! - **Activate** (`FUN_1405c9900(shortcut, state)`, the ability shortcut's): finds the ability with the shortcut's
 //!   `Spell4Base` id in the ability list and its spell at the current tier, then by `state`:
@@ -171,7 +172,7 @@ pub fn button_action(content_type: &str, content_id: i32) -> Option<u32> {
     }
 }
 
-/// Activates the shortcuts of the ActionBarButtons the mouse pressed or let go since the last call, before the
+/// Activates the shortcuts of the ActionBarButtons the mouse pressed, held or let go since the last call, before the
 /// buttons' own handlers run (`FUN_1406c5860` calls the shortcut's activate, then the Button's handler).
 pub(crate) fn run_mouse_signals(lua: &Lua) -> mlua::Result<()> {
     let ui = crate::window::ui(lua)?;
@@ -242,9 +243,6 @@ impl Units {
 
     /// `FUN_1406c5860`: a mouse `signal` on an ActionBarButton with `content_type` and `content_id`. Nothing happens
     /// without a shortcut in the button, or with one of a kind not built.
-    ///
-    /// **PROVISIONAL**: the client also sends 2 on a signal `0x1f` (hold-to-continue off), whose sender is not known;
-    /// it is not sent here.
     pub(crate) fn action_bar_mouse(
         &self,
         content_type: &str,
@@ -255,6 +253,8 @@ impl Units {
         let state = match signal {
             ShortcutSignal::Pressed if settings.hold_to_continue => 2,
             ShortcutSignal::Pressed => 1,
+            ShortcutSignal::Held if settings.hold_to_continue => return,
+            ShortcutSignal::Held => 2,
             ShortcutSignal::ReleasedInside => 0,
             ShortcutSignal::ReleasedOutside => 3,
         };
@@ -347,14 +347,14 @@ impl Units {
         current(self.player()).or_else(|| current(self.player_ridden(&[KIND_VEHICLE])))
     }
 
-    /// Whether the player holds `spell4_id` down: a press-hold or charge-release spell being cast. The global cooldown its
-    /// own press began does not hold it back (`FUN_1403bfd60`, `FUN_1403bd2f0`, the set at `world + 0x1588`): on the real
-    /// client a held Soothe keeps its white key while the others turn red (capture of 2026-12-26).
-    ///
-    /// **PROVISIONAL**: the set is taken to hold the spell of the cast in progress.
+    /// Whether the player holds `spell4_id` down: a press-hold or charge-release spell (cast methods 2, 6 and 7) with an
+    /// entry in the spell-threshold map (`world + 0x1588`, `0x1403bf980`), which 0x0816 makes and 0x0814 takes away.
+    /// The global cooldown its own press began does not hold it back (`FUN_1403bfd60`, `FUN_1403bd2f0`;
+    /// `spec/rules/ability-queue.md` §2.2): on the real client a held Soothe keeps its white key while the others turn
+    /// red (capture of 2026-12-26).
     pub(crate) fn is_held(&self, spell4_id: u32) -> bool {
         const HELD: [u32; 3] = [2, 6, 7];
-        HELD.contains(&self.spell(spell4_id).cast_method) && self.current_cast().is_some_and(|c| c.spell4_id == spell4_id)
+        HELD.contains(&self.spell(spell4_id).cast_method) && self.spell_threshold(spell4_id).is_some()
     }
 
     /// What holds the player back from `spell4_id`: the cooldowns (`FUN_1403b14c0`). A cast in progress does not: the check
@@ -781,6 +781,7 @@ mod tests {
             units.drain_requests().iter().filter(|r| matches!(r, ClientRequest::LootVacuum(_))).count()
         };
         assert_eq!(vacuums(ShortcutSignal::Pressed), 0);
+        assert_eq!(vacuums(ShortcutSignal::Held), 0);
         assert_eq!(vacuums(ShortcutSignal::ReleasedOutside), 0);
         assert_eq!(vacuums(ShortcutSignal::ReleasedInside), 1);
     }

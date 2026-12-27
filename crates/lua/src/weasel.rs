@@ -74,6 +74,12 @@ pub trait Tokens {
     fn group(&self) -> usize {
         2
     }
+
+    /// What `$?c` asks: whether the text is told over the communicator, its dialog being open or a 0x073A text being
+    /// made (`0x1404de690`).
+    fn over_communicator(&self) -> bool {
+        false
+    }
 }
 
 /// The token kinds in the order `FUN_1400b8010` tries them, and whether a kind reads a `.property`.
@@ -434,7 +440,7 @@ impl Formatter<'_> {
             'g' => arg.map_or(0, |a| a.sex),
             'p' => self.tokens.map_or(2, |t| t.group()),
             'q' => usize::from(arg.is_some_and(|a| a.count != 0)),
-            // PROVISIONAL: what `c` asks is not identified; its flag is taken as clear.
+            'c' => usize::from(!self.tokens.is_some_and(|t| t.over_communicator())),
             _ => 1,
         };
         let end = at + s[at..].iter().position(|&c| c == ';').unwrap_or(s.len() - at);

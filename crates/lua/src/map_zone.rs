@@ -56,9 +56,10 @@
 //! is strictly within its `radius` of `position0..2` (3D). The client reads the player without a check; here no
 //! player gives false.
 //!
-//! **PROVISIONAL / not modelled:** `rtZoneRewardTrack` (the zone's `rewardTrackId`, else its parents',
-//! `FUN_140449570`, as a `RewardTrack` object, `FUN_1406b9790`) is not set, though `reward_track` has the objects; the
-//! order of a world's zones in the shared index (taken as `ID` order).
+//! A zone's table carries `rtZoneRewardTrack`, a `RewardTrack` object (`FUN_1406b9790`), when the zone or a parent of
+//! it names a `rewardTrackId` (`FUN_140449570`).
+//!
+//! **PROVISIONAL / not modelled:** the order of a world's zones in the shared index (taken as `ID` order).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -249,6 +250,14 @@ impl MapZones {
     /// The `MapContinent.tbl` row with `id`.
     pub fn continent(&self, id: u32) -> Option<&MapContinentRow> {
         self.continent_rows.iter().find(|c| c.id == id)
+    }
+
+    /// `FUN_140449570`: the zone's `rewardTrackId`, else the first one up its `mapZoneIdParent` chain.
+    fn reward_track(&self, zone: &MapZoneRow) -> Option<u32> {
+        std::iter::successors(Some(zone), |z| self.get(z.parent).map(|p| &**p))
+            .take(MAX_ZONE_DEPTH)
+            .map(|z| z.reward_track)
+            .find(|&t| t != 0)
     }
 
     fn children(&self, parent: u32) -> impl Iterator<Item = &MapZoneRow> {
@@ -661,6 +670,9 @@ fn zone_table(lua: &Lua, zones: &MapZones, z: &MapZoneRow) -> mlua::Result<Table
     t.set("fWest", f64::from(west))?;
     t.set("continentId", z.continent)?;
     t.set("parentZoneId", z.parent)?;
+    if let Some(track) = zones.reward_track(z) {
+        t.set("rtZoneRewardTrack", crate::reward_track::LuaRewardTrack(track))?;
+    }
     Ok(t)
 }
 

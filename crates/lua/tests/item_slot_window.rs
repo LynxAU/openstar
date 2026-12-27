@@ -225,3 +225,24 @@ fn drags_out_and_in() {
     s.click(MouseButton::Left, 0);
     assert_eq!(s.units.drain_requests(), [moved((1, 1), (0, 2))]);
 }
+
+#[test]
+fn an_item_dropped_on_nothing_stays_on_the_mouse() {
+    let s = Setup::new();
+    s.add(7, 0, 2);
+    s.mouse_to(10.0, 10.0);
+    // Dragged out with the button held and let go over nothing.
+    s.button(MouseButton::Left, true, 0);
+    s.tree.borrow_mut().advance(0.2);
+    s.mouse_to(20.0, 20.0);
+    // The form covers the screen, so nothing is outside it.
+    s.mouse_to(900.0, 700.0);
+    s.button(MouseButton::Left, false, 0);
+    let drag = s.tree.borrow().drag().map(|d| (d.data, d.source, d.click_stick, d.stuck));
+    assert_eq!(drag, Some((2, s.head, true, true)));
+    // A right click lets go of it.
+    s.button(MouseButton::Right, true, 0);
+    s.button(MouseButton::Right, false, 0);
+    assert!(s.tree.borrow().drag().is_none());
+    assert!(s.units.drain_requests().is_empty());
+}

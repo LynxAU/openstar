@@ -66,7 +66,8 @@
 //! -> `FUN_14043a1f0`) plays the page's `soundEventId` when the page exists, has one, and the tutorial has
 //! `flags & 2` or its category is visible; `StopTutorialSound()` (`FUN_1406fdb80`) stops the channel;
 //! `HasTutorialSound(id, page)` (`FUN_1406fdbb0`) is whether the page has a sound, nothing for an unknown tutorial.
-//! Not played yet: the sound is kept for the host ([`Units::tutorial_sound`]), which does not ask for it.
+//! Both reach the host as a [`crate::SoundRequest::Tutorial`]. **PROVISIONAL**: that a new page's sound ends the one
+//! playing, the manager having one channel.
 //! **PROVISIONAL**: `HasTutorialSound` does not bound the page index; a page out of range gives false here, and
 //! the client's end-of-sound callback (`LAB_14043a2f0`) is not modelled, so the sound stays until stopped.
 //!
@@ -256,7 +257,7 @@ fn play_tutorial_sound(lua: &Lua, id: u32, page: i64) {
     if t.flags & 2 == 0 && visibility_flags(lua) >> (t.category & 31) & 1 == 0 {
         return;
     }
-    u.tutorial_sound.set(Some(p.sound));
+    u.tutorial_channel(Some(p.sound));
 }
 
 impl Units {
@@ -460,7 +461,7 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "StopTutorialSound",
         lua.create_function(|lua, ()| {
             if let Some(u) = units(lua) {
-                u.tutorial_sound.set(None);
+                u.tutorial_channel(None);
             }
             Ok(())
         })?,

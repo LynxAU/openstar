@@ -9,7 +9,7 @@ use openstar_lua::openstar_wire::{
     AnyMessage, RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, TutorialPopup,
 };
 use openstar_lua::tutorial::{Tutorial, TutorialAnchor, TutorialLayout, TutorialPage};
-use openstar_lua::{GameInfo, GameLib, LuaRuntime, UnitState, Units};
+use openstar_lua::{GameInfo, GameLib, LuaRuntime, SoundRequest, UnitState, Units};
 
 fn runtime(layouts: Vec<TutorialLayout>) -> LuaRuntime {
     let mut rt = LuaRuntime::new().unwrap();
@@ -241,10 +241,12 @@ fn tutorial_sounds() {
     );
     eval(&rt, "GameLib.PlayTutorialSound(9, 1)");
     assert_eq!(units.tutorial_sound(), None);
+    assert!(units.drain_context_sounds().is_empty());
     eval(&rt, "GameLib.PlayTutorialSound(9, 2)");
     assert_eq!(units.tutorial_sound(), Some(77));
     eval(&rt, "GameLib.StopTutorialSound()");
     assert_eq!(units.tutorial_sound(), None);
+    assert_eq!(units.drain_context_sounds(), [SoundRequest::Tutorial(Some(77)), SoundRequest::Tutorial(None)]);
     // A hidden category plays nothing.
     eval(&rt, "GameLib.ToggleTutorialVisibilityFlags(4) GameLib.PlayTutorialSound(9, 2)");
     assert_eq!(units.tutorial_sound(), None);

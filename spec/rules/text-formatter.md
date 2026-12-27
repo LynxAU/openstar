@@ -256,7 +256,6 @@ compared with the real client's.
 
 ## Open
 
-- Openstar always takes the second part of `$?c`.
 - The columns a creature argument's sex (`+0x15b & 3`) and race (`+0x15a`) come from; Openstar leaves both out, along
   with the player's `title` and the properties named after its race and path.
 - How the client reads the malformed closings some quest texts have (`< /text>`); Openstar takes them as `</text>`.

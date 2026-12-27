@@ -306,6 +306,8 @@ pub struct Communicator {
     pub scan_enabled: bool,
     /// `DAT_140c7cd64`.
     pub world_ready: bool,
+    /// `0x140c7cd68`: a 0x073A's text is being made, which `$?c` asks ([`crate::weasel::Tokens`]).
+    pub making_text: bool,
     /// The current world's id (`world + 0x48`), which `worldId` is compared with.
     pub world: u32,
     /// The clock at the last tick, for the ring's `dt`.
@@ -735,9 +737,12 @@ impl Units {
 
     /// S2C 0x073A (`FUN_14043b880`): a rowless spam record.
     pub(crate) fn communicator_text(&self, m: &CommunicatorText) {
+        self.communicator.borrow_mut().making_text = true;
+        let text = self.localized_text(&m.text);
+        self.communicator.borrow_mut().making_text = false;
         let record = CallRecord {
             creature: m.creature_id,
-            text: self.localized_text(&m.text),
+            text,
             duration: m.display_duration,
             portrait: m.portrait_placement.into(),
             overlay: m.overlay.into(),

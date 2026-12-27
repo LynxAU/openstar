@@ -16,8 +16,35 @@ use openstar_wire::{
     CombatLog, CombatLogAmount, CombatLogBody as B, CombatLogDamage, CombatLogHeal, CombatLogSpellHeader,
 };
 
+use crate::cvars::ConsoleVars;
 use crate::ui_event::EventArg;
 use crate::unit::Units;
+use crate::CVar;
+
+/// The kinds of combat log entry `cmbtlog.disable<kind>` drops, in the order of their bits (`FUN_1403c2ca0`).
+const KINDS: [&str; 14] = [
+    "Absorption",
+    "CCState",
+    "Damage",
+    "Deflect",
+    "DelayDeath",
+    "Dispel",
+    "FallingDamage",
+    "Heal",
+    "Immunity",
+    "Interrupted",
+    "ModifyInterruptArmor",
+    "Transference",
+    "VitalModifier",
+    "Death",
+];
+
+/// The `cmbtlog.disable*` bits as `world + 0x7ba8` holds them (`FUN_1403c2ca0`), which the combat log's gate reads
+/// and 0x00D5 tells the server.
+pub fn disable_flags(cvars: &ConsoleVars) -> u32 {
+    let on = |kind: &str| matches!(cvars.value(&format!("cmbtlog.disable{kind}")), Some(CVar::Bool(true)));
+    KINDS.iter().enumerate().filter(|(_, k)| on(k)).fold(0, |mask, (i, _)| mask | 1 << i)
+}
 
 type Fields = Vec<(&'static str, EventArg)>;
 

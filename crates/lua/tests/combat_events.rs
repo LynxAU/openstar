@@ -105,6 +105,21 @@ fn combat_log_damage_keeps_the_header_only_between_creatures() {
     assert_eq!(t.get("splCallingSpell"), Some(&EventArg::Nil));
 }
 
+/// The `cmbtlog.disable*` console variables are the filter (`FUN_1403c2ca0`), as a script changes them.
+#[test]
+fn the_combat_log_console_variables_reach_the_filter() {
+    let units = store();
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    let hit = || log(CombatLogBody::Damage(damage(MOB, PLAYER, 2)));
+    rt.eval("t", "Apollo.SetConsoleVariable('cmbtlog.disableDamage', true)").unwrap();
+    units.apply(&hit());
+    assert!(!names(&units.drain_ui_events()).contains(&"CombatLogDamage"));
+    rt.eval("t", "Apollo.SetConsoleVariable('cmbtlog.disableDamage', false)").unwrap();
+    units.apply(&hit());
+    assert!(names(&units.drain_ui_events()).contains(&"CombatLogDamage"));
+}
+
 #[test]
 fn combat_log_gates_follow_the_options_and_the_local_player() {
     let units = store();

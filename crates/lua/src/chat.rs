@@ -310,9 +310,16 @@ impl Units {
         self
     }
 
-    /// Copies the console variables the units read (`chat.filter`, `player.moveSpeed`, `spell.disableAutoTargeting`,
-    /// `tutorial.visibilityFlags`, `ui.showHintArrowDistance`) out of `cvars`.
+    /// Whether the word filter's set `set` hits `text` (`DAT_140c65890` method `+8`).
+    pub(crate) fn word_filter_hits(&self, set: usize, text: &str) -> bool {
+        let filter = self.chat.borrow().word_filter.clone();
+        filter.is_some_and(|f| !f.find(set, &text.encode_utf16().collect::<Vec<_>>()).is_empty())
+    }
+
+    /// Copies the console variables the units read (`chat.filter`, `cmbtlog.disable*`, `player.moveSpeed`,
+    /// `spell.disableAutoTargeting`, `tutorial.visibilityFlags`, `ui.showHintArrowDistance`) out of `cvars`.
     pub fn sync_console_variables(&self, cvars: &crate::cvars::ConsoleVars) {
+        self.set_combat_log_filter(crate::combat_log::disable_flags(cvars));
         if let Some(crate::CVar::Number(n)) = cvars.get(crate::cvars::PLAYER_MOVE_SPEED) {
             self.move_speed_setting.set(*n as u32);
         }
