@@ -106,11 +106,15 @@ of the 7484 frames) or leave it out (583); none has `"0"` `[data]`. Two of those
 | 1 | transform | `+0x58` |
 | 2 | clip rect | `+0x60` replaces it, `+0x68` intersects it |
 | 4 | depth | `+0x90(n)` raises it by `n`, `+0x88` starts a new layer |
-| 0x10 | opacity | `+0xb8` |
+| 8 | saturation | `+0x98` sets it, `+0xa0` multiplies it (`0x140285a40`, `0x140285a50`) |
+| 0x10 | tint, its alpha the opacity | `+0xa8` sets it, the colour halved (`0x140285a70`), `+0xb0` multiplies it (`0x140285ae0`); `+0xb8` the opacity |
 
 `+0x40` is `FUN_1402849e0`, `+0x48` `FUN_140284c30`. Bit 4's state is a number that `+0x80` sets (0 to 1), a layer and a depth.
 `+0x90` (`FUN_140285a30`) adds to the depth. `+0x88` (`FUN_140285a00`) counts one up in the renderer itself (`+0x188`), which no
 restore undoes, takes the count as the layer, and sets the depth to 0.
+
+**A sprite's colour.** `FUN_140286030` multiplies the tint by the colour the sprite is drawn in (its frame's times its caller's), holds the product in 0 to 1 and packs it into
+bytes; `SpriteVS` doubles its red, green and blue. As the tint is kept halved, a texel is brightened to twice its colour at most, whatever the colour says: `Spell4Runner.tbl` 7 has a green of 255.
 
 ## 4. Clipping `[code]`
 

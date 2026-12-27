@@ -112,6 +112,11 @@ impl Transform {
 /// Source rect for a solid fill from the glyph atlas.
 pub const SOLID_SRC: Rect = Rect::new(0.5, 0.5, 1.5, 1.5);
 
+/// The most a texel's colour is multiplied by. The renderer keeps half the tint (`+0xa8`, `0x140285a70`), multiplies it by
+/// what `+0xb0` was given and by the sprite's colour, and holds the product in 0 to 1 as it packs it into bytes
+/// (`FUN_140286030`); `SpriteVS` doubles it again. `Spell4Runner.tbl` has a tint of 255.
+const BRIGHTEST: f32 = 2.0;
+
 /// What of a picture is drawn over the rest at the same depth (renderer `+0xe8`, 0 but while a text is drawn:
 /// `FUN_1402ba770` sets 1 for its outline or shadow and 2 for its letters).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -335,7 +340,10 @@ impl DrawList {
         self.push(q);
     }
 
-    fn push(&mut self, q: Quad) {
+    fn push(&mut self, mut q: Quad) {
+        let [rgb @ .., a] = &mut q.color;
+        rgb.iter_mut().for_each(|c| *c = c.clamp(0.0, BRIGHTEST));
+        *a = a.clamp(0.0, 1.0);
         if let Some(m) = &self.alpha_mask {
             self.masked.push((self.quads.len(), m.clone()));
         }
@@ -443,6 +451,15 @@ mod tests {
         assert_eq!((l.saturation(0), l.saturation(1)), (1.0, 0.4));
         l.clear();
         assert_eq!(l.saturation(1), 1.0);
+    }
+
+    #[test]
+    fn a_colour_brightens_to_twice_the_texel_at_most() {
+        let (mut l, r) = (DrawList::default(), Rect::new(0.0, 0.0, 10.0, 10.0));
+        for color in [[0.0, 255.0, 0.0, 1.0], [1.4, 0.56, -1.0, 3.0]] {
+            l.push_clipped(Quad { color, ..quad(r) }, &r);
+        }
+        assert_eq!([l.quads[0].color, l.quads[1].color], [[0.0, 2.0, 0.0, 1.0], [1.4, 0.56, 0.0, 1.0]]);
     }
 
     fn quad(dst: Rect) -> Quad {
