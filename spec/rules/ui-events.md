@@ -107,7 +107,7 @@ So a first request goes out at once and further ones within the interval make on
 | Event | Format | Fired from | When |
 |-------|--------|------------|------|
 | `ItemAdded` | `oiiO` | `FUN_1403b8060`, called by 0x0111 ItemAdd and 0x017F ItemStackCount (`0x1403c0c16`) | item data, how many were gained, the reason, and the item instance (the pointer the item-data row at `+0x08` of the same holder belongs to; no stock handler reads it); not for reason 49. It also calls the loot channel (`FUN_140427fa0`) |
-| `ItemRemoved` | `oii` | `FUN_1403b8250` (`0x1403b82be`), 0x0148 ItemRemove and 0x017F ItemStackCount | item data, how many went, the reason: any but 24, so also 49, which `FUN_1403b8380` gives for the item a new one replaces (`FUN_1403b7d40` with 0x31) `[code]`. Openstar fires none for 49 |
+| `ItemRemoved` | `oii` | `FUN_1403b8250` (`0x1403b82be`), 0x0148 ItemRemove and 0x017F ItemStackCount | item data, how many went, the reason: any but 24, so also 49, which `FUN_1403b8380` gives for the item a new one replaces (`FUN_1403b7d40` with 0x31) `[code]` |
 | `ItemSentToCrate` | `oii` | `FUN_1403b8250` (`0x1403b8294`) | in place of `ItemRemoved` for reason 24 |
 | `ItemModified` | `O` | `FUN_1403b85a0` (0x056B ItemInstanceData), `0x14056ab66`, `0x14056ac56`, `0x14056acef` | the item instance, after it is rebuilt (`FUN_14056a430`) |
 | `ItemDurabilityUpdate` | `Oi` | `FUN_1403b9690`, 0x01A7 ItemDurability | on the message; the durability in points before it |

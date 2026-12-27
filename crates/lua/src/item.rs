@@ -43,7 +43,8 @@ pub const INVENTORY_LOCATION: u16 = 1;
 /// The containers `GetItemFromInventoryLoc` looks in (`FUN_140416080`).
 pub(crate) const LOOKUP_LOCATIONS: [u16; 7] = [0, 1, 2, 10, 5, 8, 9];
 
-/// The `Item.CodeEnumItemUpdateReason` that fires no item event.
+/// The `Item.CodeEnumItemUpdateReason` that fires no `ItemAdded` or `AbilityBookChange`, and that goes with the item
+/// a new one replaces.
 const SILENT_REASON: u8 = 49;
 /// `Item.CodeEnumItemUpdateReason.HousingCrate`.
 const HOUSING_CRATE_REASON: u8 = 24;
@@ -930,15 +931,18 @@ impl Units {
         self.inventory.borrow().values().find(|i| i.location == location && i.slot == slot).copied()
     }
 
-    /// An item record of 0x025E or 0x0111: a new item, in place of whatever held its location before. Location 4
-    /// is the ability list, not an item.
-    pub(crate) fn add_item_record(&self, r: &ItemRecord) {
+    /// An item record of 0x025E or 0x0111: a new item, in place of whatever held its location before, which is
+    /// returned. Location 4 is the ability list, not an item.
+    pub(crate) fn add_item_record(&self, r: &ItemRecord) -> Vec<(u64, ItemInstance)> {
         if r.location.location == ABILITY_LOCATION {
-            return;
+            return Vec::new();
         }
         let mut inv = self.inventory.borrow_mut();
-        inv.retain(|_, i| !(i.location == r.location.location && i.slot == r.location.slot));
+        let there = |i: &ItemInstance| i.location == r.location.location && i.slot == r.location.slot;
+        let replaced = inv.iter().filter(|(_, i)| there(i)).map(|(&guid, &i)| (guid, i)).collect();
+        inv.retain(|_, i| !there(i));
         inv.insert(r.item_guid, ItemInstance::from_record(r, self.clock()));
+        replaced
     }
 
     /// `FUN_14056b030`: whether `i` can go to another player: the vtable `+0x68` test (`FUN_14056a2b0`) for nobody in
@@ -992,11 +996,15 @@ impl Units {
 
     /// 0x0111 (`FUN_1403b8380`): the new item, then `ItemAdded(itemData, nCount, eReason, itemInstance)`
     /// (`FUN_1403b8060`, `"oiiO"`) unless the reason is [`SILENT_REASON`], and `UpdateInventory`. An ability record
-    /// is not an item and fires `AbilityBookChange` instead. What the new item replaces goes without an event.
+    /// is not an item and fires `AbilityBookChange` instead. What the new item replaces goes first, as an item removed
+    /// with [`SILENT_REASON`] (`FUN_1403b7d40`).
     /// **PROVISIONAL**: the fourth argument is taken to be the instance (no stock handler reads it). Some
     /// reasons add `ChannelUpdate_Loot` or `ChannelUpdate_Crafting` ([`crate::loot`]).
     pub(crate) fn item_added(&self, r: &ItemRecord, reason: u8) {
-        self.add_item_record(r);
+        for (guid, i) in self.add_item_record(r) {
+            self.new_items.borrow_mut().remove(&guid);
+            self.fire_item_lost(i.item_id, i.stack_count, SILENT_REASON);
+        }
         if r.location.location == ABILITY_LOCATION {
             if reason != SILENT_REASON {
                 self.fire("AbilityBookChange", Vec::new());
@@ -1023,12 +1031,9 @@ impl Units {
     }
 
     /// `FUN_1403b8250`: `ItemRemoved(itemData, nCount, eReason)`, or `ItemSentToCrate` for the housing crate.
-    /// **PROVISIONAL**: silent for [`SILENT_REASON`], as the occupant an added item replaces goes with that reason.
     fn fire_item_lost(&self, item_id: u32, count: u32, reason: u8) {
-        if reason != SILENT_REASON {
-            let name = if reason == HOUSING_CRATE_REASON { "ItemSentToCrate" } else { "ItemRemoved" };
-            self.fire(name, vec![EventArg::Item(item_id), EventArg::Int(count.into()), EventArg::Int(reason.into())]);
-        }
+        let name = if reason == HOUSING_CRATE_REASON { "ItemSentToCrate" } else { "ItemRemoved" };
+        self.fire(name, vec![EventArg::Item(item_id), EventArg::Int(count.into()), EventArg::Int(reason.into())]);
     }
 
     /// Applies `msg` if it is an item message; returns whether it was one. Unknown guids are ignored.
