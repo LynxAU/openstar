@@ -1196,7 +1196,7 @@ fn building_jobs<'a>(parts: &'a Building, sectors: &'a [SectorRef]) -> impl Iter
 impl Shared {
     /// Queue the models and the buildings of `props` that this world has not had yet.
     fn queue_props(&self, props: &[&Prop]) {
-        self.queue_models(props.iter().filter(|p| is_drawn_prop(p)).map(|p| prop_job(&p.path, p.flags)));
+        self.queue_models(props.iter().filter(|p| is_drawn_prop(p)).map(|p| prop_job(&placed_key(p), p.flags)));
         let fresh: Vec<BuildingRef> = {
             let mut seen = self.seen_models.lock().unwrap();
             props.iter().filter_map(|p| BuildingRef::of(p)).filter(|b| seen.insert(b.key())).collect()
@@ -1286,18 +1286,29 @@ pub fn prop_key(path: &str, sequence: Option<u32>) -> String {
     }
 }
 
-/// Have a prop's model stand in `sequence`, where it has it: that is the one it plays, and what collides is the mesh
-/// that goes with it. **PROVISIONAL**: the client goes on to another sequence where the model has not this one.
+/// The key of the model of a prop of a map that is one `.m3` ([`is_drawn_prop`]), by the sequence its record's details
+/// name (`FUN_1403773f0`).
+pub fn placed_key(prop: &Prop) -> String {
+    prop_key(&prop.path, structure::sequence(&prop.details))
+}
+
+/// Have a prop's model stand in `sequence`, where it has it: that is the one it plays, held if it is one frame, and what
+/// collides is the mesh that goes with it. **PROVISIONAL**: the client goes on to another sequence where the model has not
+/// this one.
 fn stand_in(model: &mut Model, sequence: u16) {
-    if !model.animations.iter().any(|a| a.sequence_id == sequence && a.end_ms > a.start_ms) {
+    if !model.animations.iter().any(|a| a.sequence_id == sequence) {
         return;
     }
     model.animations.retain(|a| a.sequence_id == sequence);
     // What a prop plays is its stand (`PropAnimator`).
     model.animations.iter_mut().for_each(|a| a.sequence_id = 150);
-    let record = model.collision_sequences.iter().find(|(s, _)| *s == sequence).map_or(0, |(_, r)| *r as usize);
+    let record = |sequence| model.collision_sequences.iter().find(|(s, _)| *s == sequence).map_or(0, |(_, r)| *r as usize);
+    let (record, shut) = (record(sequence), record(PLACED_SEQUENCE as u16));
     if record < model.collision.len() {
         model.collision.swap(0, record);
+        // Where the one it is shut with has gone, for a door unit that stands for it.
+        let shut = if shut == record { 0 } else if shut == 0 { record } else { shut };
+        model.collision_sequences = vec![(PLACED_SEQUENCE as u16, shut as u16)];
     }
 }
 
@@ -1352,6 +1363,12 @@ mod tests {
         stand_in(&mut open, 1120);
         assert_eq!(open.animations.iter().map(|a| (a.sequence_id, a.start_ms)).collect::<Vec<_>>(), [(150, 1667)]);
         assert_eq!(open.collision[0].vertices[0][0], 1.0);
+        assert_eq!(open.collision_sequences, [(1118, 1)], "its shut mesh is still known");
+        // An open state of one frame, as the airlocks' and the boss barriers' are.
+        let mut still = gate();
+        still.animations[2].end_ms = 1667;
+        stand_in(&mut still, 1120);
+        assert_eq!((still.animations.len(), still.collision[0].vertices[0][0]), (1, 1.0));
         // One it has not leaves it as it is.
         let mut other = gate();
         stand_in(&mut other, 210);

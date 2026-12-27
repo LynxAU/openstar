@@ -73,16 +73,25 @@ pub fn heaviest(surfaces: [u32; 4], weights: [f32; 4]) -> u32 {
 /// Side of the grid the placed props are bucketed on.
 const GRID: f32 = 32.0;
 
-/// What a placed thing collides by, with its bounds: a model's collision mesh (its first record) or a structure's
-/// sector.
+/// What a placed thing collides by, with its bounds: a model's collision mesh (its first record, that of the state it is
+/// placed in) or a structure's sector.
 struct PropMesh {
     /// What a mover collides with.
     mesh: Option<Shape>,
+    /// What it does with a shut door, where that is another: the mesh of `AP_State0_Idle`, of a model placed open.
+    shut: Option<Shape>,
     /// What the camera is kept out of and what is stepped on: a model's drawn triangles ([`Drawn`]); a sector has all in
     /// one.
     drawn: Option<Arc<Drawn>>,
     min: Vec3,
     max: Vec3,
+}
+
+impl PropMesh {
+    /// What a mover collides with, where a door unit that is shut or not (`door`) stands for the prop.
+    fn shape(&self, door: Option<bool>) -> Option<&Shape> {
+        self.shut.as_ref().filter(|_| door == Some(true)).or(self.mesh.as_ref())
+    }
 }
 
 enum Shape {
@@ -287,9 +296,12 @@ struct PlacedProp {
     path: String,
     world: Mat4,
     inverse: Mat4,
-    /// Whether a mover collides with it, and whether the camera is kept out of it.
+    /// Whether a mover collides with it, and whether the camera is kept out of it: at first as its placement's flags say,
+    /// then as the unit that stands for it has it ([`CollisionWorld::set_bound`]).
     solid: bool,
     seen: bool,
+    /// Whether the door unit that stands for it is shut; `None` without one.
+    door: Option<bool>,
     flags: u32,
     /// The loaded tiles that list it (a prop spanning tiles is in each).
     tiles: HashSet<TileId>,
@@ -312,8 +324,8 @@ pub struct CollisionWorld {
     settled: HashSet<TileId>,
     /// The records seen that a unit can name, by [`Prop::guid`].
     records: HashMap<u32, u32>,
-    /// The props that are doors to units, and whether a mover collides with each ([`CollisionWorld::set_doors`]).
-    doors: HashMap<u64, bool>,
+    /// The placed things that units stand for ([`CollisionWorld::set_bound`]).
+    bound: HashSet<u64>,
 }
 
 impl CollisionWorld {
@@ -366,16 +378,28 @@ impl CollisionWorld {
         Some(MapProp { path: &prop.path, world: prop.world, flags: prop.flags })
     }
 
-    /// Say which props are doors to units and whether each is shut: that, not its placement, then says whether a mover
-    /// collides with it (`FUN_14037a1d0`). **PROVISIONAL**: one no unit stands for any more goes by its placement again,
-    /// where the client makes it solid whatever that says (`FUN_1403790a0`).
-    pub fn set_doors(&mut self, doors: impl Iterator<Item = (u64, bool)>) {
-        self.doors = doors.filter_map(|(guid, shut)| Some((self.placed_id(guid)?, shut))).collect();
-    }
-
-    /// Whether a mover collides with the placed thing `id`.
-    fn is_solid(&self, id: u64, placed: &PlacedProp) -> bool {
-        self.doors.get(&id).copied().unwrap_or(placed.solid)
+    /// Say which props units stand for and, of those that are doors, whether each is shut: a mover collides with a shut one
+    /// and not with an open one, whatever its placement says (`FUN_14046cdc0`, `FUN_14037a1d0`). One no unit stands for any
+    /// more is solid from then on, whatever its placement says and door or not (`FUN_1403790a0`), until its tile goes: it is
+    /// made anew with the tile, by its placement.
+    ///
+    /// **PROVISIONAL**: an open door does not stop the camera either. The client's camera goes by the drawn triangles of a
+    /// prop without the flag this sets (`spec/rules/camera.md` §7), so they might stop it; whether it finds them where the
+    /// open leaves are drawn was not read, and ours are the shut ones.
+    ///
+    /// Returns whether that changed what a mover collides with.
+    pub fn set_bound(&mut self, bound: impl Iterator<Item = (u64, Option<bool>)>) -> bool {
+        let now: HashMap<u64, Option<bool>> = bound.filter_map(|(guid, shut)| Some((self.placed_id(guid)?, shut))).collect();
+        let left = self.bound.iter().filter(|id| !now.contains_key(id)).map(|id| (*id, true));
+        let mut changed = false;
+        for (id, shut) in left.chain(now.iter().filter_map(|(id, shut)| Some((*id, (*shut)?)))) {
+            if let Some(prop) = self.props.get_mut(&id) {
+                changed |= prop.solid != shut;
+                (prop.solid, prop.door) = (shut, now.get(&id).copied().flatten());
+            }
+        }
+        self.bound = now.into_keys().collect();
+        changed
     }
 
     /// Take what a kind of building is made of ([`BuildingRef::key`]).
@@ -404,6 +428,7 @@ impl CollisionWorld {
                 inverse: world.inverse(),
                 solid: flags & PASSABLE == 0,
                 seen: flags & UNSEEN == 0,
+                door: None,
                 flags,
                 tiles: placed.tiles.clone(),
                 buckets: Vec::new(),
@@ -440,6 +465,9 @@ impl CollisionWorld {
 
     /// Take a streamed model's collision mesh (`None`: missing model) and its drawn triangles.
     pub fn add_model(&mut self, path: &str, model: Option<&Model>, drawn: Option<Arc<Drawn>>) {
+        // `AP_State0_Idle`'s, where it is not the first.
+        let shut = model.and_then(|m| m.collision.get(m.collision_sequences.iter().find(|(s, r)| *s == 1118 && *r != 0)?.1 as usize));
+        let shut = shut.filter(|c| !c.is_empty()).map(|c| Shape::Model(c.clone()));
         let solid = model.and_then(|m| {
             let mesh = m.collision.first().filter(|c| !c.is_empty())?.clone();
             let (mut min, mut max) = (Vec3::from_array(m.collision_min), Vec3::from_array(m.collision_max));
@@ -456,14 +484,14 @@ impl CollisionWorld {
         });
         let bounds = [solid.as_ref().map(|s| (s.1, s.2)), drawn.as_ref().map(|d| (d.min, d.max))];
         let mesh = bounds.into_iter().flatten().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).map(|(min, max)| {
-            Arc::new(PropMesh { mesh: solid.map(|s| s.0), drawn, min, max })
+            Arc::new(PropMesh { mesh: solid.map(|s| s.0), shut, drawn, min, max })
         });
         self.add_mesh(path, mesh);
     }
 
     /// Take what of a structure's sector is solid, under the key its model is delivered by (`None`: nothing).
     pub fn add_sector(&mut self, key: &str, solid: Option<Arc<Solid>>) {
-        let mesh = solid.map(|s| Arc::new(PropMesh { min: s.min, max: s.max, mesh: Some(Shape::Sector(s)), drawn: None }));
+        let mesh = solid.map(|s| Arc::new(PropMesh { min: s.min, max: s.max, mesh: Some(Shape::Sector(s)), shut: None, drawn: None }));
         self.add_mesh(key, mesh);
     }
 
@@ -514,13 +542,13 @@ impl CollisionWorld {
     /// whole.
     pub fn solids(&self) -> Vec<openstar_nav::bake::Solid> {
         // In an order of its own, so that the same world makes the same grid.
-        let mut placed: std::collections::BTreeMap<&str, Vec<(u64, &Mat4)>> = Default::default();
-        for (id, p) in self.props.iter().filter(|(id, p)| self.is_solid(**id, p)) {
-            placed.entry(&p.path).or_default().push((*id, &p.world));
+        let mut placed: std::collections::BTreeMap<(&str, Option<bool>), Vec<(u64, &Mat4)>> = Default::default();
+        for (id, p) in self.props.iter().filter(|(_, p)| p.solid) {
+            placed.entry((&p.path, p.door)).or_default().push((*id, &p.world));
         }
         let mut solids = Vec::new();
-        for (path, mut places) in placed {
-            let Some(shape) = self.meshes.get(path).and_then(|m| m.as_ref()?.mesh.as_ref()) else { continue };
+        for ((path, door), mut places) in placed {
+            let Some(shape) = self.meshes.get(path).and_then(|m| m.as_ref()?.shape(door)) else { continue };
             places.sort_by_key(|p| p.0);
             let tris: Vec<[Vec3; 3]> = match shape {
                 Shape::Model(m) => (0..m.indices.len()).step_by(3).map(|i| m.triangle(i).map(Vec3::from_array)).collect(),
@@ -543,13 +571,37 @@ impl CollisionWorld {
     /// Append the props' triangles that may touch `[min, max]`: those a mover collides with, or with `view` those the
     /// camera is kept out of.
     fn prop_triangles(&self, min: Vec3, max: Vec3, view: bool, out: &mut Vec<Triangle>) {
+        self.each_triangle(min, max, view, |_, tri| out.push(tri));
+    }
+
+    /// What a mover meets in `[min, max]`, by name: the map's record, the prop's guid where a unit could stand for it, its
+    /// flags and its model, each with how many of its triangles reach in (a diagnostic).
+    pub fn things_in(&self, min: Vec3, max: Vec3) -> std::collections::BTreeMap<String, usize> {
+        let mut found: std::collections::BTreeMap<u64, usize> = Default::default();
+        self.each_triangle(min, max, false, |id, _| *found.entry(id).or_default() += 1);
+        found.into_iter().map(|(id, n)| (self.name(id), n)).collect()
+    }
+
+    fn name(&self, id: u64) -> String {
+        let record = record_of(id);
+        let part = (id & 0xFF_FFFF).checked_sub(1);
+        let parts = self.buildings.get(&record).and_then(|b| self.parts.get(&b.key));
+        let child = part.and_then(|i| Some(parts?.parts.get(i as usize)?.id)).unwrap_or(0);
+        let guid = self.records.iter().find(|r| *r.1 == record).map_or(0, |r| u64::from(*r.0));
+        let guid = if part.is_none() || child != 0 { u64::from(child) << 32 | guid } else { 0 };
+        let p = &self.props[&id];
+        let at = p.world.w_axis.truncate();
+        format!("record {record:#x} guid {guid:#x} flags {:#x} at ({:.1}, {:.1}, {:.1}) {}", p.flags, at.x, at.y, at.z, p.path)
+    }
+
+    fn each_triangle(&self, min: Vec3, max: Vec3, view: bool, mut found: impl FnMut(u64, Triangle)) {
         let mut seen = HashSet::new();
         for bucket in buckets(min, max) {
             for id in self.grid.get(&bucket).into_iter().flatten() {
                 if !seen.insert(*id) {
                     continue;
                 }
-                let Some(placed) = self.props.get(id).filter(|p| if view { p.seen } else { self.is_solid(*id, p) }) else { continue };
+                let Some(placed) = self.props.get(id).filter(|p| if view { p.seen && p.door != Some(false) } else { p.solid }) else { continue };
                 let Some(Some(mesh)) = self.meshes.get(&placed.path) else { continue };
                 // The query box in model space.
                 let (lmin, lmax) = transform_box(&placed.inverse, min, max);
@@ -559,10 +611,10 @@ impl CollisionWorld {
                 let mut take = |tri: [Vec3; 3]| {
                     let tri = tri.map(|v| placed.world.transform_point3(v));
                     if overlaps(&tri, min, max) {
-                        out.push(tri);
+                        found(*id, tri);
                     }
                 };
-                match (&mesh.mesh, &mesh.drawn) {
+                match (mesh.shape(placed.door), &mesh.drawn) {
                     (Some(Shape::Sector(s)), _) => s.for_each_triangle_near(lmin, lmax, view, take),
                     (_, Some(drawn)) if view => drawn.for_each_triangle_near(lmin, lmax, |t| {
                         if drawn.parts[drawn.part_of[t] as usize].blocks_view {
@@ -621,11 +673,12 @@ impl CollisionWorld {
 fn placement(prop: &Prop) -> PlacedProp {
     let world = backdrop::prop_transform(prop);
     PlacedProp {
-        path: prop.path.clone(),
+        path: world::placed_key(prop),
         world,
         inverse: world.inverse(),
         solid: prop.flags & PASSABLE == 0,
         seen: prop.flags & UNSEEN == 0,
+        door: None,
         flags: prop.flags,
         tiles: HashSet::new(),
         buckets: Vec::new(),
@@ -1575,7 +1628,7 @@ pub(crate) fn test_prop(unique_id: u32, path: &str, flags: u32) -> Prop {
 
 #[cfg(test)]
 mod tests {
-    use openstar_vfs::m3::{Material, MaterialLayer, Submesh, Vertex};
+    use openstar_vfs::m3::{self, Material, MaterialLayer, Submesh, Vertex};
 
     use super::*;
 
@@ -1735,14 +1788,71 @@ mod tests {
         assert!(world.find(1).is_none());
         let gate = world.find(6 << 32 | 900).unwrap();
         assert_eq!((gate.path, gate.world.w_axis.truncate()), ("gate.m3", Vec3::new(11.0, 0.0, 0.0)));
-        let solid = |w: &CollisionWorld| w.props.iter().filter(|(id, p)| w.is_solid(**id, p)).count();
-        assert_eq!(solid(&world), 2);
-        world.set_doors([(6 << 32 | 900, false), (800, true)].into_iter());
-        assert_eq!(solid(&world), 2, "the gate opens, the crate shuts");
-        world.set_doors(std::iter::once((6 << 32 | 900, false)));
-        assert_eq!(solid(&world), 1);
+        const GATE: u64 = 6 << 32 | 900;
+        let solid = |w: &CollisionWorld| [800, GATE].map(|guid| w.props[&w.placed_id(guid).unwrap()].solid);
+        assert_eq!(solid(&world), [false, true], "by the placements");
+        world.set_bound([(GATE, Some(false)), (800, None)].into_iter());
+        assert_eq!(solid(&world), [false, false], "the gate opens, a unit that is no door leaves the crate as it is");
+        world.set_bound([(GATE, Some(true)), (800, Some(true))].into_iter());
+        assert_eq!(solid(&world), [true, true]);
+        world.set_bound([(GATE, Some(false)), (800, Some(false))].into_iter());
+        assert_eq!(solid(&world), [false, false]);
+        world.set_bound(std::iter::once((GATE, Some(false))));
+        assert_eq!(solid(&world), [true, false], "with its unit gone it is solid, though its placement says it is not");
+        world.set_bound(std::iter::empty());
+        assert_eq!(solid(&world), [true, true], "the gate snaps shut");
         world.remove_tile((1, 1));
-        assert!(world.find(800).is_none() && world.find(6 << 32 | 900).is_none());
+        assert!(world.find(800).is_none() && world.find(GATE).is_none());
+        world.add_tile((1, 1), &area);
+        assert_eq!(solid(&world)[0], false, "made anew it goes by its placement");
+    }
+
+    #[test]
+    fn a_door_stops_the_mover_and_the_camera_only_while_shut() {
+        // Shut it is a wall at x = 1, open one at x = 5; the wall is drawn at 1. Placed open, as `parse_model` leaves it.
+        let wall = |x: f32| [[x, 0.0, 0.0], [x, 3.0, 0.0], [x, 0.0, 3.0]];
+        let mesh = |x| {
+            let tree = m3::CollisionTree { first_node: 0, first_index: 0, index_count: 3, geoset_id: 0xFFFF, kind: 0 };
+            let node = m3::CollisionNode { split: 0.0, first_index: 0, index_count: 3, left: 0, right: 0 };
+            m3::CollisionMesh { vertices: wall(x).to_vec(), indices: vec![0, 1, 2], trees: vec![tree], nodes: vec![node] }
+        };
+        let corner = |position| Vertex { position, ..vertex_at_origin() };
+        let model = Model {
+            vertices: wall(1.0).map(corner).to_vec(),
+            indices: vec![0, 1, 2],
+            submeshes: vec![Submesh { index_count: 3, material: Some(0), queries: 2, ..submesh() }],
+            materials: vec![Material::default()],
+            collision: vec![mesh(5.0), mesh(1.0)],
+            collision_sequences: vec![(1118, 1)],
+            collision_min: [1.0, 0.0, 0.0],
+            collision_max: [5.0, 3.0, 3.0],
+            ..Default::default()
+        };
+        let mut gate = test_prop(1, "gate.m3", 0);
+        gate.guid = 55;
+        gate.details = vec![openstar_vfs::area::Detail { kind: 5, key: 0, value: 1120 }];
+        let mut world = CollisionWorld::default();
+        world.add_tile((64, 64), &Area { props: vec![gate], ..Default::default() });
+        assert_eq!(world.missing_meshes(), HashSet::from(["gate.m3|1120"]), "read as it is placed");
+        world.add_model("gate.m3|1120", Some(&model), Drawn::of(&model).map(Arc::new));
+        let met = |world: &CollisionWorld, view| {
+            let mut out = Vec::new();
+            world.prop_triangles(Vec3::ZERO, Vec3::splat(6.0), view, &mut out);
+            // The drawn ones come once a cell.
+            let mut at: Vec<f32> = out.iter().map(|t| t[0].x).collect();
+            at.dedup();
+            at
+        };
+        assert_eq!((met(&world, false), met(&world, true)), (vec![5.0], vec![1.0]), "with no unit it is as placed");
+        assert!(world.set_bound(std::iter::once((55, Some(false)))));
+        assert_eq!((met(&world, false), met(&world, true)), (vec![], vec![]));
+        assert!(world.solids().is_empty());
+        assert!(world.set_bound(std::iter::once((55, Some(true)))));
+        assert_eq!((met(&world, false), met(&world, true)), (vec![1.0], vec![1.0]));
+        assert_eq!(world.solids()[0].tris[0][0], 1.0);
+        assert!(!world.set_bound(std::iter::once((55, Some(true)))));
+        world.set_bound(std::iter::empty());
+        assert_eq!(met(&world, false), [5.0], "its unit gone, it is back in the state it was placed in");
     }
 
     #[test]

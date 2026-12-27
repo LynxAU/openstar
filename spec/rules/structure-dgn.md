@@ -194,7 +194,7 @@ together (`FUN_1403773f0`; which wins where both have a kind and key was not tra
 | 2 | a sector's hash, 0 for all of them | hash of the name of the `.i3`'s pass to show; without it, the first |
 | 3 | a key in the model's materials | a colour to multiply by, `0xAARRGGBB`, each byte × 2 / 255; without it 1 (`FUN_1402d7e30`) |
 | 4 | the same | a colour to add, the same way with alpha 1; without it 0 |
-| 5 | 0 | the `ModelSequence.tbl` id the model plays, 1118 (`AP_State0_Idle`) without it |
+| 5 | 0 | the `ModelSequence.tbl` id the model plays, 1118 (`AP_State0_Idle`) without it. On 14,932 `.m3` records of the maps, 9,360 of them 1120 (`AP_State1_Idle`), and on 8,318 dressing props, 4,024 of them 1120. Of the models with a collision mesh per state, eight doors, fences, windows and lights are given a state one frame long, which is held `[data]` |
 | 6 | the id of a prop in the dressing shown | not known. Its values are in the range of those of `+0x58` of a map prop's record, which is not known either `[data]` |
 | 7 | `0xFFFFFFFF` | not known; on 379 dressing props |
 

@@ -16,10 +16,12 @@ use openstar_lua::openstar_rules::Formulas;
 use crate::nav_ground::{new_search, window_round, Grid, Grids, Ground, NoWay, MARGIN};
 
 const USAGE: &str = "usage: --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [save <file.nav>] [look <x> <y> <z>]...
-  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [gravity <multiplier>]
+  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [gravity <multiplier>] [open|shut <prop guid>]...
   plans the way from the place to each `to` and walks it; `random`: between that many pairs of floors within that
   radius (m) of the place, all in the largest joined part of the grid there; `save`: the grid, for the nav crate's examples;
-  `look`: the grid's floors round a place and the triangles the mover meets there; `land`: drops the mover there and tells
+  `open`, `shut`: as if a door unit in that state stood for that prop;
+  `look`: the grid's floors round a place, the triangles the mover meets there, and what stands at the edge of the floor it
+  is on, as far as that is joined; `land`: drops the mover there and tells
   where it comes to rest, and on what; `run`: runs it straight from the one place to the other; `gravity`: the unit's
   GravityMultiplier (1), a player's being 0.8 where a server says so";
 
@@ -176,6 +178,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let mut numbers = Vec::new();
     let (mut goals, mut random, mut save) = (Vec::new(), None, None);
     let (mut looks, mut lands, mut runs, mut gravity) = (Vec::new(), Vec::new(), Vec::new(), 1.0);
+    let mut doors = Vec::new();
     let mut it = args.iter();
     let place_of = |v: &[f32]| (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]));
     while let Some(a) = it.next() {
@@ -194,6 +197,13 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
             }
             "gravity" => gravity = *some(1).first().ok_or_else(|| anyhow::anyhow!(USAGE))?,
             "save" => save = it.next().cloned(),
+            state @ ("open" | "shut") => {
+                let guid = it.next().and_then(|g| match g.strip_prefix("0x") {
+                    Some(hex) => u64::from_str_radix(hex, 16).ok(),
+                    None => g.parse().ok(),
+                });
+                doors.push((guid.ok_or_else(|| anyhow::anyhow!(USAGE))?, Some(state == "shut")));
+            }
             n => numbers.push(n.parse::<f32>().map_err(|_| anyhow::anyhow!(USAGE))?),
         }
     }
@@ -211,6 +221,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     }
     let (window, tiles) = window_round(&places, MARGIN);
     let start = Instant::now();
+    ground.set_bound(doors);
     ground.hold(&tiles);
     let read = start.elapsed();
     let start = Instant::now();
@@ -236,7 +247,10 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     }
     let world = ground.triangles();
     let mut search = new_search();
-    looks.iter().for_each(|at| look(&grid, &world, *at));
+    for at in &looks {
+        look(&grid, &world, *at);
+        edge(&grid, &ground, *at);
+    }
     let walker = Walker::new(shape, gravity);
     lands.iter().for_each(|at| land(&world, &walker, *at));
     for &(a, b) in &runs {
@@ -386,6 +400,50 @@ fn land(world: &impl TriangleSource, Walker { mover, .. }: &Walker, at: Vec3) {
         "  dropped at {}: rests at ({:.3}, {:.3}, {:.3}), {footing} (normal {n:.3?}), {over:.3} m over the ground under its middle",
         place(at), p.x, p.y, p.z
     );
+}
+
+/// What ends the floor `at` is on, as far as the grid joins it: at each of its cells next to one that is not joined, the
+/// things a walker meets between a step's height and its own, and the floors there it would have to climb or drop to.
+fn edge(grid: &Grid, ground: &Ground, at: Vec3) {
+    let floors = |x: f32, z: f32| -> Vec<(u32, f32)> {
+        let Some((tile, cell)) = grid.nav.cell_at(x, z) else { return Vec::new() };
+        let walkable = grid.nav.floors(&tile, cell).filter(|f| f.walkable() && f.region != NO_REGION);
+        walkable.map(|f| (grid.parts[(tile.first_region + f.region as u32) as usize], f.top)).collect()
+    };
+    let near = |v: &[(u32, f32)], y: f32| v.iter().copied().min_by(|a, b| (a.1 - y).abs().total_cmp(&(b.1 - y).abs()));
+    let Some((ours, y)) = near(&floors(at.x, at.z), at.y) else { return println!("  no walkable floor there") };
+    let mut open = vec![(0i32, 0i32, y)];
+    let mut seen = std::collections::HashSet::from([(0, 0)]);
+    let (mut met, mut ledges) = (std::collections::BTreeMap::<String, usize>::new(), Vec::new());
+    while let Some((dx, dz, y)) = open.pop() {
+        for (nx, nz) in [(dx + 1, dz), (dx - 1, dz), (dx, dz + 1), (dx, dz - 1)] {
+            let p = Vec3::new(at.x + nx as f32 * CELL, y, at.z + nz as f32 * CELL);
+            if seen.contains(&(nx, nz)) || nx.abs().max(nz.abs()) > 200 {
+                continue;
+            }
+            let there = floors(p.x, p.z);
+            let joined: Vec<(u32, f32)> = there.iter().copied().filter(|f| f.0 == ours).collect();
+            if let Some((_, y)) = near(&joined, y).filter(|f| (f.1 - y).abs() < 1.5) {
+                seen.insert((nx, nz));
+                open.push((nx, nz, y));
+                continue;
+            }
+            let (low, high) = (Vec3::new(-CELL, 0.7, -CELL), Vec3::new(CELL, crate::play::PLAYER_HEIGHT, CELL));
+            let things = ground.things_in(p + low, p + high);
+            if things.is_empty() {
+                ledges.push((p, near(&there, y).map(|f| f.1 - y)));
+            }
+            things.into_keys().for_each(|k| *met.entry(k).or_default() += 1);
+        }
+    }
+    println!("  the floor it is on is {} cells of {CELL} m; at its edge stand:", seen.len());
+    let mut met: Vec<_> = met.into_iter().collect();
+    met.sort_by_key(|m| std::cmp::Reverse(m.1));
+    met.iter().take(40).for_each(|(name, n)| println!("    {n:>4} x {name}"));
+    println!("  {} place(s) at its edge with nothing between a step's height and a walker's:", ledges.len());
+    for (p, rise) in ledges.iter().take(40) {
+        println!("    {} {}", place(*p), rise.map_or("no walkable floor".into(), |r| format!("a floor {r:+.2} m off")));
+    }
 }
 
 fn tell(what: &str, w: &Walked) {

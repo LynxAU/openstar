@@ -1476,10 +1476,11 @@ impl Scene {
         }
         w.placed_more();
         for prop in tile.area.props.iter().filter(|p| world::is_drawn_prop(p)) {
-            let path = match w.paths.get(prop.path.as_str()) {
+            let key = world::placed_key(prop);
+            let path = match w.paths.get(key.as_str()) {
                 Some(path) => path.clone(),
                 None => {
-                    let path: Arc<str> = prop.path.as_str().into();
+                    let path: Arc<str> = key.into();
                     w.paths.insert(path.clone());
                     path
                 }

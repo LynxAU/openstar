@@ -45,6 +45,8 @@ pub struct Ground {
     /// The sectors of the buildings read, by the key their solid part goes under.
     sectors: HashMap<Arc<str>, SectorRef>,
     structures: Mutex<HashMap<String, Option<Arc<Structure>>>>,
+    /// The props units stand for, those not in the tiles held among them ([`CollisionWorld::set_bound`]).
+    bound: Vec<(u64, Option<bool>)>,
 }
 
 impl Ground {
@@ -60,7 +62,19 @@ impl Ground {
             buildings: HashSet::new(),
             sectors: HashMap::new(),
             structures: Mutex::default(),
+            bound: Vec::new(),
         })
+    }
+
+    /// Say which props units stand for, and which of them are shut doors ([`CollisionWorld::set_bound`]). Returns whether
+    /// a grid made before is out of date by it.
+    pub fn set_bound(&mut self, bound: Vec<(u64, Option<bool>)>) -> bool {
+        self.bound = bound;
+        let changed = self.props.set_bound(self.bound.iter().copied());
+        if changed {
+            self.read_solids();
+        }
+        changed
     }
 
     /// Hold exactly `tiles`, reading those not held yet, on threads of its own while the caller waits.
@@ -100,14 +114,19 @@ impl Ground {
             self.props.add_building(&building.key(), Arc::new(parts));
             self.sectors.extend(sectors.into_iter().map(|s| (s.key.clone(), s)));
         }
-        // What the solid things among them are made of.
+        self.props.set_bound(self.bound.iter().copied());
+        self.read_solids();
+    }
+
+    /// Read what the solid things placed are made of, where it was not yet.
+    fn read_solids(&mut self) {
         let mut missing: Vec<String> = self.props.missing_meshes().into_iter().map(str::to_owned).collect();
         missing.sort_unstable();
         enum Read {
             Sector(Option<Arc<Solid>>),
             Model(Option<Box<openstar_vfs::m3::Model>>),
         }
-        let sectors = &self.sectors;
+        let (fs, sectors) = (&self.fs, &self.sectors);
         let read = on_threads(&missing, |key| match sectors.get(key.as_str()) {
             Some(s) => Read::Sector(structure::read_sector(fs, s).1.map(Arc::new)),
             None => Read::Model(world::parse_model(fs, key).map(|m| {
@@ -116,6 +135,7 @@ impl Ground {
                     collision: m.collision,
                     collision_min: m.collision_min,
                     collision_max: m.collision_max,
+                    collision_sequences: m.collision_sequences,
                     ..Default::default()
                 })
             })),
@@ -131,6 +151,11 @@ impl Ground {
     /// What the mover meets here.
     pub fn triangles(&self) -> WorldTriangles<'_> {
         WorldTriangles { areas: &self.areas, props: &self.props }
+    }
+
+    /// [`CollisionWorld::things_in`].
+    pub fn things_in(&self, min: Vec3, max: Vec3) -> std::collections::BTreeMap<String, usize> {
+        self.props.things_in(min, max)
     }
 
     /// Bake the grid of the box `[x0, z0, x1, z1]`, of the tiles held, with the slopes and ledges the mover takes

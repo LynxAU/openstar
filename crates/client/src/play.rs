@@ -2348,7 +2348,7 @@ impl WorldSession {
         for (key, (path, flags)) in wanted {
             self.streamer.request_bound_model(&key, path, flags);
         }
-        self.collision.set_doors(self.entities.doors());
+        self.collision.set_bound(self.entities.bound());
     }
 
     /// Give the player `OPENSTAR_WORLD_HEALTH`'s part of their health once the world is in, 0 being dead (which needs
