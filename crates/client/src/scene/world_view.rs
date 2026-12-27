@@ -2593,6 +2593,7 @@ impl WorldView {
         let ctx = PoseContext {
             elapsed_ms,
             from_ms,
+            hour: self.sky_time,
             slot,
             eye,
             up,
@@ -2719,6 +2720,8 @@ fn shares(layers: &[Layer], now_ms: f32) -> Vec<crate::particles::Layer> {
 struct PoseContext<'a> {
     elapsed_ms: f32,
     from_ms: f32,
+    /// The time of day, s.
+    hour: u32,
     slot: usize,
     eye: Vec3,
     up: Vec3,
@@ -2765,6 +2768,7 @@ impl PoseGroup<'_> {
                 held.map_or(&[][..], |h| h.attachments.as_slice())
             });
             anim.swap_state(&mut pose.state);
+            anim.follow_hour(ctx.hour, elapsed_ms, pose.skin.is_empty());
             if let Some(bones) = ctx.bones {
                 anim.tell_weapon(&pose.weapon, elapsed_ms, bones);
             }
