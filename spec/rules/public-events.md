@@ -565,7 +565,13 @@ Last, a shown objective of the team whose `targetGroupIdRewardPane` holds the un
 
 An event that 0x00D6 ended marks nothing: `FUN_1405f30a0` sets its `+0x18` to 0 (`0x1405f33cc`).
 
-Openstar: `crates/lua/src/quest_target.rs`, without the types 7, 26, 27, 28 and 30.
+`Unit:GetRewardInfo` (`FUN_140655100`) lists the event too: `RewardIcons.lua` and `ToolTips.lua` read an entry with `eType`
+`PublicEvent` (6) and `peoObjective`, of which they ask `GetEvent():GetName()`, `GetCount()`, `GetRequiredCount()`,
+`GetObjectiveType()` and `ShowPercent()` `[lua]`. **PROVISIONAL**: that a unit has one such entry, for the objective this function
+hands back, behind the quests', and which objective that is when several are after the unit.
+
+Openstar: `crates/lua/src/quest_target.rs`, without the types 7, 26, 27, 28 and 30. Of several objectives the reward info has the
+one of the lowest event and objective id.
 
 ## 6. How the Client Shows Public Events (`UI/*.lua`) `[code][lua]`
 

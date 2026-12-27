@@ -432,7 +432,9 @@ Four client functions — `FUN_140551840` (`GetObjectiveNeeded`), `FUN_1405515c0
 
 - **`Unit:GetRewardInfo()` (`FUN_140655100`)** `[code][lua]`:
   - For each active quest where `FUN_140552f50 != 0` and (when in a raid group `(*(group + 8) & 2) != 0`) `(Quest2.flags & 0x40000) != 0` (`IsAbleToAdvanceInRaid`), iterates objectives `0 .. count-1` that are incomplete (`FUN_1405510d0 == 0`), completable (`FUN_140553790 != 0`), and visible (`FUN_140550f70(quest, idx, 1) != 0`) `[code]`.
-  - When `FUN_140550c50` matches `unit`, it emits a `type = "Quest"` reward table (`idQuest`, `nCompleted`, `nNeeded`, `strTitle`, `iObjective`, `bIsKill`, `splObjective`), which `RewardIcons.lua`, `TargetFrame.lua`, and `Nameplates` render as quest badges/plates `[code][lua]`.
+  - When `FUN_140550c50` matches `unit`, it emits a `strType = "Quest"` reward table (`idQuest`, `nCompleted`, `nNeeded`, `strTitle`, `iObjective`, `bIsKill`, `splObjective`), which `RewardIcons.lua`, `TargetFrame.lua`, and `Nameplates` render as quest badges/plates `[code][lua]`: the yellow "!" beside a nameplate. They tell the entries apart by `eType` (`Unit.CodeEnumRewardInfoType`: `Quest` 0, `Contract` 11) and read `bShowCount`, false for a percentage `[lua]`.
+  - A hidden objective (`0x008`) gives no entry, though it turns the unit's rows on (below).
+  - Openstar (`crates/lua/src/unit_tooltip.rs`) leaves out `iObjective` and `bIsKill`, which no stock addon reads. The entries of public events: [public-events.md](public-events.md) §5.1.
 - **The rows a quest turns on for a unit** ([interaction.md](interaction.md) §1; `FUN_140479560`) `[code]`. All three go through the active quests in the order of their ids, with the raid test above, and take the objectives that are incomplete and completable; a hidden one counts too:
 
   | Row | Function | On for |

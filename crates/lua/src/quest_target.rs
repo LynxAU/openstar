@@ -42,6 +42,9 @@ pub struct TargetGroupRow {
 /// What the public events make of a unit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct EventMarks {
+    /// The first objective that marks it. **PROVISIONAL**: which of several `FUN_1405f5860` hands back; here the one
+    /// of the lowest event and objective id.
+    pub objective: Option<u32>,
     /// 25 `Public Event`: something to use.
     pub use_it: bool,
     /// 37 `TalkTo`.
@@ -156,8 +159,8 @@ impl Units {
             .find_map(|o| self.objective_wants(o, unit, &u))
     }
 
-    /// The open objectives after the unit, as (quest, objective slot), in the quests' order: the quests `Unit:GetRewardInfo`
-    /// (`FUN_140655100`) lists, contracts and objectives without flag 0x80 too.
+    /// The open objectives after the unit, as (quest, objective slot), in the quests' order, contracts, hidden objectives and
+    /// those without flag 0x80 too: what `Unit:GetRewardInfo` (`FUN_140655100`) goes through.
     pub(crate) fn quests_after(&self, unit: u32) -> Vec<(u32, u32)> {
         let Some(u) = self.get(unit) else { return Vec::new() };
         let wants = self.quest_wants();
@@ -200,6 +203,9 @@ impl Units {
                 let Some(row) = tables.objectives.get(&objective) else { continue };
                 if state.status == EVENT_ACTIVE && !state.busy {
                     self.event_objective_marks(&u, (id, event.team), (objective, row, state), &mut out);
+                    if out.objective.is_none() && (out.use_it || out.talk || out.kill || out.target) {
+                        out.objective = Some(objective);
+                    }
                 }
             }
         }
