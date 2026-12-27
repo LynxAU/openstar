@@ -308,6 +308,8 @@ pub struct UnitDraw {
     pub sequences: Vec<u16>,
     /// The bone priority class of `sequences` (`locomotion_class` of the motion's own).
     pub legs_class: u32,
+    /// How fast (m/s) it goes ahead of its body, for its size: its legs keep step with it.
+    pub going: f32,
     /// A one-shot to play before them, the first the model carries (empty: none), and whether it plays again
     /// over the loop already playing (a double jump's start).
     pub one_shot: Vec<u16>,
@@ -1130,7 +1132,7 @@ impl Scene {
                 }
                 pose.acts = u.acts;
                 pose.sequences.clone_from(&u.sequences);
-                pose.state.legs_class = Some(u.legs_class);
+                (pose.state.legs_class, pose.state.going) = (Some(u.legs_class), u.going);
                 pose.blend_ms = u.blend_ms;
                 pose.weapon = u.weapon;
                 pose.turn = u.turn;

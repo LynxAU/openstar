@@ -3,11 +3,10 @@
 
 use openstar_lua::input_dispatch::ActionEvent;
 use openstar_lua::openstar_rules::dash::{Asked, Dash, Direction, Frame, Kind, MoveKeys};
-use openstar_lua::openstar_rules::locomotion::dash_start;
 use openstar_lua::Units;
 
 use super::{
-    Motion, WorldSession, ACTION_MOUSE_LOOK, ACTION_MOUSE_TURN, ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD,
+    WorldSession, ACTION_MOUSE_LOOK, ACTION_MOUSE_TURN, ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD,
     ACTION_STRAFE_LEFT, ACTION_STRAFE_RIGHT, ACTION_TURN_LEFT, ACTION_TURN_RIGHT,
 };
 
@@ -75,13 +74,6 @@ impl PlayerDash {
         }
         self.state = frame.map_or(0, |f| f.state);
         frame
-    }
-}
-
-impl Motion {
-    /// The dash or roll of `SetState` bits `state`.
-    pub(super) fn dashing(state: u32) -> Option<Motion> {
-        dash_start(state).map(Motion::Dash)
     }
 }
 
@@ -206,12 +198,14 @@ mod tests {
 
     #[test]
     fn the_figure_plays_the_dash_and_its_end() {
-        let motion = |state| Motion::dashing(state).map(Motion::sequence);
-        assert_eq!([0x1102, 0x2102, 0x8100, 0x10102].map(motion), [7423, 7427, 6652, 6646].map(Some));
-        assert_eq!([0x20100, 0x4100, 0x102].map(motion), [None; 3]);
-        let ends = [Motion::Stand, Motion::Run, Motion::StrafeLeft, Motion::Walk, Motion::Backward];
-        assert_eq!(ends.map(|to| to.after_dash(7423, false)), [Some(7424), Some(7426), Some(7426), None, None]);
-        assert_eq!(ends.map(|to| to.after_dash(7427, false)), [Some(7428), None, None, None, Some(7430)]);
-        assert_eq!(Motion::StrafeLeft.after_dash(7423, true), None);
+        use openstar_lua::openstar_rules::locomotion::{dash_start, one_shot, Motion};
+        assert_eq!([0x1102, 0x2102, 0x8100, 0x10102].map(dash_start), [7423, 7427, 6652, 6646].map(Some));
+        assert_eq!([0x20100, 0x4100, 0x102].map(dash_start), [None; 3]);
+        let go = |gear, strafe| Motion::Move { gear, strafe };
+        let ends = [Motion::Idle, go(4, None), go(4, Some(false)), go(3, None), go(0, None)];
+        let after = |start| ends.map(|to| one_shot(Motion::Dash(start), to, false).map(|o| o.0));
+        assert_eq!(after(7423), [Some(7424), Some(7426), Some(7426), None, None]);
+        assert_eq!(after(7427), [Some(7428), None, None, None, Some(7430)]);
+        assert_eq!(one_shot(Motion::Dash(7423), go(3, Some(false)), false), None);
     }
 }

@@ -72,7 +72,10 @@ use crate::renderer::GfxContext;
 use crate::scene::{ModelCue, Scene, UnitDraw, WeaponSequences, WeaponUse, SHEATH_SEQUENCES};
 use openstar_lua::openstar_rules::dash::{STATE_ROLL, STATE_ROLL_BACK, STATE_ROLL_RECOVERY};
 use openstar_lua::openstar_rules::death::SEQ_DEATH;
-use openstar_lua::openstar_rules::locomotion::{self, stance_one_shot, stance_sequence, BodyTurn, Stance, TurnPose};
+use openstar_lua::openstar_rules::locomotion::{
+    self, stance_one_shot, stance_sequence, BodyTurn, Motion, Stance, TurnPose, GEAR_IDLE, SEQ_DOUBLE_JUMP_START, SEQ_STAND,
+    SEQ_STRAFE_LEFT,
+};
 use openstar_lua::openstar_rules::spell_visual::locomotion_class;
 use openstar_lua::openstar_rules::swim::STATE_IN_WATER;
 use openstar_lua::openstar_rules::vehicle::Drive;
@@ -134,19 +137,6 @@ const UPLOAD_SLACK: Duration = Duration::from_millis(1);
 /// The loading screen gives up waiting for the props after this long.
 const LOADING_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// `ModelSequence.tbl` ids of the player's movement sequences. Every playable
-/// body carries 150, 152 and 154 as loops (`costume::tests::body_sequences`).
-const SEQ_STAND: u16 = 150; // Default_Stand
-const SEQ_RUN: u16 = 152; // Default_Run
-const SEQ_WALK: u16 = 153; // Default_Walk, falling back to 152
-const SEQ_WALK_BACKWARDS: u16 = 154; // Default_WalkBackwards
-/// Airborne after a jump: the start once, then the loop; landing plays the land once (`FUN_14046cdc0`,
-/// `spec/rules/locomotion.md`).
-const SEQ_JUMP_START: u16 = 166; // Default_JumpStart
-const SEQ_JUMP_LOOP: u16 = 167; // Default_JumpLoop
-const SEQ_JUMP_LAND: u16 = 159; // Default_JumpLand
-const SEQ_JUMP_LAND_RUN: u16 = 266; // Default_JumpLand_Run
-const SEQ_DOUBLE_JUMP_START: u16 = 5472; // Default_DoubleJump_Start, falling back to 166
 /// The movement controller's drag, the control value it is given on land (`FUN_1403a25c0` from the object at
 /// `0x140c44860`, a static 0.25 clamped to 0..2): the velocity eases toward the (still) air at this rate.
 pub const AIR_DRAG: f32 = 0.25;
@@ -161,12 +151,6 @@ const FALLS_LONG_AFTER: f32 = 0.5;
 /// of grip at 12 m/s and 100 at 28, and 42 m/s² down off a ledge at 15 m/s.
 const PUSH: f32 = 1.33;
 const PUSH_TIME: f32 = 0.5;
-const SEQ_STRAFE_LEFT: u16 = 7544; // Default_StrafeLeft
-const SEQ_STRAFE_RIGHT: u16 = 7545; // Default_StrafeRight
-/// Played once when the figure starts running from standing, before the
-/// run (movement state 0x25 in `FUN_14046cdc0`, sequence picked by
-/// `FUN_14046ecc0`). Models without it fall back to the run itself.
-const SEQ_RUN_START: u16 = 1589; // Default_Run_Start
 /// `GameFormula.tbl` row whose `dataint0` is the blend (ms) back to
 /// Default_Stand (`FUN_14046cdc0`, stand state 0x28; 250 in the data).
 const FORMULA_STAND_BLEND: u32 = 270;
@@ -239,48 +223,6 @@ impl PlaySettings {
             double_tap_to_dash: !matches!(cvars.value("player.doubleTapToDash"), Some(CVar::Bool(false))),
             dash_backward: matches!(cvars.value("player.directionalDashBackward"), Some(CVar::Bool(true))),
         }
-    }
-}
-
-/// What the player's figure is doing, which picks its sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Motion {
-    Stand,
-    Walk,
-    Run,
-    Backward,
-    /// In the air after a jump, until it lands.
-    Jump,
-    StrafeLeft,
-    StrafeRight,
-    /// Dashing, or rolling out of a knockdown: the sequence it plays (`locomotion::dash_start`).
-    Dash(u16),
-}
-
-impl Motion {
-    fn sequence(self) -> u16 {
-        match self {
-            Motion::Stand => SEQ_STAND,
-            Motion::Walk => SEQ_WALK,
-            Motion::Run => SEQ_RUN,
-            Motion::Backward => SEQ_WALK_BACKWARDS,
-            Motion::Jump => SEQ_JUMP_LOOP,
-            Motion::StrafeLeft => SEQ_STRAFE_LEFT,
-            Motion::StrafeRight => SEQ_STRAFE_RIGHT,
-            Motion::Dash(start) => start,
-        }
-    }
-
-    /// The one-shot between the dash or roll `start` and this motion, at a walk if `walking`.
-    fn after_dash(self, start: u16, walking: bool) -> Option<u16> {
-        let gear = match self {
-            Motion::Stand => locomotion::GEAR_IDLE,
-            Motion::Backward => 0,
-            Motion::Run | Motion::StrafeLeft | Motion::StrafeRight if !walking => 4,
-            Motion::Run | Motion::Walk | Motion::StrafeLeft | Motion::StrafeRight => 3,
-            Motion::Jump | Motion::Dash(_) => return None,
-        };
-        locomotion::dash_end(start, gear)
     }
 }
 
@@ -563,6 +505,8 @@ pub struct WorldSession {
     last_tick: Instant,
     /// The figure's movement and the sequences it can fall back on.
     motion: Motion,
+    /// How fast (m/s) the figure goes ahead of its body, which its legs keep step with ([`locomotion::going`]).
+    going: f32,
     fallbacks: HashMap<u16, u16>,
     /// `ModelSequenceTransition.tbl`, see [`sequence_transitions`].
     transitions: HashMap<(u16, u16), u16>,
@@ -981,7 +925,8 @@ impl WorldSession {
             sent: None,
             snap_next: true,
             last_tick: now,
-            motion: Motion::Stand,
+            motion: Motion::Idle,
+            going: 0.0,
             fallbacks: sequence_fallbacks(&fs_for_tables),
             transitions: sequence_transitions(&fs_for_tables),
             stand_blend_ms: stand_blend_ms(&fs_for_tables),
@@ -1229,17 +1174,20 @@ impl WorldSession {
     }
 
     /// What the player's character is doing, for the input context (`openstar_lua::targeting::PlayerMotion`).
-    /// **PROVISIONAL**: running is our run motion (the client's `unit + 0x1320` 4), and there is no sitting, lying
-    /// down or sprinting here yet; moving is any motion of the legs but standing.
+    /// **PROVISIONAL**: there is no sitting or lying down here yet, one who steers a vehicle runs with any move, and moving is
+    /// any motion of the legs but standing.
     pub fn player_motion(&self) -> PlayerMotion {
-        let running = self.motion == Motion::Run || self.steering.is_some() && self.move_input;
-        let moving = self.steering.is_some() && self.move_input || !matches!(self.motion, Motion::Stand);
+        let gear = if let Motion::Move { gear, .. } = self.motion { gear } else { GEAR_IDLE };
+        let steers = self.steering.is_some() && self.move_input;
+        let running = gear == 4 || steers;
+        let moving = steers || self.motion != Motion::Idle;
         let surface = self.water_at(self.position + Vec3::Y * self.swimming.extent.middle);
         PlayerMotion {
             jumping: self.jumping,
             swimming: self.swimming.on,
             depth: surface.map_or(0.0, |y| (y - self.position.y).max(0.0)),
             running,
+            sprinting: gear == 5,
             in_air: self.state & 0x4 != 0,
             moving,
             ..Default::default()
@@ -1524,7 +1472,7 @@ impl WorldSession {
         }
         self.motion = match (self.loading, input) {
             (false, Some(input)) => self.walk(dt, input, cc, units),
-            _ => Motion::Stand,
+            _ => Motion::Idle,
         };
         self.go_along(units);
         drop(walk_span);
@@ -1649,7 +1597,7 @@ impl WorldSession {
                             p.turn = TurnPose::default();
                         }
                     }
-                    let hangs = ride.and_then(|r| Some((r.vehicle, r.point?)));
+                    let hangs = ride.as_ref().and_then(|r| Some((r.vehicle, r.point?)));
                     let class = self.entities.weapon_class(p.unit);
                     // What the player has done can hold it in a pose of its own while it stands (a switch, a shrine).
                     let held = units.map_or(0, |u| u.held_sequence(p.unit)) as u16;
@@ -1671,6 +1619,7 @@ impl WorldSession {
                         world: p.world,
                         sequences: sequences.iter().flat_map(|&id| legs.chain(id)).collect(),
                         legs_class: sequences.first().map_or(1, |&id| locomotion_class(id)),
+                        going: ride.as_ref().map_or(p.going, |r| self.entities.going(r.vehicle)),
                         one_shot: p.one_shot.map(|(id, _)| legs.one_shot(id)).unwrap_or_default(),
                         replay: p.one_shot.is_some_and(|(_, replay)| replay),
                         // Into the plain stand alone (`FUN_14046cdc0`, state 0x28).
@@ -1719,40 +1668,17 @@ impl WorldSession {
                 let (motion, one_shot, stopped) = self.entities.legs(ride.vehicle)?;
                 Some(ride.legs(units.vehicles(), motion, one_shot, stopped))
             });
-            // **PROVISIONAL**: out of stealth a run this fast plays the plain run still, where the client's gear would have it
-            // sprint too.
-            let sprints = legs.stealthed && self.sprints();
-            let legs_play = if sprints && self.motion == Motion::Run { locomotion::SEQ_SPRINT } else { self.motion.sequence() };
-            let base = riding.as_ref().map_or(vec![legs_play], |r| r.loops.clone());
+            let base = riding.as_ref().map_or_else(|| self.motion.sequences(), |r| r.loops.clone());
+            let going = ride.as_ref().map_or(self.going, |r| self.entities.going(r.vehicle));
             let chain: Vec<u16> = base.iter().flat_map(|&id| legs.chain(id)).collect();
-            // Starting to run from standing plays Default_Run_Start first; the
-            // stop back to standing blends over GameFormula's time. A jump
-            // starts with Default_JumpStart and lands with Default_JumpLand,
-            // or Default_JumpLand_Run into a run. The client's walk and sprint
-            // starts (7851, 5614) and its Default_Stand_Stop (556, on a
-            // condition not traced) are not used: we have no sprint and do
-            // not know when it stops.
-            let lead_in = match (was, self.motion) {
-                // Crowd control goes to standing at once (`FUN_14046cdc0`, state 0x27).
-                _ if cc.no_move => None,
-                // Nor do the starts, the landings and the stop belong to a swimmer (state bit 0x80).
-                _ if self.swimming.on => None,
-                (Motion::Dash(start), to) => to.after_dash(start, self.settings.move_speed == MOVE_SPEED_WALK),
-                (Motion::Stand, Motion::Run) => Some(SEQ_RUN_START),
-                (w, Motion::Jump) if w != Motion::Jump => Some(SEQ_JUMP_START),
-                (Motion::Jump, Motion::Stand) => Some(SEQ_JUMP_LAND),
-                (Motion::Jump, Motion::Run) if sprints => Some(locomotion::SEQ_JUMP_LAND_SPRINT),
-                (Motion::Jump, Motion::Run) => Some(SEQ_JUMP_LAND_RUN),
-                (Motion::Jump, Motion::Backward) if legs.stealthed => Some(locomotion::SEQ_JUMP_LAND_BACKWARDS),
-                _ => None,
-            };
+            // The starts, landings and ends of dashes, as for any other unit. The client's Default_Stand_Stop (556, on a
+            // condition not traced) is not used. Crowd control goes to standing at once (`FUN_14046cdc0`, state 0x27), and
+            // none of them belong to a swimmer (state bit 0x80).
+            let lead_in = if cc.no_move || self.swimming.on { None } else { locomotion::one_shot(was, self.motion, false) };
             let dashed = matches!(was, Motion::Dash(_));
-            let lead_in = match lead_in {
-                Some(id) if !legs.plain() || dashed => {
-                    legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
-                }
-                plain => plain,
-            };
+            let lead_in = lead_in.and_then(|(id, _)| {
+                legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
+            });
             let own = |id: u16| sequence_chain(&self.fallbacks, id).into_iter()
                 .find(|&id| scene.character_has_sequence(id) == Some(true));
             let lead_in = match (&self.ride, &ride, &riding) {
@@ -1764,14 +1690,14 @@ impl WorldSession {
             let changed = self.ride.is_some() != ride.is_some();
             // Only coming to the plain stand blends over that time (state 0x28); it and the other stands trade places over
             // their own.
-            let stops = self.motion == Motion::Stand && was != Motion::Stand && legs.plain();
+            let stops = self.motion == Motion::Idle && was != Motion::Idle && legs.plain();
             let blend = (stops && !cc.no_move && !dashed && !changed && !self.swimming.on)
                 .then_some(self.stand_blend_ms)
                 .flatten();
             let death = self.entities.player_death();
             if death.is_none() {
                 let class = locomotion_class(base[0]);
-                scene.play_character_sequence(&chain, &self.transitions, lead_in, blend, class);
+                scene.play_character_sequence(&chain, &self.transitions, lead_in, blend, class, going);
                 self.was_dead = Some(false);
             }
             // A double jump plays Default_DoubleJump_Start (or its fallback, the jump start) over the loop.
@@ -2550,25 +2476,27 @@ impl WorldSession {
         let (ahead, side) = cc.direction(ahead, side);
         let moving = ahead != 0 || side != 0;
         let strafes = self.stance.ready && self.can_strafe != Some(false) && dash.is_none();
-        let (turn, motion) = ground_motion(ahead, side, walking, strafes);
+        let gears = locomotion::gear_speeds(drive.walk, drive.run);
+        let (turn, motion) = ground_motion(ahead, side, target.length(), &gears, strafes);
         let motion = if !self.body.grounded && !cc.no_move && (jumped || self.motion == Motion::Jump) { Motion::Jump } else { motion };
-        let motion = Motion::dashing(self.dash.state).unwrap_or(motion);
+        let motion = locomotion::dash_start(self.dash.state).map_or(motion, Motion::Dash);
         let held = if moving {
             self.body_turn.moves(&self.stance);
             false
         } else {
-            self.body_turn.stand(self.yaw - faced, dt, motion == Motion::Stand && !dead, true, &self.stance)
+            self.body_turn.stand(self.yaw - faced, dt, motion == Motion::Idle && !dead, true, &self.stance)
         };
         if !held {
             self.body_turn.offset = ease_angle(self.body_turn.offset, turn, dt, BODY_TURN_RATE);
         }
+        self.going = locomotion::going(target.to_array(), self.yaw + self.body_turn.offset, motion);
         let twists = moving && strafes && self.stance.strafe_poses;
         let diagonal = if twists { locomotion::diagonal_twist(side as f32, ahead as f32) } else { 0.0 };
         self.turn_pose = TurnPose::of(&self.body_turn, diagonal, if moving { 0x2 } else { 0 }, true);
         self.settle_figure(dt);
         self.state = self.movement_flags();
         // On a vehicle the figure itself only rides.
-        if self.steering.is_some() { Motion::Stand } else { motion }
+        if self.steering.is_some() { Motion::Idle } else { motion }
     }
 
     /// The rest of [`walk`](Self::walk) for one that swims: `(ahead, side, rise)` the way at `speed`, `(launch, airtime)` the
@@ -2599,17 +2527,10 @@ impl WorldSession {
         self.settle_figure(dt);
         self.state = self.movement_flags();
         match (self.steering, self.jumping) {
-            (Some(_), _) => Motion::Stand,
+            (Some(_), _) => Motion::Idle,
             (None, true) => Motion::Jump,
             _ => motion,
         }
-    }
-
-    /// Whether the figure's run is in the sprint's gear ([`locomotion::gear`]), by the server's sprint or anything else that
-    /// speeds it up.
-    fn sprints(&self) -> bool {
-        let speeds = locomotion::gear_speeds(self.drive_by.walk, self.drive_by.run);
-        locomotion::gear(&speeds, 0.0, self.move_target.length()) == 5
     }
 
     /// How much faster the figure goes for the road it is on ([`locomotion::road_factor`]), 1 off one and in combat. The
@@ -2795,18 +2716,17 @@ fn movement_state(
 /// `spec/rules/locomotion.md` §5.2). `strafes` is a figure ready to fight whose model has the strafe sequences: its
 /// sideways move strafes with the body as it faces. Any other turns the body a quarter and runs. A forward diagonal
 /// runs with the body turned 45° toward it, and a backward one walks backwards turned 45° the other way. The gear
-/// is read in the body's frame, so only a move behind it is a backward one.
-fn ground_motion(ahead: i32, side: i32, walking: bool, strafes: bool) -> (f32, Motion) {
+/// is the one of `speed` (m/s) among the unit's own `gears` ([`locomotion::gear`]), whatever makes it that fast. It is read in
+/// the body's frame, so only a move behind it is a backward one.
+fn ground_motion(ahead: i32, side: i32, speed: f32, gears: &[f32; 6], strafes: bool) -> (f32, Motion) {
     if ahead == 0 && side == 0 {
-        return (0.0, Motion::Stand);
+        return (0.0, Motion::Idle);
     }
     let (turn, strafe) = locomotion::body_turn(side as f32, ahead as f32, strafes);
-    let motion = match strafe {
-        Some(true) => Motion::StrafeRight,
-        Some(false) => Motion::StrafeLeft,
-        None if ahead < 0 => Motion::Backward,
-        None if walking => Motion::Walk,
-        None => Motion::Run,
+    let backs = strafe.is_none() && ahead < 0;
+    let motion = match locomotion::gear(gears, 0.0, if backs { -speed } else { speed }) {
+        GEAR_IDLE => Motion::Idle,
+        gear => Motion::Move { gear, strafe },
     };
     (turn, motion)
 }
@@ -3074,6 +2994,7 @@ mod tests {
 
     #[test]
     fn a_ready_unit_falls_back_to_the_plain_sequences() {
+        use locomotion::{SEQ_JUMP_LAND, SEQ_RUN, SEQ_RUN_START};
         let casts = CastAnimations::without_tables();
         let fallbacks = HashMap::from([(7669, 152), (153, 152)]);
         let stance = |ready, stealthed| Legs { ready, stealthed, weapon: 9, mode: 0, casts: &casts, fallbacks: &fallbacks };
@@ -3096,30 +3017,41 @@ mod tests {
     fn the_body_turns_toward_a_diagonal_and_strafes_sideways() {
         use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
         let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let gears = locomotion::gear_speeds(3.0, 8.0);
+        let go = |gear| Motion::Move { gear, strafe: None };
+        let strafe = |right| Motion::Move { gear: 4, strafe: Some(right) };
         let check = |ahead, side, strafes, turn: f32, motion| {
-            let (t, m) = ground_motion(ahead, side, false, strafes);
+            let (t, m) = ground_motion(ahead, side, 8.0, &gears, strafes);
             assert!(near(t, turn) && m == motion, "{ahead} {side}: {t} {m:?}");
         };
-        check(0, 0, true, 0.0, Motion::Stand);
-        check(1, 0, true, 0.0, Motion::Run);
-        check(-1, 0, true, 0.0, Motion::Backward);
+        check(0, 0, true, 0.0, Motion::Idle);
+        check(1, 0, true, 0.0, go(4));
+        check(-1, 0, true, 0.0, go(0));
         // Ready to fight, sideways strafes with the body as it faces; sheathed, the body turns a quarter and runs.
-        check(0, -1, true, 0.0, Motion::StrafeLeft);
-        check(0, 1, true, 0.0, Motion::StrafeRight);
-        check(0, -1, false, FRAC_PI_2, Motion::Run);
-        check(0, 1, false, -FRAC_PI_2, Motion::Run);
+        check(0, -1, true, 0.0, strafe(false));
+        check(0, 1, true, 0.0, strafe(true));
+        check(0, -1, false, FRAC_PI_2, go(4));
+        check(0, 1, false, -FRAC_PI_2, go(4));
         // A forward diagonal runs turned 45° toward it (left is positive); a backward one backs turned the other way.
-        check(1, -1, true, FRAC_PI_4, Motion::Run);
-        check(1, 1, true, -FRAC_PI_4, Motion::Run);
-        check(-1, -1, true, -FRAC_PI_4, Motion::Backward);
-        check(-1, 1, true, FRAC_PI_4, Motion::Backward);
-        assert_eq!(ground_motion(1, 1, true, true).1, Motion::Walk);
+        check(1, -1, true, FRAC_PI_4, go(4));
+        check(1, 1, true, -FRAC_PI_4, go(4));
+        check(-1, -1, true, -FRAC_PI_4, go(0));
+        check(-1, 1, true, FRAC_PI_4, go(0));
+    }
+
+    #[test]
+    fn the_figure_sprints_and_walks_by_its_speed() {
+        let plays = |speed, run| ground_motion(1, 0, speed, &locomotion::gear_speeds(3.0, run), false).1.sequences()[0];
+        // The walk, a run snared to under 5.5 m/s, a run, one on a road, the server's sprint and that on a road.
+        assert_eq!([3.0, 5.4, 8.0, 8.96, 12.0, 13.44].map(|v| plays(v, 8.0)), [153, 153, 152, 152, 282, 282]);
+        // In stealth the run is slower, and so is what counts as a sprint.
+        assert_eq!([7.2, 10.8].map(|v| plays(v, 7.2)), [152, 282]);
     }
 
     #[test]
     fn the_body_turn_eases_in_and_back_out() {
         // `exp(−dt · ln 2 · 32)`: half the way in a 32nd of a second, and as fast back to the facing on stopping.
-        let target = ground_motion(0, -1, false, false).0;
+        let target = ground_motion(0, -1, 8.0, &locomotion::gear_speeds(3.0, 8.0), false).0;
         assert!((target - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
         let mut turn = 0.0;
         for _ in 0..4 {

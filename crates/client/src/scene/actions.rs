@@ -709,6 +709,7 @@ mod tests {
             sequences,
             queued: None,
             legs_class: None,
+            going: 0.0,
             poses: Default::default(),
             body_type: None,
             pose_layers: Default::default(),

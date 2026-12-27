@@ -259,7 +259,7 @@ The client has **two** gear-speed functions with a critical distinction `[code]`
 
 ### 4.2 Exact Gear Search Algorithm & Speed Cutoffs (`FUN_1405b5070`) `[code][table]`
 
-Given horizontal local move speed $v = \sqrt{m_x^2 + m_z^2}$ (multiplied by `unit + 0x12c4` world scale on hoverboards `vt == 4` and starships `vt == 7`) and the 6-float interpolation weight table at `0x140b6d840` `[code]`:
+Given horizontal local move speed $v = \sqrt{m_x^2 + m_z^2}$ (in the unit's own frame, so over its world scale `unit + 0x12c4`; multiplied by that again on hoverboards `vt == 4` and starships `vt == 7`) and the 6-float interpolation weight table at `0x140b6d840` `[code]`:
 
 $$w[0..5] = \{\; 0.75,\; 0.10,\; 0.00,\; 0.10,\; 0.50,\; 0.75 \;\}$$
 
@@ -374,11 +374,23 @@ A unit is in stealth for its legs while `unit + 0x54 > 1`: from the moment 0x08F
 - Going into stealth draws the weapon ([spell-animation.md](spell-animation.md) §4.2) with `6709` `Default_Unsheath` on channel 6, whose class holds the whole body over the stand (15 over 10). A unit that stood sheathed is therefore upright until that has played, 1.5 s for a human with claws and 0.8 s for an Aurin, and crouches then `[code][data]`. The real client's Aurin does so 0.8 s after the cast `[capture]`.
 - **Speed.** A player's run is `GameFormula` 747 `datafloat0` = 0.9 of its own, 7.2 m/s, for the controller and the gears alike (§4.1); the walk is the race's as before. With `prop[100]` at 1.5 that is 10.8 m/s, over the sprint's cut-off of 9.9.
 
-**In Openstar**: `openstar_rules::locomotion::stance_sequence` and `stealth_factor`, for the player (`play.rs`) and the other units (`entities.rs`). **PROVISIONAL**: the player's own figure plays the sprint only in stealth; out of it a run at any speed plays `152`, where §4.2 has gear 5.
+**In Openstar**: `openstar_rules::locomotion::stance_sequence` and `stealth_factor`, for the player (`play.rs`) and the other units (`entities.rs`). Both take the gear, the sequence and the one-shots by the same rules (`gear`, `one_shot`).
 
 ### 5.3 Stride-Synchronized Playback Speed Scaling (`.m3` `piVar11[7]`) `[code]`
 
-In `FUN_14030dbb0` (`0x14030dc68`), each `.m3` animation sequence record (`0x70` bytes, returned as `piVar11` by `model->vtable + 0x1a8`) copies `*(float *)(m3_seq + 0x14)` — the clip's authored ground speed in $\text{m/s}$ — into `piVar11[7]` (`+0x1c`). In `FUN_14046cdc0` (`line 13727`), whenever a looping locomotion clip has `(float)piVar11[7] != 0.0f`, the client sets animation playback flag `0x04` (`0x0c` when continuing an active cycle), scaling playback speed by `actual_speed / (piVar11[7] * world_scale)` so a creature with `runLand = 10.0` running at `8.0 m/s` plays its `Default_Run` cycle at `0.8x` cadence without foot-sliding `[code]`.
+In `FUN_14030dbb0` (`0x14030dc68`), each `.m3` animation sequence record (`0x70` bytes, returned as `piVar11` by `model->vtable + 0x1a8`) copies `*(float *)(m3_seq + 0x14)` — the clip's authored ground speed in $\text{m/s}$ — into `piVar11[7]` (`+0x1c`). In `FUN_14046cdc0` (`line 13727`), whenever a clip of the legs that is no stand, dash or roll has `(float)piVar11[7] != 0.0f`, the client sets animation playback flag `0x04`, and `0x08` with it unless the clip before has just ended `[code]`.
+
+**The rate.** `FUN_14046cdc0` hands the model each frame the speed its unit goes ahead of its body (`0x14046d082` to `0x14046d0bf`, model vtable `+0x60`, model `+0xc4`): the forward part of the local move, unit `+0x1168`, negative backwards, or while it strafes (`+0x138c`) the length of the move over the ground. The local move is in the unit's own frame, so a unit twice as large has half of it. Each frame a clip with flag `0x04`, one that is fading out as well, plays on at (`FUN_1402f1780`, `0x1402f179f`) `[code]`
+
+    rate = clamp(speed / authored speed, -2, 2)
+
+It goes on from where it is, so its events, the steps among them, come sooner or later with it. A clip at a rate of 0 stands still, and one that plays once counts as ended then (`0x1402f1884`). The rate does not go by the velocity: a unit that is held up by a wall runs on the spot.
+
+**The phase.** With flag `0x08` a clip starts as far into its cycle as the newest one playing with flag `0x04` is into its own (`FUN_1402f80c0`, `FUN_1402f19b0`), so the feet go on where they are from a walk to a run to a sprint. With none playing it starts at its beginning `[code]`.
+
+**In the players' bodies** `[data]` the run 152 and the sprint 282 are both made for 8 m/s and have the same length (0.67 s for a male Aurin, 0.8 for a male human, 0.93 for a male Granok) with a step on each foot; the walk 153 is for 3, the backpedal 154 for -4, the strafes for 8, the stealth run 5643 for 6.4 and sprint 7797 for 9.6. So it is the rate, not the sequence, that makes the steps of a sprint faster: at 12 m/s 1.5 times, for a male Aurin every 0.22 s. The real client's come every 0.23 s at about 11.8 m/s `[capture]`.
+
+**In Openstar**: `m3::stride_rate`, `locomotion::going`, `Animator::keep_step`. Measured 2026-12-26, a male Aurin's steps: every 0.22 s at 11.9 m/s, 0.20 at 13.3 on a road, 0.33 at 7.9, 0.47 backing at 3.9. **PROVISIONAL**: the gear of a scaled unit is taken from its move as it is, where the client has the move in the unit's frame there too (§4.2).
 
 ---
 

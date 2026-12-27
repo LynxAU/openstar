@@ -184,16 +184,16 @@ impl WorldSession {
         let local = (to.dot(Vec3::new(cy, 0.0, -sy)), to.y, to.dot(Vec3::new(-sy, 0.0, -cy)));
         let (lie, turn, backs) = Lie::toward(local, drive.water.0 * drive.speed, self.swimming.lies);
         let motion = match swim::gear(drive.water, to.length(), backs) {
-            0 | 1 => Motion::Backward,
-            locomotion::GEAR_IDLE => Motion::Stand,
-            3 => Motion::Walk,
-            _ => Motion::Run,
+            GEAR_IDLE => Motion::Idle,
+            gear => Motion::Move { gear, strafe: None },
         };
+        // The body is along the move, up and down as well.
+        self.going = if backs { -to.length() } else { to.length() };
         let held = if moves {
             self.body_turn.moves(&self.stance);
             false
         } else {
-            self.body_turn.stand(faced, dt, motion == Motion::Stand && !dead, false, &self.stance)
+            self.body_turn.stand(faced, dt, motion == Motion::Idle && !dead, false, &self.stance)
         };
         if !held {
             self.body_turn.offset = ease_angle(self.body_turn.offset, turn, dt, swim::TURN_RATE);

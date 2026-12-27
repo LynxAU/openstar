@@ -154,7 +154,7 @@ built (spec §6.9, §6.10). What is left:
 - **Unknown tests.** The visibility test `FUN_140466b90`, a few unit flags and the actor test of the tab target
   are skipped, as is the mount redirect of `SetTarget`. Automatic mouse mode is always off.
 - **The drop range.** With `player.stickyTargeting` off the client drops a target past GameFormula 1009's range.
-- **Motion bits.** Sitting, lying down and sprinting are not set; running is our run motion.
+- **Motion bits.** Sitting and lying down are not set.
 - **Sound.** The target sounds (0x27, 0x5c) do not play.
 
 ### 5. How movement and the camera feel
