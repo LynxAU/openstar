@@ -170,7 +170,8 @@ The context bits, the mouse's press, release and lookup, the unit under the curs
 - With the Options screen's mouse look boxes (`player.mouseLookWhileIdle`, `...Moving` and `...Combat`) the mouse turns
   the figure with no button held (automatic mouse mode, `spec/rules/camera.md` §2.1), except while a window that wants
   the mouse is open. ExplicitMouseLook (118) and ExplicitMouseLookHold (205) turn it off. The box for positional spells
-  does nothing, as no spell waits here for its place to be picked.
+  does nothing, as no spell waits here for its place to be picked. Meanwhile the base map has the left and right mouse
+  buttons press the first two abilities, and their buttons on the bar show that (`spec/rules/action-bar-button.md` §3.2).
 - Turning speed, inverted mouse and the field of view come from their console variables (`play.rs`'s
   `PlaySettings`, docs/OPTIONS_SETTINGS.md). `input.cascadeModifiers`, `input.doubleClickTime` and
   `input.clickTime` are not read: the dispatch keeps their defaults.

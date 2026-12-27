@@ -207,6 +207,25 @@ pub struct KeyBindings {
     pub(crate) input: RefCell<crate::input_dispatch::InputState>,
 }
 
+/// The key an ActionBarButton shows ([`KeyBindings::button_key`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ButtonKey {
+    /// The key named short, or for one of [`BUTTON_MOUSE_SPRITES`] its modifiers alone.
+    pub text: String,
+    /// The mouse button's sprites, as it is and red.
+    pub mouse: Option<[&'static str; 2]>,
+}
+
+/// The mouse buttons and wheel turns an ActionBarButton draws a sprite for, by code, with the one it takes while its text
+/// is not white (`FUN_1406c3de0`, `+0x9a8` to `+0xb58`).
+const BUTTON_MOUSE_SPRITES: [(u32, [&str; 2]); 5] = [
+    (0, ["BK3:UI_BK3_MouseKey_BottomBar_Izq", "BK3:UI_BK3_MouseKey_BottomBar_Izq1_Red"]),
+    (1, ["BK3:UI_BK3_MouseKey_BottomBar_Rght", "BK3:UI_BK3_MouseKey_BottomBar_Rght_Red"]),
+    (2, ["BK3:UI_BK3_MouseKey_BottomBar_Scrll", "BK3:UI_BK3_MouseKey_BottomBar_Scrll_Red"]),
+    (5, ["BK3:UI_BK3_MouseKey_BottomBar_ScrUp", "BK3:UI_BK3_MouseKey_BottomBar_ScrUp_Red"]),
+    (6, ["BK3:UI_BK3_MouseKey_BottomBar_ScrDwn", "BK3:UI_BK3_MouseKey_BottomBar_ScrDwn_Red"]),
+];
+
 /// The slots a keyset keeps for one action: a 0x056F `KeyBindingEntry` (slots 0..2 of the action's `+0x9c`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SavedBinding {
@@ -440,6 +459,11 @@ impl KeyBindings {
             // Not keyboard or mouse: "Unbound", without modifiers.
             _ => return self.texts.get(UNBOUND_TEXT),
         };
+        self.modifier_text(k, long) + &name
+    }
+
+    /// The modifiers of a key, each with its dash (`vtable+0x100`).
+    fn modifier_text(&self, k: Key, long: bool) -> String {
         let mut out = String::new();
         for (bit, id) in if long { MODIFIER_LONG_TEXTS } else { MODIFIER_TEXTS } {
             if k.modifiers & bit != 0 {
@@ -451,7 +475,6 @@ impl KeyBindings {
                 out.push('-');
             }
         }
-        out.push_str(&name);
         out
     }
 
@@ -468,17 +491,22 @@ impl KeyBindings {
         }
     }
 
-    /// The key an ActionBarButton writes for action `id` (`FUN_1406c5f80`): slot 1 when it is bound, else slot 0,
-    /// named short; `None` for an unknown or unbound action (`spec/rules/action-bar-button.md` §3).
+    /// The key an ActionBarButton shows for action `id` (`FUN_1406c5f80`): slot 1 when it is bound, else slot 0. In
+    /// automatic mouse mode (`auto_look`) it is slot 2, whose bindings hold only then in the stock map, else slot 0.
+    /// Asked on every paint, so a change of the mode shows at once. `None` for an unknown or unbound action
+    /// (`spec/rules/action-bar-button.md` §3.2).
     ///
-    /// PROVISIONAL: for no binding the client writes the string at `0x140b39ff8`, which is not read. For the left,
-    /// right and middle buttons and the wheel it draws a sprite after the modifiers, where this gives the short name.
-    /// In automatic mouse mode, which is not built, it takes slot 2 instead of slot 1.
-    pub fn button_label(&self, id: u32) -> Option<String> {
+    /// PROVISIONAL: for no binding the client writes the string at `0x140b39ff8`, which is not drawn here.
+    pub fn button_key(&self, id: u32, auto_look: bool) -> Option<ButtonKey> {
         let name = &self.action_by_id(id)?.name;
         let bound = |k: &Key| matches!(k.device, DEVICE_KEYBOARD | DEVICE_MOUSE);
-        let key = [1, 0].into_iter().find_map(|slot| self.key(name, slot).filter(bound))?;
-        Some(self.key_text(key))
+        let slots = if auto_look { [2, 0] } else { [1, 0] };
+        let key = slots.into_iter().find_map(|slot| self.key(name, slot).filter(bound))?;
+        let sprite = (key.device == DEVICE_MOUSE).then(|| BUTTON_MOUSE_SPRITES.iter().find(|s| s.0 == key.code)).flatten();
+        Some(match sprite {
+            Some(&(_, sprites)) => ButtonKey { text: self.modifier_text(key, false), mouse: Some(sprites) },
+            None => ButtonKey { text: self.key_text(key), mouse: None },
+        })
     }
 
     /// `$(keybinding=id)` (`FUN_1404de480`): the action's slot 0 named long, else its slot 1; `None` for an unknown

@@ -11,7 +11,7 @@
 
 **Coverage:**
 
-- 876 of 1006 library natives built; 730 of the 730 the stock addons name.
+- 877 of 1006 library natives built; 730 of the 730 the stock addons name.
 - 86 of 106 in-game globals built; 62 of the 66 the stock addons name.
 - 685 of 1208 object methods built; 566 of the 893 the stock addons name.
 
@@ -963,7 +963,7 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_14066a7f0` |  |  |
 
-### GameLib  (218/241 built)
+### GameLib  (219/241 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1016,7 +1016,7 @@ None.
 | [x] | `GetPlayerPets` | `FUN_1406f80e0` | 3 | CombatLog, TargetFrame, VanityPets |
 | [x] | `GetPetDismissCommand` | `FUN_1406f8230` | 2 | ContextMenuPlayer |
 | [ ] | `GetPlayerBuffWindowProperties` | `FUN_1406f7e40` |  |  |
-| [ ] | `IsMouseLockOn` | `FUN_140702c10` |  |  |
+| [x] | `IsMouseLockOn` | `FUN_140702c10` |  |  |
 | [x] | `IsKeyBindable` | `FUN_1406f5d00` | 2 | Keybinding |
 | [x] | `GetKeyBindings` | `FUN_1406f5d80` | 4 | Abilities, Keybinding |
 | [x] | `GetInputKeyNameText` | `FUN_1406f4bd0` | 12 | Keybinding |

@@ -345,6 +345,9 @@ pub struct Window {
     /// The key an ActionBarButton's shortcut is bound to, as its paint writes it under the icon (`+0x5e8`,
     /// `FUN_1406c5f80`). Empty without a shortcut, an input action or a key.
     pub shortcut_hotkey: String,
+    /// The sprites of the mouse button that is its key, as it is and red, drawn after the text, which is then the key's
+    /// modifiers (`+0x9a8` to `+0xb58`).
+    pub shortcut_mouse_key: Option<[&'static str; 2]>,
     /// The state of an ActionBarButton's shortcut.
     pub shortcut_state: ShortcutState,
     /// The cooldown of an ActionBarButton's shortcut, drawn over its icon (`FUN_1406c5a40`).
@@ -487,6 +490,7 @@ impl Window {
             content_id: 0,
             shortcut_icon: String::new(),
             shortcut_hotkey: String::new(),
+            shortcut_mouse_key: None,
             shortcut_state: ShortcutState::default(),
             shortcut_cooldown: ShortcutCooldown::default(),
             ability_id: 0,

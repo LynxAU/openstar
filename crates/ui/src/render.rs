@@ -149,7 +149,7 @@ impl WindowTree {
             draw_shortcut_cooldown(w, res, opacity, t, &own_clip, out);
         }
         if w.class == "ActionBarButton" {
-            draw_shortcut_hotkey(w, res, opacity, &own_clip, out);
+            draw_shortcut_hotkey(w, res, opacity, t, &own_clip, out);
         }
         // FUN_1406da3b0: an AbilityItemWindow's icon over its client rect.
         if w.class == "AbilityItemWindow" && !w.shortcut_icon.is_empty() {
@@ -801,21 +801,57 @@ fn shortcut_rects(w: &Window, res: &mut UiResources) -> (Rect, Option<(Rect, Fon
 }
 
 /// The key of an ActionBarButton's shortcut, as [`shortcut_label`] places it: centred (text flags 1), and squeezed
-/// horizontally into the line when it is wider (`FUN_1406c5f80`).
-fn draw_shortcut_hotkey(w: &Window, res: &mut UiResources, opacity: f32, clip: &Rect, out: &mut DrawList) {
-    let Some((rect, style)) = shortcut_label(w, res) else { return };
-    let flags = TextFlags { center: true, singleline: true, ..Default::default() };
+/// horizontally into the line when it is wider (`FUN_1406c5f80`). A mouse button is a sprite, by itself or after the
+/// text of its modifiers.
+fn draw_shortcut_hotkey(w: &Window, res: &mut UiResources, opacity: f32, t: f32, clip: &Rect, out: &mut DrawList) {
+    let Some((line, style)) = shortcut_label(w, res) else { return };
     let runs = [(w.shortcut_hotkey.as_str(), &style)];
-    let width = res.fonts.layout(&runs, None).width;
-    if width <= rect.width() {
-        draw_text(res, &runs, rect, flags, opacity, clip, out);
+    let text = if w.shortcut_hotkey.is_empty() { 0.0 } else { res.fonts.layout(&runs, None).width };
+    let sprite = w.shortcut_mouse_key.map(|names| names[usize::from(style.color != Color::WHITE)]);
+    let size = sprite.map(|name| res.sprites.cell_size(name).unwrap_or_default());
+    let (rect, mouse) = hotkey_rects(line, text, size);
+    if text > 0.0 {
+        draw_hotkey_text(&runs, (rect, text), size.map_or(0.0, |s| s.0 + 1.0), res, opacity, clip, out);
+    }
+    if let (Some(name), Some(at)) = (sprite, mouse) {
+        draw_sprite(res, name, at, Color::WHITE, opacity, t, None, clip, out);
+    }
+}
+
+/// Where the text of a key `text` wide goes in its `line`, and the mouse sprite of `size` after it (`0x1406c63f9` to
+/// `0x1406c692f`): the text is moved left by half the sprite and a pixel; the sprite starts a pixel after it, or without a
+/// text is centred. It is centred over the line's height too, but reaches down to the line's end.
+fn hotkey_rects(line: Rect, text: f32, size: Option<(f32, f32)>) -> (Rect, Option<Rect>) {
+    let Some((width, height)) = size else { return (line, None) };
+    let shift = ((width + 1.0) * 0.5).trunc();
+    let rect = Rect { left: line.left - shift, right: line.right - shift, ..line };
+    let top = line.top + ((line.height() - height) * 0.5).trunc();
+    let at = if text > 0.0 {
+        let left = (rect.left + (rect.width() - text) * 0.5 + text + 1.0).trunc();
+        Rect { left, right: left + width, top, bottom: line.bottom }
+    } else {
+        let margin = ((line.width() - width) * 0.5).trunc();
+        Rect { left: line.left + margin, right: line.right - margin, top, bottom: line.bottom }
+    };
+    (rect, Some(at))
+}
+
+/// A key's text, `width` wide, centred in `rect`, or with what comes after it (`more`) squeezed into it.
+fn draw_hotkey_text(
+    runs: &[(&str, &TextStyle)], (rect, width): (Rect, f32), more: f32, res: &mut UiResources, opacity: f32, clip: &Rect,
+    out: &mut DrawList,
+) {
+    let flags = TextFlags { center: true, singleline: true, ..Default::default() };
+    let whole = width + more;
+    if whole <= rect.width() {
+        draw_text(res, runs, rect, flags, opacity, clip, out);
         return;
     }
     // Drawn in the line widened to the text, then scaled back into it.
-    let scale = rect.width() / width;
+    let scale = rect.width() / whole;
     let wide = Rect::new(rect.left, rect.top, rect.left + width, rect.bottom);
     let mut text = DrawList::default();
-    draw_text(res, &runs, wide, flags, opacity, &Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX), &mut text);
+    draw_text(res, runs, wide, flags, opacity, &Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX), &mut text);
     out.set_pass(Pass::Text);
     for q in squeeze(text.quads, rect.left, scale) {
         out.push_clipped(q, clip);
@@ -845,7 +881,7 @@ fn squeeze(quads: Vec<Quad>, left: f32, scale: f32) -> impl Iterator<Item = Quad
 /// names no hotkey font.
 fn shortcut_label(w: &Window, res: &mut UiResources) -> Option<(Rect, TextStyle)> {
     const UNUSABLE: Color = Color::rgba(0.8, 0.0, 0.0, 1.0);
-    if w.shortcut_hotkey.is_empty() || uses_base_button_art(w) {
+    if w.shortcut_hotkey.is_empty() && w.shortcut_mouse_key.is_none() || uses_base_button_art(w) {
         return None;
     }
     let (strip, font) = shortcut_rects(w, res).1?;
@@ -1667,6 +1703,19 @@ mod tests {
         assert_eq!(v(true, false, true), 0.4);
         assert!((v(true, true, true) - 0.56).abs() < 1e-6);
         assert_eq!(v(false, true, false), 0.4);
+    }
+
+    #[test]
+    fn a_mouse_buttons_sprite_stands_alone_or_after_its_modifiers() {
+        let line = Rect::new(50.0, 40.0, 100.0, 60.0);
+        assert_eq!(hotkey_rects(line, 12.0, None), (line, None));
+        // Alone it is centred, and its top is where centring over the height puts it.
+        let (_, at) = hotkey_rects(line, 0.0, Some((16.0, 14.0)));
+        assert_eq!(at, Some(Rect::new(67.0, 43.0, 83.0, 60.0)));
+        // After a text both move so that they are centred together, within a pixel.
+        let (rect, at) = hotkey_rects(line, 10.0, Some((16.0, 14.0)));
+        assert_eq!((rect.left, rect.right), (42.0, 92.0));
+        assert_eq!(at, Some(Rect::new(73.0, 43.0, 89.0, 60.0)));
     }
 
     #[test]

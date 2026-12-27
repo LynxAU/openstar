@@ -112,6 +112,7 @@ boxes of the Options screen) the mouse turns the figure with no button held.
   (`FUN_1404dac20`, `FUN_14055a370`). The bindings are looked up with context bit 0x1000, a click on a unit targets
   it, and Interact prefers the target to what is near ([key-bindings.md](key-bindings.md) §6.10,
   [interaction.md](interaction.md) §2). `[code]`
+- The bars' buttons show the keys of the mode while it is on ([action-bar-button.md](action-bar-button.md) §3.2).
 - `player.mouseLookCrosshair` (on by default) is read by nothing in the binary but the console. `[code]`
 
 ## 3. The figure's facing (`FUN_1403a25c0`, `FUN_14062b9f0`)

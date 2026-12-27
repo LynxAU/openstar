@@ -308,6 +308,11 @@ impl Units {
         self.auto_look.set(on);
     }
 
+    /// Whether automatic mouse mode is on (`FUN_14055a260`).
+    pub fn auto_look(&self) -> bool {
+        self.auto_look.get()
+    }
+
     /// `FUN_1403971c0`: the unit under the mouse in its row's reach, else the nearby candidate, else the target. In
     /// automatic mouse mode the unit under the mouse, else the target, wherever they are, else the candidate.
     fn choose_interact_target(&self, nearby: u32) -> u32 {

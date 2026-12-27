@@ -283,7 +283,8 @@ fn shortcut_state(
 /// without a window system or for windows of other classes.
 ///
 /// The key its paint writes under the icon ([`crate::action_bar::button_action`]'s, named by
-/// [`crate::keybinding::KeyBindings::button_label`]) is read here too, so a rebind shows on the next frame.
+/// [`crate::keybinding::KeyBindings::button_key`]) is read here too, so a rebind and a change of the automatic mouse
+/// mode show on the next frame.
 ///
 /// **PROVISIONAL**: the shortcut's text as the window's text (vtable `+0x50`) is not modelled, nor the condition on
 /// `+0x718` that keeps the sprite of a button without a shortcut. A button whose icon changes drops its tooltip,
@@ -312,12 +313,14 @@ pub(crate) fn update_action_buttons(lua: &Lua) {
             crate::gc_bar::refresh(lua, u, w.content_id);
         }
         let shortcut = units.as_deref().and_then(|u| Some((u, u.button_shortcut(&w.content_type, w.content_id)?)));
-        w.shortcut_hotkey = shortcut
+        let key = shortcut
             .as_ref()
             .and_then(|(u, _)| {
-                u.key_bindings().button_label(crate::action_bar::button_action(&w.content_type, w.content_id)?)
+                let action = crate::action_bar::button_action(&w.content_type, w.content_id)?;
+                u.key_bindings().button_key(action, u.auto_look())
             })
             .unwrap_or_default();
+        (w.shortcut_hotkey, w.shortcut_mouse_key) = (key.text, key.mouse);
         let spell = shortcut.as_ref().and_then(|(u, s)| Some((*u, s.spell4_id?)));
         w.shortcut_state = match spell {
             Some((u, spell)) => ShortcutState {
