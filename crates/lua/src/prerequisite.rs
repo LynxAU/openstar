@@ -505,11 +505,4 @@ impl Units {
     fn challenge_is(&self, e: &PrerequisiteEntry, holds: impl Fn(&openstar_wire::ChallengeEntry) -> bool) -> bool {
         equality(e.comparison, self.challenges().get(e.object).is_some_and(holds))
     }
-
-    /// The public event objective `id` as the server told it, all zeros in an event the player is not in.
-    fn event_objective(&self, id: u32) -> crate::public_event::PublicEventObjective {
-        let Some(row) = self.public_event_tables.objectives.get(&id) else { return Default::default() };
-        let events = self.public_events();
-        events.get(&row.event).and_then(|e| e.objectives.get(&id)).copied().unwrap_or_default()
-    }
 }
