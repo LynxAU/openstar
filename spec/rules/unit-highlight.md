@@ -154,8 +154,8 @@ second and at least the third, a hit of 0 too; capped at 1. It goes, where it is
 - `unit + 0x35cc` on any unit, and with it effect 0xFC on the model of one in stealth (`+0x12f8` set).
 
 For the local player's own unit it also shakes the camera: the model at `world + 0x71b8` plays `ModelSequence` 7718
-(`Cam_Shake_Wound_Intense`) for a full strength of 1, else 7717 (`Cam_Shake_Wound`) `[code][table]`. **PROVISIONAL**: that
-model was not looked into, and neither the shake nor effect 0xFC is built.
+(`Cam_Shake_Wound_Intense`) for a full strength of 1, else 7717 (`Cam_Shake_Wound`) `[code][table]`; what that does is in
+[camera.md](camera.md) §8. **PROVISIONAL**: effect 0xFC is not built.
 The table of build 16042 holds 6, 100 and 40 in row 0x3BA's `datafloat0..02` `[data]`: 10, 67 and 33 are what stand in
 without the row.
 

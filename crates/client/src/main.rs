@@ -10,6 +10,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod backdrop;
+mod camera_shake;
 mod cast_anim;
 mod charscreen;
 mod cinematic;

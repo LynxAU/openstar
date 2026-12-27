@@ -513,6 +513,8 @@ impl SpellEffects {
                     let event_ms = event.as_ref().and_then(|e| event_ms(e, seed)).unwrap_or(0.0);
                     self.add(cast, play, event_ms, seed, Some(World { place, found: false, placed: None }));
                 }
+                // The camera's (`camera_shake.rs`).
+                EffectCommand::Shake { .. } => {}
                 // Only those kept until their cast ends are linked to it (`cast + 0x218`, `FUN_14053ff40`).
                 EffectCommand::Stop { cast } => self.effects.retain_mut(|e| {
                     if e.cast != cast || e.play.duration_ms.is_some() {

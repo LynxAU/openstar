@@ -77,7 +77,8 @@ Everything else depends on this layer. What the binary showed, and where it is b
 - **Updates.** They are read as the world starts and again whenever one changes.
 - **The camera.** They act on the client's camera as `spec/rules/camera.md` has it (`world_camera.rs`), read from the
   binary and not yet compared with the running client.
-- **Not built.** `camera.shake`, `camera.lean` and the `player.mouseLook*` modes.
+- **Shake.** `camera.shake` has hits, dashes and spells move the camera (`camera_shake.rs`, `spec/rules/camera.md` §8).
+- **Not built.** `camera.lean` and the `player.mouseLook*` modes.
 
 **Graphics quality (done in part, `crates/client/src/graphics.rs`).**
 - **View distance.** `lod.viewDistance` is how far the world's tiles are streamed and the distance the fog closes. The
@@ -140,7 +141,7 @@ The rest of the table is still to do:
 
 | Area | Variables | What they would drive |
 |---|---|---|
-| Camera | `camera.shake`, `camera.lean` | the world camera (`world_camera.rs`) |
+| Camera | `camera.lean` | the world camera (`world_camera.rs`) |
 | Movement and mouse look | `player.mouseLookWhile*`, `player.clickToMove` | movement and input in `play.rs` and `world_input.rs`, following `spec/rules` |
 
 Before wiring up each variable, confirm from the binary what its values mean: units, enum values, ranges. Mark

@@ -9,8 +9,8 @@
 //! - Both start the global cooldown of their spell (row 114, 250 ms), but for a break the queue covers.
 //!
 //! **PROVISIONAL**: the cast check is [`Units::cast_check`], with what that leaves out. A mount's and a spaceship's
-//! dashes are not modelled. `Spell4VisualGroup` 4912 (`GameFormula` 508), which moves the camera (sequence 5437
-//! `Cam_Dash_FWD`), does not play.
+//! dashes are not modelled. The dash's `Spell4VisualGroup` (`GameFormula` 508), which moves the camera, is the host's to
+//! play.
 
 use openstar_rules::cc_state::CC_NO_MOVE;
 use openstar_rules::dash::{Asked, Kind, CC_KNOCKDOWN};

@@ -166,8 +166,8 @@ built (spec §6.9, §6.10). What is left:
   sets it, Jump held rises, a jump near the surface leaps out, and MoveDown (150) dives. No input map binds MoveDown; the
   Keybind window can.
 - The camera follows `spec/rules/camera.md` (`world_camera.rs`): MouseTurn turns the figure, MouseLook looks around
-  it, both together run forward, and the turn keys strafe while MouseTurn is down. The look keys (41 to 44), lean and
-  shake are not built.
+  it, both together run forward, and the turn keys strafe while MouseTurn is down. Hits, dashes and spells shake it
+  (`camera_shake.rs`). The look keys (41 to 44) and the lean are not built.
 - Turning speed, inverted mouse and the field of view now come from their console variables (`play.rs`'s
   `PlaySettings`, docs/OPTIONS_SETTINGS.md). `input.cascadeModifiers`, `input.doubleClickTime` and
   `input.clickTime` still keep their defaults in the dispatch.

@@ -3,8 +3,9 @@
 //!
 //! `Spell4.spell4VisualGroupId` names a `Spell4VisualGroup`, whose `Spell4Visual` rows say when (a stage of the
 //! cast) and on whom (`targetTypeFlags`) each `VisualEffect` plays. The effects of `visualType` 0, a model sequence
-//! played on the unit itself, 5, an effect model held at one of the unit's attachment points (§5), and 6, an effect
-//! model put in the world (§6), are kept here, and the sounds of every type: beams and the other types are not.
+//! played on the unit itself, 2, one that moves the player's camera (`camera.md` §8), 5, an effect model held at one
+//! of the unit's attachment points (§5), and 6, an effect model put in the world (§6), are kept here, and the sounds of
+//! every type: beams and the other types are not.
 //!
 //! - [`SpellVisuals::start`]: 0x07FF SpellStart / 0x07FD SpellStartOwn (`FUN_140540c10`).
 //! - [`SpellVisuals::go`]: 0x07F4 SpellGo (`FUN_140541130`).
@@ -74,6 +75,8 @@ pub const SEQ_WOUND_L2R: u16 = 1473;
 
 /// `VisualEffect.visualType`: a sequence on the unit, an effect model on one of its attachment points.
 const TYPE_SEQUENCE: u32 = 0;
+/// `VisualEffect.visualType`: a sequence of the camera's model.
+const TYPE_CAMERA: u32 = 2;
 const TYPE_MODEL: u32 = 5;
 /// `VisualEffect.visualType`: an effect model put in the world.
 const TYPE_WORLD_MODEL: u32 = 6;
@@ -94,6 +97,21 @@ struct SequenceEffect {
     sequences: [u16; 3],
     /// `modelSequencePriority`, for one played by itself; a cast's have the spell's.
     priority: u32,
+    flags: u32,
+}
+
+/// A `VisualEffect` row of type 2 (`FUN_1405787d0`, case 2 → `FUN_1405767d0`).
+///
+/// Left out are its `data00` to `data02`, how slowly the camera's angles ease meanwhile and how long that takes to come
+/// and go (`0x14071b480`), which no row has, and its `modelSequencePriority` among those that ask for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CameraEffect {
+    start_delay_ms: u32,
+    duration_ms: i32,
+    /// `modelSequenceIdTarget00`.
+    sequence: u16,
+    /// `data03` and `data04`.
+    range: [f32; 2],
     flags: u32,
 }
 
@@ -119,6 +137,7 @@ struct ModelEffect {
 #[derive(Debug, Clone, PartialEq)]
 enum Effect {
     Sequence(SequenceEffect),
+    Camera(CameraEffect),
     Model(ModelEffect),
     /// Type 6.
     World(ModelEffect),
@@ -128,6 +147,7 @@ impl Effect {
     fn start_delay_ms(&self) -> u32 {
         match self {
             Effect::Sequence(e) => e.start_delay_ms,
+            Effect::Camera(e) => e.start_delay_ms,
             Effect::Model(e) | Effect::World(e) => e.start_delay_ms,
         }
     }
@@ -244,6 +264,28 @@ pub struct SequencePlay {
     pub fit_cast: bool,
 }
 
+/// One effect on the player's camera, a sequence of its model (`FUN_1405767d0`, `spec/rules/camera.md` §8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraPlay {
+    pub unit: u32,
+    pub sequence: u16,
+    pub delay_ms: u32,
+    /// As [`SequencePlay::event`] and [`SequencePlay::duration_ms`].
+    pub event: u32,
+    pub duration_ms: Option<u32>,
+    /// `data03` and `data04`: how far from [`unit`](Self::unit) the player may be, from the one and nearer than the
+    /// other. Without the other it is for the camera of that unit's own player.
+    pub range: [f32; 2],
+}
+
+impl CameraPlay {
+    /// Whether it moves the camera of a player, `own` if its unit is theirs, else `distance` metres from that unit.
+    pub fn reaches(&self, own: bool, distance: Option<f32>) -> bool {
+        let [near, far] = self.range;
+        if far <= 1e-5 { own } else { distance.is_some_and(|d| near <= d && d < far) }
+    }
+}
+
 /// One effect model to hold at a unit's attachment point (`FUN_140576bf0`, spec §5).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelPlay {
@@ -344,6 +386,7 @@ pub struct SoundPlay {
 #[derive(Debug, Clone, PartialEq)]
 pub enum VisualPlay {
     Sequence(SequencePlay),
+    Camera(CameraPlay),
     Model(ModelPlay),
     World(WorldModelPlay),
     Sound(SoundPlay),
@@ -475,6 +518,7 @@ impl SpellVisuals {
             column(e, "modelSequenceIdTarget02")?,
         ];
         let sequence_priority = e.column_index("modelSequencePriority");
+        let range = [e.column_index("data03"), e.column_index("data04")];
         let (path, attachment, scale) =
             (column(e, "modelAssetPath")?, column(e, "modelAttachmentId")?, column(e, "modelScale")?);
         let rotation = [column(e, "modelRotationX")?, column(e, "modelRotationY")?, column(e, "modelRotationZ")?];
@@ -488,6 +532,13 @@ impl SpellVisuals {
                         duration_ms: e.u32(r, duration) as i32,
                         sequences: targets.map(|c| e.u32(r, c) as u16),
                         priority: sequence_priority.map_or(0, |c| e.u32(r, c)),
+                        flags: e.u32(r, flags),
+                    }),
+                    TYPE_CAMERA => Effect::Camera(CameraEffect {
+                        start_delay_ms: e.u32(r, delay),
+                        duration_ms: e.u32(r, duration) as i32,
+                        sequence: e.u32(r, targets[0]) as u16,
+                        range: range.map(|c| c.map_or(0.0, |c| e.f32(r, c))),
                         flags: e.u32(r, flags),
                     }),
                     kind @ (TYPE_MODEL | TYPE_WORLD_MODEL) => {
@@ -512,6 +563,7 @@ impl SpellVisuals {
             })
             .filter(|(_, effect)| match effect {
                 Effect::Sequence(s) => s.sequences != [0; 3],
+                Effect::Camera(c) => c.sequence != 0,
                 // `FUN_14071c0b0` gives up on a model with no path.
                 Effect::Model(m) | Effect::World(m) => !m.path.is_empty(),
             })
@@ -681,11 +733,11 @@ impl SpellVisuals {
 
     /// What `VisualEffect` `id` plays on `unit` when it is started by itself, not by a cast (`FUN_140578770` ->
     /// `FUN_1405787d0`, for a crowd-control state's): a sequence at the row's own `modelSequencePriority`, a model at
-    /// its point with no offset, or neither for the other types, and its sounds. `controlled`: the unit is moved by
+    /// its point with no offset, a move of the camera, or none for the other types, and its sounds. `controlled`: the unit is moved by
     /// this client, not by the server (unit `+0xd58` 0). Nothing for an id with no row, or with a `prerequisiteId` that
     /// `passes` does not let through (`FUN_140543630`).
     ///
-    /// **PROVISIONAL**: the types that are not 0 or 5 play their sounds only.
+    /// **PROVISIONAL**: the types that are not 0, 2 or 5 play their sounds only.
     pub fn effect_on(&self, id: u32, unit: u32, controlled: bool, passes: impl Fn(u32) -> bool) -> Vec<VisualPlay> {
         let mut plays = Vec::new();
         if self.prerequisites.get(&id).is_some_and(|&prerequisite| !passes(prerequisite)) {
@@ -700,7 +752,9 @@ impl SpellVisuals {
                 fit_cast: false,
                 ..self.sequence_play(&cast, e, unit, 0, e.start_delay_ms, 0)
             })),
-            Some(effect @ Effect::Model(_)) => plays.push(self.play(&cast, effect, (unit, 0), 0, None)),
+            Some(effect @ (Effect::Model(_) | Effect::Camera(_))) => {
+                plays.push(self.play(&cast, effect, (unit, 0), 0, None));
+            }
             _ => {}
         }
         let sounds = self.sound_effects.get(&id).and_then(SoundEffect::row_sounds);
@@ -757,6 +811,14 @@ impl SpellVisuals {
         let flags = row.map_or(0, |r| r.stage_flags);
         match effect {
             Effect::Sequence(e) => VisualPlay::Sequence(self.sequence_play(cast, e, unit, stage, delay_ms, event)),
+            Effect::Camera(e) => VisualPlay::Camera(CameraPlay {
+                unit,
+                sequence: e.sequence,
+                delay_ms,
+                event,
+                duration_ms: (e.flags & EFFECT_PERSISTENT == 0 && e.duration_ms != -1).then_some(e.duration_ms as u32),
+                range: e.range,
+            }),
             Effect::World(e) => VisualPlay::World(WorldModelPlay {
                 // Case 6 reads no item slot: the point is the unit's own model's.
                 model: ModelPlay {
@@ -937,6 +999,7 @@ impl VisualRow {
         for play in plays {
             let delay = match play {
                 VisualPlay::Sequence(p) => &mut p.delay_ms,
+                VisualPlay::Camera(p) => &mut p.delay_ms,
                 VisualPlay::Model(p) | VisualPlay::World(WorldModelPlay { model: p, .. }) => &mut p.delay_ms,
                 VisualPlay::Sound(p) => &mut p.delay_ms,
             };
@@ -1259,6 +1322,7 @@ pub(crate) mod tests {
                 row([17, 5, 0, 0, 150, 0, 0, 0, 0, 180, 0, 0, 0], "", 1.0, [0.0; 3]),
                 // A model put in the world, with no birth; the item slot is not read.
                 row([18, 6, 166, 0, 0, 0, 0, 0x50, 0, 9, 0, 20, 1], r"Art\FX\Rock.m3", 1.0, [0.0; 3]),
+                sequence([19, 2, 40, 333, 1240, 0, 0, 0, 0]),
             ],
         );
         let mut columns: Vec<(&str, ColType)> = [
@@ -1396,6 +1460,14 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_camera_effect_reaches_its_unit_or_a_range() {
+        let play = |range| CameraPlay { unit: 7, sequence: 1240, delay_ms: 0, event: 0, duration_ms: None, range };
+        assert!(play([0.0; 2]).reaches(true, None) && !play([0.0; 2]).reaches(false, Some(1.0)));
+        let ring = play([30.0, 60.0]);
+        assert_eq!([0.0, 30.0, 59.9, 60.0].map(|d| ring.reaches(d == 0.0, Some(d))), [false, true, true, false]);
+    }
+
+    #[test]
     fn an_effect_plays_by_itself() {
         let v = visuals();
         // Another unit's plays on its own channel, the controlled one's on the one others' spells use.
@@ -1410,6 +1482,9 @@ pub(crate) mod tests {
         let [VisualPlay::Model(m)] = &plays[..] else { panic!("{plays:?}") };
         assert_eq!((m.unit, m.attachment, m.scale, m.offset, m.attach), (7, 180, 1.2, [0.0; 3], Attach::Point));
         assert_eq!((m.duration_ms, m.other, m.target), (None, 0, 0));
+        let range = [0.0; 2];
+        let camera = CameraPlay { unit: 7, sequence: 1240, delay_ms: 40, event: 0, duration_ms: Some(333), range };
+        assert_eq!(v.effect_on(19, 7, true, |_| false), [VisualPlay::Camera(camera)]);
         // A type that is only heard, one with a prerequisite, and no row at all.
         assert!(matches!(&v.effect_on(14, 7, false, |_| false)[..], [VisualPlay::Sound(_)]));
         assert!(v.effect_on(15, 7, false, |_| false).is_empty() && v.effect_on(99, 7, false, |_| true).is_empty());

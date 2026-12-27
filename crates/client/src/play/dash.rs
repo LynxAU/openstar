@@ -22,6 +22,10 @@ pub(super) struct PlayerDash {
     /// The server is told of this frame whatever the send interval: an evade dash moves on it, or has just ended
     /// (`FUN_14057a2c0`). A knockdown break is told at the interval.
     pub told: bool,
+    /// An evade dash has just begun: its visuals ([`DASH_VISUALS_FORMULA`]) are still to be played.
+    ///
+    /// [`DASH_VISUALS_FORMULA`]: openstar_lua::openstar_rules::camera::DASH_VISUALS_FORMULA
+    pub began: bool,
     /// `OPENSTAR_WORLD_DASH`'s dash, and the seconds until it starts again.
     demo: Option<(Kind, Asked, f32)>,
 }
@@ -50,6 +54,7 @@ impl PlayerDash {
         if *left <= 0.0 {
             *left = DEMO_SECONDS;
             self.now = Some(Dash::new(*kind, *asked, units.formulas()));
+            self.began = *kind == Kind::Evade;
         }
     }
 
@@ -119,6 +124,7 @@ impl WorldSession {
         if let Some(kind) = units.ask_dash(asked, grounded, queue_max_ms) {
             log::debug!(target: "move", "dash {kind:?} {asked:?}");
             self.dash.now = Some(Dash::new(kind, asked, units.formulas()));
+            self.dash.began = kind == Kind::Evade;
         }
     }
 }

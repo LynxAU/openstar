@@ -228,6 +228,8 @@ The renderer can be checked without anyone looking at the screen:
   normal and the speed); `move=trace` also logs the walk's position, velocity and ground normal every frame.
 - `RUST_LOG=info,figure=trace` logs the player's figure every frame: its place, velocity, mode and state, how it lies in the
   water (`spec/rules/swimming.md` §6) and the camera's yaw and pitch, to set beside a measurement of the real client.
+- `RUST_LOG=info,camera=trace` logs the player's camera every frame (`spec/rules/camera.md` §8): its eye, its direction and
+  its field of view, and what the camera's own model adds.
 - `cargo run --release -p openstar-audio --example render_event -- <Patch dir> <event name or hash> [<seconds>] [<out.wav>] [<second>:<state event> ...]`
   plays an event of `SoundEvent.tbl`, or writes it to a WAV file (outside the repository) and prints its loudness.
   State events (`4:Set_State_Zone_Mood_02`) are posted on the way, to hear music change over, and states set by number

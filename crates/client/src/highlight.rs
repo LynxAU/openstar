@@ -43,16 +43,22 @@ impl Highlights {
     }
 
     /// Flash the units that damage reached (`FUN_14045e9e0`, called with the effect's delay over by `FUN_1405642c0`): the
-    /// player's own unit whoever hits it, another one only when the player does.
+    /// player's own unit whoever hits it, another one only when the player does. Returns how strong those on the player's
+    /// own unit were, which shake the camera ([`crate::camera_shake`]).
     ///
-    /// **PROVISIONAL**, not done: with it the client shakes the camera for the player's own unit (`Cam_Shake_Wound`), and
-    /// lays effect 0xFC over one in stealth.
-    pub fn on_landed(&mut self, landed: &[Landed], units: &Units) {
-        let Some(player) = units.player() else { return };
+    /// **PROVISIONAL**, not done: with it the client lays effect 0xFC over one in stealth.
+    pub fn on_landed(&mut self, landed: &[Landed], units: &Units) -> Vec<f32> {
+        let mut own = Vec::new();
+        let Some(player) = units.player() else { return own };
         for hit in landed.iter().filter(|h| h.target == player || h.caster == player) {
             let Some(max) = units.get(hit.target).map(|u| u.max_health()) else { continue };
-            self.units.entry(hit.target).or_default().hit(hit_strength(units.formulas(), hit.raw_damage, max));
+            let strength = hit_strength(units.formulas(), hit.raw_damage, max);
+            self.units.entry(hit.target).or_default().hit(strength);
+            if hit.target == player {
+                own.push(strength);
+            }
         }
+        own
     }
 
     /// `dt` seconds on, `drawn` being the other units there are to draw.
@@ -120,7 +126,7 @@ mod tests {
     fn damage_flashes_the_unit_it_reaches() {
         let units = units();
         let mut h = Highlights::default();
-        h.on_landed(&[hit(9, 1, 500), hit(1, 2, 500)], &units);
+        assert_eq!(h.on_landed(&[hit(9, 1, 500), hit(1, 2, 500)], &units), [1.0], "the player's own");
         assert_eq!(h.player(Some(1)), Vec3::splat(0.5));
         assert_eq!(h.other(2), Vec3::new(1.0, 0.0, 0.0));
         // It fades away.

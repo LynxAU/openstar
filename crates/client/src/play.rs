@@ -45,6 +45,7 @@ use openstar_protocol::wire::{
 use openstar_vfs::area::{self, Area};
 
 use crate::collision::{floor_under, Body, CollisionWorld, LandTriangles, Mover, ViewTriangles, WorldTriangles};
+use crate::camera_shake::{CameraShake, Shake};
 use crate::cast_anim::{self, CastAnimations};
 use crate::world_camera::{CameraSettings, Steer, Surroundings, WorldCamera};
 use crate::telegraph::{GroundTelegraphs, TelegraphSettings};
@@ -202,11 +203,12 @@ impl Default for PlaySettings {
 impl PlaySettings {
     /// The variables a change of which is read again.
     pub fn affected_by(name: &str) -> bool {
-        const NAMES: [&str; 9] = [
+        const NAMES: [&str; 10] = [
             "camera.fovY",
             "camera.distanceMax",
             "camera.invertMouse",
             "camera.reorient",
+            "camera.shake",
             "player.turningSpeedKeyboard",
             "player.turningSpeedMouse",
             "player.moveSpeed",
@@ -231,6 +233,7 @@ impl PlaySettings {
                 distance_max: num("camera.distanceMax", d.camera.distance_max),
                 invert_mouse: matches!(cvars.value("camera.invertMouse"), Some(CVar::Bool(true))),
                 reorient: !matches!(cvars.value("camera.reorient"), Some(CVar::Bool(false))),
+                shake: !matches!(cvars.value("camera.shake"), Some(CVar::Bool(false))),
                 turn_keyboard: num("player.turningSpeedKeyboard", d.camera.turn_keyboard),
                 turn_mouse: num("player.turningSpeedMouse", d.camera.turn_mouse),
             },
@@ -597,6 +600,9 @@ pub struct WorldSession {
     entities: Entities,
     /// What the units' spells play on them.
     casts: CastAnimations,
+    /// The camera's own model, and what it does to the view this frame.
+    shake: CameraShake,
+    shaken: Shake,
     /// The colours added to the units' models: the flash of a unit that is hit.
     highlights: Highlights,
     stealths: Stealths,
@@ -1003,6 +1009,8 @@ impl WorldSession {
             zone_checked: now,
             sprinting: false,
             casts: CastAnimations::new(fs_for_tables.clone(), offline),
+            shake: CameraShake::new(&fs_for_tables),
+            shaken: Shake::default(),
             highlights: Highlights::new(),
             stealths: Stealths::new(),
             sounds: UnitSounds::new(fs_for_tables.clone()),
@@ -1085,7 +1093,12 @@ impl WorldSession {
 
     /// This frame's camera: a scripted cinematic's, or the one behind the player (`world_camera.rs`).
     pub fn camera(&self) -> CameraPose {
-        let pose = self.cutscene.view.unwrap_or_else(|| self.camera.pose());
+        // The camera's own model moves a scripted one's place alone (`0x1405d598b` on).
+        let scripted = self.cutscene.view.map(|view| {
+            let offset = if self.settings.camera.shake { self.shaken.offset } else { Vec3::ZERO };
+            CameraPose { eye: view.eye + view.view().inverse().transform_vector3(offset), ..view }
+        });
+        let pose = scripted.unwrap_or_else(|| self.camera.pose());
         self.fixed_eye.map_or(pose, |(eye, forward)| CameraPose { eye, forward, up: Vec3::Y, ..pose })
     }
 
@@ -1106,6 +1119,7 @@ impl WorldSession {
             // Nothing to keep out of yet: start over once the world is there.
             self.camera.cut();
         }
+        self.shaken = self.shake.tick(dt);
         let solid = WorldTriangles { areas: &self.areas, props: &self.collision };
         let ground = |at: Vec3, depth: f32| floor_under(&solid, at, depth);
         let water = |at: Vec3| self.sheet_at(at).map(|w| (w.height, w.normal[1]));
@@ -1116,10 +1130,23 @@ impl WorldSession {
             ground: &ground,
             water: &water,
             radius: camera_radius(self.settings.camera.fov_y_deg),
+            shake: self.shaken,
         };
         let mut camera = self.camera.clone();
         camera.follow(dt, &self.settings.camera, &at);
         self.camera = camera;
+        let pose = self.camera.pose();
+        log::trace!(
+            target: "camera",
+            "t {} eye {:.4?} forward {:.4?} fov {:.3} shake {:.4?} fov {:.3} facing {:.4}",
+            self.started.elapsed().as_millis(),
+            pose.eye.to_array(),
+            pose.forward.to_array(),
+            pose.fov_y.to_degrees(),
+            self.shaken.offset.to_array(),
+            self.shaken.fov_y_deg,
+            self.yaw
+        );
     }
 
     /// The unit under the cursor (`FUN_1403a1b40`), 0 for none, with its model key: the cursor's ray through the
@@ -1305,6 +1332,7 @@ impl WorldSession {
             NetEvent::ChangeWorld(_) => {
                 self.zone_report = ZoneReport::default();
                 self.casts.clear();
+                self.shake.clear();
                 self.highlights.clear();
                 self.stealths.clear();
                 self.loot.clear();
@@ -1586,7 +1614,9 @@ impl WorldSession {
             scene.set_world_passes_off(director.passes_off());
             scene.hide_world_player(looked_through || director.hides(player.unwrap_or(0), true));
             if let Some(units) = units {
-                self.highlights.on_landed(&units.drain_landed(), units);
+                for strength in self.highlights.on_landed(&units.drain_landed(), units) {
+                    self.shake.wound(openstar_lua::openstar_rules::camera::wound_sequence(strength));
+                }
             }
             self.highlights.tick(dt, units, self.entities.positions().map(|(unit, ..)| unit));
             // What the effects on the units did to their colours on the last frame.
@@ -1795,6 +1825,10 @@ impl WorldSession {
                 scene: None,
             };
             if let Some(units) = units {
+                if let Some(player) = player.filter(|_| std::mem::take(&mut self.dash.began)) {
+                    let group = units.formulas().int(openstar_lua::openstar_rules::camera::DASH_VISUALS_FORMULA, 0, 0);
+                    self.casts.start_attached(player, group, &stage);
+                }
                 self.loot.start_effects(units, &mut self.casts, &stage);
                 let there: HashMap<u32, u32> = self
                     .entities
@@ -1904,6 +1938,7 @@ impl WorldSession {
             let draws = self.telegraphs.tick(units.filter(|_| !self.offline), &stage, self.casts.take_demo_step());
             scene.set_telegraphs(draws, self.telegraphs.settings.style);
             let effects = self.casts.take_effects();
+            self.shake.apply(&effects, |e, seed| scene.event_delay_ms(e, seed, player));
             self.spell_fx.apply(effects, |e, seed| scene.event_delay_ms(e, seed, player));
             let missiles = self.casts.take_missiles();
             self.missiles.apply(missiles, |e, seed| scene.event_delay_ms(e, seed, player));

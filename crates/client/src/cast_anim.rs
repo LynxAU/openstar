@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use openstar_lua::openstar_rules::spell_visual::{
-    self, BonePriorities, HitTarget, ModelPlay, SequencePlay, SequenceRemap, SoundPlay, SpellVisualTables, SpellVisuals,
-    VisualCast, VisualPlay, WorldAt, WorldModelPlay,
+    self, BonePriorities, CameraPlay, HitTarget, ModelPlay, SequencePlay, SequenceRemap, SoundPlay, SpellVisualTables,
+    SpellVisuals, VisualCast, VisualPlay, WorldAt, WorldModelPlay,
 };
 use openstar_lua::openstar_rules::missile::{self, CastStage, End, LaunchCast, MissileRow, SpellMissiles, TelegraphPlace};
 use openstar_lua::openstar_rules::{CcVisuals, SpellCast, SpellCasts};
@@ -271,7 +271,7 @@ pub enum DemoStep {
     Go,
 }
 
-/// What a cast does with an effect model ([`crate::spell_fx`]).
+/// What a cast does with an effect model ([`crate::spell_fx`]) or the camera.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EffectCommand {
     Play {
@@ -286,6 +286,13 @@ pub enum EffectCommand {
         cast: u32,
         play: ModelPlay,
         place: WorldPlace,
+        event: Option<EventDelay>,
+        seed: u16,
+    },
+    /// Move the player's camera (`VisualEffect` type 2, [`crate::camera_shake`]).
+    Shake {
+        cast: u32,
+        play: CameraPlay,
         event: Option<EventDelay>,
         seed: u16,
     },
@@ -882,6 +889,14 @@ impl Tables {
         for play in plays {
             match play {
                 VisualPlay::Sequence(p) => commands.push(self.fit(casting_id, live, &p, stage)),
+                VisualPlay::Camera(play) => {
+                    let own = stage.player() == Some(play.unit);
+                    let [us, them] = [stage.player(), Some(play.unit)].map(|unit| Some(stage.place(unit?)?.0));
+                    if play.reaches(own, us.zip(them).map(|(a, b)| a.distance(b))) {
+                        let event = self.event_delay(live, play.event, stage);
+                        effects.push(EffectCommand::Shake { cast: casting_id, play, event, seed: live.seed });
+                    }
+                }
                 VisualPlay::Sound(play) => {
                     let event = self.event_delay(live, play.event, stage);
                     let fitted = FittedSound { cast: casting_id, caster: live.cast.caster, play, event, seed: live.seed };

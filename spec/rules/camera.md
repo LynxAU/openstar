@@ -1,31 +1,47 @@
 ---
 title: The Player's Camera in the World
 status: derived
-date: 2026-12-21
+date: 2026-12-26
 client_functions:
   - FUN_14036d040
   - FUN_140386280
+  - FUN_14039eff0
   - FUN_1403a25c0
+  - FUN_14045e9e0
   - FUN_1404d7830
   - FUN_1404da040
   - FUN_1404da150
   - FUN_1404daac0
   - FUN_1404dac20
+  - FUN_1402f02e0
+  - FUN_1402f80c0
+  - FUN_1402fc550
+  - FUN_1405767d0
+  - FUN_1405787d0
+  - FUN_1405b5070
   - FUN_1405cfcb0
   - FUN_1405cfed0
   - FUN_1405cffa0
   - FUN_1405d0300
+  - FUN_14062b8a0
   - FUN_14062b9f0
   - FUN_14062bf20
   - FUN_14062c2d0
+  - FUN_140640ee0
   - FUN_140641350
-tables: []
+  - FUN_14071b590
+  - FUN_14071b970
+tables:
+  - VisualEffect.tbl
+  - ModelSequence.tbl
+  - GameFormula.tbl
 related_opcodes: []
 ---
 
 # The player's camera in the world
 
-Read from the binary's decompilation, tagged `[code]`. Nothing here has been compared with the running client yet.
+Read from the binary's decompilation, tagged `[code]`, and from its data, `[data]`. Nothing here has been compared
+with the running client yet.
 The world holds the camera at `world + 0x71a0`; offsets below are the camera's unless they name the world. "Half-life
 `h`" means a gap keeps `2^(-dt / h)` of itself over a frame of `dt` seconds.
 
@@ -131,16 +147,57 @@ With `D` asked for, `d` shown and `c` what obstacles left, each frame:
 
 ## 8. Lean and shake
 
-- `camera.lean` (on by default) eases `unit + 0x1328` into `+0x2a4` and moves the view sideways by twice that. The unit's value
-  is written at the end of `FUN_1405b5070`: `clamp(−turn / 2π × m_z / run, −1, 1)`, eased by `exp(−4 ln2 dt)`, with `turn` how fast its
-  facing turns (rad/s), `m_z` its move ahead and `run` its land speed of gear 4; without a move it goes to 0 at the body's
-  rate. A rider's is its vehicle's. `[code]`
-- `camera.shake` plays `Art\Camera\Camera_Shake.m3`. **PROVISIONAL**: when it does is not traced.
+- `camera.lean` (on by default) eases `unit + 0x1328` into `+0x2a4` and moves the view sideways by twice that. The
+  unit's value is written at the end of `FUN_1405b5070`: `clamp(−turn / 2π × m_z / run, −1, 1)`, eased by `exp(−4 ln2
+  dt)`, with `turn` how fast its facing turns (rad/s), `m_z` its move ahead and `run` its land speed of gear 4;
+  without a move it goes to 0 at the body's rate. A rider's is its vehicle's. `[code]`
+
+**The camera's own model.** The world's camera holds two copies of `Art\Camera\Camera_Shake.m3` in a scene of their
+own (`world + 0x71b0`; the models at `+0x71b8` and `+0x71c0`, `FUN_14062b8a0`), both standing (sequence 150) on
+channel 0. Only the first is looked through by this camera and a cinematic's. `[code]` The model has one camera, id 2,
+on a bone that its sequences move, with a field of view that some of them change; at rest the bone is at the origin
+and the field of view is 50°. `[data]`
+
+- **Each frame** with `camera.shake` (on by default, `0x1405d0ece`): `FUN_1402fc550` gives that camera's view matrix
+  and its field of view. The field of view wanted (`+0x10`) is its times `camera.fovY / 50`, 0 to 180°, and eases like
+  any (§5), so a wider one also brings the eye nearer. At the end the view is multiplied by the matrix: the eye moves
+  by the bone's place in the view's own axes (x right, y up, z back), and the view turns with it. What the lean and
+  this add to the eye is swept from where it was before and stops at a hit (flags `0x4011`, `0x1405d2790`). `[code]`
+- **A cinematic's camera** has its eye moved the same way, and neither its direction nor its field of view changed
+  (`0x1405d598b` to `0x1405d5eba`). `[code]`
+- **Playing** is as on any model (`FUN_1402f80c0`, [spell-animation.md](spell-animation.md) §4). A sequence already
+  playing on its channel is left alone; one that is over begins again. An ended one stays at its last key, and still
+  counts. All have priority 0, so they share the bone and the field of view equally, the stand on channel 0 with them:
+  one alone gives half of what its keys say, two a third each. `[code]`
+
+What plays on it:
+
+- **A hit on the player** (`FUN_14045e9e0`, [unit-highlight.md](unit-highlight.md) §4), whoever deals it, each time
+  damage reaches them: `Cam_Shake_Wound` (7717), or `Cam_Shake_Wound_Intense` (7718) for one of full strength (6% of
+  the maximum health), on channel 5 of the first model. There is no other test and no wait between two. `[code]` 7717
+  throws the camera up to (0.03, 0.08, −0.08) m within 34 ms, to −0.06 m at 67 and is over at 200 ms of its 334; 7718
+  is the same, 1.44 times as far. Both leave the direction and the field of view alone. `[data]`
+- **A `VisualEffect` of `visualType` 2** (`FUN_1405787d0`, case 2, and `FUN_140578460` for a cast's →
+  `FUN_1405767d0`), on both models. It is for the player's own unit and what that rides; with `data04` it is for a
+  player from `data03` to `data04` metres away instead. It plays `modelSequenceIdTarget00` if the model has it (1244,
+  `Cam_Shake_H`, it has not) on the first free channel of 1, 2, 3 and 6 to 9 (`FUN_14071b590`), and at its end, which
+  its cast or its `duration` brings, the channel clears over 150 ms (`FUN_14071b970`). A duration of 0 is over on the
+  next frame, so the sequence shows only as it fades. `[code]` 344 rows are of this type, and 4,836 spells have one.
+  `[data]`
+- With `data00` to `data02` the row changes the half-life of §1's `+0x30` while it lasts, on channel 4, where the one
+  with the highest `modelSequencePriority` plays; so does one that finds no channel free. `[code]` No row has them.
+  `[data]`
+- **An evade dash** starts every `VisualEffect` of the group in `GameFormula` 508 (`FUN_14039eff0`): row 6306,
+  `Cam_Dash_FWD` (5437), with no duration. `[code][data]` The sequence widens the view to 55° in 100 ms and back in
+  600, and moves nothing; with the stand's share and the fade it comes to 1.6° at most, and eased to 0.7°. The roll
+  out of a knockdown has no such effect.
 
 ## 9. What Openstar does (`crates/client/src/world_camera.rs`)
 
-Sections 2 to 7 are built, except the look keys (41 to 44) and the near and far heights of a model (players have none). **PROVISIONAL**:
+Sections 2 to 8 are built (the camera's own model in `camera_shake.rs`), except the look keys (41 to 44), the lean and
+the near and far heights of a model (players have none). **PROVISIONAL**:
 
+- an effect of type 2 on the vehicle the player rides does not play, nor one that finds its seven channels taken;
 - a sphere is swept instead of the box, sized for our near plane (0.25 m) in a 16:9 window;
 - the figure is hidden while the distance shown is below 1 m: how the client hides it in first person is not traced;
 - the dead only look around;

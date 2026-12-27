@@ -112,7 +112,7 @@ The same rows play the effects' sounds, of every `visualType`: `spec/rules/audio
 
 How a cast makes units play model sequences. The tables' lookup tree is in
 [spell-visuals-and-beams.md](spell-visuals-and-beams.md) §2.1; this covers `VisualEffect.visualType` 0, a sequence
-played on the unit itself, 5, an effect model held at one of the unit's attachment points (§5), and 6, one put in the
+played on the unit itself, 2, one of the camera's own model (§6.5), 5, an effect model held at one of the unit's attachment points (§5), and 6, one put in the
 world (§6).
 
 ## 1. The tables
@@ -195,6 +195,7 @@ effects start this way (`FUN_14045d440`, [0x087F](../protocol/0x087F-UnitCCState
 - **5**: the record of §5 with the row's own scale and rotation, no offset, no other unit and no attach mode.
 - **6** plays only with a place given; a crowd-control state gives none **PROVISIONAL** (the decompiled call has lost
   its arguments), so its rows of type 6 play nothing.
+- **2** moves the player's camera ([camera.md](camera.md) §8).
 - The other types were not followed. Openstar plays their sounds only.
 
 The server starts and ends such effects by an id of their own with [0x0261](../protocol/0x0261-UnitVisualEffects.md) and its like: a unit's
@@ -968,8 +969,8 @@ that follow the ground (bone flags `0x2100`, launch-pads-and-model-poses.md §3.
 ### 6.5 Type 2
 
 Not a model: `FUN_1405767d0` makes it only for the unit the player controls, the vehicle it rides, or, when `data04` is
-set, a player between `data03` and `data04` metres away; it holds `modelSequenceIdTarget00` as an id, `data00..04` and a
-priority (`FUN_140542e20`). `[code]` That it moves the camera is `[unproven]`.
+set, a player between `data03` and `data04` metres away. It plays `modelSequenceIdTarget00` on the camera's own model
+([camera.md](camera.md) §8). `[code]`
 
 ## 7. Checked
 
