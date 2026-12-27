@@ -47,6 +47,7 @@ use crate::cast_anim::CastAnimations;
 use crate::config::DataConfig;
 use crate::entities;
 use crate::lua_host::{load_ui_resources, VfsFiles};
+use crate::headless_emotes::EmoteWatch;
 use crate::nav_worker::{Planner, Told, Way};
 use crate::play::cutscene;
 use crate::server_reports::{option_flags, ZoneReport};
@@ -315,6 +316,7 @@ fn play(
     let mut session = Session::new(handle, Rc::clone(&units), Rc::clone(&info));
     session.zones = fs.cloned().map(crate::world::ZoneProbe::new);
     session.planner = fs.cloned().map(Planner::new);
+    session.emotes = fs.filter(|_| std::env::var_os("OPENSTAR_EMOTES").is_some()).cloned().map(EmoteWatch::new);
     if let (Some(fs), true) = (fs, opts.ui) {
         session.casts = Some(CastAnimations::new(Arc::clone(fs), false));
         units.host_times_hits();
@@ -464,6 +466,8 @@ struct Session {
     /// The casts as the window client follows them, for how long a hit is on its way to its unit. `None` without the
     /// addons, who alone hear of it.
     casts: Option<CastAnimations>,
+    /// `OPENSTAR_EMOTES`: what the emotes give their units ([`EmoteWatch`]).
+    emotes: Option<EmoteWatch>,
     /// The scripted cinematics: nothing is shown of them, but the server is told what a client that shows them tells it.
     director: cinematic::Director,
     /// The character `camp` goes on with.
@@ -582,6 +586,7 @@ impl Session {
             failures: Vec::new(),
             zones: None,
             casts: None,
+            emotes: None,
             director: cinematic::Director::default(),
             camp_to: None,
             left: false,
@@ -633,6 +638,9 @@ impl Session {
     }
 
     fn on_event(&mut self, ev: NetEvent) -> anyhow::Result<()> {
+        if let Some(watch) = &mut self.emotes {
+            watch.on_event(&ev);
+        }
         match ev {
             NetEvent::Status(Status::Failed(e)) => anyhow::bail!("session failed: {e}"),
             // FUN_14043aff0 at world ready. PROVISIONAL: 0x0061, not the client's 0x00F2 (see `ingame_ui`).
@@ -855,6 +863,9 @@ impl Session {
                 }
             }
             self.follow_doors();
+            if let Some(watch) = &mut self.emotes {
+                watch.frame();
+            }
             self.hear_planner();
             self.tell_move_speed();
             self.direct_cinematic();
@@ -1146,6 +1157,10 @@ impl Session {
                 _ => self.print_units(rest),
             },
             "doors" => self.print_doors(),
+            "emotes" => match &self.emotes {
+                Some(watch) => watch.report(),
+                None => println!("emotes: start with OPENSTAR_EMOTES=1"),
+            },
             "abilities" => self.print_abilities(),
             "target" => match rest {
                 "" => println!("target: {}", self.fmt_target(self.cast_target)),

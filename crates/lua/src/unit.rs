@@ -176,6 +176,8 @@ pub mod stat {
     pub const LEVEL: u8 = 10;
     pub const SCALED_LEVEL: u8 = 11;
     pub const POSTURE: u8 = 12;
+    /// The `Emotes.tbl` row of the posture (unit `+0x1cc`).
+    pub const EMOTE: u8 = 13;
     pub const SHEATHED: u8 = 15;
     pub const BREATH: u8 = 19;
     pub const SHIELD: u8 = 20;

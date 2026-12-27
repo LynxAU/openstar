@@ -126,6 +126,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   grid's floors: it is not stopped by anything, and does not jump. `move` and `forward` are always straight.
   `bar <slot>` presses and releases an action bar slot's key, `innate` the class innate's; `bar` alone tells how each
   ActionBarButton looks: refused, darkened, its prompt, count and cooldown.
+  With `OPENSTAR_EMOTES=1` the window client's unit tracker runs beside the session: each 0x037F is printed with the
+  sequence its unit is given and whether the unit's model has it, and `emotes` prints the tally.
   With the addons, damage numbers wait for the spell's missile as in the window; there are no figures, so what waits for a
   caster's animation does not (`RUST_LOG=info,openstar::cast_anim=debug,openstar_lua::hit=debug` tells each wait).
   `--roster` runs character list commands before the world (`crates/client/src/roster.rs`): `list`, `create <race>
