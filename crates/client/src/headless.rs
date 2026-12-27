@@ -639,7 +639,7 @@ impl Session {
             NetEvent::RealmId(id) => self.info.realm_id.set(id),
             NetEvent::ChangeWorld(cw) => {
                 println!(
-                    "ServerChangeWorld: world {} at {} yaw {:.3}",
+                    "0x00AD WorldEntryPrepare: world {} at {} yaw {:.3}",
                     cw.world_id,
                     fmt_pos(cw.position),
                     cw.yaw

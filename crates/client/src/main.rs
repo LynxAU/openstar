@@ -2062,8 +2062,8 @@ fn dump_change_world(
     }
     handle.disconnect();
 
-    let cw = change.ok_or_else(|| anyhow::anyhow!("no ServerChangeWorld received"))?;
-    println!("\n=== ServerChangeWorld ===");
+    let cw = change.ok_or_else(|| anyhow::anyhow!("no 0x00AD WorldEntryPrepare received"))?;
+    println!("\n=== 0x00AD WorldEntryPrepare ===");
     println!("  world_id  {}", cw.world_id);
     println!("  position  {:?}", cw.position);
     println!("  yaw/pitch {} / {}", cw.yaw, cw.pitch);
