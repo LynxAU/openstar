@@ -35,6 +35,10 @@
 
 use std::collections::HashSet;
 
+/// `CodeEnumUserTextFilterClass.Strict`: the set with every class's words (the display name's, `FUN_1405df280`).
+pub const STRICT: usize = 0;
+/// `CodeEnumUserTextFilterClass.Standard`: the set the account invites' notes are searched in (`FUN_1405ded30`).
+pub const STANDARD: usize = 1;
 /// The set the chat manager searches (`FUN_140402f20` passes 2).
 pub const CHAT: usize = 2;
 /// The language the en-US client loads (`WordFilter.tbl` `languageId`).

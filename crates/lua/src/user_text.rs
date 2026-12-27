@@ -9,7 +9,9 @@
 //! it is there before the first PreGame screen.
 //!
 //! `IsTextValid(strText, eType[, eFilterClass])` (`FUN_1407013d0`) runs the validator `FUN_1403e1170` over the
-//! UTF-16 text with the entry's flags (`+0`) and minimum length (`+8`); see [`is_valid`].
+//! UTF-16 text with the entry's flags (`+0`) and minimum length (`+8`); see [`is_valid`]. A valid text then goes
+//! through the word filter's set `eFilterClass` when that is below 3. **PROVISIONAL:** what a call without the third
+//! argument asks is not read; every stock call passes it, and without it no set is searched here.
 
 use mlua::{Lua, Table};
 
@@ -240,14 +242,16 @@ pub(crate) fn add_user_text_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     )?;
     t.set(
         "IsTextValid",
-        lua.create_function(|lua, (text, kind, _filter): (mlua::LuaString, f64, Option<f64>)| {
+        lua.create_function(|lua, (text, kind, filter): (mlua::LuaString, f64, Option<f64>)| {
             let kind = kind as i64 as i32 as i64;
             // The validator stops at a terminator.
             let wide: Vec<u16> = text.to_string_lossy().encode_utf16().take_while(|&c| c != 0).collect();
-            // With a filter class below 3 a valid text is also run through the word filter
-            // (`DAT_140c65890`'s second method, built from `WordFilter.tbl`). Not done: `crate::word_filter` has
-            // it, but only the chat asks it, so every word passes here.
-            Ok(bound_in(lua, kind).is_some_and(|max| is_valid(&wide, kind, max)))
+            let valid = bound_in(lua, kind).is_some_and(|max| is_valid(&wide, kind, max));
+            // With a filter class below 3 a valid text is also run through the word filter (`DAT_140c65890`'s
+            // second method).
+            let set = filter.map(|c| c as i64 as u32).filter(|&c| c < 3);
+            let text = String::from_utf16_lossy(&wide);
+            Ok(valid && !set.is_some_and(|c| units(lua).is_some_and(|u| u.word_filter_hits(c as usize, &text))))
         })?,
     )?;
     Ok(())

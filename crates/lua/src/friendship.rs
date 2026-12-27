@@ -66,11 +66,10 @@
 //! `SetPublicNote(strNote)` (`FUN_14070eee0` → `FUN_1405df1b0`, `spec/protocol/0x03AC-FriendshipSetPublicNote.md`)
 //! runs the account throttle (`FUN_1405df7c0`: at least 800 ms on the client clock since the last account request
 //! it let through, manager `+0x00`, else `FriendshipResult(nil, ThrottledRequest)`), then checks the note as
-//! `CodeEnumUserText` 20 (`FUN_1403e1170`, else `InvalidPublicNote`) and the word filter (else `ContainsProfanity`),
-//! and sends 0x03AC unless the presence copy (`+0x290`) is 4. **PROVISIONAL:** the word filter (`DAT_140c65890`) is
-//! not asked here ([`word_filter_hits`]), so no note fails it; the throttle's last time starts unset, so the first
-//! account request passes, and its `+0x308` guard is taken to be null; the client refuses such a note
-//! with 33 (`0x1405df1e1`), the enum's `InvalidPublicDisplayName`, where the enum's `InvalidPublicNote`, 32, is used here.
+//! `CodeEnumUserText` 20 (`FUN_1403e1170`, else 33 at `0x1405df1e1`, the enum's `InvalidPublicDisplayName` and not
+//! its `InvalidPublicNote`) and the word filter (else `ContainsProfanity`), and sends 0x03AC unless the presence copy
+//! (`+0x290`) is 4. **PROVISIONAL:** which of the filter's sets this native searches is not read, so it asks none; the
+//! throttle's last time starts unset, so the first account request passes, and its `+0x308` guard is taken to be null.
 //!
 //! `AccountInviteRespond(nId, bAccept)` (`FUN_14070ec40` → `FUN_1405df0e0`) and `AccountRemove(nId)`
 //! (`FUN_14070ecb0` → `FUN_1405def50`) run the same throttle, then send 0x03A1 with the account invite's uuid and
@@ -139,6 +138,7 @@ use openstar_wire::{
 use crate::module::ApiModule;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, LuaUnit, Units};
+use crate::word_filter;
 
 /// `CharacterFriendshipType_Friend`.
 pub const TYPE_FRIEND: u32 = 0;
@@ -781,8 +781,6 @@ const RESULT_NOT_FOUND: i64 = 0;
 const RESULT_INVITE_NOT_FOUND: i64 = 7;
 const RESULT_INVALID_NOTE: i64 = 10;
 const RESULT_THROTTLED_REQUEST: i64 = 30;
-/// `FriendshipResult_InvalidPublicNote` in the client's enum (module docs: the client gives 33).
-const RESULT_INVALID_PUBLIC_NOTE: i64 = 32;
 /// The `CodeEnumUserText` type `SetPublicNote` checks its note as (`FUN_1403e1170(note, 20)`).
 const PUBLIC_NOTE_TEXT_TYPE: i64 = 20;
 /// `FUN_1405df7c0`: the least time between two account requests, in client ms.
@@ -826,7 +824,7 @@ fn friendship_result(u: &Units, result: i64) {
 
 /// `FriendshipResult_ContainsProfanity`, for a note the word filter rejects (`FUN_1405ded30`, `FUN_1405dee20`).
 const RESULT_CONTAINS_PROFANITY: i64 = 31;
-/// `FriendshipResult_InvalidPublicDisplayName` (`FUN_1405df280`).
+/// `FriendshipResult_InvalidPublicDisplayName` (`FUN_1405df280`; a bad public note gets it too, `0x1405df1e1`).
 const RESULT_INVALID_DISPLAY_NAME: i64 = 33;
 /// `FriendshipResult_InvalidEmail` (`FUN_1405ded30`).
 const RESULT_INVALID_EMAIL: i64 = 34;
@@ -842,13 +840,6 @@ const EMAIL_TEXT_TYPE: i64 = 21;
 const INVITE_NOTE_TEXT_TYPE: i64 = 22;
 /// The `data_type` `SetFriendPrivateData` sends (`FUN_14070ef80` passes 2 to `FUN_1405df990`).
 const PRIVATE_DATA_NOTE: u32 = 2;
-
-/// The word filter (`DAT_140c65890`, method `+8`) the account natives run a text through; true when it hits.
-/// Not done: the filter is loaded (`crate::word_filter`), but only the chat asks it, so nothing hits here, as in
-/// `GameLib.IsTextValid`.
-fn word_filter_hits(_text: &str) -> bool {
-    false
-}
 
 /// A Lua truth value as `FUN_14070e010` / `FUN_14070e5d0` read argument 1: false only for none, nil and false.
 fn truthy(v: &Value) -> bool {
@@ -1314,7 +1305,7 @@ impl ApiModule for FriendshipLib {
                 }
                 let note = opt_string(lua, note);
                 if !crate::user_text::is_valid_text(lua, &note, PUBLIC_NOTE_TEXT_TYPE) {
-                    friendship_result(&u, RESULT_INVALID_PUBLIC_NOTE);
+                    friendship_result(&u, RESULT_INVALID_DISPLAY_NAME);
                     return Ok(());
                 }
                 if u.friendships.borrow().personal.server_presence == PRESENCE_NO_PUBLIC_NOTE {
@@ -1570,7 +1561,7 @@ impl ApiModule for FriendshipLib {
                     RESULT_INVALID_EMAIL
                 } else if !crate::user_text::is_valid_text(lua, &note, INVITE_NOTE_TEXT_TYPE) {
                     RESULT_INVALID_NOTE
-                } else if word_filter_hits(&note) {
+                } else if u.word_filter_hits(word_filter::STANDARD, &note) {
                     RESULT_CONTAINS_PROFANITY
                 } else {
                     let m = FriendshipAccountAddByEmail { email: email.as_str().into(), note: note.as_str().into() };
@@ -1598,7 +1589,7 @@ impl ApiModule for FriendshipLib {
                 let Some(target) = target else { return Ok(()) };
                 if !crate::user_text::is_valid_text(lua, &note, INVITE_NOTE_TEXT_TYPE) {
                     friendship_result(&u, RESULT_INVALID_NOTE);
-                } else if word_filter_hits(&note) {
+                } else if u.word_filter_hits(word_filter::STANDARD, &note) {
                     friendship_result(&u, RESULT_CONTAINS_PROFANITY);
                 } else {
                     let m = FriendshipAccountAddByUpgrade { target, note: note.as_str().into() };
@@ -1641,7 +1632,7 @@ impl ApiModule for FriendshipLib {
                 }
                 if !crate::user_text::is_valid_text(lua, &name, DISPLAY_NAME_TEXT_TYPE) {
                     friendship_result(&u, RESULT_INVALID_DISPLAY_NAME);
-                } else if word_filter_hits(&name) {
+                } else if u.word_filter_hits(word_filter::STRICT, &name) {
                     friendship_result(&u, RESULT_NAME_UNAVAILABLE);
                 } else if u.friendships.borrow().personal.server_presence != PRESENCE_NO_PUBLIC_NOTE {
                     let m = FriendshipSetPublicDisplayName { display_name: name.as_str().into() };

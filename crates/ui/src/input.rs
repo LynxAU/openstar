@@ -49,10 +49,26 @@ pub enum MouseButton {
 pub enum ShortcutSignal {
     /// `0x21`: a press with the mouse inside, by the left button (any, with `ProcessRightClick`).
     Pressed,
+    /// `0x1f`: that button held for [`HOLD_SECS`], once (the state machine's step, `FUN_1400c4090`, which the
+    /// Button's update `FUN_140131130` runs each frame).
+    Held,
     /// `0x22`: that button let go with the mouse still inside.
     ReleasedInside,
     /// `0x23`: that button let go with the mouse outside.
     ReleasedOutside,
+}
+
+/// How long a Button is held before it signals `0x1f` (the state machine's `+0x18c`).
+pub const HOLD_SECS: f64 = 0.25;
+
+/// An ActionBarButton's press that has not been let go.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShortcutPress {
+    pub(crate) id: WindowId,
+    button: MouseButton,
+    /// The tree's clock at the press.
+    at: f64,
+    held: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -566,7 +582,7 @@ impl WindowTree {
         std::mem::take(&mut self.zone_map_presses)
     }
 
-    /// The ActionBarButtons' presses and releases since the last call.
+    /// The ActionBarButtons' presses, holds and releases since the last call.
     pub fn take_shortcut_signals(&mut self) -> Vec<(WindowId, ShortcutSignal)> {
         std::mem::take(&mut self.shortcut_signals)
     }
@@ -575,8 +591,8 @@ impl WindowTree {
     fn shortcut_press(&mut self, id: WindowId, button: MouseButton) {
         let takes = self.get(id).filter(|w| w.class == "ActionBarButton").and_then(|w| w.button.as_ref());
         if takes.is_some_and(|b| button == MouseButton::Left || b.process_right_click) {
-            self.shortcut_pressed.retain(|p| p.1 != button);
-            self.shortcut_pressed.push((id, button));
+            self.shortcut_pressed.retain(|p| p.button != button);
+            self.shortcut_pressed.push(ShortcutPress { id, button, at: self.time, held: false });
             self.shortcut_signals.push((id, ShortcutSignal::Pressed));
         }
     }
@@ -584,14 +600,23 @@ impl WindowTree {
     /// The Button's release (`FUN_140130e00`): signal `0x22` with the mouse still inside, else `0x23`. A destroyed
     /// button hears nothing.
     fn shortcut_release(&mut self, button: MouseButton) {
-        let Some(at) = self.shortcut_pressed.iter().position(|p| p.1 == button) else { return };
-        let (id, _) = self.shortcut_pressed.remove(at);
+        let Some(at) = self.shortcut_pressed.iter().position(|p| p.button == button) else { return };
+        let id = self.shortcut_pressed.remove(at).id;
         if !self.contains(id) {
             return;
         }
         let inside = self.hover.is_some_and(|h| h == id || self.is_ancestor(id, h));
         let signal = if inside { ShortcutSignal::ReleasedInside } else { ShortcutSignal::ReleasedOutside };
         self.shortcut_signals.push((id, signal));
+    }
+
+    /// Signals `0x1f` for the presses that have lasted [`HOLD_SECS`].
+    pub(crate) fn shortcut_holds(&mut self) {
+        let now = self.time;
+        for p in self.shortcut_pressed.iter_mut().filter(|p| !p.held && now - p.at >= HOLD_SECS) {
+            p.held = true;
+            self.shortcut_signals.push((p.id, ShortcutSignal::Held));
+        }
     }
 
     /// A press on a slider (FUN_140175a00): a left press on a button steps the
@@ -1580,6 +1605,16 @@ mod tests {
         tree.mouse_move(30.0, 30.0);
         tree.mouse_button(MouseButton::Left, false);
         assert_eq!(tree.take_shortcut_signals(), [(a, Pressed), (a, ReleasedInside)]);
+        // Held a quarter of a second, once, wherever the mouse has gone.
+        tree.mouse_move(20.0, 20.0);
+        tree.mouse_button(MouseButton::Left, true);
+        tree.advance(0.2);
+        assert_eq!(tree.take_shortcut_signals(), [(a, Pressed)]);
+        tree.advance(0.1);
+        assert_eq!(tree.take_shortcut_signals(), [(a, ShortcutSignal::Held)]);
+        tree.advance(1.0);
+        tree.mouse_button(MouseButton::Left, false);
+        assert_eq!(tree.take_shortcut_signals(), [(a, ReleasedInside)]);
         // Another mouse button in between does not lose the release.
         tree.mouse_button(MouseButton::Left, true);
         tree.mouse_button(MouseButton::Right, true);

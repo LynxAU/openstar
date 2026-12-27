@@ -11,6 +11,7 @@
 //!   id its refresh bound (`+0x118`).
 //! - **Mouse** (`FUN_1406c5860`, `spec/rules/action-bar-button.md` §5): a press on an ActionBarButton activates its
 //!   shortcut with 2 (1 with `spell.holdToContinueCasting` off), the release with 0 inside the button and 3 outside.
+//!   A press held 0.25 s signals `0x1f`, which activates with 2 when `spell.holdToContinueCasting` is off.
 //!   No timer is started. A built-in's activate is its own ([`Units::activate_builtin`]).
 //! - **Activate** (`FUN_1405c9900(shortcut, state)`, the ability shortcut's): finds the ability with the shortcut's
 //!   `Spell4Base` id in the ability list and its spell at the current tier, then by `state`:
@@ -171,7 +172,7 @@ pub fn button_action(content_type: &str, content_id: i32) -> Option<u32> {
     }
 }
 
-/// Activates the shortcuts of the ActionBarButtons the mouse pressed or let go since the last call, before the
+/// Activates the shortcuts of the ActionBarButtons the mouse pressed, held or let go since the last call, before the
 /// buttons' own handlers run (`FUN_1406c5860` calls the shortcut's activate, then the Button's handler).
 pub(crate) fn run_mouse_signals(lua: &Lua) -> mlua::Result<()> {
     let ui = crate::window::ui(lua)?;
@@ -242,9 +243,6 @@ impl Units {
 
     /// `FUN_1406c5860`: a mouse `signal` on an ActionBarButton with `content_type` and `content_id`. Nothing happens
     /// without a shortcut in the button, or with one of a kind not built.
-    ///
-    /// **PROVISIONAL**: the client also sends 2 on a signal `0x1f` (hold-to-continue off), whose sender is not known;
-    /// it is not sent here.
     pub(crate) fn action_bar_mouse(
         &self,
         content_type: &str,
@@ -255,6 +253,8 @@ impl Units {
         let state = match signal {
             ShortcutSignal::Pressed if settings.hold_to_continue => 2,
             ShortcutSignal::Pressed => 1,
+            ShortcutSignal::Held if settings.hold_to_continue => return,
+            ShortcutSignal::Held => 2,
             ShortcutSignal::ReleasedInside => 0,
             ShortcutSignal::ReleasedOutside => 3,
         };
@@ -781,6 +781,7 @@ mod tests {
             units.drain_requests().iter().filter(|r| matches!(r, ClientRequest::LootVacuum(_))).count()
         };
         assert_eq!(vacuums(ShortcutSignal::Pressed), 0);
+        assert_eq!(vacuums(ShortcutSignal::Held), 0);
         assert_eq!(vacuums(ShortcutSignal::ReleasedOutside), 0);
         assert_eq!(vacuums(ShortcutSignal::ReleasedInside), 1);
     }

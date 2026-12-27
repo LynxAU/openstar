@@ -310,6 +310,12 @@ impl Units {
         self
     }
 
+    /// Whether the word filter's set `set` hits `text` (`DAT_140c65890` method `+8`).
+    pub(crate) fn word_filter_hits(&self, set: usize, text: &str) -> bool {
+        let filter = self.chat.borrow().word_filter.clone();
+        filter.is_some_and(|f| !f.find(set, &text.encode_utf16().collect::<Vec<_>>()).is_empty())
+    }
+
     /// Copies the console variables the units read (`chat.filter`, `cmbtlog.disable*`, `player.moveSpeed`,
     /// `spell.disableAutoTargeting`, `tutorial.visibilityFlags`, `ui.showHintArrowDistance`) out of `cvars`.
     pub fn sync_console_variables(&self, cvars: &crate::cvars::ConsoleVars) {

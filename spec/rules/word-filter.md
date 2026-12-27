@@ -72,6 +72,10 @@ Chinese game mode (`DAT_140c635f0 + 0x1708`). Each hit becomes a format range of
 client clock (`DAT_140c636a8`). The text keeps its letters; the range is garbled only when the line's segments are
 built (§4).
 
+The other callers name their set by `CodeEnumUserTextFilterClass` (Strict 0, Standard 1, Low 2): `GameLib.IsTextValid`
+its third argument when below 3 (every stock call passes Strict), a public display name 0 and the account invites' notes
+1 (`spec/protocol/0x039B`, `0x0397`, `0x0398`). Which set `SetPublicNote` searches is not read.
+
 ## 4. Garble `[code][lua]`
 
 `FUN_140408850` (a line's `arMessageSegments`) garbles every alien (type 1) and profanity (type 7) range:

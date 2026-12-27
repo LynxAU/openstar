@@ -714,7 +714,7 @@ pub struct WindowTree {
     pub(crate) press_passed: (Vec<WindowId>, u8, bool),
     /// The ActionBarButtons held down, each with its mouse button, and what the mouse did to them since the script
     /// host last asked ([`crate::input::ShortcutSignal`]).
-    pub(crate) shortcut_pressed: Vec<(WindowId, crate::input::MouseButton)>,
+    pub(crate) shortcut_pressed: Vec<crate::input::ShortcutPress>,
     pub(crate) shortcut_signals: Vec<(WindowId, crate::input::ShortcutSignal)>,
     /// The wheel's turns over zone maps since the host last asked: the window, the notches and the mouse in the
     /// window ([`WindowTree::take_zone_map_wheels`]).
@@ -848,6 +848,7 @@ impl WindowTree {
     pub fn advance(&mut self, dt: f64) {
         self.time += dt;
         self.tip.advance(dt);
+        self.shortcut_holds();
         let now = self.time;
         let mut moved = Vec::new();
         // The windows with an auto-fade style, and those with opacities that may be on their way.
