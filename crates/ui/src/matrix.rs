@@ -431,8 +431,8 @@ impl MatrixData {
     }
 
     /// Whether every node with a rank is still joined to a starter node through nodes with one. The client asks it of
-    /// the neighbours of a node left without a rank (`FUN_1406e6800`), which comes to the same. **PROVISIONAL**: what it
-    /// asks of each, `FUN_1406e6720`, is not read; the stock addon's message is `PrimalMatrix_DeallocationBreaksTree`.
+    /// the neighbours of a node left without a rank (`FUN_1406e6800`), which comes to the same: `FUN_1406e6720`
+    /// searches a way from the neighbour to the starter through nodes with a rank (`spec/rules/matrix-window.md`).
     fn holds_together(&self) -> bool {
         let ranked = |&i: &usize| self.nodes[i].rank != 0;
         let mut open: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].starter).filter(ranked).collect();
@@ -527,9 +527,9 @@ impl MatrixData {
         self.set_zoom(ZOOM);
     }
 
-    /// `SetPan` and a drag (`FUN_1406e4880`): the graph's origin in the client area. **PROVISIONAL**: with the switch
-    /// `DAT_140c53e30` on, whose value is not read, the client keeps it to the graph's bounds (`+0x400`), which are so
-    /// wide that the graph can still leave the window.
+    /// `SetPan` and a drag (`FUN_1406e4880`): the graph's origin in the client area. The client keeps it to the
+    /// graph's bounds (`+0x400`, the switch `DAT_140c53e30` being on), which are so wide that the graph can still leave the
+    /// window (`spec/rules/matrix-window.md`); here it is not limited.
     pub fn set_pan(&mut self, to: (f32, f32)) {
         self.pan = Some(to);
     }
@@ -613,7 +613,8 @@ impl WindowTree {
         let places: Vec<_> = m.attached.iter().filter_map(|&(node, window)| Some((window, at(node)?))).collect();
         for (window, (x, y)) in places {
             let Some(w) = self.get(window) else { continue };
-            // PROVISIONAL (`FUN_1400cc900`, which moves it there, is not read): centred on the point, at its own size.
+            // Centred on the point, at its own size. The client makes the point the window's own anchor
+            // (`FUN_1400cc900`), from which a form with `SELF` anchor points counts its offsets.
             let half = (w.rect.width() / 2.0, w.rect.height() / 2.0);
             let place = ([0.0; 4], [x - half.0, y - half.1, x + half.0, y + half.1]);
             if (w.anchor_points, w.anchor_offsets) == place {

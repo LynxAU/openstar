@@ -20,10 +20,13 @@
 //!   (`FUN_1407ba850`). Steps: rise by a third of the height (⅔ of the
 //!   vertical radius), move, come back down (`FUN_1407ba0d0`).
 //!
-//! What is ours (**PROVISIONAL**, not traced): the unit's box ([`Mover::new`]),
-//! the terminal speed (gravity is the controller's, [`GRAVITY`]), the walkable slope, how the step's result
-//! is accepted beyond the traced threshold, the skin distance, and the push out of triangles the shape
-//! starts inside. Other units are not collided with.
+//! Gravity ([`GRAVITY`]) and the slopes that hold (50°, and 45° once sliding, [`WALKABLE_COS`]) are the controller's
+//! (`spec/rules/key-bindings.md` §6.7).
+//!
+//! What is ours: the box on foot, smaller than the client's (`play::PLAYER_HALF_WIDTH`, issue #671); a step judged by
+//! the slope of the face it lands on, with a floor under its threshold ([`STEP_MIN_RATIO`]); and (**PROVISIONAL**, not
+//! traced) the terminal speed, the skin distance, and the push out of triangles the shape starts inside. Other units
+//! are not collided with.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -789,8 +792,9 @@ const SLIDE_DRAG: f32 = 0.25;
 const SLIDE_RATE: f32 = 10.0;
 
 /// A floor under the step's threshold, so that a fully blocked slide does
-/// not take a near-vertical climb. **PROVISIONAL**: the client bounds the
-/// result with the mover's +0x110 / +0x114, whose values are not read.
+/// not take a near-vertical climb. Ours: the client has no such floor, but
+/// drops a step to where the shape would slide, by the frictions at the
+/// mover's +0x110 / +0x114, tan 50° and tan 45° (`0x1407ba424..0x1407ba456`).
 const STEP_MIN_RATIO: f32 = 0.2;
 
 /// The player's shape and how it moves.
@@ -828,10 +832,10 @@ pub struct Body {
 }
 
 impl Mover {
-    /// The mover for a unit whose box is `half_width` × `height` (both
-    /// **PROVISIONAL** for the player: which box the client passes is not
-    /// traced). The ellipsoid and step follow `FUN_1407b6330` /
-    /// `FUN_1407ba0d0`.
+    /// The mover for a unit whose box is `half_width` × `height`. The
+    /// client's box for the player is `GameFormula` 1059's, wider and higher
+    /// than ours (`play::PLAYER_HALF_WIDTH`). The ellipsoid and step follow
+    /// `FUN_1407b6330` / `FUN_1407ba0d0`.
     pub fn new(half_width: f32, height: f32) -> Mover {
         let ry = height * 0.5;
         Mover { radius: Vec3::new(half_width, ry, half_width), step: ry * 2.0 / 3.0, gravity: GRAVITY, pull: GRAVITY }
@@ -1062,7 +1066,9 @@ impl Mover {
         let rise = space.from(up).y - space.from(start).y;
         let (down, hit) = space.sweep_move(across, space.to_dir(Vec3::Y * -rise));
         // Only onto ground it can stand on, or it climbs cliffs in steps.
-        // **PROVISIONAL**: the client's test of the landing is not traced.
+        // The client asks the same of the forces there: the pull along the
+        // contacts may be at most tan 50° times the push into them, tan 45°
+        // for a shape that slides already (`0x1407ba3b9..0x1407ba456`).
         hit.filter(|n| n.y >= WALKABLE_COS)?;
         let moved = space.from(down) - space.from(start);
         let gained = horizontal(moved).length();
@@ -1262,8 +1268,9 @@ impl Space {
     /// The plane to slide along for a unit-space contact normal `n`. With
     /// `walls`, ground too steep to stand on slides as if it were upright,
     /// so walking into it does not climb it.
-    /// **PROVISIONAL**: how the client keeps a walk off steep faces (its
-    /// +0x110 / +0x114 limits) is not traced.
+    /// The client has no such walls: it lays the move along the face, and
+    /// the friction (+0x110 / +0x114) then does not hold the shape there
+    /// (`spec/rules/key-bindings.md` §6.7, "Steep ground").
     fn slide_plane(&self, n: Vec3, walls: bool) -> Vec3 {
         let world = self.normal_from(n);
         if !walls || world.y >= WALKABLE_COS {

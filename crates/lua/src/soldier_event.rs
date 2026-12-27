@@ -18,12 +18,13 @@
 //! `0x14056c100`): 3 when it holds the mission's `objectId`, else 2. 0x067B, 0x0679 and 0x067C each refresh the
 //! matching mission of the current episode (`FUN_140572e80`, `FUN_14056b530`: `PlayerPathMissionUpdate`).
 //!
-//! **PROVISIONAL**: which mission `FUN_140572e80(current episode, event, 0)` returns was not read; here it is the
-//! current episode's held type-0 missions whose `objectId` is the event. When the client resets the statuses
-//! (`FUN_140616eb0`) is not known, so they last for the session. The commander barks and wave sound cues (`world +
-//! 0x79f0`) are not played. `GetAuxiliaryUnits` (`FUN_140683b30`) and `GetEscapingUnits` (`FUN_1406835d0`) were not
-//! read; they are taken to list kinds 1 and 2 as `GetDefendUnits` (`FUN_140683930`) lists kind 0. The preconditions
-//! of 0x0678 / 0x067A (`FUN_1403cb8e0`, `0x1403ecfa3`) are taken to be only the event's.
+//! That mission is the current episode's of type 0 whose `objectId` is the event (`FUN_140572e80(current episode, event,
+//! 0)`, `spec/rules/paths.md` §5.1). `GetDefendUnits` (`FUN_140683930`) lists the units of kind 0, `GetAuxiliaryUnits`
+//! (`FUN_140683b30`) those of kind 1 (`0x140683c20`) and `GetEscapingUnits` (`FUN_1406835d0`) those of kind 2
+//! (`0x1406836c0`).
+//!
+//! **PROVISIONAL**: when the client resets the statuses (`FUN_140616eb0`) is not known, so they last for the session. The
+//! commander barks and wave sound cues (`world + 0x79f0`) are not played. The preconditions of 0x0678 / 0x067A (`FUN_1403cb8e0`, `0x1403ecfa3`) are taken to be only the event's.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -164,7 +165,7 @@ impl Units {
     }
 
     /// `FUN_140572e80` + `FUN_14056b530`: `PlayerPathMissionUpdate` for the current episode's holdout missions on
-    /// the event (PROVISIONAL, see the module docs).
+    /// the event.
     fn refresh_holdout_missions(&self, event: u32) {
         let missions: Vec<u32> = {
             let e = self.path_episodes.borrow();
@@ -423,7 +424,7 @@ impl UserData for LuaSoldierEvent {
         m.add_function("GetBuildCredits", |lua, this: Value| {
             Ok(ready(lua, &this).map_or(0, |(_, _, s)| s.build_credits))
         });
-        // FUN_140683930 (kind 0); FUN_140683b30 and FUN_1406835d0 taken to be kinds 1 and 2 (PROVISIONAL).
+        // FUN_140683930 (kind 0), FUN_140683b30 (kind 1), FUN_1406835d0 (kind 2).
         m.add_function("GetDefendUnits", |lua, this: Value| unit_list(lua, &this, 0));
         m.add_function("GetAuxiliaryUnits", |lua, this: Value| unit_list(lua, &this, 1));
         m.add_function("GetEscapingUnits", |lua, this: Value| unit_list(lua, &this, 2));

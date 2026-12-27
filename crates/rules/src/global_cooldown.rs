@@ -58,7 +58,8 @@ impl SpellCast {
 
     /// Whether a cast of this spell that stops (0x07F9, 0x07FA) after `executions` drops the global cooldown
     /// (`FUN_14053fca0`): one that starts it and has not executed, but not a charge-release one with no `thresholdTime`.
-    /// **PROVISIONAL**: a multiphase cast goes by two more fields (`cast + 0x148`, `+ 0x14c`), not read.
+    /// Not built: a multiphase cast (method 8) with 0 at `cast + 0x148` goes by whether `+ 0x14c` is 0 instead; what the two
+    /// hold is not known (`spec/rules/global-cooldown.md` §4).
     pub fn stop_drops_global_cooldown(&self, executions: u32) -> bool {
         let charge = self.cast_method == method::CHARGE_RELEASE && self.threshold_time_ms == 0;
         self.global_cooldown < 2 && !charge && executions == 0

@@ -49,17 +49,17 @@ const fn opaque(r: u8, g: u8, b: u8) -> Color {
     Color { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
 }
 
-/// The colours of the three [`HexState`]s. **PROVISIONAL**: measured in a capture of the client's zone map, as the
-/// function that writes the palette is not read. Dividing the shader's light and falloff out of the capture leaves
-/// each fill flat to within a grey level. No explored hex's edge shows, as nothing is above it.
+/// The colours of the three [`HexState`]s, the constants `FUN_14052a510` puts in the palette after the overlay types'
+/// (`spec/rules/zone-map-window.md` §3.3); a capture of the client's zone map has the same. No explored hex's edge
+/// shows, as nothing is above it.
 pub const BASE_COLORS: [HexColors; 3] = [
     HexColors { fill: opaque(38, 38, 38), edge: opaque(89, 255, 255) },
     HexColors { fill: opaque(26, 64, 64), edge: opaque(0, 0, 0) },
     HexColors { fill: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }, edge: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } },
 ];
 
-/// The overlay's colours where no type's are set. **PROVISIONAL**: in the same capture everything past the zone's
-/// bounds is black, which is the overlay's row 0, what its hex texture reads out there, and no edge is drawn there.
+/// The overlay's colours where no type's are set: the palette's row 0 (`FUN_14052a510`), which its hex texture reads
+/// past the zone's bounds. A capture is black out there too, and has no edge.
 pub const OVERLAY_DEFAULT: HexColors =
     HexColors { fill: opaque(0, 0, 0), edge: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } };
 

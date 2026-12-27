@@ -144,9 +144,11 @@ fn preview_light() -> ModelLighting {
     }
 }
 
-/// The camera of a window: the model's own of `ModelCamera` id `camera`, else `fallback`, else its portrait camera
-/// (**PROVISIONAL**: the client's order is not read), which sits on a bone posed as `skin`. The field of view is the camera's, whatever the window's
-/// shape: the real client's paper doll measures so. `None` when the model carries none of them.
+/// The camera of a window: the model's own of `ModelCamera` id `camera`, else `fallback`, else its portrait camera,
+/// which sits on a bone posed as `skin`. The client's order is another (`FUN_1404fe4a0`): it looks on the models hung on
+/// the body too, falls back to `Portrait` for `Datachron` alone and to `Paperdoll` and `Target` for a hoverboard, and
+/// else keeps the camera it had (`spec/rules/costume-window.md` §3). The field of view is the camera's, whatever the
+/// window's shape: the real client's paper doll measures so. `None` when the model carries none of them.
 fn model_camera(cameras: &[Camera], skin: &[Mat4], camera: u16, fallback: Option<u16>) -> Option<CameraPose> {
     let ids = [Some(camera), fallback, Some(PORTRAIT)];
     let camera = ids.into_iter().flatten().find_map(|id| cameras.iter().find(|c| c.id == id && !c.orthographic))?;
@@ -161,16 +163,17 @@ fn model_camera(cameras: &[Camera], skin: &[Mat4], camera: u16, fallback: Option
     })
 }
 
-/// A camera in front of a model with none of its own, far enough to take its bounding sphere in. **PROVISIONAL**:
-/// what the client does then is not read.
+/// A camera in front of a model with none of its own, far enough to take its bounding sphere in. Ours: the
+/// client has no such view, its picture keeps the camera it had (`FUN_1404fe4a0`).
 fn framing_camera((centre, radius): (Vec3, f32), aspect: f32) -> CameraPose {
     let half = (FRAME_FOV * 0.5).tan() * aspect.min(1.0);
     let distance = radius.max(0.01) / half.atan().sin();
     CameraPose { eye: centre + Vec3::Z * distance, forward: Vec3::NEG_Z, up: Vec3::Y, fov_y: FRAME_FOV }
 }
 
-/// The camera brought `zoom` (0 to 1) of the way to the model's centre, short of getting there. **PROVISIONAL**:
-/// where the client uses the zoom (`+0x900`) is not read.
+/// The camera brought `zoom` (0 to 1) of the way to the model's centre, short of getting there. Ours: the
+/// client zooms only the `Paperdoll` camera, to three tenths of its distance and up to the chest (`FUN_1404f5aa0`,
+/// `spec/rules/costume-window.md` §3).
 fn zoomed(camera: CameraPose, centre: Vec3, zoom: f32) -> CameraPose {
     let distance = (centre - camera.eye).dot(camera.forward).max(0.0);
     CameraPose { eye: camera.eye + camera.forward * distance * zoom.min(0.9), ..camera }

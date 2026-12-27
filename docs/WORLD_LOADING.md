@@ -4,8 +4,7 @@ What the client is told after 0x07DD CharacterSelect, how it turns that into
 files to load, and what Openstar makes of them: terrain, props, buildings,
 the other units, the player's animation and collision.
 
-The messages have the spec's names here, as in the code. Some comments still have older ones: `ServerChangeWorld` is
-0x00AD, `ServerInstanceSettings` 0x00F1, `ServerMovementControl` 0x0636, `ServerPlayerEnteredWorld` 0x0061.
+The messages have the spec's names here, as in the code.
 
 ## The short answer
 
@@ -663,8 +662,9 @@ taken only when it gains at least as much as sliding would. Each step phase
 is a straight move to the first hit, not a slide.
 
 What fills the mover each frame (`FUN_1403a25c0`), its gravity (32), falling, grip and the slopes it holds on (+0x110 and
-+0x114, the tangents of 50° and 45°) are in `spec/rules/key-bindings.md` §6.7. Not traced: the step's refusal of ground
-that slides.
++0x114, the tangents of 50° and 45°) are in `spec/rules/key-bindings.md` §6.7. A step is
+dropped where the shape would slide by the same frictions, with 45° only for one that slides already
+(`0x1407ba3b9..0x1407ba456`).
 
 ### What we build (`crates/client/src/collision.rs`)
 

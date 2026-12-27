@@ -24,8 +24,8 @@
 //!   ground-reticle spell (`Spell4TargetMechanics.targetType` 4) casts with 0x009A; an ability already held
 //!   (`world + 0x6368`) is not sent again; otherwise 0x04DB AbilityButton `pressed = 1` on the target, and the ability
 //!   is held.
-//! - **Queue** (`spec/rules/ability-queue.md`): a cast in progress or a cooldown with no more than
-//!   `player.abilityQueueMax` ms left does not refuse a press. The request goes out at once and the server holds it;
+//! - **Queue** (`spec/rules/ability-queue.md`): a cooldown with no more than `player.abilityQueueMax` ms left does not
+//!   refuse a press, and a cast in progress never does (§2.1). The request goes out at once and the server holds it;
 //!   nothing is kept here, so there is nothing to replace or to clear.
 //! - **Release** (`FUN_1403bd8b0`): passes the debounce, sends 0x04DB `pressed = 0` and lets the ability go.
 //! - **Debounce** (`FUN_1403a1630(base_id, release)`, records at `world + 0x6d28`): the first press or release of an

@@ -160,7 +160,8 @@ fn shown(lua: &Lua, window: WindowId) -> Option<Option<Buff>> {
 /// `FUN_1405ba010`: the right button let go of on a buff's icon asks the server to end its last cast
 /// (`FUN_14039cda0`): with a player, a spell of class 14 or 36, and one of cast method 10 only at the player.
 ///
-/// **PROVISIONAL**: `FUN_1405bcf50`, which holds it back for some windows, is not read.
+/// Not built: `FUN_1405bcf50` holds it back while the icon has a sweep of its own on (the window's vtable `+0x48` above 0
+/// and below 1; `spec/rules/buff-windows.md` §2).
 pub(crate) fn mouse_up(lua: &Lua, window: WindowId, button: i64) {
     if button != MouseButton::Right as i64 {
         return;

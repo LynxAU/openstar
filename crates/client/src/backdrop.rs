@@ -127,8 +127,8 @@ pub struct CameraPose {
     pub eye: Vec3,
     pub forward: Vec3,
     pub up: Vec3,
-    /// Vertical field of view in radians (**PROVISIONAL**: the M3 camera FOV is
-    /// assumed vertical, which matches the script's 50°).
+    /// Vertical field of view in radians, as an M3 camera's is: the client
+    /// puts `cot(fov / 2)` on y (`FUN_1402fc550`).
     pub fov_y: f32,
 }
 
