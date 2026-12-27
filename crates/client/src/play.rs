@@ -79,12 +79,13 @@ use openstar_lua::openstar_rules::locomotion::{
 use openstar_lua::openstar_rules::spell_visual::locomotion_class;
 use openstar_lua::openstar_rules::swim::STATE_IN_WATER;
 use openstar_lua::openstar_rules::vehicle::Drive;
-use openstar_lua::openstar_rules::unit::kind::PLAYER;
+use openstar_lua::openstar_rules::unit::kind::{GHOST, PLAYER};
 use openstar_lua::openstar_rules::CcHold;
 use crate::world::{self, Loaded, LoadedModel, Streamer, TileId, WorldDef};
 
 pub mod cutscene;
 mod dash;
+mod fall;
 mod ride;
 mod swim;
 
@@ -473,6 +474,8 @@ pub struct WorldSession {
     move_target: Vec3,
     move_input: bool,
     air_time: f32,
+    /// What the player hits and falls on, for the server.
+    fall: fall::PlayerFall,
     /// The evade dash or knockdown break under way.
     dash: dash::PlayerDash,
     /// The player in the water.
@@ -505,6 +508,8 @@ pub struct WorldSession {
     last_tick: Instant,
     /// The figure's movement and the sequences it can fall back on.
     motion: Motion,
+    /// The gear of what the player moves (unit `+0x1320`), in the air too.
+    gear: u8,
     /// How fast (m/s) the figure goes ahead of its body, which its legs keep step with ([`locomotion::going`]).
     going: f32,
     fallbacks: HashMap<u16, u16>,
@@ -926,7 +931,9 @@ impl WorldSession {
             snap_next: true,
             last_tick: now,
             motion: Motion::Idle,
+            gear: GEAR_IDLE,
             going: 0.0,
+            fall: Default::default(),
             fallbacks: sequence_fallbacks(&fs_for_tables),
             transitions: sequence_transitions(&fs_for_tables),
             stand_blend_ms: stand_blend_ms(&fs_for_tables),
@@ -1177,7 +1184,7 @@ impl WorldSession {
     /// **PROVISIONAL**: there is no sitting or lying down here yet, one who steers a vehicle runs with any move, and moving is
     /// any motion of the legs but standing.
     pub fn player_motion(&self) -> PlayerMotion {
-        let gear = if let Motion::Move { gear, .. } = self.motion { gear } else { GEAR_IDLE };
+        let gear = gear_of(self.motion);
         let steers = self.steering.is_some() && self.move_input;
         let running = gear == 4 || steers;
         let moving = steers || self.motion != Motion::Idle;
@@ -1499,7 +1506,7 @@ impl WorldSession {
         if let Some(scene) = gfx.scene_mut() {
             self.tick_cinematic(self.world_ready || !self.loading, scene, net, units);
         }
-        self.send_movement(net);
+        self.send_movement(net, units);
         self.send_zone(net, units);
         let _scene_span = crate::frame_profile::span("tick: scene");
         let aspect = gfx.aspect();
@@ -2253,6 +2260,7 @@ impl WorldSession {
         let dead = self.entities.player_death().is_some();
         let (ours, mut drive) = (self.has_control(), self.drive_by);
         let swims = self.swimming.on;
+        self.fall.begin(drive.limits(self.gear, swims, self.dash.full_speed(units)));
         if !swims {
             drive.wading = self.wading(&drive);
         }
@@ -2400,14 +2408,21 @@ impl WorldSession {
             let level = water.reduce(f32::max).filter(|&y| before.position.y >= y - reach);
             let world = WorldTriangles { areas: &self.areas, props: &self.collision };
             let triangles = ride::OverWater { world, level };
+            let went = self.velocity;
             if sliding {
                 // It starts with the velocity the figure had along the ground it came off, less what points into
                 // the face; from a fall, with the fall's.
                 let (n, g) = (self.body.slope, self.body.ground);
                 let rise = if g.y > 1e-3 { -(g.x * self.velocity.x + g.z * self.velocity.z) / g.y } else { 0.0 };
-                let had = self.velocity + Vec3::Y * (rise + self.body.fall_speed);
+                let had = self.velocity + Vec3::Y * (rise + self.body.met.unwrap_or(self.body.fall_speed));
+                if self.slide.is_none() {
+                    self.fall.hit(-had.dot(n));
+                }
                 let mut slide = self.slide.unwrap_or(had - n * had.dot(n));
-                self.mover.slide(&mut self.body, &mut slide, target, dt, &triangles);
+                let pull = drive.weight() + PUSH * slide.x.hypot(slide.z);
+                self.fall.slide(slide, target, pull * n.y * drive.grip, dt);
+                let lost = self.mover.slide(&mut self.body, &mut slide, target, dt, &triangles);
+                self.fall.hit(lost);
                 // Where the slide ends the figure walks or falls on with the speed it had.
                 self.velocity = Vec3::new(slide.x, 0.0, slide.z);
                 self.slide = self.body.sliding.then_some(slide);
@@ -2415,16 +2430,20 @@ impl WorldSession {
                 self.slide = None;
                 let rise = if was_grounded && self.body.grounded { self.rise() } else { self.body.fall_speed };
                 self.mover.advance(&mut self.body, self.velocity * dt, dt, &triangles);
+                let rise = self.body.met.unwrap_or(rise);
                 // Ground it comes down on, or that turns up, takes what of the velocity points into it and leaves
                 // the rest (`FUN_1407b89b0`): a slope that falls away under a landing speeds it up.
                 if self.body.grounded {
                     let (n, had) = (self.body.ground, self.velocity + Vec3::Y * rise);
                     let left = had - n * had.dot(n).min(0.0);
                     self.velocity = Vec3::new(left.x, 0.0, left.z);
+                    self.fall.hit(-had.dot(n));
+                    self.fall.stand(dt);
                 }
             }
             // The client asks at the place the step led to, and drops the step without an answer.
-            if !tile_is_in(&self.areas, &mut self.collision, self.body.position) {
+            let dropped = !tile_is_in(&self.areas, &mut self.collision, self.body.position);
+            if dropped {
                 self.body = before;
             }
             let before = before.position;
@@ -2450,6 +2469,10 @@ impl WorldSession {
                     if v.abs() > m.abs() {
                         *v = m;
                     }
+                }
+                if !dropped {
+                    let stopped = |w: f32, m: f32| w - m.clamp(w.min(0.0), w.max(0.0));
+                    self.fall.hit(stopped(went.x, moved.x).hypot(stopped(went.z, moved.z)));
                 }
             }
         }
@@ -2478,6 +2501,7 @@ impl WorldSession {
         let strafes = self.stance.ready && self.can_strafe != Some(false) && dash.is_none();
         let gears = locomotion::gear_speeds(drive.walk, drive.run);
         let (turn, motion) = ground_motion(ahead, side, target.length(), &gears, strafes);
+        self.gear = gear_of(motion);
         let motion = if !self.body.grounded && !cc.no_move && (jumped || self.motion == Motion::Jump) { Motion::Jump } else { motion };
         let motion = locomotion::dash_start(self.dash.state).map_or(motion, Motion::Dash);
         let held = if moving {
@@ -2579,12 +2603,24 @@ impl WorldSession {
         state | self.dash.state | self.wet()
     }
 
+    /// Tell the server where the player is ([`send_place`](Self::send_place)) and then what they fell on (0x00FB), as the client
+    /// does at the end of a frame's move (`0x1403a62dc`). A ghost falls on nothing.
+    fn send_movement(&mut self, net: Option<&NetHandle>, units: Option<&openstar_lua::Units>) {
+        let Some(net) = net.filter(|_| !self.offline && self.has_control()) else { return };
+        self.send_place(net);
+        let ghost = self.control.zip(units).and_then(|(id, units)| units.get(id)).is_some_and(|u| u.kind == GHOST);
+        if let Some(report) = self.fall.report().filter(|_| !ghost) {
+            log::debug!(target: "move", "fell: {:.4} at {:.2?}", report.value, self.position);
+            net.send(&report);
+        }
+    }
+
     /// Send our position and facing at the server's interval when they
     /// changed (`ClientEntityCommand`, as `headless.rs` does).
-    fn send_movement(&mut self, net: Option<&NetHandle>) {
-        let Some(net) = net else { return };
-        // A frame of an evade dash goes out at once.
-        if self.offline || !self.has_control() || (!self.dash.told && self.last_send.elapsed() < self.interval) {
+    fn send_place(&mut self, net: &NetHandle) {
+        // A frame of an evade dash goes out at once, and so does one that ends a fall.
+        let at_once = self.dash.told || self.fall.is_due();
+        if !at_once && self.last_send.elapsed() < self.interval {
             return;
         }
         // On the ground the real client's velocity follows the slope (its 0x0637 of a ride: 13 to 17 down at 25 along).
@@ -2711,6 +2747,11 @@ fn movement_state(
     state
 }
 
+/// The gear of a unit whose legs do `motion` on the ground or in the water.
+fn gear_of(motion: Motion) -> u8 {
+    if let Motion::Move { gear, .. } = motion { gear } else { GEAR_IDLE }
+}
+
 /// How far the body turns from the facing (radians, positive to the left) and what the legs do on the ground, for a
 /// move of `ahead` (1 forward, −1 back) and `side` (1 right, −1 left) in the facing's frame (`FUN_1405b5070`,
 /// `spec/rules/locomotion.md` §5.2). `strafes` is a figure ready to fight whose model has the strafe sequences: its
@@ -2737,7 +2778,7 @@ fn ground_motion(ahead: i32, side: i32, speed: f32, gears: &[f32; 6], strafes: b
 /// peaks at `height`: the air time is `sqrt(8 h / g)` and the launch `4 h / time`, `sqrt(2 g h)`. The wait from
 /// the last jump (world `+0x70a0`, set when the jump is spent) before the next is half the air time (`* 500` ms).
 fn jump_launch(height: f32, gravity: f32) -> (f32, f32) {
-    let h = height.max(1e-3) / (gravity / 32.0).sqrt();
+    let h = openstar_lua::openstar_rules::fall::jump_rise(height, gravity);
     let airtime = (8.0 * h / gravity).sqrt();
     (4.0 * h / airtime, airtime)
 }

@@ -57,6 +57,11 @@ impl PlayerDash {
         self.now.is_some()
     }
 
+    /// The full speed (m/s) of the one under way, its wait included, which nothing it runs into is hurt by (`0x1403a550a`).
+    pub fn full_speed(&self, units: Option<&Units>) -> Option<f32> {
+        self.now.zip(units).map(|(dash, units)| dash.kind.rates(units.formulas()).speed)
+    }
+
     pub fn stop(&mut self) {
         *self = PlayerDash { demo: self.demo, ..Default::default() };
     }

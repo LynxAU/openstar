@@ -758,9 +758,8 @@ const LEAD: f32 = 0.05;
 /// How near the ground counts as touched (units): the gaps the skin leaves. Ours.
 const TOUCH: f32 = 0.015;
 /// Gravity (m/s²): the controller's default, `DAT_140c44ad0` (`spec/rules/forced-movement.md`), which the jump
-/// also uses (`play::jump_launch`), at gravity multipliers of 1. The fastest fall is **PROVISIONAL**: not traced.
+/// also uses (`play::jump_launch`), at gravity multipliers of 1. Only the drag bounds a fall (`FUN_1407ba940`).
 pub const GRAVITY: f32 = 32.0;
-const TERMINAL_SPEED: f32 = 60.0;
 /// The steepest ground the shape stands on (cosine of 50°): the controller's static friction is `tan 50°`
 /// (`+0x110`, `FUN_1403a25c0`), and ground whose pull along it is more than that times the push into it does not
 /// hold (`FUN_1407ba940`), which is ground steeper than 50°.
@@ -825,6 +824,8 @@ pub struct Body {
     /// had before a crest. The controller keeps one velocity and only takes from it what points into the ground
     /// (`FUN_1407b89b0`), so it carries over an edge and up off a ramp.
     pub lift: f32,
+    /// The vertical speed it had as it met something in the last [`Mover::advance`] off the ground, `None` when it met nothing.
+    pub met: Option<f32>,
 }
 
 impl Mover {
@@ -854,8 +855,9 @@ impl Mover {
         if !body.grounded {
             body.lift = 0.0;
         }
+        body.met = None;
         let wanted = if body.grounded { across + Vec3::Y * along(body.ground) } else { across };
-        let fall = (body.fall_speed - self.gravity * dt).max(-TERMINAL_SPEED);
+        let fall = body.fall_speed - self.gravity * dt;
         // A step goes by the velocity `LEAD` ahead, not by the one it ends with (`FUN_1407bb5f0`): a falling unit is
         // that much lower. The real client's 0x0637 show it: 1.17 m/s more than its velocities in the air, for the
         // 1.2 this gives at its frame rate.
@@ -924,6 +926,11 @@ impl Mover {
             let (landed, hit) = space.slide(at, space.to_dir(Vec3::Y * wanted_fall), false);
             let fell = space.from(landed).y - space.from(at).y;
             at = landed;
+            if hit.is_some() {
+                // Only the part of the step up to there has pulled on it, the caller's part of the pull with it.
+                let part = if wanted_fall != 0.0 { (fell / wanted_fall).clamp(0.0, 1.0) } else { 1.0 };
+                body.met = Some(body.fall_speed + (self.pull * (1.0 - part) - self.gravity) * dt);
+            }
             body.fall_speed = fall;
             let contact = hit.map(|n| space.support(landed, space.to_dir(Vec3::NEG_Y)).unwrap_or(n));
             let contact = contact.map(|n| if n.y > 0.0 { space.footing(landed, n, body.sliding) } else { n });
@@ -980,7 +987,9 @@ impl Mover {
     /// It ends on ground flat enough to stop a slide ([`SLIDING_COS`]; `body.grounded`), or in the air when the
     /// ground falls away, the caller then taking `velocity` on as its walk or its fall. **PROVISIONAL**: one step a
     /// frame where the client takes up to 64, and the shape is kept on the ground by a short sweep into it.
-    pub fn slide(&self, body: &mut Body, velocity: &mut Vec3, target: Vec3, dt: f32, world: &impl TriangleSource) {
+    ///
+    /// Returns how much speed (m/s) ground it came onto took off it at once.
+    pub fn slide(&self, body: &mut Body, velocity: &mut Vec3, target: Vec3, dt: f32, world: &impl TriangleSource) -> f32 {
         let n = body.slope.normalize_or_zero();
         let along = |v: Vec3| v - n * v.dot(n);
         let pull = Vec3::NEG_Y * self.gravity - *velocity * SLIDE_DRAG;
@@ -1012,10 +1021,12 @@ impl Mover {
         let (mut at, _) = space.slide(start, space.to_dir(step), false);
         // Stay on the face over its bumps: a short sweep into it finds the ground under the shape.
         let (landed, hit) = space.sweep_move(at, space.to_dir(-n * probe));
+        let mut lost = 0.0;
         match hit {
             Some(m) if m.y > 0.0 => {
                 at = landed;
                 let m = space.footing(at, m, true);
+                lost = -velocity.dot(m).min(0.0);
                 *velocity -= m * velocity.dot(m);
                 if holds(m.y, true) {
                     (body.grounded, body.sliding, body.slope) = (true, false, Vec3::ZERO);
@@ -1032,6 +1043,7 @@ impl Mover {
             }
         }
         body.position = space.from(at) - Vec3::Y * self.radius.y;
+        lost
     }
 
     /// One step of a swim: move by `step` any way, sliding along what is there, which takes from `velocity` what points

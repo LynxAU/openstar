@@ -137,7 +137,9 @@ impl WorldSession {
             let (next, by) = swim::swim_step(v.to_array(), to, water.carries(), bearing, self.swimming.free, h);
             v = Vec3::from_array(next);
             let world = WorldTriangles { areas: &self.areas, props: &self.collision };
+            let had = v;
             let touched = self.mover.swim(&mut self.body, &mut v, Vec3::from_array(by) * h, &world);
+            self.fall.hit((had - v).length());
             self.swimming.free = if touched { 0.0 } else { self.swimming.free + h };
         }
         self.velocity = Vec3::new(v.x, 0.0, v.z);
@@ -187,6 +189,7 @@ impl WorldSession {
             GEAR_IDLE => Motion::Idle,
             gear => Motion::Move { gear, strafe: None },
         };
+        self.gear = gear_of(motion);
         // The body is along the move, up and down as well.
         self.going = if backs { -to.length() } else { to.length() };
         let held = if moves {

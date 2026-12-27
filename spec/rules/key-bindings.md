@@ -531,6 +531,8 @@ flags into a move `[code]`:
   (`FUN_1407bb5f0`, not read). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
   The player's own shown position is the raw one: the easing of `FUN_140783690` is skipped for the controlled
   unit (`+0xd54`, [`locomotion.md`](locomotion.md) §1.1) `[code]`.
+- **Falls.** What a contact takes off the velocity at once is told to the server when it is more than the unit bears:
+  the state's `+0x90`, [0x00FB](../protocol/0x00FB-FallReport.md). Nothing but the drag bounds the speed of a fall `[code]`.
 - **Roads.** After the gear's speed, `FUN_1403a25c0` multiplies the move by `GameFormula` 1072
   (`0x430`) `datafloat0` (1.12; 1.1 without the row) on foot, or `datafloat01` (1.07) when the controlled unit's
   vtable `+0x20` says it is a vehicle, while the unit's `+0x1778` has bit 0 and it is not in combat (`+0x2ac`

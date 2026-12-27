@@ -63,7 +63,7 @@ very first entry this does not remove the "after 0x019B" rule.
 | C2S | 0x009A / 0x009B / 0x009D / 0x0096 / 0x0099 | derived (0x0096, 0x0099 purpose unknown) | spell cast requests |
 | C2S | 0x0801 CancelCast | derived | stop a running cast |
 | C2S | 0x0097 ActivateTarget, 0x0098 ActivateUnit | derived (0x0098 purpose unknown) | interact with a unit |
-| C2S | 0x00DE Dash, 0x037E Emote, 0x00FB, 0x00FC | derived (0x00FB / 0x00FC meaning candidate only) | movement-related requests |
+| C2S | 0x00DE Dash, 0x037E Emote, 0x00FB, 0x00FC | derived (0x00FB verified, 0x00FC meaning candidate only) | movement-related requests |
 | C2S / S2C | 0x00BF LogoutRequest, 0x00C0 LogoutConfirm / 0x0092 LogoutUpdate | derived | logout countdown |
 | S2C, then C2S | 0x0594 LeaveWorld, 0x07E0 CharacterListRequest | derived | the logout completes: back to the character screen on the same connection |
 | S2C | spell, cooldown, buff, vitals, combat-state, death and combat-log messages | derived, see [_COMBAT.md](_COMBAT.md) | everything a fight needs |

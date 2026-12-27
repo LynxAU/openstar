@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 201 implemented, 6 partial, 179 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 202 implemented, 6 partial, 178 to do (of 386 client → server opcodes; 339 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -46,13 +46,13 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x081D` | SplineKeepAliveQuery | `C2S` | `derived` | [`0x081D-SplineKeepAliveQuery.md`](../spec/protocol/0x081D-SplineKeepAliveQuery.md) |
 | [ ] | `0x0823` | SteamAuthSessionTicket | `C2S` | `derived` | [`0x0823-SteamAuthSessionTicket.md`](../spec/protocol/0x0823-SteamAuthSessionTicket.md) |
 
-## Movement and control  (10/15 done)
+## Movement and control  (11/15 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
 | [ ] | `0x00C3` | StunBreakoutInput | `C2S` | `verified` | [`0x00C3-StunBreakoutInput.md`](../spec/protocol/0x00C3-StunBreakoutInput.md) |
 | [x] | `0x00DE` | Dash | `C2S` | `derived` | [`0x00DE-Dash.md`](../spec/protocol/0x00DE-Dash.md) |
-| [ ] | `0x00FB` | FallReport | `C2S` | `derived` | [`0x00FB-FallReport.md`](../spec/protocol/0x00FB-FallReport.md) |
+| [x] | `0x00FB` | FallReport | `C2S` | `verified` | [`0x00FB-FallReport.md`](../spec/protocol/0x00FB-FallReport.md) |
 | [ ] | `0x00FC` | BelowWorldReport | `C2S` | `derived` | [`0x00FC-BelowWorldReport.md`](../spec/protocol/0x00FC-BelowWorldReport.md) |
 | [x] | `0x015C` | KnockdownBreak | `C2S` | `verified` | [`0x015C-KnockdownBreak.md`](../spec/protocol/0x015C-KnockdownBreak.md) |
 | [ ] | `0x0177` | SetWeaponSheathed | `C2S` | `verified` | [`0x0177-SetWeaponSheathed.md`](../spec/protocol/0x0177-SetWeaponSheathed.md) |

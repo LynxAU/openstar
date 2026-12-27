@@ -38,6 +38,7 @@ DONE = {
     0x00BF,  # LogoutRequest (camp, exit and their cancel)
     0x00C0,  # LogoutConfirm
     0x00F2,  # WorldLoaded
+    0x00FB,  # FallReport
     0x0635,  # ControlAck: net acks every SetControlledUnit
     0x0637,  # ClientUnitCommands (SetPosition / SetRotation)
     0x00D5,  # ClientOptionFlags: after each 0x00F1
