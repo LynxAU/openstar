@@ -816,9 +816,6 @@ this section has the values and the bloom (`FUN_140262400` →
     about 6/255).
   - With both off, the real ocean matches our render without the post chain.
 - **PROVISIONAL** in our port:
-  - Our scene target is RGBA16F, where the client's is 8-bit
-    (`0x1402548bd`, format 0 of `0x140ae8120`) and cuts colours off at 1
-    before the bloom and the grade.
   - The Gaussian tap function `FUN_1408fc7f0` is taken to be `exp(−x²/2σ²)`.
   - The minimum target size (`DAT_140c77768`) is taken to be 1.
   - The block's floats 4, 5, 10–14 and 18–23 are unused by these passes. The

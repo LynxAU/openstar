@@ -4027,6 +4027,9 @@ struct Animator {
     /// Every sequence the model carries (`sequence_id` = `ModelSequence.tbl`
     /// ID), for [`Animator::play`].
     sequences: Vec<openstar_vfs::m3::Animation>,
+    /// The scene's time of day, s, which records of one sequence are picked by, and whether any has hours of its own.
+    hour: u32,
+    has_hours: bool,
     /// The sequences being blended, oldest first; the last is the one
     /// playing. Never empty.
     layers: Vec<Layer>,
@@ -4286,6 +4289,8 @@ impl Animator {
             rest_inverse,
             bind,
             sequences: anims.clone(),
+            hour: backdrop::SCENE_TIME_OF_DAY,
+            has_hours: anims.iter().any(|a| a.hours.0 != a.hours.1),
             // The idle loops whatever its flags say, as it always has here.
             layers: vec![Layer { clip: Clip::new(idle, 0.0, true), since: 0.0, blend_ms: 0.0 }],
             queued: None,
@@ -4501,11 +4506,40 @@ impl Animator {
         }
     }
 
-    /// The model's sequence `id`, one with a length before one that is a single frame, which is held: a mine that lies
-    /// still, an open barrier that shows nothing.
+    /// The model's records of sequence `id` that are for the scene's time of day, or all of them when none is
+    /// (`FUN_1402f6c40`, `spec/rules/model-lights.md` §2.1).
+    fn records(&self, id: u16) -> impl Iterator<Item = &openstar_vfs::m3::Animation> {
+        let of = move |a: &&openstar_vfs::m3::Animation| a.sequence_id == id;
+        let any = !self.has_hours || !self.sequences.iter().filter(of).any(|a| a.is_for(self.hour));
+        self.sequences.iter().filter(move |a| of(a) && (any || a.is_for(self.hour)))
+    }
+
+    /// The model's sequence `id` at this time of day, one with a length before one that is a single frame, which is held:
+    /// a mine that lies still, an open barrier that shows nothing.
     fn sequence(&self, id: u16) -> Option<&openstar_vfs::m3::Animation> {
-        let known = || self.sequences.iter().filter(|a| a.sequence_id == id);
-        known().find(|a| a.end_ms > a.start_ms).or_else(|| known().next())
+        self.records(id).find(|a| a.end_ms > a.start_ms).or_else(|| self.records(id).next())
+    }
+
+    /// Have what goes round follow the scene's time of day, `hour`: when another record of its sequence is for it now, that
+    /// one follows at the end of the round, fading in over its own blend time (`FUN_140472190`). With `at_once`, as the
+    /// first thing it plays, it is in that one already.
+    fn follow_hour(&mut self, hour: u32, now_ms: f32, at_once: bool) {
+        self.hour = hour;
+        let Layer { clip, since, .. } = *self.layers.last().expect("an animator always has a layer");
+        if !self.has_hours || !clip.loops || clip.speed <= 0.0 || self.queued.is_some() {
+            return;
+        }
+        let Some(a) = self.sequence(clip.id).filter(|a| a.start_ms as f32 != clip.start_ms) else { return };
+        if at_once {
+            let clip = self.leg_clip(a, now_ms, true);
+            self.layers = vec![Layer { clip, since: now_ms, blend_ms: 0.0 }];
+            return;
+        }
+        let Some(layer) = self.layers.last_mut().filter(|l| now_ms - since >= l.blend_ms) else { return };
+        let (into, round) = (Clip::into(&clip, now_ms), clip.duration_ms.max(1.0));
+        layer.clip.into_ms -= (into / round).floor() * round;
+        layer.clip.loops = false;
+        self.queued = Some((clip.id, None));
     }
 
     /// Start sequence `id` (which the model carries) with its own loop flag,
@@ -4599,7 +4633,12 @@ impl Animator {
             if let Some((next, blend)) = self.queued.take() {
                 // The next clip begins where the lead-in ended, so its loop phase does not depend on frame time.
                 let end = self.current().ends_at();
+                // Its own sequence again: the record for another time of day ([`Self::follow_hour`]), which goes round too.
+                let round = next == self.current().id;
                 self.start_sequence(next, end.min(now_ms), blend);
+                if let (true, Some(layer)) = (round, self.layers.last_mut()) {
+                    layer.clip.loops = true;
+                }
             }
         }
     }
@@ -6435,6 +6474,8 @@ mod tests {
             bind: vec![Mat4::IDENTITY],
             layers: vec![Layer { clip: Clip::new(&sequences[0], 0.0, true), since: 0.0, blend_ms: 0.0 }],
             sequences,
+            hour: 0,
+            has_hours: false,
             queued: None,
             legs_class: None,
             going: 0.0,
@@ -6574,6 +6615,36 @@ mod tests {
     fn x_at(animator: &mut Animator, now_ms: f32) -> f32 {
         animator.advance(now_ms);
         animator.pose(now_ms)[0].w_axis.x
+    }
+
+    #[test]
+    fn a_stand_follows_the_time_of_day_at_the_end_of_its_round() {
+        // The idle (0) is for the day, and another record of it (30) for the night.
+        let mut lamp = animator();
+        lamp.sequences[0].hours = (9000, 77400);
+        lamp.sequences[3] = openstar_vfs::m3::Animation { sequence_id: IDLE, hours: (77400, 9000), ..lamp.sequences[3] };
+        lamp.has_hours = true;
+        lamp.follow_hour(43200, 100.0, true);
+        assert_eq!(x_at(&mut lamp, 100.0), 0.0);
+        // The night comes in its third round, which it plays to the end at 2997.
+        for now in [2500.0, 2990.0] {
+            lamp.follow_hour(77400, now, false);
+            assert_eq!(x_at(&mut lamp, now), 0.0);
+        }
+        assert!((x_at(&mut lamp, 2997.0 + BLEND / 2.0) - 15.0).abs() < 1e-3);
+        assert_eq!(x_at(&mut lamp, 2997.0 + BLEND), 30.0);
+        // It goes round there, and one first seen by night is in that record at once.
+        lamp.follow_hour(80000, 9000.0, false);
+        assert_eq!((x_at(&mut lamp, 9000.0), lamp.current().loops), (30.0, true));
+        let mut seen = animator();
+        (seen.sequences, seen.has_hours) = (lamp.sequences.clone(), true);
+        seen.follow_hour(0, 0.0, true);
+        assert_eq!(x_at(&mut seen, 0.0), 30.0);
+        // An hour no record is for leaves them all.
+        assert_eq!(seen.records(IDLE).count(), 1);
+        seen.sequences[0].hours = (9000, 10000);
+        seen.sequences[3].hours = (10000, 11000);
+        assert_eq!(seen.records(IDLE).count(), 2);
     }
 
     #[test]

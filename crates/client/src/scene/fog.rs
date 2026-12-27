@@ -256,7 +256,7 @@ mod tests {
         assert_eq!(turn(640.0, 1000.0), 0.0);
         assert!((turn(640.0, 2048.0) - 1.0).abs() < 1e-5);
         assert!((turn(640.0, 1536.0) - 0.51).abs() < 0.01);
-        assert_eq!(FogBlock::new(&SkyFog::default(), Vec3::ZERO, Vec3::ZERO, 640.0, 0.0).horizon, [1.0; 4]);
+        assert_eq!(FogBlock::new(&SkyFog::default(), Vec3::ZERO, Vec3::ZERO, 640.0, 0.0).horizon, [1.0, 1.0, 1.0, 2.0]);
     }
 
     #[test]

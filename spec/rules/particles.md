@@ -1173,9 +1173,6 @@ the narrowing end; the texture blends; the tint and intensity; the soft edge; th
 streaks' colour, length and the way they narrow and fade behind the swords agree by eye; the two were not taken at the
 same moment, so nothing finer is measured. No capture of the client shows a beam or a weapon trail.
 
-**Otherwise than the client**: the random wave takes its three numbers as factors, from 0 to 1, of the sine's whole argument
-(§11.6), and the narrowing's weight is `exp(−50 Δ)`, without the ln 2 (§11.6).
-
 **PROVISIONAL**, where this spec is `[unproven]` or silent:
 
 - No rounding in cross-section 0 (§11.4).

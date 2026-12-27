@@ -471,8 +471,8 @@ its axes at the unit's size, or with `[0xd]` through the model's matrix, so alon
 The three rotations are about Z, then X, then Y, in the model's own axes, each by the column of its name (object `+0x204..+0x20c`;
 `0x14071d84a..0x14071da35`), as in §6.2.
 
-Openstar turns by X, Y, Z in the order of a matrix `Rx · Ry · Rz` (`spell_fx.rs` `place_at`), which differs for the 472 rows of
-type 5 with more than one rotation `[table]`. Not applied there: flag `[0xf]`'s half turn, and the extra offset of the weapon
+Openstar turns so too (`spell_fx.rs` `own_turn`); the order matters for the 472 rows of type 5 with more than one rotation
+`[table]`. Not applied there: flag `[0xf]`'s half turn, and the extra offset of the weapon
 points (attachments 84, 85, 187), which reads the unit's weapon item. **PROVISIONAL**: the unit's size at `+0x12c4` is taken to be
 its model's.
 

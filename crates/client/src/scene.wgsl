@@ -660,7 +660,7 @@ fn model_lights(
 }
 
 // What the client's target keeps of the light passes' sum: it has 8 bits a channel, 1 at most, and the passes are added into it
-// (`spec/rules/post-process.md` §2). Where many lights meet ours, which has no such end, would run away with the bloom.
+// (`spec/rules/post-process.md` §2), before the fog goes over them. Ours would only be cut off after the fog.
 fn light_target(rgb: vec3<f32>) -> vec3<f32> {
     return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 }

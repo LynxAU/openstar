@@ -29,10 +29,10 @@
 //! confirmed with Frida, along with disabling the bloom in the real client,
 //! which visibly dims the planet's ocean haze and the nebula.
 //!
+//! The scene target has 8 bits a channel, as all the others of the chain, so
+//! the scene is cut off at 1 before the bloom and the grade (`0x1402548bd`).
+//!
 //! **PROVISIONAL**:
-//! - The scene target holds values above 1 here. The client's is 8-bit like
-//!   all the others of the chain (`B8G8R8A8_UNORM`, `0x1402548bd`), so the
-//!   scene is cut off at 1 before the bloom and the grade: a departure.
 //! - The Gaussian's tap function (`FUN_1408fc7f0`) is taken to be
 //!   `exp(−x²/2σ²)`, and the bilinear pair offsets are the standard ones.
 //!
@@ -53,8 +53,8 @@ use crate::scene::texture_barrier;
 const SHADER_WGSL: &str = include_str!("post.wgsl");
 const FXAA_WGSL: &str = include_str!("fxaa.wgsl");
 
-/// The offscreen target the 3D scene is drawn into.
-pub const SCENE_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+/// The offscreen target the 3D scene is drawn into (format 0 of the table at `0x140ae8120`).
+pub const SCENE_FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
 /// The bloom chain's targets.
 const BLOOM_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 /// The graded frame before the smoothing and the copy (the client's +0x670 and +0x678).

@@ -463,6 +463,26 @@ fn the_wave_fades_toward_its_ends() {
     assert_eq!(born(7), born(7));
     assert_ne!(born(7), born(8));
     assert!((0..100).all(|b| born(b).abs() <= 2.0));
+    // Each of its sines is turned by itself, so it does not vanish with the argument.
+    let still = Wave { turned: 0.0, ..random };
+    assert!((0..100).all(|born_ms| still.at(&Section { born_ms, ..Section::default() }, 1.0) > 0.0));
+}
+
+#[test]
+fn a_narrowing_halves_in_a_fiftieth_of_a_second() {
+    let mut play = Play::new(effect(Ribbon { flags: Ribbon::FLAG_NARROWS, ..trail() }));
+    play.step(0, Vec3::ZERO);
+    play.step(20, Vec3::X);
+    let strip = play.strip().unwrap();
+    // Seen square on it is as wide as it is made; half of what the last section, seen end on, lacked is left after 20 ms.
+    let s = Section { width: 2.0, direction: Vec3::X, remaining: 480, ..Section::default() };
+    let half = |last| {
+        let [a, _, b, _] = strip.facing(&s, Vec3::Z * 100.0, 0.0, &mut Some((0.0, last)));
+        a.distance(b) / 2.0
+    };
+    assert!((half(480) - 0.0).abs() < 1e-5);
+    assert!((half(500) - 0.5).abs() < 1e-5);
+    assert!((half(520) - 0.75).abs() < 1e-5);
 }
 
 #[test]

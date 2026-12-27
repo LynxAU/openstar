@@ -153,9 +153,16 @@ its dynamic list whose switch (`+0xBC`, vtable `+0x160`) is on. It is a multiply
 the G-buffer's o2 (decal kind 13): the texture's alpha takes from the baked sunlight and its red from the ambient
 light, over the box of the model's stand (sequence 150), half a unit larger each way.
 
-The world's units never have it: every call that creates one passes 0 for the switch, and no call that turns it on
-for a unit was found. The only ones that set it to 1 are a UI model's (`FUN_140726ec0`) and the fortune chest's
-(`FUN_1407893a0`). **PROVISIONAL**: found by scanning the calls, not by a capture.
+**With `draw.shadows` off the world's units have it** `[capture]`: in pictures of the client of 2026-12-27 with the
+variable false (world 22, near -2610 -744 -4057), a soft dark patch lies on the ground under the player's mount, a creature
+and a bundle the server put there. The ground under the mount has a mean colour of (13, 27, 21), beside it (31, 65, 42). The
+units are dark too: the bundle is (31, 38, 33) where Openstar, which leaves the sun on it, has (97, 83, 55), and a creature's
+yellow cap (76, 86, 50) against (149, 130, 66). The decal's box holds the unit's own pixels as well, so what it takes from the
+baked sunlight would be taken from the unit. **PROVISIONAL**: that this is the cause was not traced.
+
+What turns it on for a unit is not read. Every call that creates one passes 0 for the switch, and the only ones found
+that set it to 1 are a UI model's (`FUN_140726ec0`) and the fortune chest's (`FUN_1407893a0`), by a scan of the calls; the
+variable has to come in elsewhere.
 
 ## 7. Checked against the real client
 
@@ -173,5 +180,6 @@ edges are as soft. The server's time of day in those captures is not known.
 - What is drawn into the map is only what can shadow something read back (the receivers' sphere drawn out toward the
   light); the client draws all the map holds. The picture is the same.
 - Units and terrain are drawn into the map without back-face culling, and props with it, as in our colour pass.
-- Not built: the blob, the camera's own occlusion query. Spell effects' models do not cast.
+- Not built: the blob, so with `draw.shadows` off units stand in full sun on shaded ground and have no patch under them (§6);
+  the camera's own occlusion query. Spell effects' models do not cast.
 - The PreGame scenes have no shadow map. **PROVISIONAL**: not read whether the client's do.
