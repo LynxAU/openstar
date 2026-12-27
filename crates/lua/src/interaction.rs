@@ -49,7 +49,19 @@ use openstar_wire::{
 
 use crate::activation::{rows, ActivationRow, Handler, KIND_PINATA_LOOT, NONE};
 use crate::ui_event::EventArg;
+use openstar_rules::faction::{HOSTILE, NEUTRAL};
 use crate::unit::{units, ClientRequest, Units};
+
+/// The attack cursor of a class (`GameLib.CodeEnumClass`); the Engineer and the Stalker have none of their own.
+fn attack_cursor(class: u32) -> &'static str {
+    match class {
+        1 => "AttackWarrior",
+        3 => "AttackESPer",
+        4 => "AttackMedic",
+        7 => "AttackSpellslinger",
+        _ => "Attack",
+    }
+}
 
 /// The interaction type for none (`0x140c48150` entry 101).
 pub const END_INTERACTION: u8 = 0x65;
@@ -449,6 +461,31 @@ impl Units {
     /// Whether the edges of the player and `unit` are that far apart (`FUN_1403ad690`).
     fn in_reach(&self, unit: u32, (min, max): (f32, f32)) -> bool {
         self.edge_distance(unit).is_some_and(|d| (min <= 0.0 || d >= min) && d <= max)
+    }
+
+    /// The cursor's name for the unit under the mouse, `None` for the world's own: its row's, with `Inactive` after it out
+    /// of the row's reach (the table's second name, `+0x28`), else the player's class's attack cursor over a unit
+    /// they would attack.
+    ///
+    /// **PROVISIONAL**: that the second name is always the first with `Inactive` is read off `ApolloCursors.xml`, which has
+    /// every row's cursor in such a pair, and row 38's names. Which units have the attack cursor is taken from the mouse's
+    /// context bits ([`Units::input_context`]): a hostile one, and a neutral one that offers nothing; here also only
+    /// living ones. That the class picks among the `Attack*` cursors is taken from their names alone.
+    pub fn mouse_over_cursor(&self) -> Option<String> {
+        let (player, unit) = (self.player()?, self.mouse_over());
+        let u = self.get(unit).filter(|_| unit != 0)?;
+        let row = self.primary_activation(unit);
+        if !row.cursor.is_empty() {
+            let inactive = if self.in_reach(unit, self.reach(unit, row)) { "" } else { "Inactive" };
+            return Some(format!("{}{inactive}", row.cursor));
+        }
+        let attacks = match self.disposition(player, unit) {
+            HOSTILE => true,
+            NEUTRAL => row.id == NONE,
+            _ => false,
+        };
+        let class = self.get(player).map_or(0, |p| p.class_id);
+        (attacks && !u.dead).then(|| attack_cursor(class).to_owned())
     }
 
     /// `FUN_14039d2c0(world, unit)`: acts on `unit` by its row, in reach; out of it the character sets off toward the

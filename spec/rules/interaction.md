@@ -51,7 +51,7 @@ row that currently stands for the unit, the last row (101, no name) when it offe
 | `+0x05..+0x0d` | u8 each | flags, the nine digits in the table below, in order. `+0x05` (first): the row also serves a dead unit, and `+0x06` (second) one hostile to the player (§1.3). `+0x08` (fourth): the unit pulses, and `+0x0a` (sixth): it may be outlined ([unit-highlight.md](unit-highlight.md)). `+0x09` (fifth digit): out of range, the player is sent toward the unit instead of failing (§3). `+0x0b` (seventh): the row shows an overhead icon (`FUN_140478fd0`). `+0x0c` (eighth): the row belongs to a path: its icon model is the player's path's, and so is the end of its name on the maps ([minimap-markers.md](minimap-markers.md) §1). `+0x0d` (ninth): `FUN_1403dd1c0(world, unit)` runs after a successful activation. `+0x07` (third) shows the callout (`FUN_1404792b0`) |
 | `+0x10` | f32 | the range in metres; 0 or less means 5 |
 | `+0x18` | wchar* | the overhead icon model (`UI\Interface\Overheads\...`) |
-| `+0x20`, `+0x28` | wchar* | the cursor's name in range and out of range |
+| `+0x20`, `+0x28` | wchar* | the cursor's name in range and out of range ([mouse-cursors.md](mouse-cursors.md) §3) |
 | `+0x30` | u32 | the prompt's text id, unless the creature row gives its own (`Creature2` at `def + 0x134`) |
 | `+0x38` | wchar* | the name `Unit:GetActivationState` uses |
 | `+0x40` | fn | the handler, `handler(unit, row)`; none means the row cannot be acted on |

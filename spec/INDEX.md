@@ -92,6 +92,7 @@ Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDE
 | [`rules/progress-bar.md`](rules/progress-bar.md) | The Progress Bar (Apollo.ProgressBar) | `derived` | 137 | 24 |  |  |
 | [`rules/buff-windows.md`](rules/buff-windows.md) | The Buff Windows (BuffContainerWindow and BuffWindow) | `derived` | 85 | 19 |  | `0x0802` |
 | [`rules/ui-controls.md`](rules/ui-controls.md) | UI Controls (which button is checked, and the colours of labels, prompts, rows and markup) | `partial` | 78 | 5 |  |  |
+| [`rules/mouse-cursors.md`](rules/mouse-cursors.md) | Mouse Cursors (which picture the mouse has over the UI, the world and its units) | `partial` | 78 | 5 |  |  |
 | [`rules/vehicles.md`](rules/vehicles.md) | Client Vehicle, Mount, Seat, Vehicle Bar, and L1–20 Vehicle Quest Rules (Including World 3460 Novice Tutorial) | `derived` | 611 | 90 | ActionBarShortcutSet.tbl, Challenge.tbl, Cinematic.tbl ... | `0x0096`, `0x00FB`, `0x00FC`, `0x0100`, `0x016B`, `0x016C` ... |
 | [`rules/camera.md`](rules/camera.md) | The Player's Camera in the World | `derived` | 131 | 14 |  |  |
 | [`rules/generic-unlocks.md`](rules/generic-unlocks.md) | Generic Unlocks | `derived` | 111 | 19 | GenericUnlockEntry.tbl, GenericUnlockSet.tbl, Item2.tbl | `0x0400`, `0x0981`, `0x0982`, `0x0983`, `0x0984`, `0x0985` |

@@ -19,6 +19,7 @@ mod clutter;
 mod collision;
 mod config;
 mod costume;
+mod cursor;
 mod customize_dump;
 mod drive;
 mod dye;
@@ -292,6 +293,8 @@ struct App {
     world_input: world_input::WorldInput,
     /// The cursor is hidden while a mouse look holds it.
     cursor_hidden: bool,
+    /// The game's cursors, one of which the window has.
+    cursors: cursor::Cursors,
     /// `OPENSTAR_AUTO_LOGIN=<character index or name>`: log in with
     /// `OPENSTAR_EMAIL` / `OPENSTAR_PASSWORD` at startup and enter the world
     /// with that character, for captures of the live in-game UI.
@@ -382,6 +385,7 @@ impl App {
             tables_load,
             world_input: world_input::WorldInput::new(),
             cursor_hidden: false,
+            cursors: cursor::Cursors::default(),
             auto_login: None,
             auto_enter: None,
             entering: None,
@@ -869,6 +873,9 @@ impl App {
                     tint: gfx.scene_mut().map_or([1.0; 3], |s| s.world_map_tint()),
                 });
                 game.tick(session.position(), session.player_zone());
+                if let Some(at) = self.lua.held_mouse() {
+                    session.hold_cursor(at);
+                }
                 // The unit under the cursor and the context the bindings are looked up with this frame.
                 if let Some(window) = self.window.as_ref() {
                     let size = window.inner_size();
@@ -1103,7 +1110,17 @@ impl App {
                 }
             }
         });
+        let overlay_cursor = full_output.platform_output.cursor_icon;
         egui_state.handle_platform_output(window, full_output.platform_output);
+        // A movie's cursor is `UI\Cursors\Point.tex` (`spec/rules/movies.md`).
+        let cursor = match &self.cinematic {
+            Some(_) => openstar_lua::openstar_ui::cursor::DEFAULT.to_owned(),
+            None => self.lua.cursor(),
+        };
+        if let Some(fs) = &self.vfs {
+            let res = self.lua.resources().borrow();
+            self.cursors.show(event_loop, window, fs, &res.cursors, &cursor, overlay_cursor);
+        }
         let ppp = full_output.pixels_per_point;
         let primitives = self.egui_ctx.tessellate(full_output.shapes, ppp);
         drop(egui_span);
@@ -1134,11 +1151,22 @@ impl App {
             play::cutscene::draw(interface, &o, size, text, &mut self.lua.resources().borrow_mut())
         });
         let render_span = frame_profile::span("render");
+        let mut with_cursor = DrawList::default();
         let result = self.lua.with_draw_data(|list, atlas| {
             let ui = match movie_list.as_ref().or(loading.as_ref()).or(overlay.as_ref()) {
                 Some(over) => Some((over, atlas)),
                 None if scene_only || (in_world && !ingame_ui) => None,
                 None => Some((list, atlas)),
+            };
+            // The system draws the window's cursor, which no capture has: draw it where `OPENSTAR_MOUSE` holds it.
+            let held = self.lua.held_mouse().filter(|_| gfx.captures() && !self.cursor_hidden);
+            let ui = match (ui, held) {
+                (Some((list, atlas)), Some(at)) => {
+                    with_cursor = list.clone();
+                    self.cursors.draw(&mut with_cursor, at, (size.width as f32, size.height as f32));
+                    Some((&with_cursor, atlas))
+                }
+                (ui, _) => ui,
             };
             gfx.render(window, ppp, &primitives, &full_output.textures_delta, ui, &movie_views)
         });
@@ -1642,6 +1670,7 @@ impl ApplicationHandler for App {
                 }
                 self.draw_frame(event_loop)
             }
+            WindowEvent::CursorEntered { .. } | WindowEvent::CursorLeft { .. } => self.cursors.forget(),
             WindowEvent::Focused(focused) => {
                 if let Some(sound) = self.sound.as_mut() {
                     sound.set_focused(focused);

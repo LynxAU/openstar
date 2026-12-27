@@ -27,6 +27,7 @@ pub mod buff;
 mod builtin_colors;
 pub mod color;
 pub mod costume;
+pub mod cursor;
 pub mod draw;
 pub mod drag;
 pub mod fade;

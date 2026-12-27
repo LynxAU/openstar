@@ -112,6 +112,18 @@ pub struct WindowTemplate {
     pub blank_button: Option<String>,
     pub check_button: Option<String>,
     pub radio_button: Option<String>,
+    pub cursors: TemplateCursors,
+}
+
+/// The names of the cursors over a window ([`crate::cursor`]): `DefaultCursor`, and over the sizing handles
+/// `ResizeNSCursor`, `ResizeEWCursor`, `ResizeNESWCursor` and `ResizeNWSECursor` (`FUN_1400d1710`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TemplateCursors {
+    pub default: Option<String>,
+    pub ns: Option<String>,
+    pub ew: Option<String>,
+    pub nesw: Option<String>,
+    pub nwse: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -194,6 +206,13 @@ impl Templates {
                     blank_button: auto("BlankButton"),
                     check_button: auto("CheckButton"),
                     radio_button: auto("RadioButton"),
+                    cursors: TemplateCursors {
+                        default: sprite("DefaultCursor"),
+                        ns: sprite("ResizeNSCursor"),
+                        ew: sprite("ResizeEWCursor"),
+                        nesw: sprite("ResizeNESWCursor"),
+                        nwse: sprite("ResizeNWSECursor"),
+                    },
                 },
             );
             n += 1;

@@ -1525,6 +1525,11 @@ impl WorldSession {
         self.hold_delay.is_some() && self.casts.demo_began().is_none()
     }
 
+    /// `OPENSTAR_MOUSE` holds the cursor at `at`, for the unit under it.
+    pub fn hold_cursor(&mut self, at: (f32, f32)) {
+        self.cursor = Some((f64::from(at.0), f64::from(at.1)));
+    }
+
     /// The cursor, for the camera drag. Returns whether the event was used.
     pub fn window_event(&mut self, event: &WindowEvent) -> bool {
         match event {
