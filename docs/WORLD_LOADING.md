@@ -671,26 +671,33 @@ dropped where the shape would slide by the same frictions, with 45° only for on
 - `m3::CollisionMesh` reads slot 0x490 (all records). The kd-tree walk
   visits the sides of each split that the query box reaches. A model collides by its
   first record, with every tree enabled: geoset visibility is not tracked.
-- A prop of a `.dgn` whose details name a sequence (kind 5,
+- A prop whose details name a sequence (kind 5,
   `spec/rules/structure-dgn.md` §4.2) stands in it, with the mesh that goes with it by slot 0x4A0
   (`world::prop_key`); the tutorial's docking bay has its gate open that way.
-  A prop that is a door to a unit (`spec/rules/doors-and-barriers.md`) collides while it is shut
-  (`CollisionWorld::set_doors`), but keeps the mesh it has.
+  This goes for the props of the `.area` files as for those of a building's dressing (`world::placed_key`): 14,932 of
+  their records name a sequence, 9,360 of them 1120. A state of one frame counts too, as the open airlocks have.
+  A prop that is a door to a unit collides while it is shut, with the mesh of its shut state, and not while it is open
+  (`CollisionWorld::set_bound`, `spec/rules/doors-and-barriers.md` §6).
 - `CollisionWorld` holds the props of the loaded tiles, and the sectors and props of the buildings they place,
   bucketed on a 32-unit grid once their model has arrived. Terrain triangles come from the
   loaded cells' quad fans, with holes skipped. Units are not collided with.
 - `Mover` follows the traced shape, the 64-slide limit, the step height, the step's threshold, gravity and the slopes
   that hold. Nothing sticks a unit to the ground: it flies off what falls away faster than it would fall. The following
   are ours (**PROVISIONAL**):
-  - the player's box, 0.8 wide and 1.8 high where the client's is 1.6 and 2.6 (above), but on a hoverboard the
-    client's;
-  - the fastest fall, 60 u/s;
-  - a face steeper than 75° stops a walk as a wall; one between that and 50° is run up as a slide;
-  - a step must land on a walkable face, judged by the face's slope and not
-    the rounded edge contact. Its threshold is at least 0.2;
+  - a face steeper than 75° stops a walk as a wall; one between that and what holds is run up as a slide;
+  - an edge holds the shape as the face behind it does, not as steep as the round shape touches it, on the ground and
+    where a step lands. Which of the two the client's contact planes give (`FUN_1407b74e0`) was not read. A step's
+    threshold is at least 0.2 for that, or a run would climb ledges of 1.6 m. So the player steps up 0.9 m at a run from any side, 1 m head on; by
+    the other reading it would be 0.25 m always, 0.5 m now and then (60 frames a second) and no more;
   - what counts as touching the ground: within 0.015;
   - it rests when it is wedged between steep faces;
   - a 0.005 skin distance, and a push out of triangles it starts inside.
+- **How high it stands.** On a slope of angle `t` the lowest point of the shape, which is the unit's place, lies
+  `sqrt(b² + a² tan² t) - b` over the ground under its middle (`a` 0.8, `b` 1.3): 1 cm at 12°, 3 at 19°. The real client's
+  player stands some 5 cm higher than that `[measured]`, at three places of world 22 where ours stands about 1 cm higher
+  (2026-12-27): y -728.410 for our -728.450 at (-2633.07, -4108.93) on 12°, -728.322 for -728.357 at (-2624.96, -4111.94)
+  on 19°, -733.291 for -733.326 at (-2626.00, -4091.59) on 14°. The rest is the same on every slope, so it is not the
+  shape's; where it comes from is not known (**PROVISIONAL**: none is added).
 - `play.rs` holds the player still while the tile under it has not loaded,
   and resets the body when the server moves it.
 - Checked offline at Everstar Grove (`OPENSTAR_WORLD="990 -771.823

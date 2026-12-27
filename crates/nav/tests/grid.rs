@@ -244,13 +244,13 @@ fn a_straight_walk_crosses_exactly_the_cells_of_its_line() {
 
 #[test]
 fn a_ledge_is_climbed_to_a_third_of_the_height_and_a_slope_to_50_degrees() {
-    // a platform of `h` over [40, 60] x [0, 96], its front face standing at x = 40: the mover steps up 0.6 m, no more
+    // a platform of `h` over [40, 60] x [0, 96], its front face standing at x = 40: the mover steps up 0.87 m, no more
     let reaches = |tris: &[[f32; 9]], goal: [f32; 3]| {
         let nav = Nav::from_bytes(bake_synthetic(3, 10.0, tris).0).unwrap();
         let mut s = Search::new(50_000);
         s.cells(&nav, &Query::new([20.5, 10.0, 45.5], goal), &()) == Found::Full
     };
-    for (h, climbs) in [(0.5, true), (0.8, false), (1.1, false)] {
+    for (h, climbs) in [(0.5, true), (0.8, true), (1.1, false)] {
         for x in [40.0, 40.3] {
             let tris = closed_box(x, 0.0, 60.0, 96.0, 8.0, 10.0 + h);
             assert_eq!(reaches(&tris, [50.5, 10.0 + h, 45.5]), climbs, "a ledge of {h} m at {x}");

@@ -232,4 +232,4 @@ calls `FUN_1403c93a0`: the `WorldLocation2` row (`radius` `+0x04`, `position0..2
   `Units::apply_zone_exploration`. `IsInLocation` answers false without a player, where the client would read
   through a null player.
 - **PROVISIONAL:** the order of a world's zones in the shared index is taken as `ID` order: how `FUN_140446360` fills
-  the list at `+0x70` is not read. `rtZoneRewardTrack` is not set. The native returns nothing without a player unit.
+  the list at `+0x70` is not read. The native returns nothing without a player unit.

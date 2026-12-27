@@ -46,13 +46,16 @@ fn duration(a: &Animation) -> f32 {
 
 impl PropPlay {
     /// Sequence 1118 (`AP_State0_Idle`), which a placed prop plays (its `+0x16c`, set at `0x1403759e1` and played by
-    /// `FUN_140379330`), if the model has it, else 150 (`DefaultStand`), else its first looping sequence; `None` for a
-    /// model with none that has a length. **PROVISIONAL**: a model without 1118 goes on to the entry its lookup table
-    /// names (`0x1402f6cd4`), which is not read.
+    /// `FUN_140379330`), if the model has it, else 150 (`DefaultStand`), else its first looping sequence, else the one frame
+    /// 1118 or 150 is, as an open door's can be. **PROVISIONAL**: a model without 1118 goes on to the entry its lookup
+    /// table names (`0x1402f6cd4`), which is not read; and one of a single frame, which the client holds, comes last here.
     pub(super) fn of(model: &Model) -> Option<PropPlay> {
         PropPlay::sequence(model, STATE_0).or_else(|| PropPlay::sequence(model, STAND)).or_else(|| {
             let long = model.animations.iter().find(|a| a.loops() && a.end_ms > a.start_ms)?;
             PropPlay::sequence(model, long.sequence_id)
+        }).or_else(|| {
+            let still = [STATE_0, STAND].into_iter().find_map(|id| model.animations.iter().find(|a| a.sequence_id == id))?;
+            Some(PropPlay::window(still.start_ms, 0))
         })
     }
 
@@ -181,6 +184,15 @@ mod tests {
         p.advance(9999.0, 43200);
         assert_eq!(p.layers(3434.0), [(6733.0, 1.0)]);
         assert_eq!(p.track_time(3434.0), 6733.0);
+    }
+
+    #[test]
+    fn a_door_of_one_frame_is_held_in_it() {
+        let one = |sequence_id, at, flags| Animation { sequence_id, flags, start_ms: at, end_ms: at, ..Animation::default() };
+        let door = Model { animations: vec![one(1109, 33, 0), one(STAND, 5367, 1)], ..Model::default() };
+        let p = PropPlay::of(&door).unwrap();
+        assert_eq!([0.0, 9000.0].map(|t| p.layers(t)), [[(5367.0, 1.0)], [(5367.0, 1.0)]]);
+        assert!(PropPlay::of(&Model { animations: vec![one(1109, 33, 0)], ..Model::default() }).is_none());
     }
 
     #[test]

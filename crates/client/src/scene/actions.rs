@@ -536,9 +536,10 @@ pub(crate) fn pick_variant<'a, I: Iterator<Item = &'a openstar_vfs::m3::Animatio
 }
 
 impl Animator {
-    /// The variant of sequence `id` that `seed` picks, each as likely as its weight (`FUN_1402f6c40`).
+    /// The variant of sequence `id` that `seed` picks of those for this time of day, each as likely as its weight
+    /// (`FUN_1402f6c40`).
     pub(super) fn variant(&self, id: u16, seed: u16) -> Option<&openstar_vfs::m3::Animation> {
-        pick_variant(|| self.sequences.iter().filter(move |a| a.sequence_id == id && a.end_ms > a.start_ms), seed)
+        pick_variant(|| self.records(id).filter(|a| a.end_ms > a.start_ms), seed)
     }
 
     /// Work out how strongly `classes` hold each bone, the ones not known yet.
@@ -707,6 +708,8 @@ mod tests {
             bind: vec![Mat4::IDENTITY; 3],
             layers: vec![Layer { clip: Clip::new(&sequences[0], 0.0, true), since: 0.0, blend_ms: 0.0 }],
             sequences,
+            hour: 0,
+            has_hours: false,
             queued: None,
             legs_class: None,
             going: 0.0,

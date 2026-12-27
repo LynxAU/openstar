@@ -78,8 +78,8 @@ A press-hold or charge-release spell (cast methods 2, 6 and 7) goes through `FUN
 holds it, the global cooldown its own press began does not refuse it. Held means that the spell has an entry in the map
 at `world + 0x1588` (`0x1403bf980`), which is the map of the spell thresholds: `0x0816-SpellThresholdStart.md` makes the
 entry and `0x0814-SpellThresholdClear.md` takes it away. On the real client a held Soothe keeps its white key while the
-other keys turn red (real-client capture of 2026-12-26). **PROVISIONAL** in Openstar: `is_held` (`action_bar.rs`) takes
-the spell of the cast in progress for the held one and does not ask for its threshold entry (`spell_threshold.rs`).
+other keys turn red (real-client capture of 2026-12-26). Openstar: `is_held` (`action_bar.rs`) asks the
+threshold map of `spell_threshold.rs`.
 
 The longest of them is compared with the queue: longer refuses, no longer (equal included) can be queued. The refusal
 is the last kind of the table that is running, not the longest.

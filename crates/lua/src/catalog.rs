@@ -178,6 +178,15 @@ pub fn unimplemented(lua: &Lua, lib: &'static str, name: &'static str, addr: u64
     })
 }
 
+/// Takes `lib.name` out of the state's [`UnbuiltNatives`]: a native that the host installs after the libraries are
+/// registered, over the error [`unimplemented`] made for it.
+pub(crate) fn built(lua: &Lua, lib: &str, name: &str) {
+    if let Some(u) = lua.app_data_ref::<UnbuiltNatives>() {
+        let full = format!("{lib}.{name}");
+        u.0.borrow_mut().retain(|n| *n != full);
+    }
+}
+
 /// Constants a registration function names after the rows of a game table: `[prefix .. name] = ID` for every row
 /// of `table` the client keeps, set on the library or on its sub-table `sub`.
 #[derive(Debug)]

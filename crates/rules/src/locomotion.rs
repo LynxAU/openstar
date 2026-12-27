@@ -145,6 +145,17 @@ pub fn road_factor(formulas: &crate::Formulas, rides: bool) -> f32 {
     if rides { formulas.float(1072, 1, 1.1) } else { formulas.float(1072, 0, 1.1) }
 }
 
+/// The bits of the ground's flags that take from the gravity of a unit over it, and how much of it each does.
+const LOW_GRAVITY: [(u8, f32); 2] = [(0x02, 0.25), (0x04, 0.5)];
+
+/// The share of its gravity a unit keeps over ground with these flags, the byte of the terrain's zone map
+/// (`FUN_1403a25c0`, `0x1403a45a2`; unit `+0x1778`): all of it but on low-gravity ground, as on Halon Ring.
+///
+/// **PROVISIONAL**: that both bits together leave a quarter, which is what adding up the modifiers gives.
+pub fn ground_gravity(flags: u8) -> f32 {
+    1.0 - LOW_GRAVITY.iter().filter(|(bit, _)| flags & bit != 0).map(|(_, less)| less).sum::<f32>()
+}
+
 /// What the run of a unit with no `Creature2DisplayInfo` row is multiplied by while it is in stealth (`FUN_1405b4780`,
 /// `GameFormula` 747): `datafloat0` for a player or a ghost, `datafloat01` for any other. Its walk is its race's.
 pub fn stealth_factor(formulas: &crate::Formulas, player: bool) -> f32 {

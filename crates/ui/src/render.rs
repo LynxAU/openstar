@@ -142,7 +142,7 @@ impl WindowTree {
             text_rect = text_rect.inset(b.text_margin.0, b.text_margin.1, b.text_margin.0, b.text_margin.1);
         }
         if w.class == "ActionBarButton" && !w.shortcut_icon.is_empty() {
-            let held = self.hover == Some(id) && self.shortcut_pressed.iter().any(|p| p.0 == id);
+            let held = self.hover == Some(id) && self.shortcut_pressed.iter().any(|p| p.id == id);
             let hovered = self.hover == Some(id);
             draw_shortcut_icon(w, res, opacity, t, (held, hovered), self.time, &own_clip, out);
             draw_shortcut_count(w, res, opacity, t, &own_clip, out);

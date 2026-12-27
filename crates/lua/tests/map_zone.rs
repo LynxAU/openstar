@@ -152,6 +152,25 @@ fn eval(rt: &LuaRuntime, code: &str) -> String {
 }
 
 #[test]
+fn a_zone_table_carries_its_own_or_a_parents_reward_track() {
+    let mut top = zone(1, 0, 100, (100, 100), (120, 120));
+    top.reward_track = 16;
+    let child = zone(2, 1, 101, (105, 105), (110, 110));
+    let bare = zone(3, 0, 300, (200, 200), (210, 210));
+    let zones = MapZones::new(vec![top, child, bare], HashMap::from([(1, 0)]), HashMap::from([(WORLD, 0)]));
+    let world_zones = HashMap::from([
+        (101, ZoneRow { name: "Small".into(), parent: 100, ..ZoneRow::default() }),
+        (300, ZoneRow { name: "Far".into(), parent: 0, ..ZoneRow::default() }),
+    ]);
+    let (rt, units) = runtime(Units::new(Formulas::from_rows([])).with_world_zones(world_zones).with_map_zones(zones));
+    let track = "local t = GameLib.GetCurrentZoneMap() return t.id, type(t.rtZoneRewardTrack)";
+    place(&units, (106, 106), 101);
+    assert_eq!(eval(&rt, track), r#"Integer(2) String("userdata")"#);
+    place(&units, (205, 205), 300);
+    assert_eq!(eval(&rt, track), r#"Integer(3) String("nil")"#);
+}
+
+#[test]
 fn the_native_returns_the_zone_table() {
     let (rt, units) = runtime(units(0));
     place(&units, (106, 106), 101);

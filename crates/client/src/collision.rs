@@ -20,13 +20,12 @@
 //!   (`FUN_1407ba850`). Steps: rise by a third of the height (⅔ of the
 //!   vertical radius), move, come back down (`FUN_1407ba0d0`).
 //!
-//! Gravity ([`GRAVITY`]) and the slopes that hold (50°, and 45° once sliding, [`WALKABLE_COS`]) are the controller's
-//! (`spec/rules/key-bindings.md` §6.7).
+//! Gravity ([`GRAVITY`]) and the frictions that hold the shape on a slope ([`Friction`]: at gravity 32 up to 50°, and 45°
+//! once sliding) are the controller's (`spec/rules/key-bindings.md` §6.7).
 //!
-//! What is ours: the box on foot, smaller than the client's (`play::PLAYER_HALF_WIDTH`, issue #671); a step judged by
-//! the slope of the face it lands on, with a floor under its threshold ([`STEP_MIN_RATIO`]); and (**PROVISIONAL**, not
-//! traced) the terminal speed, the skin distance, and the push out of triangles the shape starts inside. Other units
-//! are not collided with.
+//! What is ours (**PROVISIONAL**, not traced): how an edge holds the shape, with a floor under a step's threshold
+//! ([`STEP_MIN_RATIO`]), the skin distance, and the push out of triangles the shape starts inside. Other units are not
+//! collided with.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -74,16 +73,25 @@ pub fn heaviest(surfaces: [u32; 4], weights: [f32; 4]) -> u32 {
 /// Side of the grid the placed props are bucketed on.
 const GRID: f32 = 32.0;
 
-/// What a placed thing collides by, with its bounds: a model's collision mesh (its first record) or a structure's
-/// sector.
+/// What a placed thing collides by, with its bounds: a model's collision mesh (its first record, that of the state it is
+/// placed in) or a structure's sector.
 struct PropMesh {
     /// What a mover collides with.
     mesh: Option<Shape>,
+    /// What it does with a shut door, where that is another: the mesh of `AP_State0_Idle`, of a model placed open.
+    shut: Option<Shape>,
     /// What the camera is kept out of and what is stepped on: a model's drawn triangles ([`Drawn`]); a sector has all in
     /// one.
     drawn: Option<Arc<Drawn>>,
     min: Vec3,
     max: Vec3,
+}
+
+impl PropMesh {
+    /// What a mover collides with, where a door unit that is shut or not (`door`) stands for the prop.
+    fn shape(&self, door: Option<bool>) -> Option<&Shape> {
+        self.shut.as_ref().filter(|_| door == Some(true)).or(self.mesh.as_ref())
+    }
 }
 
 enum Shape {
@@ -288,9 +296,12 @@ struct PlacedProp {
     path: String,
     world: Mat4,
     inverse: Mat4,
-    /// Whether a mover collides with it, and whether the camera is kept out of it.
+    /// Whether a mover collides with it, and whether the camera is kept out of it: at first as its placement's flags say,
+    /// then as the unit that stands for it has it ([`CollisionWorld::set_bound`]).
     solid: bool,
     seen: bool,
+    /// Whether the door unit that stands for it is shut; `None` without one.
+    door: Option<bool>,
     flags: u32,
     /// The loaded tiles that list it (a prop spanning tiles is in each).
     tiles: HashSet<TileId>,
@@ -313,8 +324,8 @@ pub struct CollisionWorld {
     settled: HashSet<TileId>,
     /// The records seen that a unit can name, by [`Prop::guid`].
     records: HashMap<u32, u32>,
-    /// The props that are doors to units, and whether a mover collides with each ([`CollisionWorld::set_doors`]).
-    doors: HashMap<u64, bool>,
+    /// The placed things that units stand for ([`CollisionWorld::set_bound`]).
+    bound: HashSet<u64>,
 }
 
 impl CollisionWorld {
@@ -367,16 +378,28 @@ impl CollisionWorld {
         Some(MapProp { path: &prop.path, world: prop.world, flags: prop.flags })
     }
 
-    /// Say which props are doors to units and whether each is shut: that, not its placement, then says whether a mover
-    /// collides with it (`FUN_14037a1d0`). **PROVISIONAL**: one no unit stands for any more goes by its placement again,
-    /// where the client makes it solid whatever that says (`FUN_1403790a0`).
-    pub fn set_doors(&mut self, doors: impl Iterator<Item = (u64, bool)>) {
-        self.doors = doors.filter_map(|(guid, shut)| Some((self.placed_id(guid)?, shut))).collect();
-    }
-
-    /// Whether a mover collides with the placed thing `id`.
-    fn is_solid(&self, id: u64, placed: &PlacedProp) -> bool {
-        self.doors.get(&id).copied().unwrap_or(placed.solid)
+    /// Say which props units stand for and, of those that are doors, whether each is shut: a mover collides with a shut one
+    /// and not with an open one, whatever its placement says (`FUN_14046cdc0`, `FUN_14037a1d0`). One no unit stands for any
+    /// more is solid from then on, whatever its placement says and door or not (`FUN_1403790a0`), until its tile goes: it is
+    /// made anew with the tile, by its placement.
+    ///
+    /// **PROVISIONAL**: an open door does not stop the camera either. The client's camera goes by the drawn triangles of a
+    /// prop without the flag this sets (`spec/rules/camera.md` §7), so they might stop it; whether it finds them where the
+    /// open leaves are drawn was not read, and ours are the shut ones.
+    ///
+    /// Returns whether that changed what a mover collides with.
+    pub fn set_bound(&mut self, bound: impl Iterator<Item = (u64, Option<bool>)>) -> bool {
+        let now: HashMap<u64, Option<bool>> = bound.filter_map(|(guid, shut)| Some((self.placed_id(guid)?, shut))).collect();
+        let left = self.bound.iter().filter(|id| !now.contains_key(id)).map(|id| (*id, true));
+        let mut changed = false;
+        for (id, shut) in left.chain(now.iter().filter_map(|(id, shut)| Some((*id, (*shut)?)))) {
+            if let Some(prop) = self.props.get_mut(&id) {
+                changed |= prop.solid != shut;
+                (prop.solid, prop.door) = (shut, now.get(&id).copied().flatten());
+            }
+        }
+        self.bound = now.into_keys().collect();
+        changed
     }
 
     /// Take what a kind of building is made of ([`BuildingRef::key`]).
@@ -405,6 +428,7 @@ impl CollisionWorld {
                 inverse: world.inverse(),
                 solid: flags & PASSABLE == 0,
                 seen: flags & UNSEEN == 0,
+                door: None,
                 flags,
                 tiles: placed.tiles.clone(),
                 buckets: Vec::new(),
@@ -441,6 +465,9 @@ impl CollisionWorld {
 
     /// Take a streamed model's collision mesh (`None`: missing model) and its drawn triangles.
     pub fn add_model(&mut self, path: &str, model: Option<&Model>, drawn: Option<Arc<Drawn>>) {
+        // `AP_State0_Idle`'s, where it is not the first.
+        let shut = model.and_then(|m| m.collision.get(m.collision_sequences.iter().find(|(s, r)| *s == 1118 && *r != 0)?.1 as usize));
+        let shut = shut.filter(|c| !c.is_empty()).map(|c| Shape::Model(c.clone()));
         let solid = model.and_then(|m| {
             let mesh = m.collision.first().filter(|c| !c.is_empty())?.clone();
             let (mut min, mut max) = (Vec3::from_array(m.collision_min), Vec3::from_array(m.collision_max));
@@ -457,14 +484,14 @@ impl CollisionWorld {
         });
         let bounds = [solid.as_ref().map(|s| (s.1, s.2)), drawn.as_ref().map(|d| (d.min, d.max))];
         let mesh = bounds.into_iter().flatten().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).map(|(min, max)| {
-            Arc::new(PropMesh { mesh: solid.map(|s| s.0), drawn, min, max })
+            Arc::new(PropMesh { mesh: solid.map(|s| s.0), shut, drawn, min, max })
         });
         self.add_mesh(path, mesh);
     }
 
     /// Take what of a structure's sector is solid, under the key its model is delivered by (`None`: nothing).
     pub fn add_sector(&mut self, key: &str, solid: Option<Arc<Solid>>) {
-        let mesh = solid.map(|s| Arc::new(PropMesh { min: s.min, max: s.max, mesh: Some(Shape::Sector(s)), drawn: None }));
+        let mesh = solid.map(|s| Arc::new(PropMesh { min: s.min, max: s.max, mesh: Some(Shape::Sector(s)), shut: None, drawn: None }));
         self.add_mesh(key, mesh);
     }
 
@@ -515,13 +542,13 @@ impl CollisionWorld {
     /// whole.
     pub fn solids(&self) -> Vec<openstar_nav::bake::Solid> {
         // In an order of its own, so that the same world makes the same grid.
-        let mut placed: std::collections::BTreeMap<&str, Vec<(u64, &Mat4)>> = Default::default();
-        for (id, p) in self.props.iter().filter(|(id, p)| self.is_solid(**id, p)) {
-            placed.entry(&p.path).or_default().push((*id, &p.world));
+        let mut placed: std::collections::BTreeMap<(&str, Option<bool>), Vec<(u64, &Mat4)>> = Default::default();
+        for (id, p) in self.props.iter().filter(|(_, p)| p.solid) {
+            placed.entry((&p.path, p.door)).or_default().push((*id, &p.world));
         }
         let mut solids = Vec::new();
-        for (path, mut places) in placed {
-            let Some(shape) = self.meshes.get(path).and_then(|m| m.as_ref()?.mesh.as_ref()) else { continue };
+        for ((path, door), mut places) in placed {
+            let Some(shape) = self.meshes.get(path).and_then(|m| m.as_ref()?.shape(door)) else { continue };
             places.sort_by_key(|p| p.0);
             let tris: Vec<[Vec3; 3]> = match shape {
                 Shape::Model(m) => (0..m.indices.len()).step_by(3).map(|i| m.triangle(i).map(Vec3::from_array)).collect(),
@@ -544,13 +571,37 @@ impl CollisionWorld {
     /// Append the props' triangles that may touch `[min, max]`: those a mover collides with, or with `view` those the
     /// camera is kept out of.
     fn prop_triangles(&self, min: Vec3, max: Vec3, view: bool, out: &mut Vec<Triangle>) {
+        self.each_triangle(min, max, view, |_, tri| out.push(tri));
+    }
+
+    /// What a mover meets in `[min, max]`, by name: the map's record, the prop's guid where a unit could stand for it, its
+    /// flags and its model, each with how many of its triangles reach in (a diagnostic).
+    pub fn things_in(&self, min: Vec3, max: Vec3) -> std::collections::BTreeMap<String, usize> {
+        let mut found: std::collections::BTreeMap<u64, usize> = Default::default();
+        self.each_triangle(min, max, false, |id, _| *found.entry(id).or_default() += 1);
+        found.into_iter().map(|(id, n)| (self.name(id), n)).collect()
+    }
+
+    fn name(&self, id: u64) -> String {
+        let record = record_of(id);
+        let part = (id & 0xFF_FFFF).checked_sub(1);
+        let parts = self.buildings.get(&record).and_then(|b| self.parts.get(&b.key));
+        let child = part.and_then(|i| Some(parts?.parts.get(i as usize)?.id)).unwrap_or(0);
+        let guid = self.records.iter().find(|r| *r.1 == record).map_or(0, |r| u64::from(*r.0));
+        let guid = if part.is_none() || child != 0 { u64::from(child) << 32 | guid } else { 0 };
+        let p = &self.props[&id];
+        let at = p.world.w_axis.truncate();
+        format!("record {record:#x} guid {guid:#x} flags {:#x} at ({:.1}, {:.1}, {:.1}) {}", p.flags, at.x, at.y, at.z, p.path)
+    }
+
+    fn each_triangle(&self, min: Vec3, max: Vec3, view: bool, mut found: impl FnMut(u64, Triangle)) {
         let mut seen = HashSet::new();
         for bucket in buckets(min, max) {
             for id in self.grid.get(&bucket).into_iter().flatten() {
                 if !seen.insert(*id) {
                     continue;
                 }
-                let Some(placed) = self.props.get(id).filter(|p| if view { p.seen } else { self.is_solid(*id, p) }) else { continue };
+                let Some(placed) = self.props.get(id).filter(|p| if view { p.seen && p.door != Some(false) } else { p.solid }) else { continue };
                 let Some(Some(mesh)) = self.meshes.get(&placed.path) else { continue };
                 // The query box in model space.
                 let (lmin, lmax) = transform_box(&placed.inverse, min, max);
@@ -560,10 +611,10 @@ impl CollisionWorld {
                 let mut take = |tri: [Vec3; 3]| {
                     let tri = tri.map(|v| placed.world.transform_point3(v));
                     if overlaps(&tri, min, max) {
-                        out.push(tri);
+                        found(*id, tri);
                     }
                 };
-                match (&mesh.mesh, &mesh.drawn) {
+                match (mesh.shape(placed.door), &mesh.drawn) {
                     (Some(Shape::Sector(s)), _) => s.for_each_triangle_near(lmin, lmax, view, take),
                     (_, Some(drawn)) if view => drawn.for_each_triangle_near(lmin, lmax, |t| {
                         if drawn.parts[drawn.part_of[t] as usize].blocks_view {
@@ -622,11 +673,12 @@ impl CollisionWorld {
 fn placement(prop: &Prop) -> PlacedProp {
     let world = backdrop::prop_transform(prop);
     PlacedProp {
-        path: prop.path.clone(),
+        path: world::placed_key(prop),
         world,
         inverse: world.inverse(),
         solid: prop.flags & PASSABLE == 0,
         seen: prop.flags & UNSEEN == 0,
+        door: None,
         flags: prop.flags,
         tiles: HashSet::new(),
         buckets: Vec::new(),
@@ -777,16 +829,9 @@ const TOUCH: f32 = 0.015;
 /// Gravity (m/s²): the controller's default, `DAT_140c44ad0` (`spec/rules/forced-movement.md`), which the jump
 /// also uses (`play::jump_launch`), at gravity multipliers of 1. Only the drag bounds a fall (`FUN_1407ba940`).
 pub const GRAVITY: f32 = 32.0;
-/// The steepest ground the shape stands on (cosine of 50°): the controller's static friction is `tan 50°`
-/// (`+0x110`, `FUN_1403a25c0`), and ground whose pull along it is more than that times the push into it does not
-/// hold (`FUN_1407ba940`), which is ground steeper than 50°.
-const WALKABLE_COS: f32 = 0.6428;
-/// The steepest ground a shape that is already sliding comes to rest on (cosine of 45°): while sliding the
-/// controller uses its kinetic friction, `tan 45°` (`+0x114`), so it slides on until the ground is flatter than that.
-const SLIDING_COS: f32 = std::f32::consts::FRAC_1_SQRT_2;
-/// The static friction (`tan 50°`, `+0x110`): what holds on ground the shape stands on.
+/// The static friction at a grip of 1 (`tan 50°`, `0x140c44760`): what holds on ground the shape stands on.
 const STATIC_FRICTION: f32 = 1.191_753_6;
-/// The kinetic friction itself (`tan 45°`): what holds a slide back.
+/// The kinetic friction at a grip of 1 (`tan 45°`, `0x140c447c0`): what holds a slide back.
 const KINETIC_FRICTION: f32 = 1.0;
 /// The steepest face a walk runs up as a slide rather than stops at as a wall (cosine of about 75°).
 /// **PROVISIONAL**: the controller has no such limit; it keeps a walk into a near-upright face from flickering
@@ -795,19 +840,51 @@ const RUN_UP_COS: f32 = 0.25;
 /// The least speed up such a face (m/s, its rise) for the walk to go on up it. **PROVISIONAL**, as above.
 const RUN_UP_SPEED: f32 = 1.0;
 
-/// Whether ground with the normal's height `ny` holds the shape (`FUN_1407ba940`'s sliding test).
-fn holds(ny: f32, sliding: bool) -> bool {
-    ny >= if sliding { SLIDING_COS } else { WALKABLE_COS }
+/// The controller's frictions (`+0x110` and `+0x114`, `FUN_1403a25c0`): the tangents of 50° and 45° times the unit's own
+/// and one over its normalised gravity ([`Mover::grip`]). A player of gravity 0.8 so stands on 56° and slides on until 51°.
+#[derive(Debug, Clone, Copy)]
+struct Friction {
+    still: f32,
+    /// While it slides: it then goes on until the ground is flatter than what it would stand on.
+    sliding: f32,
+}
+
+impl Friction {
+    fn of(grip: f32) -> Friction {
+        Friction { still: STATIC_FRICTION * grip, sliding: KINETIC_FRICTION * grip }
+    }
+
+    /// Whether ground with the normal's height `ny` holds the shape: the pull along it is at most the friction times the
+    /// push into it (`FUN_1407ba940`'s sliding test), and both are of the same gravity.
+    fn holds(&self, ny: f32, sliding: bool) -> bool {
+        let friction = if sliding { self.sliding } else { self.still };
+        ny > 0.0 && (1.0 - ny * ny).max(0.0).sqrt() <= friction * ny
+    }
+
+    /// The same for a shape that moves at `velocity` along ground with the normal `n`, pulled down by `pull`. The
+    /// controller tests the whole acceleration it has before the move (`FUN_1407ba940`: gravity, the push of its speed and
+    /// the drag `(0 - v) * 0.25`), so the drag on a climb counts with the pull down the slope and a runner slides on ground
+    /// that would hold it standing: at a player's gravity of 0.8 and 5.5 m/s on about 54.5° where it stands on 56°.
+    /// `[measured]` 2026-12-27, world 22 at (-2711, -676, -4098): the real client's unit, climbing at 5.2 m/s, held on 54.3°
+    /// ground and had its sliding flag (`+0xb4`) set on 55.2°, as this gives and the test without the drag does not.
+    fn holds_moving(&self, n: Vec3, pull: f32, velocity: Vec3, sliding: bool) -> bool {
+        let friction = if sliding { self.sliding } else { self.still };
+        let a = Vec3::NEG_Y * pull - velocity * SLIDE_DRAG;
+        let into = -a.dot(n);
+        n.y > 0.0 && into > 0.0 && (a + n * into).length() <= friction * into
+    }
 }
 
 /// The controller's drag (`play::AIR_DRAG`) and the rate it closes on the wanted velocity (`DAT_140c54a08`).
 const SLIDE_DRAG: f32 = 0.25;
 const SLIDE_RATE: f32 = 10.0;
 
-/// A floor under the step's threshold, so that a fully blocked slide does
-/// not take a near-vertical climb. Ours: the client has no such floor, but
-/// drops a step to where the shape would slide, by the frictions at the
-/// mover's +0x110 / +0x114, tan 50° and tan 45° (`0x1407ba424..0x1407ba456`).
+/// A floor under the step's threshold: without it a walk that a face stops altogether, whose threshold is 0, takes any
+/// climb the step reaches, 1.6 m and more for a player. Ours; the client has none (`0x1407ba3b9..0x1407ba456`). It
+/// stands in for what was not read: whether the contact of the shape with an edge pushes along the line to its middle or
+/// along the face behind. By the first, a high ledge's edge would be too steep to land on and no floor needed, but then
+/// a run at 60 frames a second takes 0.25 m always, 0.5 m now and then and no more. **PROVISIONAL**: the second, as
+/// [`Space::support`] has it.
 const STEP_MIN_RATIO: f32 = 0.2;
 
 /// The player's shape and how it moves.
@@ -821,6 +898,8 @@ pub struct Mover {
     pub gravity: f32,
     /// All that pulls it down, `gravity` and what the caller adds to it (the push of a fast unit, the drag).
     pub pull: f32,
+    /// What its frictions are multiplied by: its own, over its normalised gravity (`Drive::grip`).
+    pub grip: f32,
 }
 
 /// A walker's state between moves.
@@ -832,7 +911,7 @@ pub struct Body {
     pub fall_speed: f32,
     pub grounded: bool,
     /// Sliding down ground too steep to hold it (the controller's `+0xb4`): it then needs flatter ground to stop
-    /// ([`SLIDING_COS`]). Cleared in the air and on landing.
+    /// ([`Friction`]). Cleared in the air and on landing.
     pub sliding: bool,
     /// The normal of the steep ground it slides on, zero with none.
     pub slope: Vec3,
@@ -847,13 +926,16 @@ pub struct Body {
 }
 
 impl Mover {
-    /// The mover for a unit whose box is `half_width` × `height`. The
-    /// client's box for the player is `GameFormula` 1059's, wider and higher
-    /// than ours (`play::PLAYER_HALF_WIDTH`). The ellipsoid and step follow
-    /// `FUN_1407b6330` / `FUN_1407ba0d0`.
+    /// The mover for a unit whose box is `half_width` × `height` (`vehicle::player_box`). The ellipsoid and step
+    /// follow `FUN_1407b6330` / `FUN_1407ba0d0`.
     pub fn new(half_width: f32, height: f32) -> Mover {
         let ry = height * 0.5;
-        Mover { radius: Vec3::new(half_width, ry, half_width), step: ry * 2.0 / 3.0, gravity: GRAVITY, pull: GRAVITY }
+        Mover { radius: Vec3::new(half_width, ry, half_width), step: ry * 2.0 / 3.0, gravity: GRAVITY, pull: GRAVITY, grip: 1.0 }
+    }
+
+    /// The triangles as the shape meets them.
+    fn space(&self, tris: &[Triangle]) -> Space {
+        Space { friction: Friction::of(self.grip), ..Space::new(self.radius, tris) }
     }
 
     /// Move `body` by `wanted` (horizontal, this frame) and let it fall for
@@ -886,7 +968,7 @@ impl Mover {
         let centre = body.position + Vec3::Y * self.radius.y;
         let mut tris = Vec::new();
         world.triangles_in_box(centre - reach, centre + reach, &mut tris);
-        let space = Space::new(self.radius, &tris);
+        let space = self.space(&tris);
         let start = space.to(centre);
         let start = space.push_out(start);
 
@@ -925,7 +1007,8 @@ impl Mover {
                 Some(n) => {
                     at = landed;
                     let n = space.footing(at, n, false);
-                    body.grounded = holds(n.y, false);
+                    let velocity = if dt > 0.0 { (across + Vec3::Y * along(n)) / dt } else { Vec3::ZERO };
+                    body.grounded = space.friction.holds_moving(n, self.pull, velocity, false);
                     body.ground = if body.grounded { n } else { Vec3::ZERO };
                     // Walked onto ground too steep to hold it: it slides from here.
                     (body.sliding, body.slope) = (!body.grounded, if body.grounded { Vec3::ZERO } else { n });
@@ -957,7 +1040,7 @@ impl Mover {
                 (body.sliding, body.slope) = (false, Vec3::ZERO);
             }
             if let Some(n) = contact {
-                if holds(n.y, body.sliding) {
+                if space.friction.holds(n.y, body.sliding) {
                     body.grounded = true;
                     body.ground = n;
                     body.fall_speed = 0.0;
@@ -986,7 +1069,7 @@ impl Mover {
     /// limit ([`RUN_UP_COS`], [`RUN_UP_SPEED`]); a walk leaning on such a face would otherwise change state every
     /// frame here.
     fn runs_up(&self, body: &Body, wanted: Vec3, dt: f32, n: Vec3) -> bool {
-        if dt <= 0.0 || n.y < RUN_UP_COS || n.y >= WALKABLE_COS || wanted.dot(n) >= 0.0 {
+        if dt <= 0.0 || n.y < RUN_UP_COS || Friction::of(self.grip).holds(n.y, false) || wanted.dot(n) >= 0.0 {
             return false;
         }
         let g = if body.ground.y > 1e-3 { body.ground } else { Vec3::Y };
@@ -1002,7 +1085,7 @@ impl Mover {
     /// `P(A) + clamp(P(D) - P(A), tan 45° |N|)` where `D = (target - velocity) * 10`. So the slope pulls it down,
     /// the friction holds back `g cos` of that, and the keys only turn where the friction points.
     ///
-    /// It ends on ground flat enough to stop a slide ([`SLIDING_COS`]; `body.grounded`), or in the air when the
+    /// It ends on ground flat enough to stop a slide ([`Friction`]; `body.grounded`), or in the air when the
     /// ground falls away, the caller then taking `velocity` on as its walk or its fall. **PROVISIONAL**: one step a
     /// frame where the client takes up to 64, and the shape is kept on the ground by a short sweep into it.
     ///
@@ -1020,12 +1103,10 @@ impl Mover {
             along(level)
         };
         let (pull_along, wanted) = (along(pull), along((laid - *velocity) * SLIDE_RATE));
-        // **PROVISIONAL**: a run up the face keeps the friction of ground that holds. By the code a sliding unit has
-        // the kinetic one (`+0x114`), but the real client's unit, with its sliding state bit (0x10) on, lost 1.2 and
-        // 2.0 m/s over the 3 m of a 54° face it ran up at 7.5 and 8.6 m/s (world 426, 4124 -720 -5409), where the
-        // kinetic friction would have taken 5 m/s and stopped the slower run short of the top.
-        let driven = velocity.y > 0.0 && laid.y > 0.0;
-        let grip = if driven { STATIC_FRICTION } else { KINETIC_FRICTION } * (pull - pull_along).length();
+        // The kinetic friction, of the unit's own gravity: at a player's 0.8 it leaves a pull of 1.9 m/s² and the drag on
+        // 54°. The real client's unit, with its sliding state bit (0x10) on, lost 1.2 and 2.0 m/s over the 3 m of such a
+        // face it ran up at 7.5 and 8.6 m/s (world 426, 4124 -720 -5409), 2.8 and 5.1 m/s² where this has 3.8 and 4.1.
+        let grip = Friction::of(self.grip).sliding * (pull - pull_along).length();
         *velocity = along(*velocity) + (pull_along + (wanted - pull_along).clamp_length_max(grip)) * dt;
 
         let step = *velocity * dt;
@@ -1034,7 +1115,7 @@ impl Mover {
         let centre = body.position + Vec3::Y * self.radius.y;
         let mut tris = Vec::new();
         world.triangles_in_box(centre - reach, centre + reach, &mut tris);
-        let space = Space::new(self.radius, &tris);
+        let space = self.space(&tris);
         let start = space.push_out(space.to(centre));
         let (mut at, _) = space.slide(start, space.to_dir(step), false);
         // Stay on the face over its bumps: a short sweep into it finds the ground under the shape.
@@ -1046,7 +1127,7 @@ impl Mover {
                 let m = space.footing(at, m, true);
                 lost = -velocity.dot(m).min(0.0);
                 *velocity -= m * velocity.dot(m);
-                if holds(m.y, true) {
+                if space.friction.holds(m.y, true) {
                     (body.grounded, body.sliding, body.slope) = (true, false, Vec3::ZERO);
                     body.ground = m;
                     body.fall_speed = 0.0;
@@ -1072,7 +1153,7 @@ impl Mover {
         let centre = body.position + Vec3::Y * self.radius.y;
         let mut tris = Vec::new();
         world.triangles_in_box(centre - reach, centre + reach, &mut tris);
-        let space = Space::new(self.radius, &tris);
+        let space = self.space(&tris);
         let start = space.push_out(space.to(centre));
         let (at, hit) = space.slide(start, space.to_dir(step), false);
         body.position = space.from(at) - Vec3::Y * self.radius.y;
@@ -1084,18 +1165,20 @@ impl Mover {
 
     /// Rise a step, move across, come back down, each a straight sweep to
     /// the first hit, as `FUN_1407ba0d0` does. Taken when the drop lands on
-    /// something and the horizontal share of the whole movement reaches
-    /// `threshold` (the share sliding got).
+    /// something that holds the shape and the horizontal share of the whole
+    /// movement reaches `threshold` (the share sliding got).
     fn try_step(&self, space: &Space, start: Vec3, wanted_e: Vec3, threshold: f32) -> Option<Vec3> {
         let (up, _) = space.sweep_move(start, space.to_dir(Vec3::Y * self.step));
         let (across, _) = space.sweep_move(up, wanted_e);
         let rise = space.from(up).y - space.from(start).y;
         let (down, hit) = space.sweep_move(across, space.to_dir(Vec3::Y * -rise));
-        // Only onto ground it can stand on, or it climbs cliffs in steps.
-        // The client asks the same of the forces there: the pull along the
-        // contacts may be at most tan 50° times the push into them, tan 45°
-        // for a shape that slides already (`0x1407ba3b9..0x1407ba456`).
-        hit.filter(|n| n.y >= WALKABLE_COS)?;
+        // Not where the shape would slide: the pull along what it touches there may be at most the static friction
+        // times the push into it (`0x1407ba3b9..0x1407ba456`; the kinetic one for a shape that slides already, which
+        // takes no steps here).
+        let ground = space.footing(down, hit?, false);
+        if !space.friction.holds(ground.y, false) {
+            return None;
+        }
         let moved = space.from(down) - space.from(start);
         let gained = horizontal(moved).length();
         (gained > 1e-5 && gained / moved.length() >= threshold.max(STEP_MIN_RATIO)).then_some(down)
@@ -1156,6 +1239,7 @@ struct Space {
     scale: Vec3,
     radius: Vec3,
     tris: Vec<Triangle>,
+    friction: Friction,
     /// Whether a triangle is met from both sides, as the camera's sweep has it here, or only from the side it faces.
     both_sides: bool,
 }
@@ -1163,7 +1247,7 @@ struct Space {
 impl Space {
     fn new(radius: Vec3, tris: &[Triangle]) -> Space {
         let scale = radius.recip();
-        Space { scale, radius, tris: tris.iter().map(|t| t.map(|v| v * scale)).collect(), both_sides: false }
+        Space { scale, radius, tris: tris.iter().map(|t| t.map(|v| v * scale)).collect(), friction: Friction::of(1.0), both_sides: false }
     }
 
     /// Whether `tri` meets a sphere at `p`. The mover leaves a triangle out while the shape's centre is behind its
@@ -1252,10 +1336,10 @@ impl Space {
     /// The normal of what holds a sphere at `p` that rests on a face with the normal `n`: that, or what it makes with
     /// the other faces it touches when they hold it and that does not.
     fn footing(&self, p: Vec3, n: Vec3, sliding: bool) -> Vec3 {
-        if holds(n.y, sliding) {
+        if self.friction.holds(n.y, sliding) {
             return n;
         }
-        self.cradle(p).filter(|c| holds(c.y, sliding)).unwrap_or(n)
+        self.cradle(p).filter(|c| self.friction.holds(c.y, sliding)).unwrap_or(n)
     }
 
     /// Move from `p` by `v` in a straight line up to the first hit (none at
@@ -1299,7 +1383,7 @@ impl Space {
     /// (`spec/rules/key-bindings.md` §6.7, "Steep ground").
     fn slide_plane(&self, n: Vec3, walls: bool) -> Vec3 {
         let world = self.normal_from(n);
-        if !walls || world.y >= WALKABLE_COS {
+        if !walls || self.friction.holds(world.y, false) {
             return n;
         }
         let flat = horizontal(world);
@@ -1558,7 +1642,7 @@ pub(crate) fn test_prop(unique_id: u32, path: &str, flags: u32) -> Prop {
 
 #[cfg(test)]
 mod tests {
-    use openstar_vfs::m3::{Material, MaterialLayer, Submesh, Vertex};
+    use openstar_vfs::m3::{self, Material, MaterialLayer, Submesh, Vertex};
 
     use super::*;
 
@@ -1718,14 +1802,71 @@ mod tests {
         assert!(world.find(1).is_none());
         let gate = world.find(6 << 32 | 900).unwrap();
         assert_eq!((gate.path, gate.world.w_axis.truncate()), ("gate.m3", Vec3::new(11.0, 0.0, 0.0)));
-        let solid = |w: &CollisionWorld| w.props.iter().filter(|(id, p)| w.is_solid(**id, p)).count();
-        assert_eq!(solid(&world), 2);
-        world.set_doors([(6 << 32 | 900, false), (800, true)].into_iter());
-        assert_eq!(solid(&world), 2, "the gate opens, the crate shuts");
-        world.set_doors(std::iter::once((6 << 32 | 900, false)));
-        assert_eq!(solid(&world), 1);
+        const GATE: u64 = 6 << 32 | 900;
+        let solid = |w: &CollisionWorld| [800, GATE].map(|guid| w.props[&w.placed_id(guid).unwrap()].solid);
+        assert_eq!(solid(&world), [false, true], "by the placements");
+        world.set_bound([(GATE, Some(false)), (800, None)].into_iter());
+        assert_eq!(solid(&world), [false, false], "the gate opens, a unit that is no door leaves the crate as it is");
+        world.set_bound([(GATE, Some(true)), (800, Some(true))].into_iter());
+        assert_eq!(solid(&world), [true, true]);
+        world.set_bound([(GATE, Some(false)), (800, Some(false))].into_iter());
+        assert_eq!(solid(&world), [false, false]);
+        world.set_bound(std::iter::once((GATE, Some(false))));
+        assert_eq!(solid(&world), [true, false], "with its unit gone it is solid, though its placement says it is not");
+        world.set_bound(std::iter::empty());
+        assert_eq!(solid(&world), [true, true], "the gate snaps shut");
         world.remove_tile((1, 1));
-        assert!(world.find(800).is_none() && world.find(6 << 32 | 900).is_none());
+        assert!(world.find(800).is_none() && world.find(GATE).is_none());
+        world.add_tile((1, 1), &area);
+        assert_eq!(solid(&world)[0], false, "made anew it goes by its placement");
+    }
+
+    #[test]
+    fn a_door_stops_the_mover_and_the_camera_only_while_shut() {
+        // Shut it is a wall at x = 1, open one at x = 5; the wall is drawn at 1. Placed open, as `parse_model` leaves it.
+        let wall = |x: f32| [[x, 0.0, 0.0], [x, 3.0, 0.0], [x, 0.0, 3.0]];
+        let mesh = |x| {
+            let tree = m3::CollisionTree { first_node: 0, first_index: 0, index_count: 3, geoset_id: 0xFFFF, kind: 0 };
+            let node = m3::CollisionNode { split: 0.0, first_index: 0, index_count: 3, left: 0, right: 0 };
+            m3::CollisionMesh { vertices: wall(x).to_vec(), indices: vec![0, 1, 2], trees: vec![tree], nodes: vec![node] }
+        };
+        let corner = |position| Vertex { position, ..vertex_at_origin() };
+        let model = Model {
+            vertices: wall(1.0).map(corner).to_vec(),
+            indices: vec![0, 1, 2],
+            submeshes: vec![Submesh { index_count: 3, material: Some(0), queries: 2, ..submesh() }],
+            materials: vec![Material::default()],
+            collision: vec![mesh(5.0), mesh(1.0)],
+            collision_sequences: vec![(1118, 1)],
+            collision_min: [1.0, 0.0, 0.0],
+            collision_max: [5.0, 3.0, 3.0],
+            ..Default::default()
+        };
+        let mut gate = test_prop(1, "gate.m3", 0);
+        gate.guid = 55;
+        gate.details = vec![openstar_vfs::area::Detail { kind: 5, key: 0, value: 1120 }];
+        let mut world = CollisionWorld::default();
+        world.add_tile((64, 64), &Area { props: vec![gate], ..Default::default() });
+        assert_eq!(world.missing_meshes(), HashSet::from(["gate.m3|1120"]), "read as it is placed");
+        world.add_model("gate.m3|1120", Some(&model), Drawn::of(&model).map(Arc::new));
+        let met = |world: &CollisionWorld, view| {
+            let mut out = Vec::new();
+            world.prop_triangles(Vec3::ZERO, Vec3::splat(6.0), view, &mut out);
+            // The drawn ones come once a cell.
+            let mut at: Vec<f32> = out.iter().map(|t| t[0].x).collect();
+            at.dedup();
+            at
+        };
+        assert_eq!((met(&world, false), met(&world, true)), (vec![5.0], vec![1.0]), "with no unit it is as placed");
+        assert!(world.set_bound(std::iter::once((55, Some(false)))));
+        assert_eq!((met(&world, false), met(&world, true)), (vec![], vec![]));
+        assert!(world.solids().is_empty());
+        assert!(world.set_bound(std::iter::once((55, Some(true)))));
+        assert_eq!((met(&world, false), met(&world, true)), (vec![1.0], vec![1.0]));
+        assert_eq!(world.solids()[0].tris[0][0], 1.0);
+        assert!(!world.set_bound(std::iter::once((55, Some(true)))));
+        world.set_bound(std::iter::empty());
+        assert_eq!(met(&world, false), [5.0], "its unit gone, it is back in the state it was placed in");
     }
 
     #[test]
@@ -2011,6 +2152,50 @@ mod tests {
         assert!(body.grounded && body.position.y > 3.5, "{body:?}");
     }
 
+    #[test]
+    fn a_climb_slides_on_ground_that_holds_a_stand() {
+        // The real client's unit at gravity 0.8, world 22: at 5.2 m/s up ground of 54.3 degrees it held, and on 55.2
+        // degrees its sliding flag came on. Both hold a unit that stands (56.1 degrees).
+        let f = Friction::of(1.0 / 0.8);
+        let pull = |v: Vec3| 25.6 + 1.33 * v.x.hypot(v.z);
+        let (held, v) = (Vec3::new(0.684, 0.583, 0.437).normalize(), Vec3::new(-3.37, 3.98, 0.14));
+        assert!(f.holds_moving(held, pull(v), v, false));
+        let (slid, v) = (Vec3::new(0.678, 0.571, 0.464).normalize(), Vec3::new(-3.93, 2.86, -0.58));
+        assert!(!f.holds_moving(slid, pull(v), v, false));
+        assert!(f.holds(slid.y, false) && f.holds_moving(slid, 25.6, Vec3::ZERO, false));
+    }
+
+    #[test]
+    fn a_light_unit_stands_on_steeper_ground() {
+        // The frictions are over the normalised gravity: 56 and 51 degrees at 0.8, 50 and 45 at 1.
+        let (own, light) = (Friction::of(1.0), Friction::of(1.0 / 0.8));
+        let holds = |f: Friction, degrees: f32, sliding: bool| f.holds(degrees.to_radians().cos(), sliding);
+        assert!(holds(own, 49.9, false) && !holds(own, 50.1, false) && holds(own, 44.9, true) && !holds(own, 45.1, true));
+        assert!(holds(light, 56.0, false) && !holds(light, 56.3, false) && holds(light, 51.2, true) && !holds(light, 51.5, true));
+        // And so it is set down on 54 degrees.
+        for (grip, stands) in [(1.0, false), (1.25, true)] {
+            let mover = Mover { grip, ..Mover::new(0.8, 2.6) };
+            let mut body = Body { position: Vec3::new(0.0, 1.0, 0.0), ..Default::default() };
+            assert_eq!(slide_for(&mover, &slope(54.0), &mut body, 10).is_empty(), stands, "{body:?}");
+            assert_eq!(body.grounded, stands);
+        }
+    }
+
+    #[test]
+    fn it_rests_on_a_slope_by_its_lowest_point() {
+        // The lowest point of an ellipsoid on a slope lies over the ground under its middle: 5 cm at 25 degrees.
+        let mover = Mover::new(0.8, 2.6);
+        for degrees in [0.0f32, 12.0, 25.0, 40.0] {
+            let mut body = Body { position: Vec3::new(0.0, 0.6, 0.0), ..Default::default() };
+            for _ in 0..60 {
+                mover.advance(&mut body, Vec3::ZERO, 1.0 / 60.0, &slope(degrees));
+            }
+            let over = (1.69 + 0.64 * degrees.to_radians().tan().powi(2)).sqrt() - 1.3;
+            let ground = -body.position.x * degrees.to_radians().tan();
+            assert!(body.grounded && (body.position.y - ground - over).abs() < 0.02, "{degrees}: {body:?}, {over} over");
+        }
+    }
+
     /// A slope of `degrees` down along +x through the origin.
     fn slope(degrees: f32) -> Tris {
         let k = degrees.to_radians().tan();
@@ -2198,7 +2383,7 @@ mod tests {
         let mover = Mover::new(crate::play::PLAYER_HALF_WIDTH, crate::play::PLAYER_HEIGHT);
         assert_eq!(grid::AGENT_H, crate::play::PLAYER_HEIGHT);
         assert!((grid::STEP - mover.step).abs() < 1e-6);
-        assert!((grid::MAX_SLOPE_DEG.to_radians().cos() - WALKABLE_COS).abs() < 1e-3);
+        assert!((grid::MAX_SLOPE_DEG.to_radians().tan() - STATIC_FRICTION).abs() < 1e-3);
         assert!(openstar_nav::path::AGENT_R >= mover.radius.x);
     }
 

@@ -187,7 +187,12 @@ fn reset_to_default_addons_turns_user_addons_off_and_reloads() {
 fn invoke_options_screen_queues_an_open() {
     let game = ingame();
     let (_rt, link) = options_env(&game);
+    openstar_lua::ingame::install_ingame_globals(game.lua()).unwrap();
+    let unbuilt = || game.unbuilt_natives().iter().any(|n| n == "_G.InvokeOptionsScreen");
+    assert!(unbuilt());
     options::install_invoke(game.lua(), Rc::clone(&link)).unwrap();
+    // The natives roadmap and the headless `unbuilt` command go by this list.
+    assert!(!unbuilt());
     game.eval("t", "InvokeOptionsScreen()").unwrap();
     assert!(link.take_open());
     assert!(!link.take_open());

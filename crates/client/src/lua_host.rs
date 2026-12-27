@@ -1056,6 +1056,11 @@ impl LuaHost {
             for name in &changed {
                 log::debug!(target: "cvars", "{name} = {:?}", cvars.value(name));
             }
+            // The ones the game state reads (the combat log's filter and the like), also when the Options screen or a
+            // settings file changed them rather than one of the game's addons.
+            if let Some(units) = &self.ingame_units {
+                units.sync_console_variables(&cvars);
+            }
         }
         changed
     }

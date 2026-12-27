@@ -381,6 +381,7 @@ pub fn install_invoke(lua: &Lua, link: Rc<OptionsLink>) -> mlua::Result<()> {
         link.open_requested.set(true);
         Ok(())
     })?;
+    crate::catalog::built(lua, "_G", "InvokeOptionsScreen");
     lua.globals().set("InvokeOptionsScreen", f)
 }
 

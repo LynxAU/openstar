@@ -519,9 +519,22 @@ flags into a move `[code]`:
   `1.19 * 32` = 38 m/s²: a change of under 3.8 m/s closes 63% of its gap in 0.1 s, a larger one is a steady
   38 m/s² for most of its way. Reaching or losing a 12 m/s run takes a third of a second, and swapping strafes
   at that speed slides for over half a second. There is no other ramp and no separate braking.
+  **A climb slides sooner than a stand.** `A` in that test holds the drag `(0 - v) * k` as well as gravity and the push of
+  the unit's speed, so on a climb the drag counts with the pull down the slope: at a player's gravity of 0.8 and 5.5 m/s
+  the ground stops holding at about 54.5°, not 56.1° `[code]`. `[measured]` 2026-12-27, world 22, a run due west from
+  (-2700, -688, -4098), the controller read from memory at 25 Hz: its frictions were 1.4897 and 1.25 and its gravity
+  -25.6; at 5.2 m/s it held on ground of 54.3° (normal 0.684, 0.583, 0.437) and `+0xb4` came on at (-2710.8, -676.6,
+  -4098.2), on 55.2° (0.678, 0.571, 0.464), which the test gives with the drag and not without. It was never off the
+  ground (`+0xa8`). **Open:** with `+0xb4` on and the move still held up the face it lost its climb at 21.3 m/s² down the
+  fall line, where the pull along the face was 24.3 and the kinetic friction could have held 21 of it back; and from a
+  stand on 53° ground nearby it crept along the slope at 1.8 m/s and did not climb, where this rule leaves 2.3 m/s² up
+  the face. Neither is explained: the wanted velocity `FUN_1407b8e80` gives on such ground, with one contact the move's
+  part along the line where the plane of the move and its second vector meets the ground, was not followed through.
   **Steep ground.** The same test decides what holds: with `P(A)` the pull along the ground and `N` the push
   into it, the shape starts to slide when `|P(A)| > +0x110 * |N|`, which for gravity alone is ground steeper than
-  50°, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45° `[code]`. So a slide
+  50° for a unit of gravity 32, and once sliding (`+0xb4`) it goes on while `|P(A)| > +0x114 * |N|`, steeper than 45°
+  `[code]`. Both frictions being over the normalised gravity, a lighter unit stands on steeper ground: a player whose
+  `prop[130]` is 0.8 on up to `atan(tan 50° / 0.8)` = 56.1°, and slides on until 51.3°. So a slide
   that begins on a 55° face carries on across 47° ground that a walker could stand on. While it slides the
   friction is the kinetic one, so along the slope it gathers `g (sin − cos)`: 11.7 m/s² on 60°, against 27.7
   with no friction. The friction still points toward the wanted velocity, so the keys steer a slide but cannot
@@ -531,7 +544,7 @@ flags into a move `[code]`:
   (`tan 50° g cos − g sin`, nothing at 50°) and more downhill, and the move is laid along the ground at its full
   speed, so the figure covers less of the map on a slope. `+0xb4` is set off the ground too, once that has lasted 0.1 s (`+0xac`),
   and by a jump's launch `[code]`. `FUN_1407ba0d0` (the step up, which also refuses a step that would
-  land on ground that slides) and the first block of the ground branch (the vector at `+0x80`) were not worked
+  land on ground that slides, `docs/WORLD_LOADING.md` "The mover") and the first block of the ground branch (the vector at `+0x80`) were not worked
   through.
   `FUN_1407ba850` steps it in up to 64 sub-steps a frame
   (`FUN_1407bb5f0`, above). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
@@ -551,7 +564,11 @@ flags into a move `[code]`:
   given by moving on the road" ([spell-effects.md](spell-effects.md) §4.2) `[code][table]`. **PROVISIONAL**: what a prop has there
   was not read; Openstar takes none, so a bridge is no road. The speed a player has out of combat comes from `prop[100]`, which the gear's speed is multiplied by
   (`FUN_1405b45e0`, unit `+0x8e4`).
-  Bits 1 and 2 of the same field cut the gravity by 0.25 and 0.5 (the modifiers of the jump's `g` above; not built). The
+  Bits 1 and 2 of the same field cut the gravity by 0.25 and 0.5 (the modifiers of the jump's `g` above, `0x1403a45a2`)
+  `[code]`. **PROVISIONAL**: Openstar adds the two up, so that ground with both leaves a quarter, and divides the ground's
+  friction by the gravity that is left as by the rest of it. In the shipped maps `[data]` all of Halon Ring (`Map/HalonRingNew`,
+  worlds 1068 and 1463) has both bits, and a patch of Eastern round 2816, -4032 (world 51) has bit 1 alone; Infinite Labs and
+  Mordechai Returns have some, and elsewhere it is a few metres here and there (`vfs_ls <Patch dir> ground:<map>` lists them). The
   factor applies to a dash and a knockdown break as to a run `[code]`.
 - **Sprint key.** Each frame `FUN_140398360` wants the sprint while a move key or autorun is down
   (`DAT_140c89aa0`, `FUN_1404daac0`, `FUN_1404dab80`, `FUN_1404dacf0`, `FUN_1404dad90`, `+0x70b8`) and either

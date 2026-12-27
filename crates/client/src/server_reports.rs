@@ -5,24 +5,6 @@
 use openstar_lua::{CVar, ConsoleVariables};
 use openstar_protocol::wire::{ClientOptionFlags, ZoneChanged};
 
-/// The kinds of combat log entry `cmbtlog.disable<kind>` drops, in the order of their bits (`FUN_1403c2ca0`).
-const COMBAT_LOG_KINDS: [&str; 14] = [
-    "Absorption",
-    "CCState",
-    "Damage",
-    "Deflect",
-    "DelayDeath",
-    "Dispel",
-    "FallingDamage",
-    "Heal",
-    "Immunity",
-    "Interrupted",
-    "ModifyInterruptArmor",
-    "Transference",
-    "VitalModifier",
-    "Death",
-];
-
 /// 0x00D5, sent for every 0x00F1 before 0x063B (`FUN_1403b67e0`): the casting options (`FUN_1403c2c10`, `world +
 /// 0x7ba0`, bit 1 always) and the combat log's (`FUN_1403c2ca0`, `+ 0x7ba4` and `+ 0x7ba8`).
 pub fn option_flags(cvars: &ConsoleVariables) -> ClientOptionFlags {
@@ -34,11 +16,10 @@ pub fn option_flags(cvars: &ConsoleVariables) -> ClientOptionFlags {
     {
         casting |= if on(name) { bit } else { 0 };
     }
-    let kinds = COMBAT_LOG_KINDS.iter().enumerate().filter(|(_, k)| on(&format!("cmbtlog.disable{k}")));
     ClientOptionFlags {
         unknown_0: casting,
         unknown_4: on("cmbtlog.disableOtherPlayers"),
-        unknown_8: kinds.fold(0, |mask, (i, _)| mask | 1 << i),
+        unknown_8: openstar_lua::combat_log::disable_flags(&cvars) as u16,
     }
 }
 

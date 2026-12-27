@@ -527,16 +527,43 @@ impl MatrixData {
         self.set_zoom(ZOOM);
     }
 
-    /// `SetPan` and a drag (`FUN_1406e4880`): the graph's origin in the client area. The client keeps it to the
-    /// graph's bounds (`+0x400`, the switch `DAT_140c53e30` being on), which are so wide that the graph can still leave the
-    /// window (`spec/rules/matrix-window.md`); here it is not limited.
-    pub fn set_pan(&mut self, to: (f32, f32)) {
+    /// `SetPan` and a drag (`FUN_1406e4880`): the graph's origin in the client area `client`, in whole numbers and
+    /// within [`Self::pan_limits`] (the switch `DAT_140c53e30` being on).
+    pub fn set_pan(&mut self, client: Rect, to: (f32, f32)) {
+        let mut to = (to.0.trunc(), to.1.trunc());
+        if let Some(limits) = self.pan_limits(client) {
+            to = (to.0.clamp(limits.left, limits.right), to.1.clamp(limits.top, limits.bottom));
+        }
         self.pan = Some(to);
+    }
+
+    /// The least and most the origin may be: the graph's bounds (`+0x400`, every node's and sector's box, about the
+    /// middle of the window), each way by half their size at the zoom, and the far side one less. `None` without a
+    /// graph. **PROVISIONAL**: a sector's box is taken as its hex, and the middle as the window's now, not as it was
+    /// made.
+    fn pan_limits(&self, client: Rect) -> Option<Rect> {
+        let boxes = self.nodes.iter().map(|n| n.hex).chain(self.sectors.iter().map(|s| s.hex)).map(node_rect);
+        let graph = boxes.reduce(|a, b| {
+            Rect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom))
+        })?;
+        let (x, y) = self.middle(client);
+        let (w, h) = (graph.width() / 2.0 * self.zoom, graph.height() / 2.0 * self.zoom);
+        Some(Rect::new(
+            (x + graph.left - w).trunc(),
+            (y + graph.top - h).trunc(),
+            (x + graph.right + w - 1.0).trunc(),
+            (y + graph.bottom + h - 1.0).trunc(),
+        ))
+    }
+
+    /// The middle of the client area, from its top left.
+    fn middle(&self, client: Rect) -> (f32, f32) {
+        ((client.width() / 2.0).floor(), (client.height() / 2.0).floor())
     }
 
     /// The graph's origin in the client area (`+0x450`, `GetPan`).
     pub fn pan(&self, client: Rect) -> (f32, f32) {
-        self.pan.unwrap_or_else(|| ((client.width() / 2.0).floor(), (client.height() / 2.0).floor()))
+        self.pan.unwrap_or_else(|| self.middle(client))
     }
 
     /// From graph space to the screen, for a window whose client area is `client` (window `+0x410`).
@@ -640,7 +667,7 @@ impl WindowTree {
         let Some((m, client, at)) = self.matrix_at_mouse(id) else { return false };
         if let Some(last) = m.drag {
             let (x, y) = m.pan(client);
-            m.set_pan((x + at.0 - last.0, y + at.1 - last.1));
+            m.set_pan(client, (x + at.0 - last.0, y + at.1 - last.1));
             m.drag = Some(at);
             return true;
         }
@@ -839,7 +866,7 @@ mod tests {
         assert_eq!(m.hex_at_point(client, (200.0, 150.0)), (0, 0));
         m.set_zoom(0.3);
         assert_eq!(m.zoom, ZOOM_MIN);
-        m.set_pan((210.0, 130.0));
+        m.set_pan(client, (210.0, 130.0));
         let (x, y) = m.point_of(client, (0, 1));
         assert!((x - 210.0).abs() < 0.01 && (y - 196.51).abs() < 0.01, "{x} {y}");
         assert_eq!(m.hex_at_point(client, (x, y)), (0, 1));
@@ -975,6 +1002,22 @@ mod tests {
         assert_eq!(path_mask(0, r, true, 0.5), [(0.0, 20.0), (0.0, 0.0), (5.0, 10.0)]);
         assert_eq!(path_mask(0, r, false, 0.5), [(0.0, 20.0), (10.0, 20.0), (5.0, 10.0)]);
         assert_eq!(path_mask(3, r, true, 1.0), [(10.0, 0.0), (0.0, 0.0), (10.0, 20.0)]);
+    }
+
+    #[test]
+    fn the_pan_is_kept_to_the_graph() {
+        let client = Rect::new(100.0, 50.0, 500.0, 350.0);
+        let mut m = MatrixData::default();
+        let mut node = line().nodes[0].clone();
+        node.hex = (0, 0);
+        m.set_nodes(vec![node], Vec::new());
+        // One hex, 128 by 110.85 about the middle (200, 150).
+        m.set_pan(client, (1000.0, -1000.0));
+        assert_eq!(m.pan(client), (327.0, 39.0));
+        m.set_pan(client, (-1000.0, 1000.0));
+        assert_eq!(m.pan(client), (72.0, 259.0));
+        m.set_pan(client, (210.6, 130.2));
+        assert_eq!(m.pan(client), (210.0, 130.0));
     }
 
     #[test]

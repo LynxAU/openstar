@@ -154,8 +154,9 @@ These settings are stored and saved, but the feature behind them is not built:
 - **Sound.** The other `sound.*` variables (`sound.lowQuality` and the like) are not read.
 - **Casting.** `spell.useButtonDownForAbilities` is only told to the server: the press-hold path it picks is not built
   (`action_bar.rs`).
-- **Combat log.** `cmbtlog.disable*` are told to the server too, after each 0x00F1 (0x00D5,
-  `crates/client/src/server_reports.rs`), but our own filter (`Units::set_combat_log_filter`) is not given them.
+- **Combat log.** The `cmbtlog.disable<kind>` bits are copied into our own filter (`Units::sync_console_variables`)
+  and told to the server after each 0x00F1 (0x00D5, `crates/client/src/server_reports.rs`). Not done: the live
+  change's 0x0249, and `cmbtlog.disableOtherPlayers` in the filter.
 - **Graphics features.** `particle.envParticleScale` is not read: the weather's particles (`weather.rs`), which it
   scales, always spawn at its default of 1.
 - **Other.** `alienwarefx.enable` has no AlienFX runtime, and `AlienFxLib` is a stand-in.

@@ -93,9 +93,10 @@ fn an_added_item_says_what_and_why() {
     assert_eq!(fired(&units, add(7, POTION, 1, 0, 5, 15)), [("ItemAdded", gained), loot, refresh]);
     // Many more items in that interval, one more refresh at its end.
     units.apply(&add(8, POTION, 1, 1, 1, 15));
-    // Reason 49 is silent but still refreshes; so is the item a new one replaces.
+    // Reason 49 adds silently but still refreshes. The item a new one replaces goes as removed with that reason.
     drain(&units);
-    assert_eq!(fired(&units, add(9, SWORD, 1, 1, 1, 49)), []);
+    let replaced = ("ItemRemoved", vec![EventArg::Item(POTION), int(1), int(49)]);
+    assert_eq!(fired(&units, add(9, SWORD, 1, 1, 1, 49)), [replaced]);
     assert_eq!(throttled(&units), ["UpdateInventory"]);
     assert_eq!(units.item(8), None);
 }

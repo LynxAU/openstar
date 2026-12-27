@@ -105,6 +105,9 @@ pub(crate) fn generate(fs: Arc<FileSystem>, out: &Path) -> anyhow::Result<()> {
     runtime.attach_ui(tree, Rc::new(RefCell::new(res)), files);
     let units = Rc::new(crate::units::load(Some(&*fs)));
     crate::ingame_ui::register_ingame_libs(&mut runtime, &fs, units, Rc::new(GameInfo::default()), Rc::new(crate::units::items(Some(&fs))));
+    // In the client the Options screen installs its global when the player is in the world (`OptionsUi::attach_world`).
+    openstar_lua::options::install_invoke(runtime.lua(), Default::default())
+        .map_err(|e| anyhow::anyhow!("InvokeOptionsScreen: {e}"))?;
     let libs = openstar_lua::catalog::libs();
     for def in libs {
         // A preloaded library makes its natives when first required; the others are globals already.

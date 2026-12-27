@@ -10,7 +10,7 @@ use openstar_lua::openstar_rules::{FormulaRow, Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::{
     ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemLocation, ItemRecord,
     RegisterWorldUnit, SpellCastResult, SpellCooldown, SpellCooldownsCleared, SpellFailed, SpellGo,
-    SpellStart, SpellStartOwn, StanceChanged,
+    SpellStart, SpellStartOwn, SpellThresholdClear, SpellThresholdStart, StanceChanged,
 };
 use openstar_lua::{ClientRequest, CombatEvent, Units};
 
@@ -30,6 +30,8 @@ const HOLD: ActionBarSettings = ActionBarSettings { hold_to_continue: true, queu
 /// A cooldown group of the strike's, and a spell with a 2 s cast.
 const STRIKE_GROUP: u32 = 77;
 const SLOW: u32 = 8001;
+/// A press-and-hold spell (cast method 2) on the global cooldown.
+const SOOTHE: u32 = 9001;
 
 /// The `SpellCoolDown` row of the test abilities' global cooldown.
 const GLOBAL_ROW: u32 = 127;
@@ -53,6 +55,7 @@ fn store_with(debounce_ms: Option<u32>, row: u32) -> Rc<Units> {
     let mut spells = SpellCasts::from_spells([
         (STRIKE, SpellCast { cooldown_ids: [0, STRIKE_GROUP, 0], ..class(STRIKE_BASE, 0, [0; 5]) }),
         (SLOW, SpellCast { cast_time_ms: 2000, cast_bar_type: 1, ..Default::default() }),
+        (SOOTHE, SpellCast { cast_method: 2, threshold_time_ms: 2000, ..class(900, 0, [0; 5]) }),
         (RETICLE, class(RETICLE_BASE, 4, [0; 5])),
         (TAGGED, class(TAGGED_BASE, 0, [10, 0, 0, 0, 0])),
         (AIMED, class(AIMED_BASE, 1, [0; 5])),
@@ -449,6 +452,26 @@ fn a_button_shows_the_global_cooldown_until_a_longer_one() {
     let shown = units.shown_cooldown(STRIKE);
     assert_eq!((shown.fraction, shown.global, shown.remaining_ms), (0.25, false, 3000));
     assert_eq!(units.shown_cooldown(RETICLE), Default::default());
+}
+
+/// The held set is the spell-threshold map (`world + 0x1588`): 0x0816 makes the entry, 0x0814 takes it away, and a
+/// cast in progress alone does not count (`spec/rules/ability-queue.md` §2.2).
+#[test]
+fn a_held_spell_is_one_with_a_threshold_entry() {
+    let units = store_with(None, GLOBAL_ROW);
+    units.set_clock(0);
+    units.apply(&start(SOOTHE, PLAYER));
+    units.set_clock(250);
+    assert!(units.shown_cooldown(SOOTHE).global, "a cast without a threshold entry is not held");
+    let threshold = SpellThresholdStart { spell4_id: SOOTHE, ..Default::default() };
+    units.apply(&AnyMessage::SpellThresholdStart(threshold));
+    assert_eq!(units.shown_cooldown(SOOTHE), Default::default());
+    assert!(units.shown_cooldown(STRIKE).global, "the others are still held back");
+    // A threshold entry of a spell of another cast method holds nothing.
+    units.apply(&AnyMessage::SpellThresholdStart(SpellThresholdStart { spell4_id: STRIKE, ..Default::default() }));
+    assert!(units.shown_cooldown(STRIKE).global);
+    units.apply(&AnyMessage::SpellThresholdClear(SpellThresholdClear { spell4_id: SOOTHE, ..Default::default() }));
+    assert!(units.shown_cooldown(SOOTHE).global);
 }
 
 #[test]

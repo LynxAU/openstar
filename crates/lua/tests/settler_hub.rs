@@ -41,6 +41,7 @@ fn data() -> PathData {
     d.missions.insert(301, mission(0x13, HUB));
     d.missions.insert(302, mission(0x13, OTHER_HUB));
     d.missions.insert(303, mission(0x15, INFRA));
+    d.settler_mission_hubs.insert((0x15, INFRA), HUB);
     let hub = |world_zone| SettlerHubRow {
         max_avenue: [10, 20, 30],
         improvement: ["Shops".into(), "Guards".into(), "Parks".into()],
@@ -112,6 +113,23 @@ fn eval(rt: &LuaRuntime, code: &str) -> Vec<String> {
 
 const MISSIONS: &str =
     "local m = {} for _, x in ipairs(PlayerPathLib.GetCurrentEpisode():GetMissions()) do m[x:GetId()] = x end ";
+
+/// A hub's scout and infrastructure missions are those whose area or infrastructure names it, not those whose
+/// `objectId` is its ID (`spec/rules/paths.md` §1.5).
+#[test]
+fn a_hubs_missions_are_found_through_their_areas_and_infrastructures() {
+    let mut d = data();
+    let mission =
+        |mission_type, object_id| PathMissionRow { mission_type, object_id, episode: 30, ..Default::default() };
+    d.missions.insert(299, mission(0x1b, 77));
+    // Object IDs that equal the hub's ID name another hub, or none.
+    d.missions.insert(304, mission(0x1b, HUB));
+    d.missions.insert(305, mission(0x15, HUB));
+    d.settler_mission_hubs.insert((0x1b, 77), HUB);
+    d.settler_mission_hubs.insert((0x1b, HUB), OTHER_HUB);
+    assert_eq!(d.hub_missions(HUB), [301, 299, 303]);
+    assert_eq!(d.hub_missions(OTHER_HUB), [302, 304]);
+}
 
 #[test]
 fn the_current_hub_is_the_zones_unless_a_depot_is_targeted() {

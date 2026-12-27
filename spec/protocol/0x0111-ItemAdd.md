@@ -30,7 +30,7 @@ the field's offset in the client's in-memory struct, which is how the codec addr
 
 ## Behaviour
 
-- Any existing occupant at `item.location` is removed silently first (`FUN_1403b7d40`, reason `49`) `[code]`.
+- Any existing occupant at `item.location` is removed first (`FUN_1403b7d40`, reason `49`), which fires `ItemRemoved` for it (see [0x0148 ItemRemove](0x0148-ItemRemove.md)) `[code]`.
 - Fires `ItemAdded(item, nCount, eReason)` (`FUN_1403b8060`) with `item.stack_count` and `reason` `[code]`.
 - For reasons `4, 5, 10, 11, 15, 19, 25, 36, 38, 39, 40, 43, 44`, also fires `ChannelUpdate_Loot(GameLib.ChannelUpdateLootType.Item, {itemNew, nCount})`; reason `17` fires `ChannelUpdate_Crafting`; `Vendor` (`7`) and `Quest` (`8`) rely on `ItemAdded` alone `[code][lua]`.
 - Signals inventory update (`events + 0xE88`) `[code]`.

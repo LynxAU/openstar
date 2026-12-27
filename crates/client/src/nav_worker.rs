@@ -18,6 +18,8 @@ enum Job {
     /// The player is here: have the grid round it.
     Around(u32, Vec3),
     Way { id: u32, world: u32, from: Vec3, to: Vec3 },
+    /// The props of a world that units stand for ([`Ground::set_bound`]).
+    Bound(u32, Vec<(u64, Option<bool>)>),
 }
 
 /// A way as planned.
@@ -94,6 +96,11 @@ impl Planner {
         }
     }
 
+    /// Units stand for these props of the world, some of them doors ([`Ground::set_bound`]).
+    pub fn bound(&self, world: u32, props: Vec<(u64, Option<bool>)>) {
+        let _ = self.jobs.send(Job::Bound(world, props));
+    }
+
     /// Ask for the way from `from` to `to`; the answer comes in [`Planner::told`] with the id returned.
     pub fn ask(&mut self, world: u32, from: Vec3, to: Vec3) -> u32 {
         self.asked += 1;
@@ -111,6 +118,7 @@ fn work(fs: Arc<FileSystem>, jobs: Receiver<Job>, tell: Sender<Told>) {
         let (world, places) = match &job {
             Job::Around(world, at) => (*world, vec![*at]),
             Job::Way { world, from, to, .. } => (*world, vec![*from, *to]),
+            Job::Bound(world, _) => (*world, Vec::new()),
         };
         if ground.as_ref().map(|g| g.0) != Some(world) {
             ground = Some((world, Ground::new(fs.clone(), world)));
@@ -123,6 +131,13 @@ fn work(fs: Arc<FileSystem>, jobs: Receiver<Job>, tell: Sender<Told>) {
             }
             continue;
         };
+        if let Job::Bound(_, props) = job {
+            // The next way asked for has the grid made again.
+            if ground.set_bound(props) {
+                grids = None;
+            }
+            continue;
+        }
         if !covered {
             let (window, tiles) = window_round(&places, MARGIN);
             let start = Instant::now();

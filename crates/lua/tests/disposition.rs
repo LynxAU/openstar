@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_rules::{Factions, Formulas};
 use openstar_lua::openstar_wire::{
-    AnyMessage, RegisterUnitCreature, RegisterUnitKind20, RegisterUnitKindBody, RegisterUnitMount, RegisterWorldUnit,
-    UnitGroupChanged, UnitPvpFlagsUpdate, UnitThreatEntry,
+    AnyMessage, DuelBegin, DuelFinished, DuelRequest, RegisterUnitCreature, RegisterUnitKind20, RegisterUnitKindBody,
+    RegisterUnitMount, RegisterWorldUnit, UnitGroupChanged, UnitPvpFlagsUpdate, UnitThreatEntry,
 };
 use openstar_lua::{LuaRuntime, LuaUnit, Units};
 
@@ -86,6 +86,26 @@ fn threat_makes_a_unit_hostile() {
     units.apply(&AnyMessage::UnitThreatEntry(m));
     assert_eq!(disposition(&rt, 1, 2), 0);
     assert_eq!(disposition(&rt, 2, 1), 0);
+}
+
+/// `FUN_14045a950`'s first rule: while dueling, the opponent and what it owns are hostile to the player.
+#[test]
+fn a_duels_opponent_is_hostile_while_dueling() {
+    let (rt, units) = runtime();
+    register(&units, 1, EXILES, player());
+    units.set_player(Some(1));
+    register(&units, 2, EXILES, player());
+    let mount = RegisterUnitKindBody::Mount(RegisterUnitMount { owner_unit_id: 2, ..Default::default() });
+    register(&units, 3, EXILES, mount);
+    register(&units, 4, EXILES, player());
+    units.apply(&AnyMessage::DuelRequest(DuelRequest { challenger_unit_id: 1, target_unit_id: 2 }));
+    assert_eq!(disposition(&rt, 1, 2), 2, "a challenge is no duel yet");
+    units.apply(&AnyMessage::DuelBegin(DuelBegin { challenger_unit_id: 1, target_unit_id: 2 }));
+    assert_eq!((disposition(&rt, 1, 2), disposition(&rt, 2, 1), disposition(&rt, 3, 1)), (0, 0, 0));
+    assert_eq!((disposition(&rt, 1, 4), disposition(&rt, 4, 2)), (2, 2), "nobody else is");
+    let finished = DuelFinished { winner_unit_id: 1, loser_unit_id: 2, ..Default::default() };
+    units.apply(&AnyMessage::DuelFinished(finished));
+    assert_eq!(disposition(&rt, 1, 2), 2);
 }
 
 #[test]

@@ -303,6 +303,8 @@ pub struct Sound {
     /// The voices waiting, since when, the one speaking and when the last one was over.
     voices: VecDeque<(Speaker, u32, u64)>,
     speaking: Option<(Speaker, Handle)>,
+    /// What plays on the tutorial's channel.
+    tutorial: Handle,
     voice_over: u64,
     /// The voice of a call on the communicator was over since the host last asked.
     spam_over: bool,
@@ -402,6 +404,7 @@ impl Sound {
             voice: Handle::default(),
             voices: VecDeque::new(),
             speaking: None,
+            tutorial: Handle::default(),
             voice_over: 0,
             spam_over: false,
             loading: false,
@@ -698,6 +701,11 @@ impl Sound {
     /// Play what an addon asked for.
     pub fn play_request(&mut self, request: SoundRequest) {
         match request {
+            SoundRequest::Tutorial(event) => {
+                let mut events = Events { system: &self.system, table: self.events.as_ref() };
+                events.stop(&self.tutorial, 0);
+                self.tutorial = event.map_or_else(Handle::default, |e| events.post(e, UI));
+            }
             SoundRequest::Voice { speaker, event } => {
                 self.voices.push_back((speaker, event, self.started.elapsed().as_millis() as u64));
             }

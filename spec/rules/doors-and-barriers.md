@@ -401,7 +401,37 @@ Across all 13 `EthnDunon.*.area` files in Build 16042 `ClientData.archive`, **12
 
 ---
 
-## 6. Provenance Summary & Server-Only (`[unproven]`) Boundary
+## 6. What Openstar does
+
+- **Binding.** A unit whose 0x0262 names a prop of the map stands for it while its tile is loaded, whichever comes first, and
+  the last of several has it (`entities.rs`, `Entities::bind_props`; `play.rs`, `bind_props`). It plays its posture's
+  sequences on the prop's model, the change between two of them first (`openstar-rules`, `locomotion.rs`), and the map
+  leaves the prop to it.
+- **Collision** (`collision.rs`, `CollisionWorld::set_bound`). For kinds 4 and 30 a mover collides with the prop in posture 3
+  and in no other, from the frame the posture changes, whatever the placement's flag 0x40 says. A shut door collides with the
+  mesh its model has for 1118, also where the map placed it open.
+- **The unit goes.** The prop is solid from then on, whether it was a door's or not, and back in the sequence its placement
+  names (§2.4, point 4), until its tile is unloaded.
+- **No unit.** A prop stands in the sequence its record's detail 5 names ([structure-dgn.md](structure-dgn.md) §4.2) and collides with
+  that sequence's mesh, in a building or straight on a map. Nothing opens or shuts it.
+- **The camera** goes through an open door. **PROVISIONAL**, and at odds with what was read: flag 0x40 is not asked by the
+  camera's query, which takes the drawn triangles of a prop without 0x20 ([camera.md](camera.md) §7). Ours are those of the model at
+  rest, so they would keep it out of an open doorway.
+- **Lua.** `GetHealth`, `GetHealthFloor` and the other vitals answer for a `DestructibleDoor` in posture 3 only (§3.2), and one
+  in another posture cannot be picked or used.
+- **The headless client** makes its walkable grid with the shut doors in it, and makes it again when one opens or shuts.
+- **Not built.** The states `ClientEventAction.tbl` gives props of a map ([phasing.md](phasing.md) §6.2), types 1, 2, 3 and 7.
+
+Seen on the test server on 2026-12-27, in world 382: units of the creatures 35180, 36078 and 40735, kind 4, came bound to
+`0x156d0000c0c3`, `0x15840000c0c3` and `0x15890000c0c3` in postures 3, 3 and 4. With 35180 in 3 there was no way through its
+barrier. When Blade-Wind died 0x093C put it in 4, and the way led straight through.
+
+**Open.** §4.2 has 0x0938 with stat 12 set the posture, but the handler as read for
+[0x0938](../protocol/0x0938-UnitStatInteger.md) (`FUN_1403d9a60`) has no case for 12. Openstar goes by the latter.
+
+---
+
+## 7. Provenance Summary & Server-Only (`[unproven]`) Boundary
 
 - **Proven from `WildStar64.exe` & Client Archives (`[code]` / `[table]`)**:
   - `CScene` (`scene + 0x1410`) `{ u32 bound_unit_id, CWorldProp* prop }` pre-registration and chunk re-streaming state machine (`FUN_140369aa0`, `FUN_1403675c0`, `FUN_140367760`), `CWorldProp` (`0x520`B, vtable `0x140b65ae0`) layout (`prop + 0x68` `bound_unit_id`, `prop + 0x168` bit `0x20` hidden / `0x40` collision-disabled, `prop + 0x16c = 0x45e` written only in `FUN_1403757e0` and `FUN_1403773f0`), `AreaPropDesc::vt[+0x20] = 0x140001ba0` (`prop_aux_id = 0`), `.area` and `.dgn` `world_prop_guid` packing (`FUN_1403763a0`, `FUN_140376790`), `.m3` sequences `0x096`/`0x45e`/`0x458`/`0x455`/`0x460`, `FUN_14046cdc0` `Door`/`DestructibleDoor` collision gate (`posture == 3`), `0x0355` (`FUN_1403d98f0` -> `FUN_1403d9590` -> `FUN_1404550d0` -> `FUN_140369aa0` -> `FUN_1403790a0` + `FUN_140379330`) unconditional revert to `0x45e` + collision ON, absence of any unit-less S2C prop-state packet or `0x0262`/`0x0355` persist flag (all `unit_flags_80` bits `0x01..0x80` and all 7 `FUN_1403d9590` callers traced), `CScene` `640.0 m` default view distance (`0x140c42a10`) vs `FUN_140459330` early return (`unit + 0x16f0 == NULL`) and `Creature2.creature2AoiSizeEnum` (`0..5` -> $32 \times 2^{\text{enum}}$), and all `.area`/`.3.dgn`/`.tbl` IDs, transforms, sightline distances, and collision spans in `World 382`.

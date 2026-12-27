@@ -1874,8 +1874,8 @@ impl MeshStates {
         })
     }
 
-    /// The same for a unit's model, which plays its own sequences: with the glow colours of its materials, which are on
-    /// the model's timeline too (an Eldan circuit's stand is red, its AP_State0 green).
+    /// The same for a unit's model or a map's prop, with the glow colours of its materials, which are on the model's
+    /// timeline too (an Eldan circuit's stand is red, its AP_State0 green; a lantern is dimmer in the state a prop plays).
     pub fn of_unit(model: &openstar_vfs::m3::Model) -> Option<MeshStates> {
         MeshStates::glowing(model, false)
     }

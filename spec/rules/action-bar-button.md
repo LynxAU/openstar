@@ -478,7 +478,6 @@ the art shows while it is above 0, its frames from the start.
 - Not built, of §7 and §8: the pet and vehicle bars' jitter, the soft glow of failure 112, the premium banner, and the
   one runner whose prerequisite needs type 92, the Spellslinger's Flame Burst (`prerequisites.md`).
 - Openstar writes no key on a button without `DrawShortcutBottom`.
-- Openstar sends nothing for signal `0x1f` (§5).
 - Not built, of the mouse: dragging a shortcut (`FUN_1406c8740`, `FUN_1406c8fb0`), the vacuum's sound, and the
   activates of the potion and of the built-ins §5.2 does not list but the disembark button's (8, `0x14077eff0`).
 - Not built: the count of an item's shortcut, and the bars whose shortcuts are not modelled (a

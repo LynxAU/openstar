@@ -214,9 +214,8 @@ pub fn load(
     }
     for prop in dressing.iter().flat_map(|d| &d.props) {
         let [r, g, b, _] = prop.colour;
-        let sequence = prop.details.iter().find(|d| d.kind == DETAIL_SEQUENCE && d.key == 0).map(|d| d.value);
         parts.push(Part {
-            model: crate::world::prop_key(&prop.path, sequence).into(),
+            model: crate::world::prop_key(&prop.path, sequence(&prop.details)).into(),
             place: transform(Vec3::splat(prop.scale), prop.rotation, prop.position),
             tint: Vec3::new(r, g, b),
             casts: prop.casts_shadow(),
@@ -228,6 +227,11 @@ pub fn load(
     }
     parts.retain(|p| !p.model.is_empty());
     (Building { parts, rooms, gaps, lights }, sectors)
+}
+
+/// The `ModelSequence.tbl` row a placed prop's `details` have its model play ([`DETAIL_SEQUENCE`]).
+pub fn sequence(details: &[area::Detail]) -> Option<u32> {
+    details.iter().find(|d| d.kind == DETAIL_SEQUENCE && d.key == 0).map(|d| d.value)
 }
 
 /// The opening `portal` is; each way through has one, so half of them are left out.

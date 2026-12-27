@@ -27,7 +27,7 @@
 //! | 0x08, 0x0C | u32 | ids of other props (`0x1402e3600`, `0x1402e3650`), what for is not known; not read |
 //! | 0x10 | u32 | model type: 0 `.m3`, 1 `.i3`, 3 `.dgn`, 4 no model |
 //! | 0x14 | u32 | model path offset (0 = none) |
-//! | 0x18 | u32 | details offset (0 = none): `count u32`, then [`Detail`]s; read for structures |
+//! | 0x18 | u32 | details offset (0 = none): `count u32`, then [`Detail`]s |
 //! | 0x1C | f32 | uniform scale |
 //! | 0x20 | f32×4 | rotation quaternion (x, y, z, w) |
 //! | 0x30 | f32×3 | world position |
@@ -125,7 +125,7 @@ const FLAG_ZONE_MAP: u32 = 1 << 16;
 const FLAG_ZONES: u32 = 1 << 28;
 /// Samples along each side of a cell's zone map (bit 16): one every half unit.
 pub const ZONE_MAP_SIDE: usize = 64;
-/// The zone map's bit for a road, on which a player out of combat goes faster (`0x1403a453c`).
+/// The zone map's bit for a road (bits 1 and 2 are low gravity, `openstar-rules`' `locomotion::ground_gravity`), on which a player out of combat goes faster (`0x1403a453c`).
 pub const GROUND_ROAD: u8 = 0x01;
 /// Sizes of the fields of flags 0..31, from the client's per-bit table
 /// (`DAT_140c4134c`, read by `FUN_1402e4ec0`). A field's offset is the sum of
@@ -221,7 +221,8 @@ pub struct Prop {
     /// The dressing a `.dgn`'s record names; `None` when it names none, which shows the default
     /// ([`Dgn::dressing`](crate::dgn::Dgn::dressing)), and for other models.
     pub dressing: Option<u32>,
-    /// The details of a structure's record (`.i3` or `.dgn`); not read for other models.
+    /// The details of the record (`spec/rules/structure-dgn.md` §4.2): the look and sky of a structure, the sequence a model
+    /// plays.
     pub details: Vec<Detail>,
 }
 
@@ -521,9 +522,8 @@ fn read_props(block: &[u8], out: &mut Vec<Prop>) -> Result<()> {
         };
         let model_type = ModelType::from_u32(u32_at(block, r + 0x10)?);
         let details = match (model_type, u32_at(block, r + 0x18)? as usize) {
-            (_, 0) => Vec::new(),
-            (ModelType::I3 | ModelType::Dgn, at) => read_details(block, at)?,
-            _ => Vec::new(),
+            (_, 0) | (ModelType::Other(_), _) => Vec::new(),
+            (_, at) => read_details(block, at)?,
         };
         let dressing = u32_at(block, r + 0x60)?;
         out.push(Prop {
@@ -1198,7 +1198,7 @@ mod tests {
         let structure = read(1, 0);
         assert_eq!((structure.dressing, structure.details.len()), (None, 2));
         let model = read(0, 0);
-        assert_eq!((model.dressing, model.details.len()), (None, 0));
+        assert_eq!((model.dressing, model.details.len()), (None, 2));
     }
 
     #[test]

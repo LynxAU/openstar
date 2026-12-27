@@ -1645,7 +1645,8 @@ fn drag_update(lua: &Lua) -> mlua::Result<usize> {
                 extra.push(Value::Integer(reason));
                 let (n, out) = deliver(lua, d.source, "DragDropCancel", extra)?;
                 calls += n;
-                if !returned_true(&out) {
+                // An item slot window takes the drag up again whatever its handler answered.
+                if !crate::item_slot_window::restick(lua, d.source, reason)? && !returned_true(&out) {
                     calls += end_drag(lua)?;
                 }
             }

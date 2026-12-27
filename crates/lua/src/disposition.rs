@@ -4,8 +4,7 @@
 //! `FUN_14045a950(unit, other)` first takes each unit's controlling player (`FUN_14047dca0`'s rule: the unit itself
 //! when it is a player or ghost, kinds 20 / 23, else its owner at `unit + 0x2b0` when that is one), then, in order:
 //! 1. Hostile when the local player is either side's controller, the duel state (`world + 0x6ee4`) is 3 and the
-//!    opponent (`world + 0x6ee0`) is either controller. Not done here: `duel` keeps both, but nothing asks
-//!    it, so a duel's opponent is not hostile.
+//!    opponent (`world + 0x6ee0`) is either controller (`crate::duel` keeps both).
 //! 2. Hostile when `other`'s threat map (`unit + 0x148`, 0x0908 / 0x090A) holds `unit` with a non-zero value.
 //! 3. When there is a local player, it is PvP-flagged (`unit + 0x15a8` bit 0, `FUN_1403b48b0`), it is `unit`'s
 //!    controller and that controller has a faction object: the controller's faction toward `other`'s controller's.
@@ -23,6 +22,7 @@
 use mlua::{UserDataMethods, Value};
 use openstar_rules::faction::{FRIENDLY, HOSTILE, NEUTRAL};
 
+use crate::duel::DUELING;
 use crate::unit::{units, LuaUnit, UnitState, Units};
 
 /// `Unit.CodeEnumDisposition.Unknown`.
@@ -65,10 +65,15 @@ impl Units {
         let them_ctl = self.controller(other, &them).unwrap_or(other);
         // The other side's faction id (vtable +0x18), 0 without a faction object.
         let them_faction = self.get(them_ctl).map_or(0, |u| u.faction);
+        let player = self.player();
+        let duel = self.duel();
+        let is_either = |id: u32| id == me_ctl || id == them_ctl;
+        if player.is_some_and(is_either) && duel.state == DUELING && is_either(duel.opponent) {
+            return HOSTILE;
+        }
         if them.aggro.get(&unit).is_some_and(|&v| v > 0) {
             return HOSTILE;
         }
-        let player = self.player();
         // The player's faction object asks the reputations first (`crate::reputation`); see the module docs.
         let toward = |holder: u32, own: u32| {
             let Some(f) = self.factions.as_ref() else { return NEUTRAL };

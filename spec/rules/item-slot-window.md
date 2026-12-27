@@ -123,7 +123,7 @@ the drag too.
 - **Cancelled** (vtable `+0x178`, `FUN_1406d92f0(reason)`): the base (`FUN_1400d2970`) fires the source's
   `DragDropCancel(strType, iData, eReason)` and answers what its handler returned. For reason 1, `DroppedOnNothing`, with an item
   in the slot, the class starts the drag again as a click-stick one (`FUN_1400e9780`) and answers true: an item dropped on
-  nothing stays stuck to the mouse. Not built in Openstar. `+0x170` (`FUN_1406d92e0`) only forgets the presses.
+  nothing stays stuck to the mouse. `+0x170` (`FUN_1406d92e0`) only forgets the presses.
 
 ## 6. Methods
 

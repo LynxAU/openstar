@@ -349,7 +349,7 @@ What rides over water (`FUN_14047bf60`: `vehicleTypeEnum` 4, 6 or 7, or flag `0x
 - **Its mode** stays 0, on land (`0x1403a5930`), with state `0x100`; `0x200` only while its feet are under the surface. `Creature2DisplayInfo.groundOffsetHover` counts in mode 2 alone ([locomotion.md](locomotion.md) §3.2), so it does not lift a ridden board: the gap under one is the model's.
 - **How it lies** (`FUN_1405b5070`): the ground below a unit, its height `+0x1760` and normal `+0x1740`, is the water's where that is higher (`+0x17d0`, `+0x1780`), for the kinds above.
 
-**In Openstar** (`play/ride.rs`): a level sheet at the water's height under the board, not the sheet's own triangles **PROVISIONAL**. It is one triangle: two met under the middle of the board, and their common edge stopped it dead now and then as it set off. Of the boxes only the hoverboard's is used; on foot and on other vehicles it is 0.4 m to the sides and 1.8 m high **PROVISIONAL**.
+**In Openstar** (`play/ride.rs`): a level sheet at the water's height under the board, not the sheet's own triangles **PROVISIONAL**. It is one triangle: two met under the middle of the board, and their common edge stopped it dead now and then as it set off. On foot, on a hoverboard and on other vehicles it moves in the boxes above, read from their rows. The mover's radius is the mean of the box's half widths, 1.25 m for row 1060; that its middle stays over the vehicle's place, where that box's is 0.75 m ahead of it, is **PROVISIONAL**.
 
 ---
 

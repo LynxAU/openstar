@@ -14,9 +14,8 @@
 //!   walk backwards, strafe; see [`Motion`]).
 //! - It collides as the client's mover does ([`crate::collision`]): the
 //!   terrain's triangles and the props' collision meshes, with a swept
-//!   ellipsoid that slides, steps and falls, under the controller's
-//!   gravity and on the slopes it holds on. Its box is smaller than the
-//!   client's ([`PLAYER_HALF_WIDTH`]).
+//!   ellipsoid that slides, steps and falls, in the client's box for it,
+//!   under the controller's gravity and on the slopes it holds on.
 //! - Keys and buttons reach it as the game's input actions, through the
 //!   input map's bindings (`openstar_lua::input_dispatch`,
 //!   `spec/rules/key-bindings.md` §6): it polls MoveForward, MoveBackward,
@@ -132,11 +131,13 @@ const ACTION_EXPLICIT_MOUSE_LOOK: u32 = 118;
 const ACTION_EXPLICIT_MOUSE_LOOK_HOLD: u32 = 205;
 /// Down in the water (`0x1403a2de7`). No input map binds it.
 const ACTION_MOVE_DOWN: u32 = 150;
-/// The player's collision box: half its width and its height. Not the
-/// client's, which is `GameFormula` 1059's (world `+0x6ff0`): 0.8 m to each
-/// side and 2.6 m high (docs/WORLD_LOADING.md; issue #671).
-pub const PLAYER_HALF_WIDTH: f32 = 0.4;
-pub const PLAYER_HEIGHT: f32 = 1.8;
+/// The player's collision box as `GameFormula` 1059 has it in the shipped table: half its width and its height
+/// (docs/WORLD_LOADING.md, "The mover"). For where the table is not at hand; the player in the world is moved in the
+/// row's own (`vehicle::player_box`).
+pub const PLAYER_HALF_WIDTH: f32 = 0.8;
+pub const PLAYER_HEIGHT: f32 = 2.6;
+/// How tall a figure is taken to be that the camera looks after, or that steps on something. **PROVISIONAL**.
+const FIGURE_HEIGHT: f32 = 1.8;
 /// Movement send interval until 0x00F1 WorldSettings gives one.
 const DEFAULT_INTERVAL: Duration = Duration::from_millis(125);
 /// Time per frame spent uploading prop models once the world is shown; the
@@ -1135,7 +1136,7 @@ impl WorldSession {
         let water = |at: Vec3| self.sheet_at(at).map(|w| (w.height, w.normal[1]));
         let at = Surroundings {
             feet: self.position,
-            height: PLAYER_HEIGHT,
+            height: FIGURE_HEIGHT,
             focus,
             world: &ViewTriangles { areas: &self.areas, props: &self.collision },
             ground: &ground,
@@ -1984,7 +1985,7 @@ impl WorldSession {
                 } else {
                     (self.entities.place(unit).map(|p| p.0), self.entities.size(unit).unwrap_or(1.0))
                 };
-                let middle = scene.unit_afloat(unit, player).map_or(PLAYER_HEIGHT * 0.5, |(extent, _)| extent[0].max(0.5)) * size;
+                let middle = scene.unit_afloat(unit, player).map_or(FIGURE_HEIGHT * 0.5, |(extent, _)| extent[0].max(0.5)) * size;
                 let ground = at.and_then(|at| self.material_at(at, middle));
                 let footing = at.map_or(Default::default(), |at| self.footing(at, middle));
                 self.sounds.model_event(unit, event, ground, footing);
@@ -2347,7 +2348,7 @@ impl WorldSession {
         for (key, (path, flags)) in wanted {
             self.streamer.request_bound_model(&key, path, flags);
         }
-        self.collision.set_doors(self.entities.doors());
+        self.collision.set_bound(self.entities.bound());
     }
 
     /// Give the player `OPENSTAR_WORLD_HEALTH`'s part of their health once the world is in, 0 being dead (which needs
@@ -2416,7 +2417,7 @@ impl WorldSession {
     fn walk(&mut self, dt: f32, input: &KeyBindings, cc: CcHold, units: Option<&openstar_lua::Units>) -> Motion {
         // PROVISIONAL: the dead do not move; the client hands control to a ghost instead.
         let dead = self.entities.player_death().is_some();
-        let (ours, mut drive) = (self.has_control(), self.drive_by);
+        let (ours, mut drive) = (self.has_control(), self.drive_by.over(self.ground_flags()));
         let swims = self.swimming.on;
         self.fall.begin(drive.limits(self.gear, swims, self.dash.full_speed(units)));
         if !swims {
@@ -2566,7 +2567,7 @@ impl WorldSession {
         // server lets it move nothing.
         if ours && tile_is_in(&self.areas, &mut self.collision, self.near.ids(), self.body.position) {
             let before = self.body;
-            self.mover.gravity = drive.weight();
+            (self.mover.gravity, self.mover.grip) = (drive.weight(), drive.grip);
             // Water holds a board up whose middle is above it, here or where this step leads: as with any face, only what
             // is behind it goes through (`FUN_1407b6f20`). What has its feet in it is lifted out.
             let ahead = before.position + self.velocity * dt;
@@ -2727,24 +2728,26 @@ impl WorldSession {
     /// How much faster the figure goes for the road it is on ([`locomotion::road_factor`]), 1 off one and in combat. The
     /// player's buff for it follows.
     ///
-    /// **PROVISIONAL**: the client asks the scene for the ground under the unit, what is nearest of the terrain and the
-    /// props; what it has for a prop was not read. A figure that stands on one, a bridge say, is taken to be on no road.
     fn road(&self, units: Option<&openstar_lua::Units>) -> f32 {
         let Some(units) = units else { return 1.0 };
         let fights = self.steering.or(self.unit).and_then(|id| units.get(id).map(|u| u.in_combat)).unwrap_or(false);
-        let on = self.on_road() && !fights;
+        let on = self.ground_flags() & area::GROUND_ROAD != 0 && !fights;
         units.set_on_road(on);
         if on { locomotion::road_factor(units.formulas(), self.steering.is_some()) } else { 1.0 }
     }
 
-    fn on_road(&self) -> bool {
+    /// The flags of the ground under the figure (unit `+0x1778`): a road, or low gravity.
+    ///
+    /// **PROVISIONAL**: the client asks the scene for the ground under the unit, what is nearest of the terrain and the
+    /// props; what it has for a prop was not read. A figure that stands on one, a bridge say, is taken to have none.
+    fn ground_flags(&self) -> u8 {
         /// How far over the terrain the figure still stands on it, m.
         const NEAR: f32 = 0.5;
         let Vec3 { x, y, z } = self.body.position;
-        let Some((id, tile)) = area::tile_at(x, z).and_then(|id| Some((id, self.areas.get(&id)?))) else { return false };
+        let Some((id, tile)) = area::tile_at(x, z).and_then(|id| Some((id, self.areas.get(&id)?))) else { return 0 };
         let (x, z) = (x - area::tile_origin(id.0), z - area::tile_origin(id.1));
-        tile.ground_flags(x, z) & area::GROUND_ROAD != 0
-            && (!self.body.grounded || tile.height_at(x, z).is_some_and(|ground| y - ground < NEAR))
+        let on = !self.body.grounded || tile.height_at(x, z).is_some_and(|ground| y - ground < NEAR);
+        if on { tile.ground_flags(x, z) } else { 0 }
     }
 
     /// The units that swim keep off the bottom ([`Entities::set_floors`]).

@@ -117,7 +117,7 @@ single frame lasts as long as its blend time (`FUN_1402f80c0`).
 
 63 of the 34,712 models have such hours `[data]`. The maps' night lights are `Art\Light\N_LIT_*.m3`: two stands of 3.3 s, the
 intensity 0 in the one for 9000 to 77400 (02:30 to 21:30) and 1 in the one for 77400 to 9000, blending in 1 s. The western
-continent alone places 2,254 of them. The `Mask_LIT_*` are the same with 81000; lamp posts and lanterns change at 64800 and 28800 (18:00 and 08:00) or 21600.
+continent alone places 2,254 of them. A unit's model goes by the same (`FUN_140472190` picks a stand again at each end). The `Mask_LIT_*` are the same with 81000; lamp posts and lanterns change at 64800 and 28800 (18:00 and 08:00) or 21600.
 
 `[measured]` Real-client capture of 2026-12-26: the light at (-2631.6, -718.5, -4101.3) of world 22, an `N_LIT_Point_Med.m3`, is drawn with an
 intensity of 1 at 504 s and at 2683 s of the day, and not at 32578 s.
@@ -225,7 +225,8 @@ None of the `CC_LIT_*` lights has a mask.
 - The blend from one sequence into the next: a rig of the PreGame stage goes over at once here. **PROVISIONAL**
 - The placements of a prop's model all play the same record from the same moment, as they share its pose; the client draws for each
   (`crates/client/src/scene/prop_play.rs`). **PROVISIONAL**
-- A unit's model, and the PreGame stage's props, do not go by the hours. **PROVISIONAL**
+- A unit's model goes by the hours alone: of several records of its stand for the same hour it keeps to the first, where the
+  client draws one by weight at each end (`scene.rs` `follow_hour`). The PreGame stage's props do not go by the hours. **PROVISIONAL**
 - Blend 7 is drawn as in §5 for the PreGame figures alone, and takes the scene behind by its colour's luminance, not
   channel by channel. **PROVISIONAL**
 - The figures of the costume windows keep the stand-in light: they are drawn without their materials' layers (`scene.rs`
