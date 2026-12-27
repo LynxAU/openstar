@@ -1630,7 +1630,7 @@ impl Scene {
                 let min = Vec3::from_array(model.aabb_min);
                 let max = Vec3::from_array(model.aabb_max);
                 w.meshes.push(PropMesh { mesh, animator, center: (min + max) * 0.5, radius: (max - min).length() * 0.5 });
-                if let (false, Some(states)) = (creature || loaded.sector, crate::particles::MeshStates::of(model)) {
+                if let (false, Some(states)) = (creature || loaded.sector, crate::particles::MeshStates::of_unit(model)) {
                     let play = PropPlay::of(model).unwrap_or_default();
                     w.prop_states.insert(w.meshes.len() - 1, (states, play, Vec::new()));
                 }
