@@ -92,9 +92,9 @@ impl Units {
         if spell.hides_buff_on(unit, caster, target) {
             return;
         }
-        // PROVISIONAL: the client tests the spell object's `+0x50` (not traced) with the node's `+0x48 + +0x4c`; it
-        // is taken as `Spell4.spellDuration`, and the node's start delay (`+0x4c`) as 0.
-        if spell.spell_duration_ms == 0 && node_ms == 0 {
+        // No buff without a channel record (the spell object's `+0x50`) when no effect lasts either (the node's
+        // `+0x48 + +0x4c`, spec/rules/spell-effects.md §4.1). PROVISIONAL: the start delay (`+0x4c`) is taken as 0.
+        if spell.channel_record().is_none() && node_ms == 0 {
             return;
         }
         if let Some(id) = self.find_buff(unit, spell4_id, caster) {

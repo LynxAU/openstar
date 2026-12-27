@@ -119,6 +119,25 @@ fn hidden_and_instant_spells_give_no_buff() {
     assert!(units.buffs(TARGET).is_empty());
 }
 
+/// The last visibility gate asks for the spell's channel record (`+0x50`), not for a duration
+/// (spec/rules/spell-effects.md §4.1).
+#[test]
+fn without_a_lasting_effect_only_a_channel_gives_a_buff() {
+    let spells = SpellCasts::from_spells([
+        (SHIELD, SpellCast { cast_method: 1, ..Default::default() }),
+        (STRIKE, SpellCast { spell_duration_ms: 10_000, ..Default::default() }),
+    ]);
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_spells(spells));
+    for id in [CASTER, TARGET] {
+        units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: id, ..Default::default() }));
+    }
+    units.apply(&start(7, SHIELD, CASTER));
+    units.apply(&go(7, 1, vec![effect(SHIELD_EFFECT, 1, 0)]));
+    units.apply(&start(8, STRIKE, CASTER));
+    units.apply(&go(8, 1, vec![effect(STRIKE_EFFECT, 2, 0)]));
+    assert_eq!(units.buffs(TARGET).iter().map(|b| b.spell4_id).collect::<Vec<_>>(), [SHIELD]);
+}
+
 #[test]
 fn the_same_spell_from_the_same_caster_stacks_onto_one_buff() {
     let units = store();
