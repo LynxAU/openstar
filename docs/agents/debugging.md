@@ -206,7 +206,7 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   capture a tooltip, a hovered window or an actor of the PreGame stage under the mouse.
 - `OPENSTAR_DRIVEN=1` is for a script that drives the window by messages it posts to it (`WM_MOUSEMOVE`, `WM_LBUTTONDOWN`,
   `WM_KEYDOWN`; `PrintWindow` with flag 3 takes the picture): the posted mouse stays on the PreGame stage although the real
-  one is elsewhere.
+  one is elsewhere, and automatic mouse mode (`spec/rules/camera.md` §2.1) works without the focus.
 - `OPENSTAR_DRIVE=<file>` runs the lines another program appends to that file in the window client once a world is in
   (`drive.rs`), and logs what they give to the target `drive`: `lua <code>` (`lua return ...` prints), `pos` (with the state, mode and
   velocity the server is told), `near [<n>]` (the units
@@ -227,6 +227,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   normal and the speed); `move=trace` also logs the walk's position, velocity and ground normal every frame.
 - `RUST_LOG=info,figure=trace` logs the player's figure every frame: its place, velocity, mode and state, how it lies in the
   water (`spec/rules/swimming.md` §6) and the camera's yaw and pitch, to set beside a measurement of the real client.
+- `RUST_LOG=info,camera=trace` logs the player's camera every frame (`spec/rules/camera.md` §8): its eye, its direction and
+  its field of view, the lean of the figure, and what the camera's own model adds.
 - `cargo run --release -p openstar-audio --example render_event -- <Patch dir> <event name or hash> [<seconds>] [<out.wav>] [<second>:<state event> ...]`
   plays an event of `SoundEvent.tbl`, or writes it to a WAV file (outside the repository) and prints its loudness.
   State events (`4:Set_State_Zone_Mood_02`) are posted on the way, to hear music change over, and states set by number

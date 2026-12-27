@@ -537,6 +537,8 @@ flags into a move `[code]`:
   (`FUN_1407bb5f0`, above). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
   The player's own shown position is the raw one: the easing of `FUN_140783690` is skipped for the controlled
   unit (`+0xd54`, [`locomotion.md`](locomotion.md) §1.1) `[code]`.
+- **Falls.** What a contact takes off the velocity at once is told to the server when it is more than the unit bears:
+  the state's `+0x90`, [0x00FB](../protocol/0x00FB-FallReport.md). Nothing but the drag bounds the speed of a fall `[code]`.
 - **Roads.** After the gear's speed, `FUN_1403a25c0` multiplies the move by `GameFormula` 1072
   (`0x430`) `datafloat0` (1.12; 1.1 without the row) on foot, or `datafloat01` (1.07) when the controlled unit's
   vtable `+0x20` says it is a vehicle, while the unit's `+0x1778` has bit 0 and it is not in combat (`+0x2ac`
@@ -764,13 +766,11 @@ The sort is `FUN_1401d3110`; whether it is stable is not known.
 
 - Which keyset `world + 0x7590` holds before 0x025E CharacterInitialize sets it, and whether keysets 0..2 match
   actions by name or by position.
-- What the unit flag `+0x24 & 1` and the actor's vtable `+0x108` test in the targeting (§6.10), and what the
-  fields of `world + 0x7330` hold by which `FUN_14055a260` tells automatic mouse mode, beside
-  `DAT_140c635f0 + 0x40 & 0x2000`, `player.mouseLookWhilePositionalAOESpell` (`DAT_140c4d430`) and `player.mouseLookWhileUI`
-  (`DAT_140c4d3b0`).
+- What the unit flag `+0x24 & 1` and the actor's vtable `+0x108` test in the targeting (§6.10). (Automatic mouse mode,
+  `FUN_14055a260`, is in [camera.md](camera.md) §2.1.)
 - What the held-flag timers of §6.6 (GameFormula 493) change in §6.7's directions.
 - Escape's steps that touch `world + 0x6ce8`, `world + 0x6648` and `DAT_140c659f8 + 200` (§6.8): what those
-  states are.
+  states are. (Action 205 is ExplicitMouseLookHold, [camera.md](camera.md) §2.1.)
 - The record `+0x84` a save tests: `FUN_1406f4860` does not write it, so for the Keybind addon's records it is whatever the
   stack held (Openstar tests the action's category).
 - The three words after the slots in a `KeyBindingEntry` (`+0x28`, `+0x2c`, `+0x30`): Openstar sends 0.

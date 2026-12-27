@@ -2458,10 +2458,11 @@ impl Scene {
         lead_in: Option<u16>,
         blend_ms: Option<f32>,
         class: u32,
+        going: f32,
     ) -> Option<u16> {
         let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
         let anim = self.character.as_mut()?.animator.as_mut()?;
-        anim.legs_class = Some(class);
+        (anim.legs_class, anim.going) = (Some(class), going);
         anim.play(ids, now_ms, transitions, lead_in, blend_ms)
     }
 
@@ -4035,6 +4036,8 @@ struct Animator {
     queued: Option<(u16, Option<f32>)>,
     /// The bone priority class of the legs' target, when its sequence does not tell it (a weapon's own run).
     legs_class: Option<u32>,
+    /// How fast (m/s) the unit goes ahead of its body, for its size: what its legs keep step with.
+    going: f32,
     /// The model's poses, and the ones laid over the layers and the actions ([`poses`]).
     poses: Arc<openstar_vfs::m3::Poses>,
     pose_layers: poses::PoseLayers,
@@ -4092,6 +4095,7 @@ struct AnimState {
     layers: Vec<Layer>,
     queued: Option<(u16, Option<f32>)>,
     legs_class: Option<u32>,
+    going: f32,
     actions: actions::Actions,
     pose_layers: poses::PoseLayers,
 }
@@ -4128,11 +4132,16 @@ struct Clip {
     id: u16,
     start_ms: f32,
     duration_ms: f32,
+    /// The scene time it plays from at `speed`, and how far in it was then.
     offset_ms: f32,
+    into_ms: f32,
     /// Loops, or plays once and holds its last frame.
     loops: bool,
     /// How fast it plays.
     speed: f32,
+    /// The legs' alone: the speed over the ground it is made for, which has it play as fast as the unit goes
+    /// ([`Animator::keep_step`]), or 0.
+    ground_speed: f32,
     /// Its bone priority class, when it is not the one its sequence has as the legs'.
     class: Option<u32>,
     /// The sequence's M3 flags, which keep some poses off ([`poses`]).
@@ -4146,38 +4155,68 @@ impl Clip {
             start_ms: anim.start_ms as f32,
             duration_ms: anim.end_ms.saturating_sub(anim.start_ms) as f32,
             offset_ms: now_ms,
+            into_ms: 0.0,
             loops,
             speed: 1.0,
+            ground_speed: 0.0,
             class: None,
             flags: anim.flags,
         }
     }
 
+    /// How far in it is at scene time `now_ms`, the laps it has done included.
+    fn into(&self, now_ms: f32) -> f32 {
+        self.into_ms + (now_ms - self.offset_ms) * self.speed
+    }
+
+    /// The same within the one lap or the one play.
+    fn within(&self, now_ms: f32) -> f32 {
+        let (d, t) = (self.duration_ms.max(1.0), self.into(now_ms));
+        if self.loops { t.rem_euclid(d) } else { t.clamp(0.0, d) }
+    }
+
     /// The track time at scene time `now_ms`.
     fn track_time(&self, now_ms: f32) -> f32 {
-        let d = self.duration_ms.max(1.0);
-        let t = (now_ms - self.offset_ms) * self.speed;
-        self.start_ms + if self.loops { t.rem_euclid(d) } else { t.clamp(0.0, d) }
+        self.start_ms + self.within(now_ms)
+    }
+
+    /// Play on at `speed` from scene time `from_ms`, or from its start when that is later.
+    fn set_speed(&mut self, speed: f32, from_ms: f32) {
+        if speed != self.speed {
+            let from_ms = from_ms.max(self.offset_ms);
+            (self.into_ms, self.offset_ms, self.speed) = (self.within(from_ms), from_ms, speed);
+        }
     }
 
     /// Whether the clip comes to track time `event_ms` at a scene time from `from_ms` until before `until_ms`.
     fn comes_to(&self, event_ms: f32, from_ms: f32, until_ms: f32) -> bool {
         let into = event_ms - self.start_ms;
         let within = into >= 0.0 && if self.loops { into < self.duration_ms } else { into <= self.duration_ms };
-        if !within || self.speed <= 0.0 || until_ms <= from_ms {
+        let from_ms = from_ms.max(self.offset_ms);
+        if !within || self.speed == 0.0 || until_ms <= from_ms {
             return false;
         }
-        let mut at = self.offset_ms + into / self.speed;
-        if self.loops {
-            let lap = self.duration_ms.max(1.0) / self.speed;
-            at += ((from_ms - at) / lap).ceil().max(0.0) * lap;
+        // Told by how far in it is, which goes on from frame to frame without a gap when its speed changes.
+        let (from, until, lap) = (self.into(from_ms), self.into(until_ms), self.duration_ms.max(1.0));
+        if self.speed > 0.0 {
+            let at = if self.loops { into + ((from - into) / lap).ceil() * lap } else { into };
+            (from..until).contains(&at)
+        } else {
+            let at = if self.loops { into + ((from - into) / lap).floor() * lap } else { into };
+            at <= from && at > until
         }
-        (from_ms..until_ms).contains(&at)
     }
 
-    /// Whether a one-shot clip has played through by `now_ms`.
+    /// When a one-shot clip has played through, at the speed it has.
+    fn ends_at(&self) -> f32 {
+        self.offset_ms + (self.duration_ms - self.into_ms) / self.speed
+    }
+
+    /// Whether a one-shot clip has played through by `now_ms`. One of the legs' that has nothing to keep step with has too
+    /// (`0x1402f1884`).
     fn finished(&self, now_ms: f32) -> bool {
-        !self.loops && (now_ms - self.offset_ms) * self.speed >= self.duration_ms
+        let stands = self.ground_speed != 0.0 && self.speed.abs() < 1e-5;
+        !self.loops && (stands || self.into(now_ms) >= self.duration_ms)
     }
 }
 
@@ -4249,6 +4288,7 @@ impl Animator {
             layers: vec![Layer { clip: Clip::new(idle, 0.0, true), since: 0.0, blend_ms: 0.0 }],
             queued: None,
             legs_class: None,
+            going: 0.0,
             poses: model.poses.clone(),
             pose_layers: Default::default(),
             body_type: None,
@@ -4370,7 +4410,9 @@ impl Animator {
     /// ([`openstar_vfs::m3::Animation::blend_ms`]) unless `blend_ms` gives
     /// one for the target, as the client's callers may (`params[7]` of
     /// `FUN_1402f80c0`). The client also shortens a blend by the playback
-    /// speed (× min(1, 1/|speed|)); ours always play at speed 1.
+    /// speed (× min(1, 1/|speed|)) it is asked for, which is 1 for the legs.
+    ///
+    /// From one sequence that keeps step with the ground to another the feet go on where they are (flag 8 of the same).
     fn play(
         &mut self,
         ids: &[u16],
@@ -4390,7 +4432,8 @@ impl Animator {
             .and_then(|id| self.sequence(id))
             .or_else(|| lead_in.and_then(|id| self.sequence(id)))
             .filter(|a| a.sequence_id != target)
-            .map(|a| (Clip::new(a, now_ms, false), a.blend_ms as f32));
+            .map(|a| (self.leg_clip(a, now_ms, false), a.blend_ms as f32));
+        let step = self.layers.iter().rev().find(|l| l.clip.ground_speed != 0.0).map(|l| l.clip);
         match via {
             Some((clip, blend)) => {
                 self.queued = Some((target, blend_ms));
@@ -4401,7 +4444,29 @@ impl Animator {
                 self.start_sequence(target, now_ms, blend_ms);
             }
         }
+        if let (Some(old), Some(Layer { clip, .. })) = (step, self.layers.last_mut()) {
+            if clip.ground_speed != 0.0 {
+                clip.into_ms = old.within(now_ms) / old.duration_ms.max(1.0) * clip.duration_ms;
+            }
+        }
         Some(target)
+    }
+
+    /// `a` as the legs play it.
+    fn leg_clip(&self, a: &openstar_vfs::m3::Animation, now_ms: f32, loops: bool) -> Clip {
+        let ground_speed = if self.legs_class.is_some() { a.ground_speed } else { 0.0 };
+        Clip { ground_speed, ..Clip::new(a, now_ms, loops) }
+    }
+
+    /// Have the legs' sequences that follow the ground play as fast as the unit goes, from scene time `from_ms` on
+    /// (`FUN_1402f1780`): the ones that fade out as well.
+    fn keep_step(&mut self, from_ms: f32) {
+        let going = self.going;
+        for clip in self.layers.iter_mut().map(|l| &mut l.clip) {
+            if let Some(rate) = openstar_vfs::m3::stride_rate(clip.ground_speed, going) {
+                clip.set_speed(rate, from_ms);
+            }
+        }
     }
 
     /// Play the first of `lead_in` the model carries once, then the first of
@@ -4450,7 +4515,7 @@ impl Animator {
             // The PreGame stage's models keep the four states of a prop (`AP_State0_Idle` to `AP_State3_Idle`) up the same way;
             // **PROVISIONAL**: their other sequences hold their end.
             let state = matches!(id, 0x45e | 0x460 | 0x462 | 0x1a0e);
-            let mut clip = Clip::new(a, now_ms, a.loops() || state || self.legs_class.is_some());
+            let mut clip = self.leg_clip(a, now_ms, a.loops() || state || self.legs_class.is_some());
             clip.class = self.legs_class;
             let blend = blend_ms.unwrap_or(a.blend_ms as f32);
             self.push(clip, blend, now_ms);
@@ -4502,6 +4567,7 @@ impl Animator {
             layers: self.layers.clone(),
             queued: self.queued,
             legs_class: self.legs_class,
+            going: self.going,
             actions: actions::Actions::default(),
             pose_layers: Default::default(),
         }
@@ -4513,6 +4579,7 @@ impl Animator {
         std::mem::swap(&mut self.layers, &mut state.layers);
         std::mem::swap(&mut self.queued, &mut state.queued);
         std::mem::swap(&mut self.legs_class, &mut state.legs_class);
+        std::mem::swap(&mut self.going, &mut state.going);
         std::mem::swap(&mut self.actions, &mut state.actions);
         std::mem::swap(&mut self.pose_layers, &mut state.pose_layers);
     }
@@ -4527,9 +4594,8 @@ impl Animator {
         }
         if self.current().finished(now_ms) {
             if let Some((next, blend)) = self.queued.take() {
-                // The lead-in ended at offset + duration: the next clip
-                // begins there, so its loop phase does not depend on frame time.
-                let end = self.current().offset_ms + self.current().duration_ms;
+                // The next clip begins where the lead-in ended, so its loop phase does not depend on frame time.
+                let end = self.current().ends_at();
                 self.start_sequence(next, end.min(now_ms), blend);
             }
         }
@@ -4541,6 +4607,7 @@ impl Animator {
     /// **PROVISIONAL**: of the sequences blending on the legs and on each action channel, the newest one's are told. The
     /// client goes by the sequence that the bone of the event is in.
     fn advance_hearing(&mut self, from_ms: f32, now_ms: f32, mut hear: impl FnMut(ModelCue)) {
+        self.keep_step(from_ms);
         if self.events.is_empty() && self.sounds.cues.is_empty() && self.sounds.loops.is_empty() {
             return self.advance(now_ms);
         }
@@ -6367,6 +6434,7 @@ mod tests {
             sequences,
             queued: None,
             legs_class: None,
+            going: 0.0,
             poses: Default::default(),
             body_type: None,
             pose_layers: Default::default(),
@@ -6615,6 +6683,76 @@ mod tests {
         let mut anim = animator();
         anim.play(&[RUN], 0.0, &HashMap::new(), Some(9999), None);
         assert_eq!(anim.current().id, RUN);
+    }
+
+    /// The figure with a run made for 8 m/s that has a foot down at its start and halfway, and a sprint like it.
+    fn runner() -> Animator {
+        use openstar_vfs::m3::ModelEvent;
+        let mut anim = animator();
+        anim.legs_class = Some(2);
+        anim.sequences.push(openstar_vfs::m3::Animation { sequence_id: SPRINT, start_ms: 6000, end_ms: 6800, ..anim.sequences[1] });
+        for a in anim.sequences.iter_mut().filter(|a| [RUN, SPRINT].contains(&a.sequence_id)) {
+            a.ground_speed = 8.0;
+        }
+        anim.events = [(1000, 29), (1500, 30), (6000, 29), (6400, 30)].map(|(time_ms, event)| ModelEvent { time_ms, event }).to_vec();
+        anim
+    }
+
+    const SPRINT: u16 = 282;
+
+    /// The scene times of the steps, in frames of `dt` ms, of a figure that goes as fast as `going` says.
+    fn steps(anim: &mut Animator, times: std::ops::Range<f32>, dt: f32, going: impl Fn(f32) -> f32) -> Vec<f32> {
+        let (mut heard, mut now) = (Vec::new(), times.start);
+        while now < times.end {
+            anim.going = going(now);
+            anim.advance_hearing(now, now + dt, |_| heard.push(now + dt));
+            now += dt;
+        }
+        heard
+    }
+
+    #[test]
+    fn the_legs_keep_step_with_the_ground() {
+        for (speed, step) in [(8.0, 500.0), (12.0, 333.3), (4.0, 1000.0), (40.0, 250.0), (-8.0, 500.0)] {
+            let mut anim = runner();
+            anim.play(&[RUN], 0.0, &HashMap::new(), None, None);
+            let heard = steps(&mut anim, 0.0..6000.0, 10.0, |_| speed);
+            let gaps: Vec<f32> = heard.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(gaps.iter().all(|g| (g - step).abs() <= 11.0), "{speed} m/s: {gaps:?}");
+        }
+        // One that stands on the spot holds its feet, and what is not the legs' plays as it is.
+        let mut anim = runner();
+        anim.play(&[RUN], 0.0, &HashMap::new(), None, None);
+        assert_eq!(steps(&mut anim, 0.0..3000.0, 10.0, |_| 0.0).len(), 0);
+        let mut anim = runner();
+        anim.legs_class = None;
+        anim.play(&[RUN], 0.0, &HashMap::new(), None, None);
+        assert_eq!(steps(&mut anim, 0.0..3000.0, 10.0, |_| 0.0).len(), 6);
+    }
+
+    #[test]
+    fn no_step_is_lost_or_doubled_as_the_speed_changes() {
+        let mut anim = runner();
+        anim.play(&[RUN], 0.0, &HashMap::new(), None, None);
+        // Gaining speed from 0 to 12 m/s and losing it again, 7 ms a frame: the feet are where the way says.
+        let going = |now: f32| 12.0 * (now / 5000.0 * std::f32::consts::PI).sin().max(0.0);
+        let heard = steps(&mut anim, 0.0..5000.0, 7.0, going);
+        // 12 · 2/π m/s over 5 s is 38.2 m, of 4 m a step, and the one at the start.
+        assert_eq!(heard.len(), 10, "{heard:?}");
+    }
+
+    #[test]
+    fn a_sprint_goes_on_from_the_runs_feet() {
+        let mut anim = runner();
+        anim.play(&[RUN], 0.0, &HashMap::new(), None, None);
+        steps(&mut anim, 0.0..300.0, 10.0, |_| 8.0);
+        anim.play(&[SPRINT], 300.0, &HashMap::new(), None, None);
+        assert!((anim.current().track_time(300.0) - 6240.0).abs() < 1.0);
+        // Out of a stand it starts at its first frame.
+        let mut anim = runner();
+        steps(&mut anim, 0.0..300.0, 10.0, |_| 0.0);
+        anim.play(&[SPRINT], 300.0, &HashMap::new(), None, None);
+        assert_eq!(anim.current().track_time(300.0), 6000.0);
     }
 
     #[test]

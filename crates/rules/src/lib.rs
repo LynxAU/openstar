@@ -13,6 +13,8 @@
 //!   the power softcap and the PvP multipliers.
 //! - [`creature`]: `spec/rules/creature-stats.md` §1: a creature's base properties from its level, archetype,
 //!   difficulty and tier.
+//! - [`camera`]: `spec/rules/camera.md` §2.1 and §8: when the mouse turns the camera by itself, the camera's shake when
+//!   the player is hit, and its lean into a turn.
 //! - [`cast`]: a cast's duration and whether it shows a cast bar (`spec/protocol/0x07FF-SpellStart.md`).
 //! - [`buff`]: `spec/rules/spell-effects.md` §4: which targets of a cast get a buff, how long it lasts and which
 //!   buff bar lists it.
@@ -47,6 +49,7 @@
 
 pub mod ability_queue;
 pub mod buff;
+pub mod camera;
 pub mod cast;
 pub mod cast_rules;
 pub mod cc_state;
@@ -61,6 +64,7 @@ pub mod dash;
 pub mod death;
 pub mod emote;
 pub mod faction;
+pub mod fall;
 pub mod formula;
 pub mod global_cooldown;
 pub mod highlight;

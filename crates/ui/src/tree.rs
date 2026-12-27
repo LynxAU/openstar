@@ -312,6 +312,8 @@ pub struct Window {
     /// ([`crate::render`]).
     pub control_depth: i32,
     pub escapable: bool,
+    /// `InterruptControl` (`+0x290` bit 34): invoked, it has the mouse for itself ([`WindowTree::interrupts`]).
+    pub interrupt_control: bool,
     /// The sounds it makes (`+0x168`).
     pub sounds: Option<std::sync::Arc<crate::template::SoundTemplate>>,
     pub opacity: f32,
@@ -341,8 +343,11 @@ pub struct Window {
     /// AbilityItemWindow's ability icon (`+0x410`) is kept here too.
     pub shortcut_icon: String,
     /// The key an ActionBarButton's shortcut is bound to, as its paint writes it under the icon (`+0x5e8`,
-    /// `FUN_1406c5f80`). Empty without a shortcut, an input action or a key.
+    /// `FUN_1406c5f80`). Empty without a shortcut or an input action.
     pub shortcut_hotkey: String,
+    /// The sprites of the mouse button that is its key, as it is and red, drawn after the text, which is then the key's
+    /// modifiers (`+0x9a8` to `+0xb58`).
+    pub shortcut_mouse_key: Option<[&'static str; 2]>,
     /// The state of an ActionBarButton's shortcut.
     pub shortcut_state: ShortcutState,
     /// The cooldown of an ActionBarButton's shortcut, drawn over its icon (`FUN_1406c5a40`).
@@ -469,6 +474,7 @@ impl Window {
             new_window_depth: false,
             control_depth: 0,
             escapable: false,
+            interrupt_control: false,
             opacity: 1.0,
             bg_opacity: 1.0,
             nc_opacity: 1.0,
@@ -484,6 +490,7 @@ impl Window {
             content_id: 0,
             shortcut_icon: String::new(),
             shortcut_hotkey: String::new(),
+            shortcut_mouse_key: None,
             shortcut_state: ShortcutState::default(),
             shortcut_cooldown: ShortcutCooldown::default(),
             ability_id: 0,
@@ -544,6 +551,7 @@ impl Window {
             "Sizable" => self.sizable,
             "RequireMetaKeyToMove" => self.require_meta_key_to_move,
             "Escapable" => self.escapable,
+            "InterruptControl" => self.interrupt_control,
             "NoClip" => self.no_clip,
             "NewWindowDepth" => self.new_window_depth,
             "Picture" => self.draw_sprite,
@@ -679,6 +687,8 @@ pub struct WindowTree {
     pub(crate) events: Vec<UiEvent>,
     /// The sounds the windows made since the host last asked, by their names in the `Sound` library.
     sounds: Vec<String>,
+    /// The windows that want the mouse (`mgr + 0xd00`).
+    interrupting: std::collections::HashSet<WindowId>,
     pub(crate) hover: Option<WindowId>,
     /// The windows the mouse is inside of that let it through and were told so ([`WindowTree::update_hover`]).
     pub(crate) hover_through: Vec<WindowId>,
@@ -776,6 +786,7 @@ impl WindowTree {
             screen: Rect::new(0.0, 0.0, 1280.0, 720.0),
             events: Vec::new(),
             sounds: Vec::new(),
+            interrupting: Default::default(),
             hover: None,
             hover_through: Vec::new(),
             pressed: None,
@@ -1336,6 +1347,21 @@ impl WindowTree {
         out
     }
 
+    /// Window `id` wants the mouse, or wants it no longer (`Window:SetInterrupt`, `ClearInterrupt`; `FUN_1400e9410`,
+    /// `FUN_1400e9490`). `Invoke` has a window with `InterruptControl` want it, `Close` and its end no more.
+    pub fn interrupt(&mut self, id: WindowId, on: bool) {
+        if !on {
+            self.interrupting.remove(&id);
+        } else if self.get(id).is_some() {
+            self.interrupting.insert(id);
+        }
+    }
+
+    /// Whether a window wants the mouse, which automatic mouse mode leaves it (`FUN_14055a3f0`).
+    pub fn interrupts(&self) -> bool {
+        !self.interrupting.is_empty()
+    }
+
     /// Destroy a window, its descendants and their tooltip forms. Returns every destroyed id
     /// (deepest first) so the script host can drop their Lua state.
     pub fn destroy(&mut self, id: WindowId) -> Vec<WindowId> {
@@ -1357,6 +1383,7 @@ impl WindowTree {
             s.roots.retain(|r| !out.contains(r));
         }
         self.tip.forget(&out);
+        self.interrupting.retain(|w| !out.contains(w));
         for d in &out {
             let slot = &mut self.slots[d.index as usize];
             slot.window = None;
@@ -1976,6 +2003,7 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
     w.new_window_depth = int("NewWindowDepth") != 0;
     w.control_depth = int("NewControlDepth");
     w.escapable = flag("Escapable");
+    w.interrupt_control = flag("InterruptControl");
     w.vscroll_enabled = flag("VScroll");
     w.hscroll_enabled = flag("HScroll");
     let tooltip = a("TooltipId").and_then(|id| res.string(id)).or(a("Tooltip")).unwrap_or("");

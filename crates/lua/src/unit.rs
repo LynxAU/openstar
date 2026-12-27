@@ -715,6 +715,8 @@ pub struct Units {
     /// The walk to a unit out of reach (`world + 0x70b0`, `auto_walk`), `None` for none.
     pub(crate) auto_walk: Cell<Option<crate::auto_walk::AutoWalk>>,
     pub(crate) walk_settings: Cell<crate::auto_walk::WalkSettings>,
+    /// Automatic mouse mode is on ([`Units::set_auto_look`]).
+    pub(crate) auto_look: Cell<bool>,
     /// The units' hit radii, as the host last said ([`Units::set_hit_radii`]).
     pub(crate) hit_radii: RefCell<HashMap<u32, f32>>,
     /// Where the dialog's NPC has its speech bubble's point on the screen (`crate::world_window`).
@@ -1333,6 +1335,7 @@ impl Units {
             interact_nearby: Cell::new(0),
             auto_walk: Cell::new(None),
             walk_settings: Cell::default(),
+            auto_look: Cell::default(),
             hit_radii: RefCell::default(),
             taxi_routes: Vec::new(),
             overhead_anchor: Cell::default(),

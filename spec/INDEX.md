@@ -9,7 +9,7 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **978** | **86.2%** (`verified`: 262, `derived`: 711, `complete`: 4, `partial`: 1) |
+| Specified (`spec/protocol/0x*.md`) | **978** | **86.2%** (`verified`: 263, `derived`: 710, `complete`: 4, `partial`: 1) |
 | Specified, by direction | | `C2S`: 339, `S2C`: 639 |
 | Specs with **0** `[unproven]` / `unknown_` fields | **880** | 90.0% of specs fully named |
 | Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |

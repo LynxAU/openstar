@@ -128,15 +128,34 @@ only shown while the player carries a potion (`RedrawPotions`) `[lua]`.
 
 - Nothing is written without a shortcut, or for one of type 0 (vtable `+0x08`).
 - **Binding slot.** Slot 1 when it is bound, else slot 0. In automatic mouse mode (`FUN_14055a260(world + 0x7330)`,
-  `key-bindings.md`) slot 2 when it is bound, else slot 0.
+  [camera.md](camera.md) §2.1) slot 2 when it is bound, else slot 0. The mode is asked on every paint (`0x1406c605a`), so
+  no event tells the button of a change. The bindings' context conditions are not looked at.
+- **The stock map** has a slot 2 for three actions, all with `AutomaticMouseMode="True"`: `LimitedActionSet1` the left
+  mouse button, `LimitedActionSet2` the right, and `ToggleAutoRun` button 3, which no bar shows. So of the bars' buttons
+  only the first two of the main bar change with the mode, from 1 and 2 to the left and right button's sprites. None of
+  their actions has a slot 1 `[data]`.
+- **Nothing else that names a key** follows the mode: `GameLib.GetKeyBinding` (the interact prompt, the stances, the path
+  and quest keys) and `$(keybinding=id)` always take slot 0 ([key-bindings.md](key-bindings.md) §3). A script can ask for
+  the mode with `GameLib.IsMouseLockOn` (`FUN_140702c10`), which no stock script does `[code]` `[lua]`.
 - **Name.** The short name (`key-bindings.md` §2, vtable `+0xf8` with `short` 1).
 - **Mouse.** The left, right and middle buttons and the wheel up and down (codes 0, 1, 2, 5, 6) are sprites instead,
   drawn after the short modifier prefix (vtable `+0x100`), or alone without one: pairs at `+0x9a8`, `+0xa08`, `+0xa68`,
   `+0xac8` and `+0xb28`, the second of each (`+0x30`) while the text colour is not white. The constructor
   `FUN_1406c3de0` loads them: `BK3:UI_BK3_MouseKey_BottomBar_Izq`, `_Rght`, `_Scrll`, `_ScrUp` and `_ScrDwn`, and the
   same names with `_Red` for the second (the left one's is `_Izq1_Red`). Codes 3 and 4 are named.
-- **No binding.** For an unknown action or an unbound slot the text is the constant at `0x140b39ff8`: a bullet (U+0095)
-  between two apostrophes.
+- **Place of a sprite** (`0x1406c63f9` to `0x1406c692f`). By itself it is centred in the line at its own width. After a
+  prefix it starts a pixel after the text, in whole pixels, and the text is moved left by half the sprite's width plus one.
+  Its top is centred over the long font's line, and it reaches down to that line's end. The art is 14 by 7 pixels, the top
+  of a mouse with one of its buttons filled. The real-client capture of 2026-12-26, a bar in automatic mouse mode, has the
+  left button's in red and the right one's in white, in the same place and size as Openstar's `[capture]`.
+- **No binding.** For an unknown action or an unbound slot the text is the constant at `0x140b39ff8`: U+0095 between two
+  apostrophes, in the long font as it has three characters `[code]`. 0x95 is the bullet in Windows-1252, so a bullet was
+  most likely meant. As a code point it is a control character: Uniscribe, which lays the text out
+  ([text-layout.md](text-layout.md)), gives it the space's glyph and no advance in the hotkey font, and each apostrophe 3
+  pixels `[measured]`. So the real client shows two short ticks 3 pixels apart `[capture]` (the real-client capture of
+  2026-12-26).
+  **DELIBERATE DEVIATION**, agreed with the owner on 2026-12-26: Openstar writes the bullet, U+2022, between the
+  apostrophes. The hotkey fonts' face, Segoe UI, has it.
 - **Font.** The long hotkey font for more than one character, else the short one.
 - **Place with `DrawShortcutBottom`.** Centred (text flags 1) in the bottom line of the client rect, as high as the
   **long** font's line whichever font the text takes. A mouse sprite moves the text left by half its width plus one.
@@ -455,14 +474,12 @@ the art shows while it is above 0, its frames from the start.
 
 - Of the check (§6.2) Openstar leaves out: the instance's and the zone's bans, the recent event (17), an item's level, reagents, costs in the vitals
   20 to 24, how the target moves, its immunities and group, duels between players, the angle and the line of sight, a ground reticle's place, and bonus charges.
-- Openstar writes nothing for an unbound key (§3.2).
 - `[unproven]` Which way the cooldown event of §8 goes; that it is the end is taken from the check and the art's names.
 - Not built, of §7 and §8: the pet and vehicle bars' jitter, the soft glow of failure 112, the premium banner, and the
   one runner whose prerequisite needs type 92, the Spellslinger's Flame Burst (`prerequisites.md`).
-- Openstar writes a mouse button's short name instead of its sprite (§3.2).
 - Openstar writes no key on a button without `DrawShortcutBottom`.
 - Openstar sends nothing for signal `0x1f` (§5).
 - Not built, of the mouse: dragging a shortcut (`FUN_1406c8740`, `FUN_1406c8fb0`), the vacuum's sound, and the
   activates of the potion and of the built-ins §5.2 does not list but the disembark button's (8, `0x14077eff0`).
-- Not built: automatic mouse mode, the count of an item's shortcut, and the bars whose shortcuts are not modelled (a
+- Not built: the count of an item's shortcut, and the bars whose shortcuts are not modelled (a
   click on one does nothing).

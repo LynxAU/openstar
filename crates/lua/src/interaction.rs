@@ -302,13 +302,29 @@ impl Units {
         (row.id != NONE && row.handler != Handler::None).then_some(row)
     }
 
-    /// `FUN_1403971c0` outside automatic mouse mode, which nothing here turns on: the unit under the mouse in its
-    /// row's reach, else the nearby candidate, else the target.
+    /// The host says whether the mouse turns the player with no button held
+    /// ([`openstar_rules::camera::AutoLook`], `FUN_14055a260`).
+    pub fn set_auto_look(&self, on: bool) {
+        self.auto_look.set(on);
+    }
+
+    /// Whether automatic mouse mode is on (`FUN_14055a260`).
+    pub fn auto_look(&self) -> bool {
+        self.auto_look.get()
+    }
+
+    /// `FUN_1403971c0`: the unit under the mouse in its row's reach, else the nearby candidate, else the target. In
+    /// automatic mouse mode the unit under the mouse, else the target, wherever they are, else the candidate.
     fn choose_interact_target(&self, nearby: u32) -> u32 {
         if !self.player().and_then(|p| self.get(p).map(|u| !u.dead)).unwrap_or(false) {
             return 0;
         }
         let over = self.mouse_over();
+        let target = self.player_target();
+        if self.auto_look.get() {
+            let choice = [over, target].into_iter().find(|&unit| self.actionable(unit).is_some());
+            return choice.unwrap_or(nearby);
+        }
         let near = |row: &ActivationRow| self.distance_to(over).is_some_and(|d| d <= row.reach());
         if self.actionable(over).is_some_and(near) {
             return over;
@@ -316,7 +332,6 @@ impl Units {
         if nearby != 0 {
             return nearby;
         }
-        let target = self.player_target();
         if self.actionable(target).is_some() { target } else { 0 }
     }
 

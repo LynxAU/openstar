@@ -1,4 +1,4 @@
-//! List a model's sequences (region, weight, blend, events) and its bones with a `ModelBone.tbl` id.
+//! List a model's sequences (region, weight, blend, speed over the ground, events) and its bones with a `ModelBone.tbl` id.
 //! `m3_anim -- <Patch dir> <vfs path> [<sequence id>...]`
 
 use openstar_vfs::{m3::Model, FileSystem};
@@ -24,8 +24,9 @@ fn main() {
             .map(|e| (e.event, e.time_ms - a.start_ms))
             .collect();
         println!(
-            "{}: {} ms flags {:#x} region {} weight {} blend {} events {events:?}",
-            a.sequence_id, a.duration_ms(), a.flags, a.region, a.weight, a.blend_ms
+            "{}: {} ms flags {:#x} region {} weight {} blend {} ground speed {} events {events:?}",
+            a.sequence_id, a.duration_ms(), a.flags, a.region, a.weight, a.blend_ms,
+            a.ground_speed
         );
     }
 }

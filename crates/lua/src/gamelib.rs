@@ -180,6 +180,8 @@ impl ApiModule for GameLib {
 
         // 0x1406f6560: nil without a player unit.
         t.set("GetPlayerUnit", lua.create_function(|lua, ()| unit_value(lua, units(lua).and_then(|u| player(&u))))?)?;
+        // 0x140702c10: whether automatic mouse mode is on (`crate::interaction`).
+        t.set("IsMouseLockOn", lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.auto_look())))?)?;
         // 0x1406f8cc0: `world + 0x6720`, the unit the Interact key acts on (`crate::interaction`).
         t.set(
             "GetInteractiveUnit",

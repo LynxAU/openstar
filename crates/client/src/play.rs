@@ -34,7 +34,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use openstar_lua::openstar_ui::draw::{DrawList, Quad, TexRef};
 use openstar_lua::openstar_ui::geom::Rect;
 use openstar_net::{NetEvent, NetHandle, Status};
@@ -46,8 +46,9 @@ use openstar_protocol::wire::{
 use openstar_vfs::area::{self, Area};
 
 use crate::collision::{floor_under, Body, CollisionWorld, LandTriangles, Mover, ViewTriangles, WorldTriangles};
+use crate::camera_shake::{CameraShake, Shake};
 use crate::cast_anim::{self, CastAnimations};
-use crate::world_camera::{CameraSettings, Steer, Surroundings, WorldCamera};
+use crate::world_camera::{self, CameraSettings, Steer, Surroundings, WorldCamera};
 use crate::telegraph::{GroundTelegraphs, TelegraphSettings};
 use crate::outline::{Marked, Outline};
 use crate::unit_sound::{NO_STEPS, UnitAudio, UnitHere, UnitSounds};
@@ -71,18 +72,23 @@ use winit::event::WindowEvent;
 use crate::backdrop::CameraPose;
 use crate::renderer::GfxContext;
 use crate::scene::{ModelCue, Scene, UnitDraw, WeaponSequences, WeaponUse, SHEATH_SEQUENCES};
+use openstar_lua::openstar_rules::camera::{AutoLook, AutoLookSettings};
 use openstar_lua::openstar_rules::dash::{STATE_ROLL, STATE_ROLL_BACK, STATE_ROLL_RECOVERY};
 use openstar_lua::openstar_rules::death::SEQ_DEATH;
-use openstar_lua::openstar_rules::locomotion::{self, stance_one_shot, stance_sequence, BodyTurn, Stance, TurnPose};
+use openstar_lua::openstar_rules::locomotion::{
+    self, stance_one_shot, stance_sequence, BodyTurn, Motion, Stance, TurnPose, GEAR_IDLE, SEQ_DOUBLE_JUMP_START, SEQ_STAND,
+    SEQ_STRAFE_LEFT,
+};
 use openstar_lua::openstar_rules::spell_visual::locomotion_class;
 use openstar_lua::openstar_rules::swim::STATE_IN_WATER;
 use openstar_lua::openstar_rules::vehicle::Drive;
-use openstar_lua::openstar_rules::unit::kind::PLAYER;
+use openstar_lua::openstar_rules::unit::kind::{GHOST, PLAYER};
 use openstar_lua::openstar_rules::CcHold;
 use crate::world::{self, Loaded, LoadedModel, Streamer, TileId, WorldDef};
 
 pub mod cutscene;
 mod dash;
+mod fall;
 mod ride;
 mod swim;
 
@@ -114,9 +120,16 @@ pub const ACTION_TOGGLE_WALK: u32 = 39;
 const ACTION_TOGGLE_AUTORUN: u32 = 40;
 /// `InputAction.tbl` 119, ToggleWeapons.
 pub const ACTION_TOGGLE_WEAPONS: u32 = 119;
+const ACTION_CAMERA_UP: u32 = 41;
+const ACTION_CAMERA_DOWN: u32 = 42;
+const ACTION_CAMERA_LEFT: u32 = 43;
+const ACTION_CAMERA_RIGHT: u32 = 44;
 const ACTION_CAMERA_IN: u32 = 45;
 const ACTION_CAMERA_OUT: u32 = 46;
 const ACTION_MOUSE_LOOK: u32 = 47;
+/// They turn automatic mouse mode off: until the next press, and while it is down.
+const ACTION_EXPLICIT_MOUSE_LOOK: u32 = 118;
+const ACTION_EXPLICIT_MOUSE_LOOK_HOLD: u32 = 205;
 /// Down in the water (`0x1403a2de7`). No input map binds it.
 const ACTION_MOVE_DOWN: u32 = 150;
 /// The player's collision box: half its width and its height. Not the
@@ -135,19 +148,6 @@ const UPLOAD_SLACK: Duration = Duration::from_millis(1);
 /// The loading screen gives up waiting for the props after this long.
 const LOADING_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// `ModelSequence.tbl` ids of the player's movement sequences. Every playable
-/// body carries 150, 152 and 154 as loops (`costume::tests::body_sequences`).
-const SEQ_STAND: u16 = 150; // Default_Stand
-const SEQ_RUN: u16 = 152; // Default_Run
-const SEQ_WALK: u16 = 153; // Default_Walk, falling back to 152
-const SEQ_WALK_BACKWARDS: u16 = 154; // Default_WalkBackwards
-/// Airborne after a jump: the start once, then the loop; landing plays the land once (`FUN_14046cdc0`,
-/// `spec/rules/locomotion.md`).
-const SEQ_JUMP_START: u16 = 166; // Default_JumpStart
-const SEQ_JUMP_LOOP: u16 = 167; // Default_JumpLoop
-const SEQ_JUMP_LAND: u16 = 159; // Default_JumpLand
-const SEQ_JUMP_LAND_RUN: u16 = 266; // Default_JumpLand_Run
-const SEQ_DOUBLE_JUMP_START: u16 = 5472; // Default_DoubleJump_Start, falling back to 166
 /// The movement controller's drag, the control value it is given on land (`FUN_1403a25c0` from the object at
 /// `0x140c44860`, a static 0.25 clamped to 0..2): the velocity eases toward the (still) air at this rate.
 pub const AIR_DRAG: f32 = 0.25;
@@ -162,12 +162,6 @@ const FALLS_LONG_AFTER: f32 = 0.5;
 /// of grip at 12 m/s and 100 at 28, and 42 m/s² down off a ledge at 15 m/s.
 const PUSH: f32 = 1.33;
 const PUSH_TIME: f32 = 0.5;
-const SEQ_STRAFE_LEFT: u16 = 7544; // Default_StrafeLeft
-const SEQ_STRAFE_RIGHT: u16 = 7545; // Default_StrafeRight
-/// Played once when the figure starts running from standing, before the
-/// run (movement state 0x25 in `FUN_14046cdc0`, sequence picked by
-/// `FUN_14046ecc0`). Models without it fall back to the run itself.
-const SEQ_RUN_START: u16 = 1589; // Default_Run_Start
 /// `GameFormula.tbl` row whose `dataint0` is the blend (ms) back to
 /// Default_Stand (`FUN_14046cdc0`, stand state 0x28; 250 in the data).
 const FORMULA_STAND_BLEND: u32 = 270;
@@ -176,6 +170,8 @@ const FORMULA_STAND_BLEND: u32 = 270;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlaySettings {
     pub camera: CameraSettings,
+    /// When the mouse turns the figure with no button held.
+    pub auto_look: AutoLookSettings,
     /// `player.moveSpeed` (0..2), which ToggleWalk cycles: 0 walks, 1 sprints, 2 runs (`FUN_1403a25c0` picks the
     /// walk gear for 0, `FUN_1403980a0` casts the sprint spell for 1). **PROVISIONAL**: 1 runs; the sprint spell is
     /// not cast.
@@ -192,6 +188,7 @@ impl Default for PlaySettings {
     fn default() -> Self {
         PlaySettings {
             camera: CameraSettings::default(),
+            auto_look: AutoLookSettings::default(),
             move_speed: MOVE_SPEED_RUN,
             walk: WalkSettings::default(),
             double_tap_to_dash: true,
@@ -203,11 +200,17 @@ impl Default for PlaySettings {
 impl PlaySettings {
     /// The variables a change of which is read again.
     pub fn affected_by(name: &str) -> bool {
-        const NAMES: [&str; 9] = [
+        const NAMES: [&str; 15] = [
             "camera.fovY",
             "camera.distanceMax",
             "camera.invertMouse",
             "camera.reorient",
+            "camera.shake",
+            "camera.lean",
+            "player.mouseLookWhileIdle",
+            "player.mouseLookWhileMoving",
+            "player.mouseLookWhileCombat",
+            "player.mouseLookWhileUI",
             "player.turningSpeedKeyboard",
             "player.turningSpeedMouse",
             "player.moveSpeed",
@@ -226,12 +229,21 @@ impl PlaySettings {
             Some(CVar::Number(n)) => *n as f32,
             _ => default,
         };
+        let on = |name: &str| matches!(cvars.value(name), Some(CVar::Bool(true)));
         PlaySettings {
+            auto_look: AutoLookSettings {
+                idle: on("player.mouseLookWhileIdle"),
+                moving: on("player.mouseLookWhileMoving"),
+                combat: on("player.mouseLookWhileCombat"),
+                ui: on("player.mouseLookWhileUI"),
+            },
             camera: CameraSettings {
                 fov_y_deg: num("camera.fovY", d.camera.fov_y_deg),
                 distance_max: num("camera.distanceMax", d.camera.distance_max),
                 invert_mouse: matches!(cvars.value("camera.invertMouse"), Some(CVar::Bool(true))),
                 reorient: !matches!(cvars.value("camera.reorient"), Some(CVar::Bool(false))),
+                shake: !matches!(cvars.value("camera.shake"), Some(CVar::Bool(false))),
+                lean: !matches!(cvars.value("camera.lean"), Some(CVar::Bool(false))),
                 turn_keyboard: num("player.turningSpeedKeyboard", d.camera.turn_keyboard),
                 turn_mouse: num("player.turningSpeedMouse", d.camera.turn_mouse),
             },
@@ -240,48 +252,6 @@ impl PlaySettings {
             double_tap_to_dash: !matches!(cvars.value("player.doubleTapToDash"), Some(CVar::Bool(false))),
             dash_backward: matches!(cvars.value("player.directionalDashBackward"), Some(CVar::Bool(true))),
         }
-    }
-}
-
-/// What the player's figure is doing, which picks its sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Motion {
-    Stand,
-    Walk,
-    Run,
-    Backward,
-    /// In the air after a jump, until it lands.
-    Jump,
-    StrafeLeft,
-    StrafeRight,
-    /// Dashing, or rolling out of a knockdown: the sequence it plays (`locomotion::dash_start`).
-    Dash(u16),
-}
-
-impl Motion {
-    fn sequence(self) -> u16 {
-        match self {
-            Motion::Stand => SEQ_STAND,
-            Motion::Walk => SEQ_WALK,
-            Motion::Run => SEQ_RUN,
-            Motion::Backward => SEQ_WALK_BACKWARDS,
-            Motion::Jump => SEQ_JUMP_LOOP,
-            Motion::StrafeLeft => SEQ_STRAFE_LEFT,
-            Motion::StrafeRight => SEQ_STRAFE_RIGHT,
-            Motion::Dash(start) => start,
-        }
-    }
-
-    /// The one-shot between the dash or roll `start` and this motion, at a walk if `walking`.
-    fn after_dash(self, start: u16, walking: bool) -> Option<u16> {
-        let gear = match self {
-            Motion::Stand => locomotion::GEAR_IDLE,
-            Motion::Backward => 0,
-            Motion::Run | Motion::StrafeLeft | Motion::StrafeRight if !walking => 4,
-            Motion::Run | Motion::Walk | Motion::StrafeLeft | Motion::StrafeRight => 3,
-            Motion::Jump | Motion::Dash(_) => return None,
-        };
-        locomotion::dash_end(start, gear)
     }
 }
 
@@ -503,8 +473,17 @@ pub struct WorldSession {
     hold: Vec<u32>,
     /// How long after `OPENSTAR_WORLD_CAST`'s first cast it does (`OPENSTAR_WORLD_HOLD=<keys>@<ms>`).
     hold_delay: Option<Duration>,
-    /// MouseTurn or MouseLook is down: the mouse moves the camera, not the cursor.
+    /// MouseTurn or MouseLook is down, or automatic mouse mode on: the mouse moves the camera, not the cursor.
     dragging: bool,
+    /// Automatic mouse mode, whether it is on, and what it goes by: whether a window wants the mouse or covers the world,
+    /// and whether the game has the keys.
+    auto_look: AutoLook,
+    auto_looks: bool,
+    interrupted: bool,
+    covered: bool,
+    focused: bool,
+    /// `OPENSTAR_DRIVEN`: a script has the keys, whoever has the focus.
+    driven: bool,
     cursor: Option<(f64, f64)>,
     /// The cursor's trail for the camera drag, which a put-back does not break (`CursorTrack`).
     cursor_track: crate::world_input::CursorTrack,
@@ -532,6 +511,8 @@ pub struct WorldSession {
     move_target: Vec3,
     move_input: bool,
     air_time: f32,
+    /// What the player hits and falls on, for the server.
+    fall: fall::PlayerFall,
     /// The evade dash or knockdown break under way.
     dash: dash::PlayerDash,
     /// The player in the water.
@@ -564,6 +545,10 @@ pub struct WorldSession {
     last_tick: Instant,
     /// The figure's movement and the sequences it can fall back on.
     motion: Motion,
+    /// The gear of what the player moves (unit `+0x1320`), in the air too.
+    gear: u8,
+    /// How fast (m/s) the figure goes ahead of its body, which its legs keep step with ([`locomotion::going`]).
+    going: f32,
     fallbacks: HashMap<u16, u16>,
     /// `ModelSequenceTransition.tbl`, see [`sequence_transitions`].
     transitions: HashMap<(u16, u16), u16>,
@@ -598,6 +583,11 @@ pub struct WorldSession {
     entities: Entities,
     /// What the units' spells play on them.
     casts: CastAnimations,
+    /// The camera's own model, and what it does to the view this frame.
+    shake: CameraShake,
+    shaken: Shake,
+    /// The lean of what the player moves, and where it faced when that was last worked out.
+    lean: (f32, f32),
     /// The colours added to the units' models: the flash of a unit that is hit.
     highlights: Highlights,
     stealths: Stealths,
@@ -951,6 +941,12 @@ impl WorldSession {
                 })
                 .collect(),
             dragging: false,
+            auto_look: AutoLook::default(),
+            auto_looks: false,
+            interrupted: false,
+            covered: false,
+            focused: true,
+            driven: std::env::var_os("OPENSTAR_DRIVEN").is_some(),
             cursor: None,
             cursor_track: Default::default(),
             cursor_hold: None,
@@ -982,7 +978,10 @@ impl WorldSession {
             sent: None,
             snap_next: true,
             last_tick: now,
-            motion: Motion::Stand,
+            motion: Motion::Idle,
+            gear: GEAR_IDLE,
+            going: 0.0,
+            fall: Default::default(),
             fallbacks: sequence_fallbacks(&fs_for_tables),
             transitions: sequence_transitions(&fs_for_tables),
             stand_blend_ms: stand_blend_ms(&fs_for_tables),
@@ -1004,6 +1003,9 @@ impl WorldSession {
             zone_checked: now,
             sprinting: false,
             casts: CastAnimations::new(fs_for_tables.clone(), offline),
+            shake: CameraShake::new(&fs_for_tables),
+            shaken: Shake::default(),
+            lean: (0.0, 0.0),
             highlights: Highlights::new(),
             stealths: Stealths::new(),
             sounds: UnitSounds::new(fs_for_tables.clone()),
@@ -1086,7 +1088,12 @@ impl WorldSession {
 
     /// This frame's camera: a scripted cinematic's, or the one behind the player (`world_camera.rs`).
     pub fn camera(&self) -> CameraPose {
-        let pose = self.cutscene.view.unwrap_or_else(|| self.camera.pose());
+        // The camera's own model moves a scripted one's place alone (`0x1405d598b` on).
+        let scripted = self.cutscene.view.map(|view| {
+            let offset = if self.settings.camera.shake { self.shaken.offset } else { Vec3::ZERO };
+            CameraPose { eye: view.eye + view.view().inverse().transform_vector3(offset), ..view }
+        });
+        let pose = scripted.unwrap_or_else(|| self.camera.pose());
         self.fixed_eye.map_or(pose, |(eye, forward)| CameraPose { eye, forward, up: Vec3::Y, ..pose })
     }
 
@@ -1101,12 +1108,28 @@ impl WorldSession {
         self.sheet_at(eye).filter(|w| w.height > eye.y)
     }
 
+    /// Lean into the turn made in the last `dt` seconds ([`openstar_rules::camera::lean`]). The camera alone shows it.
+    ///
+    /// **PROVISIONAL**: a passenger has none; the client takes the vehicle's.
+    ///
+    /// [`openstar_rules::camera::lean`]: openstar_lua::openstar_rules::camera::lean
+    fn lean_into_the_turn(&mut self, dt: f32) {
+        let (lean, faced) = self.lean;
+        let turned = world_camera::wrap(self.yaw - faced);
+        let to = self.move_target.with_y(0.0);
+        let ahead = to.dot(Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos()));
+        let (run, swims) = (self.drive_by.run, self.swimming.on);
+        let lean = openstar_lua::openstar_rules::camera::lean(lean, dt, turned, ahead, to.length(), run, swims);
+        self.lean = (lean, self.yaw);
+    }
+
     /// Bring the camera along once the figure has moved.
     fn follow_with_camera(&mut self, dt: f32) {
         if self.loading {
             // Nothing to keep out of yet: start over once the world is there.
             self.camera.cut();
         }
+        self.shaken = self.shake.tick(dt);
         let solid = WorldTriangles { areas: &self.areas, props: &self.collision };
         let ground = |at: Vec3, depth: f32| floor_under(&solid, at, depth);
         let water = |at: Vec3| self.sheet_at(at).map(|w| (w.height, w.normal[1]));
@@ -1117,10 +1140,25 @@ impl WorldSession {
             ground: &ground,
             water: &water,
             radius: camera_radius(self.settings.camera.fov_y_deg),
+            lean: self.lean.0,
+            shake: self.shaken,
         };
         let mut camera = self.camera.clone();
         camera.follow(dt, &self.settings.camera, &at);
         self.camera = camera;
+        let pose = self.camera.pose();
+        log::trace!(
+            target: "camera",
+            "t {} eye {:.4?} forward {:.4?} fov {:.3} lean {:.4} shake {:.4?} fov {:.3} facing {:.4}",
+            self.started.elapsed().as_millis(),
+            pose.eye.to_array(),
+            pose.forward.to_array(),
+            pose.fov_y.to_degrees(),
+            self.lean.0,
+            self.shaken.offset.to_array(),
+            self.shaken.fov_y_deg,
+            self.yaw
+        );
     }
 
     /// The unit under the cursor (`FUN_1403a1b40`), 0 for none, with its model key: the cursor's ray through the
@@ -1230,17 +1268,20 @@ impl WorldSession {
     }
 
     /// What the player's character is doing, for the input context (`openstar_lua::targeting::PlayerMotion`).
-    /// **PROVISIONAL**: running is our run motion (the client's `unit + 0x1320` 4), and there is no sitting, lying
-    /// down or sprinting here yet; moving is any motion of the legs but standing.
+    /// **PROVISIONAL**: there is no sitting or lying down here yet, one who steers a vehicle runs with any move, and moving is
+    /// any motion of the legs but standing.
     pub fn player_motion(&self) -> PlayerMotion {
-        let running = self.motion == Motion::Run || self.steering.is_some() && self.move_input;
-        let moving = self.steering.is_some() && self.move_input || !matches!(self.motion, Motion::Stand);
+        let gear = gear_of(self.motion);
+        let steers = self.steering.is_some() && self.move_input;
+        let running = gear == 4 || steers;
+        let moving = steers || self.motion != Motion::Idle;
         let surface = self.water_at(self.position + Vec3::Y * self.swimming.extent.middle);
         PlayerMotion {
             jumping: self.jumping,
             swimming: self.swimming.on,
             depth: surface.map_or(0.0, |y| (y - self.position.y).max(0.0)),
             running,
+            sprinting: gear == 5,
             in_air: self.state & 0x4 != 0,
             moving,
             ..Default::default()
@@ -1257,7 +1298,57 @@ impl WorldSession {
         }
     }
 
-    /// Whether a mouse button holds the camera (the input manager's mouse look, `mgr + 0x6a874`).
+    /// Whether a window wants the mouse ([`openstar_ui::WindowTree::interrupts`]), and whether the Options screen or the
+    /// store covers the world.
+    pub fn set_covered(&mut self, interrupted: bool, covered: bool) {
+        (self.interrupted, self.covered) = (interrupted, covered);
+    }
+
+    /// Whether automatic mouse mode is on: the mouse turns the figure with no button held.
+    pub fn auto_looking(&self) -> bool {
+        self.auto_looks
+    }
+
+    /// Automatic mouse mode this frame (`FUN_14055a3f0`, `FUN_14055a260`), and the mouse with it.
+    ///
+    /// **PROVISIONAL**: `player.mouseLookWhilePositionalAOESpell` has nothing to hold off, as no spell waits for its place
+    /// to be picked here; what else holds it off (`0x140c659f0`) was not followed; and a passenger's vehicle does not
+    /// count as moving.
+    fn look_by_itself(&mut self, units: &openstar_lua::Units, input: &KeyBindings, locked: bool) {
+        let set = self.settings.auto_look;
+        let moving = self.state & 0x2 != 0;
+        let focused = self.focused || self.driven;
+        self.auto_look.update(&set, self.interrupted, focused, moving, self.in_combat(units));
+        let on = focused && !self.covered && !locked && !self.loading && self.auto_look.is_on(&set);
+        if on != self.auto_looks {
+            log::debug!("automatic mouse mode {}", if on { "on" } else { "off" });
+            self.auto_looks = on;
+            units.set_auto_look(on);
+            if !locked {
+                self.capture_mouse(input);
+            }
+            input.set_mouse_look(self.dragging);
+        }
+    }
+
+    fn in_combat(&self, units: &openstar_lua::Units) -> bool {
+        self.unit.and_then(|id| units.get(id).map(|u| u.in_combat)).unwrap_or(false)
+    }
+
+    /// The mouse is the camera's while a button or automatic mouse mode has it (`FUN_1404d7830`).
+    fn capture_mouse(&mut self, input: &KeyBindings) {
+        let down = |action| input.is_action_down(action);
+        self.dragging = self.auto_looks || down(ACTION_MOUSE_TURN) || down(ACTION_MOUSE_LOOK);
+        self.cursor_hold = if self.dragging { self.cursor_hold.or(self.cursor) } else { None };
+    }
+
+    /// Whether the turn keys strafe (`FUN_1404dac20`): MouseTurn is down, or automatic mouse mode does the turning.
+    fn turn_keys_strafe(&self, units: Option<&openstar_lua::Units>, mouse_turn: bool) -> bool {
+        let fights = units.is_some_and(|u| self.in_combat(u));
+        mouse_turn || self.auto_looks && !self.settings.auto_look.keys_turn(fights)
+    }
+
+    /// Whether the mouse holds the camera (the input manager's mouse look, `mgr + 0x6a874`).
     pub fn mouse_captured(&self) -> bool {
         self.dragging
     }
@@ -1306,6 +1397,7 @@ impl WorldSession {
             NetEvent::ChangeWorld(_) => {
                 self.zone_report = ZoneReport::default();
                 self.casts.clear();
+                self.shake.clear();
                 self.highlights.clear();
                 self.stealths.clear();
                 self.loot.clear();
@@ -1376,10 +1468,10 @@ impl WorldSession {
     /// **PROVISIONAL**: what each does is ours; see the module comment.
     pub fn input_action(&mut self, ev: &ActionEvent, input: &KeyBindings) {
         match ev.action {
-            ACTION_MOUSE_TURN | ACTION_MOUSE_LOOK => {
-                self.dragging = input.is_action_down(ACTION_MOUSE_TURN) || input.is_action_down(ACTION_MOUSE_LOOK);
-                self.cursor_hold = if self.dragging { self.cursor_hold.or(self.cursor) } else { None };
-            }
+            ACTION_MOUSE_TURN | ACTION_MOUSE_LOOK => self.capture_mouse(input),
+            // The first is bound Click, which has no release.
+            ACTION_EXPLICIT_MOUSE_LOOK => self.auto_look.toggle(&self.settings.auto_look),
+            ACTION_EXPLICIT_MOUSE_LOOK_HOLD => self.auto_look.hold(ev.down, &self.settings.auto_look),
             // MoveForward and MoveBackward going down stop autorun (`FUN_1404d97a0`, `FUN_1404d9870`); the strafes
             // and turns do not.
             ACTION_MOVE_FORWARD | ACTION_MOVE_BACKWARD if ev.down => self.autorun = false,
@@ -1444,8 +1536,11 @@ impl WorldSession {
                 true
             }
             // Every key and button is let go with no action going up (`KeyBindings::release_all`).
-            WindowEvent::Focused(false) => {
-                (self.dragging, self.cursor_hold) = (false, None);
+            WindowEvent::Focused(focused) => {
+                self.focused = *focused;
+                if !focused {
+                    (self.dragging, self.cursor_hold) = (false, None);
+                }
                 false
             }
             _ => false,
@@ -1456,8 +1551,9 @@ impl WorldSession {
     /// screen's edge (the client captures the mouse meanwhile, `FUN_1404d7830`). Follow it with
     /// [`WorldSession::cursor_put_back`].
     pub fn cursor_strayed(&self) -> Option<(f64, f64)> {
-        // One put-back at a time: until it is heard of, the cursor is still reported where it strayed to.
-        if self.cursor_track.waiting() {
+        // One put-back at a time: until it is heard of, the cursor is still reported where it strayed to. And none in a
+        // window without the focus, whose cursor a script moves (`OPENSTAR_DRIVEN`).
+        if self.cursor_track.waiting() || !self.focused {
             return None;
         }
         let (hold, now) = (self.cursor_hold?, self.cursor?);
@@ -1519,15 +1615,19 @@ impl WorldSession {
         if locked {
             (self.dragging, self.cursor_hold, self.autorun) = (false, None, false);
         }
+        if let (Some(units), Some(input)) = (units, &input) {
+            self.look_by_itself(units, input, locked);
+        }
         let walk_span = crate::frame_profile::span("tick: walk");
         if !self.loading {
             self.dash.demo(dt, units);
         }
         self.motion = match (self.loading, input) {
             (false, Some(input)) => self.walk(dt, input, cc, units),
-            _ => Motion::Stand,
+            _ => Motion::Idle,
         };
         self.go_along(units);
+        self.lean_into_the_turn(dt);
         drop(walk_span);
         log::trace!(
             target: "figure",
@@ -1552,7 +1652,7 @@ impl WorldSession {
         if let Some(scene) = gfx.scene_mut() {
             self.tick_cinematic(self.world_ready || !self.loading, scene, net, units);
         }
-        self.send_movement(net);
+        self.send_movement(net, units);
         self.send_zone(net, units);
         let _scene_span = crate::frame_profile::span("tick: scene");
         let aspect = gfx.aspect();
@@ -1587,7 +1687,9 @@ impl WorldSession {
             scene.set_world_passes_off(director.passes_off());
             scene.hide_world_player(looked_through || director.hides(player.unwrap_or(0), true));
             if let Some(units) = units {
-                self.highlights.on_landed(&units.drain_landed(), units);
+                for strength in self.highlights.on_landed(&units.drain_landed(), units) {
+                    self.shake.wound(openstar_lua::openstar_rules::camera::wound_sequence(strength));
+                }
             }
             self.highlights.tick(dt, units, self.entities.positions().map(|(unit, ..)| unit));
             // What the effects on the units did to their colours on the last frame.
@@ -1650,7 +1752,7 @@ impl WorldSession {
                             p.turn = TurnPose::default();
                         }
                     }
-                    let hangs = ride.and_then(|r| Some((r.vehicle, r.point?)));
+                    let hangs = ride.as_ref().and_then(|r| Some((r.vehicle, r.point?)));
                     let class = self.entities.weapon_class(p.unit);
                     // What the player has done can hold it in a pose of its own while it stands (a switch, a shrine).
                     let held = units.map_or(0, |u| u.held_sequence(p.unit)) as u16;
@@ -1672,6 +1774,7 @@ impl WorldSession {
                         world: p.world,
                         sequences: sequences.iter().flat_map(|&id| legs.chain(id)).collect(),
                         legs_class: sequences.first().map_or(1, |&id| locomotion_class(id)),
+                        going: ride.as_ref().map_or(p.going, |r| self.entities.going(r.vehicle)),
                         one_shot: p.one_shot.map(|(id, _)| legs.one_shot(id)).unwrap_or_default(),
                         replay: p.one_shot.is_some_and(|(_, replay)| replay),
                         // Into the plain stand alone (`FUN_14046cdc0`, state 0x28).
@@ -1720,40 +1823,17 @@ impl WorldSession {
                 let (motion, one_shot, stopped) = self.entities.legs(ride.vehicle)?;
                 Some(ride.legs(units.vehicles(), motion, one_shot, stopped))
             });
-            // **PROVISIONAL**: out of stealth a run this fast plays the plain run still, where the client's gear would have it
-            // sprint too.
-            let sprints = legs.stealthed && self.sprints();
-            let legs_play = if sprints && self.motion == Motion::Run { locomotion::SEQ_SPRINT } else { self.motion.sequence() };
-            let base = riding.as_ref().map_or(vec![legs_play], |r| r.loops.clone());
+            let base = riding.as_ref().map_or_else(|| self.motion.sequences(), |r| r.loops.clone());
+            let going = ride.as_ref().map_or(self.going, |r| self.entities.going(r.vehicle));
             let chain: Vec<u16> = base.iter().flat_map(|&id| legs.chain(id)).collect();
-            // Starting to run from standing plays Default_Run_Start first; the
-            // stop back to standing blends over GameFormula's time. A jump
-            // starts with Default_JumpStart and lands with Default_JumpLand,
-            // or Default_JumpLand_Run into a run. The client's walk and sprint
-            // starts (7851, 5614) and its Default_Stand_Stop (556, on a
-            // condition not traced) are not used: we have no sprint and do
-            // not know when it stops.
-            let lead_in = match (was, self.motion) {
-                // Crowd control goes to standing at once (`FUN_14046cdc0`, state 0x27).
-                _ if cc.no_move => None,
-                // Nor do the starts, the landings and the stop belong to a swimmer (state bit 0x80).
-                _ if self.swimming.on => None,
-                (Motion::Dash(start), to) => to.after_dash(start, self.settings.move_speed == MOVE_SPEED_WALK),
-                (Motion::Stand, Motion::Run) => Some(SEQ_RUN_START),
-                (w, Motion::Jump) if w != Motion::Jump => Some(SEQ_JUMP_START),
-                (Motion::Jump, Motion::Stand) => Some(SEQ_JUMP_LAND),
-                (Motion::Jump, Motion::Run) if sprints => Some(locomotion::SEQ_JUMP_LAND_SPRINT),
-                (Motion::Jump, Motion::Run) => Some(SEQ_JUMP_LAND_RUN),
-                (Motion::Jump, Motion::Backward) if legs.stealthed => Some(locomotion::SEQ_JUMP_LAND_BACKWARDS),
-                _ => None,
-            };
+            // The starts, landings and ends of dashes, as for any other unit. The client's Default_Stand_Stop (556, on a
+            // condition not traced) is not used. Crowd control goes to standing at once (`FUN_14046cdc0`, state 0x27), and
+            // none of them belong to a swimmer (state bit 0x80).
+            let lead_in = if cc.no_move || self.swimming.on { None } else { locomotion::one_shot(was, self.motion, false) };
             let dashed = matches!(was, Motion::Dash(_));
-            let lead_in = match lead_in {
-                Some(id) if !legs.plain() || dashed => {
-                    legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
-                }
-                plain => plain,
-            };
+            let lead_in = lead_in.and_then(|(id, _)| {
+                legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
+            });
             let own = |id: u16| sequence_chain(&self.fallbacks, id).into_iter()
                 .find(|&id| scene.character_has_sequence(id) == Some(true));
             let lead_in = match (&self.ride, &ride, &riding) {
@@ -1765,14 +1845,14 @@ impl WorldSession {
             let changed = self.ride.is_some() != ride.is_some();
             // Only coming to the plain stand blends over that time (state 0x28); it and the other stands trade places over
             // their own.
-            let stops = self.motion == Motion::Stand && was != Motion::Stand && legs.plain();
+            let stops = self.motion == Motion::Idle && was != Motion::Idle && legs.plain();
             let blend = (stops && !cc.no_move && !dashed && !changed && !self.swimming.on)
                 .then_some(self.stand_blend_ms)
                 .flatten();
             let death = self.entities.player_death();
             if death.is_none() {
                 let class = locomotion_class(base[0]);
-                scene.play_character_sequence(&chain, &self.transitions, lead_in, blend, class);
+                scene.play_character_sequence(&chain, &self.transitions, lead_in, blend, class, going);
                 self.was_dead = Some(false);
             }
             // A double jump plays Default_DoubleJump_Start (or its fallback, the jump start) over the loop.
@@ -1796,6 +1876,10 @@ impl WorldSession {
                 scene: None,
             };
             if let Some(units) = units {
+                if let Some(player) = player.filter(|_| std::mem::take(&mut self.dash.began)) {
+                    let group = units.formulas().int(openstar_lua::openstar_rules::camera::DASH_VISUALS_FORMULA, 0, 0);
+                    self.casts.start_attached(player, group, &stage);
+                }
                 self.loot.start_effects(units, &mut self.casts, &stage);
                 let there: HashMap<u32, u32> = self
                     .entities
@@ -1905,6 +1989,7 @@ impl WorldSession {
             let draws = self.telegraphs.tick(units.filter(|_| !self.offline), &stage, self.casts.take_demo_step());
             scene.set_telegraphs(draws, self.telegraphs.settings.style);
             let effects = self.casts.take_effects();
+            self.shake.apply(&effects, |e, seed| scene.event_delay_ms(e, seed, player));
             self.spell_fx.apply(effects, |e, seed| scene.event_delay_ms(e, seed, player));
             let missiles = self.casts.take_missiles();
             self.missiles.apply(missiles, |e, seed| scene.event_delay_ms(e, seed, player));
@@ -2328,6 +2413,7 @@ impl WorldSession {
         let dead = self.entities.player_death().is_some();
         let (ours, mut drive) = (self.has_control(), self.drive_by);
         let swims = self.swimming.on;
+        self.fall.begin(drive.limits(self.gear, swims, self.dash.full_speed(units)));
         if !swims {
             drive.wading = self.wading(&drive);
         }
@@ -2335,13 +2421,18 @@ impl WorldSession {
             (self.autorun, self.jump) = (false, false);
             self.dash.stop();
         }
-        let held = |id: u32| (!dead && (input.is_action_down(id) || self.held_actions.contains(&id))) as i32;
+        let down = |id: u32| input.is_action_down(id) || self.held_actions.contains(&id);
+        let held = |id: u32| (!dead && down(id)) as i32;
+        let looks = |one: u32, other: u32| f32::from(down(one)) - f32::from(down(other));
         let (mouse_turn, mouse_look) = (held(ACTION_MOUSE_TURN), held(ACTION_MOUSE_LOOK));
-        let forward = held(ACTION_MOVE_FORWARD) | self.autorun as i32 | (mouse_turn & mouse_look);
+        // Not both buttons where the mouse turns by itself (`FUN_1404daac0`).
+        let both = mouse_turn & mouse_look & !self.auto_looks as i32;
+        let forward = held(ACTION_MOVE_FORWARD) | self.autorun as i32 | both;
         let ahead = forward - held(ACTION_MOVE_BACKWARD);
         let (left, right) = (held(ACTION_TURN_LEFT), held(ACTION_TURN_RIGHT));
-        // The turn keys strafe while the mouse does the turning (`FUN_1404dac20`).
-        let side = (held(ACTION_STRAFE_RIGHT) | (right & mouse_turn)) - (held(ACTION_STRAFE_LEFT) | (left & mouse_turn));
+        // The turn keys strafe while the mouse does the turning.
+        let strafe = self.turn_keys_strafe(units, mouse_turn != 0) as i32;
+        let side = (held(ACTION_STRAFE_RIGHT) | (right & strafe)) - (held(ACTION_STRAFE_LEFT) | (left & strafe));
         // Up in the water with the jump key, down with the other.
         let rise = if swims { (self.swimming.rise as i32 & held(ACTION_JUMP)) - held(ACTION_MOVE_DOWN) } else { 0 };
         let steered = ahead != 0 || side != 0 || left != right || rise > 0;
@@ -2363,10 +2454,14 @@ impl WorldSession {
         // Jump going down is refused while the figure may not move (`FUN_1404d9f20`).
         self.jump &= !cc.no_move;
         let steer = Steer {
-            turning: mouse_turn != 0,
+            turning: mouse_turn != 0 || self.auto_looks && !dead,
             // The dead only look around (PROVISIONAL).
             looking: mouse_look != 0 || (dead && self.dragging),
-            keys: if mouse_turn != 0 { 0.0 } else { (left - right) as f32 },
+            keys: if strafe != 0 { 0.0 } else { (left - right) as f32 },
+            look_keys: Vec2::new(
+                looks(ACTION_CAMERA_UP, ACTION_CAMERA_DOWN),
+                looks(ACTION_CAMERA_LEFT, ACTION_CAMERA_RIGHT),
+            ),
             moving,
         };
         let faced = self.yaw;
@@ -2475,14 +2570,21 @@ impl WorldSession {
             let level = water.reduce(f32::max).filter(|&y| before.position.y >= y - reach);
             let world = WorldTriangles { areas: &self.areas, props: &self.collision };
             let triangles = ride::OverWater { world, level };
+            let went = self.velocity;
             if sliding {
                 // It starts with the velocity the figure had along the ground it came off, less what points into
                 // the face; from a fall, with the fall's.
                 let (n, g) = (self.body.slope, self.body.ground);
                 let rise = if g.y > 1e-3 { -(g.x * self.velocity.x + g.z * self.velocity.z) / g.y } else { 0.0 };
-                let had = self.velocity + Vec3::Y * (rise + self.body.fall_speed);
+                let had = self.velocity + Vec3::Y * (rise + self.body.met.unwrap_or(self.body.fall_speed));
+                if self.slide.is_none() {
+                    self.fall.hit(-had.dot(n));
+                }
                 let mut slide = self.slide.unwrap_or(had - n * had.dot(n));
-                self.mover.slide(&mut self.body, &mut slide, target, dt, &triangles);
+                let pull = drive.weight() + PUSH * slide.x.hypot(slide.z);
+                self.fall.slide(slide, target, pull * n.y * drive.grip, dt);
+                let lost = self.mover.slide(&mut self.body, &mut slide, target, dt, &triangles);
+                self.fall.hit(lost);
                 // Where the slide ends the figure walks or falls on with the speed it had.
                 self.velocity = Vec3::new(slide.x, 0.0, slide.z);
                 self.slide = self.body.sliding.then_some(slide);
@@ -2490,16 +2592,20 @@ impl WorldSession {
                 self.slide = None;
                 let rise = if was_grounded && self.body.grounded { self.rise() } else { self.body.fall_speed };
                 self.mover.advance(&mut self.body, self.velocity * dt, dt, &triangles);
+                let rise = self.body.met.unwrap_or(rise);
                 // Ground it comes down on, or that turns up, takes what of the velocity points into it and leaves
                 // the rest (`FUN_1407b89b0`): a slope that falls away under a landing speeds it up.
                 if self.body.grounded {
                     let (n, had) = (self.body.ground, self.velocity + Vec3::Y * rise);
                     let left = had - n * had.dot(n).min(0.0);
                     self.velocity = Vec3::new(left.x, 0.0, left.z);
+                    self.fall.hit(-had.dot(n));
+                    self.fall.stand(dt);
                 }
             }
             // The client asks at the place the step led to, and drops the step without an answer.
-            if !tile_is_in(&self.areas, &mut self.collision, self.body.position) {
+            let dropped = !tile_is_in(&self.areas, &mut self.collision, self.body.position);
+            if dropped {
                 self.body = before;
             }
             let before = before.position;
@@ -2526,6 +2632,10 @@ impl WorldSession {
                         *v = m;
                     }
                 }
+                if !dropped {
+                    let stopped = |w: f32, m: f32| w - m.clamp(w.min(0.0), w.max(0.0));
+                    self.fall.hit(stopped(went.x, moved.x).hypot(stopped(went.z, moved.z)));
+                }
             }
         }
         // Ground under it ends a jump, also ground it slides on (controller `+0xc0`), once it does not rise any more.
@@ -2551,25 +2661,28 @@ impl WorldSession {
         let (ahead, side) = cc.direction(ahead, side);
         let moving = ahead != 0 || side != 0;
         let strafes = self.stance.ready && self.can_strafe != Some(false) && dash.is_none();
-        let (turn, motion) = ground_motion(ahead, side, walking, strafes);
+        let gears = locomotion::gear_speeds(drive.walk, drive.run);
+        let (turn, motion) = ground_motion(ahead, side, target.length(), &gears, strafes);
+        self.gear = gear_of(motion);
         let motion = if !self.body.grounded && !cc.no_move && (jumped || self.motion == Motion::Jump) { Motion::Jump } else { motion };
-        let motion = Motion::dashing(self.dash.state).unwrap_or(motion);
+        let motion = locomotion::dash_start(self.dash.state).map_or(motion, Motion::Dash);
         let held = if moving {
             self.body_turn.moves(&self.stance);
             false
         } else {
-            self.body_turn.stand(self.yaw - faced, dt, motion == Motion::Stand && !dead, true, &self.stance)
+            self.body_turn.stand(self.yaw - faced, dt, motion == Motion::Idle && !dead, true, &self.stance)
         };
         if !held {
             self.body_turn.offset = ease_angle(self.body_turn.offset, turn, dt, BODY_TURN_RATE);
         }
+        self.going = locomotion::going(target.to_array(), self.yaw + self.body_turn.offset, motion);
         let twists = moving && strafes && self.stance.strafe_poses;
         let diagonal = if twists { locomotion::diagonal_twist(side as f32, ahead as f32) } else { 0.0 };
         self.turn_pose = TurnPose::of(&self.body_turn, diagonal, if moving { 0x2 } else { 0 }, true);
         self.settle_figure(dt);
         self.state = self.movement_flags();
         // On a vehicle the figure itself only rides.
-        if self.steering.is_some() { Motion::Stand } else { motion }
+        if self.steering.is_some() { Motion::Idle } else { motion }
     }
 
     /// The rest of [`walk`](Self::walk) for one that swims: `(ahead, side, rise)` the way at `speed`, `(launch, airtime)` the
@@ -2600,17 +2713,10 @@ impl WorldSession {
         self.settle_figure(dt);
         self.state = self.movement_flags();
         match (self.steering, self.jumping) {
-            (Some(_), _) => Motion::Stand,
+            (Some(_), _) => Motion::Idle,
             (None, true) => Motion::Jump,
             _ => motion,
         }
-    }
-
-    /// Whether the figure's run is in the sprint's gear ([`locomotion::gear`]), by the server's sprint or anything else that
-    /// speeds it up.
-    fn sprints(&self) -> bool {
-        let speeds = locomotion::gear_speeds(self.drive_by.walk, self.drive_by.run);
-        locomotion::gear(&speeds, 0.0, self.move_target.length()) == 5
     }
 
     /// How much faster the figure goes for the road it is on ([`locomotion::road_factor`]), 1 off one and in combat. The
@@ -2659,12 +2765,24 @@ impl WorldSession {
         state | self.dash.state | self.wet()
     }
 
+    /// Tell the server where the player is ([`send_place`](Self::send_place)) and then what they fell on (0x00FB), as the client
+    /// does at the end of a frame's move (`0x1403a62dc`). A ghost falls on nothing.
+    fn send_movement(&mut self, net: Option<&NetHandle>, units: Option<&openstar_lua::Units>) {
+        let Some(net) = net.filter(|_| !self.offline && self.has_control()) else { return };
+        self.send_place(net);
+        let ghost = self.control.zip(units).and_then(|(id, units)| units.get(id)).is_some_and(|u| u.kind == GHOST);
+        if let Some(report) = self.fall.report().filter(|_| !ghost) {
+            log::debug!(target: "move", "fell: {:.4} at {:.2?}", report.value, self.position);
+            net.send(&report);
+        }
+    }
+
     /// Send our position and facing at the server's interval when they
     /// changed (0x0637 ClientUnitCommands, as `headless.rs` does).
-    fn send_movement(&mut self, net: Option<&NetHandle>) {
-        let Some(net) = net else { return };
-        // A frame of an evade dash goes out at once.
-        if self.offline || !self.has_control() || (!self.dash.told && self.last_send.elapsed() < self.interval) {
+    fn send_place(&mut self, net: &NetHandle) {
+        // A frame of an evade dash goes out at once, and so does one that ends a fall.
+        let at_once = self.dash.told || self.fall.is_due();
+        if !at_once && self.last_send.elapsed() < self.interval {
             return;
         }
         // On the ground the real client's velocity follows the slope (its 0x0637 of a ride: 13 to 17 down at 25 along).
@@ -2791,23 +2909,27 @@ fn movement_state(
     state
 }
 
+/// The gear of a unit whose legs do `motion` on the ground or in the water.
+fn gear_of(motion: Motion) -> u8 {
+    if let Motion::Move { gear, .. } = motion { gear } else { GEAR_IDLE }
+}
+
 /// How far the body turns from the facing (radians, positive to the left) and what the legs do on the ground, for a
 /// move of `ahead` (1 forward, −1 back) and `side` (1 right, −1 left) in the facing's frame (`FUN_1405b5070`,
 /// `spec/rules/locomotion.md` §5.2). `strafes` is a figure ready to fight whose model has the strafe sequences: its
 /// sideways move strafes with the body as it faces. Any other turns the body a quarter and runs. A forward diagonal
 /// runs with the body turned 45° toward it, and a backward one walks backwards turned 45° the other way. The gear
-/// is read in the body's frame, so only a move behind it is a backward one.
-fn ground_motion(ahead: i32, side: i32, walking: bool, strafes: bool) -> (f32, Motion) {
+/// is the one of `speed` (m/s) among the unit's own `gears` ([`locomotion::gear`]), whatever makes it that fast. It is read in
+/// the body's frame, so only a move behind it is a backward one.
+fn ground_motion(ahead: i32, side: i32, speed: f32, gears: &[f32; 6], strafes: bool) -> (f32, Motion) {
     if ahead == 0 && side == 0 {
-        return (0.0, Motion::Stand);
+        return (0.0, Motion::Idle);
     }
     let (turn, strafe) = locomotion::body_turn(side as f32, ahead as f32, strafes);
-    let motion = match strafe {
-        Some(true) => Motion::StrafeRight,
-        Some(false) => Motion::StrafeLeft,
-        None if ahead < 0 => Motion::Backward,
-        None if walking => Motion::Walk,
-        None => Motion::Run,
+    let backs = strafe.is_none() && ahead < 0;
+    let motion = match locomotion::gear(gears, 0.0, if backs { -speed } else { speed }) {
+        GEAR_IDLE => Motion::Idle,
+        gear => Motion::Move { gear, strafe },
     };
     (turn, motion)
 }
@@ -2818,7 +2940,7 @@ fn ground_motion(ahead: i32, side: i32, walking: bool, strafes: bool) -> (f32, M
 /// peaks at `height`: the air time is `sqrt(8 h / g)` and the launch `4 h / time`, `sqrt(2 g h)`. The wait from
 /// the last jump (world `+0x70a0`, set when the jump is spent) before the next is half the air time (`* 500` ms).
 fn jump_launch(height: f32, gravity: f32) -> (f32, f32) {
-    let h = height.max(1e-3) / (gravity / 32.0).sqrt();
+    let h = openstar_lua::openstar_rules::fall::jump_rise(height, gravity);
     let airtime = (8.0 * h / gravity).sqrt();
     (4.0 * h / airtime, airtime)
 }
@@ -3075,6 +3197,7 @@ mod tests {
 
     #[test]
     fn a_ready_unit_falls_back_to_the_plain_sequences() {
+        use locomotion::{SEQ_JUMP_LAND, SEQ_RUN, SEQ_RUN_START};
         let casts = CastAnimations::without_tables();
         let fallbacks = HashMap::from([(7669, 152), (153, 152)]);
         let stance = |ready, stealthed| Legs { ready, stealthed, weapon: 9, mode: 0, casts: &casts, fallbacks: &fallbacks };
@@ -3097,30 +3220,41 @@ mod tests {
     fn the_body_turns_toward_a_diagonal_and_strafes_sideways() {
         use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
         let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let gears = locomotion::gear_speeds(3.0, 8.0);
+        let go = |gear| Motion::Move { gear, strafe: None };
+        let strafe = |right| Motion::Move { gear: 4, strafe: Some(right) };
         let check = |ahead, side, strafes, turn: f32, motion| {
-            let (t, m) = ground_motion(ahead, side, false, strafes);
+            let (t, m) = ground_motion(ahead, side, 8.0, &gears, strafes);
             assert!(near(t, turn) && m == motion, "{ahead} {side}: {t} {m:?}");
         };
-        check(0, 0, true, 0.0, Motion::Stand);
-        check(1, 0, true, 0.0, Motion::Run);
-        check(-1, 0, true, 0.0, Motion::Backward);
+        check(0, 0, true, 0.0, Motion::Idle);
+        check(1, 0, true, 0.0, go(4));
+        check(-1, 0, true, 0.0, go(0));
         // Ready to fight, sideways strafes with the body as it faces; sheathed, the body turns a quarter and runs.
-        check(0, -1, true, 0.0, Motion::StrafeLeft);
-        check(0, 1, true, 0.0, Motion::StrafeRight);
-        check(0, -1, false, FRAC_PI_2, Motion::Run);
-        check(0, 1, false, -FRAC_PI_2, Motion::Run);
+        check(0, -1, true, 0.0, strafe(false));
+        check(0, 1, true, 0.0, strafe(true));
+        check(0, -1, false, FRAC_PI_2, go(4));
+        check(0, 1, false, -FRAC_PI_2, go(4));
         // A forward diagonal runs turned 45° toward it (left is positive); a backward one backs turned the other way.
-        check(1, -1, true, FRAC_PI_4, Motion::Run);
-        check(1, 1, true, -FRAC_PI_4, Motion::Run);
-        check(-1, -1, true, -FRAC_PI_4, Motion::Backward);
-        check(-1, 1, true, FRAC_PI_4, Motion::Backward);
-        assert_eq!(ground_motion(1, 1, true, true).1, Motion::Walk);
+        check(1, -1, true, FRAC_PI_4, go(4));
+        check(1, 1, true, -FRAC_PI_4, go(4));
+        check(-1, -1, true, -FRAC_PI_4, go(0));
+        check(-1, 1, true, FRAC_PI_4, go(0));
+    }
+
+    #[test]
+    fn the_figure_sprints_and_walks_by_its_speed() {
+        let plays = |speed, run| ground_motion(1, 0, speed, &locomotion::gear_speeds(3.0, run), false).1.sequences()[0];
+        // The walk, a run snared to under 5.5 m/s, a run, one on a road, the server's sprint and that on a road.
+        assert_eq!([3.0, 5.4, 8.0, 8.96, 12.0, 13.44].map(|v| plays(v, 8.0)), [153, 153, 152, 152, 282, 282]);
+        // In stealth the run is slower, and so is what counts as a sprint.
+        assert_eq!([7.2, 10.8].map(|v| plays(v, 7.2)), [152, 282]);
     }
 
     #[test]
     fn the_body_turn_eases_in_and_back_out() {
         // `exp(−dt · ln 2 · 32)`: half the way in a 32nd of a second, and as fast back to the facing on stopping.
-        let target = ground_motion(0, -1, false, false).0;
+        let target = ground_motion(0, -1, 8.0, &locomotion::gear_speeds(3.0, 8.0), false).0;
         assert!((target - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
         let mut turn = 0.0;
         for _ in 0..4 {

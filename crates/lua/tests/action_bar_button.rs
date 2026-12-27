@@ -66,7 +66,8 @@ const FORMS: &str = r#"<Forms>
 
 /// `UI/InputMap_Base.xml`'s bindings of the actions the test's buttons press; the gadget's is unbound here.
 const INPUT_MAP: &str = r#"<InputMap>
-  <Input Name="LimitedActionSet1"><Key Order="0" Device="Keyboard" Code="2" EventType="Raw" MetaKeys=""/></Input>
+  <Input Name="LimitedActionSet1"><Key Order="0" Device="Keyboard" Code="2" EventType="Raw" MetaKeys=""/>
+    <Key Order="2" Device="Mouse" Code="0" EventType="Raw" MetaKeys="" AutomaticMouseMode="True"/></Input>
   <Input Name="LimitedActionSet2"><Key Order="0" Device="Keyboard" Code="3" EventType="Raw" MetaKeys=""/></Input>
   <Input Name="CastGadgetAbility"/>
   <Input Name="ActionBar1_Slot2"><Key Order="0" Device="Keyboard" Code="3" EventType="Raw" MetaKeys="CTRL"/></Input>
@@ -250,6 +251,32 @@ fn hotkeys(tree: &RefCell<WindowTree>) -> HashMap<String, (String, bool)> {
 }
 
 #[test]
+fn a_buttons_key_follows_the_automatic_mouse_mode() {
+    let (rt, tree, units) = runtime();
+    let keys = |rt: &LuaRuntime| {
+        rt.update(0.0);
+        let mut out = HashMap::new();
+        tree.borrow_mut().for_each_window_mut(|_, w| {
+            out.insert(w.name.clone(), (w.shortcut_hotkey.clone(), w.shortcut_mouse_key.map(|s| s[0])));
+        });
+        ["Big", "Innate"].map(|name| out[name].clone())
+    };
+    let lock = |rt: &LuaRuntime| format!("{:?}", rt.eval("t", "require 'GameLib' return GameLib.IsMouseLockOn()").unwrap());
+    let one = |text: &str| (text.to_string(), None);
+    let out_of_it = [one("1"), one("R")];
+    assert_eq!(keys(&rt), out_of_it);
+    // On, the first is the left mouse button, a sprite; one with no key for the mode keeps its first.
+    units.set_auto_look(true);
+    let left = (String::new(), Some("BK3:UI_BK3_MouseKey_BottomBar_Izq"));
+    assert_eq!(keys(&rt), [left, one("R")]);
+    assert!(lock(&rt).contains("true"));
+    // And off again, on the next frame.
+    units.set_auto_look(false);
+    assert_eq!(keys(&rt), out_of_it);
+    assert!(lock(&rt).contains("false"));
+}
+
+#[test]
 fn the_frame_update_gives_each_button_its_key() {
     let (rt, tree, units) = runtime();
     rt.exec("Test", "t.lua", b"W:FindChild('Small'):SetContentId(13)").unwrap();
@@ -261,8 +288,8 @@ fn the_frame_update_gives_each_button_its_key() {
     assert_eq!(key("Innate"), "R");
     // ABar 13 is ActionBar1_Slot2, Ctrl+2 (0xb3d95 is "C").
     assert_eq!(key("Small"), format!("<{}>-2", 0xb3d95));
-    // An unbound action, and slots without a shortcut, show none.
-    assert_eq!(key("Gadget"), "");
+    // An unbound action shows a bullet between apostrophes, and slots without a shortcut nothing.
+    assert_eq!(key("Gadget"), "'\u{2022}'");
     assert_eq!(key("Empty"), "");
     assert_eq!(key("Unknown"), "");
 

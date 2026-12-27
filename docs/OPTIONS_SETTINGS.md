@@ -75,7 +75,11 @@ What the binary showed, and where it is built:
 - **Updates.** They are read as the world starts and again whenever one changes.
 - **The camera.** They act on the client's camera as `spec/rules/camera.md` has it (`world_camera.rs`), read from the
   binary and not yet compared with the running client.
-- **Not built.** `camera.shake`, `camera.lean` and the `player.mouseLook*` modes.
+- **Shake.** `camera.shake` has hits, dashes and spells move the camera (`camera_shake.rs`, `spec/rules/camera.md` §8).
+- **Lean.** `camera.lean` moves the camera to the inside of a turn made at a run.
+- **Mouse look by itself.** `player.mouseLookWhileIdle`, `...Moving`, `...Combat` and `...UI` have the mouse turn the
+  figure with no button held (`spec/rules/camera.md` §2.1). `player.mouseLookWhilePositionalAOESpell` has nothing to act
+  on yet.
 
 **Movement and targeting.**
 - `player.doubleTapToDash` and `player.directionalDashBackward` (`crates/client/src/play/dash.rs`; `docs/CONTROLS.md`).
@@ -144,9 +148,8 @@ What the binary showed, and where it is built:
 
 These settings are stored and saved, but the feature behind them is not built:
 
-- **Camera and movement.** `camera.shake` and `camera.lean` (`world_camera.rs`), the `player.mouseLookWhile*` modes, and
-  the walk to a clicked place of `player.clickToMove`
-  ([#318](https://github.com/TheResinger/openstar/issues/318), [#372](https://github.com/TheResinger/openstar/issues/372)).
+- **Movement.** The walk to a clicked place of `player.clickToMove`
+  ([#372](https://github.com/TheResinger/openstar/issues/372)).
 - **UI scale.** `ui.scale` ([#640](https://github.com/TheResinger/openstar/issues/640)).
 - **Sound.** The other `sound.*` variables (`sound.lowQuality` and the like) are not read.
 - **Casting.** `spell.useButtonDownForAbilities` is only told to the server: the press-hold path it picks is not built

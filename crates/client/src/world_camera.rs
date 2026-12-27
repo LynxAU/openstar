@@ -3,14 +3,18 @@
 //! it back behind the figure (`FUN_1403a25c0`), and it eases, and keeps out of the world, each frame
 //! (`FUN_1405d0300`).
 //!
+//! The camera's own model ([`crate::camera_shake`]) and the lean of the figure into a turn move it a little from there.
+//!
 //! It looks along a base direction, which the figure faces, plus an offset from it. Turning (MouseTurn, the turn
-//! keys) moves the base; free look (MouseLook) moves the offset and leaves the figure alone.
+//! keys) moves the base; free look (MouseLook, the look keys) moves the offset and leaves the figure alone.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
+use openstar_lua::openstar_rules::camera::LEAN_REACH;
 
 use crate::backdrop::CameraPose;
+use crate::camera_shake::Shake;
 use crate::collision::{sweep_sphere, TriangleSource};
 
 /// Mouse look, radians a pixel at `player.turningSpeedMouse` 1 (`FUN_14062c2d0`); the pitch turns at half of it.
@@ -54,6 +58,10 @@ pub struct CameraSettings {
     pub invert_mouse: bool,
     /// `camera.reorient`: moving brings the camera back behind the figure.
     pub reorient: bool,
+    /// `camera.shake`: hits, dashes and spells move the camera.
+    pub shake: bool,
+    /// `camera.lean`: it moves to the inside of a turn.
+    pub lean: bool,
     /// `player.turningSpeedKeyboard` and `player.turningSpeedMouse`.
     pub turn_keyboard: f32,
     pub turn_mouse: f32,
@@ -67,6 +75,8 @@ impl Default for CameraSettings {
             distance_max: 32.0,
             invert_mouse: false,
             reorient: true,
+            shake: true,
+            lean: true,
             turn_keyboard: 1.0,
             turn_mouse: 1.0,
         }
@@ -76,12 +86,14 @@ impl Default for CameraSettings {
 /// What the player does to the camera this frame.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Steer {
-    /// MouseTurn is down: the mouse turns the figure and the camera.
+    /// MouseTurn is down, or automatic mouse mode on: the mouse turns the figure and the camera.
     pub turning: bool,
     /// MouseLook is down: the mouse looks around the figure.
     pub looking: bool,
-    /// The turn keys: 1 left, -1 right.
+    /// The turn keys: 1 left, -1 right, 0 where they strafe.
     pub keys: f32,
+    /// The look keys, CameraUp to CameraRight: x 1 up, -1 down, y 1 left, -1 right.
+    pub look_keys: Vec2,
     /// The figure is told to move.
     pub moving: bool,
 }
@@ -99,6 +111,12 @@ pub struct Surroundings<'a, W: TriangleSource> {
     pub water: &'a dyn Fn(Vec3) -> Option<(f32, f32)>,
     /// How far from the eye anything solid must stay: the distance to the near plane's corners.
     pub radius: f32,
+    /// The figure's lean ([`openstar_rules::camera::lean`]).
+    ///
+    /// [`openstar_rules::camera::lean`]: openstar_lua::openstar_rules::camera::lean
+    pub lean: f32,
+    /// What the camera's own model does ([`crate::camera_shake::CameraShake::tick`]).
+    pub shake: Shake,
 }
 
 /// Angles are `x` pitch (up positive) and `y` yaw (0 looks along −z, left positive).
@@ -106,12 +124,12 @@ pub struct Surroundings<'a, W: TriangleSource> {
 pub struct WorldCamera {
     /// The direction the figure faces (`+0x38`, `+0x34`).
     base: Vec2,
-    /// What free look adds (`+0x220`), and that eased (`+0x230`).
+    /// What free look and the look keys add (`+0x220`), and that eased (`+0x230`).
     offset: Vec2,
     eased_offset: Vec2,
-    /// The turn keys' speed now, on the base (`+0x214`) and the offset (`+0x244`).
+    /// The keys' speed now, on the base's yaw (`+0x214`) and on the offset (`+0x240`).
     key_speed: f32,
-    key_offset_speed: f32,
+    key_offset_speed: Vec2,
     /// Mouse movement not applied yet, pixels.
     mouse: Vec2,
     was_moving: bool,
@@ -120,7 +138,10 @@ pub struct WorldCamera {
     distance: f32,
     clear: f32,
     fov_y_deg: f32,
-    /// Last frame's eye (`+0x280`); `None` to start over.
+    /// The lean, eased (`+0x2a4`), and the turn of the view by the camera's own model.
+    lean: f32,
+    turn: Quat,
+    /// Last frame's eye (`+0x280`), before the lean and the shake; `None` to start over.
     last_eye: Option<Vec3>,
     /// Something shortened the view last frame (`+0x2d4`); time left measuring from the focus (`+0x2e4`); how long
     /// the figure has been out of sight (`+0x2dc`).
@@ -135,7 +156,8 @@ fn left_after(dt: f32, half_life: f32) -> f32 {
     if half_life > 1e-5 { (-dt / half_life).exp2() } else { 0.0 }
 }
 
-fn wrap(angle: f32) -> f32 {
+/// `angle` within half a turn either way.
+pub fn wrap(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 
@@ -148,13 +170,15 @@ impl WorldCamera {
             offset,
             eased_offset: offset,
             key_speed: 0.0,
-            key_offset_speed: 0.0,
+            key_offset_speed: Vec2::ZERO,
             mouse: Vec2::ZERO,
             was_moving: false,
             wanted: distance,
             distance,
             clear: distance,
             fov_y_deg: CameraSettings::default().fov_y_deg,
+            lean: 0.0,
+            turn: Quat::IDENTITY,
             last_eye: None,
             shortened: false,
             blocked_left: 0.0,
@@ -219,7 +243,10 @@ impl WorldCamera {
         let up = if set.invert_mouse { mouse.y } else { -mouse.y };
         let look = Vec2::new(up * MOUSE_PITCH, -mouse.x);
         let looking = s.looking && !s.turning;
-        let keys = if s.turning { 0.0 } else { s.keys * KEY_RATE * set.turn_keyboard };
+        let rate = KEY_RATE * set.turn_keyboard;
+        let keys = s.keys * rate;
+        // `camera.invertMouse` turns the look keys round too.
+        let mut look_keys = s.look_keys * Vec2::new(if set.invert_mouse { -rate } else { rate }, rate);
         if s.turning {
             self.fold();
             self.base += look;
@@ -231,12 +258,16 @@ impl WorldCamera {
         } else if keys != 0.0 {
             self.fold();
         }
-        // The turn keys turn the figure; under free look the view stays where it is.
+        // The turn keys turn the figure; under free look the view stays where it is. The look keys turn the view alone.
+        look_keys.y -= if looking { keys } else { 0.0 };
         let ease = 1.0 - left_after(dt, KEY_HALF_LIFE);
         self.key_speed += (keys - self.key_speed) * ease;
-        self.key_offset_speed += (if looking { -keys } else { 0.0 } - self.key_offset_speed) * ease;
+        self.key_offset_speed += (look_keys - self.key_offset_speed) * ease;
         if keys == 0.0 && self.key_speed.abs() < 1e-3 {
-            (self.key_speed, self.key_offset_speed) = (0.0, 0.0);
+            self.key_speed = 0.0;
+        }
+        if look_keys == Vec2::ZERO && self.key_offset_speed.abs().max_element() < 1e-3 {
+            self.key_offset_speed = Vec2::ZERO;
         }
         // Setting off, the figure turns to where the camera looks.
         if s.moving && !self.was_moving && !looking {
@@ -247,8 +278,8 @@ impl WorldCamera {
         self.base.x = self.base.x.clamp(-FRAC_PI_2, FRAC_PI_2);
         let (lowest, highest) = (-FRAC_PI_2 - self.base.x, FRAC_PI_2 - self.base.x);
         for offset in [&mut self.offset, &mut self.eased_offset] {
-            offset.y = wrap(offset.y + self.key_offset_speed * dt);
-            offset.x = offset.x.clamp(lowest, highest);
+            *offset += self.key_offset_speed * dt;
+            *offset = Vec2::new(offset.x.clamp(lowest, highest), wrap(offset.y));
         }
         let turned = s.moving || s.turning || self.key_speed != 0.0;
         if set.reorient && (s.moving || s.turning) && !looking {
@@ -274,12 +305,12 @@ impl WorldCamera {
     }
 
     /// Place the eye for a frame, once the figure has moved (`FUN_1405d0300`).
-    ///
-    /// **PROVISIONAL**: a sphere is swept where the client sweeps a box; `camera.lean` and `camera.shake` are not built.
     pub fn follow<W: TriangleSource>(&mut self, dt: f32, set: &CameraSettings, at: &Surroundings<W>) {
         let smooth = 1.0 - left_after(dt, SMOOTH_HALF_LIFE);
         self.eased_offset += (self.offset - self.eased_offset) * smooth;
-        self.fov_y_deg += (set.fov_y_deg - self.fov_y_deg) * smooth;
+        let shake = if set.shake { at.shake } else { Shake::default() };
+        let fov = (shake.fov_y_deg * set.fov_y_deg / FOV_REFERENCE_DEG).clamp(0.0, 180.0);
+        self.fov_y_deg += (fov - self.fov_y_deg) * smooth;
         self.wanted = self.wanted.min(set.distance_max);
         self.clear = self.clear.clamp(0.0, set.distance_max);
         let hidden = self.last_eye.is_some_and(|eye| occluded(eye, at));
@@ -336,6 +367,16 @@ impl WorldCamera {
             }
         }
         self.last_eye = Some(eye);
+        // Sideways by the lean, then by the camera's own model, in the view's axes, as far as nothing is in the way
+        // (`0x1405d23e2` to `0x1405d2790`).
+        let lean = if set.lean { at.lean } else { 0.0 };
+        self.lean += (lean - self.lean) * smooth;
+        self.turn = shake.turn;
+        let axes = self.axes();
+        let moved = eye + axes * (Vec3::X * LEAN_REACH * self.lean + shake.offset);
+        if (moved - eye).abs().max_element() > 0.001 {
+            eye = eye.lerp(moved, sweep_sphere(at.world, at.radius, eye, moved).unwrap_or(1.0));
+        }
         self.eye = eye;
     }
 
@@ -362,16 +403,16 @@ impl WorldCamera {
         Vec3::new(-sy * cp, sp, -cy * cp)
     }
 
-    pub fn pose(&self) -> CameraPose {
-        // Up from the angles, so looking straight up or down keeps its heading.
+    /// The way the view is turned by the angles: x right, y up, z back. From the angles, so looking straight up or down
+    /// keeps its heading.
+    fn axes(&self) -> Quat {
         let pitch = (self.base.x + self.eased_offset.x).clamp(-FRAC_PI_2, FRAC_PI_2);
-        let ((sp, cp), (sy, cy)) = (pitch.sin_cos(), (self.base.y + self.eased_offset.y).sin_cos());
-        CameraPose {
-            eye: self.eye,
-            forward: self.forward(),
-            up: Vec3::new(sy * sp, cp, cy * sp),
-            fov_y: self.fov_y_deg.to_radians(),
-        }
+        Quat::from_rotation_y(self.base.y + self.eased_offset.y) * Quat::from_rotation_x(pitch)
+    }
+
+    pub fn pose(&self) -> CameraPose {
+        let view = self.axes() * self.turn;
+        CameraPose { eye: self.eye, forward: view * Vec3::NEG_Z, up: view * Vec3::Y, fov_y: self.fov_y_deg.to_radians() }
     }
 }
 
@@ -400,8 +441,9 @@ fn ground_clearance(distance: f32, radius: f32) -> f32 {
 /// the shape at the focus is wider than a figure's gap to a wall it stands by, so that wall would never stop it: a
 /// thin sweep along the same line finds it, and the shape is held its own size short of that.
 ///
-/// **PROVISIONAL**: ours. The client sweeps a box (`FUN_1405d0300`); what it does with one that starts in a wall
-/// was not read.
+/// **PROVISIONAL**: ours. The client's sphere goes nowhere when it sets off into what it touches (`FUN_1407b80b0`), but it
+/// is small enough, for a near plane of 0.1 m, not to touch the wall a figure stands by; ours would close up on the figure
+/// at every wall.
 fn reach<W: TriangleSource>(world: &W, radius: f32, from: Vec3, to: Vec3) -> Option<f32> {
     const THIN: f32 = 0.02;
     let length = from.distance(to).max(1e-6);
@@ -446,9 +488,17 @@ mod tests {
         Tris(vec![[a, b, d], [a, d, e]])
     }
 
+    /// A figure 1.8 m high at the origin.
+    fn around<'a>(
+        world: &'a Tris, ground: &'a dyn Fn(Vec3, f32) -> Option<f32>, water: &'a dyn Fn(Vec3) -> Option<(f32, f32)>,
+    ) -> Surroundings<'a, Tris> {
+        let (feet, shake) = (Vec3::ZERO, Shake::default());
+        Surroundings { feet, height: 1.8, world, ground, water, radius: 0.3, lean: 0.0, shake }
+    }
+
     fn follow(cam: &mut WorldCamera, seconds: f32, world: &Tris) {
         let ground = |_: Vec3, _: f32| None;
-        let at = Surroundings { feet: Vec3::ZERO, height: 1.8, world, ground: &ground, water: &|_| None, radius: 0.3 };
+        let at = around(world, &ground, &|_| None);
         for _ in 0..(seconds / DT).round() as u32 {
             cam.follow(DT, &CameraSettings::default(), &at);
         }
@@ -525,6 +575,28 @@ mod tests {
     }
 
     #[test]
+    fn look_keys_turn_the_view_and_not_the_figure() {
+        let looked = |set: &CameraSettings, s: Steer| {
+            let mut cam = WorldCamera::new(0.0, 0.0, 0.0, 10.0);
+            let turned = (0..60).fold(false, |t, _| cam.steer(DT, s, set) || t);
+            assert!(!turned && cam.facing() == 0.0 && cam.pitch() == 0.0);
+            cam.eased_offset
+        };
+        let set = CameraSettings::default();
+        let keys = |x, y| Steer { look_keys: Vec2::new(x, y), ..Default::default() };
+        // A second at the turn keys' speed, less the 0.07 s it takes to come to it.
+        let far = KEY_RATE * (1.0 - KEY_HALF_LIFE / std::f32::consts::LN_2);
+        let near = |a: Vec2, b: Vec2| assert!(a.distance(b) < 0.02, "{a} {b}");
+        near(looked(&set, keys(0.0, 1.0)), Vec2::Y * far);
+        near(looked(&set, keys(0.0, -1.0)), Vec2::NEG_Y * far);
+        near(looked(&set, keys(1.0, 0.0)), Vec2::X * far);
+        near(looked(&CameraSettings { invert_mouse: true, ..set }, keys(1.0, 0.0)), Vec2::NEG_X * far);
+        near(looked(&CameraSettings { turn_keyboard: 0.5, ..set }, keys(0.0, 1.0)), Vec2::Y * far * 0.5);
+        // No further up than straight up.
+        assert_eq!(looked(&CameraSettings { turn_keyboard: 2.0, ..set }, keys(1.0, 0.0)), Vec2::X * FRAC_PI_2);
+    }
+
+    #[test]
     fn zooming_is_quick_and_recovering_is_slow() {
         let open = Tris(Vec::new());
         let mut cam = WorldCamera::new(0.0, 0.0, 0.0, 10.0);
@@ -556,7 +628,7 @@ mod tests {
 
         let ground = |p: Vec3, depth: f32| (0.0..=depth).contains(&p.y).then_some(0.0);
         let world = floor(0.0);
-        let at = Surroundings { feet: Vec3::ZERO, height: 1.8, world: &world, ground: &ground, water: &|_| None, radius: 0.3 };
+        let at = around(&world, &ground, &|_| None);
         let mut cam = WorldCamera::new(0.0, 0.0, 0.5, 10.0);
         cam.follow(DT, &CameraSettings::default(), &at);
         let clearance = ground_clearance(cam.distance, 0.3);
@@ -569,7 +641,7 @@ mod tests {
         let (world, ground) = (Tris(Vec::new()), |_: Vec3, _: f32| None);
         // 0.1 m over the surface without it.
         let water = |_: Vec3| Some((FOCUS_HEIGHT - 0.1, 1.0));
-        let at = Surroundings { feet: Vec3::ZERO, height: 1.8, world: &world, ground: &ground, water: &water, radius: 0.3 };
+        let at = around(&world, &ground, &water);
         let mut cam = WorldCamera::new(0.0, 0.0, 0.0, 10.0);
         cam.follow(DT, &CameraSettings::default(), &at);
         assert!((cam.pose().eye.y - (FOCUS_HEIGHT + 0.2)).abs() < 1e-4, "{}", cam.pose().eye.y);
@@ -580,7 +652,7 @@ mod tests {
         // A ceiling 8 m up, and the land's surface far above it: the ground asked for is only what is under the eye.
         let ground = |p: Vec3, depth: f32| [0.0, 180.0].into_iter().rfind(|h| (0.0..=depth).contains(&(p.y - h)));
         let world = Tris([floor(0.0).0, floor(8.0).0, floor(180.0).0].concat());
-        let at = Surroundings { feet: Vec3::ZERO, height: 1.8, world: &world, ground: &ground, water: &|_| None, radius: 0.3 };
+        let at = around(&world, &ground, &|_| None);
         let mut cam = WorldCamera::new(0.0, 0.0, 0.0, 10.0);
         for _ in 0..120 {
             cam.follow(DT, &CameraSettings::default(), &at);
@@ -593,12 +665,41 @@ mod tests {
         let set = CameraSettings { fov_y_deg: 100.0, ..Default::default() };
         let world = Tris(Vec::new());
         let ground = |_: Vec3, _: f32| None;
-        let at = Surroundings { feet: Vec3::ZERO, height: 1.8, world: &world, ground: &ground, water: &|_| None, radius: 0.3 };
+        let at = around(&world, &ground, &|_| None);
         let mut cam = WorldCamera::new(0.0, 0.0, 0.0, 10.0);
         for _ in 0..240 {
             cam.follow(DT, &set, &at);
         }
         assert!((cam.pose().eye.distance(focus()) - 5.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_lean_and_the_shake_move_the_eye_in_the_views_axes() {
+        let ground = |_: Vec3, _: f32| None;
+        let eye = |set: CameraSettings, lean, shake, world: &Tris| {
+            // Looking along +x, so right is +z.
+            let mut cam = WorldCamera::new(-FRAC_PI_2, 0.0, 0.0, 10.0);
+            let at = Surroundings { lean, shake, ..around(world, &ground, &|_| None) };
+            for _ in 0..240 {
+                cam.follow(DT, &set, &at);
+            }
+            let pose = cam.pose();
+            assert!(pose.forward.abs_diff_eq(cam.axes() * shake.turn * Vec3::NEG_Z, 1e-5) || !set.shake);
+            (pose.eye - focus() - Vec3::NEG_X * 10.0 * 50.0 / pose.fov_y.to_degrees(), pose.fov_y.to_degrees())
+        };
+        let near = |(at, view): (Vec3, f32), to: Vec3, fov: f32| {
+            assert!(at.abs_diff_eq(to, 1e-3) && (view - fov).abs() < 1e-2, "{at} {view}");
+        };
+        let (set, open) = (CameraSettings::default(), Tris(Vec::new()));
+        near(eye(set, 0.5, Shake::default(), &open), Vec3::Z, 50.0);
+        near(eye(CameraSettings { lean: false, ..set }, 0.5, Shake::default(), &open), Vec3::ZERO, 50.0);
+        let shake = Shake { offset: Vec3::new(0.1, 0.2, 0.3), turn: Quat::from_rotation_z(0.1), fov_y_deg: 55.0 };
+        near(eye(set, 0.0, shake, &open), Vec3::new(-0.3, 0.2, 0.1), 55.0);
+        near(eye(CameraSettings { shake: false, ..set }, 0.0, shake, &open), Vec3::ZERO, 50.0);
+        near(eye(CameraSettings { fov_y_deg: 100.0, ..set }, 0.0, shake, &open), Vec3::new(-0.3, 0.2, 0.1), 110.0);
+        // A wall 0.8 m to the right leaves it half a metre.
+        let (eye, _) = eye(set, 1.0, Shake::default(), &wall(0.8, 40.0));
+        assert!((eye.z - 0.5).abs() < 0.01, "{eye}");
     }
 
     #[test]

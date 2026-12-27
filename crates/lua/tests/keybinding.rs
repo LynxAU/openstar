@@ -21,6 +21,11 @@ const MAP: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
     <Input Name="Select">
         <Key Order="0" Device="Mouse" Code="1" EventType="Click" MetaKeys="ALT"/>
     </Input>
+    <Input Name="Both">
+        <Key Order="0" Device="Keyboard" Code="33" EventType="Raw" MetaKeys=""/>
+        <Key Order="1" Device="Mouse" Code="3" EventType="Raw" MetaKeys=""/>
+        <Key Order="2" Device="Mouse" Code="5" EventType="Raw" MetaKeys="SHIFT"/>
+    </Input>
     <Input Name="MouseInteract">
         <Key Order="3" Device="Mouse" Code="1" EventType="Click" MetaKeys=""/>
     </Input>
@@ -64,6 +69,27 @@ fn short_names_of_the_first_slot() {
     assert_eq!(b.short_text("Nothing"), "Unbound");
     assert_eq!(b.short_text("MouseInteract"), "Unbound");
     assert_eq!(b.short_text("NoSuchAction"), "Error !");
+}
+
+#[test]
+fn a_buttons_key_is_slot_1_or_in_automatic_mouse_mode_slot_2_else_the_first() {
+    let mut b = bindings();
+    let names = ["Both", "Interact", "Select", "Nothing"];
+    b.list = (1..).zip(names).map(|(id, name)| InputAction { id, name: name.into(), ..Default::default() }).collect();
+    let key = |id, auto| {
+        let k = b.button_key(id, auto);
+        (k.text, k.mouse.map(|s| s[1]))
+    };
+    let none = ("'\u{2022}'".to_string(), None);
+    // A button with no sprite is named; the wheel is one, after its modifiers.
+    assert_eq!(key(1, false), ("".into(), None), "the test's texts name no fourth button");
+    assert_eq!(key(1, true), ("S-".into(), Some("BK3:UI_BK3_MouseKey_BottomBar_ScrUp_Red")));
+    for auto in [false, true] {
+        assert_eq!(key(2, auto), ("F".into(), None));
+        assert_eq!(key(3, auto), ("A-".into(), Some("BK3:UI_BK3_MouseKey_BottomBar_Rght_Red")));
+        // An action with no key, and none at all: a bullet between two apostrophes.
+        assert_eq!((key(4, auto), key(9, auto)), (none.clone(), none.clone()));
+    }
 }
 
 #[test]

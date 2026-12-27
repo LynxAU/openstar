@@ -3,11 +3,10 @@
 
 use openstar_lua::input_dispatch::ActionEvent;
 use openstar_lua::openstar_rules::dash::{Asked, Dash, Direction, Frame, Kind, MoveKeys};
-use openstar_lua::openstar_rules::locomotion::dash_start;
 use openstar_lua::Units;
 
 use super::{
-    Motion, WorldSession, ACTION_MOUSE_LOOK, ACTION_MOUSE_TURN, ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD,
+    WorldSession, ACTION_MOUSE_LOOK, ACTION_MOUSE_TURN, ACTION_MOVE_BACKWARD, ACTION_MOVE_FORWARD,
     ACTION_STRAFE_LEFT, ACTION_STRAFE_RIGHT, ACTION_TURN_LEFT, ACTION_TURN_RIGHT,
 };
 
@@ -22,6 +21,10 @@ pub(super) struct PlayerDash {
     /// The server is told of this frame whatever the send interval: an evade dash moves on it, or has just ended
     /// (`FUN_14057a2c0`). A knockdown break is told at the interval.
     pub told: bool,
+    /// An evade dash has just begun: its visuals ([`DASH_VISUALS_FORMULA`]) are still to be played.
+    ///
+    /// [`DASH_VISUALS_FORMULA`]: openstar_lua::openstar_rules::camera::DASH_VISUALS_FORMULA
+    pub began: bool,
     /// `OPENSTAR_WORLD_DASH`'s dash, and the seconds until it starts again.
     demo: Option<(Kind, Asked, f32)>,
 }
@@ -50,12 +53,18 @@ impl PlayerDash {
         if *left <= 0.0 {
             *left = DEMO_SECONDS;
             self.now = Some(Dash::new(*kind, *asked, units.formulas()));
+            self.began = *kind == Kind::Evade;
         }
     }
 
     /// Whether one is under way, its wait included (world `+0x78d8`, `+0x78ec`).
     pub fn active(&self) -> bool {
         self.now.is_some()
+    }
+
+    /// The full speed (m/s) of the one under way, its wait included, which nothing it runs into is hurt by (`0x1403a550a`).
+    pub fn full_speed(&self, units: Option<&Units>) -> Option<f32> {
+        self.now.zip(units).map(|(dash, units)| dash.kind.rates(units.formulas()).speed)
     }
 
     pub fn stop(&mut self) {
@@ -75,13 +84,6 @@ impl PlayerDash {
         }
         self.state = frame.map_or(0, |f| f.state);
         frame
-    }
-}
-
-impl Motion {
-    /// The dash or roll of `SetState` bits `state`.
-    pub(super) fn dashing(state: u32) -> Option<Motion> {
-        dash_start(state).map(Motion::Dash)
     }
 }
 
@@ -107,11 +109,12 @@ impl WorldSession {
         let input = units.key_bindings();
         let down = |id| input.is_action_down(id);
         let mouse_turn = down(ACTION_MOUSE_TURN);
+        let strafe = self.turn_keys_strafe(Some(units), mouse_turn);
         let keys = MoveKeys {
-            forward: down(ACTION_MOVE_FORWARD) || self.autorun || (mouse_turn && down(ACTION_MOUSE_LOOK)),
+            forward: down(ACTION_MOVE_FORWARD) || self.autorun || (mouse_turn && down(ACTION_MOUSE_LOOK) && !self.auto_looks),
             backward: down(ACTION_MOVE_BACKWARD),
-            left: down(ACTION_STRAFE_LEFT) || (mouse_turn && down(ACTION_TURN_LEFT)),
-            right: down(ACTION_STRAFE_RIGHT) || (mouse_turn && down(ACTION_TURN_RIGHT)),
+            left: down(ACTION_STRAFE_LEFT) || (strafe && down(ACTION_TURN_LEFT)),
+            right: down(ACTION_STRAFE_RIGHT) || (strafe && down(ACTION_TURN_RIGHT)),
         };
         let (double_tap, back) = (self.settings.double_tap_to_dash, self.settings.dash_backward);
         let Some(asked) = Asked::by_action(ev.action, ev.double_hold(), double_tap, keys, back) else { return };
@@ -119,6 +122,7 @@ impl WorldSession {
         if let Some(kind) = units.ask_dash(asked, grounded, queue_max_ms) {
             log::debug!(target: "move", "dash {kind:?} {asked:?}");
             self.dash.now = Some(Dash::new(kind, asked, units.formulas()));
+            self.dash.began = kind == Kind::Evade;
         }
     }
 }
@@ -206,12 +210,14 @@ mod tests {
 
     #[test]
     fn the_figure_plays_the_dash_and_its_end() {
-        let motion = |state| Motion::dashing(state).map(Motion::sequence);
-        assert_eq!([0x1102, 0x2102, 0x8100, 0x10102].map(motion), [7423, 7427, 6652, 6646].map(Some));
-        assert_eq!([0x20100, 0x4100, 0x102].map(motion), [None; 3]);
-        let ends = [Motion::Stand, Motion::Run, Motion::StrafeLeft, Motion::Walk, Motion::Backward];
-        assert_eq!(ends.map(|to| to.after_dash(7423, false)), [Some(7424), Some(7426), Some(7426), None, None]);
-        assert_eq!(ends.map(|to| to.after_dash(7427, false)), [Some(7428), None, None, None, Some(7430)]);
-        assert_eq!(Motion::StrafeLeft.after_dash(7423, true), None);
+        use openstar_lua::openstar_rules::locomotion::{dash_start, one_shot, Motion};
+        assert_eq!([0x1102, 0x2102, 0x8100, 0x10102].map(dash_start), [7423, 7427, 6652, 6646].map(Some));
+        assert_eq!([0x20100, 0x4100, 0x102].map(dash_start), [None; 3]);
+        let go = |gear, strafe| Motion::Move { gear, strafe };
+        let ends = [Motion::Idle, go(4, None), go(4, Some(false)), go(3, None), go(0, None)];
+        let after = |start| ends.map(|to| one_shot(Motion::Dash(start), to, false).map(|o| o.0));
+        assert_eq!(after(7423), [Some(7424), Some(7426), Some(7426), None, None]);
+        assert_eq!(after(7427), [Some(7428), None, None, None, Some(7430)]);
+        assert_eq!(one_shot(Motion::Dash(7423), go(3, Some(false)), false), None);
     }
 }
