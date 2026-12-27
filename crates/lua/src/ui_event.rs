@@ -213,6 +213,16 @@ pub(crate) fn fire_now<R>(lua: &Lua, units: &Units, f: impl FnOnce() -> R) -> R 
 /// its handlers run, as the client fires before it lets the unit go.
 pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     let name = event.name;
+    // `FUN_140437a10` leaves out a viewed tutorial. The client runs an event's handlers before what raises the next one,
+    // and `TutorialPrompts` marks a tutorial that shows at once viewed: of the challenges unlocked together only the
+    // first raises it. Events are queued here, so the set is asked again when each fires.
+    if name == "ShowTutorial" {
+        if let Some(&EventArg::Int(id)) = event.args.first() {
+            if units.viewed_tutorials.borrow().contains(&(id as u32)) {
+                return false;
+            }
+        }
+    }
     let held = event.departed.take().map(|d| units.swap_departed(*d));
     let csi = event.csi.take().map(|v| units.swap_csi_view(Some(v)));
     let progress = event.args.iter().position(|a| matches!(a, EventArg::ObjectiveProgress { .. }));
