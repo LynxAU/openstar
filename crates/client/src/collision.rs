@@ -259,6 +259,11 @@ fn prop_id(record: u32) -> u64 {
     (record as u64) << 24
 }
 
+/// The map's record a placed thing's id is of ([`prop_id`], [`part_id`]).
+fn record_of(id: u64) -> u32 {
+    (id >> 24) as u32
+}
+
 fn part_id(record: u32, part: usize) -> u64 {
     prop_id(record) | (part as u64 + 1).min(0xFF_FFFF)
 }
@@ -472,18 +477,27 @@ impl CollisionWorld {
         self.meshes.insert(path.to_string(), mesh);
     }
 
-    /// Whether everything solid the tile lists has been read, so that a figure on it meets what is there. The client
+    /// Whether everything solid the tile lists among the records `near` has been read, so that a figure on it meets what
+    /// is there. `near` is what is read at all: the props of the cells within the view distance (`near.rs`). A prop of
+    /// the tile farther off than that is never read, and waiting for it would hold the figure for good. The client
     /// reads what a query of its scene reaches on the spot (the ray `FUN_14036bea0` waits for each object it meets).
-    pub fn tile_settled(&mut self, tile: TileId) -> bool {
+    pub fn tile_settled(&mut self, tile: TileId, near: &HashSet<u32>) -> bool {
         if self.settled.contains(&tile) {
             return true;
         }
-        let settled = self.buildings.values().all(|b| b.built || !b.tiles.contains(&tile))
-            && self.props.values().all(|p| !p.solid || !p.tiles.contains(&tile) || self.meshes.contains_key(&p.path));
+        let settled = self.buildings.iter().all(|(id, b)| b.built || !b.tiles.contains(&tile) || !near.contains(id))
+            && self.props.iter().all(|(&id, p)| {
+                !p.solid || !p.tiles.contains(&tile) || !near.contains(&record_of(id)) || self.meshes.contains_key(&p.path)
+            });
         if settled {
             self.settled.insert(tile);
         }
         settled
+    }
+
+    /// More records have come near: the tiles are looked at again.
+    pub fn near_changed(&mut self) {
+        self.settled.clear();
     }
 
     /// Props with a collision mesh in the world (a diagnostic).
@@ -1717,18 +1731,34 @@ mod tests {
     #[test]
     fn a_tile_is_settled_once_its_solid_props_are_read() {
         let area = Area { props: vec![test_prop(1, "a.m3", 0), test_prop(2, "b.m3", PASSABLE)], ..Default::default() };
+        let near = HashSet::from([1, 2]);
         let mut world = CollisionWorld::default();
         // Nothing solid is waited for on a tile that lists nothing.
-        assert!(world.tile_settled((9, 9)));
+        assert!(world.tile_settled((9, 9), &near));
         world.add_tile((1, 1), &area);
-        assert!(!world.tile_settled((1, 1)));
+        assert!(!world.tile_settled((1, 1), &near));
         // A model that could not be read is not waited for either; one nothing collides with never is.
         world.add_model("a.m3", None, None);
-        assert!(world.tile_settled((1, 1)));
+        assert!(world.tile_settled((1, 1), &near));
         // The tile read again lists what is known.
         world.remove_tile((1, 1));
         world.add_tile((1, 1), &area);
-        assert!(world.tile_settled((1, 1)));
+        assert!(world.tile_settled((1, 1), &near));
+    }
+
+    #[test]
+    fn a_tile_does_not_wait_for_props_too_far_to_be_read() {
+        let area = Area { props: vec![test_prop(1, "a.m3", 0), test_prop(2, "b.m3", 0)], ..Default::default() };
+        let mut world = CollisionWorld::default();
+        world.add_tile((1, 1), &area);
+        // Prop 2 is past the view distance: nobody reads it.
+        world.add_model("a.m3", None, None);
+        assert!(world.tile_settled((1, 1), &HashSet::from([1])));
+        // It comes near: the tile waits for it.
+        world.near_changed();
+        assert!(!world.tile_settled((1, 1), &HashSet::from([1, 2])));
+        world.add_model("b.m3", None, None);
+        assert!(world.tile_settled((1, 1), &HashSet::from([1, 2])));
     }
 
     fn floor(y: f32, r: f32) -> Vec<Triangle> {

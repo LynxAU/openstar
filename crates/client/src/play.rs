@@ -30,7 +30,7 @@
 //! - A scripted cinematic takes the camera, the keys and the units over while it lasts ([`cutscene`]).
 //! - A unit that damage reaches flashes, white for the player and red for the others ([`crate::highlight`]).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -718,9 +718,9 @@ impl cast_anim::Stage for WorldStage<'_> {
 /// any ground. A tile or an object that is still being read is waited for on the spot (`FUN_14037cb70`,
 /// `FUN_14036bea0`), where ours arrive later: the figure is held until they do. **PROVISIONAL**: a tile with neither
 /// cells nor props is taken for one the map has no file for.
-fn tile_is_in(areas: &HashMap<TileId, Arc<Area>>, collision: &mut CollisionWorld, at: Vec3) -> bool {
+fn tile_is_in(areas: &HashMap<TileId, Arc<Area>>, collision: &mut CollisionWorld, near: &HashSet<u32>, at: Vec3) -> bool {
     let Some(tile) = area::tile_at(at.x, at.z) else { return false };
-    areas.get(&tile).is_some_and(|a| !a.cells.is_empty() || !a.props.is_empty()) && collision.tile_settled(tile)
+    areas.get(&tile).is_some_and(|a| !a.cells.is_empty() || !a.props.is_empty()) && collision.tile_settled(tile, near)
 }
 
 /// Terrain height under world `(x, z)` from the loaded tiles.
@@ -2235,6 +2235,8 @@ impl WorldSession {
             self.near.look(&self.areas, focus, self.view_distance)
         };
         if let Some(came) = came {
+            // What has come near is waited for where the figure stands (`tile_is_in`).
+            self.collision.near_changed();
             let _s = crate::frame_profile::span("stream: props near");
             self.streamer.want_props(self.areas.values().map(|a| &**a), &came, focus);
             if let Some(scene) = gfx.scene_mut() {
@@ -2559,7 +2561,7 @@ impl WorldSession {
         }
         // Held while what is under the figure is not there yet (`tile_is_in`), or it would fall through it, and while the
         // server lets it move nothing.
-        if ours && tile_is_in(&self.areas, &mut self.collision, self.body.position) {
+        if ours && tile_is_in(&self.areas, &mut self.collision, self.near.ids(), self.body.position) {
             let before = self.body;
             self.mover.gravity = drive.weight();
             // Water holds a board up whose middle is above it, here or where this step leads: as with any face, only what
@@ -2604,7 +2606,7 @@ impl WorldSession {
                 }
             }
             // The client asks at the place the step led to, and drops the step without an answer.
-            let dropped = !tile_is_in(&self.areas, &mut self.collision, self.body.position);
+            let dropped = !tile_is_in(&self.areas, &mut self.collision, self.near.ids(), self.body.position);
             if dropped {
                 self.body = before;
             }
@@ -2700,10 +2702,10 @@ impl WorldSession {
         if cc.no_move {
             self.velocity = Vec3::ZERO;
         }
-        if ours && tile_is_in(&self.areas, &mut self.collision, self.body.position) {
+        if ours && tile_is_in(&self.areas, &mut self.collision, self.near.ids(), self.body.position) {
             let before = self.body;
             self.swim(wanted, drive, launch, dt);
-            if !tile_is_in(&self.areas, &mut self.collision, self.body.position) {
+            if !tile_is_in(&self.areas, &mut self.collision, self.near.ids(), self.body.position) {
                 self.body = before;
             }
             self.position = self.body.position;
@@ -3130,20 +3132,20 @@ mod tests {
         let at = Vec3::new(-4329.78, -446.27, -4104.64);
         let tile = area::tile_at(at.x, at.z).unwrap();
         let hall = Area { props: vec![crate::collision::test_prop(1, "hall.m3", 0)], ..Default::default() };
-        let (mut areas, mut collision) = (HashMap::new(), CollisionWorld::default());
+        let (mut areas, mut collision, near) = (HashMap::new(), CollisionWorld::default(), HashSet::from([1]));
         // The tile is still loading.
-        assert!(!tile_is_in(&areas, &mut collision, at));
+        assert!(!tile_is_in(&areas, &mut collision, &near, at));
         // A tile with props alone: once its hall is read.
         collision.add_tile(tile, &hall);
         areas.insert(tile, Arc::new(hall));
-        assert!(!tile_is_in(&areas, &mut collision, at));
+        assert!(!tile_is_in(&areas, &mut collision, &near, at));
         collision.add_model("hall.m3", None, None);
-        assert!(tile_is_in(&areas, &mut collision, at));
+        assert!(tile_is_in(&areas, &mut collision, &near, at));
         assert!(terrain_height(&areas, at.x, at.z).is_none());
         // A tile the map has no file for, and a place outside the world.
         areas.insert(tile, Arc::default());
-        assert!(!tile_is_in(&areas, &mut collision, at));
-        assert!(!tile_is_in(&areas, &mut collision, Vec3::splat(1.0e6)));
+        assert!(!tile_is_in(&areas, &mut collision, &near, at));
+        assert!(!tile_is_in(&areas, &mut collision, &near, Vec3::splat(1.0e6)));
     }
 
     #[test]
