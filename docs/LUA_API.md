@@ -1114,7 +1114,7 @@ the documentation says. The right column is what `openstar-ui`
 | `MouseWheel` | `nLastRelativeMouseX, nLastRelativeMouseY, fScrollAmount, bConsumeMouseWheel` | `nX, nY, fScrollAmount, eModifier`; no `bConsumeMouseWheel` |
 | `ButtonSignal`, `ButtonCheck`, `ButtonUncheck`, `ButtonDown`, `ButtonUp`, `ButtonUpCancel`, `ButtonHoldBegin` | `eMouseButton` | only Signal, Check, Uncheck, Down and Up are sent |
 | `EditBoxReturn`, `EditBoxChanged` | `strText` | same |
-| `EditBoxTab` | `strText` | **sent with no argument** |
+| `EditBoxTab` | `strText` | same |
 | `EditBoxEscape`, `EditBoxTextTooLarge` | none | Escape only |
 | `EditBoxChanging` | `strNewText, strOldText, bAllowed` | not sent |
 | `SliderBarChanged` / `SliderBarChanging` | `fNewValue, fOldValue` / `+ bOkToChange` | Both (`openstar_ui::slider`, FUN_1401749f0). Changing is sent with `fNewValue, fOldValue` (format `ff>b`): its handler's return is `bOkToChange`, and with no handler the change is allowed. An allowed change is stored, then Changed is sent. They fire when the thumb is dragged and when the Dec/Inc buttons are pressed. **PROVISIONAL**: a handler that returns nothing refuses the change; the buttons do not auto-repeat |

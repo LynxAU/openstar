@@ -12,8 +12,8 @@
 //! | `MouseEnter`, `MouseExit`, `MouseMove` | `nX, nY` |
 //! | `MouseWheel` | `nX, nY, fDelta, eModifier` |
 //! | `WindowKeyDown` | `strKeyName, nCode, eModifier` (the focused window, [`WindowTree::window_key_down`]) |
-//! | `EditBoxChanged`, `EditBoxReturn` | `strText` |
-//! | `EditBoxTab`, `EditBoxEscape`, `WindowKeyEscape`, `WindowKeyReturn` | none |
+//! | `EditBoxChanged`, `EditBoxReturn`, `EditBoxTab` | `strText` |
+//! | `EditBoxEscape`, `WindowKeyEscape`, `WindowKeyReturn` | none |
 //! | `SpinnerChanged` | `fNewValue, fOldValue` ([`crate::spinner`]) |
 //! | `SliderBarChanging`, `SliderBarChanged` | `fNewValue, fOldValue` (stored if Changing allows it) |
 //! | `GridSelChanging` | `iRow, iCol, iCurrRow, iCurrCol, eMouseButton` (current first without SelectWholeRow) |
@@ -970,7 +970,7 @@ impl WindowTree {
                 return self.text_input("\n");
             }
             Key::Enter => event = Some(("EditBoxReturn", vec![EventArg::Str(text.clone())])),
-            Key::Tab => event = Some(("EditBoxTab", vec![])),
+            Key::Tab => event = Some(("EditBoxTab", vec![EventArg::Str(text.clone())])),
             Key::Escape => event = Some(("EditBoxEscape", vec![])),
             _ => {}
         }
@@ -1681,6 +1681,9 @@ mod tests {
         let ret = ev.iter().find(|e| e.name == "EditBoxReturn").unwrap();
         assert_eq!(ret.args, [EventArg::Str("xabcd".into())]);
         assert!(ev.iter().any(|e| e.name == "EditBoxChanged"));
+        tree.key_down(Key::Tab);
+        let tab = tree.take_events().into_iter().find(|e| e.name == "EditBoxTab").unwrap();
+        assert_eq!(tab.args, [EventArg::Str("xabcd".into())]);
         // Clicking elsewhere drops focus.
         click(&mut tree, 700.0, 590.0);
         assert_eq!(tree.focus(), None);
