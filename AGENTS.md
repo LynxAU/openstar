@@ -131,7 +131,7 @@ cargo clippy --workspace
 
 cargo run -p openstar-client                                  # GUI client (reads config/client.toml)
 cargo run -p openstar-net  --example handshake [-- host port] # headless handshake probe
-cargo run -p openstar-vfs  --example vfs_ls -- <Patch dir> [path|grep:<s>|tblgrep:<table>|text:<id>,...|props:<map>|terrain:<map>[@x,z]|water:<map>|<s>] [out]
+cargo run -p openstar-vfs  --example vfs_ls -- <Patch dir> [path|grep:<s>|tblgrep:<table>|text:<id>,...|props:<map>|terrain:<map>[@x,z]|water:<map>|ground:<map>|<s>] [out]
 cargo run -p openstar-vfs  --example m3_lut -- <Patch dir> <vfs path>
 ```
 

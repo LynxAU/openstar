@@ -125,7 +125,7 @@ const FLAG_ZONE_MAP: u32 = 1 << 16;
 const FLAG_ZONES: u32 = 1 << 28;
 /// Samples along each side of a cell's zone map (bit 16): one every half unit.
 pub const ZONE_MAP_SIDE: usize = 64;
-/// The zone map's bit for a road, on which a player out of combat goes faster (`0x1403a453c`).
+/// The zone map's bit for a road (bits 1 and 2 are low gravity, `openstar-rules`' `locomotion::ground_gravity`), on which a player out of combat goes faster (`0x1403a453c`).
 pub const GROUND_ROAD: u8 = 0x01;
 /// Sizes of the fields of flags 0..31, from the client's per-bit table
 /// (`DAT_140c4134c`, read by `FUN_1402e4ec0`). A field's offset is the sum of
