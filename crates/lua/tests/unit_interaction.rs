@@ -189,6 +189,34 @@ fn the_mouse_over_unit_is_interactive() {
 }
 
 #[test]
+fn the_cursor_is_the_rows_and_grayed_out_of_reach() {
+    // 66 Bank, which reaches 6 m.
+    let u = store(creature(|c| c.flags = 1));
+    assert_eq!(u.mouse_over_cursor(), None);
+    u.set_mouse_over(NPC);
+    assert_eq!(u.mouse_over_cursor().as_deref(), Some("Interact"));
+    place(&u, [0.0, 0.0, -20.0]);
+    assert_eq!(u.mouse_over_cursor().as_deref(), Some("InteractInactive"));
+    // One that offers to talk.
+    let u = talker(|_| {});
+    u.set_mouse_over(NPC);
+    assert_eq!(u.mouse_over_cursor().as_deref(), Some("Gossip"));
+}
+
+#[test]
+fn a_unit_to_attack_has_the_attack_cursor_of_the_class() {
+    let u = store(CreatureActivation::default());
+    u.set_mouse_over(NPC);
+    let classes = [(1, "AttackWarrior"), (2, "Attack"), (3, "AttackESPer"), (4, "AttackMedic"), (5, "Attack"), (7, "AttackSpellslinger")];
+    for (class, cursor) in classes {
+        u.update(PLAYER, |p| p.class_id = class);
+        assert_eq!(u.mouse_over_cursor().as_deref(), Some(cursor));
+    }
+    u.update(NPC, |n| n.dead = true);
+    assert_eq!(u.mouse_over_cursor(), None);
+}
+
+#[test]
 fn the_interact_target_follows_the_cones_the_mouse_and_the_target() {
     let u = talker(|_| {});
     u.set_clock(1);
