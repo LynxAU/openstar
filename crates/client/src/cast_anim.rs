@@ -1068,7 +1068,8 @@ impl Tables {
 /// the one it recorded for the unit (`recorded`; `None` without one), turned to the other unit or else to the cast's
 /// target when its row says so. For a model at its unit's point this is what stands in for the point.
 ///
-/// **PROVISIONAL**: the yaws, the client's angle being lost in the decompiled code (spec §6.1).
+/// A yaw faces −z and a model +z, so the yaw takes half a turn more (`0x140544417`, `0x1405444db`, `0x14054460b`), as the
+/// turn of a unit has in it (`unit + 0x11b0`). What stands in for the point has the yaw alone (`0x14054432c`).
 fn world_place(
     live: &Live,
     play: &ModelPlay,
@@ -1084,7 +1085,10 @@ fn world_place(
     };
     let toward = if play.aim { play.other } else if play.face_target { play.target } else { 0 };
     let turned = stage.place(toward).filter(|_| toward != 0).and_then(|(to, _)| facing(p.at, to));
-    let frame = turned.unwrap_or_else(|| Mat4::from_translation(p.at) * Mat4::from_rotation_y(p.yaw));
+    let frame = turned.unwrap_or_else(|| {
+        let half = if at == WorldAt::Point { 0.0 } else { std::f32::consts::PI };
+        Mat4::from_translation(p.at) * Mat4::from_rotation_y(p.yaw + half)
+    });
     Some(WorldPlace { anchored: at == WorldAt::Point, frame, platform: p.platform })
 }
 
@@ -1342,17 +1346,19 @@ mod tests {
             (p.frame.w_axis.truncate() - at).length() < 1e-5 && (p.frame.z_axis.truncate() - z).length() < 1e-5
         };
         let none = Places::new();
-        // At the cast's position by its yaw, or as the unit stands.
+        // At the cast's position ahead by its yaw (which faces −x), or as the unit stands.
         let cast = put(WorldAt::Cast, false, &none).unwrap();
-        assert!(near(&cast, live.at, Vec3::X) && !cast.anchored);
-        assert!(near(&put(WorldAt::CastAsUnit, false, &none).unwrap(), live.at, Vec3::Z));
+        assert!(near(&cast, live.at, Vec3::NEG_X) && !cast.anchored);
+        assert!(near(&put(WorldAt::CastAsUnit, false, &none).unwrap(), live.at, Vec3::NEG_Z));
         // Turned to the other unit.
         assert!(near(&put(WorldAt::Cast, true, &none).unwrap(), live.at, Vec3::NEG_X));
-        assert!(put(WorldAt::Point, false, &none).unwrap().anchored);
+        // What stands in for the unit's point has the yaw alone.
+        let point = put(WorldAt::Point, false, &none).unwrap();
+        assert!(near(&point, live.at, Vec3::X) && point.anchored);
         // Where the cast recorded the unit, or nowhere.
         assert_eq!(put(WorldAt::Recorded, false, &none), None);
         let kept = put(WorldAt::Recorded, false, &Places::from([((9, 1), recorded)])).unwrap();
-        assert!(near(&kept, recorded.at, Vec3::Z) && kept.platform == 5);
+        assert!(near(&kept, recorded.at, Vec3::NEG_Z) && kept.platform == 5);
     }
 
     #[test]

@@ -919,7 +919,13 @@ stands in for the point in 5 has the cast's yaw alone (`0x14054432c`). With `0x8
 more than 1e-5 apart in x or z. An anchored effect also gets a turn and position, the cast's, but they stand in for the
 point only (below), so `0x400` does nothing for it.
 
-Openstar (`cast_anim.rs` `world_place`) turns by the yaw without the half turn. **PROVISIONAL**: whether the rows at
+The unit's turn in 4 needs no half turn: its +Z is the way the unit faces already. The missiles tell
+([spell-visuals-and-beams.md](spell-visuals-and-beams.md) §6.4.1): the ground's normal × the X axis at `unit + 0x11b0` has to
+be negated to give the facing, so that X axis is the unit's left and Z = X × Y its facing.
+
+Openstar (`cast_anim.rs` `world_place`) does the same: a yaw of 0 faces −Z there, so 1 to 4 turn by the yaw and half a turn, and 5
+by the yaw alone. Until 2026-12-27 it left the half turn out, and the field of the Medic's Annihilation
+(`Spell4` 41624, `stageFlags & 0x200`) lay behind the caster, outside its telegraphs. **PROVISIONAL**: whether the rows at
 `unit + 0x11b0` hold the unit's size too is not traced, and they are taken as a turn alone.
 
 ### 6.2 The placement (`FUN_14071e3f0`)
