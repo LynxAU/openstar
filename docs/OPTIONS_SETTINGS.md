@@ -134,6 +134,10 @@ What the binary showed, and where it is built:
   - Where the renderer turns the filter into sampler states is not traced. Anisotropic uses the device's largest
     anisotropy, at most 16.
   - Where the render scale is applied is not traced.
+- **Small props.** `world.propScreenHeightPercentMin` (0 to 100, default 4, 5 in every preset): a placed prop whose
+  bounding sphere shows under three quarters of that share of the screen's height (in clip space, where the screen is
+  2) is not drawn (`graphics::prop_opacity`, `spec/rules/prop-culling.md`). The client fades those up to the full
+  share in; here they are whole. Units and effect models are not tested.
 - **Nothing to drive.**
   - `lod.fogMapSize` is the side, 32 to 128 texels, of the picture of the fog's colours the client draws each frame
     (`spec/rules/fog.md` §2). We work the colour out at each pixel instead, which no eye tells apart (§7 there has the

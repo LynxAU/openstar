@@ -83,6 +83,8 @@ pub(super) struct WorldView {
     pool: vk::DescriptorPool,
     /// `lod.viewDistance`: nothing further from the point the camera looks at is drawn but the far land.
     pub(super) view_distance: f32,
+    /// `world.propScreenHeightPercentMin` ([`crate::graphics::prop_opacity`]).
+    pub(super) prop_height_min: f32,
     /// `lod.farFogDistance`: where that ends.
     pub(super) far_distance: f32,
     /// Where the camera looks at.
@@ -821,6 +823,7 @@ impl Scene {
             def,
             pool,
             view_distance: self.view_distance,
+            prop_height_min: self.prop_height_min,
             far_distance: self.far_distance,
             focus: camera.eye,
             far_land: HashMap::new(),
@@ -2164,10 +2167,25 @@ impl WorldView {
         }
         // The props' and the units' models drawn with render states, by item.
         let mut stated: Vec<(usize, Cow<[Option<crate::particles::EffectSubmesh>]>)> = Vec::new();
-        for p in places.props.iter().filter(|p| !off(p.pass())) {
-            if (p.centre - camera.eye).length() - p.radius > far || !frustum.intersects_sphere(p.centre, p.radius) {
-                continue;
-            }
+        // Those in view, the placements of one model side by side: what a draw binds (the mesh's buffers, its
+        // materials, the pipeline) is then bound once for the lot, where placement order had it bound anew for
+        // nearly every prop. Nine in ten of a town's props share their model with another.
+        let cot = 1.0 / (camera.fov_for_aspect(aspect) * 0.5).tan();
+        let mut in_view: Vec<_> = places
+            .props
+            .iter()
+            .filter(|p| !off(p.pass()))
+            .filter(|p| (p.centre - camera.eye).length() - p.radius <= far && frustum.intersects_sphere(p.centre, p.radius))
+            // One that shows too small is left out (`FUN_1403640d0`). **PROVISIONAL**: the client fades those just
+            // over the limit in; here they are whole.
+            .filter(|p| crate::graphics::prop_opacity(p.radius, (p.centre - camera.eye).length(), cot, self.prop_height_min) > 0.0)
+            .collect();
+        // `OPENSTAR_PROPS_AS_PLACED=1` leaves them in the order they were placed, to compare.
+        static AS_PLACED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*AS_PLACED.get_or_init(|| std::env::var_os("OPENSTAR_PROPS_AS_PLACED").is_some()) {
+            in_view.sort_by_key(|p| p.mesh);
+        }
+        for p in in_view {
             seen[p.mesh] = true;
             prop_light.push((items.len(), p.light));
             let states = self.prop_states.get(&p.mesh).filter(|s| !s.2.is_empty());

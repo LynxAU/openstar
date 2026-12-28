@@ -1593,6 +1593,8 @@ pub struct Scene {
     view_distance: f32,
     /// `lod.farFogDistance`: how far past that the shape of the land shows.
     far_distance: f32,
+    /// `world.propScreenHeightPercentMin` ([`crate::graphics::prop_opacity`]).
+    prop_height_min: f32,
 
     /// Shared white 1×1 fallback (used when a texture is missing).
     white: GpuImage,
@@ -2113,6 +2115,7 @@ impl Scene {
             sampler_settings,
             max_anisotropy,
             view_distance: crate::world::LOAD_RADIUS,
+            prop_height_min: 4.0,
             far_distance: crate::world::FAR_RADIUS,
             white,
             white_set,
@@ -2214,6 +2217,14 @@ impl Scene {
         (self.view_distance, self.far_distance) = (distance, far_distance);
         if let Some(world) = self.world.as_mut() {
             (world.view_distance, world.far_distance) = (distance, far_distance);
+        }
+    }
+
+    /// `world.propScreenHeightPercentMin`: the props that show smaller are left out.
+    pub fn set_prop_height_min(&mut self, percent: f32) {
+        self.prop_height_min = percent;
+        if let Some(world) = self.world.as_mut() {
+            world.prop_height_min = percent;
         }
     }
 

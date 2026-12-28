@@ -379,6 +379,7 @@ impl GfxContext {
         scene.set_shadows(self.graphics.shadows)?;
         scene.set_clutter(self.graphics.clutter);
         scene.set_land_lod(self.graphics.land_lod);
+        scene.set_prop_height_min(self.graphics.prop_height_min);
         scene.resize_telegraphs(Some((fs, self.surface_format.format)), target, self.depth_view);
         scene.resize_particles(self.depth_view, self.depth_format);
         scene.resize_outline(target, self.depth_view);
@@ -578,6 +579,7 @@ impl GfxContext {
             scene.set_shadows(graphics.shadows)?;
             scene.set_clutter(graphics.clutter);
             scene.set_land_lod(graphics.land_lod);
+            scene.set_prop_height_min(graphics.prop_height_min);
         }
         self.graphics = graphics;
         Ok(())
