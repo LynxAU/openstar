@@ -31,7 +31,9 @@ pub enum Look {
 
 /// A [`Look`] read and assembled, ready to upload.
 pub enum PreviewModel {
-    Figure(Box<Costume>),
+    /// With the textures of its body and pieces, decoded.
+    Figure(Box<Costume>, DecodedTextures),
+    /// `textures` are the model's and the pieces'.
     Creature { model: Box<Model>, textures: DecodedTextures, pieces: Vec<Piece> },
 }
 
@@ -61,14 +63,17 @@ fn assemble(fs: &Arc<FileSystem>, look: &Look, sheathed: bool) -> Option<Preview
         Look::Figure(appearance) => {
             let mut costume = costume::assemble_appearance(fs, appearance)?;
             place(&mut costume.pieces, sheathed);
-            Some(PreviewModel::Figure(Box::new(costume)))
+            let models = std::iter::once(&costume.body).chain(costume.pieces.iter().map(|p| &p.model));
+            let textures = DecodedTextures::decode_all(Arc::clone(fs), models);
+            Some(PreviewModel::Figure(Box::new(costume), textures))
         }
         Look::Creature { path, mesh_keys, textures, visuals } => {
             let mut model = costume::load_model(fs, &crate::backdrop::qualify(path))?;
             costume::dress_creature(&mut model, mesh_keys, textures, path);
             let mut pieces = costume::held_pieces(fs, visuals);
             place(&mut pieces, sheathed);
-            let textures = DecodedTextures::decode_all(Arc::clone(fs), std::slice::from_ref(&model));
+            let models = std::iter::once(&model).chain(pieces.iter().map(|p| &p.model));
+            let textures = DecodedTextures::decode_all(Arc::clone(fs), models);
             Some(PreviewModel::Creature { model: Box::new(model), textures, pieces })
         }
     }
@@ -87,7 +92,6 @@ const WORKERS: usize = 3;
 
 /// Has the costume windows' models assembled and uploaded.
 pub struct Previews {
-    fs: Arc<FileSystem>,
     jobs: Sender<(u64, Look, bool)>,
     done: Receiver<(u64, Option<PreviewModel>)>,
     /// Asked for and not back yet.
@@ -115,7 +119,6 @@ impl Previews {
             })?;
         }
         Ok(Previews {
-            fs,
             jobs,
             done,
             asked: HashSet::new(),
@@ -153,7 +156,7 @@ impl Previews {
             wanted.insert(key);
             if scene.preview_key(d.id) != Some(key) {
                 if let Some(model) = self.ready.get(&key) {
-                    if let Err(e) = scene.set_preview(d.id, key, model, &self.fs) {
+                    if let Err(e) = scene.set_preview(d.id, key, model) {
                         log::warn!(target: "ui", "costume window: {e:#}");
                         self.failed.insert(key);
                         self.ready.remove(&key);

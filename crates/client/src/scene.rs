@@ -1625,6 +1625,9 @@ pub struct Scene {
     /// the deferred light reflects, and when it last was, in ms since the scene began.
     env_map: EnvMap,
     env_drawn_ms: shared::SharedF32,
+    /// The lighting's two tables as they were read for the scene, for the lightings made later (the costume
+    /// windows'): reading them anew held the first such window's frame up.
+    lighting_tables: Option<LightingTables>,
     /// The shadow map and what draws it ([`Scene::draw_shadows`]).
     shadow_pass: shadow_pass::ShadowPass,
     /// What the lights of the stage and the worlds shine through, kept for all of them.
@@ -2152,6 +2155,7 @@ impl Scene {
             props: Vec::new(),
             start: Instant::now(),
             env_drawn_ms: shared::SharedF32::new(f32::NEG_INFINITY),
+            lighting_tables: tables,
             updated_ms: 0.0,
             character_events: Vec::new(),
             character: None,
