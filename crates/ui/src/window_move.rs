@@ -97,7 +97,9 @@ impl WindowTree {
     ///
     /// **PROVISIONAL**: that the press goes on to the parent is seen on the real client and not read in it: its
     /// minimap moves from a Ctrl press anywhere on it and sizes from its resize art (2026-12-23), though a plain
-    /// window lies over the whole form. Here it goes up through plain windows that handle no mouse button.
+    /// window lies over the whole form. Here it goes up through plain windows that handle no mouse button. One that lets
+    /// the mouse through (flag bit 14) leaves the press to what is under it first (`FUN_1400d2120`): the stock Costumes
+    /// form is `Moveable` and has its `ItemCatcher`, for drags only, over all its buttons.
     pub(crate) fn press_move(&mut self, id: WindowId) -> bool {
         // Either way the press is not the window's `MouseButtonDown`.
         let Some((id, edges)) = self.press_moves(id) else { return false };
@@ -113,6 +115,9 @@ impl WindowTree {
                 return Some((at, edges));
             }
             let w = self.get(at)?;
+            if at == id && w.passes_mouse && self.under(id).is_some_and(|u| !self.is_ancestor(u, id)) {
+                return None;
+            }
             let handles = w.events.iter().any(|(e, _)| e == "MouseButtonDown" || e == "MouseButtonUp");
             if w.class != "Window" || handles {
                 return None;
@@ -273,6 +278,35 @@ mod tests {
         press_at(&mut tree, 200.0, 200.0);
         assert_eq!(tree.moving_window(), None);
         assert!(events(&mut tree).iter().any(|(e, _)| e == "ButtonDown"));
+    }
+
+    #[test]
+    fn a_press_goes_through_a_drag_catcher_to_the_button_under_it() {
+        // As the stock Costumes window has it.
+        let doc = crate::form::FormDoc::parse(
+            r#"<Forms><Form Class="Window" Name="F" RAnchorOffset="200" BAnchorOffset="100" Moveable="1" SwallowMouseClicks="1">
+                <Control Class="Button" Name="Buy" RAnchorOffset="50" BAnchorOffset="50"/>
+                <Control Class="Window" Name="Catcher" RAnchorOffset="200" BAnchorOffset="100">
+                    <Event Name="DragDrop" Function="On"/>
+                </Control>
+            </Form></Forms>"#,
+        )
+        .unwrap();
+        let res = crate::resources::UiResources::empty();
+        let mut tree = WindowTree::default();
+        tree.set_screen_size(800.0, 600.0);
+        let form = tree.create_form(&doc.forms[0], Parent::Default, None, &res);
+        tree.layout(&res);
+        let [buy, catcher] = ["Buy", "Catcher"].map(|n| tree.find_child(form, n).unwrap());
+        press_at(&mut tree, 10.0, 10.0);
+        assert_eq!(tree.moving_window(), None);
+        assert!(tree.take_events().iter().any(|e| e.name == "MouseButtonDown" && e.target == catcher));
+        tree.press_through(catcher);
+        tree.mouse_button(MouseButton::Left, false);
+        assert!(tree.take_events().iter().any(|e| e.name == "ButtonSignal" && e.target == buy));
+        // With only the form under it, the form moves.
+        press_at(&mut tree, 100.0, 80.0);
+        assert_eq!(tree.moving_window(), Some(form));
     }
 
     #[test]

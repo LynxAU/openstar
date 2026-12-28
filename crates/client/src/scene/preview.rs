@@ -129,7 +129,7 @@ fn free(device: &ash::Device, allocator: &Arc<Mutex<Allocator>>, retired: Retire
     }
 }
 
-/// The light on a preview's creature (a figure's comes from the shader's legacy path).
+/// The light on a preview's model.
 fn preview_light() -> ModelLighting {
     let mut sh = [[0.0; 3]; SH_COEFFICIENTS];
     // The constant term: 0.5 on every side (the shader's basis value is 0.2820948).
@@ -247,12 +247,16 @@ impl Scene {
             self.previews.lighting = Some((lighting, pool));
         }
         let pool_size = match model {
-            PreviewModel::Figure(_) => 64,
-            PreviewModel::Creature { model, .. } => world_view::sets_needed(model) + 64,
+            PreviewModel::Figure(costume) => world_view::figure_sets(costume),
+            PreviewModel::Creature { model, pieces, .. } => {
+                world_view::sets_needed(model) + pieces.iter().map(|p| world_view::sets_needed(&p.model)).sum::<u32>()
+            }
         };
         let pool = create_descriptor_pool(&self.device, pool_size)?;
         let built = match model {
-            PreviewModel::Figure(costume) => self.build_character(costume, Some(fs as &dyn TextureSource), pool, None, LayeredMaterials::None, None, [0; 2]).map(|c| (c, &costume.body)),
+            PreviewModel::Figure(costume) => self
+                .build_character(costume, Some(fs as &dyn TextureSource), pool, None, LayeredMaterials::All, None, [0; 2])
+                .map(|c| (c, &costume.body)),
             PreviewModel::Creature { model, textures, pieces } => {
                 self.build_creature(model, textures, pieces, LayeredMaterials::All, fs, pool).map(|c| (c, &**model))
             }
@@ -326,7 +330,7 @@ impl Scene {
             let bones = piece.model.bones.len().max(1);
             let init = anchored_skin(anchor, bones, &skin);
             let made = self.build_character_mesh(
-                &piece.model, Some(&init), None, LayeredMaterials::None, Some(fs as &dyn TextureSource), pool, None,
+                &piece.model, Some(&init), None, LayeredMaterials::All, Some(fs as &dyn TextureSource), pool, None,
             );
             let mesh = match made {
                 Ok(mesh) => mesh,

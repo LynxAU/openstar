@@ -263,8 +263,11 @@ camera: nearer along its view, that much of the way to the model's centre, up to
 ## 5. The light
 
 The preview scene (`+0x870`) has its own light, whose set-up is not read: none of the functions above builds it.
-**PROVISIONAL**: Openstar lights creatures with a white light from the front, its strength set so that the Arctic
-Shredder comes out as bright as in the real Collectibles window, and figures with the same fixed light as elsewhere.
+**PROVISIONAL**: Openstar lights creatures and figures with a white light from the front, its strength set so that the Arctic
+Shredder comes out as bright as in the real Collectibles window. Pale skin and glowing armour come out near white in it.
+
+Figures and the items hung on them go through all their materials' layers, as in the world. The layers matter: the first one
+of `AMR_Raid_Spellslinger_002_Head` has no maps, its armour is on the second `[data]`.
 
 ## 6. The wardrobe's mannequins
 

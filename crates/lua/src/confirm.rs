@@ -19,6 +19,11 @@
 //!   `LootItemRequested(nLootId)` on the button.
 //! - `UnlockCostumeItem` (28): the item's place. The click (`FUN_14051f440`) sends 0x090F and fires the event
 //!   `CostumeUnlockResult` ([`crate::costume::unlock_confirmed`]).
+//! - `ForgetCostumeItem` (29): the `Item2` id. The click (`FUN_14051fa40`) sends 0x038B and fires the event
+//!   `CostumeForgetResult` ([`crate::costume::forget_confirmed`]).
+//! - `SaveCostumeChanges` (30): a `Game.Costume` and whether to pay with Service Tokens. The click (`FUN_14051fe90`)
+//!   sends 0x0255 and fires the event `CostumeSaveResult` ([`crate::costume::save_confirmed`]). **PROVISIONAL**: the
+//!   costume is kept as it is when `SetActionData` is called (the stock addon calls it again after every change).
 //! - `WakeHereService` (34), no data: the click (`FUN_140520f80`), when the account holds the Service Token price
 //!   and the player has a unit, sends 0x015A with type 0x40 ([`crate::unit::Units::resurrect_with_service_tokens`])
 //!   and fires `WakeHereServiceTokenCompleted` on the button.
@@ -29,6 +34,7 @@
 use mlua::{Lua, Table, Value};
 use openstar_ui::{EventArg, WindowId};
 
+use crate::costume::Costume;
 use crate::keybinding::{Key, SavedBinding, SAVED_SLOTS};
 use crate::unit::{units, ClientRequest};
 use crate::window::ui;
@@ -43,6 +49,10 @@ const CONFIRM_EQUIP_ITEM: i64 = 5;
 const CONFIRM_LOOT_ITEM: i64 = 6;
 /// `CodeEnumConfirmButtonType.UnlockCostumeItem`.
 const CONFIRM_UNLOCK_COSTUME_ITEM: i64 = 28;
+/// `CodeEnumConfirmButtonType.ForgetCostumeItem`.
+const CONFIRM_FORGET_COSTUME_ITEM: i64 = 29;
+/// `CodeEnumConfirmButtonType.SaveCostumeChanges`.
+const CONFIRM_SAVE_COSTUME_CHANGES: i64 = 30;
 /// `CodeEnumConfirmButtonType.WakeHereService`.
 const CONFIRM_WAKE_HERE_SERVICE: i64 = 34;
 
@@ -60,6 +70,10 @@ pub(crate) enum ActionData {
     LootItem(i64),
     /// The item's place.
     UnlockCostumeItem(i64),
+    /// The `Item2` id.
+    ForgetCostumeItem(i64),
+    /// The costume, if one was given, and whether Service Tokens pay for it.
+    SaveCostumeChanges(Option<Box<Costume>>, bool),
     WakeHereService,
     /// A type not built yet.
     Other(i64),
@@ -74,6 +88,11 @@ pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, data: Value, m
         CONFIRM_EQUIP_ITEM => ActionData::EquipItem(place(&data), place(&more)),
         CONFIRM_LOOT_ITEM => ActionData::LootItem(place(&data)),
         CONFIRM_UNLOCK_COSTUME_ITEM => ActionData::UnlockCostumeItem(place(&data)),
+        CONFIRM_FORGET_COSTUME_ITEM => ActionData::ForgetCostumeItem(place(&data)),
+        CONFIRM_SAVE_COSTUME_CHANGES => {
+            let tokens = !matches!(more, Value::Nil | Value::Boolean(false));
+            ActionData::SaveCostumeChanges(crate::costume::costume_of(&data).map(Box::new), tokens)
+        }
         CONFIRM_WAKE_HERE_SERVICE => ActionData::WakeHereService,
         CONFIRM_SAVE_KEY_BINDING => ActionData::SaveKeyBinding(match data {
             Value::Table(t) => read_key_bindings(&t)?,
@@ -147,6 +166,12 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
             }
         }
         ActionData::UnlockCostumeItem(item) => crate::costume::unlock_confirmed(lua, item),
+        ActionData::ForgetCostumeItem(item) => crate::costume::forget_confirmed(lua, item),
+        ActionData::SaveCostumeChanges(costume, tokens) => {
+            if let Some(c) = costume {
+                crate::costume::save_confirmed(lua, &c, tokens);
+            }
+        }
         ActionData::WakeHereService => {
             if let Some((u, request)) = units(lua).and_then(|u| u.resurrect_with_service_tokens().map(|r| (u, r))) {
                 u.push_request(ClientRequest::Resurrect(request));

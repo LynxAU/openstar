@@ -1309,6 +1309,9 @@ impl UserData for LuaItem {
             }
             Ok(Some(t))
         });
+        // 0x14041ca70: whether the item can no longer be had, which the wardrobe marks and warns of before it forgets it.
+        // **PROVISIONAL**: always false. What it reads is not known, and no bit of `Item2.flags` is plainly it.
+        m.add_function("IsDeprecated", |_, _: Value| Ok(false));
         // FUN_140418d80: the dye channels the item's `ItemDisplay` row (record `+0x184`) has, its
         // `dyeChannelFlags` bits 0..2; nil for no item or no row.
         m.add_function("GetAvailableDyeChannel", |lua, this: Value| {
