@@ -28,3 +28,6 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 ## Confidence and open questions
 
 - Wire layout (`u32 count` + `CostumeRecord[count]` via `FUN_1400a4430` -> `FUN_1400a4390`) and `FUN_1403cc270` populating `world + 0x578` / `world + 0x8d8` are `[code]`-proven.
+- What a record at `world + 0x578` holds before the server sends one is not read. **PROVISIONAL** in Openstar: no items and no
+  dyes, `slot_visibility_mask` all ones. The stock `Costumes` addon never calls `SetSlotVisible` for an item that is picked, and
+  has no button for the weapon's `[lua]`, so from a mask of 0 a new costume would be saved with everything hidden.

@@ -25,7 +25,7 @@
 
 use crate::grid::GridClick;
 use crate::slider::SliderPart;
-use crate::tree::{EventArg, UiEvent, WindowId, WindowTree};
+use crate::tree::{EditData, EventArg, UiEvent, WindowId, WindowTree};
 
 /// The class that keeps its presses to itself.
 const ABILITY_WINDOW: &str = "AbilityItemWindow";
@@ -93,6 +93,11 @@ impl WindowTree {
     /// The topmost window under (x, y) that takes the mouse.
     pub fn hit_test(&self, x: f32, y: f32) -> Option<WindowId> {
         self.hit_through(x, y, &[]).0
+    }
+
+    /// What has the mouse where it is with `id` looked past.
+    pub(crate) fn under(&self, id: WindowId) -> Option<WindowId> {
+        self.hit_through(self.mouse.0, self.mouse.1, &[id]).0
     }
 
     /// [`Self::hit_test`], and what it went through on the way that listens for the mouse coming and going: a window that
@@ -914,6 +919,7 @@ impl WindowTree {
         e.cursor = at;
         e.anchor = at;
         e.reveal_caret = true;
+        e.recalled = None;
         let text: String = chars.into_iter().collect();
         if text != w.text {
             w.text = text.clone();
@@ -940,6 +946,15 @@ impl WindowTree {
     }
 
     /// A key press. Returns true if the UI used it.
+    ///
+    /// A focused edit box leaves on Escape, which gives the keys back to the game: the world's Escape handler offers a
+    /// focused edit box the key and takes the focus from one that does not use it (`spec/rules/key-bindings.md` §6.8).
+    /// The stock chat input has no handler that would let go itself. With `ClearOnEscape` the box is emptied too.
+    ///
+    /// With `KeepStringList` (the chat's input) Enter adds the line to the box's list, and Up and Down bring its lines
+    /// back. **PROVISIONAL**: the client's edit box was not read for this: that the line is added on Enter, empty ones
+    /// left out and repeats kept, that Down past the newest brings back what was typed, that a recall raises
+    /// `EditBoxChanged` as typing does, and that the list has no cap.
     pub fn key_down(&mut self, key: Key) -> bool {
         let focus = self.focus.filter(|f| self.contains(*f));
         let Some(id) = focus.filter(|f| self.get(*f).is_some_and(|w| w.edit.is_some())) else {
@@ -955,7 +970,16 @@ impl WindowTree {
         let n = text.chars().count();
         let mut changed: Option<String> = None;
         let mut event: Option<(&str, Vec<EventArg>)> = None;
+        let history = e.keep_history && !e.multi_line && !e.read_only && !e.password;
         match key {
+            Key::Up | Key::Down if history && e.can_recall(key == Key::Up) => {
+                let t = e.recall(key == Key::Up, &text);
+                e.cursor = t.chars().count();
+                e.anchor = e.cursor;
+                if t != text {
+                    changed = Some(t);
+                }
+            }
             Key::Left => {
                 e.cursor = e.cursor.saturating_sub(1);
                 e.anchor = e.cursor;
@@ -985,6 +1009,7 @@ impl WindowTree {
                     chars.remove(lo);
                 }
                 e.anchor = e.cursor;
+                e.recalled = None;
                 let t: String = chars.into_iter().collect();
                 if t != text {
                     changed = Some(t);
@@ -994,9 +1019,24 @@ impl WindowTree {
                 drop(text);
                 return self.text_input("\n");
             }
-            Key::Enter => event = Some(("EditBoxReturn", vec![EventArg::Str(text.clone())])),
+            Key::Enter => {
+                if history && !text.is_empty() {
+                    e.history.push(text.clone());
+                }
+                e.recalled = None;
+                event = Some(("EditBoxReturn", vec![EventArg::Str(text.clone())]));
+            }
             Key::Tab => event = Some(("EditBoxTab", vec![EventArg::Str(text.clone())])),
-            Key::Escape => event = Some(("EditBoxEscape", vec![])),
+            Key::Escape => {
+                if e.clear_on_escape && !e.read_only {
+                    (e.cursor, e.anchor) = (0, 0);
+                    if !text.is_empty() {
+                        changed = Some(String::new());
+                    }
+                }
+                e.recalled = None;
+                event = Some(("EditBoxEscape", vec![]));
+            }
             _ => {}
         }
         if let Some(t) = changed {
@@ -1010,6 +1050,9 @@ impl WindowTree {
                 Key::Enter => self.push_event("WindowKeyReturn", id, vec![]),
                 _ => {}
             }
+        }
+        if key == Key::Escape {
+            self.set_focus(None);
         }
         true
     }
@@ -1124,6 +1167,32 @@ impl WindowTree {
     /// none; this exists for synthetic events such as `WindowClosed`).
     pub fn queue(&mut self, ev: UiEvent) {
         self.events.push(ev);
+    }
+}
+
+impl EditData {
+    /// Whether Up (`older`) or Down has a line of the string list to bring up.
+    fn can_recall(&self, older: bool) -> bool {
+        if older { !self.history.is_empty() } else { self.recalled.is_some() }
+    }
+
+    /// The box's text after Up or Down on `text`.
+    fn recall(&mut self, older: bool, text: &str) -> String {
+        let n = self.history.len();
+        let (at, typed) = match self.recalled.take() {
+            // The list may have shrunk under the recall.
+            Some((i, typed)) => (i.min(n), typed),
+            None => (n, text.to_owned()),
+        };
+        let at = if older { at.saturating_sub(1) } else { at + 1 };
+        match self.history.get(at) {
+            Some(line) => {
+                let line = line.clone();
+                self.recalled = Some((at, typed));
+                line
+            }
+            None => typed,
+        }
     }
 }
 
@@ -1697,6 +1766,93 @@ mod tests {
         assert!(tree.get(page_a).unwrap().shown && !tree.get(page_b).unwrap().shown);
         let checks = names(&mut tree).into_iter().filter(|(e, _)| e == "ButtonCheck").collect::<Vec<_>>();
         assert_eq!(checks, [("ButtonCheck".to_owned(), "A".to_owned())]);
+    }
+
+    /// A box as the chat's input is flagged, and one with neither flag.
+    const LINES: &str = r#"<Forms>
+  <Form Class="Window" Name="Root" LAnchorPoint="0" TAnchorPoint="0" RAnchorPoint="1" BAnchorPoint="1">
+    <Control Class="EditBox" Name="Chat" DefaultTarget="1" KeepStringList="1" ClearOnEscape="1" LAnchorOffset="10" TAnchorOffset="10" RAnchorOffset="200" BAnchorOffset="30"/>
+    <Control Class="EditBox" Name="Search" ClearOnEscape="0" LAnchorOffset="10" TAnchorOffset="50" RAnchorOffset="200" BAnchorOffset="70"/>
+  </Form>
+</Forms>"#;
+
+    fn edit_boxes() -> (WindowTree, WindowId, WindowId) {
+        let res = UiResources::empty();
+        let doc = FormDoc::parse(LINES).unwrap();
+        let mut tree = WindowTree::default();
+        tree.set_screen_size(800.0, 600.0);
+        let root = tree.create_form(&doc.form("Root").unwrap(), Parent::Default, Some(1), &res);
+        tree.layout(&res);
+        let chat = tree.find_child(root, "Chat").unwrap();
+        let search = tree.find_child(root, "Search").unwrap();
+        (tree, chat, search)
+    }
+
+    #[test]
+    fn escape_leaves_an_edit_box() {
+        let (mut tree, chat, search) = edit_boxes();
+        for (edit, left) in [(chat, ""), (search, "abc")] {
+            tree.set_focus(Some(edit));
+            tree.text_input("abc");
+            tree.take_events();
+            assert!(tree.key_down(Key::Escape), "the box's press, not the world's");
+            assert!(tree.focus().is_none() && !tree.edit_focused());
+            assert_eq!(tree.get(edit).unwrap().text, left);
+            let ev: Vec<String> = tree.take_events().into_iter().map(|e| e.name).collect();
+            let changed: &[&str] = if left.is_empty() { &["EditBoxChanged"] } else { &[] };
+            let want = [changed, &["EditBoxEscape", "WindowKeyEscape", "WindowLostFocus"]].concat();
+            assert_eq!(ev, want);
+            // The keys are the game's again, and Enter goes back to the chat.
+            assert!(!tree.key_down(Key::Up) && !tree.text_input("w"));
+        }
+        assert!(tree.default_target_key(0x1c));
+        assert_eq!(tree.focus(), Some(chat));
+    }
+
+    #[test]
+    fn up_and_down_recall_the_lines_entered() {
+        let (mut tree, chat, search) = edit_boxes();
+        let text = |tree: &WindowTree, id| tree.get(id).unwrap().text.clone();
+        let send = |tree: &mut WindowTree, id, line: &str| {
+            tree.set_focus(Some(id));
+            tree.text_input(line);
+            tree.key_down(Key::Enter);
+            // As the chat's handler does.
+            tree.get_mut(id).unwrap().text.clear();
+            let e = tree.get_mut(id).unwrap().edit.as_mut().unwrap();
+            (e.cursor, e.anchor) = (0, 0);
+        };
+        send(&mut tree, chat, "one");
+        send(&mut tree, chat, "");
+        send(&mut tree, chat, "two");
+        tree.text_input("half");
+        tree.take_events();
+        for (key, want) in [
+            (Key::Up, "two"),
+            (Key::Up, "one"),
+            (Key::Up, "one"),
+            (Key::Down, "two"),
+            (Key::Down, "half"),
+            (Key::Down, "half"),
+        ] {
+            assert!(tree.key_down(key));
+            assert_eq!(text(&tree, chat), want, "{key:?}");
+        }
+        let changed: Vec<EventArg> =
+            tree.take_events().into_iter().filter(|e| e.name == "EditBoxChanged").flat_map(|e| e.args).collect();
+        assert_eq!(changed, ["two", "one", "two", "half"].map(|s| EventArg::Str(s.into())));
+        // The caret is at the end of a recalled line; editing it starts over from the newest.
+        tree.key_down(Key::Up);
+        tree.key_down(Key::Up);
+        tree.text_input("!");
+        assert_eq!(text(&tree, chat), "one!");
+        tree.key_down(Key::Up);
+        assert_eq!(text(&tree, chat), "two");
+        // Without `KeepStringList` the arrows only move the caret.
+        send(&mut tree, search, "find");
+        tree.key_down(Key::Up);
+        assert_eq!(text(&tree, search), "");
+        assert!(tree.get(search).unwrap().edit.as_ref().unwrap().history.is_empty());
     }
 
     #[test]

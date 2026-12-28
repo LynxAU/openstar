@@ -378,6 +378,8 @@ pub struct Units {
     pub(crate) cc_flags: openstar_rules::CcFlags,
     /// How long each knockdown is refused a break, and the player's running: when it began and its ms ([`crate::dash`]).
     pub(crate) knockdown_lockouts: openstar_rules::dash::KnockdownLockouts,
+    /// The effects that move the player's unit ([`crate::forced_move`]).
+    pub(crate) forced_moves: openstar_rules::forced_move::ForcedMoves,
     pub(crate) knockdown_lockout: Cell<Option<(u32, u32)>>,
     /// The full screen effects the spells start ([`crate::combat_state`]).
     pub(crate) spell_screen_effects: openstar_rules::screen_effect::SpellScreenEffects,
@@ -854,6 +856,10 @@ pub enum ClientRequest {
     SetCostumeIndex(openstar_wire::SetActiveCostumeIndex),
     /// 0x0255, from `Costume:SaveChanges` (`FUN_140740f60` -> `FUN_14073fe40`).
     CostumeSave(openstar_wire::CostumeSaveRequest),
+    /// 0x090F, from the `UnlockCostumeItem` confirm button (`FUN_14051f440` -> `FUN_1403b8f00`).
+    CostumeUnlock(openstar_wire::CostumeUnlockItemFromInventory),
+    /// 0x038B, from the `ForgetCostumeItem` confirm button (`FUN_14051fa40` -> `FUN_1403b90b0`).
+    CostumeForget(openstar_wire::CostumeForgetUnlockedItem),
     /// 0x0857, from `CraftingLib.LearnTradeskill` (`FUN_140593db0`).
     TradeskillLearn(openstar_wire::TradeskillLearn),
     /// 0x084E, from `CraftingLib.PickTradeskillTalent` (`FUN_14059a900`).
@@ -1165,6 +1171,7 @@ impl Units {
             cc_state_names: HashMap::new(),
             cc_flags: Default::default(),
             knockdown_lockouts: Default::default(),
+            forced_moves: Default::default(),
             knockdown_lockout: Cell::new(None),
             spell_screen_effects: Default::default(),
             screen_wanted: Default::default(),
@@ -1351,6 +1358,12 @@ impl Units {
     /// The same store with these crowd-control state names (`CCStates.tbl` `localizedTextIdName`, as text).
     pub fn with_cc_state_names(mut self, names: CcStateNames) -> Units {
         self.cc_state_names = names;
+        self
+    }
+
+    /// The same store with these effects that move the player's unit.
+    pub fn with_forced_moves(mut self, moves: openstar_rules::forced_move::ForcedMoves) -> Units {
+        self.forced_moves = moves;
         self
     }
 

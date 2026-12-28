@@ -16,6 +16,8 @@ Requests removing (forgetting) a previously unlocked `Item2.tbl` appearance from
 
 **Where in the flow:** in world (Level 1+ Holo-Wardrobe): sent when confirming 'Forget Item' in the Holo-Wardrobe (`FUN_14051fa40` -> `FUN_1403b90b0`); server replies with [0x0259 CostumeItemUnlockSingleResult](0x0259-CostumeItemUnlockSingleResult.md) (`result == 4` on success).
 
+The click itself also fires the event `CostumeForgetResult(itemData, eResult)` (`0x14051fa50`) `[code]`. Openstar gives `ForgetRequested` (11) when it sent the request and `ItemNotKnown` (9), without sending, for an item that is not unlocked. **PROVISIONAL**: those two codes, and that an id with no `Item2` row fires nothing.
+
 ## Fields in wire order
 
 | # | bits | type | name | meaning |

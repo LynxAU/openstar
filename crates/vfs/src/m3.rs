@@ -714,6 +714,14 @@ impl Submesh {
         self.anatomy_id != 0 && self.anatomy_id == body.anatomy_id && !self.over_part && self.part_rank >= body.part_rank
     }
 
+    /// Whether it is drawn instead of `other`, a submesh of something else worn: it is of the same part, does not lie over
+    /// it, and ranks above it.
+    ///
+    /// Read off the files, **PROVISIONAL** as [`Submesh::stands_in_for`] is.
+    pub fn outranks(&self, other: &Submesh) -> bool {
+        self.stands_in_for(other) && self.part_rank > other.part_rank
+    }
+
     /// Not drawn in the main (colour) pass (flag `0x02`).
     pub fn hidden_in_main_pass(&self) -> bool {
         self.flags & 0x02 != 0

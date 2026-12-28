@@ -172,6 +172,13 @@ impl Space {
     }
 }
 
+/// The axes in the world that a quad of `orientation` 3 or 4 is turned in and lies in the XY plane of
+/// (`ParticleGPUVS`, `spec/rules/particles.md` §9.2 step 3): the world's own with 3 (constants `[4..6]`, the view alone),
+/// those of the emitter's `bone` with 4 (`[16..18]`). The other orientations do not read them.
+pub(crate) fn quad_axes(orientation: u8, bone: Mat3) -> Mat3 {
+    if orientation == 4 { bone } else { Mat3::IDENTITY }
+}
+
 /// What the host gives the emitter each frame. The places are in the effect's [`Space`].
 #[derive(Debug, Clone, Copy)]
 pub struct Frame<'a> {
@@ -458,6 +465,8 @@ pub struct EmitterSim {
     /// The space the particles live in and the size of the bone, as last updated.
     space: Space,
     scale: f32,
+    /// That bone's matrix in the world, its place left out.
+    bone: Mat3,
     /// The particles' acceleration as last updated (object `+0x3B0`).
     acceleration: Vec3,
     /// The target point as last updated (object `+0x3C0`).
@@ -532,6 +541,7 @@ impl EmitterSim {
             place: None,
             space: Space::WORLD,
             scale: 1.0,
+            bone: Mat3::IDENTITY,
             acceleration: Vec3::ZERO,
             target: Vec3::ZERO,
             drift: Drift::default(),
@@ -641,6 +651,7 @@ impl EmitterSim {
         let at = At::of(frame);
         let p = Params::sample(emitter, at);
         (self.space, self.scale) = (frame.space, frame.scale);
+        self.bone = Mat3::from_mat4(frame.space.to_world * frame.bone);
         let place = frame.space.to_world.transform_point3(frame.bone.w_axis.truncate());
         let moved = self.place.map_or(Vec3::ZERO, |was| place - was);
         self.place = Some(place);
@@ -1496,7 +1507,10 @@ impl FxModel {
                         let normal_map = lit_by_map.then(|| texture(usize::from(e.textures[2]))).flatten();
                         let texture = texture(usize::from(e.texture));
                         let (particles, scale) = (sim.placed(), sim.scale);
-                        Some(FxDraw::Particles(ParticleDraw { look, scale, tint, particles, texture, normal_map }.into()))
+                        let axes = quad_axes(e.orientation, sim.bone);
+                        Some(FxDraw::Particles(
+                            ParticleDraw { look, scale, axes, tint, particles, texture, normal_map }.into(),
+                        ))
                     }
                     FxSim::Ribbon(sim) => Some(FxDraw::Ribbon(Box::new(RibbonDraw {
                         strip: sim.strip(effect, at)?,
@@ -3140,6 +3154,27 @@ mod tests {
             let d = drawn(&fx, &mut sims, 0, 11, Mat4::IDENTITY);
             assert!((d.particles[0].velocity() - Vec3::Y).length() < 0.02, "{mode}: {}", d.particles[0].velocity());
             assert!((Vec3::from(d.look.acceleration) - Vec3::new(0.0, 10.0, 0.0)).length() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn quads_in_a_plane_lie_by_the_bone_or_the_world() {
+        // A bone turned a quarter about Y and shrunk, on a model turned another and grown.
+        let quarter = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let (bind, world) = (quarter * Mat4::from_scale(Vec3::splat(0.5)), quarter * Mat4::from_scale(Vec3::splat(4.0)));
+        for mode in 0..3 {
+            let axes = |orientation| {
+                let mut e = fountain(1, 10, 1000);
+                e.orientation = orientation;
+                let mut fx = effect(e);
+                fx.mode = mode;
+                let fx = model_with(fx, bind);
+                drawn(&fx, &mut fx.sims(1), 0, 3, world).axes
+            };
+            // Half a turn and twice the size, whichever space the particles live in.
+            let by_bone = Mat3::from_diagonal(Vec3::new(-2.0, 2.0, -2.0));
+            assert!(axes(4).abs_diff_eq(by_bone, 1e-4), "mode {mode}: {}", axes(4));
+            assert_eq!(axes(3), Mat3::IDENTITY, "mode {mode}");
         }
     }
 

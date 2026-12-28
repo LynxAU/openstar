@@ -7,8 +7,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::Vec3;
+use openstar_lua::openstar_rules::forced_move::ForcedMove;
+use openstar_protocol::commands::WayKey;
 use openstar_vfs::FileSystem;
 
+use crate::collision::Mover;
+use crate::forced_move::{carry, flight, Outcome};
 use crate::nav_ground::{new_search, window_round, Grid, Grids, Ground, MARGIN};
 
 /// The grid is made anew once the player is nearer than this to the end of it (m).
@@ -18,6 +22,8 @@ enum Job {
     /// The player is here: have the grid round it.
     Around(u32, Vec3),
     Way { id: u32, world: u32, from: Vec3, to: Vec3 },
+    /// A spell moves the player: see how far the world lets it ([`carry`]).
+    Carry { id: u32, world: u32, rule: ForcedMove, mover: Mover, from: Vec3, to: Vec3 },
     /// The props of a world that units stand for ([`Ground::set_bound`]).
     Bound(u32, Vec<(u64, Option<bool>)>),
 }
@@ -68,6 +74,8 @@ pub enum Told {
     Line(String),
     /// The answer to the asking with that id: the way, or why there is none.
     Way(u32, Result<Way, String>),
+    /// What the forced move with that id comes to, `None` for nothing; and the flight of one that is thrown.
+    Carried(u32, Option<Outcome>, Vec<WayKey>),
 }
 
 pub struct Planner {
@@ -107,6 +115,13 @@ impl Planner {
         let _ = self.jobs.send(Job::Way { id: self.asked, world, from, to });
         self.asked
     }
+
+    /// Ask what a spell's move of the player from `from` toward `to` comes to; the answer comes with the id returned.
+    pub fn carry(&mut self, world: u32, rule: ForcedMove, mover: Mover, from: Vec3, to: Vec3) -> u32 {
+        self.asked += 1;
+        let _ = self.jobs.send(Job::Carry { id: self.asked, world, rule, mover, from, to });
+        self.asked
+    }
 }
 
 fn work(fs: Arc<FileSystem>, jobs: Receiver<Job>, tell: Sender<Told>) {
@@ -117,7 +132,7 @@ fn work(fs: Arc<FileSystem>, jobs: Receiver<Job>, tell: Sender<Told>) {
     while let Ok(job) = jobs.recv() {
         let (world, places) = match &job {
             Job::Around(world, at) => (*world, vec![*at]),
-            Job::Way { world, from, to, .. } => (*world, vec![*from, *to]),
+            Job::Way { world, from, to, .. } | Job::Carry { world, from, to, .. } => (*world, vec![*from, *to]),
             Job::Bound(world, _) => (*world, Vec::new()),
         };
         if ground.as_ref().map(|g| g.0) != Some(world) {
@@ -126,9 +141,11 @@ fn work(fs: Arc<FileSystem>, jobs: Receiver<Job>, tell: Sender<Told>) {
         }
         let covered = grids.as_ref().is_some_and(|g| places.iter().all(|p| g.easy.covers(*p, KEEP)));
         let Some(ground) = ground.as_mut().and_then(|g| g.1.as_mut()) else {
-            if let Job::Way { id, .. } = job {
-                let _ = tell.send(Told::Way(id, Err(format!("no map for world {world}"))));
-            }
+            let _ = match job {
+                Job::Way { id, .. } => tell.send(Told::Way(id, Err(format!("no map for world {world}")))),
+                Job::Carry { id, .. } => tell.send(Told::Carried(id, None, Vec::new())),
+                _ => Ok(()),
+            };
             continue;
         };
         if let Job::Bound(_, props) = job {
@@ -156,6 +173,18 @@ fn work(fs: Arc<FileSystem>, jobs: Receiver<Job>, tell: Sender<Told>) {
             if tell.send(Told::Line(line)).is_err() {
                 return;
             }
+        }
+        if let Job::Carry { id, rule, mover, from, to, .. } = job {
+            let world = ground.triangles();
+            let outcome = carry(&rule, &mover, from, to, &world);
+            let flown = match outcome {
+                Some(Outcome::Thrown(v)) => flight(&mover, from, v, &world),
+                _ => Vec::new(),
+            };
+            if tell.send(Told::Carried(id, outcome, flown)).is_err() {
+                return;
+            }
+            continue;
         }
         let Job::Way { id, from, to, .. } = job else { continue };
         let Some(grids) = &mut grids else { continue };

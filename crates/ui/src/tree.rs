@@ -118,6 +118,14 @@ pub struct EditData {
     pub multi_line: bool,
     /// `DefaultTarget`: Enter or `/` with no window focused focuses this box ([`WindowTree::default_target_key`]).
     pub default_target: bool,
+    /// `ClearOnEscape`: Escape empties the box as it leaves it. **PROVISIONAL**: a form without it keeps its text.
+    pub clear_on_escape: bool,
+    /// `KeepStringList`: Enter adds the line to the box's string list, which Up and Down recall.
+    pub keep_history: bool,
+    /// The string list, oldest first (`AddHistoryString`, `GetHistoryStrings`).
+    pub history: Vec<String>,
+    /// The line of `history` Up and Down have brought up, and what the box held before the first of them.
+    pub(crate) recalled: Option<(usize, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -2069,6 +2077,10 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 read_only: flag("ReadOnly"),
                 multi_line: flag("MultiLine"),
                 default_target: flag("DefaultTarget"),
+                clear_on_escape: flag("ClearOnEscape"),
+                keep_history: flag("KeepStringList"),
+                history: Vec::new(),
+                recalled: None,
                 cursor: w.text.chars().count(),
                 reveal_caret: false,
                 anchor: w.text.chars().count(),

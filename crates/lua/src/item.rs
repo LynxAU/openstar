@@ -461,9 +461,6 @@ pub const SELL_PRICE_FORMULA: u32 = 1026;
 /// The family whose items never sell to a vendor (`FUN_14040d160`).
 const UNSELLABLE_FAMILY: u32 = 24;
 
-/// `GameFormula` row whose `dataint0` is the Holo-Wardrobe's unlock price per item level (`FUN_14041c210`).
-const COSTUME_UNLOCK_COST_FORMULA: u32 = 1204;
-
 /// `FUN_1403b54a0`: the cost to repair an item with `max` durability and `fraction` of it left, `GameFormula` 559
 /// `datafloat03` (`factor`) of its base value for each part of the maximum lost; 0 when it lacks none.
 pub fn repair_cost(max: i32, fraction: f32, base_value: u32, factor: f32) -> u64 {
@@ -1292,8 +1289,8 @@ impl UserData for LuaItem {
         crate::vendor::add_item_methods(m);
         // FUN_14041c210: what the Holo-Wardrobe makes of the item; nil for no item. `bCanUnlock` is a costume slot
         // (1..6 and 20), `bCanUseInCostume` `FUN_14041f750` ([`crate::costume::wardrobe_error`]), with the
-        // prerequisite's failure text when that fails it. Only an instance has `monUnlockCost`: its effective level
-        // (PROVISIONAL, the item level, as in `GetEffectiveLevel`) times `GameFormula` 1204 `dataint0`.
+        // prerequisite's failure text when that fails it. Only an instance has `monUnlockCost`
+        // (`Units::costume_unlock_cost`).
         m.add_function("GetCostumeUnlockInfo", |lua, this: Value| {
             let Some(u) = units(lua) else { return Ok(None) };
             let Some((d, id)) = def_of(lua, &this) else { return Ok(None) };
@@ -1307,12 +1304,14 @@ impl UserData for LuaItem {
                 t.set("strCanUseFailReason", u.prerequisite_failure_text(def.prerequisite))?;
             }
             if instance_of(lua, &this).is_some() {
-                let per_level = u.formulas().int(COSTUME_UNLOCK_COST_FORMULA, 0, 75);
-                let cost = i64::from(def.power_level) * i64::from(per_level);
-                t.set("monUnlockCost", crate::money::Money::credits(cost))?;
+                let cost = u.costume_unlock_cost(def);
+                t.set("monUnlockCost", crate::money::Money::credits(cost as i64))?;
             }
             Ok(Some(t))
         });
+        // 0x14041ca70: whether the item can no longer be had, which the wardrobe marks and warns of before it forgets it.
+        // **PROVISIONAL**: always false. What it reads is not known, and no bit of `Item2.flags` is plainly it.
+        m.add_function("IsDeprecated", |_, _: Value| Ok(false));
         // FUN_140418d80: the dye channels the item's `ItemDisplay` row (record `+0x184`) has, its
         // `dyeChannelFlags` bits 0..2; nil for no item or no row.
         m.add_function("GetAvailableDyeChannel", |lua, this: Value| {

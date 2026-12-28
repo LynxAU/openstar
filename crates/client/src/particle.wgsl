@@ -5,8 +5,8 @@
 // The particle array is read as it is laid out (0x1C bytes, 7 words): position (3 × f32), velocity (4 × f16),
 // remaining and total life (i16 each), size × 255 (i16) and the spawn counter (u16).
 //
-// Not built yet: the texture blend (+0x984, t1 and t2), the +0x998 curves, orientations 3 and 4 and the velocity
-// kinds 3 and 4 (drawn as 1 and 2).
+// Not built yet: the texture blend (+0x984, t1 and t2), the +0x998 curves and the velocity kinds 3 and 4 (drawn as 1
+// and 2).
 
 struct Sample {
     // Colour curve A's RGB and the opacity.
@@ -55,6 +55,8 @@ struct Emitter {
     centre: vec4<f32>,
     // x: 1 when the particles are fogged. y: 1 / the size of the space they live in, in the world.
     fogged: vec4<f32>,
+    // The axes, in the world, that a quad of orientation 3 or 4 is turned in (`quad_axes`).
+    axes: array<vec4<f32>, 3>,
 };
 
 struct Params {
@@ -140,6 +142,11 @@ fn rotate(v: vec2<f32>, angle: f32) -> vec2<f32> {
     let c = cos(angle);
     let s = sin(angle);
     return vec2<f32>(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+// `v` made a unit vector, or left as it is when it has no direction.
+fn unit(v: vec3<f32>) -> vec3<f32> {
+    return v / max(length(v), 1e-12);
 }
 
 // The turn of a quad by the angles about its axes: Z alone (mode 0), Z then X then Y (1), or Z then Y then X (2).
@@ -264,6 +271,18 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance
         let down = (params.view * vec4<f32>(s, 0.0, c, 0.0)).xyz;
         tangent = vec3<f32>(u.x, up.x, down.x);
         normal = vec3<f32>(u.y, up.y, down.y);
+        view = (params.view * vec4<f32>(relative + w, 1.0)).xyz;
+    } else if look.x > 2.5 {
+        // In the XY plane of the world's axes (3) or the bone's (4), whatever the camera does (keys 6 and 8, turned 16
+        // and 18): U and up go through them after the turn, each made unit again. The light's frame is rows of the
+        // turn here too, not made unit (keys 1516 and 1518).
+        let a = params.emitters[e].axes;
+        let axes = mat3x3<f32>(a[0].xyz, a[1].xyz, a[2].xyz);
+        let across = unit(axes * turn[0]);
+        let up = unit(axes * turn[1]);
+        let w = ((corner.x - sc.x) * across + (sc.y - corner.y) * up) * size;
+        tangent = (params.view * vec4<f32>(axes * tangent, 0.0)).xyz;
+        normal = (params.view * vec4<f32>(axes * normal, 0.0)).xyz;
         view = (params.view * vec4<f32>(relative + w, 1.0)).xyz;
     } else {
         view = view + offset;

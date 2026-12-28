@@ -23,7 +23,7 @@ The chain from a physical key to an input action follows the client and uses the
    With no window focused, the character Enter or the main keyboard's `/` types goes to a shown edit box with
    `DefaultTarget` (the chat's input): it takes the focus, and the `/` is typed into it
    (`WindowTree::default_target_key`, from the edit box's handler at `0x140112f98`). Typing in it then keeps the
-   keys from the bindings.
+   keys from the bindings. Escape leaves it (below), and Enter or `/` comes back to it.
    A left press on a `Moveable` window drags it, and one on a `Sizable` window's corner or edge handle sizes it.
    A window with `RequireMetaKeyToMove`, like the chat, moves only while Ctrl is held: Ctrl is the window manager's
    move key (`0x1400e2fde`). The window module is [window_move.rs](../crates/ui/src/window_move.rs).
@@ -69,7 +69,11 @@ The chain from a physical key to an input action follows the client and uses the
      Knocked down, once the wait of 0.9 s or more is over, the same keys break out (0x015C): the figure rolls, and moves
      as soon as the server ends the knockdown. Jump and Interact are not heard meanwhile.
    - Escape (7) follows `FUN_1404d8a90` ([escape.rs](../crates/lua/src/escape.rs), spec §6.8). A focused edit box
-     keeps the key. Otherwise every shown escapable window closes, cancelling an open trade. Failing that, the
+     takes the press and loses the focus, so the next keys are the game's (`WindowTree::key_down`): with
+     `ClearOnEscape`, as the chat's input has, it is emptied, and it raises `EditBoxEscape` and `WindowKeyEscape`.
+     The stock chat addon handles neither, so letting go is the control's. **PROVISIONAL**: the client's edit box was
+     not read for what it does with the key itself.
+     With no edit box focused, every shown escapable window closes, cancelling an open trade. Failing that, the
      player's cast is cancelled (0x0801 with reason 6), else the target is cleared (0x0185), else the press opens
      the Options screen. The modal state, the pending state at `world + 0x6ce8` and two other steps are not
      modelled.
