@@ -2,14 +2,16 @@
 //! and the `Game.Costume` object (`FUN_14073f5c0` and the methods at `0x140c5f200`), 0x0257 CostumeSaveResult, and
 //! `Costume.is`.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::costume::{CostumeTables, DyeRampRow};
 use openstar_lua::openstar_rules::{FormulaRow, Formulas};
+use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
-    AnyMessage, CostumeList, CostumeRecord, CostumeSaveRequest, CostumeSaveResult, CostumeSlotEntry, CostumeUpdate,
-    CostumeUnlockedItemsSnapshot, ItemAdd, ItemLocation, ItemRecord, RegisterUnitKind20, RegisterUnitKindBody,
+    AnyMessage, CharacterInitialize, CostumeItemUnlockSingleResult, CostumeList, CostumeRecord, CostumeSaveRequest, CostumeSaveResult, CostumeSlotEntry, CostumeUpdate,
+    CostumeUnlockItemFromInventory, CostumeUnlockedItemsSnapshot, ItemAdd, ItemLocation, ItemRecord, RegisterUnitKind20, RegisterUnitKindBody,
     RegisterWorldUnit, RewardProperties, RewardPropertyEntry,
 };
 use openstar_lua::{ClientRequest, CostumeLib, CostumesLib, Item2Row, ItemData, ItemKindRow, LuaRuntime, Units};
@@ -401,4 +403,80 @@ mod gamelib_dyes {
         assert!(rt.eval("t", "GameLib.GetDyeCost(Chest, 7, 0, 0)").is_err());
         assert!(rt.eval("t", "GameLib.GetDyeCost(Chest, 'x', 0, 0)").is_err());
     }
+}
+
+struct Files;
+
+impl UiFiles for Files {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        let form = r#"<Forms>
+          <Form Class="Window" Name="Main" LAnchorPoint="0" TAnchorPoint="0" RAnchorPoint="1" BAnchorPoint="1">
+            <Control Class="ActionConfirmButton" Name="Confirm" ButtonType="PushButton" LAnchorOffset="10"
+                     TAnchorOffset="10" RAnchorOffset="50" BAnchorOffset="50"/>
+          </Form>
+        </Forms>"#;
+        path.eq_ignore_ascii_case("UI/Test/Test.xml").then(|| form.into())
+    }
+    fn list(&self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn the_unlock_button_asks_for_the_item_at_its_place() {
+    let (mut rt, units) = runtime(false);
+    rt.register(openstar_lua::ItemLib).unwrap();
+    rt.register(openstar_lua::GameLib::new(Rc::default())).unwrap();
+    let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
+    let res = Rc::new(RefCell::new(UiResources::empty()));
+    rt.attach_ui(Rc::clone(&tree), Rc::clone(&res), Rc::new(Files));
+    let script = br#"
+        require 'GameLib'
+        require 'Item'
+        Log, H = {}, {}
+        function H:OnResult(item, eResult) Log[#Log + 1] = item:GetItemId() .. ":" .. eResult end
+        Apollo.RegisterEventHandler("CostumeUnlockResult", "OnResult", H)
+        W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Main", nil, H)
+        function Ask(nLoc)
+            local item = Item.GetItemFromInventoryLoc(nLoc)
+            local eType = GameLib.CodeEnumConfirmButtonType.UnlockCostumeItem
+            W:FindChild("Confirm"):SetActionData(eType, item and item:GetInventoryId() or nLoc)
+        end
+    "#;
+    rt.exec("Test", "t.lua", script).unwrap();
+    tree.borrow_mut().set_screen_size(800.0, 600.0);
+    tree.borrow_mut().layout(&res.borrow());
+    let ask = |place: u32| {
+        rt.eval("t", &format!("Ask({place})")).unwrap();
+        tree.borrow_mut().mouse_move(20.0, 20.0);
+        tree.borrow_mut().mouse_button(MouseButton::Left, true);
+        tree.borrow_mut().mouse_button(MouseButton::Left, false);
+        rt.dispatch_ui_events();
+        rt.fire_unit_events();
+        eval(&rt, "local l = Log Log = {} return table.concat(l, '|')")
+    };
+    let money = |credits: u64| {
+        let mut totals = [0; 15];
+        totals[0] = credits;
+        units.apply(&AnyMessage::CharacterInitialize(CharacterInitialize { currency_totals: totals, ..Default::default() }));
+        // 0x025E also asks for the key sets.
+        units.drain_requests();
+    };
+    units.apply(&item(3, HAT, 1, 5, 0));
+    units.drain_requests();
+    // Level 10 at 75 a level: 750 credits.
+    money(749);
+    assert_eq!((ask(0x105), units.drain_requests()), (r#"String("12:7")"#.into(), vec![]));
+    money(750);
+    let location = ItemLocation { location: 1, slot: 5 };
+    let asked = CostumeUnlockItemFromInventory { item_location: location };
+    assert_eq!((ask(0x105), units.drain_requests()), (r#"String("12:10")"#.into(), vec![ClientRequest::CostumeUnlock(asked)]));
+    // Nothing is unlocked until the server says so; then it is not asked for again.
+    assert_eq!(units.costume_unlock_count(), 0);
+    let done = CostumeItemUnlockSingleResult { item_id: HAT, result: 0 };
+    units.apply(&AnyMessage::CostumeItemUnlockSingleResult(done));
+    assert_eq!(units.costume_unlock_count(), 1);
+    assert_eq!((ask(0x105), units.drain_requests()), (r#"String("12:0|12:1")"#.into(), vec![]));
+    // An empty place.
+    assert_eq!((ask(0x106), units.drain_requests()), (r#"String("")"#.into(), vec![]));
 }

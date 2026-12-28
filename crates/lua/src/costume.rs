@@ -30,6 +30,9 @@
 //! an id with an `Item2` row (`FUN_140431520` / `FUN_140431570`). The `Item2` slots come from the item data
 //! ([`Units::set_costume_items`]); without it nothing is kept.
 //!
+//! The `UnlockCostumeItem` confirm button asks for an unlock with 0x090F (`FUN_14051f440` -> `FUN_1403b8f00`,
+//! [`unlock_confirmed`]).
+//!
 //! The costume records: 0x00D9 CostumeList (`FUN_1403cc270`) and 0x00D8 CostumeUpdate (`FUN_1403cc360`) store each
 //! `CostumeRecord` by scope, 0 into the 12 character costumes (`world + 0x578`, stride 0x48), 1 into the 5
 //! mannequins (`world + 0x8d8`); neither fires an event. 0x0257 CostumeSaveResult (`0x1403eddd2`) fires
@@ -82,6 +85,16 @@ const UNLOCK_LIMIT_DEFAULT: u32 = 1000;
 const UNLOCK_LIMIT_ENTITLEMENT: u32 = 0x24;
 /// The unlocked items' buckets.
 const BUCKETS: usize = 7;
+/// `GameFormula` row whose `dataint0` is what unlocking an item costs for each of its levels (0x4b4).
+const UNLOCK_COST_FORMULA: u32 = 1204;
+/// The `CostumesLib.CostumeUnlockResult` codes the client itself answers an unlock with (`FUN_1403b8f00`).
+mod unlock {
+    pub const ALREADY_KNOWN: u32 = 1;
+    pub const OUT_OF_SPACE: u32 = 2;
+    pub const INSUFFICIENT_CREDITS: u32 = 7;
+    pub const REQUESTED: u32 = 10;
+    pub const INVALID_ITEM: u32 = 12;
+}
 /// An `Item2` row with no costume slot.
 const NO_BUCKET: u8 = u8::MAX;
 
@@ -139,6 +152,35 @@ impl Units {
     pub fn costume_unlock_limit(&self) -> u32 {
         let base = self.formulas().int(UNLOCK_LIMIT_FORMULA, 0, UNLOCK_LIMIT_DEFAULT);
         base.wrapping_add(self.entitlement_count(UNLOCK_LIMIT_ENTITLEMENT))
+    }
+
+    /// What unlocking an item of `def` costs in credits: its effective level (**PROVISIONAL**, the item level, as in
+    /// `Item:GetEffectiveLevel`) times `GameFormula` 1204 `dataint0`.
+    pub(crate) fn costume_unlock_cost(&self, def: &ItemDef) -> u64 {
+        u64::from(def.power_level) * u64::from(self.formulas().int(UNLOCK_COST_FORMULA, 0, 75))
+    }
+
+    /// `FUN_1403b8f00`: asks the server to unlock the item at `at` with 0x090F, unless the wardrobe is full or has it, or
+    /// it costs more than the player has. The item asked for, `None` for an empty place, and the result code.
+    ///
+    /// **PROVISIONAL**: the codes, which are the ones `CostumeUnlockResult` names for these cases, and which of two that
+    /// hold is given.
+    fn request_costume_unlock(&self, data: &ItemData, (location, slot): (u16, u32)) -> (Option<u32>, u32) {
+        let Some(item) = self.item_at(location, slot).map(|i| i.item_id) else { return (None, unlock::INVALID_ITEM) };
+        let def = data.items.get(&item).filter(|d| bucket_of_slot(d.item_slot).is_some());
+        let result = match def {
+            None => unlock::INVALID_ITEM,
+            Some(_) if self.costume_unlock_count() >= self.costume_unlock_limit() as usize => unlock::OUT_OF_SPACE,
+            Some(_) if self.costume_item_unlocked(item) => unlock::ALREADY_KNOWN,
+            Some(def) if self.costume_unlock_cost(def) > self.wallet().currency(1) => unlock::INSUFFICIENT_CREDITS,
+            Some(_) => {
+                let item_location = openstar_wire::ItemLocation { location, slot };
+                let request = openstar_wire::CostumeUnlockItemFromInventory { item_location };
+                self.push_request(ClientRequest::CostumeUnlock(request));
+                unlock::REQUESTED
+            }
+        };
+        (Some(item), result)
     }
 
     /// `FUN_1403b8dc0`: makes slot `index` (0-based, -1 for none) active and answers the result code (module docs).
@@ -711,6 +753,17 @@ impl UserData for Costume {
             u.push_request(ClientRequest::CostumeSave(save_request(c, false)));
             Ok(true)
         });
+    }
+}
+
+/// The `UnlockCostumeItem` confirm button's click (`FUN_14051f440`): asks for the item at the place `GetInventoryId`
+/// gave, and fires `CostumeUnlockResult(itemData, eResult)` with what came of it (`0x14051f4d2`), `UnlockRequested` when
+/// it was sent. The server's answer, 0x0259, fires it again.
+pub(crate) fn unlock_confirmed(lua: &Lua, place: i64) {
+    let Some(u) = units(lua) else { return };
+    let (item, result) = u.request_costume_unlock(&crate::item::data(lua), crate::bag_window::unpacked(place));
+    if let Some(item) = item {
+        u.fire("CostumeUnlockResult", vec![EventArg::Item(item), EventArg::Int(i64::from(result))]);
     }
 }
 

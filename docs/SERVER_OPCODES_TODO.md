@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 202 implemented, 6 partial, 178 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 203 implemented, 6 partial, 177 to do (of 386 client → server opcodes; 339 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -109,7 +109,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0805` | SpellInteractionResult | `C2S` | `verified` | [`0x0805-SpellInteractionResult.md`](../spec/protocol/0x0805-SpellInteractionResult.md) |
 | [ ] | `0x094F` | SpellCastWithServiceToken | `C2S` | `derived` | [`0x094F-SpellCastWithServiceToken.md`](../spec/protocol/0x094F-SpellCastWithServiceToken.md) |
 
-## Items, inventory, vendors and loot  (29/52 done)
+## Items, inventory, vendors and loot  (30/52 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -163,7 +163,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x085A` | RuneSlotClearRequest | `C2S` | `derived` | [`0x085A-RuneSlotClearRequest.md`](../spec/protocol/0x085A-RuneSlotClearRequest.md) |
 | [x] | `0x085B` | InstallRuneIntoSlotRequest | `C2S` | `derived` | [`0x085B-InstallRuneIntoSlotRequest.md`](../spec/protocol/0x085B-InstallRuneIntoSlotRequest.md) |
 | [ ] | `0x085C` | RuneSlotRerollRequest | `C2S` | `derived` | [`0x085C-RuneSlotRerollRequest.md`](../spec/protocol/0x085C-RuneSlotRerollRequest.md) |
-| [ ] | `0x090F` | CostumeUnlockItemFromInventory | `C2S` | `derived` | [`0x090F-CostumeUnlockItemFromInventory.md`](../spec/protocol/0x090F-CostumeUnlockItemFromInventory.md) |
+| [x] | `0x090F` | CostumeUnlockItemFromInventory | `C2S` | `derived` | [`0x090F-CostumeUnlockItemFromInventory.md`](../spec/protocol/0x090F-CostumeUnlockItemFromInventory.md) |
 | [~] | `0x0943` | ItemUseRequest | `C2S` | `verified` | [`0x0943-ItemUseRequest.md`](../spec/protocol/0x0943-ItemUseRequest.md) |
 
 ## Quests, paths, challenges and events  (19/37 done)

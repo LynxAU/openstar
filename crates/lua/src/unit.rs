@@ -854,6 +854,8 @@ pub enum ClientRequest {
     SetCostumeIndex(openstar_wire::SetActiveCostumeIndex),
     /// 0x0255, from `Costume:SaveChanges` (`FUN_140740f60` -> `FUN_14073fe40`).
     CostumeSave(openstar_wire::CostumeSaveRequest),
+    /// 0x090F, from the `UnlockCostumeItem` confirm button (`FUN_14051f440` -> `FUN_1403b8f00`).
+    CostumeUnlock(openstar_wire::CostumeUnlockItemFromInventory),
     /// 0x0857, from `CraftingLib.LearnTradeskill` (`FUN_140593db0`).
     TradeskillLearn(openstar_wire::TradeskillLearn),
     /// 0x084E, from `CraftingLib.PickTradeskillTalent` (`FUN_14059a900`).

@@ -165,6 +165,7 @@ DONE = {
     0x01D4,  # ChatWhisperSend
     0x0255,  # CostumeSaveRequest
     0x0256,  # SetActiveCostumeIndex
+    0x090F,  # CostumeUnlockItemFromInventory
     0x0269,  # RequestCREDDExchangeInfo
     0x0356,  # DialogOpened
     0x035B,  # QuestAccept
