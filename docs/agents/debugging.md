@@ -60,6 +60,19 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `--dump-atlas <race> <sex> <out_dir>` writes the composited skin atlas;
   `--dump-account <email> <password>` logs in to the live server and dumps
   each character's real costume, and whether its customization values give the same one. `OPENSTAR_ATLAS_SKIP=<slot>,...` drops atlas layers.
+  `--dump-costume` also prints where the posed body and each piece lie, at 500 ms of the idle or at `OPENSTAR_DEBUG_T=<ms>`.
+- A figure's skinning, to find which step puts a piece wrong (`scene.rs`): `OPENSTAR_ONLY_SLOT=<ItemSlot id>` draws that
+  piece alone, and `OPENSTAR_ATTACH_WHOLE=1` hangs every piece whole from the body's head bone (id 73) instead of bone by
+  bone. For the shown character, `OPENSTAR_CHAR_IDENTITY=1` skins with identity matrices (the positions as authored),
+  `OPENSTAR_CHAR_BIND=1` with the file's forward bind matrices, and `OPENSTAR_CHAR_POSE_MS=<ms>` holds it at that time of
+  its tracks, where `OPENSTAR_BONE_DEBUG=1` logs the bones that come to lie more than 5 units from the origin.
+  `OPENSTAR_IDLE_SEQ=<ModelSequence id>` has a model idle in that sequence. For every animator,
+  `OPENSTAR_SKIN_FIRSTKEY=1` takes the bind from the bones' first keys and not the file's inverse bind matrices,
+  `OPENSTAR_SKIN_LOCAL=1` takes none, and `OPENSTAR_NO_SCALE=1` leaves the bones' scale tracks out.
+- An M3's layout: `OPENSTAR_M3_FIELDS=1` has the parser print each model's vertex stride and the type and offset of each
+  field. In `vfs_ls` on a model's path, `OPENSTAR_M3_BONEIDS=1` lists the ids its bones have, with the bones of
+  `OPENSTAR_M3_SHOWIDS=<id>,...` in full, and `OPENSTAR_M3_POS=1` prints how its submeshes' indices and its vertices'
+  heights lie.
   `--dump-change-world <email> <password> [<index>]` enters the world with
   that character and prints the decoded 0x00AD WorldEntryPrepare, its World.tbl row
   and the terrain under the spawn. `--dump-spawn <world> <x> <y> <z>` prints
@@ -90,13 +103,14 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   report: `scene pass` is its time on its thread, `scene pass: wait` what the main thread waited for it after the scripts.
   What is changed through a shared reference in the scene is a `Locked` or a `SharedF32` (`scene/shared.rs`), not a
   `RefCell` or a `Cell`: `Scene` must stay `Sync`, which a line at the end of `scene.rs` checks.
-  The pass itself is two lists of commands recorded side by side and run one after the other: the first has the sky's
-  cube, the shadow map, the wind and the ground (`Part::Ground`: the sky, the terrain and the props), the second the
+  The pass itself is two lists of commands recorded side by side and run one after the other: the first has the shadow
+  map, the sky's cube, the wind and the ground (`Part::Ground`: the sky, the terrain and the props), the second the
   units, the clutter and everything translucent. Side by side, the GPU's parts are marked in the second list only, so the first's
-  time (the sky's cube, the shadow map, the ground) is counted with the second's first label; `gpu total` holds either
+  time (the shadow map, the sky's cube, the ground) is counted with the second's first label; `gpu total` holds either
   way, and `OPENSTAR_ONE_THREAD=1` has each part by itself. A setting that replaces what a frame's commands name (the graphics settings, vsync) is applied after the
   frame is handed over, never between its parts.
-  In the ground the props go first, the models by their nearest placement, then the land a tile at a time from the
+  In the ground the props go first, the models by their nearest placement (`OPENSTAR_PROPS_AS_PLACED=1`: in the order
+  they were placed, to compare), then the land a tile at a time from the
   nearest, and the sky last at the far end of the depth, so that what is hidden is not shaded: `OPENSTAR_LAND_FIRST=1`
   and `OPENSTAR_SKY_FIRST=1` give the old order (the land, then the props by model; the sky first with no depth), to
   compare. The sky's cube is rendered at most 30 times a second.
@@ -106,23 +120,21 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   be the same with and without it but for what moves.
 - The frame cap: `video.framerateMax` ends at 180, as in the client, so a profile of anything faster measures the
   cap. `OPENSTAR_NO_FRAME_CAP=1` leaves it out.
-- Hitches: `OPENSTAR_FRAME_SLOW_MS=10` on a run through a town tells what each slow frame was made of. What it
-  found on 2026-12-28, and what is left: the list of placed props is made again when a tile, a building or a
-  sector comes or a tile goes (`places:`, on several threads, some 6 ms in a town; a prop's model that comes is added
-  to it and models let go of are taken out, which made it again each time before); the models let go of every few
-  seconds take 5 ms (`stream: let go`); and the walk's own step now and then
-  takes 5 (`tick: walk`). A streamed model's mesh was one piece of 5 to 10 ms and a figure's of 4 to 14, whatever the
-  frame's budget: they are made on a thread of their own now (`scene/builder.rs`), and the frame only takes them
-  (`stream: take made`, within `play::upload_budget`, a quarter of the last frame's time between 2 and 6 ms).
-  `OPENSTAR_UPLOAD_THREAD=0` makes them on the main thread as they come, to compare: on one run through Thayd at the
-  top preset that was 589 frames over 10 ms against 354, and 2.3 s over that against 1.3. Under the Vulkan
-  validation layers that run reported no use of anything from two threads (2026-12-28, SDK 1.4.370).
+- Hitches: `OPENSTAR_FRAME_SLOW_MS=10` on a run through a town tells what each slow frame was made of. What shows
+  in them: the list of placed props, made again when a tile, a building or a sector comes or a tile goes (`places:`,
+  on several threads, some 6 ms in a town; a prop's model that comes is added to it and models let go of are taken
+  out of it); the models let go of every few seconds (`stream: let go`, 5 ms); a tile's terrain, one piece on the
+  main thread (`stream: scene tile`); and the walk's own step now and then (`tick: walk`, 5 ms).
+  A streamed model, a figure and a creature's held items are made into meshes on a thread of their own
+  (`scene/builder.rs`), and the frame only takes them (`stream: take made`, within `play::upload_budget`, a quarter of
+  the last frame's time between 2 and 6 ms). `OPENSTAR_UPLOAD_THREAD=0` makes them on the main thread as they come, to
+  compare.
 - The Vulkan validation layers (the Vulkan SDK's; nothing of the build needs it): `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`
   has them write to the client's output, each kind of message ten times at most, at about a seventh of the frame rate.
-  Their thread check is on by default.
+  Their thread check is on by default. A run through a town is to report nothing.
 - The mouse in a profile: with the cursor over the world the tick looks for the unit under it (`tick: under the
-  cursor`), and with it outside the window it does not, which moved the frame's time by a quarter from run to run
-  before that was fast. Hold it over the world with `OPENSTAR_MOUSE=<x>,<y>`, as in play.
+  cursor`), and with it outside the window it does not. Hold it over the world with `OPENSTAR_MOUSE=<x>,<y>`, as in
+  play, so that runs compare.
 - Lights: `RUST_LOG=info,lights=debug` tells every five seconds what lights reach the point the camera looks at in the world,
   each with its kind (`spec/rules/model-lights.md` §1), its place and how much of it arrives, and the building's room that
   point and the camera are in. The frame profile logs how many lights are in view and how full the lists of the view's cells are.

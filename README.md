@@ -122,7 +122,7 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
   events, timers and a profiler. It also has the window system that the
   game's form XML and addon Lua drive, and the `Unit` class (vitals, stats,
   cast bar, tagging, crowd control, targets) kept in step with the server.
-- 876 of the client's 1006 Lua library natives, including all 730 the stock
+- 877 of the client's 1006 Lua library natives, including all 730 the stock
   addons call ([`docs/LUA_NATIVES_TODO.md`](docs/LUA_NATIVES_TODO.md)): among
   them abilities and AMPs, groups and matchmaking, chat, friends, mail,
   guilds, housing, crafting, costumes, challenges, achievements, paths, quests
@@ -140,7 +140,7 @@ WildStar install, and it needs a WildStar-compatible server to log in to.
   marketplace and housing need of their objects is not built. The minimap shows no interiors, the store
   lists no offers, chat bubbles are not drawn, and some events the
   addons wait for are never fired.
-- **Most gameplay requests.** 201 of the 386 client→server messages are
+- **Most gameplay requests.** 204 of the 386 client→server messages are
   implemented, and 6 in part
   ([`docs/SERVER_OPCODES_TODO.md`](docs/SERVER_OPCODES_TODO.md)).
 - **Sound.** What units shout and mutter of their own accord, and reverb.
