@@ -1188,14 +1188,16 @@ impl ScenePass<'_> {
                 }
             };
             let before_units = || {
-                // The sky environment cube the scene's lighting reflects.
-                scene.draw_env(first, &frame);
-                mark_first("gpu env cube");
+                // The shadow map first: the sky's draws below bind the lighting's set, which names it, and one made
+                // anew (`Scene::set_shadows`) has no layout until this has drawn it.
                 {
                     let _t = crate::frame_profile::span("  shadow draw");
                     scene.draw_shadows(first, &frame);
                 }
                 mark_first("gpu shadow map");
+                // The sky environment cube the scene's lighting reflects.
+                scene.draw_env(first, &frame);
+                mark_first("gpu env cube");
                 scene.draw_wind(first);
                 mark_first("gpu wind");
                 let _t = crate::frame_profile::span("  scene draw: ground");

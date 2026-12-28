@@ -588,7 +588,8 @@ impl Scene {
         }
         texture_barrier(
             device, cb, depth.0, range, DEPTH_READ, vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL, vk::AccessFlags::empty(),
-            depth_read | depth_write, depth_tests | shading, depth_tests,
+            // As an attachment again: no shader reads it at the depth tests.
+            vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ | depth_write, depth_tests | shading, depth_tests,
         );
     }
 }
