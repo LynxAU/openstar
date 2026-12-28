@@ -1069,8 +1069,13 @@ impl Mover {
         // along the ground (`FUN_1407bb5f0`, its branch for a step): what of the acceleration presses into the slope
         // carries it further across before it comes down again. So the place outruns the velocity on a climb.
         let g = body.ground;
-        if body.grounded && g.y > 1e-3 && across.x * g.x + across.z * g.z < 0.0 {
-            across -= Vec3::new(g.x, 0.0, g.z) * (CLIMB_LEAD * self.gravity * g.y * dt);
+        // It is the climb's, so never more than the move's own way up the slope: a figure that stands, or drifts by a
+        // hair, on rising ground is not carried up it.
+        let level = Vec3::new(g.x, 0.0, g.z);
+        let up = -(across.x * g.x + across.z * g.z);
+        if body.grounded && g.y > 1e-3 && up > 0.0 {
+            let lead = CLIMB_LEAD * self.gravity * g.y * dt;
+            across -= level * lead.min(up / level.length_squared());
         }
         // On the ground the move goes along it (`FUN_1407b8e80` lays the move along the ground): swept level into
         // rising ground it would slide up it and lose `1 - cos²` of its way across, more of it the more frames
@@ -2692,6 +2697,27 @@ mod tests {
             let went = body.position.x - from;
             assert!((went - 6.0 - ahead).abs() < 0.3, "{fps} fps: went {went} of {}", 6.0 + ahead);
         }
+    }
+
+    #[test]
+    fn a_hair_of_a_move_up_a_slope_is_not_carried_further() {
+        // Rising toward +x at 30 degrees: a move of a tenth of a millimetre a frame must not become a creep.
+        let k = 30f32.to_radians().tan();
+        let (a, b) = (Vec3::new(-50.0, -50.0 * k, -50.0), Vec3::new(50.0, 50.0 * k, -50.0));
+        let (c, d) = (Vec3::new(50.0, 50.0 * k, 50.0), Vec3::new(-50.0, -50.0 * k, 50.0));
+        let world = Tris(vec![[a, c, b], [a, d, c]]);
+        let mover = Mover::new(0.4, 1.8);
+        let mut body = Body { position: Vec3::new(0.0, 0.3, 0.0), ..Default::default() };
+        for _ in 0..60 {
+            mover.advance(&mut body, Vec3::ZERO, 1.0 / 60.0, &world);
+        }
+        assert!(body.grounded, "{body:?}");
+        let from = body.position.x;
+        for _ in 0..120 {
+            mover.advance(&mut body, Vec3::new(1e-4, 0.0, 0.0), 1.0 / 60.0, &world);
+        }
+        let went = body.position.x - from;
+        assert!(went < 0.05, "crept {went} m in two seconds");
     }
 
     #[test]

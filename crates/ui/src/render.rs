@@ -299,6 +299,16 @@ impl WindowTree {
             texture: f.texture.clone(),
             src: Rect::new(f.x[0], f.y[0], f.x[5], f.y[5]),
         });
+        if log::log_enabled!(target: "ui::preview", log::Level::Trace) {
+            let mut path = vec![w.name.clone()];
+            let mut up = w.parent;
+            while let Some(p) = up.and_then(|p| self.get(p)) {
+                path.push(p.name.clone());
+                up = p.parent;
+            }
+            path.reverse();
+            log::trace!(target: "ui::preview", "{} at {:?} opacity {opacity:.2} source {:?}", path.join("/"), w.client, c.look.source);
+        }
         let id = crate::costume::PreviewId { tree: self.id(), window: id };
         out.push_clipped(
             Quad {

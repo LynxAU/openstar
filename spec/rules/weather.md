@@ -122,6 +122,10 @@ So a sky without a list does not thin its neighbours' weather, and one that clea
 The skies name 65 different models. Their 111 emitters are 80 of kind 2, the environment particles that fill a box
 around the emitter (`spec/rules/particles.md` §7.4), and 31 of kind 0. All of them are fogged, none follows its emitter
 or inherits its motion, and 41 feel the wind (snow 2, rain 0.1, fireflies 0.04). Four models have meshes of their own.
+`Grass_LightDirectional_GRN.m3`'s is a human figure eight metres off, textured with `Human_M_Skin_01_Color.tex`, and
+sheets of `Art\Dev\BLANK_Grey.tex`: its makers' reference for size and ground, not weather `[data]`. Openstar draws
+no mesh of a weather model, only its particles (**PROVISIONAL**: what in the client keeps them from being drawn was not
+read; the two switches of §3 are the first place to look).
 Four emitters, `Dust_Dirt_BRN`'s and `Mist_Light_BLU`'s among them, have an "on" switch that is always 0, so they never
 spawn as the simulation reads.
 

@@ -11,6 +11,11 @@
 //!
 //! `OPENSTAR_HIDE_WEATHER=1` leaves the weather out, to compare captures.
 //!
+//! Only their particles are drawn. `Grass_LightDirectional_GRN.m3` (Galeras) also holds a human figure with the
+//! human's skin and a plain grey sheet, the makers' reference for size and ground, which showed as a T-posed man
+//! in a dark sheet wherever that sky had a say. **PROVISIONAL**: that the client draws none of these models'
+//! meshes; which of its two switches, if either, sees to that was not read.
+//!
 //! **PROVISIONAL**: that the models stand at the camera (the sky manager's caller was not read); the switches at the
 //! model's vtable `+0x128` and `+0x140`, which the client sets to 1, are not known and do nothing here; that the
 //! particle scale thins every emitter of these models and of the water's motes (it is measured on the snow alone).
@@ -24,7 +29,7 @@ use openstar_vfs::sky::blend::{self, Weights};
 use openstar_vfs::sky::{Sky, MAX_PARTICULATES};
 use openstar_vfs::FileSystem;
 
-use crate::particles::{FxModel, FxSim, FxSims, Layer, StateValue};
+use crate::particles::{FxModel, FxSim, FxSims, Layer};
 use crate::scene::{EffectMeshDraw, FxDraw, View, NO_TINT};
 use crate::spell_fx::{FxLoader, Playing, Slot, SEQ_STAND};
 
@@ -47,8 +52,6 @@ enum Listed {
 struct Playback {
     sky: u32,
     path: Arc<str>,
-    /// What its mesh is drawn under ([`EffectMeshDraw::id`]).
-    id: u64,
     fx: Arc<FxModel>,
     sims: FxSims,
     sequence: Playing,
@@ -60,8 +63,6 @@ struct Playback {
 /// The `sky` of the motes in the water, which are no sky's: they are there whole while the eye is under water.
 const MOTES: u32 = u32::MAX;
 
-/// The first [`EffectMeshDraw::id`] of the weather's meshes, past the spell effects' and missiles'.
-const MESH_IDS: u64 = 1 << 63;
 
 /// The weather around the player.
 pub struct Weather {
@@ -70,7 +71,7 @@ pub struct Weather {
     skies: HashMap<u32, Listed>,
     loader: FxLoader,
     playing: Vec<Playback>,
-    /// Models started so far: their mesh ids and seeds.
+    /// Models started so far: their seeds.
     started: u64,
     /// `particle.envParticleScale` (0..1): how much of its particles the weather spawns.
     pub amount: f32,
@@ -137,7 +138,9 @@ impl Weather {
             p.skin = p.fx.advance(&mut p.sims, dt_ms, &layers, world, None, None, Some(view));
         }
         let particles = self.playing.iter().flat_map(Playback::draws).collect();
-        let meshes = self.playing.iter().filter_map(|p| p.mesh_draw(world)).collect();
+        // No meshes: what the four models with triangles of their own hold is their makers' scenery, not weather
+        // (`spec/rules/weather.md` §5).
+        let meshes = Vec::new();
         (particles, meshes)
     }
 
@@ -188,7 +191,6 @@ impl Weather {
         self.playing.push(Playback {
             sky,
             path: path.clone(),
-            id: MESH_IDS + self.started,
             fx: fx.clone(),
             sims: fx.sims(self.started.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
             sequence: Playing::new(SEQ_STAND, &**fx),
@@ -213,21 +215,6 @@ impl Playback {
             }
         }
         draws
-    }
-
-    /// Its own mesh, `None` for a model without one.
-    fn mesh_draw(&self, world: Mat4) -> Option<EffectMeshDraw> {
-        let root = StateValue { opacity: self.opacity, ..StateValue::DEFAULT };
-        (self.fx.has_mesh() && !self.skin.is_empty()).then(|| EffectMeshDraw { outline: None,
-            id: self.id,
-            path: self.path.clone(),
-            fx: self.fx.clone(),
-            world,
-            skin: self.skin.clone(),
-            states: self.fx.submesh_states(&self.layers(), NO_TINT, root),
-            skins: self.fx.skin_values(&self.layers()),
-            lights: Vec::new(),
-        })
     }
 }
 
