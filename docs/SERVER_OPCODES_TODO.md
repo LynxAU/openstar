@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 203 implemented, 6 partial, 177 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 204 implemented, 6 partial, 176 to do (of 386 client → server opcodes; 339 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -109,7 +109,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0805` | SpellInteractionResult | `C2S` | `verified` | [`0x0805-SpellInteractionResult.md`](../spec/protocol/0x0805-SpellInteractionResult.md) |
 | [ ] | `0x094F` | SpellCastWithServiceToken | `C2S` | `derived` | [`0x094F-SpellCastWithServiceToken.md`](../spec/protocol/0x094F-SpellCastWithServiceToken.md) |
 
-## Items, inventory, vendors and loot  (30/52 done)
+## Items, inventory, vendors and loot  (31/52 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -137,7 +137,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0233` | ClaimPendingItemGroup | `C2S` | `derived` | [`0x0233-ClaimPendingItemGroup.md`](../spec/protocol/0x0233-ClaimPendingItemGroup.md) |
 | [x] | `0x0255` | CostumeSaveRequest | `C2S` | `derived` | [`0x0255-CostumeSaveRequest.md`](../spec/protocol/0x0255-CostumeSaveRequest.md) |
 | [x] | `0x0256` | SetActiveCostumeIndex | `C2S` | `derived` | [`0x0256-SetActiveCostumeIndex.md`](../spec/protocol/0x0256-SetActiveCostumeIndex.md) |
-| [ ] | `0x038B` | CostumeForgetUnlockedItem | `C2S` | `derived` | [`0x038B-CostumeForgetUnlockedItem.md`](../spec/protocol/0x038B-CostumeForgetUnlockedItem.md) |
+| [x] | `0x038B` | CostumeForgetUnlockedItem | `C2S` | `derived` | [`0x038B-CostumeForgetUnlockedItem.md`](../spec/protocol/0x038B-CostumeForgetUnlockedItem.md) |
 | [x] | `0x03ED` | RequestOwnedItemAuctions | `C2S` | `derived` | [`0x03ED-RequestOwnedItemAuctions.md`](../spec/protocol/0x03ED-RequestOwnedItemAuctions.md) |
 | [ ] | `0x03F1` | GiftPendingItemGroupToAccount | `C2S` | `derived` | [`0x03F1-GiftPendingItemGroupToAccount.md`](../spec/protocol/0x03F1-GiftPendingItemGroupToAccount.md) |
 | [ ] | `0x03F2` | GiftPendingItemGroupToCharacter | `C2S` | `derived` | [`0x03F2-GiftPendingItemGroupToCharacter.md`](../spec/protocol/0x03F2-GiftPendingItemGroupToCharacter.md) |

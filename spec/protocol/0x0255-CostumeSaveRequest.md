@@ -16,6 +16,8 @@ Saves changes (imprinted Holo-Wardrobe items, visibility mask, and 3-channel dye
 
 **Where in the flow:** in world (Level 1+ Holo-Wardrobe): sent when Lua calls `Costume:SaveChanges()` (`FUN_140740f60`, `use_service_tokens = 0`) or clicks the dye/costume `ActionConfirmButton` (`FUN_14051fe90`, which also supports `use_service_tokens = 1`).
 
+The button's click itself also fires the event `CostumeSaveResult(scope, index, result)` (`FUN_14051fe90`) `[code]`. Openstar gives `Saving` (13) when it sent the request, and else, without sending, `NotEnoughTokens` (10) or `InsufficientFunds` (11) when the player does not have the price (`FUN_14073faf0`); a costume without changes does nothing. **PROVISIONAL**: that the client checks the changes and the price here, and the codes.
+
 ## Fields in wire order
 
 | # | bits | type | name | meaning |

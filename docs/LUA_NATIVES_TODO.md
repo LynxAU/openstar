@@ -13,7 +13,7 @@
 
 - 877 of 1006 library natives built; 730 of the 730 the stock addons name.
 - 87 of 106 in-game globals built; 63 of the 66 the stock addons name.
-- 725 of 1208 object methods built; 604 of the 893 the stock addons name.
+- 726 of 1208 object methods built; 605 of the 893 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
 
@@ -135,7 +135,6 @@ None.
 | `Game.ItemData:GetAdditiveInfo` | `FUN_14041a270` | 2 | CraftingGrid |
 | `Game.ItemData:GetItemFlavor` | `FUN_1404191e0` | 2 | CraftingGrid |
 | `Game.ItemData:GetSetBonuses` | `FUN_14041b190` | 2 | Runecrafting |
-| `Game.ItemData:IsDeprecated` | `FUN_14041ca70` | 2 | Costumes |
 | `Game.ItemData:IsSoulbound` | `FUN_140418cb0` | 2 | MarketplaceCommodity, Runecrafting |
 | `Game.MailSystem:ReturnToSender` | `FUN_1406b4810` | 2 | Mail |
 | `Game.MatchMakingEntry:GetReward` | `FUN_14073b390` | 2 | MatchMaker |
@@ -2421,7 +2420,7 @@ None.
 | [ ] | `IsTopBidder` | `FUN_1406a2040` | 2 | MarketplaceAuction |
 | [ ] | `Cancel` | `FUN_1406a20c0` | 3 | CustomerSurvey, MarketplaceListings |
 
-### Game.ItemData  (50/79 built)
+### Game.ItemData  (51/79 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2477,7 +2476,7 @@ None.
 | [x] | `IsEquippable` | `FUN_140417f60` | 18 | Challenges, CommDisplay, Contracts, Dialog, Inventory, LootConfirm, +5 |
 | [ ] | `IsDestroyOnLogout` | `FUN_14041cfa0` |  |  |
 | [ ] | `IsDestroyOnZone` | `FUN_14041d000` |  |  |
-| [ ] | `IsDeprecated` | `FUN_14041ca70` | 2 | Costumes |
+| [x] | `IsDeprecated` | `FUN_14041ca70` | 2 | Costumes |
 | [ ] | `IsSoulbound` | `FUN_140418cb0` | 2 | MarketplaceCommodity, Runecrafting |
 | [x] | `IsAlwaysTradeable` | `FUN_14041cad0` | 9 | GuildBank, Mail, ToolTips, Trading |
 | [ ] | `IsTradeableTo` | `FUN_14041cb40` | 1 | Trading |

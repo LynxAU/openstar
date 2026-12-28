@@ -88,7 +88,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
   screen, written into the UI's draw list. The host gives it the world through `FloaterStage`.
 - `commodity_order`: The `Game.CommodityOrder` object, its tax and count cap, the owned orders from 0x064C and the 0x0093 cancel request.
 - `communicator`: The communicator's messages from 0x0757 and `CommunicatorLib`, with the triggers that offer them by zone, level, reputation and quests.
-- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService` and `UnlockCostumeItem` types.
+- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types.
 - `content_finder`: `ContentFinderLib.GetSuggestedContent`'s PvE and PvP suggestions over `MatchingGameMap.tbl` / `MatchingGameType.tbl` and its suggested quest from the episodes, the `Game.MatchMakingEntry` object with `GetInfo`, and `MatchMakingEntry.is`.
 - `contracts`: `ContractsLib`'s contract limit from reward property 37, its per-type contract lists and the contract-board check.
 - `costume`: `CostumesLib`'s active slot, slot count and maximum, `SetCostumeIndex` with its 0x0256 request and cooldown, and the Holo-Wardrobe's unlocked items from 0x025A / 0x0259 / 0x0258.

@@ -31,7 +31,8 @@
 //! ([`Units::set_costume_items`]); without it nothing is kept.
 //!
 //! The `UnlockCostumeItem` confirm button asks for an unlock with 0x090F (`FUN_14051f440` -> `FUN_1403b8f00`,
-//! [`unlock_confirmed`]).
+//! [`unlock_confirmed`]), and `ForgetCostumeItem` to forget an unlocked one with 0x038B (`FUN_14051fa40` ->
+//! `FUN_1403b90b0`, [`forget_confirmed`]).
 //!
 //! The costume records: 0x00D9 CostumeList (`FUN_1403cc270`) and 0x00D8 CostumeUpdate (`FUN_1403cc360`) store each
 //! `CostumeRecord` by scope, 0 into the 12 character costumes (`world + 0x578`, stride 0x48), 1 into the 5
@@ -60,8 +61,10 @@
 //! `GetActiveMannequinCostume` (`0x140763b90`) is nil unless a housing mannequin is being dressed
 //! (`DAT_140c4df28`, whose costume index at `+0x64` is not 0xffff); then it pushes that mannequin's costume
 //! (`FUN_1407402b0(L, index, 1, mannequin + 0x58)`). Only the housing code sets the mannequin
-//! (`0x1403a78c8`), and housing decor is not built, so it is always nil here. Not yet: the paid save through the
-//! `ActionConfirmButton` (`FUN_14051fe90`).
+//! (`0x1403a78c8`), and housing decor is not built, so it is always nil here.
+//!
+//! The `SaveCostumeChanges` confirm button (`FUN_14051fe90`, [`save_confirmed`]) saves a `Game.Costume`'s changes whatever
+//! they cost, in credits or Service Tokens.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -87,13 +90,22 @@ const UNLOCK_LIMIT_ENTITLEMENT: u32 = 0x24;
 const BUCKETS: usize = 7;
 /// `GameFormula` row whose `dataint0` is what unlocking an item costs for each of its levels (0x4b4).
 const UNLOCK_COST_FORMULA: u32 = 1204;
-/// The `CostumesLib.CostumeUnlockResult` codes the client itself answers an unlock with (`FUN_1403b8f00`).
+/// The `CostumesLib.CostumeUnlockResult` codes the client itself answers an unlock (`FUN_1403b8f00`) and a forget
+/// (`FUN_1403b90b0`) with.
 mod unlock {
     pub const ALREADY_KNOWN: u32 = 1;
     pub const OUT_OF_SPACE: u32 = 2;
     pub const INSUFFICIENT_CREDITS: u32 = 7;
+    pub const ITEM_NOT_KNOWN: u32 = 9;
     pub const REQUESTED: u32 = 10;
+    pub const FORGET_REQUESTED: u32 = 11;
     pub const INVALID_ITEM: u32 = 12;
+}
+/// The `CostumesLib.CostumeSaveResult` codes the client itself answers a save with (`FUN_14051fe90`).
+mod save {
+    pub const NOT_ENOUGH_TOKENS: u32 = 10;
+    pub const INSUFFICIENT_FUNDS: u32 = 11;
+    pub const SAVING: u32 = 13;
 }
 /// An `Item2` row with no costume slot.
 const NO_BUCKET: u8 = u8::MAX;
@@ -181,6 +193,32 @@ impl Units {
             }
         };
         (Some(item), result)
+    }
+
+    /// `FUN_1403b90b0`: asks the server to forget the unlocked `item` with 0x038B, if it is unlocked. The result code,
+    /// **PROVISIONAL**: the ones `CostumeUnlockResult` names for the two cases.
+    fn request_costume_forget(&self, item: u32) -> u32 {
+        if !self.costume_item_unlocked(item) {
+            return unlock::ITEM_NOT_KNOWN;
+        }
+        self.push_request(ClientRequest::CostumeForget(openstar_wire::CostumeForgetUnlockedItem { item_id: item }));
+        unlock::FORGET_REQUESTED
+    }
+
+    /// Asks the server to save `c`'s changes with 0x0255 (`FUN_14073fe40`), if the player has their price in credits or
+    /// Service Tokens. The result code, `None` for a costume without changes.
+    ///
+    /// **PROVISIONAL**: that the client looks at the changes and the price here (the stock addon disables the button for
+    /// both), and the codes, the ones `CostumeSaveResult` names for these cases.
+    fn request_costume_save(&self, data: &ItemData, c: &Costume, tokens: bool) -> Option<u32> {
+        if !c.changed {
+            return None;
+        }
+        if !self.costume_cost(data, c, tokens).can_afford(&self.wallet()) {
+            return Some(if tokens { save::NOT_ENOUGH_TOKENS } else { save::INSUFFICIENT_FUNDS });
+        }
+        self.push_request(ClientRequest::CostumeSave(save_request(c, tokens)));
+        Some(save::SAVING)
     }
 
     /// `FUN_1403b8dc0`: makes slot `index` (0-based, -1 for none) active and answers the result code (module docs).
@@ -610,7 +648,7 @@ pub(crate) fn to_integer(lua: &Lua, v: &Value) -> i64 {
     }
 }
 
-fn costume_of(v: &Value) -> Option<Costume> {
+pub(crate) fn costume_of(v: &Value) -> Option<Costume> {
     let Value::UserData(ud) = v else { return None };
     ud.borrow::<Costume>().ok().map(|c| c.clone())
 }
@@ -743,8 +781,7 @@ impl UserData for Costume {
                 None => crate::money::Money::credits(0),
             })
         });
-        // FUN_140740f60: free changes only; the paid path is the `ActionConfirmButton` (`FUN_14051fe90`), not
-        // built here.
+        // FUN_140740f60: free changes only; the paid path is the `ActionConfirmButton` ([`save_confirmed`]).
         m.add_method("SaveChanges", |lua, c, ()| {
             let Some(u) = units(lua) else { return Ok(false) };
             if !c.changed || u.costume_cost(&crate::item::data(lua), c, false).amount > 0 {
@@ -764,6 +801,27 @@ pub(crate) fn unlock_confirmed(lua: &Lua, place: i64) {
     let (item, result) = u.request_costume_unlock(&crate::item::data(lua), crate::bag_window::unpacked(place));
     if let Some(item) = item {
         u.fire("CostumeUnlockResult", vec![EventArg::Item(item), EventArg::Int(i64::from(result))]);
+    }
+}
+
+/// The `ForgetCostumeItem` confirm button's click (`FUN_14051fa40`): asks for `item` to be forgotten and fires
+/// `CostumeForgetResult(itemData, eResult)` with what came of it (`0x14051fa50`), `ForgetRequested` when it was sent. The
+/// server's answer, 0x0259, fires it again. Nothing fires for an id with no `Item2` row.
+pub(crate) fn forget_confirmed(lua: &Lua, item: i64) {
+    let (Some(u), Ok(item)) = (units(lua), u32::try_from(item)) else { return };
+    if crate::item::data(lua).items.contains_key(&item) {
+        let result = u.request_costume_forget(item);
+        u.fire("CostumeForgetResult", vec![EventArg::Item(item), EventArg::Int(i64::from(result))]);
+    }
+}
+
+/// The `SaveCostumeChanges` confirm button's click (`FUN_14051fe90`): asks for `c`'s changes to be saved and fires
+/// `CostumeSaveResult(scope, index, result)`, `Saving` when it was sent. The server's answer, 0x0257, fires it again.
+pub(crate) fn save_confirmed(lua: &Lua, c: &Costume, tokens: bool) {
+    let Some(u) = units(lua) else { return };
+    if let Some(result) = u.request_costume_save(&crate::item::data(lua), c, tokens) {
+        let args = [i64::from(c.kind), i64::from(c.index), i64::from(result)];
+        u.fire("CostumeSaveResult", args.map(EventArg::Int).to_vec());
     }
 }
 
