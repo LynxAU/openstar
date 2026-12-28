@@ -1535,16 +1535,35 @@ impl WorldSession {
         self.cursor = Some((f64::from(at.0), f64::from(at.1)));
     }
 
+    /// The mouse moved by `(dx, dy)` counts, as the device reports it: the camera's drag while a mouse look holds
+    /// the cursor.
+    ///
+    /// A deviation, kept on purpose: the client measures the held cursor's own movement (it captures the mouse,
+    /// `FUN_1404d7830`). Ours is put back by the window, and telling the put-back's move from the mouse's own
+    /// ([`crate::world_input::CursorTrack`]) is a guess that fails when the mouse turns back within a frame, which
+    /// at a low frame rate made a quick left and right swing stutter. The device's movement has no such gap. It is
+    /// the cursor's at the system's default pointer speed with its acceleration off, and differs from it otherwise.
+    pub fn mouse_motion(&mut self, dx: f32, dy: f32) {
+        if self.dragging && self.focused && (dx, dy) != (0.0, 0.0) {
+            self.camera.drag(dx, dy);
+        }
+    }
+
     /// The cursor, for the camera drag. Returns whether the event was used.
     pub fn window_event(&mut self, event: &WindowEvent) -> bool {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let now = (position.x, position.y);
                 let (dx, dy) = self.cursor_track.moved(now);
-                if self.dragging && (dx, dy) != (0.0, 0.0) {
+                // With the focus the mouse's own movement turns the camera ([`Self::mouse_motion`]); the cursor's does
+                // only in a window without it, whose cursor a script moves (`OPENSTAR_DRIVEN`).
+                if self.dragging && !self.focused && (dx, dy) != (0.0, 0.0) {
                     self.camera.drag(dx, dy);
                 }
-                self.cursor = Some(now);
+                // A held cursor counts as where it was taken from: the window keeps it elsewhere meanwhile.
+                if !(self.dragging && self.focused && self.cursor_hold.is_some()) {
+                    self.cursor = Some(now);
+                }
                 true
             }
             // Every key and button is let go with no action going up (`KeyBindings::release_all`).
@@ -1557,6 +1576,11 @@ impl WorldSession {
             }
             _ => false,
         }
+    }
+
+    /// Where the cursor was when the mouse look that holds it took it.
+    pub fn cursor_held_at(&self) -> Option<(f64, f64)> {
+        self.cursor_hold
     }
 
     /// Where the held cursor is to be put back, when a mouse look has taken it off its place, so it never meets the

@@ -293,6 +293,10 @@ struct App {
     world_input: world_input::WorldInput,
     /// The cursor is hidden while a mouse look holds it.
     cursor_hidden: bool,
+    /// The cursor is kept inside the window while a mouse look holds it.
+    cursor_confined: bool,
+    /// Where the cursor was when a mouse look took it, to put it back there when the look lets go.
+    cursor_home: Option<(f64, f64)>,
     /// The game's cursors, one of which the window has.
     cursors: cursor::Cursors,
     /// `OPENSTAR_AUTO_LOGIN=<character index or name>`: log in with
@@ -385,6 +389,8 @@ impl App {
             tables_load,
             world_input: world_input::WorldInput::new(),
             cursor_hidden: false,
+            cursor_confined: false,
+            cursor_home: None,
             cursors: cursor::Cursors::default(),
             auto_login: None,
             auto_enter: None,
@@ -925,6 +931,32 @@ impl App {
         if hide_cursor != self.cursor_hidden {
             window.set_cursor_visible(!hide_cursor);
             self.cursor_hidden = hide_cursor;
+        }
+        // A mouse look captures the mouse (`FUN_1404d7830`): the held cursor must not leave the window, where its
+        // movement would no longer be heard. winit keeps a hidden, confined cursor at the middle of the window, so the
+        // place it was taken from is kept here and the cursor put back there when the look lets go.
+        let held_at = self.world.as_ref().filter(|s| s.mouse_captured()).map(|s| s.cursor_held_at());
+        let confine = held_at.is_some();
+        if let Some(Some(at)) = held_at {
+            self.cursor_home.get_or_insert(at);
+        }
+        if confine != self.cursor_confined {
+            let mode = if confine { winit::window::CursorGrabMode::Confined } else { winit::window::CursorGrabMode::None };
+            match window.set_cursor_grab(mode) {
+                Ok(()) => self.cursor_confined = confine,
+                Err(e) => log::debug!("cursor grab {mode:?}: {e}"),
+            }
+        }
+        if !confine {
+            // Not in a window that lost the focus: the cursor is another program's by then.
+            if let Some(at) = self.cursor_home.take().filter(|_| window.has_focus()) {
+                if window.set_cursor_position(winit::dpi::PhysicalPosition::new(at.0, at.1)).is_ok() {
+                    if let Some(session) = self.world.as_mut() {
+                        session.cursor_put_back(at);
+                    }
+                    self.world_input.cursor_put_back(at);
+                }
+            }
         }
 
         // TEMP(fps-title): FPS in the title bar, refreshed once a second; delete later.
@@ -1558,6 +1590,18 @@ impl ApplicationHandler for App {
         self.egui_state = Some(egui_state);
     }
 
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        // The mouse's own movement, for the camera while a mouse look holds the cursor.
+        if let (winit::event::DeviceEvent::MouseMotion { delta }, Some(session)) = (event, self.world.as_mut()) {
+            session.mouse_motion(delta.0 as f32, delta.1 as f32);
+        }
+    }
+
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -1638,7 +1682,9 @@ impl ApplicationHandler for App {
                         world_action(ev, session, game, &mut self.lua, self.world_input.now_ms());
                     }
                 }
-                if let (Some(at), Some(window)) = (session.cursor_strayed(), self.window.as_ref()) {
+                // A confined cursor is kept in its place by the window.
+                let strayed = session.cursor_strayed().filter(|_| !self.cursor_confined);
+                if let (Some(at), Some(window)) = (strayed, self.window.as_ref()) {
                     if window.set_cursor_position(winit::dpi::PhysicalPosition::new(at.0, at.1)).is_ok() {
                         session.cursor_put_back(at);
                         self.world_input.cursor_put_back(at);
@@ -1674,11 +1720,15 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorEntered { .. } | WindowEvent::CursorLeft { .. } => self.cursors.forget(),
             WindowEvent::Focused(focused) => {
+                // The system lets a confined cursor go with the focus: confine it anew when the focus is back.
+                self.cursor_confined = false;
                 if let Some(sound) = self.sound.as_mut() {
                     sound.set_focused(focused);
                 }
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                // The confinement is to the window's old place.
+                self.cursor_confined = false;
                 if let (Some(video), Some(window)) = (self.video.as_ref(), self.window.as_ref()) {
                     video.record_window(window, self.lua.cvars());
                 }
