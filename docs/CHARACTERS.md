@@ -155,9 +155,20 @@ The fields that matter for body pieces:
   - `+0x26` (`u16`): a rank, 0 on the bodies (5 on Aurin M's scalp and one head part of Mechari M and Chua), mostly 20 on
     gear. A part of the body that ranks above the piece's stays: only Chua's head (5, with `+0x24` set, against the faces' 3).
 
-  This is read off the files, not the binary, and so **PROVISIONAL**, as is that the piece wins at equal rank. Not built: the
-  rank must also settle two pieces that have the same part (a chest's sleeves and the gloves, a helmet and the hair, boots
-  and pants, which share the parts 97 and 100 that no body has). We draw both.
+  This is read off the files, not the binary, and so **PROVISIONAL**, as is that the piece wins at equal rank.
+- **Which of two worn parts shows.** Of the submeshes of one part among all that is worn, those of the highest rank are
+  drawn (`costume::hide_outranked`, `Submesh::outranks`); one with `+0x24` set hides none. The hair shows how it is meant:
+  a hairstyle's scalp (81) is there three times, whole at rank 5 with no geoset, and cut for a hat at rank 20 under the
+  `ModelMesh` keys 124 `Hat_Hair01` and 125 `Hat_Hair02` (174 of the 180 or so hair models). So:
+  - a closed helmet, which has a scalp of its own (241 of the 383 head displays with a model at rank 20, others at 10 to
+    30), hides the hair;
+  - a hat whose `ItemDisplay.modelMeshId00..03` name 124 (53 of them, 38 with no scalp of their own) switches on the cut
+    hair, which hides the whole hair. 125 is named by one test display alone;
+  - goggles and other open headgear (76), with neither, leave the hair whole.
+
+  **PROVISIONAL**, read off the files as well: that the submeshes of one piece are held against each other in the same way
+  (the hair needs it; some 80 pieces have a part twice at two ranks with no geoset, and lose the lower), and that both are
+  drawn at equal rank (9 hats with 124 have a scalp at 20 too; a chest's sleeves and the gloves).
 - **Underwear.** `Race.tbl` `itemDisplayIdUnderwear{LegsMale,LegsFemale,ChestFemale}`, composited as masked `Skin_Body`
   layers (`costume::underwear_visuals`). Mordesh M and Draken M have none in the table (Mordesh M's shorts are part of its
   base skin). It is left out where legs or chest gear is worn (**PROVISIONAL**: the client's rule is not traced).
@@ -251,9 +262,8 @@ the units' behaviour are in the GitHub issues.
   around them (`spec/rules/model-lights.md`).
 - **The Mordesh's glass** (blend 7) is drawn as the client's for the PreGame figures alone (`spec/rules/model-lights.md`
   §5, §7).
-- **Two pieces with the same part** (a helmet over the hair, gloves over a chest's sleeves) are both drawn, and the lower
-  one can show through as the body did ([#709](https://github.com/TheResinger/openstar/issues/709), cured for the body):
-  "Which parts of the body show" above has the rank that ought to settle it.
+- **Two pieces with the same part at the same rank** (some gloves over a chest's sleeves) are both drawn, and the lower one
+  can show through as the body did ([#709](https://github.com/TheResinger/openstar/issues/709), cured for the body).
 - **The face does not move**: only the neck and head bones it shares with the body follow the body's animation.
 - NPCs: boots and hats whose model path does not resolve ([#558](https://github.com/TheResinger/openstar/issues/558)),
   and outfit colours that are missing ([#552](https://github.com/TheResinger/openstar/issues/552)).
