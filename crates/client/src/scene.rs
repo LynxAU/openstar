@@ -2634,6 +2634,14 @@ impl Scene {
             // translucent surfaces land over all the opaque ones.
             let frustum = Frustum::new(view_proj);
             let mut bound = Bound::default();
+            // Each item's per-submesh draws, looked up once: searching the list for every item in every pass was a
+            // million comparisons a frame in a town.
+            let mut submeshes_of: Vec<Option<&ItemDraw>> = vec![None; frame.items.len()];
+            for d in frame.submeshes.iter().rev() {
+                if let Some(slot) = submeshes_of.get_mut(d.item) {
+                    *slot = Some(d);
+                }
+            }
             for blend in Blend::DRAW_ORDER {
                 if blend == Blend::Alpha && part.has(false, false) && part != Part::Overlay {
                     self.draw_faded(cb, &mut bound, frame, &placed);
@@ -2653,7 +2661,17 @@ impl Scene {
                         }
                         continue;
                     }
-                    let submeshes = frame.submeshes.iter().find(|d| d.item == item);
+                    // Most items have nothing to draw in the blended passes.
+                    let none = match blend {
+                        Blend::Opaque => false,
+                        Blend::Alpha => mesh.alpha_draws.is_empty() && submeshes_of[item].is_none() && mesh.tint.w >= 254.0 / 255.0,
+                        Blend::Additive => mesh.additive_draws.is_empty(),
+                        Blend::Modulate => mesh.modulate_draws.is_empty(),
+                    };
+                    if none {
+                        continue;
+                    }
+                    let submeshes = submeshes_of[item];
                     let item = item as u32;
                     self.draw_mesh(
                         cb, &mut bound, mesh, mvp, Some((eye, forward)), LEGACY_LIGHT, false, cull, blend, item, skin,
@@ -2683,7 +2701,29 @@ impl Scene {
             let window = self.updated_ms as u64 / 5000;
             if crate::frame_profile::enabled() && LOGGED.swap(window, std::sync::atomic::Ordering::Relaxed) != window {
                 let (items, Bound { draws, triangles, .. }) = (frame.items.len(), &bound);
-                log::info!(target: "perf", "scene draw ({part:?}): {items} items, {draws} draws, {triangles} triangles");
+                // How many of the items share their mesh with another, and what one draw for each mesh's uses would
+                // leave: what instancing has to gain.
+                let mut uses: HashMap<*const Mesh, (usize, usize)> = HashMap::new();
+                for &(mesh, _, _, skin) in &frame.items {
+                    let each = mesh.opaque_draws.len() + mesh.alpha_draws.len() + mesh.additive_draws.len() + mesh.modulate_draws.len();
+                    let key = if skin.is_some() || mesh.terrain { std::ptr::null() } else { mesh as *const Mesh };
+                    let e = uses.entry(key).or_insert((0, each));
+                    e.0 += 1;
+                }
+                let (mut skinned, mut plain) = (0usize, 0usize);
+                for &(mesh, _, _, skin) in &frame.items {
+                    let each = mesh.opaque_draws.len() + mesh.alpha_draws.len() + mesh.additive_draws.len() + mesh.modulate_draws.len();
+                    if skin.is_some() { skinned += each } else if !mesh.terrain { plain += each }
+                }
+                log::info!(target: "perf", "scene draw: {skinned} draws of skinned items, {plain} of plain ones");
+                let alone = uses.remove(&std::ptr::null()).map_or(0, |u| u.0);
+                let shared: usize = uses.values().filter(|u| u.0 > 1).map(|u| u.0).sum();
+                let instanced: usize = uses.values().map(|u| u.1).sum();
+                log::info!(
+                    target: "perf",
+                    "scene draw ({part:?}): {items} items, {draws} draws, {triangles} triangles; {} meshes without a skin, {shared} items share one, {alone} skinned or terrain, {instanced} draws if each mesh were drawn once",
+                    uses.len(),
+                );
             }
         }
     }
@@ -3426,6 +3466,52 @@ impl Drop for Scene {
 
 // --- mesh / skybox construction ----------------------------------------------
 
+/// `model`'s indices counting from the mesh's first vertex, where the file's count from each submesh's own
+/// (`start_vertex`). `None` where two submeshes share indices, which then cannot be told apart.
+fn rebased_indices(model: &Model) -> Option<Vec<u32>> {
+    let mut indices = model.indices.clone();
+    let mut taken = vec![false; indices.len()];
+    for sm in &model.submeshes {
+        let range = sm.start_index as usize..(sm.start_index + sm.index_count) as usize;
+        for (i, taken) in indices.get_mut(range.clone())?.iter_mut().zip(taken.get_mut(range)?) {
+            if std::mem::replace(taken, true) {
+                return None;
+            }
+            *i += sm.start_vertex;
+        }
+    }
+    Some(indices)
+}
+
+/// Join the draws that follow one another in the index buffer and are drawn alike into one each.
+///
+/// A figure is some thirty submeshes, its body cut into the parts a costume can hide and each piece of the costume
+/// into its own, nearly all of them with one of a few materials: a draw for each made three quarters of a town's
+/// draws. The order is kept, so what blends still blends as it did.
+fn merge_draws(draws: &mut Vec<DrawCall>) {
+    let alike = |a: &DrawCall, b: &DrawCall| {
+        a.first_index + a.index_count == b.first_index
+            && a.vertex_offset == b.vertex_offset
+            && a.descriptor_set == b.descriptor_set
+            && a.material_set == b.material_set
+            && a.params == b.params
+            && a.glow == b.glow
+            && a.uv_scale == b.uv_scale
+            && a.two_sided == b.two_sided
+            && a.layered == b.layered
+            && a.decal == b.decal
+            && a.skin == b.skin
+    };
+    let mut merged: Vec<DrawCall> = Vec::with_capacity(draws.len());
+    for d in draws.drain(..) {
+        match merged.last_mut().filter(|last| alike(last, &d)) {
+            Some(last) => last.index_count += d.index_count,
+            None => merged.push(d),
+        }
+    }
+    *draws = merged;
+}
+
 /// The scene-wide layouts, sampler and fallback sets a mesh build draws on.
 #[derive(Clone, Copy)]
 struct SharedSets {
@@ -3499,9 +3585,14 @@ fn build_mesh(
         device, allocator, command_pool, bytemuck_cast(&vertices), vk::BufferUsageFlags::VERTEX_BUFFER,
         "mesh.vertices",
     )?);
+    // A figure's indices are uploaded counting from the mesh's first vertex, not each submesh's own, so that
+    // submeshes that follow one another with one material can go out as one draw ([`merge_draws`]).
+    let figure = atlas_set.is_some() && !matches!(layered, LayeredMaterials::Effect);
+    let rebased = if figure { rebased_indices(model) } else { None };
+    let vertex_offset = |sm: &openstar_vfs::m3::Submesh| if rebased.is_some() { 0 } else { sm.start_vertex as i32 };
     making.buffers.push(device_buffer(
-        device, allocator, command_pool, bytemuck_cast(&model.indices), vk::BufferUsageFlags::INDEX_BUFFER,
-        "mesh.indices",
+        device, allocator, command_pool, bytemuck_cast(rebased.as_deref().unwrap_or(&model.indices)),
+        vk::BufferUsageFlags::INDEX_BUFFER, "mesh.indices",
     )?);
 
     let lacks = std::cell::Cell::new(false);
@@ -3607,7 +3698,7 @@ fn build_mesh(
             hidden_draws.push(DrawCall {
                 first_index: sm.start_index,
                 index_count: sm.index_count,
-                vertex_offset: sm.start_vertex as i32,
+                vertex_offset: vertex_offset(sm),
                 descriptor_set: white_set,
                 params: [0.0; 4],
                 glow: [0.0; 2],
@@ -3701,7 +3792,7 @@ fn build_mesh(
                 let draw = DrawCall {
                     first_index: sm.start_index,
                     index_count: sm.index_count,
-                    vertex_offset: sm.start_vertex as i32,
+                    vertex_offset: vertex_offset(sm),
                     descriptor_set: white_set,
                     params: [0.0; 4],
                     glow: [0.0; 2],
@@ -3777,7 +3868,7 @@ fn build_mesh(
         let draw = DrawCall {
             first_index: sm.start_index,
             index_count: sm.index_count,
-            vertex_offset: sm.start_vertex as i32,
+            vertex_offset: vertex_offset(sm),
             descriptor_set: set,
             params: [
                 cutoff,
@@ -3818,11 +3909,26 @@ fn build_mesh(
         };
         let constants = buffer.buffer;
         making.buffers.push(buffer);
+        // Submeshes with the same constants and maps share a set, but where a texture animation rewrites the
+        // constants: each of those keeps its own.
+        let animated: std::collections::HashSet<usize> =
+            texture_animators.iter().map(|a| a.offset - a.offset % MATERIAL_UNIFORM_STRIDE).collect();
+        let mut sets_by_material: HashMap<(&[u8], [vk::ImageView; MATERIAL_VIEWS]), vk::DescriptorSet> = HashMap::new();
         for (blend, index, views, offset) in layered_draws {
-            let set = allocate_material_set(
-                device, descriptor_pool, shared.material_set_layout, constants,
-                offset as vk::DeviceSize, views,
-            )?;
+            let key = (&uniforms[offset..offset + MATERIAL_UNIFORM_STRIDE], views);
+            let set = match sets_by_material.get(&key).filter(|_| rebased.is_some() && !animated.contains(&offset)) {
+                Some(&set) => set,
+                None => {
+                    let set = allocate_material_set(
+                        device, descriptor_pool, shared.material_set_layout, constants,
+                        offset as vk::DeviceSize, views,
+                    )?;
+                    if !animated.contains(&offset) {
+                        sets_by_material.insert(key, set);
+                    }
+                    set
+                }
+            };
             let list = match blend {
                 Blend::Opaque => &mut opaque_draws,
                 Blend::Alpha => &mut alpha_draws,
@@ -3834,6 +3940,11 @@ fn build_mesh(
     }
 
     let shadow_draws = shadow_pass::model_casters(model, &opaque_draws, &alpha_draws, &hidden_draws);
+    if rebased.is_some() {
+        for draws in [&mut opaque_draws, &mut alpha_draws, &mut additive_draws, &mut modulate_draws] {
+            merge_draws(draws);
+        }
+    }
     let anchor = (Vec3::from_array(model.aabb_min) + Vec3::from_array(model.aabb_max)) * 0.5;
 
     // Skinned meshes own a skin buffer sized to their pose; static meshes share
@@ -6322,6 +6433,23 @@ mod tests {
         assert_eq!(m.combine, [1.0, 0.0, 3.0 + 4.0, 0.0]);
         assert_eq!((m.uv_scale[0], m.height_scale[0], m.height_offset[0]), (0.125, 3.0, 1.0));
         assert_eq!((m.glow_colour[0], m.glow_colour[2]), ([0.0; 4], [0.1, 0.2, 0.3, 0.4]));
+    }
+
+    #[test]
+    fn draws_that_follow_one_another_alike_become_one() {
+        use vk::Handle;
+        let (a, b) = (vk::DescriptorSet::from_raw(1), vk::DescriptorSet::from_raw(2));
+        let part = |first_index: u32, material_set| DrawCall {
+            first_index, index_count: 6, vertex_offset: 0, descriptor_set: a, params: [0.0; 4], glow: [0.0; 2],
+            uv_scale: 1.0, two_sided: false, material_set, layered: true, submesh: 0,
+            decal: false, skin: None,
+        };
+        // Two with one material, a third with another, a fourth of the first's again, and one after a gap that a
+        // hidden part left.
+        let mut draws = vec![part(0, a), part(6, a), part(12, b), part(18, a), part(30, a)];
+        merge_draws(&mut draws);
+        let ranges: Vec<(u32, u32)> = draws.iter().map(|d| (d.first_index, d.index_count)).collect();
+        assert_eq!(ranges, [(0, 12), (12, 6), (18, 6), (30, 6)]);
     }
 
     #[test]
