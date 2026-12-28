@@ -49,7 +49,8 @@
 //!   1..6 or 20 (buckets 0..6); any other is invalid. `GetId` (`FUN_140740430`) is the index plus 1;
 //!   `GetSlotItem` / `GetSlotItemIcon` / `IsSlotVisible` / `GetSlotDyes` read the working copy; `SetSlotItem`
 //!   (`FUN_140740a40`) takes an inventory id first (`v >> 8`, `v & 0xff`), else a non-negative item id, else
-//!   clears the slot, and needs the item's `ItemSlot` to be `eSlot` and the item unlocked; `SetSlotVisible`,
+//!   clears the slot, and needs the item's `ItemSlot` to be `eSlot` and the item unlocked (an item it puts in is
+//!   shown, **PROVISIONAL**); `SetSlotVisible`,
 //!   `SetSlotDyes`, `HasChanges`, `DiscardChanges`, `GetCostOfChanges` (`FUN_14073faf0`, the dye cost
 //!   `FUN_14070c8c0`) and `SaveChanges` (`FUN_140740f60`, 0x0255 when the change is free) as their docs say.
 //!   `Costume.is` (`0x14073f300`) is [`CostumeLib`].
@@ -378,7 +379,7 @@ const SERVICE_TOKENS: i32 = 9;
 
 /// One saved costume (`world + 0x578 + index * 0x48`): the record 0x00D9 / 0x00D8 carry
 /// (`spec/protocol/_STRUCTS.md` `CostumeRecord`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CostumeRecord {
     /// `+0x00..+0x18`: the slots' `Item2` ids, 0 for none.
     pub items: [u32; COSTUME_SLOTS_PER_COSTUME],
@@ -386,6 +387,15 @@ pub struct CostumeRecord {
     pub dyes: [u32; COSTUME_SLOTS_PER_COSTUME],
     /// `+0x38`: the visibility mask, bit per slot.
     pub mask: u32,
+}
+
+/// A record the server has not sent. **PROVISIONAL**: empty with every slot shown, as `FUN_14073f5c0` begins a costume;
+/// what `world + 0x578` begins with is not read. With nothing shown the stock Costumes addon would save a new costume's
+/// pieces hidden: it never calls `SetSlotVisible` for one that is picked, and the weapon has no button for it.
+impl Default for CostumeRecord {
+    fn default() -> CostumeRecord {
+        CostumeRecord { items: Default::default(), dyes: Default::default(), mask: u32::MAX }
+    }
 }
 
 /// A `DyeColorRamp.tbl` row as `Game.Costume` reads it.
@@ -467,8 +477,8 @@ impl Units {
         }
     }
 
-    /// `FUN_1407402b0`'s record: type 0 the costumes, type 1 the mannequins. **PROVISIONAL**: a record the server
-    /// has not sent reads as zeroes.
+    /// `FUN_1407402b0`'s record: type 0 the costumes, type 1 the mannequins. A record the server has
+    /// not sent is [`CostumeRecord::default`].
     pub fn costume_record(&self, index: i32, kind: u32) -> Option<CostumeRecord> {
         let index = usize::try_from(index).ok()?;
         let w = self.wardrobe.borrow();
@@ -727,6 +737,9 @@ impl UserData for Costume {
                     if !u.wardrobe.borrow().unlocked[i].contains(&def.id) {
                         return Ok(false);
                     }
+                    // **PROVISIONAL**: picking an item shows its slot. The stock Costumes addon only checks the slot's button
+                    // then (`OnPreviewBtnChecked`), and shows the item on the figure.
+                    c.mask |= 1 << i;
                     def.id
                 }
                 None => 0,

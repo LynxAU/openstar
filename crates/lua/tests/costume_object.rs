@@ -255,6 +255,25 @@ fn visibility_and_equality_follow_the_working_copy() {
 }
 
 #[test]
+fn a_picked_item_shows() {
+    let (rt, units) = runtime(true);
+    send_records(&units);
+    units.apply(&AnyMessage::CostumeUnlockedItemsSnapshot(CostumeUnlockedItemsSnapshot { item_ids: vec![CHEST, LEGS] }));
+    // A costume the server has sent nothing of shows every slot and has no changes.
+    rt.eval("t", "n = CostumesLib.GetCostume(2)").unwrap();
+    assert_eq!(eval(&rt, "return n:IsSlotVisible(1), n:IsSlotVisible(6), n:IsSlotVisible(20), n:GetSlotItem(1), n:HasChanges()"),
+        "Boolean(true) Boolean(true) Boolean(true) Nil Boolean(false)");
+    // Picking the legs shows their hidden slot; emptying the slot leaves it shown, and discarding hides it again.
+    rt.eval("t", "c = CostumesLib.GetCostume(1)").unwrap();
+    assert_eq!(eval(&rt, &format!("return c:IsSlotVisible(2), c:SetSlotItem(2, {LEGS}), c:IsSlotVisible(2)")),
+        "Boolean(false) Boolean(true) Boolean(true)");
+    assert_eq!(eval(&rt, "return c:SetSlotItem(2, -1), c:IsSlotVisible(2), c:DiscardChanges(), c:IsSlotVisible(2)"),
+        "Boolean(true) Boolean(true) Boolean(true) Boolean(false)");
+    // An item that is refused changes nothing.
+    assert_eq!(eval(&rt, &format!("return c:SetSlotItem(2, {CHEST}), c:IsSlotVisible(2)")), "Boolean(false) Boolean(false)");
+}
+
+#[test]
 fn set_slot_item_needs_the_slot_and_the_unlock() {
     let (rt, units) = runtime(true);
     send_records(&units);
