@@ -16,7 +16,7 @@
 //! - A model's camera gives no clip planes: the scripts' stay (the client takes the model's own, `FUN_1402fc550`).
 
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use openstar_lua::stage::{Actor, ActorId, Body, Play, Stage, View as StageCameraView};
 
@@ -48,7 +48,7 @@ pub(super) struct StageSky {
 /// An actor's model as the scene has it.
 struct ActorModel {
     /// A file actor's rig.
-    rig: Option<Rc<Rig>>,
+    rig: Option<Arc<Rig>>,
     /// The lights it carries, and those that shine this frame.
     lights: Option<ModelLights>,
     lit: Vec<LightBlock>,
@@ -62,7 +62,7 @@ struct ActorModel {
     fx: Option<(Arc<FxModel>, FxSims)>,
     /// Nothing more of it is on the way.
     complete: bool,
-    sequences: Option<Rc<Sequences>>,
+    sequences: Option<Arc<Sequences>>,
     weapon: u32,
     /// The box around it, standing, with room for its other poses; and its body's triangles, then each of its pieces',
     /// for the mouse.
@@ -471,10 +471,10 @@ impl Scene {
             for (&id, m) in &self.stage.actors {
                 let Some(sequences) = &m.sequences else { continue };
                 let new = || PosedActor {
-                    sequences: Rc::clone(sequences), weapon: 0, world: m.world, points: Vec::new(), drawable: false,
+                    sequences: Arc::clone(sequences), weapon: 0, world: m.world, points: Vec::new(), drawable: false,
                 };
                 let p = posed.entry(id).or_insert_with(new);
-                (p.sequences, p.weapon) = (Rc::clone(sequences), m.weapon);
+                (p.sequences, p.weapon) = (Arc::clone(sequences), m.weapon);
             }
         }
         stage.advance(now);

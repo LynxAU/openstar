@@ -661,18 +661,11 @@ impl GfxContext {
         }
     }
 
-    /// Render one frame: the 3D scene, the window system's draw list (if
-    /// any, with the pictures of the `movies` it draws) and the egui output over it. Returns `Ok(())` even when the
-    /// swapchain was recreated (the frame is simply skipped).
-    pub fn render(
-        &mut self,
-        window: &Window,
-        pixels_per_point: f32,
-        primitives: &[egui::ClippedPrimitive],
-        textures_delta: &egui::TexturesDelta,
-        ui_frame: Option<(&DrawList, &mut GlyphAtlas)>,
-        movies: &[MovieView],
-    ) -> Result<()> {
+    /// The first part of a frame: waits for the frame this one's slot last held, takes the image to draw to, begins
+    /// the frame's commands and brings the scene's animation up to now. `None` when the swapchain had to be made
+    /// anew: there is no frame this time. Then [`GfxContext::scene_pass`], whose pass may be recorded on another
+    /// thread, and [`GfxContext::finish_frame`].
+    pub fn begin_frame(&mut self, window: &Window) -> Result<Option<FrameStart>> {
         self.measure_memory();
         self.log_memory_by_kind();
         let slot = self.slot;
@@ -690,6 +683,102 @@ impl GfxContext {
                 self.recreate_swapchain(window)?;
             }
 
+            let acquire_span = crate::frame_profile::span("  acquire");
+            let acquire = self.swapchain_loader.acquire_next_image(
+                self.swapchain,
+                u64::MAX,
+                self.image_available[slot],
+                vk::Fence::null(),
+            );
+            let image_index = match acquire {
+                Ok((idx, _suboptimal)) => idx,
+                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
+                    self.recreate_swapchain(window)?;
+                    return Ok(None);
+                }
+                Err(e) => return Err(e.into()),
+            };
+
+            drop(acquire_span);
+
+            let cb = self.command_buffers[slot];
+            self.device.reset_command_buffer(cb, vk::CommandBufferResetFlags::empty())?;
+            self.device.begin_command_buffer(
+                cb,
+                &vk::CommandBufferBeginInfo::default()
+                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )?;
+            let mut gpu_timer = self.gpu_timer.take();
+            if let Some(t) = gpu_timer.as_mut() {
+                t.begin(&self.device, cb, slot);
+            }
+
+            let image = self.images[image_index as usize];
+
+            // UNDEFINED -> COLOR_ATTACHMENT_OPTIMAL, after the acquire
+            // semaphore (waited on at COLOR_ATTACHMENT_OUTPUT).
+            image_barrier(
+                &self.device,
+                cb,
+                image,
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::AccessFlags::empty(),
+                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+            );
+
+            // Advance animation before recording the scene pass. Safe here: we
+            // waited on this slot's fence above, so the GPU is done reading
+            // this slot's copy of the host-mapped buffers it writes.
+            if let Some(scene) = self.scene.as_mut() {
+                let _t = crate::frame_profile::span("  scene update");
+                scene.update(slot);
+                let _t = crate::frame_profile::span("    update: screen effects");
+                scene.prepare_screen_effects();
+            }
+            Ok(Some(FrameStart { slot, cb, image_index, gpu_timer }))
+        }
+    }
+
+    /// The scene's pass of the frame `start` began, and the scene it draws: the pass may be recorded on another
+    /// thread while this one reads the scene, as the scripts do. `None` without a scene. What [`ScenePass::record`]
+    /// returns goes back into `start.gpu_timer`.
+    pub fn scene_pass(&mut self, start: &mut FrameStart) -> Option<(ScenePass<'_>, &Scene)> {
+        let (scene, post) = (self.scene.as_ref()?, self.post.as_mut()?);
+        let pass = ScenePass {
+            device: self.device.clone(),
+            cb: start.cb,
+            slot: start.slot,
+            post,
+            depth_image: self.depth_image,
+            depth_view: self.depth_view,
+            extent: self.extent,
+            view: self.image_views[start.image_index as usize],
+            render_scale: self.graphics.render_scale,
+            post_options: self.graphics.post,
+            gpu_timer: start.gpu_timer.take(),
+        };
+        Some((pass, scene))
+    }
+
+    /// The last part of a frame: the costume windows, the window system's UI and egui over the scene, then the
+    /// frame is handed to the GPU and shown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish_frame(
+        &mut self,
+        start: FrameStart,
+        window: &Window,
+        pixels_per_point: f32,
+        primitives: &[egui::ClippedPrimitive],
+        textures_delta: &egui::TexturesDelta,
+        ui_frame: Option<(&DrawList, &mut GlyphAtlas)>,
+        movies: &[MovieView],
+    ) -> Result<()> {
+        let FrameStart { slot, cb, image_index, gpu_timer } = start;
+        let fence = self.in_flight[slot];
+        unsafe {
             let prep_span = crate::frame_profile::span("  ui/egui upload");
             // This slot's last frame is done: its egui textures freed since
             // can go (the other slot's frame was waited on before this one's
@@ -732,199 +821,25 @@ impl GfxContext {
             }
 
             drop(prep_span);
-            let acquire_span = crate::frame_profile::span("  acquire");
-            let acquire = self.swapchain_loader.acquire_next_image(
-                self.swapchain,
-                u64::MAX,
-                self.image_available[slot],
-                vk::Fence::null(),
-            );
-            let image_index = match acquire {
-                Ok((idx, _suboptimal)) => idx,
-                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
-                    self.recreate_swapchain(window)?;
-                    return Ok(());
-                }
-                Err(e) => return Err(e.into()),
-            };
-
-            drop(acquire_span);
-            self.device.reset_fences(&[fence])?;
             let record_span = crate::frame_profile::span("  record");
-
-            let cb = self.command_buffers[slot];
-            self.device.reset_command_buffer(cb, vk::CommandBufferResetFlags::empty())?;
-            self.device.begin_command_buffer(
-                cb,
-                &vk::CommandBufferBeginInfo::default()
-                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
-            )?;
-            // Marks the end of a GPU part of the frame for the profile.
-            let gpu_timer = std::cell::RefCell::new(self.gpu_timer.take());
-            if let Some(t) = gpu_timer.borrow_mut().as_mut() {
-                t.begin(&self.device, cb, slot);
-            }
+            let gpu_timer = std::cell::RefCell::new(gpu_timer);
             let device = self.device.clone();
             let gpu_mark = |label: &'static str| {
                 if let Some(t) = gpu_timer.borrow_mut().as_mut() {
                     t.mark(&device, cb, slot, label);
                 }
             };
-
             let image = self.images[image_index as usize];
             let view = self.image_views[image_index as usize];
-
-            // UNDEFINED -> COLOR_ATTACHMENT_OPTIMAL, after the acquire
-            // semaphore (waited on at COLOR_ATTACHMENT_OUTPUT).
-            image_barrier(
-                &self.device,
-                cb,
-                image,
-                vk::ImageLayout::UNDEFINED,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                vk::AccessFlags::empty(),
-                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-            );
-
             let extent = self.extent;
             let space_clear = vk::ClearValue {
                 color: vk::ClearColorValue { float32: [0.02, 0.03, 0.06, 1.0] },
             };
-
-            // Advance animation before recording the scene pass. Safe here: we
-            // waited on this slot's fence above, so the GPU is done reading
-            // this slot's copy of the host-mapped buffers it writes.
-            if let Some(scene) = self.scene.as_mut() {
-                let _t = crate::frame_profile::span("  scene update");
-                scene.update(slot);
-                scene.prepare_screen_effects();
-            }
-
-            // ---- Pass 1: the 3D scene (colour cleared + depth tested) -------
-            if let (Some(scene), Some(post)) = (self.scene.as_ref(), self.post.as_mut()) {
-                // The scene is drawn at `lod.renderTargetScale` of the frame; the grade stretches it over the frame.
-                let target = scene_extent(extent, self.graphics.render_scale);
-                // This frame's items and lighting, shared by both passes.
-                let frame = {
-                    let _t = crate::frame_profile::span("  scene frame");
-                    scene.frame(target)
-                };
-                // The sky environment cube the scene's lighting reflects.
-                scene.draw_env(cb, &frame);
-                gpu_mark("gpu env cube");
-                {
-                    let _t = crate::frame_profile::span("  shadow draw");
-                    scene.draw_shadows(cb, &frame);
-                }
-                gpu_mark("gpu shadow map");
-                scene.draw_wind(cb);
-                gpu_mark("gpu wind");
-                post.begin_scene(cb);
-
-                // UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL
-                depth_barrier(&self.device, cb, self.depth_image);
-
-                let depth_clear = vk::ClearValue {
-                    depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
-                };
-                let draw = |part, load, depth_store| {
-                    // What lies on the screen has no depth to be tested against.
-                    let depth_load = if part == Part::Overlay { vk::AttachmentLoadOp::CLEAR } else { load };
-                    let color_attachment = [vk::RenderingAttachmentInfo::default()
-                        .image_view(post.scene_view())
-                        .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                        .load_op(load)
-                        .store_op(vk::AttachmentStoreOp::STORE)
-                        .clear_value(space_clear)];
-                    let depth_attachment = vk::RenderingAttachmentInfo::default()
-                        .image_view(self.depth_view)
-                        .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
-                        .load_op(depth_load)
-                        .store_op(depth_store)
-                        .clear_value(depth_clear);
-                    let rendering_info = vk::RenderingInfo::default()
-                        .render_area(vk::Rect2D { offset: vk::Offset2D { x: 0, y: 0 }, extent: target })
-                        .layer_count(1)
-                        .color_attachments(&color_attachment)
-                        .depth_attachment(&depth_attachment);
-                    self.device.cmd_begin_rendering(cb, &rendering_info);
-                    scene.draw(cb, target, &frame, part, &gpu_mark);
-                    self.device.cmd_end_rendering(cb);
-                };
-                use vk::{AttachmentLoadOp as Load, AttachmentStoreOp as Store};
-                // The particles and the outline test and read the scene's depth after it.
-                let (particles, outline) = (scene.has_particles(), scene.has_outline(&frame));
-                let (water, underwater) = (scene.has_water(&frame, target), scene.is_underwater());
-                let targets = SceneTargets {
-                    colour: (post.scene_image(), post.scene_view()),
-                    depth: (self.depth_image, self.depth_view),
-                };
-                let last_store = if particles || outline || underwater { Store::STORE } else { Store::DONT_CARE };
-                let telegraphs = scene.has_telegraphs();
-                if telegraphs {
-                    // The ground telegraphs lie on the terrain and props, not on the units.
-                    draw(Part::Ground, Load::CLEAR, Store::STORE);
-                    gpu_mark("gpu scene ground");
-                    scene.draw_telegraphs(cb, target, &frame, self.depth_image);
-                    gpu_mark("gpu telegraphs");
-                    draw(Part::Units, Load::LOAD, Store::STORE);
-                    gpu_mark("gpu scene units");
-                    scene.cut_telegraphs(cb, target, self.depth_image);
-                    gpu_mark("gpu telegraphs");
-                }
-                {
-                    let _t = crate::frame_profile::span("  scene draw");
-                    let load = if telegraphs { Load::LOAD } else { Load::CLEAR };
-                    if water {
-                        // The water lies over what is opaque and shows it through, under what is translucent.
-                        draw(if telegraphs { Part::Clutter } else { Part::Solid }, load, Store::STORE);
-                        gpu_mark("gpu scene solid");
-                        scene.draw_water(cb, target, &frame, targets);
-                        gpu_mark("gpu water");
-                        draw(Part::Blended, Load::LOAD, last_store);
-                    } else {
-                        draw(if telegraphs { Part::Rest } else { Part::All }, load, last_store);
-                    }
-                }
-                if underwater {
-                    scene.draw_underwater(cb, target, &frame, targets);
-                    gpu_mark("gpu under water");
-                }
-                gpu_mark("gpu scene");
-                if particles {
-                    let _t = crate::frame_profile::span("  particles draw");
-                    scene.draw_particles(cb, target, &frame, post.scene_view(), (self.depth_image, self.depth_view));
-                    gpu_mark("gpu particles");
-                }
-                if outline {
-                    scene.draw_outline(cb, target, &frame, post.scene_view(), (self.depth_image, self.depth_view));
-                    gpu_mark("gpu outline");
-                }
-                if frame.has_overlay() {
-                    // The passes before may have left the depth to be read; it starts anew.
-                    depth_restart(&self.device, cb, self.depth_image);
-                    draw(Part::Overlay, Load::LOAD, Store::DONT_CARE);
-                    gpu_mark("gpu overlay");
-                }
-
-                // Bloom, the colour grade and the smoothing write the frame.
-                // OPENSTAR_NO_POST=1 skips them all (the scene as drawn).
-                let (settings, options) = if std::env::var_os("OPENSTAR_NO_POST").is_some() {
-                    (openstar_vfs::sky::PostProcess::NEUTRAL, PostOptions::NONE)
-                } else {
-                    (scene.post_process(), self.graphics.post)
-                };
-                post.run(cb, &settings, scene.color_lut(), &options, view, extent, &gpu_mark);
-                if telegraphs {
-                    scene.lay_telegraphs(cb, view, extent);
-                    gpu_mark("gpu telegraphs");
-                }
-                scene.draw_screen_effects(cb, view, extent);
+            if let Some(scene) = self.scene.as_ref() {
                 scene.draw_previews(cb);
                 gpu_mark("gpu costume windows");
             }
+
 
             if let Some(ui) = self.ui.as_mut().filter(|_| draw_ui) {
                 ui.copy(cb);
@@ -1030,6 +945,9 @@ impl GfxContext {
                 .signal_semaphores(&signal_sems);
             // The textures uploaded since the last frame, ahead of the frame that may draw them.
             crate::scene::submit_uploads(&self.device, self.queue)?;
+            // Only now: what was uploaded above may have waited for every frame in flight, this slot's last among
+            // them.
+            self.device.reset_fences(&[fence])?;
             self.device.queue_submit(self.queue, &[submit], fence)?;
             self.slot = (slot + 1) % FRAMES_IN_FLIGHT;
 
@@ -1078,6 +996,8 @@ impl GfxContext {
         Ok(())
     }
 
+
+
     /// Hold a pending headless capture (`true`) until released (`false`).
     pub fn hold_capture(&mut self, hold: bool) {
         self.capture_hold = hold;
@@ -1109,6 +1029,179 @@ fn memory_kind(name: &str) -> String {
     }
     let path = path.rsplit_once("://").map_or(path.as_str(), |(_, p)| p);
     format!("textures of {}", path.split('/').take(2).collect::<Vec<_>>().join("/"))
+}
+
+/// A frame between [`GfxContext::begin_frame`] and [`GfxContext::finish_frame`].
+pub struct FrameStart {
+    slot: usize,
+    cb: vk::CommandBuffer,
+    image_index: u32,
+    /// Marks the ends of the GPU's parts of the frame; with the scene's pass while that is recorded.
+    gpu_timer: Option<crate::frame_profile::GpuTimer>,
+}
+
+impl FrameStart {
+    /// The GPU timer, back from the scene's pass ([`ScenePass::record`]).
+    pub fn gpu_timer_back(&mut self, timer: Option<crate::frame_profile::GpuTimer>) {
+        self.gpu_timer = timer;
+    }
+}
+
+/// What recording the scene's pass of a frame needs besides the scene ([`GfxContext::scene_pass`]): nothing the
+/// rest of the frame touches meanwhile, so that it can be recorded on another thread.
+pub struct ScenePass<'a> {
+    device: ash::Device,
+    cb: vk::CommandBuffer,
+    slot: usize,
+    post: &'a mut PostChain,
+    depth_image: vk::Image,
+    depth_view: vk::ImageView,
+    extent: vk::Extent2D,
+    /// The image the frame is shown from, which the grade writes.
+    view: vk::ImageView,
+    render_scale: f32,
+    post_options: PostOptions,
+    gpu_timer: Option<crate::frame_profile::GpuTimer>,
+}
+
+impl ScenePass<'_> {
+    /// Record the scene's passes: its lists for this frame, the sky's cube, the shadows, the scene itself with its
+    /// telegraphs, water, particles and outline, and the bloom, grade and smoothing that write the frame. Returns
+    /// the GPU timer it marked its parts with.
+    pub fn record(self, scene: &Scene) -> Option<crate::frame_profile::GpuTimer> {
+        let ScenePass { device, cb, slot, post, depth_image, depth_view, extent, view, render_scale, post_options, gpu_timer } =
+            self;
+        let gpu_timer = std::cell::RefCell::new(gpu_timer);
+        let gpu_mark = |label: &'static str| {
+            if let Some(t) = gpu_timer.borrow_mut().as_mut() {
+                t.mark(&device, cb, slot, label);
+            }
+        };
+        let space_clear = vk::ClearValue {
+            color: vk::ClearColorValue { float32: [0.02, 0.03, 0.06, 1.0] },
+        };
+        unsafe {
+            // The scene is drawn at `lod.renderTargetScale` of the frame; the grade stretches it over the frame.
+            let target = scene_extent(extent, render_scale);
+            // This frame's items and lighting, shared by both passes.
+            let frame = {
+                let _t = crate::frame_profile::span("  scene frame");
+                scene.frame(target)
+            };
+            // The sky environment cube the scene's lighting reflects.
+            scene.draw_env(cb, &frame);
+            gpu_mark("gpu env cube");
+            {
+                let _t = crate::frame_profile::span("  shadow draw");
+                scene.draw_shadows(cb, &frame);
+            }
+            gpu_mark("gpu shadow map");
+            scene.draw_wind(cb);
+            gpu_mark("gpu wind");
+            post.begin_scene(cb);
+
+            // UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL
+            depth_barrier(&device, cb, depth_image);
+
+            let depth_clear = vk::ClearValue {
+                depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
+            };
+            let draw = |part, load, depth_store| {
+                // What lies on the screen has no depth to be tested against.
+                let depth_load = if part == Part::Overlay { vk::AttachmentLoadOp::CLEAR } else { load };
+                let color_attachment = [vk::RenderingAttachmentInfo::default()
+                    .image_view(post.scene_view())
+                    .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                    .load_op(load)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(space_clear)];
+                let depth_attachment = vk::RenderingAttachmentInfo::default()
+                    .image_view(depth_view)
+                    .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                    .load_op(depth_load)
+                    .store_op(depth_store)
+                    .clear_value(depth_clear);
+                let rendering_info = vk::RenderingInfo::default()
+                    .render_area(vk::Rect2D { offset: vk::Offset2D { x: 0, y: 0 }, extent: target })
+                    .layer_count(1)
+                    .color_attachments(&color_attachment)
+                    .depth_attachment(&depth_attachment);
+                device.cmd_begin_rendering(cb, &rendering_info);
+                scene.draw(cb, target, &frame, part, &gpu_mark);
+                device.cmd_end_rendering(cb);
+            };
+            use vk::{AttachmentLoadOp as Load, AttachmentStoreOp as Store};
+            // The particles and the outline test and read the scene's depth after it.
+            let (particles, outline) = (scene.has_particles(), scene.has_outline(&frame));
+            let (water, underwater) = (scene.has_water(&frame, target), scene.is_underwater());
+            let targets = SceneTargets {
+                colour: (post.scene_image(), post.scene_view()),
+                depth: (depth_image, depth_view),
+            };
+            let last_store = if particles || outline || underwater { Store::STORE } else { Store::DONT_CARE };
+            let telegraphs = scene.has_telegraphs();
+            if telegraphs {
+                // The ground telegraphs lie on the terrain and props, not on the units.
+                draw(Part::Ground, Load::CLEAR, Store::STORE);
+                gpu_mark("gpu scene ground");
+                scene.draw_telegraphs(cb, target, &frame, depth_image);
+                gpu_mark("gpu telegraphs");
+                draw(Part::Units, Load::LOAD, Store::STORE);
+                gpu_mark("gpu scene units");
+                scene.cut_telegraphs(cb, target, depth_image);
+                gpu_mark("gpu telegraphs");
+            }
+            {
+                let _t = crate::frame_profile::span("  scene draw");
+                let load = if telegraphs { Load::LOAD } else { Load::CLEAR };
+                if water {
+                    // The water lies over what is opaque and shows it through, under what is translucent.
+                    draw(if telegraphs { Part::Clutter } else { Part::Solid }, load, Store::STORE);
+                    gpu_mark("gpu scene solid");
+                    scene.draw_water(cb, target, &frame, targets);
+                    gpu_mark("gpu water");
+                    draw(Part::Blended, Load::LOAD, last_store);
+                } else {
+                    draw(if telegraphs { Part::Rest } else { Part::All }, load, last_store);
+                }
+            }
+            if underwater {
+                scene.draw_underwater(cb, target, &frame, targets);
+                gpu_mark("gpu under water");
+            }
+            gpu_mark("gpu scene");
+            if particles {
+                let _t = crate::frame_profile::span("  particles draw");
+                scene.draw_particles(cb, target, &frame, post.scene_view(), (depth_image, depth_view));
+                gpu_mark("gpu particles");
+            }
+            if outline {
+                scene.draw_outline(cb, target, &frame, post.scene_view(), (depth_image, depth_view));
+                gpu_mark("gpu outline");
+            }
+            if frame.has_overlay() {
+                // The passes before may have left the depth to be read; it starts anew.
+                depth_restart(&device, cb, depth_image);
+                draw(Part::Overlay, Load::LOAD, Store::DONT_CARE);
+                gpu_mark("gpu overlay");
+            }
+
+            // Bloom, the colour grade and the smoothing write the frame.
+            // OPENSTAR_NO_POST=1 skips them all (the scene as drawn).
+            let (settings, options) = if std::env::var_os("OPENSTAR_NO_POST").is_some() {
+                (openstar_vfs::sky::PostProcess::NEUTRAL, PostOptions::NONE)
+            } else {
+                (scene.post_process(), post_options)
+            };
+            post.run(cb, &settings, scene.color_lut(), &options, view, extent, &gpu_mark);
+            if telegraphs {
+                scene.lay_telegraphs(cb, view, extent);
+                gpu_mark("gpu telegraphs");
+            }
+            scene.draw_screen_effects(cb, view, extent);
+        }
+        gpu_timer.into_inner()
+    }
 }
 
 impl Drop for GfxContext {

@@ -49,7 +49,7 @@ pub fn appearance(figure: &Figure) -> Appearance {
 /// The sequences a model carries, and how one that is asked for is found among them.
 pub struct Sequences {
     animations: Vec<Animation>,
-    tables: Rc<SequenceTables>,
+    tables: Arc<SequenceTables>,
 }
 
 #[derive(Default)]
@@ -79,7 +79,7 @@ impl Sequences {
 
 /// What the scene knows of an actor's model, for the scripts.
 pub struct PosedActor {
-    pub sequences: Rc<Sequences>,
+    pub sequences: Arc<Sequences>,
     /// The class of the weapon it holds ([`costume::weapon_class`]).
     pub weapon: u32,
     pub world: Mat4,
@@ -155,8 +155,8 @@ enum Decoding {
 /// The stage's models and data.
 pub struct StageModels {
     fs: Arc<FileSystem>,
-    files: RefCell<HashMap<String, Option<Rc<Rig>>>>,
-    sequences: Rc<SequenceTables>,
+    files: RefCell<HashMap<String, Option<Arc<Rig>>>>,
+    sequences: Arc<SequenceTables>,
     gear: RefCell<Option<Rc<GearTables>>>,
     /// The session's item records; read here when there is no session.
     items: RefCell<Option<Rc<ItemData>>>,
@@ -185,7 +185,7 @@ impl StageModels {
         StageModels {
             fs,
             files: RefCell::default(),
-            sequences: Rc::new(sequences),
+            sequences: Arc::new(sequences),
             gear: RefCell::default(),
             items: RefCell::default(),
             customizations: OnceCell::new(),
@@ -267,20 +267,20 @@ impl StageModels {
     }
 
     /// The model file at `path` (as the scripts write it).
-    pub fn file(&self, path: &str) -> Option<Rc<Rig>> {
+    pub fn file(&self, path: &str) -> Option<Arc<Rig>> {
         if let Some(known) = self.files.borrow().get(path) {
             return known.clone();
         }
         let start = std::time::Instant::now();
-        let rig = Rig::load(&self.fs, path).map(Rc::new);
+        let rig = Rig::load(&self.fs, path).map(Arc::new);
         log::debug!("stage: {path} read in {:.1?}", start.elapsed());
         self.files.borrow_mut().insert(path.to_owned(), rig.clone());
         rig
     }
 
     /// The sequences of `model`.
-    pub fn sequences(&self, model: &Model) -> Rc<Sequences> {
-        Rc::new(Sequences { animations: model.animations.clone(), tables: Rc::clone(&self.sequences) })
+    pub fn sequences(&self, model: &Model) -> Arc<Sequences> {
+        Arc::new(Sequences { animations: model.animations.clone(), tables: Arc::clone(&self.sequences) })
     }
 
     /// The model file at `path` to upload, `None` while its textures are being decoded, and `Some(None)` when it has
@@ -464,7 +464,7 @@ mod tests {
         let animations = vec![
             sequence(5612, 0, 10, 100), sequence(150, 10, 20, 50), sequence(150, 20, 30, 50), sequence(1122, 40, 40, 100),
         ];
-        let s = Sequences { animations, tables: Rc::new(tables) };
+        let s = Sequences { animations, tables: Arc::new(tables) };
         let start = |id, seed| s.pick(&play(id, seed), 0).unwrap().start_ms;
         assert_eq!([start(150, 0), start(150, 0xffff)], [10, 20]);
         // By its fallback, by the stand, and one that holds a single pose.

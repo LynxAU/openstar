@@ -9,7 +9,6 @@
 //! `OPENSTAR_FRAME_SLOW_MS=<ms>` also logs every frame that took longer than that, with the phases that took
 //! 1 ms or more of it, to find what a hitch was made of.
 
-use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 struct Phase {
@@ -30,8 +29,10 @@ struct Profile {
     frame_no: u64,
 }
 
-thread_local! {
-    static PROFILE: RefCell<Option<Profile>> = RefCell::new(
+/// One for the process, not for each thread: the scene's pass is recorded on a thread of its own (`renderer.rs`),
+/// and its phases belong in the frame's report with the others.
+static PROFILE: std::sync::LazyLock<std::sync::Mutex<Option<Profile>>> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(
         std::env::var("OPENSTAR_FRAME_PROFILE")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
@@ -50,18 +51,28 @@ thread_local! {
                 current: Vec::new(),
                 frame_no: 0,
             }),
-    );
+    )
+});
+
+/// Whether a profile is kept, without taking its lock: asked many times a frame.
+static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| locked(|p| p.is_some()));
+
+fn locked<R>(f: impl FnOnce(&mut Option<Profile>) -> R) -> R {
+    f(&mut PROFILE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
 pub fn enabled() -> bool {
-    PROFILE.with(|p| p.borrow().is_some())
+    *ENABLED
 }
 
 /// Add `took` to the phase `name` (a no-op when profiling is off): for times measured elsewhere, such as the
 /// GPU's.
 pub fn record(name: &'static str, took: Duration) {
-    PROFILE.with(|p| {
-        if let Some(p) = p.borrow_mut().as_mut() {
+    if !enabled() {
+        return;
+    }
+    locked(|p| {
+        if let Some(p) = p.as_mut() {
             let phase = match p.phases.iter_mut().position(|ph| ph.name == name) {
                 Some(i) => &mut p.phases[i],
                 None => {
@@ -186,8 +197,10 @@ pub fn span(name: &'static str) -> Span {
 
 /// Mark the start of a frame; logs the report every `<frames>` frames.
 pub fn frame_start() {
-    PROFILE.with(|p| {
-        let mut p = p.borrow_mut();
+    if !enabled() {
+        return;
+    }
+    locked(|p| {
         let Some(p) = p.as_mut() else { return };
         let now = Instant::now();
         if let Some(last) = p.last_frame.replace(now) {

@@ -976,104 +976,145 @@ impl App {
         // The WildStar UI: Lua timers and window events, layout, draw list.
         let scene_only = std::env::var("OPENSTAR_SCENE_ONLY").is_ok();
         let size = window.inner_size();
-        {
-            let _t = frame_profile::span("lua frame");
-            // In game: the Apollo events the server's messages raised, before the timers and window events.
+        // The frame begins here: the scene's animation is brought up to now, and its pass is then recorded on a
+        // thread of its own while the scripts run on this one. Both read the scene and neither changes it; what the
+        // scripts' frame would change of the renderer waits until the pass is recorded.
+        let mut frame_start = match gfx.begin_frame(window) {
+            Ok(start) => start,
+            Err(e) => {
+                log::error!("render error: {e}");
+                event_loop.exit();
+                return;
+            }
+        };
+        let (mut new_vsync, mut new_graphics) = (None, None);
+        std::thread::scope(|threads| {
+            let split = frame_start.as_mut().and_then(|start| gfx.scene_pass(start));
+            let scene = split.as_ref().map(|&(_, scene)| scene);
+            // `OPENSTAR_ONE_THREAD=1` records it on this thread before the scripts run, to compare.
+            static ONE_THREAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let apart = !*ONE_THREAD.get_or_init(|| std::env::var_os("OPENSTAR_ONE_THREAD").is_some());
+            let record = move |(pass, scene): (renderer::ScenePass, &scene::Scene)| {
+                let began = std::time::Instant::now();
+                (pass.record(scene), began.elapsed())
+            };
+            let (recording, recorded) = match split {
+                Some(split) if apart => (Some(threads.spawn(move || record(split))), None),
+                Some(split) => (None, Some(record(split))),
+                None => (None, None),
+            };
             {
-                let _t = frame_profile::span("  lua: unit events");
-                self.lua.fire_unit_events();
-                self.lua.fire_floaters_ended();
-            }
-            let session = match &self.game {
-                Some(g) if self.lua.screen() == Screen::InGame => g.info.save_identity(),
-                _ => self.session.identity.clone(),
-            };
-            let changed = self.lua.follow_settings(&session);
-            if let Some(sound) = self.sound.as_mut() {
-                if changed.iter().any(|c| sound::Sound::affected_by(c)) {
-                    sound.read_settings(self.lua.cvars());
+                let _t = frame_profile::span("lua frame");
+                // In game: the Apollo events the server's messages raised, before the timers and window events.
+                {
+                    let _t = frame_profile::span("  lua: unit events");
+                    self.lua.fire_unit_events();
+                    self.lua.fire_floaters_ended();
                 }
-                // Nothing plays before the first screen.
-                if self.lua.screen() != Screen::None || self.world.is_some() {
-                    sound.set_place(sound::Place::of(
-                        self.world.as_ref(),
-                        self.game.as_ref(),
-                        self.lua.music().filter(|_| self.lua.screen() != Screen::Error),
-                    ));
-                }
-                if let Some(session) = &mut self.world {
-                    if let Some(audio) = session.take_unit_audio() {
-                        sound.play_units(audio);
+                let session = match &self.game {
+                    Some(g) if self.lua.screen() == Screen::InGame => g.info.save_identity(),
+                    _ => self.session.identity.clone(),
+                };
+                let changed = self.lua.follow_settings(&session);
+                if let Some(sound) = self.sound.as_mut() {
+                    if changed.iter().any(|c| sound::Sound::affected_by(c)) {
+                        sound.read_settings(self.lua.cvars());
                     }
-                    sound.play_cinematic(session.take_cinematic_sound());
-                }
-            }
-            // The camera and turning settings (`play::PlaySettings`).
-            if changed.iter().any(|c| play::PlaySettings::affected_by(c)) {
-                if let Some(session) = self.world.as_mut() {
-                    session.settings = play::PlaySettings::read(self.lua.cvars());
-                }
-            }
-            // The telegraphs' colours and who shows them (`telegraph::TelegraphSettings`).
-            if changed.iter().any(|c| telegraph::TelegraphSettings::affected_by(c)) {
-                if let Some(session) = self.world.as_mut() {
-                    session.telegraphs.settings = telegraph::TelegraphSettings::read(self.lua.cvars());
-                }
-            }
-            if let Some(video) = self.video.as_mut() {
-                if video.on_changed(&changed, self.lua.cvars(), window) {
-                    gfx.set_vsync(video.settings.vsync);
-                }
-            }
-            // The graphics quality settings (`graphics.rs`).
-            if changed.iter().any(|c| graphics::GraphicsSettings::affected_by(c)) {
-                let settings = graphics::GraphicsSettings::read(self.lua.cvars());
-                if let Some(session) = self.world.as_mut() {
-                    session.view_distance = settings.view_distance;
-                    session.far_fog_distance = settings.far_fog_distance;
-                    session.set_particle_scale(settings.particle_scale);
-                }
-                if let Err(e) = gfx.set_graphics(settings) {
-                    log::warn!(target: "cvars", "graphics settings: {e:#}");
-                }
-            }
-            let screen = (size.width as f32, size.height as f32);
-            let scene = gfx.scene_mut();
-            let view = match (&self.world, scene.as_deref()) {
-                (Some(session), Some(scene)) => session.world_view(scene, (size.width, size.height)),
-                _ => None,
-            };
-            let view = view.as_ref().map(|v| v as &dyn openstar_lua::WorldView);
-            let stage = self.world.as_ref().zip(scene.as_deref()).and_then(|(w, scene)| w.floater_view(scene, screen));
-            if let Some(game) = &self.game {
-                // The frame's mouse clicks on the action bar act at this time.
-                game.units.set_action_bar_time(self.world_input.now_ms());
-            }
-            self.lua.frame(screen.0, screen.1, view, stage.as_ref().map(|s| s as &dyn FloaterStage));
-            for request in self.lua.take_sounds() {
-                if let Some(sound) = &mut self.sound {
-                    sound.play_request(request);
-                }
-            }
-            if let Some(game) = &self.game {
-                game.units.set_voices(self.sound.is_some());
-                if self.sound.as_mut().is_some_and(|s| s.take_spam_over()) {
-                    game.units.spam_voice_ended();
-                }
-            }
-            if let Some(game) = &self.game {
-                // The action bar's debounce timers (`openstar_lua::action_bar`).
-                let bar = openstar_lua::action_bar::ActionBarSettings::read(self.lua.cvars());
-                game.units.action_bar_tick(bar, self.world_input.now_ms());
-                if game.units.quits() {
-                    event_loop.exit();
-                }
-                for r in game.units.drain_requests() {
-                    match &self.net {
-                        Some(net) => ingame_ui::send_request(net, r),
-                        None => log::debug!(target: "client", "in-game request with no server: {r:?}"),
+                    // Nothing plays before the first screen.
+                    if self.lua.screen() != Screen::None || self.world.is_some() {
+                        sound.set_place(sound::Place::of(
+                            self.world.as_ref(),
+                            self.game.as_ref(),
+                            self.lua.music().filter(|_| self.lua.screen() != Screen::Error),
+                        ));
+                    }
+                    if let Some(session) = &mut self.world {
+                        if let Some(audio) = session.take_unit_audio() {
+                            sound.play_units(audio);
+                        }
+                        sound.play_cinematic(session.take_cinematic_sound());
                     }
                 }
+                // The camera and turning settings (`play::PlaySettings`).
+                if changed.iter().any(|c| play::PlaySettings::affected_by(c)) {
+                    if let Some(session) = self.world.as_mut() {
+                        session.settings = play::PlaySettings::read(self.lua.cvars());
+                    }
+                }
+                // The telegraphs' colours and who shows them (`telegraph::TelegraphSettings`).
+                if changed.iter().any(|c| telegraph::TelegraphSettings::affected_by(c)) {
+                    if let Some(session) = self.world.as_mut() {
+                        session.telegraphs.settings = telegraph::TelegraphSettings::read(self.lua.cvars());
+                    }
+                }
+                if let Some(video) = self.video.as_mut() {
+                    if video.on_changed(&changed, self.lua.cvars(), window) {
+                        new_vsync = Some(video.settings.vsync);
+                    }
+                }
+                // The graphics quality settings (`graphics.rs`).
+                if changed.iter().any(|c| graphics::GraphicsSettings::affected_by(c)) {
+                    let settings = graphics::GraphicsSettings::read(self.lua.cvars());
+                    if let Some(session) = self.world.as_mut() {
+                        session.view_distance = settings.view_distance;
+                        session.far_fog_distance = settings.far_fog_distance;
+                        session.set_particle_scale(settings.particle_scale);
+                    }
+                    new_graphics = Some(settings);
+                }
+                let screen = (size.width as f32, size.height as f32);
+                let view = match (&self.world, scene) {
+                    (Some(session), Some(scene)) => session.world_view(scene, (size.width, size.height)),
+                    _ => None,
+                };
+                let view = view.as_ref().map(|v| v as &dyn openstar_lua::WorldView);
+                let stage = self.world.as_ref().zip(scene).and_then(|(w, scene)| w.floater_view(scene, screen));
+                if let Some(game) = &self.game {
+                    // The frame's mouse clicks on the action bar act at this time.
+                    game.units.set_action_bar_time(self.world_input.now_ms());
+                }
+                self.lua.frame(screen.0, screen.1, view, stage.as_ref().map(|s| s as &dyn FloaterStage));
+                for request in self.lua.take_sounds() {
+                    if let Some(sound) = &mut self.sound {
+                        sound.play_request(request);
+                    }
+                }
+                if let Some(game) = &self.game {
+                    game.units.set_voices(self.sound.is_some());
+                    if self.sound.as_mut().is_some_and(|s| s.take_spam_over()) {
+                        game.units.spam_voice_ended();
+                    }
+                }
+                if let Some(game) = &self.game {
+                    // The action bar's debounce timers (`openstar_lua::action_bar`).
+                    let bar = openstar_lua::action_bar::ActionBarSettings::read(self.lua.cvars());
+                    game.units.action_bar_tick(bar, self.world_input.now_ms());
+                    if game.units.quits() {
+                        event_loop.exit();
+                    }
+                    for r in game.units.drain_requests() {
+                        match &self.net {
+                            Some(net) => ingame_ui::send_request(net, r),
+                            None => log::debug!(target: "client", "in-game request with no server: {r:?}"),
+                        }
+                    }
+                }
+            }
+            let recorded = recorded.or_else(|| {
+                let _t = frame_profile::span("  scene pass: wait");
+                recording.map(|r| r.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            });
+            if let (Some((timer, took)), Some(start)) = (recorded, frame_start.as_mut()) {
+                frame_profile::record("  scene pass", took);
+                start.gpu_timer_back(timer);
+            }
+        });
+        if let Some(on) = new_vsync {
+            gfx.set_vsync(on);
+        }
+        if let Some(settings) = new_graphics {
+            if let Err(e) = gfx.set_graphics(settings) {
+                log::warn!(target: "cvars", "graphics settings: {e:#}");
             }
         }
         if let (None, Some(costumes)) = (&self.world, &mut self.costumes) {
@@ -1203,7 +1244,11 @@ impl App {
                 }
                 (ui, _) => ui,
             };
-            gfx.render(window, ppp, &primitives, &full_output.textures_delta, ui, &movie_views)
+            match frame_start.take() {
+                Some(start) => gfx.finish_frame(start, window, ppp, &primitives, &full_output.textures_delta, ui, &movie_views),
+                // The swapchain was made anew: no frame this time.
+                None => Ok(()),
+            }
         });
         drop(render_span);
         if let Err(e) = result {
