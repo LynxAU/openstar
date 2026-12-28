@@ -656,6 +656,11 @@ Whenever the client plays any generic animation (`seqId < 7864`), **`FUN_1401db4
   `standStateFrom` and `emotesIdFrom` 0.
 - **What a model lacks `[table]`**: the standing loop is one sequence, without a `FallBackID` for most of them, so a model
   without it stands as before. `Raptaruk.m3` has `Default_Use` (475), shout (816) and 5690, but not 1621, the cheer.
+  Nothing else leads from 1621 to a sequence it has: the row has no `FallBackID`, and no row of
+  `ModelSequenceByMode`, `ByWeapon`, `BySeatPosture`, `ModelSequenceTransition` or `EmoteSequenceTransition` names it
+  `[table]`. A play of a sequence a model lacks takes the default of the model's lookup, its stand
+  ([spell-animation.md](spell-animation.md), `FUN_1402f6c40`), so the client's Raptaruks should not cheer either.
+  **PROVISIONAL**: that the posture's loop is played this way, and not left out when the model lacks it, is not read.
 - **The chat line's texts `[table]`**: a row has a text for each audience. `localizedTextId` + `NoArg`, `Arg`, `Self` or
   `NotFound` is how the emote was made (as the sequences), and `ToSelf` what its maker reads, `ToArg` what its target
   reads and `ToAll` what the others do: emote 1 has "$(self.name) sighs at $(target.name).", "... sighs at you." and

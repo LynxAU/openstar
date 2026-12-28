@@ -373,3 +373,24 @@ fn the_sets_go_through_the_file() {
     assert_eq!(popup(&units, 2), None);
     assert_eq!(units.tutorials_xml(), xml);
 }
+
+#[test]
+fn a_tutorial_its_handler_marks_viewed_fires_once() {
+    // Two raised before any handler ran, as the unlock of two challenges at once leaves them: `TutorialPrompts` marks
+    // the first viewed, so the second is not shown.
+    let units = shown_units();
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
+    eval(
+        &rt,
+        "require 'GameLib' Shown = 0 Prompts = {} \
+         function Prompts:OnShowTutorial(id) Shown = Shown + 1 GameLib.MarkTutorialViewed(id, true) end \
+         Apollo.RegisterEventHandler('ShowTutorial', 'OnShowTutorial', Prompts)",
+    );
+    for _ in 0..2 {
+        units.apply(&AnyMessage::TutorialPopup(TutorialPopup { tutorial_page_id: 2 }));
+    }
+    rt.fire_unit_events();
+    assert_eq!(eval(&rt, "return Shown"), ["Integer(1)"]);
+}

@@ -363,7 +363,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut datacubes = openstar_lua::datacube::DatacubeTables::default();
     let mut achievement_categories = Vec::new();
     let mut public_event_votes = HashMap::new();
-    let mut public_event_names = HashMap::new();
+    let mut public_event_texts = openstar_lua::public_event::PublicEventTables::default();
     let mut live_events = openstar_lua::live_event::LiveEventTables::default();
     let mut costume_tables = openstar_lua::costume::CostumeTables::default();
     let mut pvp_rating_floors = fs.map(|fs| pvp_rating_floor_rows(fs, &|_| String::new())).unwrap_or_default();
@@ -416,7 +416,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 generic_unlocks = generic_unlock_tables(fs, &text);
                 archive = archive_tables(fs, &text);
                 public_event_votes = public_event_vote_rows(fs, &text);
-                public_event_names = text_column(fs, PUBLIC_EVENT, "localizedTextIdName", &text);
+                public_event_texts = public_event_text_rows(fs, &text);
                 live_events = live_event_tables(fs, &text);
                 quest_hubs = quest_hub_rows(fs, &text);
                 titles = title_tables(fs, &text);
@@ -615,7 +615,9 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_archive_tables(archive)
             .with_public_event_tables(openstar_lua::public_event::PublicEventTables {
                 votes: public_event_votes,
-                names: public_event_names,
+                names: public_event_texts.names,
+                end_texts: public_event_texts.end_texts,
+                objective_texts: public_event_texts.objective_texts,
                 ..fs.map(public_event_tables).unwrap_or_default()
             })
             .with_live_event_tables(live_events)
@@ -2105,7 +2107,8 @@ fn static_reward_tables(fs: &FileSystem) -> openstar_lua::reward_property::Stati
 
 /// `PublicEvent.tbl`'s ids (`DAT_140c65988 + 0x10`), each with whether its `liveEventIdLifetime` is a
 /// `LiveEvent.tbl` row with flag 0x8, which `GetActivePublicEventList` (`FUN_140762360`) leaves out, and their
-/// `worldLocation2Id` for `PublicEvent:GetMapRegions` and `publicEventTypeEnum` for `PublicEvent:GetEventType`.
+/// `worldLocation2Id` for `PublicEvent:GetMapRegions` and `publicEventTypeEnum` for `PublicEvent:GetEventType`. With
+/// them the numbers the `PublicEvent` and `PublicEventObjective` objects read; [`public_event_text_rows`] has the texts.
 fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEventTables {
     let mut out = openstar_lua::public_event::PublicEventTables::default();
     let live_flags: HashMap<u32, u32> = table(fs, LIVE_EVENT)
@@ -2127,18 +2130,64 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
         (0..t.row_count).filter(|&r| t.u32(r, loc) != 0).map(|r| (t.u32(r, id), t.u32(r, loc))).collect();
     out.types = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, kind))).collect();
     out.min_levels = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, level))).collect();
+    if let Some([flags, failure]) = columns(&t, PUBLIC_EVENT, ["publicEventFlags", "failureTimeMs"]) {
+        out.flags = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, flags))).collect();
+        out.failure_times = (0..t.row_count)
+            .filter(|&r| t.u32(r, failure) != 0)
+            .map(|r| (t.u32(r, id), t.u32(r, failure)))
+            .collect();
+    }
     let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };
     let names = [
         "ID", "publicEventId", "publicEventObjectiveFlags", "publicEventObjectiveTypeSpecificFlags", "publicEventTeamId",
         "publicEventObjectiveTypeEnum", "count", "objectId", "targetGroupIdRewardPane", "liveEventIdCounter",
     ];
-    let Some(cols) = columns(&t, PUBLIC_EVENT_OBJECTIVE, names) else { return out };
+    let shown = ["worldLocation2Id", "failureTimeMs", "publicEventObjectiveCategoryEnum", "displayOrder"];
+    let (Some(cols), Some(shown)) =
+        (columns(&t, PUBLIC_EVENT_OBJECTIVE, names), columns(&t, PUBLIC_EVENT_OBJECTIVE, shown))
+    else {
+        return out;
+    };
     for r in 0..t.row_count {
         let [id, event, flags, type_flags, team, kind, count, object, marked_group, live_event] = cols.map(|c| t.u32(r, c));
+        let [location, failure_time_ms, category, display_order] = shown.map(|c| t.u32(r, c));
         let row = openstar_lua::public_event::PublicEventObjectiveRow {
-            event, flags, type_flags, team, kind, count, object, marked_group, live_event,
+            event, flags, type_flags, team, kind, count, object, marked_group, live_event, location, failure_time_ms,
+            category, display_order,
         };
         out.objectives.insert(id, row);
+    }
+    out
+}
+
+/// The texts of `PublicEvent.tbl` (name, end) and `PublicEventObjective.tbl`, by id.
+fn public_event_text_rows(
+    fs: &FileSystem,
+    text: &dyn Fn(u32) -> String,
+) -> openstar_lua::public_event::PublicEventTables {
+    use openstar_lua::public_event::{ObjectiveText, PublicEventTables};
+    let mut out = PublicEventTables {
+        names: text_column(fs, PUBLIC_EVENT, "localizedTextIdName", text),
+        end_texts: text_column(fs, PUBLIC_EVENT, "localizedTextIdEnd", text),
+        ..Default::default()
+    };
+    let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };
+    let names = [
+        "ID", "localizedTextId", "localizedTextIdOtherTeam", "localizedTextIdShort", "localizedTextIdOtherTeamShort",
+        "localizedTextIdParticipantAdd", "localizedTextIdStart",
+    ];
+    let Some(cols) = columns(&t, PUBLIC_EVENT_OBJECTIVE, names) else { return out };
+    for r in 0..t.row_count {
+        let [id, description, other_description, short, other_short, join, start] = cols.map(|c| t.u32(r, c));
+        let row = ObjectiveText {
+            description: text(description),
+            other_description: text(other_description),
+            short: text(short),
+            other_short: text(other_short),
+            join: text(join),
+            start: text(start),
+        };
+        out.objective_texts.insert(id, row);
     }
     out
 }
