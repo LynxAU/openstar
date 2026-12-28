@@ -799,6 +799,7 @@ impl GfxContext {
             if let Some(scene) = self.scene.as_mut() {
                 let _t = crate::frame_profile::span("  scene update");
                 scene.update(slot);
+                let _t = crate::frame_profile::span("    update: screen effects");
                 scene.prepare_screen_effects();
             }
 

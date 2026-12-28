@@ -2548,10 +2548,15 @@ impl Scene {
         self.slot = slot;
         let elapsed_ms = self.start.elapsed().as_secs_f32() * 1000.0;
         if let Some(w) = &mut self.world {
+            let part = crate::frame_profile::span("    update: retire");
             w.free_retired_meshes(&self.device, &self.allocator);
             self.clutter_pass.free_retired(&self.device, &self.allocator);
+            drop(part);
             w.update(elapsed_ms, slot);
+            let part = crate::frame_profile::span("    update: player");
             self.update_character(elapsed_ms);
+            drop(part);
+            let _part = crate::frame_profile::span("    update: water");
             self.update_water();
             self.updated_ms = elapsed_ms;
             return;

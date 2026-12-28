@@ -200,6 +200,10 @@ pub(super) struct WorldView {
     /// The models (by index in `meshes`) the last frame drew, and how many times each was posed, up to
     /// [`FIRST_POSES`]: a model no frame draws is not animated.
     model_seen: std::cell::RefCell<Vec<bool>>,
+    /// The lamps whose lights the last frame gathered: one no frame lights is not played, once it has been.
+    lamp_seen: std::cell::RefCell<Vec<bool>>,
+    /// How often each lamp has been played, up to [`FIRST_POSES`].
+    lamp_played: Vec<u8>,
     model_posed: Vec<u8>,
     events: Vec<(u32, ModelCue)>,
     /// Poses of units gone, freed once no frame in flight can still read them: frames left, pose.
@@ -891,6 +895,8 @@ impl Scene {
             updated_ms: 0.0,
             aspect: std::cell::Cell::new(16.0 / 9.0),
             model_seen: std::cell::RefCell::new(Vec::new()),
+            lamp_seen: std::cell::RefCell::new(Vec::new()),
+            lamp_played: Vec::new(),
             model_posed: Vec::new(),
             events: Vec::new(),
             retired: Vec::new(),
@@ -2133,6 +2139,7 @@ impl WorldView {
         let mut seen = self.model_seen.borrow_mut();
         seen.resize(self.meshes.len(), false);
         let ground_start = items.len();
+        let part = crate::frame_profile::span("    frame: land");
         for (id, mesh) in self.terrain.iter().filter(|_| !off(pass::LAND)) {
             if let Some(&(center, radius)) = self.terrain_bounds.get(id) {
                 if !frustum.intersects_sphere(center, radius) {
@@ -2170,6 +2177,8 @@ impl WorldView {
         // Those in view, the placements of one model side by side: what a draw binds (the mesh's buffers, its
         // materials, the pipeline) is then bound once for the lot, where placement order had it bound anew for
         // nearly every prop. Nine in ten of a town's props share their model with another.
+        drop(part);
+        let part = crate::frame_profile::span("    frame: props");
         let cot = 1.0 / (camera.fov_for_aspect(aspect) * 0.5).tan();
         let mut in_view: Vec<_> = places
             .props
@@ -2193,6 +2202,8 @@ impl WorldView {
             in_room(items.len()..items.len() + 1, p.room);
             items.push((&self.meshes[p.mesh].mesh, p.world, p.cull, None));
         }
+        drop(part);
+        let part = crate::frame_profile::span("    frame: units");
         let ground = ground_start..items.len();
         // The other units, culled like props. **PROVISIONAL**: no back-face culling, as for props; the creature
         // models' winding has not been checked.
@@ -2236,6 +2247,8 @@ impl WorldView {
             glow(&mut glowing, first..items.len(), u.unit);
             in_room(first..items.len(), places.rooms.at(over_feet(u.world)));
         }
+        drop(part);
+        let part = crate::frame_profile::span("    frame: figures");
         // The humanoid units' figures, drawn like the player's.
         for u in self.units.iter().filter(|u| u.shown) {
             let Some(c) = self.characters.get(&u.key) else { continue };
@@ -2265,6 +2278,8 @@ impl WorldView {
                 outlined.extend(first..items.len());
             }
         }
+        drop(part);
+        let _part = crate::frame_profile::span("    frame: effects, lights");
         let shadow = self.shadow_fit(aspect).map(|fit| super::shadow_pass::ShadowFrame {
             casters: self.casters(character, &fit, &mut seen),
             fit,
@@ -2349,10 +2364,13 @@ impl WorldView {
             }
         };
         // What is not drawn lights nothing.
-        for &(lamp, world, tint, room) in places.lamps.iter().filter(|_| self.passes_off & pass::PROPS == 0) {
-            let lamp = &self.lamps[lamp];
+        let mut lit = self.lamp_seen.borrow_mut();
+        lit.resize(self.lamps.len(), false);
+        for &(lamp_index, world, tint, room) in places.lamps.iter().filter(|_| self.passes_off & pass::PROPS == 0) {
+            let lamp = &self.lamps[lamp_index];
             let scale = [world.x_axis, world.y_axis, world.z_axis].map(|a| a.truncate().length()).into_iter().fold(0.0, f32::max);
             if in_view(world.w_axis.truncate(), lamp.reach * scale) {
+                lit[lamp_index] = true;
                 lamp.posed.at(world, tint).for_each(|l| shine(l, room));
             }
         }
@@ -2360,7 +2378,9 @@ impl WorldView {
             shine(light, room);
         }
         for u in self.units.iter().filter(|u| u.shown) {
-            let Some(lamp) = self.lamp_of.get(&u.key).map(|&i| &self.lamps[i]) else { continue };
+            let Some(&lamp_index) = self.lamp_of.get(&u.key) else { continue };
+            lit[lamp_index] = true;
+            let lamp = &self.lamps[lamp_index];
             let room = places.rooms.at(over_feet(u.world));
             // One that stands for a prop has its colours.
             let tint = u.prop.and_then(|guid| places.bound.get(&guid)).map_or(Vec4::ONE, |(l, _)| l.yzw().extend(1.0));
@@ -2523,6 +2543,7 @@ impl WorldView {
     pub(super) fn update(&mut self, elapsed_ms: f32, slot: usize) {
         let (eye, view) = (self.camera.eye, self.camera.view());
         let up = Vec3::new(view.x_axis.y, view.y_axis.y, view.z_axis.y);
+        let begin = crate::frame_profile::span("    update: begin");
         // A skinned model's skin buffer is shared by its placements: its
         // billboard bones face the camera from the first one found.
         let more = self.more_places.as_mut().is_some_and(|since| elapsed_ms - *since.get_or_insert(elapsed_ms) >= MORE_PLACES_MS);
@@ -2545,12 +2566,15 @@ impl WorldView {
                 unit_placement.entry(i).or_insert(u.world);
             }
         }
+        drop(begin);
         let span = crate::frame_profile::span("    update: models");
         // What of the props' models is to be posed, which is done below with the units.
         // A model the last frame did not draw is left as it was, once it has been posed: animating every loaded
         // model took about 4 ms a frame with 700 of them.
         let seen = self.model_seen.get_mut();
         seen.resize(self.meshes.len(), false);
+        // What the last frame drew, for the props' states below.
+        let was_seen = seen.clone();
         self.model_posed.resize(self.meshes.len(), 0);
         let mut animated: Vec<(usize, Mat4)> = Vec::new();
         for (i, pm) in self.meshes.iter_mut().enumerate() {
@@ -2569,13 +2593,28 @@ impl WorldView {
             }
         }
         drop(span);
-        for lamp in &mut self.lamps {
+        let span = crate::frame_profile::span("    update: lamps");
+        // A lamp no frame lights is left as it was, as a model no frame draws is: playing every lamp of a town and
+        // every prop's states took half a millisecond a frame, most of them out of view.
+        let lit = self.lamp_seen.get_mut();
+        lit.resize(self.lamps.len(), false);
+        self.lamp_played.resize(self.lamps.len(), 0);
+        for (i, lamp) in self.lamps.iter_mut().enumerate() {
+            if !std::mem::take(&mut lit[i]) && self.lamp_played[i] >= FIRST_POSES {
+                continue;
+            }
+            self.lamp_played[i] = self.lamp_played[i].saturating_add(1).min(FIRST_POSES);
             lamp.play(elapsed_ms, self.sky_time);
         }
-        for (states, play, now) in self.prop_states.values_mut() {
+        drop(span);
+        let span = crate::frame_profile::span("    update: prop states");
+        for (&mesh, (states, play, now)) in &mut self.prop_states {
             play.advance(elapsed_ms, self.sky_time);
-            *now = states.at_layers(&play.layers(elapsed_ms));
+            if was_seen.get(mesh).copied().unwrap_or(true) || now.is_empty() {
+                *now = states.at_layers(&play.layers(elapsed_ms));
+            }
         }
+        drop(span);
         let span = crate::frame_profile::span("    update: figures");
         // A figure's shared pose is drawn only by a unit that has no pose of its own yet; with none, it is not made.
         let shared: std::collections::HashSet<&str> = self
@@ -2703,12 +2742,15 @@ impl WorldView {
             }
         }
         drop(span);
+        let span = crate::frame_profile::span("    update: attached");
         self.place_attached();
+        drop(span);
         let span = crate::frame_profile::span("    update: effects");
         for pose in self.effect_poses.values_mut() {
             write_skin_buffer(&mut pose.skin.buffer, slot, pose.skin.stride, &pose.matrices);
         }
         drop(span);
+        let _span = crate::frame_profile::span("    update: skies");
         self.skies.animate(elapsed_ms, self.sky_time, up, slot);
     }
 
