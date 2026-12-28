@@ -115,9 +115,11 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   frame's budget: they are made on a thread of their own now (`scene/builder.rs`), and the frame only takes them
   (`stream: take made`, within `play::upload_budget`, a quarter of the last frame's time between 2 and 6 ms).
   `OPENSTAR_UPLOAD_THREAD=0` makes them on the main thread as they come, to compare: on one run through Thayd at the
-  top preset that was 589 frames over 10 ms against 354, and 2.3 s over that against 1.3. The Vulkan validation
-  layers were not run over it (none are installed here): with them, `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`
-  checks that no pool is used from two threads.
+  top preset that was 589 frames over 10 ms against 354, and 2.3 s over that against 1.3. Under the Vulkan
+  validation layers that run reported no use of anything from two threads (2026-12-28, SDK 1.4.370).
+- The Vulkan validation layers (the Vulkan SDK's; nothing of the build needs it): `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`
+  has them write to the client's output, each kind of message ten times at most, at about a seventh of the frame rate.
+  Their thread check is on by default.
 - The mouse in a profile: with the cursor over the world the tick looks for the unit under it (`tick: under the
   cursor`), and with it outside the window it does not, which moved the frame's time by a quarter from run to run
   before that was fast. Hold it over the world with `OPENSTAR_MOUSE=<x>,<y>`, as in play.

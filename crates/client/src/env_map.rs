@@ -10,7 +10,9 @@
 //! sky) when there is none.
 //!
 //! Here the faces are drawn by [`crate::scene`] through its sky pipelines into
-//! [`EnvMap::face_views`], and the mips come from linear blits.
+//! [`EnvMap::face_views`], and the mips come from linear blits. The faces are drawn into an image of their own and
+//! copied to the cube: the sky's draws bind the lighting's set, which names the cube, and an image is not to be
+//! bound for reading while it is drawn into.
 //! Mip 0's alpha is the clouds' opacity, which shades what lies under them
 //! (`spec/rules/clouds.md`).
 //! **PROVISIONAL**: the client's filter kernel is not ported, and the
@@ -34,7 +36,10 @@ pub struct EnvMap {
     allocation: Option<Allocation>,
     /// The whole cube, every mip: what the shader samples.
     pub cube_view: vk::ImageView,
-    /// Mip 0 of each face, as colour attachments.
+    /// The six faces as they are drawn, copied to the cube's mip 0 ([`EnvMap::finish`]).
+    faces: vk::Image,
+    faces_allocation: Option<Allocation>,
+    /// Each face, as a colour attachment.
     pub face_views: [vk::ImageView; 6],
     depth: vk::Image,
     depth_allocation: Option<Allocation>,
@@ -93,16 +98,29 @@ impl EnvMap {
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::OPTIMAL)
                     .usage(
-                        vk::ImageUsageFlags::COLOR_ATTACHMENT
-                            | vk::ImageUsageFlags::SAMPLED
-                            | vk::ImageUsageFlags::TRANSFER_SRC
-                            | vk::ImageUsageFlags::TRANSFER_DST,
+                        vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST,
                     )
                     .initial_layout(vk::ImageLayout::UNDEFINED),
                 None,
             )?
         };
         let allocation = bind(device, allocator, image, "scene.env_map")?;
+        let faces = unsafe {
+            device.create_image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(color_format)
+                    .extent(extent)
+                    .mip_levels(1)
+                    .array_layers(6)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .tiling(vk::ImageTiling::OPTIMAL)
+                    .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC)
+                    .initial_layout(vk::ImageLayout::UNDEFINED),
+                None,
+            )?
+        };
+        let faces_allocation = bind(device, allocator, faces, "scene.env_faces")?;
         let depth = unsafe {
             device.create_image(
                 &vk::ImageCreateInfo::default()
@@ -140,7 +158,7 @@ impl EnvMap {
         let cube_view = view(image, vk::ImageViewType::CUBE, color_format, colour, ENV_MIPS, 0, 6)?;
         let mut face_views = [vk::ImageView::null(); 6];
         for (f, v) in face_views.iter_mut().enumerate() {
-            *v = view(image, vk::ImageViewType::TYPE_2D, color_format, colour, 1, f as u32, 1)?;
+            *v = view(faces, vk::ImageViewType::TYPE_2D, color_format, colour, 1, f as u32, 1)?;
         }
         let depth_view = view(
             depth, vk::ImageViewType::TYPE_2D, depth_format, vk::ImageAspectFlags::DEPTH, 1, 0, 1,
@@ -162,6 +180,8 @@ impl EnvMap {
             image,
             allocation: Some(allocation),
             cube_view,
+            faces,
+            faces_allocation: Some(faces_allocation),
             face_views,
             depth,
             depth_allocation: Some(depth_allocation),
@@ -170,14 +190,21 @@ impl EnvMap {
         })
     }
 
-    /// Before the face draws: every level becomes a colour attachment (the
-    /// previous frame's contents are discarded) and the depth is cleared on load.
+    /// Before the face draws: the faces become colour attachments (the previous frame's contents are discarded) and
+    /// the depth is cleared on load. The cube, which the draws' set names, is in the layout that set says, also the
+    /// first time; what is in it is not kept, as [`EnvMap::finish`] fills it.
     pub fn begin(&self, device: &ash::Device, cb: vk::CommandBuffer) {
         barrier(
-            device, cb, self.image, 0, ENV_MIPS,
+            device, cb, self.faces, 0, 1,
             vk::ImageLayout::UNDEFINED, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            vk::AccessFlags::SHADER_READ, vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-            vk::PipelineStageFlags::FRAGMENT_SHADER, vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags::TRANSFER_READ, vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+            vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+        );
+        barrier(
+            device, cb, self.image, 0, ENV_MIPS,
+            vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            vk::AccessFlags::SHADER_READ, vk::AccessFlags::SHADER_READ,
+            vk::PipelineStageFlags::FRAGMENT_SHADER, vk::PipelineStageFlags::FRAGMENT_SHADER,
         );
         let depth_barrier = vk::ImageMemoryBarrier::default()
             .old_layout(vk::ImageLayout::UNDEFINED)
@@ -202,20 +229,20 @@ impl EnvMap {
         }
     }
 
-    /// After the face draws: blit each mip from the one above (all six faces
+    /// After the face draws: copy the faces to the cube's mip 0, blit each mip from the one above (all six faces
     /// at once), then leave the whole cube readable by fragment shaders.
     pub fn finish(&self, device: &ash::Device, cb: vk::CommandBuffer) {
         barrier(
-            device, cb, self.image, 0, 1,
+            device, cb, self.faces, 0, 1,
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             vk::AccessFlags::COLOR_ATTACHMENT_WRITE, vk::AccessFlags::TRANSFER_READ,
             vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT, vk::PipelineStageFlags::TRANSFER,
         );
         barrier(
-            device, cb, self.image, 1, ENV_MIPS - 1,
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            vk::AccessFlags::empty(), vk::AccessFlags::TRANSFER_WRITE,
-            vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT, vk::PipelineStageFlags::TRANSFER,
+            device, cb, self.image, 0, ENV_MIPS,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            vk::AccessFlags::SHADER_READ, vk::AccessFlags::TRANSFER_WRITE,
+            vk::PipelineStageFlags::FRAGMENT_SHADER, vk::PipelineStageFlags::TRANSFER,
         );
         let layers = |mip| vk::ImageSubresourceLayers {
             aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -223,6 +250,25 @@ impl EnvMap {
             base_array_layer: 0,
             layer_count: 6,
         };
+        let whole = vk::ImageCopy {
+            src_subresource: layers(0),
+            src_offset: vk::Offset3D::default(),
+            dst_subresource: layers(0),
+            dst_offset: vk::Offset3D::default(),
+            extent: vk::Extent3D { width: ENV_SIZE, height: ENV_SIZE, depth: 1 },
+        };
+        unsafe {
+            device.cmd_copy_image(
+                cb, self.faces, vk::ImageLayout::TRANSFER_SRC_OPTIMAL, self.image, vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[whole],
+            );
+        }
+        barrier(
+            device, cb, self.image, 0, 1,
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::AccessFlags::TRANSFER_WRITE, vk::AccessFlags::TRANSFER_READ,
+            vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::TRANSFER,
+        );
         let corner = |mip: u32| {
             let s = (ENV_SIZE >> mip).max(1) as i32;
             [vk::Offset3D { x: 0, y: 0, z: 0 }, vk::Offset3D { x: s, y: s, z: 1 }]
@@ -269,10 +315,12 @@ impl EnvMap {
             }
             device.destroy_image_view(self.depth_view, None);
             device.destroy_image(self.image, None);
+            device.destroy_image(self.faces, None);
             device.destroy_image(self.depth, None);
         }
         let mut allocator = allocator.lock().unwrap();
-        for a in [self.allocation.take(), self.depth_allocation.take()].into_iter().flatten() {
+        let allocations = [self.allocation.take(), self.faces_allocation.take(), self.depth_allocation.take()];
+        for a in allocations.into_iter().flatten() {
             let _ = allocator.free(a);
         }
     }
