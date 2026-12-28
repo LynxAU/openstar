@@ -15,7 +15,7 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |
 | **Not yet specified** | **157** | **64** with a known world handler, sender or Lua binding; 93 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
-| Game rule specs (`spec/rules/`) | **70** | |
+| Game rule specs (`spec/rules/`) | **71** | |
 
 Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDEX-opcodes.json`](INDEX-opcodes.json)
 
@@ -67,7 +67,8 @@ Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDE
 | [`rules/spell-visuals-and-beams.md`](rules/spell-visuals-and-beams.md) | Aura Spell4Visual Attachment, Late-Viewer 0x0262.entries_c8, Caster-to-Target Channel Beams, and InvisibleMan.m3 Visual Carriers | `derived` | 354 | 46 | Spell4.tbl, Spell4Base.tbl, Spell4TargetMechanics.tbl ... | `0x0262`, `0x0355`, `0x0638`, `0x07F4`, `0x07FE`, `0x07FF` ... |
 | [`rules/clutter.md`](rules/clutter.md) | Ground clutter: which grass grows where, how it is drawn, and the wind that moves it | `derived` | 198 | 22 | WorldClutter.tbl, WorldLayer.tbl, Wind.tbl, WindSpawn.tbl | `0x050E` |
 | [`rules/structure-dgn.md`](rules/structure-dgn.md) | Buildings (.dgn): the structure, its dressings, and how a map places them | `verified` | 243 | 32 | WorldSky.tbl, WorldZone.tbl, ModelSequence.tbl |  |
-| [`rules/sun-shadows.md`](rules/sun-shadows.md) | Sun shadows: the shadow map, what casts into it, how the light pass reads it, and the shadows baked into the map | `derived` | 177 | 11 |  |  |
+| [`rules/sun-shadows.md`](rules/sun-shadows.md) | Sun shadows: the shadow map, what casts into it, how the light pass reads it, and the shadows baked into the map | `derived` | 193 | 11 |  |  |
+| [`rules/terrain.md`](rules/terrain.md) | The land: how a terrain cell's layers are mixed, bent and lit, and what lod.landLod changes | `derived` | 147 | 4 | WorldLayer.tbl |  |
 | [`rules/telegraphs.md`](rules/telegraphs.md) | Client Ground Telegraphs, Anchoring Modes & Multi-Phase Spells | `derived` | 302 | 37 | GameFormula.tbl, Race.tbl, Spell4.tbl ... | `0x07F4`, `0x07F9`, `0x07FA`, `0x07FD`, `0x07FE`, `0x07FF` ... |
 | [`rules/text-formatter.md`](rules/text-formatter.md) | Text Formatter ("Weasel" strings) | `derived` | 246 | 47 | Spell4.tbl, Spell4Base.tbl, Spell4Effects.tbl ... |  |
 | [`rules/threat-and-aggro.md`](rules/threat-and-aggro.md) | Threat, Aggro, Leash/Evade & In-Combat Client Rules | `derived` | 386 | 50 | CCStateAdditionalData.tbl, CCStates.tbl, Creature2.tbl ... | `0x00B1`, `0x0151`, `0x0174`, `0x0183`, `0x0185`, `0x01A2` ... |

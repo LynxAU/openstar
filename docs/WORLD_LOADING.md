@@ -475,7 +475,7 @@ From `WildStar64.exe` (Ghidra):
 | 13 | 4624 | DXT5 68 × 68 (65 used) | colour map, slot 5: RGB tint, ~0x80 neutral; alpha = the shadow baked into the ground |
 | 16 | 4096 | 64 × 64 u8 | zone map, one byte per half unit: `(b >> 3) & 3` picks one of bit 28's ids (also slot 10 with flag 0x8000); bit 0x01 is a road, on which a player out of combat goes faster (`spec/rules/key-bindings.md` §6.7), 0x02 and 0x04 lighten gravity there; bit 0x20 keeps the clutter off |
 | 17 | 2312 | DXT1 68 × 68 | blend map of layers 0–3, slot 3 (`FUN_14037eab0`) |
-| 18 | 2312 | DXT1 68 × 68 | slot 4, what the blend map's compression lost: × (31/15, 63/31, 31/15) − 1 is added to it (`FUN_1402da040`, `spec/rules/clutter.md` §3). The terrain we draw leaves it out |
+| 18 | 2312 | DXT1 68 × 68 | slot 4, what the blend map's compression lost: × (31/15, 63/31, 31/15) − 1 is added to it (`FUN_1402da040`, `spec/rules/clutter.md` §3, `spec/rules/terrain.md` §4) |
 | 19, 20, 31 | 2312 | DXT1 | the sea's: its layers' weights, finer steps of those, its colour (`spec/rules/water.md` §1) |
 | 21 | 1 | u8 | bit 0: the cell has sea, at height −1000. No shipped cell does |
 | 22 | 16 | 4 u32 | the sea's `WorldWaterLayer` ids |
@@ -489,8 +489,8 @@ cell), `curD`, `wbsP` and `WAtG`, the lakes, rivers and falls over the cell, as 
 
 Other sizes, bits 8–31: 4225, 2178, 4, 578, 1, 4624, 2312, 8450, 4096, 2312
 (×5), 1, 16, 16900, 8, 8450, 21316, 4096, 16, 8450, 8450, 2312.
-WorldLayer rows give `colorMapPath` (+0x28) and `normalMapPath` (+0x30);
-how `metersPerTextureTile` reaches the shader is not traced.
+WorldLayer rows give `colorMapPath` (+0x28) and `normalMapPath` (+0x30); what the shader takes from a row is in
+`spec/rules/terrain.md` §2.
 
 ### The zone under the player
 
@@ -516,11 +516,10 @@ The client reads the player's zone from the cell under the unit
 ## Ground textures
 
 How the client's ground is drawn (`world.rs`, `scene/world_view.rs`,
-`scene.wgsl` terrain path):
+`scene.wgsl` `land`). What the shader does with these maps is in `spec/rules/terrain.md`:
 
-- Each cell's four `WorldLayer` ids (bit 1) name colour maps, tiled every
-  `MetersPerTextureTile` units of world X/Z (**PROVISIONAL**: tiling by world
-  position, not traced).
+- Each cell's four `WorldLayer` ids (bit 1) name colour and normal maps, tiled every
+  `MetersPerTextureTile` units of world X/Z, or of X or Z and the height by the row's `Projection`.
 - The blend map (bit 17) and colour map (bit 13) are 68 × 68 with 65 texels
   used, one every half unit: vertex `v` of the cell sits on texel `4·v`. Rows
   run along Z, columns along X. **Verified** on Eastern (`cell_map_seams`,
@@ -538,9 +537,8 @@ How the client's ground is drawn (`world.rs`, `scene/world_view.rs`,
 - **The land's light.** `LandPS` writes the G-buffer, so the land is lit as a model is (`ARCHITECTURE.md`, "Deferred
   sun-and-sky light") and by the models' lights. Its two lighting ids are cb0[2].xy, the map's (`FUN_1403613f0`): those of
   `<TerrainPresetId ID0= ID1=>` in the `.map` file (`0x1402dbf30`), else 2 and 3 (`0x140af0748`). Arcterra's and the Hall
-  of the Hundred's have it, 62 and 63, which we do not read. The layers' normal maps' blue mixes the two (o1.z); it is
-  the same all over a map, 1 in most, so one number is kept for each layer. **PROVISIONAL**: no normal maps otherwise
-  (nor `HeightScale` and `Parallax*`), and no gloss (the colour maps' alpha times a factor of the layer's).
+  of the Hundred's have it, 62 and 63, which we do not read. The layers' normal maps' blue mixes the two (o1.z), and
+  the colour maps' alpha is the gloss, or what glows.
 
 ## Collision (traced)
 

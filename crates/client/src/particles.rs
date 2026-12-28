@@ -17,8 +17,8 @@
 //! emitter that its particles wrap in, their positions kept relative to it.
 //!
 //! Not simulated yet: emitter kind 1 (`FUN_140319e40`), force fields (header slot `0x308`), the world's wind, the
-//! ground snap, the LOD and particle quality scale on the spawn rate, the base acceleration (object `+0x70`) and the
-//! depth sort, which needs the camera.
+//! ground snap, the LOD scale on the spawn rate, the base acceleration (object `+0x70`) and the depth sort, which needs
+//! the camera. The particle scale on the spawn rate is the host's to set ([`EmitterSim::amount`]).
 
 use std::f32::consts::TAU;
 
@@ -467,6 +467,9 @@ pub struct EmitterSim {
     /// Whether its model was stopped: it spawns no more, and its particles live out their lives
     /// (`spec/rules/spell-visuals-and-beams.md` §6.10).
     stopped: bool,
+    /// What the spawn accumulator's gain is multiplied by: `particle.envParticleScale` for the weather's emitters
+    /// (`DAT_140c42610`, §7.1 step 2), 1 for every other. The host sets it.
+    pub amount: f32,
 }
 
 /// The velocity an environment emitter's particles all share (object `+0x550`): it holds a while, then turns into a
@@ -533,6 +536,7 @@ impl EmitterSim {
             target: Vec3::ZERO,
             drift: Drift::default(),
             stopped: false,
+            amount: 1.0,
         })
     }
 
@@ -756,8 +760,9 @@ impl EmitterSim {
         } else {
             self.rng.randi(p.interval[0], p.interval[1]).max(1)
         };
-        // PROVISIONAL: the LOD and particle quality scale (DAT_140c42510..DAT_140c42610) is taken as 1.
-        self.accumulator += dt as f32 / interval as f32;
+        // The client scales the gain alone: a burst keeps its size and the cap its number. PROVISIONAL: the LOD scale
+        // (DAT_140c42510) is taken as 1.
+        self.accumulator += dt as f32 / interval as f32 * self.amount;
         let whole = self.accumulator.floor();
         self.accumulator -= whole;
         let mut count = self.rng.randi(p.burst[0], p.burst[1]).saturating_mul(whole as u32);
@@ -3178,6 +3183,28 @@ mod tests {
         effect(e)
     }
 
+    #[test]
+    fn the_particle_scale_slows_the_spawning_and_keeps_the_bursts_and_the_cap() {
+        // The live particles after each of ten frames of 100 ms, of an emitter that spawns 20 every 100 ms.
+        let run = |amount: f32, max: u32| {
+            let mut e = fountain(20, 100, 30_000);
+            e.max_particles = vec![(0, max)];
+            let fx = effect(e);
+            let mut sim = EmitterSim::new(&fx, 3).unwrap();
+            sim.amount = amount;
+            (1..=10).map(|i| {
+                sim.update(&fx, &frame(i * 100, 100));
+                sim.particles().len()
+            }).collect::<Vec<_>>()
+        };
+        let whole = run(1.0, 1000);
+        assert_eq!(whole, (1..=10).map(|i| 20 * i).collect::<Vec<_>>());
+        // At a quarter a burst is due every fourth frame, and is of 20 all the same.
+        assert_eq!(run(0.25, 1000), [0, 0, 0, 20, 20, 20, 20, 40, 40, 40]);
+        // The cap on the live particles is not scaled.
+        assert_eq!(run(0.25, 30).last(), Some(&30));
+    }
+
     fn at_place(place: Vec3, time_ms: u32, dt_ms: u32) -> Frame<'static> {
         Frame { space: Space::at(Mat4::from_translation(place)), ..frame(time_ms, dt_ms) }
     }
@@ -3310,7 +3337,7 @@ mod tests {
         let submesh = Submesh {
             start_index: 0, index_count: 3, start_vertex: 0, vertex_count: 3, material: Some(0), group_id: -1,
             anatomy_id: 0, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0,
-            layer_uv_sets: [3; 4], skin: None,
+            layer_uv_sets: [3; 4], skin: None, over_part: false, part_rank: 0,
         };
         let mut model = Model {
             submeshes: vec![submesh],

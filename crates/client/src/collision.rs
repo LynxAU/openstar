@@ -1747,6 +1747,8 @@ mod tests {
             material: None,
             group_id: -1,
             anatomy_id: 0,
+            over_part: false,
+            part_rank: 0,
             geoset_id: 0xFFFF,
             flags: 0,
             queries: 0,

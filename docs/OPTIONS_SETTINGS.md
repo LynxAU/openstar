@@ -122,6 +122,13 @@ What the binary showed, and where it is built:
   for 2048, 45 for 4096; `spec/rules/sun-shadows.md`). The shadows baked into the map show either way.
 - **Clutter.** `lod.clutterDistance` is how far the grass and stones on the ground are drawn, in metres, and
   `lod.clutterDensity` whether a quarter, half or all of them stand (`clutter.rs`, `spec/rules/clutter.md` §7).
+- **Ground detail.** `lod.landLod` 0 mixes the ground's layers by their weights alone; from 1 the higher layer covers the
+  others and the normal maps of the ground and its clutter are drawn (`spec/rules/terrain.md` §4). 2 is drawn as 1: the
+  parallax it adds is not built.
+- **Particle scale.** `particle.envParticleScale` (the Particle Scale list: 1, 0.5, 0.25, 0.1) is how much of their
+  particles the weather's emitters spawn (`weather.rs`): it multiplies the spawn accumulator's gain, and neither a
+  burst's size nor the most particles (`spec/rules/particles.md` §7.1). Spell effects spawn as at 1, since which other
+  emitters the client thins is not known.
 - **Updates.** All are read at startup and whenever one changes.
 - **PROVISIONAL.**
   - Where the renderer turns the filter into sampler states is not traced. Anisotropic uses the device's largest
@@ -157,8 +164,6 @@ These settings are stored and saved, but the feature behind them is not built:
 - **Combat log.** The `cmbtlog.disable<kind>` bits are copied into our own filter (`Units::sync_console_variables`)
   and told to the server after each 0x00F1 (0x00D5, `crates/client/src/server_reports.rs`). Not done: the live
   change's 0x0249, and `cmbtlog.disableOtherPlayers` in the filter.
-- **Graphics features.** `particle.envParticleScale` is not read: the weather's particles (`weather.rs`), which it
-  scales, always spawn at its default of 1.
 - **Other.** `alienwarefx.enable` has no AlienFX runtime, and `AlienFxLib` is a stand-in.
 
 Before wiring up a variable, confirm from the binary what its values mean: units, enum values, ranges. Mark

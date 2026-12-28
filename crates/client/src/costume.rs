@@ -363,6 +363,7 @@ fn assemble_visuals(
         apply_geoset_gating(&mut p.model, &active, &format!("slot {}", p.slot));
         drop_placeholder_submeshes(&mut p.model, &format!("slot {}", p.slot));
     }
+    hide_worn_over(&mut body, &pieces);
     // The weapon's object models gate their own geosets, so they join after; so do those of the hoverboard a rider has under
     // its feet, which the server dresses it in (0x0905) and not the mount.
     for v in visuals.iter().filter(|v| v.slot == WEAPON_PRIMARY || MOUNT_SLOTS.contains(&v.slot)) {
@@ -589,6 +590,21 @@ pub(crate) fn apply_geoset_gating(model: &mut Model, active: &[u16], what: &str)
     let hidden = before - model.submeshes.len();
     if hidden > 0 {
         log::info!("costume {what}: geoset gating hid {hidden} of {before} submeshes (active keys {active:?})");
+    }
+}
+
+/// Drop the parts of the body that a piece has its own of: a chest carries the belly and the shoulders it covers, a
+/// helmet or a hair the bald scalp ([`Submesh::stands_in_for`]). Left in, they show through the piece wherever it bends
+/// closer than it was cut. A part no piece has stays, bare or with the sleeve the armour's atlas paints on it.
+///
+/// Call it with the pieces' geosets switched, so that only what is drawn counts.
+fn hide_worn_over(body: &mut Model, pieces: &[Piece]) {
+    let before = body.submeshes.len();
+    let worn = || pieces.iter().flat_map(|p| &p.model.submeshes);
+    body.submeshes.retain(|part| !worn().any(|s| s.stands_in_for(part)));
+    let hidden = before - body.submeshes.len();
+    if hidden > 0 {
+        log::info!("costume body: {hidden} of {before} submeshes are under what is worn");
     }
 }
 
@@ -1476,6 +1492,72 @@ mod tests {
         assert_eq!(points(0x30), [(0, 3), (0, 2)]);
         // One-handed ones share the greatsword's point, two-handed L ones have either's.
         assert_eq!([0x2f, 0x3b, 0x2c, 0x34, 0x32].map(|k| points(k)[0].0), [36, 36, 36, 36, 41]);
+    }
+
+    /// A model of submeshes of these parts: (anatomy id, over it, rank), as the files have them.
+    fn of_parts(parts: impl IntoIterator<Item = (i16, bool, u16)>) -> Model {
+        let submesh = |(anatomy_id, over_part, part_rank)| openstar_vfs::m3::Submesh {
+            start_index: 0, index_count: 3, start_vertex: 0, vertex_count: 3, material: None, group_id: -1, anatomy_id,
+            over_part, part_rank, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0,
+            layer_uv_sets: [3; 4], skin: None,
+        };
+        Model { submeshes: parts.into_iter().map(submesh).collect(), ..Default::default() }
+    }
+
+    /// The parts of `body` still drawn under pieces of these.
+    fn left(mut body: Model, pieces: &[Model]) -> Vec<i16> {
+        let piece = |m: &Model| Piece { slot: 0, side: 0, model: m.clone(), hold: None, object: None };
+        hide_worn_over(&mut body, &pieces.iter().map(piece).collect::<Vec<_>>());
+        body.submeshes.iter().map(|s| s.anatomy_id).collect()
+    }
+
+    /// `Granok_M.M3`.
+    fn granok() -> Model {
+        let parts = [
+            3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 33, 34, 35, 36, 37, 38,
+            39, 81, 84, 85, 92,
+        ];
+        of_parts(parts.map(|part| (part, false, 0)))
+    }
+
+    #[test]
+    fn a_costume_stands_in_for_the_parts_of_the_body_it_has() {
+        let worn = |parts: &[i16]| of_parts([(0, false, 0)].into_iter().chain(parts.iter().map(|&part| (part, false, 20))));
+        // `AMR_Medium_Medium_001_{Pants,Boots,Gloves}_Granok_M.m3` and `Hair_01_Granok_M.m3`.
+        let rest = [
+            worn(&[24, 25, 27, 33, 34]),
+            worn(&[5, 6, 7, 8, 18, 19, 35, 36]),
+            worn(&[16, 17, 20, 21, 22, 23, 38, 39]),
+            of_parts([(81, false, 5)]),
+        ];
+        // The chest of the same set leaves the arms, on which the armour's atlas paints its sleeves; that of
+        // `Light_012` has sleeves of its own.
+        let with = |chest: Model| left(granok(), &[&[chest], &rest[..]].concat());
+        assert_eq!(with(worn(&[9, 10, 29, 30, 37, 85])), [3, 4, 13, 14, 26, 84, 92]);
+        assert_eq!(with(worn(&[3, 4, 9, 10, 13, 14, 29, 30, 37, 85])), [26, 84, 92]);
+        // What is no part of a figure hides none.
+        assert_eq!(left(of_parts([(0, false, 0), (9, false, 0)]), &[worn(&[])]), [0, 9]);
+        assert_eq!(left(granok(), &[]).len(), 35);
+    }
+
+    #[test]
+    fn a_part_worn_over_the_bodys_leaves_it() {
+        // `AMR_Arcane_Arcane_002_Gloves_Granok_M.m3`: its cuffs end on the palms (22, 23), which stay.
+        let gloves = of_parts([
+            (0, false, 0), (20, false, 5), (21, false, 5), (22, true, 5), (23, true, 5), (38, false, 5), (39, false, 5),
+        ]);
+        let left = left(granok(), &[gloves]);
+        assert!([16, 17, 22, 23].iter().all(|part| left.contains(part)));
+        assert!([20, 21, 38, 39].iter().all(|part| !left.contains(part)));
+    }
+
+    #[test]
+    fn a_part_of_the_body_that_outranks_a_piece_stays() {
+        // The head of `Chua_M.M3` and `Face_01_Chua_M.m3`.
+        let chua = || of_parts([(15, true, 5)]);
+        assert_eq!(left(chua(), &[of_parts([(15, true, 5), (15, false, 3)])]), [15]);
+        // `Granok_F.M3` and its `Face_01`, both of rank 0.
+        assert_eq!(left(of_parts([(15, false, 0)]), &[of_parts([(15, false, 0)])]), [0i16; 0]);
     }
 
     #[test]

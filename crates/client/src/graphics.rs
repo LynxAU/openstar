@@ -40,6 +40,12 @@
 //!   is drawn, in metres, and whether a quarter, half or all of it stands ([`crate::clutter`]; `spec/rules/clutter.md`
 //!   §7). `FUN_14043ddb0` packs them into slots 5 and 6. The client holds them to 64 and 1 only while virtual memory
 //!   runs short.
+//! - `lod.landLod` (0..2, default 1): how much of the ground's layers is drawn. 0 mixes them by the blend map alone; from 1
+//!   the higher one covers the others, and the normal maps of the ground and its clutter bend the light
+//!   (`spec/rules/terrain.md` §4). `FUN_14043ddb0` packs it into slot 4. 2 is drawn as 1: the parallax it adds is not built.
+//! - `particle.envParticleScale` (0..1, default 1): the Options page's Particle Scale list sets 1, 0.5, 0.25 or 0.1,
+//!   and the client's emitters spawn that much of their particles (`spec/rules/particles.md` §7.1). We apply it to
+//!   the weather's ([`crate::weather`]).
 
 use openstar_lua::{CVar, ConsoleVariables};
 
@@ -61,6 +67,8 @@ pub const SHADOWS: &str = "draw.shadows";
 pub const SHADOW_MAP_SIZE: &str = "lod.shadowMapSize";
 pub const CLUTTER_DENSITY: &str = "lod.clutterDensity";
 pub const CLUTTER_DISTANCE: &str = "lod.clutterDistance";
+pub const LAND_LOD: &str = "lod.landLod";
+pub const PARTICLE_SCALE: &str = "particle.envParticleScale";
 
 /// `lod.textureFilter`'s three values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +96,10 @@ pub struct GraphicsSettings {
     pub render_scale: f32,
     pub shadows: ShadowSettings,
     pub clutter: ClutterSettings,
+    /// How much of the ground's layers is drawn, 0 to 2.
+    pub land_lod: u32,
+    /// How much of its particles the weather spawns.
+    pub particle_scale: f32,
 }
 
 impl Default for GraphicsSettings {
@@ -102,6 +114,8 @@ impl Default for GraphicsSettings {
             render_scale: 1.0,
             shadows: ShadowSettings::default(),
             clutter: ClutterSettings::default(),
+            land_lod: 1,
+            particle_scale: 1.0,
         }
     }
 }
@@ -111,7 +125,7 @@ impl GraphicsSettings {
     pub fn affected_by(name: &str) -> bool {
         [
             VIEW_DISTANCE, FAR_FOG_DISTANCE, GAMMA, TEXTURE_FILTER, TEX_LOD_BIAS, TEXTURE_LOD_MIN, RENDER_TARGET_SCALE, SHADOWS,
-            SHADOW_MAP_SIZE, COLOR_CORRECTION, FXAA, FXAA_PRESET, CLUTTER_DENSITY, CLUTTER_DISTANCE,
+            SHADOW_MAP_SIZE, COLOR_CORRECTION, FXAA, FXAA_PRESET, CLUTTER_DENSITY, CLUTTER_DISTANCE, LAND_LOD, PARTICLE_SCALE,
         ]
             .iter()
             .any(|n| n.eq_ignore_ascii_case(name))
@@ -154,6 +168,8 @@ impl GraphicsSettings {
                 density: num(CLUTTER_DENSITY, d.clutter.density as f32) as u32,
                 distance: num(CLUTTER_DISTANCE, d.clutter.distance),
             },
+            land_lod: num(LAND_LOD, d.land_lod as f32) as u32,
+            particle_scale: num(PARTICLE_SCALE, d.particle_scale),
         }
     }
 }
@@ -179,6 +195,8 @@ mod tests {
             c.set(SHADOW_MAP_SIZE, CVar::Number(4096.0));
             c.set(CLUTTER_DENSITY, CVar::Number(2.0));
             c.set(CLUTTER_DISTANCE, CVar::Number(96.0));
+            c.set(LAND_LOD, CVar::Number(0.0));
+            c.set(PARTICLE_SCALE, CVar::Number(0.25));
         }
         let g = GraphicsSettings::read(&cvars);
         assert_eq!((g.view_distance, g.far_fog_distance), (920.0, 2000.0));
@@ -192,6 +210,9 @@ mod tests {
         assert_eq!(g.render_scale, 0.5);
         assert_eq!(g.shadows, ShadowSettings { on: false, map_size: 4096 });
         assert_eq!(g.clutter, ClutterSettings { density: 2, distance: 96.0 });
+        assert_eq!(g.land_lod, 0);
+        assert!(GraphicsSettings::affected_by(LAND_LOD));
+        assert_eq!(g.particle_scale, 0.25);
         cvars.borrow_mut().set(TEXTURE_FILTER, CVar::Number(0.0));
         assert_eq!(GraphicsSettings::read(&cvars).sampler.filter, TextureFilter::Bilinear);
         assert!(GraphicsSettings::affected_by("LOD.viewDistance") && GraphicsSettings::affected_by("fxaa.enable"));

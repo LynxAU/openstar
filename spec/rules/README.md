@@ -139,6 +139,7 @@ Every rule and constant in `rules/*.md` carries an explicit provenance tag:
 | **Ground Clutter & Wind** | [clutter.md](clutter.md) | The grass and stones of the ground layers (`WorldClutter.tbl`): where each stands (`FUN_140381970`), its colour, how it is drawn (`FUN_1403621e0`), and the wind map that bends it (`FUN_140357300`). | What else makes wind, such as spells. |
 | **Buildings** | [structure-dgn.md](structure-dgn.md) | The `.dgn` files: the structure, its dressings and their props, and how a map places them. | Nothing server-side. |
 | **Sun Shadows** | [sun-shadows.md](sun-shadows.md) | The shadow map, what casts into it, how the light pass reads it, and the shadows baked into the map. | Nothing server-side. |
+| **The Land** | [terrain.md](terrain.md) | How `LandPS` mixes a terrain cell's layers by its blend map, their gloss, glow and normals, the ways a layer lies on the ground, and the detail levels of `lod.landLod`. | Nothing server-side. |
 
 ---
 

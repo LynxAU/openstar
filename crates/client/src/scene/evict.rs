@@ -232,8 +232,8 @@ impl WorldView {
             self.buildings.remove(&**key);
         }
         for id in ground {
-            let image = self.ground.remove(&id).and_then(|g| g.image);
-            self.retired_images.extend(image.map(|image| (FRAMES_IN_FLIGHT + 1, image)));
+            let images = self.ground.remove(&id).map(|g| g.maps).into_iter().flatten().flatten();
+            self.retired_images.extend(images.map(|image| (FRAMES_IN_FLIGHT + 1, image)));
         }
         self.keeping.gone.keys.extend(models.into_iter().chain(buildings).chain(figures).chain(held));
     }
