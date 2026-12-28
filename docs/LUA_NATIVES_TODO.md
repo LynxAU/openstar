@@ -13,7 +13,7 @@
 
 - 877 of 1006 library natives built; 730 of the 730 the stock addons name.
 - 87 of 106 in-game globals built; 63 of the 66 the stock addons name.
-- 693 of 1208 object methods built; 574 of the 893 the stock addons name.
+- 725 of 1208 object methods built; 604 of the 893 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
 
@@ -48,7 +48,6 @@ None.
 | `Game.GenericMapNode:GetSprite` | `FUN_1406a2890` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
 | `Game.Residence:IsCommunityResidence` | `FUN_1406a9830` | 12 | Housing |
 | `Game.MailSystem:GetMessageInfo` | `FUN_1406b43c0` | 10 | Mail |
-| `Game.PublicEvent:GetObjective` | `FUN_140689c70` | 10 | MatchTracker, Protogames, Sabotage, Warplots |
 | `Game.ItemAuction:IsOwned` | `FUN_1406a1fc0` | 8 | MarketplaceAuction, MarketplaceListings |
 | `Game.Residence:GetPlotCount` | `FUN_1406a9770` | 8 | Housing |
 | `Game.Achievement:GetChecklistItems` | `FUN_140694a00` | 7 | Achievements, Tradeskills |
@@ -65,8 +64,6 @@ None.
 | `Game.Guild:Promote` | `FUN_140696cd0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
 | `Game.ItemAuction:GetCurrentBid` | `FUN_1406a1ce0` | 6 | MarketplaceAuction, MarketplaceListings |
 | `Game.PublicEvent:GetLiveStats` | `FUN_14068afb0` | 6 | MatchTracker, PublicEventStats, PubliceventTracker |
-| `Game.PublicEventObjective:GetShortDescription` | `FUN_14068d8a0` | 6 | MiniMap, PublicEventStats, PubliceventTracker, WelcomeWindow |
-| `Game.PublicEventObjective:GetStatus` | `FUN_14068dd50` | 6 | MiniMap, PubliceventTracker, WelcomeWindow, ZoneMap |
 | `Game.Residence:GetPropertyName` | `FUN_1406a9550` | 6 | Housing |
 | `Game.SoldierImprovement:Build` | `FUN_140682a10` | 6 | BankViewer, RealmBankViewer |
 | `Game.Contract:IsAvailable` | `FUN_1406a34e0` | 5 | Contracts |
@@ -75,7 +72,6 @@ None.
 | `Game.Guild:GetPerks` | `FUN_14069b140` | 5 | GuildBank, GuildContentPerks, WarpartyBank |
 | `Game.Guild:PromoteMaster` | `FUN_140696d60` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
 | `Game.ItemAuction:GetMinBid` | `FUN_1406a1ae0` | 5 | MarketplaceAuction, MarketplaceListings |
-| `Game.PublicEvent:GetMyStats` | `FUN_14068b1f0` | 5 | MatchTracker, PublicEventStats, PubliceventTracker |
 | `Game.PublicEventObjective:GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
 | `Game.Guild:AddRank` | `FUN_140696e80` | 4 | Circles, Communities, GuildContentRoster, Warparty |
 | `Game.Guild:BeginBankItemTransfer` | `FUN_1406990b0` | 4 | GuildBank, WarpartyBank |
@@ -92,8 +88,6 @@ None.
 | `Game.MatchMakingEntry:IsQueuedAsGroup` | `FUN_14073be50` | 4 | MatchMaker |
 | `Game.PathMission:GetExplorerClueRatio` | `FUN_14067f1e0` | 4 | PathExplorerContent, PathTracker |
 | `Game.PublicEvent:GetJoinedTeam` | `FUN_140689f20` | 4 | MatchTracker, Sabotage, Warplots |
-| `Game.PublicEvent:GetRewardThreshold` | `FUN_14068b990` | 4 | DungeonMedals |
-| `Game.PublicEventObjective:IsHidden` | `FUN_140690730` | 4 | PublicEventStats, PubliceventTracker, WelcomeWindow |
 | `Game.Residence:GetCurrentMaxPlacedDecorExterior` | `FUN_1406a9f10` | 4 | Housing |
 | `Game.Residence:GetCurrentMaxPlacedDecorInterior` | `FUN_1406a9e20` | 4 | Housing |
 | `Game.Residence:PreviewResidenceBakedDecor` | `FUN_1406ac730` | 4 | Housing |
@@ -105,9 +99,7 @@ None.
 | `Game.HousingPlot:IsBuilding` | `FUN_1406a5860` | 3 | Housing |
 | `Game.MatchMakingEntry:GetRotationRewards` | `FUN_14073c340` | 3 | MatchMaker |
 | `Game.PetFlair:GetIconPath` | `FUN_1406b67a0` | 3 | PathScientistContent |
-| `Game.PublicEvent:GetRewardType` | `FUN_14068b8d0` | 3 | PrimalMatrix |
 | `Game.PublicEvent:RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
-| `Game.PublicEventObjective:GetTeam` | `FUN_14068f140` | 3 | MatchTracker, Sabotage, Warplots |
 | `Game.Residence:CanDeleteDecor` | `FUN_1406a94a0` | 3 | Housing |
 | `Game.Residence:GetBakedDecorDetails` | `FUN_1406a9890` | 3 | Housing |
 | `Game.Residence:GetCustomizationMode` | `FUN_1406acf70` | 3 | Housing |
@@ -156,8 +148,6 @@ None.
 | `Game.PathMission:IsExplorerPowerMapReady` | `FUN_14067fcb0` | 2 | PathExplorerContent, PathTracker |
 | `Game.PathMission:ShowPathChecklistHintArrow` | `FUN_14067dca0` | 2 | PathSettlerContent, PathTracker |
 | `Game.PetCustomization:GetSlotsByFlairType` | `FUN_1406b7200` | 2 | PathScientistContent |
-| `Game.PublicEvent:GetStat` | `FUN_14068bd60` | 2 | DungeonMedals |
-| `Game.PublicEventObjective:GetDisplayOrder` | `FUN_140691380` | 2 | PubliceventTracker |
 | `Game.Residence:AreSkyplotsHidden` | `FUN_1406ad4b0` | 2 | Housing |
 | `Game.Residence:CanDonateDecorToCommunity` | `FUN_1406acda0` | 2 | Housing |
 | `Game.Residence:IsGroundClutterHidden` | `FUN_1406ad370` | 2 | Housing |
@@ -243,19 +233,10 @@ None.
 | `Game.PathMission:IsInArea` | `FUN_14067c190` | 1 | PathTracker |
 | `Game.PathMission:RefreshScientistExperimentation` | `FUN_14067e830` | 1 | PathScientistContent |
 | `Game.PathMission:ShowExplorerClueHintArrow` | `FUN_14067fd70` | 1 | PathExplorerContent |
-| `Game.PublicEvent:GetEndMessage` | `FUN_14068bff0` | 1 | FloatText |
 | `Game.PublicEvent:GetMapZone` | `FUN_14068a090` | 1 | ZoneMap |
 | `Game.PublicEvent:GetStatsToDisplay` | `FUN_14068b410` | 1 | PublicEventStats |
-| `Game.PublicEvent:IsPriorityDisplay` | `FUN_14068bf30` | 1 | PubliceventTracker |
-| `Game.PublicEvent:ShouldShowMedalsUI` | `FUN_14068be30` | 1 | DungeonMedals |
-| `Game.PublicEvent:ShouldShowOnMiniMapEdge` | `FUN_14050d090` | 1 | MiniMap |
-| `Game.PublicEvent:ShouldUseCustomTracker` | `FUN_14068c220` | 1 | PubliceventTracker |
 | `Game.PublicEventObjective:GetContestedAreaOwningTeam` | `FUN_14068e420` | 1 | PubliceventTracker |
 | `Game.PublicEventObjective:GetContestedAreaRatio` | `FUN_14068e520` | 1 | PubliceventTracker |
-| `Game.PublicEventObjective:GetJoinMessage` | `FUN_140690f20` | 1 | FloatText |
-| `Game.PublicEventObjective:GetStartMessage` | `FUN_140691150` | 1 | FloatText |
-| `Game.PublicEventObjective:IsBusy` | `FUN_140690250` | 1 | PubliceventTracker |
-| `Game.PublicEventObjective:ShouldShowOnMinimapEdge` | `FUN_140690410` | 1 | MiniMap |
 | `Game.Residence:DestroyDecorFromCrate` | `FUN_1406accd0` | 1 | Housing |
 | `Game.Residence:DonateDecorToCommunityFromCrate` | `FUN_1406acea0` | 1 | Housing |
 | `Game.Residence:GetDecorCrateList` | `FUN_1406aac10` | 1 | Housing |
@@ -297,7 +278,6 @@ None.
 | `Game.Contract:GetId` | `FUN_1406a3050` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | `Game.GenericMapNode:GetId` | `FUN_1406a2690` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | `Game.HexGroups:GetId` | `FUN_14069fa60` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| `Game.PublicEvent:GetId` | `FUN_140689920` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | `Game.Contract:GetType` | `FUN_1406a31e0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | `Game.GenericMapNode:GetType` | `FUN_1406a2b00` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | `Game.ICComm:GetType` | `FUN_1406a4710` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
@@ -319,27 +299,19 @@ None.
 | `Game.Episode:GetQuest` | `FUN_14072e480` | 15 | ContractTracker, Contracts |
 | `Game.GalacticArchiveArticle:GetChatLinkString` | `FUN_14066c620` | 15 | ChatLog, MasterLoot, NeedVsGreed |
 | `Game.HousingPlot:IsActive` | `FUN_1406a5930` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
-| `Game.PublicEvent:GetElapsedTime` | `FUN_140689da0` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
-| `Game.PublicEventObjective:GetElapsedTime` | `FUN_14068df30` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
 | `Game.GenericMapNode:GetDescription` | `FUN_1406a2a40` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
 | `Game.PetFlair:GetDescription` | `FUN_1406b66c0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
-| `Game.PublicEventObjective:GetDescription` | `FUN_14068d5b0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
 | `Game.Achievement:GetCategory` | `FUN_140693b00` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
-| `Game.PublicEventObjective:GetCategory` | `FUN_1406907f0` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
 | `Game.GenericMapNode:GetPosition` | `FUN_1406a2790` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
 | `Game.SettlerImprovement:GetPosition` | `FUN_140681240` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
 | `Game.SoldierImprovement:GetPosition` | `FUN_1406826c0` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
 | `Game.CharacterTitle:GetSpell` | `FUN_14072cef0` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
-| `Game.PublicEventObjective:GetSpell` | `FUN_14068dc10` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
 | `Game.PathMission:GetRewardData` | `FUN_14067be90` | 9 | CommDisplay, Contracts, Dialog, QuestLog |
 | `Game.ItemAuction:GetExpirationTime` | `FUN_1406a1de0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
 | `Game.MailSystem:GetExpirationTime` | `FUN_1406b44c0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
 | `Game.GalacticArchiveEntry:GetCompletionTitle` | `FUN_14066d9c0` | 7 | GalacticArchive |
 | `Game.GalacticArchiveEntry:GetHeaderCreature` | `FUN_14066d770` | 7 | GalacticArchive |
 | `Game.GalacticArchiveEntry:GetProgress` | `FUN_14066d280` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
-| `Game.PublicEvent:GetTotalTime` | `FUN_140689e60` | 7 | PubliceventTracker |
-| `Game.PublicEventObjective:GetMapRegions` | `FUN_14068f700` | 7 | ZoneMap |
-| `Game.PublicEventObjective:GetTotalTime` | `FUN_14068e020` | 7 | PubliceventTracker |
 | `Game.SoldierImprovement:GetEvent` | `FUN_140682aa0` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
 | `Game.ChatChannel:Kick` | `FUN_140692c40` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
 | `Game.ChatChannel:Leave` | `FUN_140692bc0` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
@@ -354,9 +326,7 @@ None.
 | `Game.CustomerSurvey:Cancel` | `FUN_14073d7a0` | 3 | CustomerSurvey, MarketplaceListings |
 | `Game.ItemAuction:Cancel` | `FUN_1406a20c0` | 3 | CustomerSurvey, MarketplaceListings |
 | `Game.MailSystem:PrepareInfractionReport` | `FUN_1406b4850` | 3 | PublicEventStats, ReportPlayer |
-| `Game.PublicEvent:GetLocations` | `FUN_14068a1a0` | 3 | MiniMap, ZoneMap |
 | `Game.PublicEvent:PrepareInfractionReport` | `FUN_14068bb80` | 3 | PublicEventStats, ReportPlayer |
-| `Game.PublicEventObjective:GetLocations` | `FUN_14068f2f0` | 3 | MiniMap, ZoneMap |
 | `Game.Unit:PrepareInfractionReport` | `FUN_140661db0` | 3 | PublicEventStats, ReportPlayer |
 | `Game.Unit:IsIgnored` | `FUN_140660da0` | 2 | QuestLog |
 | `Game.Achievement:GetTradeskillSchematicsRequired` | `FUN_140695720` | 1 | Tradeskills |
@@ -2724,80 +2694,80 @@ None.
 | [x] | `GetItemDisplay` | `FUN_1406b69b0` | 2 | MountCustomization |
 | [x] | `GetUnlockCount` | `FUN_1406b6ac0` | 5 | MountCustomization |
 
-### Game.PublicEvent  (6/32 built)
+### Game.PublicEvent  (20/32 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [ ] | `RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
 | [x] | `GetName` | `FUN_1406896f0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetId` | `FUN_140689920` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
+| [x] | `GetId` | `FUN_140689920` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `IsActive` | `FUN_1406899b0` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
 | [x] | `GetObjectives` | `FUN_140689a50` | 11 | MatchTracker, MiniMap, PubliceventTracker, WelcomeWindow, ZoneMap |
-| [ ] | `GetObjective` | `FUN_140689c70` | 10 | MatchTracker, Protogames, Sabotage, Warplots |
-| [ ] | `GetElapsedTime` | `FUN_140689da0` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
-| [ ] | `GetTotalTime` | `FUN_140689e60` | 7 | PubliceventTracker |
+| [x] | `GetObjective` | `FUN_140689c70` | 10 | MatchTracker, Protogames, Sabotage, Warplots |
+| [x] | `GetElapsedTime` | `FUN_140689da0` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
+| [x] | `GetTotalTime` | `FUN_140689e60` | 7 | PubliceventTracker |
 | [ ] | `GetJoinedTeam` | `FUN_140689f20` | 4 | MatchTracker, Sabotage, Warplots |
 | [ ] | `GetTeamCount` | `FUN_140689fd0` |  |  |
 | [ ] | `GetMapZone` | `FUN_14068a090` | 1 | ZoneMap |
-| [ ] | `GetLocations` | `FUN_14068a1a0` | 3 | MiniMap, ZoneMap |
+| [x] | `GetLocations` | `FUN_14068a1a0` | 3 | MiniMap, ZoneMap |
 | [x] | `GetMapRegions` | `FUN_14068a500` | 7 | ZoneMap |
 | [ ] | `ShowHintArrow` | `FUN_14068ad40` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
 | [ ] | `GetTrackedUnits` | `FUN_14068adb0` |  |  |
 | [ ] | `GetLiveStats` | `FUN_14068afb0` | 6 | MatchTracker, PublicEventStats, PubliceventTracker |
 | [x] | `HasLiveStats` | `FUN_14068b140` | 4 | MatchTracker, PublicEventStats, PubliceventTracker |
-| [ ] | `GetMyStats` | `FUN_14068b1f0` | 5 | MatchTracker, PublicEventStats, PubliceventTracker |
+| [x] | `GetMyStats` | `FUN_14068b1f0` | 5 | MatchTracker, PublicEventStats, PubliceventTracker |
 | [ ] | `GetStatsToDisplay` | `FUN_14068b410` | 1 | PublicEventStats |
 | [ ] | `GetTrackedSpawns` | `FUN_14068b570` |  |  |
 | [x] | `GetEventType` | `FUN_14068b750` | 34 | AdventureClueTracker, AdventureMalgrave, AdventureNorthernWilds, AdventureWhitevale, DungeonMedals, MatchTracker, +6 |
 | [ ] | `GetParentEvent` | `FUN_14068b800` |  |  |
-| [ ] | `GetRewardType` | `FUN_14068b8d0` | 3 | PrimalMatrix |
-| [ ] | `GetRewardThreshold` | `FUN_14068b990` | 4 | DungeonMedals |
-| [ ] | `ShouldShowOnMiniMapEdge` | `FUN_14050d090` | 1 | MiniMap |
+| [x] | `GetRewardType` | `FUN_14068b8d0` | 3 | PrimalMatrix |
+| [x] | `GetRewardThreshold` | `FUN_14068b990` | 4 | DungeonMedals |
+| [x] | `ShouldShowOnMiniMapEdge` | `FUN_14050d090` | 1 | MiniMap |
 | [ ] | `GetLiveEvent` | `FUN_14068ba90` |  |  |
 | [ ] | `PrepareInfractionReport` | `FUN_14068bb80` | 3 | PublicEventStats, ReportPlayer |
-| [ ] | `GetStat` | `FUN_14068bd60` | 2 | DungeonMedals |
-| [ ] | `ShouldShowMedalsUI` | `FUN_14068be30` | 1 | DungeonMedals |
-| [ ] | `IsPriorityDisplay` | `FUN_14068bf30` | 1 | PubliceventTracker |
-| [ ] | `GetEndMessage` | `FUN_14068bff0` | 1 | FloatText |
-| [ ] | `ShouldUseCustomTracker` | `FUN_14068c220` | 1 | PubliceventTracker |
+| [x] | `GetStat` | `FUN_14068bd60` | 2 | DungeonMedals |
+| [x] | `ShouldShowMedalsUI` | `FUN_14068be30` | 1 | DungeonMedals |
+| [x] | `IsPriorityDisplay` | `FUN_14068bf30` | 1 | PubliceventTracker |
+| [x] | `GetEndMessage` | `FUN_14068bff0` | 1 | FloatText |
+| [x] | `ShouldUseCustomTracker` | `FUN_14068c220` | 1 | PubliceventTracker |
 
-### Game.PublicEventObjective  (7/37 built)
+### Game.PublicEventObjective  (25/37 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetDescription` | `FUN_14068d5b0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
-| [ ] | `GetShortDescription` | `FUN_14068d8a0` | 6 | MiniMap, PublicEventStats, PubliceventTracker, WelcomeWindow |
+| [x] | `GetDescription` | `FUN_14068d5b0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
+| [x] | `GetShortDescription` | `FUN_14068d8a0` | 6 | MiniMap, PublicEventStats, PubliceventTracker, WelcomeWindow |
 | [x] | `GetObjectiveId` | `FUN_14068db80` | 11 | PubliceventTracker |
-| [ ] | `GetSpell` | `FUN_14068dc10` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
-| [ ] | `GetStatus` | `FUN_14068dd50` | 6 | MiniMap, PubliceventTracker, WelcomeWindow, ZoneMap |
-| [ ] | `GetNotificationMode` | `FUN_14068de40` |  |  |
-| [ ] | `GetElapsedTime` | `FUN_14068df30` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
-| [ ] | `GetTotalTime` | `FUN_14068e020` | 7 | PubliceventTracker |
+| [x] | `GetSpell` | `FUN_14068dc10` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
+| [x] | `GetStatus` | `FUN_14068dd50` | 6 | MiniMap, PubliceventTracker, WelcomeWindow, ZoneMap |
+| [x] | `GetNotificationMode` | `FUN_14068de40` |  |  |
+| [x] | `GetElapsedTime` | `FUN_14068df30` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
+| [x] | `GetTotalTime` | `FUN_14068e020` | 7 | PubliceventTracker |
 | [x] | `GetCount` | `FUN_14068e110` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
 | [x] | `ShowPercent` | `FUN_14068ed90` | 5 | PubliceventTracker, RewardIcons |
 | [x] | `ShowHealthBar` | `FUN_14068ee80` | 3 | PubliceventTracker |
 | [x] | `GetRequiredCount` | `FUN_14068ef30` | 9 | MatchTracker, Protogames, PubliceventTracker, RewardIcons, Sabotage, Warplots |
-| [ ] | `GetTeam` | `FUN_14068f140` | 3 | MatchTracker, Sabotage, Warplots |
+| [x] | `GetTeam` | `FUN_14068f140` | 3 | MatchTracker, Sabotage, Warplots |
 | [ ] | `GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
-| [ ] | `GetLocations` | `FUN_14068f2f0` | 3 | MiniMap, ZoneMap |
-| [ ] | `GetMapRegions` | `FUN_14068f700` | 7 | ZoneMap |
+| [x] | `GetLocations` | `FUN_14068f2f0` | 3 | MiniMap, ZoneMap |
+| [x] | `GetMapRegions` | `FUN_14068f700` | 7 | ZoneMap |
 | [ ] | `ShowHintArrow` | `FUN_14068fff0` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
 | [x] | `GetObjectiveType` | `FUN_1406900a0` | 7 | PubliceventTracker, RewardIcons |
 | [x] | `GetEvent` | `FUN_140690160` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
-| [ ] | `IsBusy` | `FUN_140690250` | 1 | PubliceventTracker |
-| [ ] | `ShouldShowOnMinimap` | `FUN_140690330` |  |  |
-| [ ] | `ShouldShowOnMinimapEdge` | `FUN_140690410` | 1 | MiniMap |
+| [x] | `IsBusy` | `FUN_140690250` | 1 | PubliceventTracker |
+| [x] | `ShouldShowOnMinimap` | `FUN_140690330` |  |  |
+| [x] | `ShouldShowOnMinimapEdge` | `FUN_140690410` | 1 | MiniMap |
 | [ ] | `GetTrackedUnits` | `FUN_140690500` |  |  |
-| [ ] | `IsHidden` | `FUN_140690730` | 4 | PublicEventStats, PubliceventTracker, WelcomeWindow |
-| [ ] | `GetCategory` | `FUN_1406907f0` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
+| [x] | `IsHidden` | `FUN_140690730` | 4 | PublicEventStats, PubliceventTracker, WelcomeWindow |
+| [x] | `GetCategory` | `FUN_1406907f0` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
 | [ ] | `ShouldShowRequiredCount` | `FUN_1406908b0` |  |  |
 | [ ] | `GetParentObjective` | `FUN_140690990` |  |  |
 | [ ] | `GetLiveEventName` | `FUN_140690aa0` |  |  |
 | [ ] | `GetLiveEventSummary` | `FUN_140690c20` |  |  |
 | [ ] | `GetMedalPoints` | `FUN_140690e80` |  |  |
-| [ ] | `GetJoinMessage` | `FUN_140690f20` | 1 | FloatText |
-| [ ] | `GetStartMessage` | `FUN_140691150` | 1 | FloatText |
-| [ ] | `GetDisplayOrder` | `FUN_140691380` | 2 | PubliceventTracker |
+| [x] | `GetJoinMessage` | `FUN_140690f20` | 1 | FloatText |
+| [x] | `GetStartMessage` | `FUN_140691150` | 1 | FloatText |
+| [x] | `GetDisplayOrder` | `FUN_140691380` | 2 | PubliceventTracker |
 | [ ] | `GetContestedAreaOwningTeam` | `FUN_14068e420` | 1 | PubliceventTracker |
 | [ ] | `GetContestedAreaRatio` | `FUN_14068e520` | 1 | PubliceventTracker |
 | [ ] | `GetVirtualDepotItems` | `FUN_14068e6c0` |  |  |

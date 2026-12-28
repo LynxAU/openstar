@@ -414,7 +414,7 @@ impl Units {
         match kind {
             HINT_PATH_MISSION => self.path_data().mission(id).map(|_| EventArg::PathMission(id)),
             HINT_QUEST => self.quest_known(id).then_some(EventArg::Quest(id)),
-            HINT_PUBLIC_EVENT => self.public_events().contains_key(&id).then_some(EventArg::PublicEvent(id)),
+            HINT_PUBLIC_EVENT => self.in_public_event(id).then_some(EventArg::PublicEvent(id)),
             HINT_CHALLENGE => self.challenges().get(id).map(|_| EventArg::Challenge(id)),
             _ => None,
         }

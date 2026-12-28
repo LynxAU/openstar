@@ -1582,6 +1582,9 @@ impl Units {
         self.abilities.borrow_mut().clear();
         self.cooldowns.borrow_mut().clear();
         self.threat.borrow_mut().clear();
+        // And the public events the player was in, with their votes (`FUN_140575c50`).
+        self.public_events.borrow_mut().clear();
+        self.public_event_votes.borrow_mut().clear();
         // PROVISIONAL: the focus target is kept on the world, whose units are gone.
         self.alternate_target.set(0);
         self.mouse_over.set(0);
