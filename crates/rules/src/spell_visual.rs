@@ -899,7 +899,8 @@ impl SpellVisuals {
     /// What a SpellGo of `phase` plays (`FUN_140541130`): the stage 2 rows on the caster, on the cast's target and
     /// on each target hit, the critical ones on a critical hit.
     /// The caster's and the cast's target's rows are the critical ones when that target was hit critically
-    /// (`0x14053edad`). A channel's last pulse, which ends it, plays nothing.
+    /// (`0x14053edad`). A channel's last pulse, which ends it, plays nothing, and the others leave what an earlier one
+    /// laid on the ground for a time ([`still_laid`]).
     pub fn go(
         &self,
         spell: &SpellCast,
@@ -967,6 +968,7 @@ impl SpellVisuals {
                 }
             }
         }
+        plays.retain(|p| !still_laid(spell, cast.executions, p));
         for t in targets.iter().filter(|t| t.flags & 4 != 0) {
             let stage = stage_of(t.hit_kind == 1);
             let open = |r: &VisualRow| r.open(spell, passes, t.unit, cast.caster);
@@ -1015,6 +1017,24 @@ impl VisualRow {
 /// Whether a spell is cast at a place: its target type is 4, 7 or 8 (`FUN_140543630`, case 6; `FUN_140541130`).
 fn at_position(spell: &SpellCast) -> bool {
     matches!(spell.target_type, 4 | 7 | 8)
+}
+
+/// Whether `play`, of the `executions`th pulse of a channel, is a world model at a recorded position that an earlier
+/// pulse laid and that still lasts: it stays where it is, though the pulse records where its unit stands by then.
+///
+/// **PROVISIONAL**: from the data, not read in the client. The three rows such a channel lays for a time of their own
+/// (`Spell4` 41624, a Medic's Annihilation, twice; 48399) have the channel's whole time (spec `spell-animation.md` §6.1).
+fn still_laid(spell: &SpellCast, executions: u32, play: &VisualPlay) -> bool {
+    let VisualPlay::World(WorldModelPlay { model, at: WorldAt::Recorded }) = play else { return false };
+    if spell.cast_method == method::MULTIPHASE || spell.pulses() <= 1 {
+        return false;
+    }
+    let before = executions.saturating_sub(1);
+    match model.duration_ms {
+        Some(ms) => before % ms.div_ceil(spell.channel_pulse_time_ms).max(1) != 0,
+        // For as long as the cast.
+        None => before != 0,
+    }
 }
 
 /// The world models among `plays`, what one row plays on the cast's target, stand at the cast's position instead of the
@@ -1323,6 +1343,8 @@ pub(crate) mod tests {
                 // A model put in the world, with no birth; the item slot is not read.
                 row([18, 6, 166, 0, 0, 0, 0, 0x50, 0, 9, 0, 20, 1], r"Art\FX\Rock.m3", 1.0, [0.0; 3]),
                 sequence([19, 2, 40, 333, 1240, 0, 0, 0, 0]),
+                // One that lies there for three seconds.
+                row([20, 6, 0, 3000, 0, 0, 0, 0x10, 0, 9, 0, 0, 0], r"Art\FX\Field.m3", 1.0, [0.0; 3]),
             ],
         );
         let mut columns: Vec<(&str, ColType)> = [
@@ -1368,6 +1390,7 @@ pub(crate) mod tests {
                 plain([28, 2, 2, 0, 18, 0, 0, 1, 0]),
                 plain([29, 4, 2, 0x200, 18, 0, 0, 1, 0]),
                 plain([30, 8, 2, 0, 18, 0, 0, 1, 0]),
+                plain([31, 1, 2, 0x200, 20, 0, 0, 1, 0]),
             ],
         );
         let mut columns = vec!["ID".to_string(), "visualEffectIdPrimaryCaster".to_string()];
@@ -1377,14 +1400,17 @@ pub(crate) mod tests {
             spell4: &tbl(
                 "Spell4",
                 &["ID", "spell4BaseIdBaseSpell", "spell4VisualGroupId"],
-                &[&[1, 5, 30], &[2, 5, 0]],
+                &[&[1, 5, 30], &[2, 5, 0], &[3, 5, 31]],
             ),
             spell4_base: &tbl(
                 "Spell4Base",
                 &["ID", "modelSequencePriorityCaster", "modelSequencePriorityTarget"],
                 &[&[5, 2, 0]],
             ),
-            visual_group: &tbl("Spell4VisualGroup", &names, &[&[30, 10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]]),
+            visual_group: &tbl("Spell4VisualGroup", &names, &[
+                &[30, 10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+                &[31, 0, 31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ]),
             visual: &visual,
             effect: &effect,
         })
@@ -1409,7 +1435,7 @@ pub(crate) mod tests {
     #[test]
     fn a_cast_starts_with_its_primary_effect() {
         let v = visuals();
-        assert_eq!(v.len(), 1);
+        assert_eq!(v.len(), 2);
         let all = v.start(&AT_ENEMY, &CAST, &NOBODY, &AT_ONCE);
         let plays = sequences(&all);
         // The stage 1 row's effect has a prerequisite, which nobody has.
@@ -1569,6 +1595,39 @@ pub(crate) mod tests {
         let phased = SpellCast { cast_method: method::MULTIPHASE, target_type: 1, ..DEFAULT };
         assert!(v.go(&phased, &CAST, 1, &[], &NOBODY, &AT_ONCE).is_empty());
         assert_eq!(sequences(&v.go(&phased, &VisualCast { local: true, ..CAST }, 1, &[], &NOBODY, &AT_ONCE)).len(), 1);
+    }
+
+    #[test]
+    fn a_channel_lays_a_field_once_while_it_lasts() {
+        let v = visuals();
+        let channel = SpellCast { cast_method: 3, channel_max_time_ms: 3000, channel_pulse_time_ms: 500, ..DEFAULT };
+        let play = |at, duration_ms| {
+            let plays = v.go(&AT_ENEMY, &CAST, 0, &[HitTarget { unit: 8, flags: 4, hit_kind: 0 }], &NOBODY, &AT_ONCE);
+            let world = plays.into_iter().find_map(|p| if let VisualPlay::World(w) = p { Some(w) } else { None }).unwrap();
+            VisualPlay::World(WorldModelPlay { model: ModelPlay { duration_ms, ..world.model }, at })
+        };
+        // The pulses that lay it, of the six that play.
+        let laid = |spell: &SpellCast, play: &VisualPlay| -> Vec<u32> {
+            (1..=6).filter(|&n| !still_laid(spell, n, play)).collect()
+        };
+        // For the channel's time or the cast's: once. For less: again when it is over.
+        assert_eq!(laid(&channel, &play(WorldAt::Recorded, Some(3000))), [1]);
+        assert_eq!(laid(&channel, &play(WorldAt::Recorded, None)), [1]);
+        assert_eq!(laid(&channel, &play(WorldAt::Recorded, Some(1200))), [1, 4]);
+        // One that plays its sequence once does so with each pulse, as does one at its unit's point.
+        let all = [1, 2, 3, 4, 5, 6];
+        assert_eq!(laid(&channel, &play(WorldAt::Recorded, Some(0))), all);
+        assert_eq!(laid(&channel, &play(WorldAt::Point, Some(3000))), all);
+        // The phases of a spell are no pulses.
+        let phased = SpellCast { cast_method: method::MULTIPHASE, ..channel };
+        assert_eq!(laid(&phased, &play(WorldAt::Recorded, Some(3000))), all);
+        // So a go puts the caster's field down with the first pulse alone.
+        let fields = |executions| {
+            let cast = VisualCast { spell4_id: 3, executions, ..CAST };
+            let plays = v.go(&channel, &cast, 0, &[], &NOBODY, &AT_ONCE);
+            plays.iter().filter(|p| matches!(p, VisualPlay::World(w) if w.at == WorldAt::Recorded)).count()
+        };
+        assert_eq!([1, 2, 6].map(fields), [1, 0, 0]);
     }
 
     #[test]
