@@ -106,6 +106,8 @@ pub(super) struct WorldView {
     terrain: HashMap<TileId, Mesh>,
     /// Each terrain tile's world-space bounding sphere, for culling.
     terrain_bounds: HashMap<TileId, (Vec3, f32)>,
+    /// The loaded land a cell at a time, for the horizon (`horizon.rs`), by tile.
+    land_cells: HashMap<TileId, Vec<LandCell>>,
     /// Ground layer textures by `WorldLayer` id, kept for the world's life.
     ground: HashMap<u32, GroundTexture>,
     /// Uploaded prop models by `.area` path (`None`: missing or failed).
@@ -240,35 +242,68 @@ pub struct PickShape {
     pub max: Vec3,
     positions: Vec<Vec3>,
     indices: Vec<u32>,
+    /// The box round each [`PICK_GROUP`] triangles in turn: a ray that misses it misses them. Without them the cursor's
+    /// ray was tried on every triangle of every model whose box it went through, 2 ms a frame in a town.
+    groups: Vec<(Vec3, Vec3)>,
+}
+
+/// How many triangles of a [`PickShape`] share a box.
+const PICK_GROUP: usize = 32;
+
+/// Where `o + d·t` (t in 0..=1) enters the box from `min` to `max`, `None` if it does not (slab test).
+pub fn box_entry(min: Vec3, max: Vec3, o: Vec3, d: Vec3) -> Option<f32> {
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for k in 0..3 {
+        if d[k].abs() < 1e-9 {
+            if o[k] < min[k] || o[k] > max[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((min[k] - o[k]) / d[k], (max[k] - o[k]) / d[k]);
+        t0 = t0.max(a.min(b));
+        t1 = t1.min(a.max(b));
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some(t0)
 }
 
 impl PickShape {
     fn new(model: &Model) -> PickShape {
         let positions: Vec<Vec3> = model.vertices.iter().map(|v| Vec3::from_array(v.position)).collect();
+        PickShape::of(positions, model.indices.clone())
+    }
+
+    fn of(positions: Vec<Vec3>, indices: Vec<u32>) -> PickShape {
         let min = positions.iter().copied().reduce(Vec3::min).unwrap_or(Vec3::ZERO);
         let max = positions.iter().copied().reduce(Vec3::max).unwrap_or(Vec3::ZERO);
-        PickShape { min, max, positions, indices: model.indices.clone() }
+        let round = |group: &[u32]| {
+            let corners = group.iter().filter_map(|&i| positions.get(i as usize));
+            corners.fold((Vec3::MAX, Vec3::MIN), |(low, high), &p| (low.min(p), high.max(p)))
+        };
+        let groups = indices.chunks(PICK_GROUP * 3).map(round).collect();
+        PickShape { min, max, positions, indices, groups }
+    }
+
+    /// Where `o + d·t` (t in 0..=1) enters the shape's box: no triangle is crossed before it.
+    pub fn entry(&self, o: Vec3, d: Vec3) -> Option<f32> {
+        box_entry(self.min, self.max, o, d)
     }
 
     /// The nearest `t` at which `o + d·t` (t in 0..=1) crosses a triangle.
     pub fn hit(&self, o: Vec3, d: Vec3) -> Option<f32> {
-        // The vertex box first (slab test).
-        let (mut t0, mut t1) = (0.0f32, 1.0f32);
-        for k in 0..3 {
-            if d[k].abs() < 1e-9 {
-                if o[k] < self.min[k] || o[k] > self.max[k] {
-                    return None;
-                }
-                continue;
-            }
-            let (a, b) = ((self.min[k] - o[k]) / d[k], (self.max[k] - o[k]) / d[k]);
-            t0 = t0.max(a.min(b));
-            t1 = t1.min(a.max(b));
-            if t0 > t1 {
-                return None;
+        self.entry(o, d)?;
+        let mut best: Option<f32> = None;
+        for (group, &(min, max)) in self.indices.chunks(PICK_GROUP * 3).zip(&self.groups) {
+            // Nothing in a box the ray enters past the nearest crossing so far is nearer.
+            if box_entry(min, max, o, d).is_some_and(|t| best.is_none_or(|b| t < b)) {
+                let t = triangle_hit(&self.positions, group, o, d);
+                best = t.filter(|&t| best.is_none_or(|b| t < b)).or(best);
             }
         }
-        triangle_hit(&self.positions, &self.indices, o, d)
+        best
     }
 }
 
@@ -838,6 +873,7 @@ impl Scene {
             shadows: self.shadow_pass.settings,
             terrain: HashMap::new(),
             terrain_bounds: HashMap::new(),
+            land_cells: HashMap::new(),
             ground: HashMap::new(),
             models: HashMap::new(),
             model_shapes: HashMap::new(),
@@ -1512,6 +1548,7 @@ impl Scene {
             return;
         };
         if let Some(mesh) = terrain {
+            w.land_cells.insert(tile.id, land_cells(tile));
             w.terrain_bounds.insert(tile.id, terrain_bounds(tile));
             if let Some(old) = w.terrain.insert(tile.id, mesh) {
                 w.retired_meshes.push((FRAMES_IN_FLIGHT + 1, old));
@@ -1583,6 +1620,7 @@ impl Scene {
             w.retired_meshes.push((FRAMES_IN_FLIGHT + 1, mesh));
         }
         w.terrain_bounds.remove(&id);
+        w.land_cells.remove(&id);
         w.tile_layers.remove(&id);
         w.placements = None;
         let still_placed = |tiles: &mut Vec<TileId>| {
@@ -2140,18 +2178,32 @@ impl WorldView {
         seen.resize(self.meshes.len(), false);
         let ground_start = items.len();
         let part = crate::frame_profile::span("    frame: land");
+        // The land in view, the nearest first, and the far land after it: what is drawn in front first spares the
+        // shading of what it hides. It goes after the props for the same reason: in a town they stand before most of
+        // it. `OPENSTAR_LAND_FIRST=1` draws it before them, in no order, and the props by their model alone, to compare.
+        static LAND_FIRST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let land_first = *LAND_FIRST.get_or_init(|| std::env::var_os("OPENSTAR_LAND_FIRST").is_some());
+        let mut land: Vec<(f32, &Mesh)> = Vec::new();
         for (id, mesh) in self.terrain.iter().filter(|_| !off(pass::LAND)) {
+            let mut near = 0.0;
             if let Some(&(center, radius)) = self.terrain_bounds.get(id) {
                 if !frustum.intersects_sphere(center, radius) {
                     continue;
                 }
+                near = (center - camera.eye).length() - radius;
             }
-            items.push((mesh, Mat4::IDENTITY, vk::CullModeFlags::NONE, None));
+            land.push((near, mesh));
         }
-        for (&id, land) in self.far_land.iter().filter(|_| !off(pass::FAR_LAND)) {
-            if land.shows(id, self.focus, self.view_distance, &frustum) {
-                items.push((&land.mesh, Mat4::IDENTITY, vk::CullModeFlags::NONE, None));
+        if !land_first {
+            land.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        for (&id, far_land) in self.far_land.iter().filter(|_| !off(pass::FAR_LAND)) {
+            if far_land.shows(id, self.focus, self.view_distance, &frustum) {
+                land.push((f32::MAX, &far_land.mesh));
             }
+        }
+        if land_first {
+            items.extend(land.drain(..).map(|(_, mesh)| (mesh, Mat4::IDENTITY, vk::CullModeFlags::NONE, None)));
         }
         // The list `update` made; before the first update after a change, a new one.
         let fresh;
@@ -2180,8 +2232,50 @@ impl WorldView {
         drop(part);
         let part = crate::frame_profile::span("    frame: props");
         let cot = 1.0 / (camera.fov_for_aspect(aspect) * 0.5).tan();
+        // What the land hides (`horizon.rs`), from the land within the view distance. `OPENSTAR_NO_HORIZON=1` draws
+        // it all, to compare.
+        static NO_HORIZON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let no_horizon = off(pass::LAND) || *NO_HORIZON.get_or_init(|| std::env::var_os("OPENSTAR_NO_HORIZON").is_some());
+        let build_horizon = || {
+            if no_horizon {
+                return None;
+            }
+            let _part = crate::frame_profile::span("      props: horizon");
+            // The land in view: what is out of it stands before nothing that shows. The eye's own cell is always
+            // taken, for the test that the eye is over the ground.
+            let reach = far + crate::horizon::CELL;
+            let home = crate::horizon::cell_at(camera.eye.x, camera.eye.z);
+            let home_tile = (home.0.div_euclid(16), home.1.div_euclid(16));
+            // A tile at a time: one out of view has no cell in it.
+            let tiles = self.land_cells.iter().filter(|(id, _)| {
+                (i32::from(id.0), i32::from(id.1)) == home_tile
+                    || self.terrain_bounds.get(id).is_none_or(|&(centre, radius)| {
+                        (centre - camera.eye).length() - radius <= reach && frustum.intersects_sphere(centre, radius)
+                    })
+            });
+            let in_view = |c: &&LandCell| {
+                c.at == home || ((c.middle - camera.eye).length_squared() <= reach * reach && frustum.intersects_sphere(c.middle, c.radius))
+            };
+            let cells = tiles.flat_map(|(_, cells)| cells.iter().filter(in_view)).map(|c| (c.at, &c.cell));
+            crate::horizon::Horizon::new(camera.eye, cells)
+        };
+        // It is made on one thread while others gather the lights and the shadow's casters; the props wait for it.
+        let made: std::sync::OnceLock<Option<crate::horizon::Horizon>> = std::sync::OnceLock::new();
+        let horizon = || {
+            // It is the first piece taken, so it is on its way; should it never come, nothing is taken for hidden.
+            let asked = std::time::Instant::now();
+            loop {
+                if let Some(horizon) = made.get() {
+                    return horizon.as_ref();
+                }
+                if asked.elapsed() > std::time::Duration::from_millis(50) {
+                    return None;
+                }
+                std::hint::spin_loop();
+            }
+        };
         // Every placed prop is tested, some thirteen thousand in a town, so on several threads, a share each.
-        let shows = |p: &&ListedProp| {
+        let shows = |p: &&ListedProp, horizon: Option<&crate::horizon::Horizon>| {
             let distance = (p.centre - camera.eye).length();
             !off(p.pass())
                 && distance - p.radius <= far
@@ -2189,16 +2283,62 @@ impl WorldView {
                 // One that shows too small is left out (`FUN_1403640d0`). **PROVISIONAL**: the client fades those
                 // just over the limit in; here they are whole.
                 && crate::graphics::prop_opacity(p.radius, distance, cot, self.prop_height_min) > 0.0
+                // Nor one behind the land (the same, before its other tests).
+                && !horizon.is_some_and(|h| h.hides_ball(p.centre, p.radius))
         };
+        // With them, on threads of their own, what else of the frame asks nothing of the items: what casts into the
+        // shadow map, and the lights. The largest pieces first.
+        enum Piece<'a, 'p> {
+            Horizon,
+            Casters(Vec<super::shadow_pass::Caster<'a>>, Vec<bool>),
+            Lights(Vec<LightBlock>),
+            Props(&'p [ListedProp], Vec<&'p ListedProp>),
+        }
+        let fit = self.shadow_fit(aspect);
         let threads = crate::workers::available().min(8);
         let share = places.props.len().div_ceil(threads.max(1)).max(1024);
-        let mut tested: Vec<(&[ListedProp], Vec<&ListedProp>)> = places.props.chunks(share).map(|c| (c, Vec::new())).collect();
-        crate::workers::for_each(&mut tested, threads, |(props, found)| *found = props.iter().filter(&shows).collect());
-        let mut in_view: Vec<&ListedProp> = tested.into_iter().flat_map(|(_, found)| found).collect();
+        let mut pieces = vec![Piece::Horizon, Piece::Lights(Vec::new()), Piece::Casters(Vec::new(), vec![false; seen.len()])];
+        pieces.extend(places.props.chunks(share).map(|c| Piece::Props(c, Vec::new())));
+        crate::workers::for_each(&mut pieces, threads, |piece| match piece {
+            Piece::Horizon => {
+                let _ = made.set(build_horizon());
+            }
+            Piece::Casters(casters, seen) => {
+                if let Some(fit) = &fit {
+                    let _part = crate::frame_profile::span("    frame: casters");
+                    *casters = self.casters(character, fit, seen);
+                }
+            }
+            Piece::Lights(lights) => self.gather_lights(places, &numbers, &frustum, far, lights),
+            Piece::Props(props, found) => {
+                let horizon = horizon();
+                *found = props.iter().filter(|p| shows(p, horizon)).collect();
+            }
+        });
+        let (mut in_view, mut casters, mut lights): (Vec<&ListedProp>, _, _) = (Vec::new(), Vec::new(), Vec::new());
+        for piece in pieces {
+            match piece {
+                Piece::Casters(found, cast) => {
+                    casters = found;
+                    seen.iter_mut().zip(cast).for_each(|(seen, cast)| *seen |= cast);
+                }
+                Piece::Lights(found) => lights = found,
+                Piece::Props(_, found) => in_view.extend(found),
+                Piece::Horizon => {}
+            }
+        }
         // `OPENSTAR_PROPS_AS_PLACED=1` leaves them in the order they were placed, to compare.
         static AS_PLACED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*AS_PLACED.get_or_init(|| std::env::var_os("OPENSTAR_PROPS_AS_PLACED").is_some()) {
+        if land_first {
             in_view.sort_by_key(|p| p.mesh);
+        } else if !*AS_PLACED.get_or_init(|| std::env::var_os("OPENSTAR_PROPS_AS_PLACED").is_some()) {
+            // The models by their nearest placement: a distance is no less than 0, so its bits sort as it does.
+            let near = |p: &ListedProp| ((p.centre - camera.eye).length() - p.radius).max(0.0);
+            let mut nearest = vec![f32::MAX; self.meshes.len()];
+            for p in &in_view {
+                nearest[p.mesh] = nearest[p.mesh].min(near(p));
+            }
+            in_view.sort_unstable_by_key(|p| (u64::from(nearest[p.mesh].to_bits()) << 32) | p.mesh as u64);
         }
         for p in in_view {
             seen[p.mesh] = true;
@@ -2208,6 +2348,7 @@ impl WorldView {
             in_room(items.len()..items.len() + 1, p.room);
             items.push((&self.meshes[p.mesh].mesh, p.world, p.cull, None));
         }
+        items.extend(land.drain(..).map(|(_, mesh)| (mesh, Mat4::IDENTITY, vk::CullModeFlags::NONE, None)));
         drop(part);
         let part = crate::frame_profile::span("    frame: units");
         let ground = ground_start..items.len();
@@ -2286,10 +2427,7 @@ impl WorldView {
         }
         drop(part);
         let _part = crate::frame_profile::span("    frame: effects, lights");
-        let shadow = self.shadow_fit(aspect).map(|fit| super::shadow_pass::ShadowFrame {
-            casters: self.casters(character, &fit, &mut seen),
-            fit,
-        });
+        let shadow = fit.map(|fit| super::shadow_pass::ShadowFrame { casters, fit });
         // The spell effect models' own meshes, each from its play's pose, each submesh drawn with its render state,
         // whose block goes into set 3 after the skies' matrices. **PROVISIONAL**: not culled, and with no back-face
         // culling, as for props; nor outlined with the unit that holds them, although the client marks every model
@@ -2337,7 +2475,7 @@ impl WorldView {
                 CloudBlock::new(&self.cloud_light, self.fog.cloud_fog, self.focus)
             };
             lighting.lights.clear();
-            self.gather_lights(places, &numbers, &frustum, far, &mut lighting.lights);
+            lighting.lights.append(&mut lights);
             lighting.grid = LightGrid::new(&lighting.lights, &camera, aspect, far);
             lighting.room_skies = numbers.skies.iter().map(|&sky| self.room_light(sky)).collect();
             self.tell_lights(places, &numbers, &lighting);
@@ -2347,7 +2485,7 @@ impl WorldView {
         };
         Frame {
             camera, items, ground, overlay, marked: outlined, faded: faded.into_iter().map(|(i, _)| i).collect(), submeshes, glows, skies, clouds, sky_fog, shadow, lighting_set,
-            near: WORLD_NEAR, far: far_plane, fog,
+            near: WORLD_NEAR, far: far_plane, fog, horizon: made.into_inner().flatten(),
         }
     }
 
@@ -2605,12 +2743,14 @@ impl WorldView {
         let lit = self.lamp_seen.get_mut();
         lit.resize(self.lamps.len(), false);
         self.lamp_played.resize(self.lamps.len(), 0);
-        for (i, lamp) in self.lamps.iter_mut().enumerate() {
+        // Those to play, which is done below with the units.
+        let mut lamps_due = vec![false; self.lamps.len()];
+        for (i, due) in lamps_due.iter_mut().enumerate() {
             if !std::mem::take(&mut lit[i]) && self.lamp_played[i] >= FIRST_POSES {
                 continue;
             }
             self.lamp_played[i] = self.lamp_played[i].saturating_add(1).min(FIRST_POSES);
-            lamp.play(elapsed_ms, self.sky_time);
+            *due = true;
         }
         drop(span);
         let span = crate::frame_profile::span("    update: prop states");
@@ -2698,10 +2838,11 @@ impl WorldView {
             groups[group].jobs.push(PoseJob { unit, pose, posed, fresh, steps });
         }
         groups.retain(|g| !g.jobs.is_empty());
+        let hour = self.sky_time;
         let ctx = PoseContext {
             elapsed_ms,
             from_ms,
-            hour: self.sky_time,
+            hour,
             slot,
             eye,
             up,
@@ -2718,6 +2859,11 @@ impl WorldView {
         work.extend(self.meshes.iter_mut().enumerate().filter_map(|(i, pm)| {
             Some(PoseWork::Model(pm, animated.next_if(|&(at, _)| at == i)?.1))
         }));
+        // The lamps a few at a time: one is soon played.
+        let mut lamps = self.lamps.iter_mut().zip(lamps_due).filter_map(|(lamp, due)| due.then_some(lamp)).peekable();
+        while lamps.peek().is_some() {
+            work.push(PoseWork::Lamps(lamps.by_ref().take(LAMPS_A_PIECE).collect()));
+        }
         // `OPENSTAR_POSE_THREADS=<n>` fixes the count whatever the number of units, to compare.
         static FORCED: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
         let forced = *FORCED.get_or_init(|| std::env::var("OPENSTAR_POSE_THREADS").ok().and_then(|v| v.parse().ok()));
@@ -2741,6 +2887,7 @@ impl WorldView {
                 }
                 pose_took(3, timed);
             }
+            PoseWork::Lamps(lamps) => lamps.iter_mut().for_each(|lamp| lamp.play(elapsed_ms, hour)),
         });
         for work in work {
             if let PoseWork::Units(_, events) = work {
@@ -2876,7 +3023,12 @@ enum PoseWork<'a> {
     Units(PoseGroup<'a>, Vec<(u32, ModelCue)>),
     /// A model as its placements share it, and the one its billboard bones face from.
     Model(&'a mut PropMesh, Mat4),
+    /// Some of the lamps to play.
+    Lamps(Vec<&'a mut Lamp>),
 }
+
+/// How many lamps one piece of the posing plays.
+const LAMPS_A_PIECE: usize = 16;
 
 /// The units one animator plays: a figure's, with the figure's pieces, or a creature model's, whose units each
 /// name the items they hold.
@@ -3002,6 +3154,50 @@ mod pose_every_tests {
 }
 
 /// A tile's terrain bounding sphere (its vertices are in world space).
+/// A cell of the land for the horizon: its place in the map, the ball about its ground, and what the horizon takes
+/// of it.
+struct LandCell {
+    at: (i32, i32),
+    middle: Vec3,
+    radius: f32,
+    cell: crate::horizon::Cell,
+}
+
+/// A tile's land as the horizon takes it: each cell's least and greatest height, whether it is whole, and the
+/// stretches of the tile's curtains that lie over it.
+fn land_cells(tile: &LoadedTile) -> Vec<LandCell> {
+    let first = (i32::from(tile.id.0) * 16, i32::from(tile.id.1) * 16);
+    let mut cells = HashMap::new();
+    for cell in &tile.area.cells {
+        // The 17 × 17 the land is drawn from, without the border (`FUN_14037d790`); the middles of its quads lie
+        // between their corners.
+        let own = (0..=16).flat_map(|z| (0..=16).filter_map(move |x| cell.vertex_height(x, z)));
+        let (low, high) = own.fold((f32::MAX, f32::MIN), |(low, high), y| (low.min(y), high.max(y)));
+        if low > high {
+            continue;
+        }
+        let whole = !(0..16).any(|z| (0..16).any(|x| cell.quad_is_hole(x, z)));
+        let at = (first.0 + i32::from(cell.x), first.1 + i32::from(cell.z));
+        cells.insert(at, crate::horizon::Cell { low, high, whole, curtains: Vec::new() });
+    }
+    // A curtain that crosses tiles is in each one's file: each takes the stretches over its own cells.
+    for curtain in &tile.area.curtains {
+        for (at, stretch) in crate::horizon::stretches(&curtain.points) {
+            if let Some(cell) = cells.get_mut(&at) {
+                cell.curtains.push(stretch);
+            }
+        }
+    }
+    let land = cells.into_iter().map(|(at, cell)| {
+        let x = ((at.0 - crate::horizon::ORIGIN) as f32 + 0.5) * crate::horizon::CELL;
+        let z = ((at.1 - crate::horizon::ORIGIN) as f32 + 0.5) * crate::horizon::CELL;
+        let middle = Vec3::new(x, (cell.low + cell.high) * 0.5, z);
+        let radius = Vec3::new(crate::horizon::CELL, cell.high - cell.low, crate::horizon::CELL).length() * 0.5;
+        LandCell { at, middle, radius, cell }
+    });
+    land.collect()
+}
+
 fn terrain_bounds(tile: &LoadedTile) -> (Vec3, f32) {
     let mut min = Vec3::splat(f32::MAX);
     let mut max = Vec3::splat(f32::MIN);
@@ -3190,6 +3386,32 @@ fn minimap_tint(light: &ModelLighting) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shapes_boxes_leave_the_nearest_crossing_as_it_is() {
+        // A hundred slats one behind the other across the ray, in an order that is not theirs along it.
+        let (mut positions, mut indices) = (Vec::new(), Vec::new());
+        for i in 0..100u32 {
+            let z = ((i * 37) % 100) as f32 + 5.0;
+            let first = positions.len() as u32;
+            positions.extend([Vec3::new(-1.0, -1.0, z), Vec3::new(1.0, -1.0, z), Vec3::new(0.0, 1.0, z)]);
+            indices.extend([first, first + 1, first + 2]);
+        }
+        let shape = PickShape::of(positions.clone(), indices.clone());
+        assert_eq!(shape.groups.len(), 4);
+        for (o, d) in [
+            (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 200.0)),
+            (Vec3::new(0.2, -0.3, 150.0), Vec3::new(0.0, 0.1, -120.0)),
+            (Vec3::new(0.0, 0.0, 40.5), Vec3::new(0.3, 0.0, 30.0)),
+            (Vec3::new(5.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 200.0)),
+        ] {
+            assert_eq!(shape.hit(o, d), triangle_hit(&positions, &indices, o, d), "{o} {d}");
+        }
+        // The first crossing is no nearer than where the ray enters the box, and outside it there is none.
+        let (o, d) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 200.0));
+        assert_eq!((shape.entry(o, d), shape.hit(o, d)), (Some(0.025), Some(0.025)));
+        assert_eq!(shape.entry(Vec3::new(5.0, 0.0, 0.0), d), None);
+    }
 
     #[test]
     fn the_minimap_takes_the_skys_light_from_above() {

@@ -1452,7 +1452,7 @@ mod tests {
 
     #[test]
     fn flat_cell_meshes_in_world_space() {
-        let area = Area { props: Vec::new(), cells: vec![cell(1, 2, |_, _| 10.0)] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell(1, 2, |_, _| 10.0)] };
         let mesh = terrain_mesh(&area, (64, 65));
         // 17 × 17 corners, then 16 × 16 quad centres; four triangles a quad.
         assert_eq!(mesh.vertices.len(), 17 * 17 + 16 * 16);
@@ -1483,7 +1483,7 @@ mod tests {
     #[test]
     fn slope_normals_lean_downhill_and_use_the_border() {
         // Rising 1 unit per vertex along x: the normal leans toward −x.
-        let area = Area { props: Vec::new(), cells: vec![cell(0, 0, |vx, _| vx as f32)] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell(0, 0, |vx, _| vx as f32)] };
         let mesh = terrain_mesh(&area, (64, 64));
         let expected = {
             let n = [-2.0f32, 4.0, 0.0];
@@ -1502,7 +1502,7 @@ mod tests {
     fn cells_without_heights_are_skipped() {
         let mut empty = cell(0, 0, |_, _| 0.0);
         empty.heights = None;
-        let area = Area { props: Vec::new(), cells: vec![empty, cell(1, 0, |_, _| 0.0)] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![empty, cell(1, 0, |_, _| 0.0)] };
         let mesh = terrain_mesh(&area, (64, 64));
         assert_eq!(mesh.vertices.len(), 17 * 17 + 16 * 16);
         assert_eq!(*mesh.indices.iter().max().unwrap(), 17 * 17 + 16 * 16 - 1);
@@ -1519,7 +1519,7 @@ mod tests {
         }
         let mut open = cell(1, 0, |_, _| 0.0);
         open.heights.as_mut().unwrap().iter_mut().for_each(|h| *h |= 0x8000);
-        let area = Area { props: Vec::new(), cells: vec![holed, open] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![holed, open] };
         let mesh = terrain_mesh(&area, (64, 64));
         assert_eq!(mesh.indices.len(), (16 * 16 - 1) * 12);
         assert!(!mesh.indices.contains(&(17 * 17 + 5 * 16 + 3)), "the hole's centre is in no triangle");
@@ -1536,7 +1536,7 @@ mod tests {
             let heights = (0..SIDE * SIDE).map(|i| 2048 * 8 + (i % SIDE) as u16 * 8).collect();
             TerrainCell { heights: None, low_heights: Some(heights), x, z, ..cell(0, 0, |_, _| 0.0) }
         };
-        let area = Area { cells: vec![low_cell(10, 9), low_cell(12, 8)], props: Vec::new() };
+        let area = Area { cells: vec![low_cell(10, 9), low_cell(12, 8)], ..Default::default() };
         let (vertices, indices) = far_mesh(&area, (69, 60));
         assert_eq!((vertices.len(), indices.len()), (SIDE * SIDE, 32 * 32 * 6));
         // Its corner: 5 tiles east of the origin's, 4 north, and one `_Low` cell down.
@@ -1566,7 +1566,7 @@ mod tests {
         (ids[1], weights[1]) = (380, 200);
         (ids[2], weights[2]) = (0, 255);
         (c.sky_ids, c.sky_weights) = (Some(ids), Some(weights));
-        let area = Area { props: Vec::new(), cells: vec![c] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c] };
         let sky_at = |x, z| skies_at(&area, (64, 64), x, z).first().map(|s| s.0);
         assert_eq!(sky_at(5.0, 5.0), Some(380));
         assert_eq!(sky_at(40.0, 5.0), None);
@@ -1582,7 +1582,7 @@ mod tests {
             (ids[i], weights[i]) = (id, w);
         }
         (c.sky_ids, c.sky_weights) = (Some(ids), Some(weights));
-        let area = Area { props: Vec::new(), cells: vec![c] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c] };
         let at = |x: f32, z: f32| skies_at(&area, (64, 64), x, z);
         assert_eq!(at(0.0, 0.0), [(1, 1.0)]);
         // Three quarters of the way to the +x corner.
@@ -1611,7 +1611,7 @@ mod tests {
         // A DXT1 block whose colours are both pure red: every texel red.
         let block = [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0];
         c.blend_map = Some(block.repeat(17 * 17).into());
-        let maps = tile_maps(&Area { props: Vec::new(), cells: vec![c] });
+        let maps = tile_maps(&Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c] });
         let texel = |atlas: &[u8], x: usize, z: usize| atlas[(z * TILE_MAP_SIDE + x) * 4..][..4].to_vec();
         assert_eq!(texel(&maps.blend, 2 * 68, 68), [255, 0, 0, 255]);
         assert_eq!(texel(&maps.blend, 2 * 68 + 67, 68 + 67), [255, 0, 0, 255]);
@@ -1632,7 +1632,7 @@ mod tests {
     #[test]
     fn the_ground_is_made_of_its_layers() {
         let mut c = cell(2, 1, |_, _| 0.0);
-        let mut area = Area { props: Vec::new(), cells: vec![c.clone()] };
+        let mut area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c.clone()] };
         // Tile (64, 64) starts at 0, 0.
         assert_eq!(ground_at(&area, (64, 64), 70.0, 40.0), None);
         c.layers = Some([5, 6, 7, 8]);

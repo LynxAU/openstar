@@ -68,10 +68,6 @@ to be seen in the picture.
 Not built: the fade between `none` and `full` (a prop pops in at `none`), §3's fade at the far edge, and the test
 for units and effect models (§4).
 
-## 6. Beside it: the horizon `[code]`
+## 6. Beside it: the horizon
 
-`FUN_14035a150(scene)`, run when the scene's flag `0x1000000` is set and the projection is a perspective one, works
-out for each terrain tile (`scene + 0x920`, linked by `+0x590`) the angles it spans as seen from the eye and how
-high the ground before it stands (`tile + 0x510 .. +0x548`), and sets `scene + 0x354`. `FUN_1403640d0` then leaves
-out a tile's objects that lie under that horizon (`(object + 0x284 - eye.y) * tile[+0x514 or +0x518] <
-tile[+0x510]`). It is the client's occlusion by the land. **Not built**, and not read further.
+Before these tests the same pass leaves out what lies behind higher land: `spec/rules/horizon-occlusion.md`.

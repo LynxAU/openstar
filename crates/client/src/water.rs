@@ -530,6 +530,7 @@ mod tests {
         let area = Area {
             props: Vec::new(),
             cells: vec![cell(0, vec![sheet(5, 0.0, 0.0), sheet(1, 0.0, 2.0)]), cell(1, vec![sheet(5, 32.0, 0.0)])],
+            ..Default::default()
         };
         let water = tile_water(&area, &tables);
         assert_eq!((water.vertices.len(), water.indices.len(), water.draws.len()), (12, 18, 2));
@@ -544,7 +545,7 @@ mod tests {
 
     #[test]
     fn knows_when_a_point_is_under_water() {
-        let area = Area { props: Vec::new(), cells: vec![cell(0, vec![sheet(5, 0.0, 0.0), sheet(1, 0.0, 2.0)])] };
+        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell(0, vec![sheet(5, 0.0, 0.0), sheet(1, 0.0, 2.0)])] };
         let at = |y: f32| water_over(&area, [0.0; 2], Vec3::new(4.0, y, 4.0)).map(|w| (w.water_type, w.height - y));
         assert_eq!(at(-1.0), Some((1, 3.0)));
         assert_eq!((at(2.5), at(-30.0)), (None, None));

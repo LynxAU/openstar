@@ -819,6 +819,7 @@ impl Scene {
         };
         Frame {
             faded: Vec::new(),
+            horizon: None,
             camera,
             items,
             ground: 0..0,

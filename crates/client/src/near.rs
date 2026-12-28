@@ -91,7 +91,7 @@ mod tests {
             water: Vec::new(),
         };
         // Tile 64 begins at the world's origin.
-        HashMap::from([((64, 64), Arc::new(Area { props: Vec::new(), cells: (0..16).map(cell).collect() }))])
+        HashMap::from([((64, 64), Arc::new(Area { curtains: Vec::new(), props: Vec::new(), cells: (0..16).map(cell).collect() }))])
     }
 
     fn sorted(ids: impl IntoIterator<Item = u32>) -> Vec<u32> {
