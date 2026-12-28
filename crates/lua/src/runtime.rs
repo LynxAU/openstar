@@ -34,6 +34,43 @@ pub struct LuaRuntime {
     profiler: Rc<RefCell<Profiler>>,
     /// The UI's frame count (`ui + 0x30`, which FUN_1400e74a0 increments each frame).
     frames: std::cell::Cell<u32>,
+    /// The collector's pacing ([`GcPace`]); `None` leaves Lua to collect when it allocates.
+    gc: Option<std::cell::Cell<GcPace>>,
+}
+
+/// The garbage collector, run between frames instead of inside the addons' calls.
+///
+/// Left to itself Lua 5.1 collects as it allocates, so a step falls into whichever call happens to allocate next,
+/// and with the stock addons' heap of some hundred megabytes its long steps (the sweep of a big table, the atomic
+/// phase) stalled a frame for 40 to 220 ms: `Nameplates:VisibilityTimer`, `CastBar:OnUpdate` and
+/// `ChatLog:OnChatLineFadeTimer` each showed it, none of them doing more than usual. Here the collector is stopped
+/// and stepped at each frame's end for a short while, a cycle beginning when the heap is twice what the last one
+/// left (Lua's own default pause).
+///
+/// A deviation in timing only: what is collected is the same. How the client drives its collector was not read.
+/// `OPENSTAR_LUA_GC=auto` gives Lua's own pacing back.
+#[derive(Debug, Clone, Copy, Default)]
+struct GcPace {
+    /// The heap as the last cycle left it, in bytes.
+    floor: usize,
+    /// A cycle is under way.
+    collecting: bool,
+}
+
+impl GcPace {
+    /// A frame's share of collecting while the heap is within reach of the last cycle's.
+    const SHARE: std::time::Duration = std::time::Duration::from_micros(1500);
+    /// And once it has grown past three times that: the addons allocate faster than the share collects.
+    const HURRIED: std::time::Duration = std::time::Duration::from_millis(5);
+
+    /// Whether a cycle is to run with the heap at `used` bytes.
+    fn due(&self, used: usize) -> bool {
+        self.collecting || used >= self.floor.saturating_mul(2)
+    }
+
+    fn share(&self, used: usize) -> std::time::Duration {
+        if used > self.floor.max(1 << 20).saturating_mul(3) { Self::HURRIED } else { Self::SHARE }
+    }
 }
 
 /// One addon file [`LuaRuntime::save_addon_data`] produced: write `xml` to the stem's file at `level`.
@@ -87,7 +124,12 @@ impl LuaRuntime {
             modules: HashSet::new(),
             profiler,
             frames: std::cell::Cell::new(0),
+            gc: None,
         };
+        if std::env::var("OPENSTAR_LUA_GC").as_deref() != Ok("auto") {
+            rt.lua.gc_stop();
+            rt.gc = Some(Default::default());
+        }
         // The base environment's libraries (FUN_140119860), in every environment.
         rt.register(Apollo)?;
         rt.register(ApolloTimerLib)?;
@@ -201,8 +243,40 @@ impl LuaRuntime {
 
     /// Close the profiler's frame. Call once per rendered frame.
     pub fn end_frame(&self) -> FrameSample {
+        self.collect_a_share();
         let mem = self.lua.used_memory();
         self.profiler.borrow_mut().end_frame(mem)
+    }
+
+    /// The frame's share of garbage collecting ([`GcPace`]).
+    fn collect_a_share(&self) {
+        let Some(cell) = &self.gc else { return };
+        let mut pace = cell.get();
+        let used = self.lua.used_memory();
+        if pace.due(used) {
+            pace.collecting = true;
+            let (began, share) = (std::time::Instant::now(), pace.share(used));
+            let mut longest = std::time::Duration::ZERO;
+            loop {
+                let step = std::time::Instant::now();
+                let done = self.lua.gc_step().unwrap_or(true);
+                longest = longest.max(step.elapsed());
+                if done {
+                    pace = GcPace { floor: self.lua.used_memory(), collecting: false };
+                    log::debug!(target: "lua::perf", "gc: cycle done, heap {} KiB", pace.floor >> 10);
+                    break;
+                }
+                if began.elapsed() >= share {
+                    break;
+                }
+            }
+            if longest.as_millis() >= 5 {
+                log::debug!(target: "lua::perf", "gc: one step took {:.1} ms", longest.as_secs_f64() * 1e3);
+            }
+            // A step leaves the collector running: stop it again, so none falls into an addon's call.
+            self.lua.gc_stop();
+        }
+        cell.set(pace);
     }
 
     /// Current size of the Lua heap in bytes.
@@ -1159,5 +1233,39 @@ mod tests {
         let p = rt.profiler();
         assert_eq!(p.depth(), 0);
         assert_eq!(p.addon("Spinner").unwrap().errors, 1);
+    }
+}
+
+#[cfg(test)]
+mod gc_pace_tests {
+    use super::GcPace;
+
+    #[test]
+    fn a_cycle_begins_when_the_heap_has_doubled_and_runs_to_its_end() {
+        let rest = GcPace { floor: 10 << 20, collecting: false };
+        assert!(!rest.due(19 << 20));
+        assert!(rest.due(20 << 20));
+        // Once begun it goes on, however small the heap has become.
+        assert!(GcPace { collecting: true, ..rest }.due(1 << 20));
+        // The first cycle of a new state begins at once.
+        assert!(GcPace::default().due(0));
+    }
+
+    #[test]
+    fn the_share_grows_when_the_heap_outruns_it() {
+        let pace = GcPace { floor: 10 << 20, collecting: true };
+        assert_eq!(pace.share(25 << 20), GcPace::SHARE);
+        assert_eq!(pace.share(31 << 20), GcPace::HURRIED);
+    }
+
+    #[test]
+    fn a_paced_runtime_collects_at_the_frames_end() {
+        let rt = super::LuaRuntime::new().unwrap();
+        rt.eval("t", "for i = 1, 20000 do local t = { i, tostring(i) } end").unwrap();
+        let before = rt.memory_bytes();
+        for _ in 0..2000 {
+            rt.end_frame();
+        }
+        assert!(rt.memory_bytes() < before, "{} then {}", before, rt.memory_bytes());
     }
 }

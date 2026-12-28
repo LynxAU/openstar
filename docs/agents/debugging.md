@@ -92,6 +92,9 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `OPENSTAR_LUA_PROFILE=<frames>` logs a per-addon report every N frames;
   `OPENSTAR_LUA_FRAME_BUDGET_MS` / `OPENSTAR_LUA_SLOW_CALL_MS` set the warning
   thresholds; `OPENSTAR_LUA_WATCHDOG_ABORT_MS` aborts runaway calls.
+  The garbage collector runs in a short share at each frame's end (`GcPace` in `crates/lua/src/runtime.rs`), not
+  inside the addons' calls; `OPENSTAR_LUA_GC=auto` gives Lua's own pacing back, to compare, and
+  `RUST_LOG=info,lua::perf=debug` logs each finished cycle and any single step of 5 ms or more.
   In the client, F9 toggles the profiler overlay (`OPENSTAR_LUA_OVERLAY=1`
   opens it at startup) and `OPENSTAR_LUA_SCRIPT=<file.lua>` runs a Lua file at
   startup (`crates/client/src/lua_host.rs`); `OPENSTAR_OPTIONS_SCRIPT=<file.lua>`
