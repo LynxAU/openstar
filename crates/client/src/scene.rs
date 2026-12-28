@@ -37,7 +37,6 @@ use openstar_lua::openstar_rules::{death::DEATH_CLASS, spell_visual::{BonePriori
 use openstar_vfs::m3::{Bone, Model};
 use openstar_vfs::sky::{ColorLut, ModelLighting, PostProcess, Sky, SH_COEFFICIENTS};
 use openstar_vfs::FileSystem;
-use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -54,6 +53,7 @@ mod prop_play;
 mod ribbon_pass;
 mod screen_pass;
 mod shadow_pass;
+mod shared;
 mod sheath;
 mod skies;
 mod stage;
@@ -61,6 +61,7 @@ mod telegraphs;
 mod upload;
 mod water_pass;
 mod world_view;
+pub(crate) use shared::{Locked, SharedF32};
 pub use actions::{ActionCommand, ActionPlay, EventDelay};
 pub(crate) use actions::pick_variant;
 pub use particle_pass::{ParticleDraw, NO_TINT};
@@ -1237,7 +1238,7 @@ impl Mesh {
 struct Making<'a> {
     device: &'a ash::Device,
     allocator: &'a Arc<Mutex<Allocator>>,
-    cache: Option<&'a RefCell<TextureCache>>,
+    cache: Option<&'a Locked<TextureCache>>,
     buffers: Vec<GpuBuffer>,
     images: Vec<GpuImage>,
     /// [`Mesh::shared`].
@@ -1246,7 +1247,7 @@ struct Making<'a> {
 
 impl<'a> Making<'a> {
     fn new(
-        device: &'a ash::Device, allocator: &'a Arc<Mutex<Allocator>>, cache: Option<&'a RefCell<TextureCache>>,
+        device: &'a ash::Device, allocator: &'a Arc<Mutex<Allocator>>, cache: Option<&'a Locked<TextureCache>>,
     ) -> Making<'a> {
         Making { device, allocator, cache, buffers: Vec::new(), images: Vec::new(), shared: Vec::new() }
     }
@@ -2282,7 +2283,7 @@ impl Scene {
         animator: Option<FigureAnimator>,
         layered: LayeredMaterials,
         // As `build_mesh` takes it.
-        cache: Option<&RefCell<TextureCache>>,
+        cache: Option<&Locked<TextureCache>>,
         // The mips the skin's and the armour's atlas begin with.
         first_levels: [usize; 2],
     ) -> Result<Character> {
@@ -2456,7 +2457,7 @@ impl Scene {
         layered: LayeredMaterials,
         fs: Option<&dyn TextureSource>,
         pool: vk::DescriptorPool,
-        cache: Option<&RefCell<TextureCache>>,
+        cache: Option<&Locked<TextureCache>>,
     ) -> Result<Mesh> {
         let shared = SharedSets {
             set_layout: self.set_layout,
@@ -3571,7 +3572,7 @@ fn build_mesh(
     layered: LayeredMaterials,
     // Holds the textures, shared with the other meshes built from it, and must outlive the mesh.
     // `None`: the mesh owns its textures.
-    cache: Option<&RefCell<TextureCache>>,
+    cache: Option<&Locked<TextureCache>>,
 ) -> Result<Mesh> {
     let SharedSets { set_layout, skin_set_layout, sampler, white_set, identity_skin_set, .. } = *shared;
     let skinned = pose.is_some();
@@ -7077,3 +7078,9 @@ mod tests {
         assert_eq!(anim.current().id, SIT);
     }
 }
+
+// The scene is read from two threads at once: the one that records its draws and the one that runs the scripts.
+const _: fn() = || {
+    fn shared<T: Sync + Send>() {}
+    shared::<Scene>();
+};

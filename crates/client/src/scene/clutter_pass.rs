@@ -7,7 +7,6 @@
 //!
 //! A pass of its own: its pipeline layout shares only set 3 (the light, the fog and the shadow map) with the scene's.
 
-use std::cell::Cell;
 use std::collections::HashSet;
 
 use super::world_view::evict::Retiring;
@@ -99,7 +98,7 @@ pub(super) struct ClutterPass {
     frames: Vec<FrameSet>,
     /// The wind's map, how large the ground was that it last stood for (0: it is to be cleared), and this frame's.
     bends: GpuBuffer,
-    bends_size: Cell<f32>,
+    bends_size: super::shared::SharedF32,
     wind: WindFrame,
     /// What a clutter without a texture is drawn with: white, and a normal map that says nothing.
     white: GpuImage,
@@ -240,7 +239,7 @@ impl ClutterPass {
             sets_left: 0,
             frames,
             bends,
-            bends_size: Cell::new(0.0),
+            bends_size: super::shared::SharedF32::new(0.0),
             wind: WindFrame::default(),
             white: texel([255; 4], "clutter.white")?,
             flat: texel([0, 128, 0, 128], "clutter.flat")?,

@@ -114,7 +114,7 @@ pub(super) struct WorldView {
     model_shapes: HashMap<String, std::sync::Arc<PickShape>>,
     meshes: Vec<PropMesh>,
     /// The textures of `meshes`, each uploaded once and kept, like them, for the world's life.
-    textures: RefCell<TextureCache>,
+    textures: Locked<TextureCache>,
     /// Placed props by their map-wide unique id.
     props: HashMap<u32, WorldProp>,
     /// The paths of `props`, for as long as the world is there: a tile places thousands of props with some hundred models.
@@ -140,7 +140,7 @@ pub(super) struct WorldView {
     /// The sectors read, by the key of their models.
     sectors: HashMap<String, SectorFile>,
     /// The light of the rooms' skies at a time of day, by sky ([`WorldView::room_light`]).
-    room_lights: RefCell<HashMap<u32, (u32, ModelLighting)>>,
+    room_lights: Locked<HashMap<u32, (u32, ModelLighting)>>,
     /// The lights of the spell effects playing.
     effect_lights: Vec<LightBlock>,
     pub(super) skies: Skies,
@@ -196,12 +196,12 @@ pub(super) struct WorldView {
     /// The scene time of the last update, and the (unit, model event)s the units' sequences came to since.
     updated_ms: f32,
     /// The last frame's aspect ratio, for [`update`](Self::update) to tell which units are in view.
-    aspect: std::cell::Cell<f32>,
+    aspect: SharedF32,
     /// The models (by index in `meshes`) the last frame drew, and how many times each was posed, up to
     /// [`FIRST_POSES`]: a model no frame draws is not animated.
-    model_seen: std::cell::RefCell<Vec<bool>>,
+    model_seen: Locked<Vec<bool>>,
     /// The lamps whose lights the last frame gathered: one no frame lights is not played, once it has been.
-    lamp_seen: std::cell::RefCell<Vec<bool>>,
+    lamp_seen: Locked<Vec<bool>>,
     /// How often each lamp has been played, up to [`FIRST_POSES`].
     lamp_played: Vec<u8>,
     model_posed: Vec<u8>,
@@ -842,7 +842,7 @@ impl Scene {
             models: HashMap::new(),
             model_shapes: HashMap::new(),
             meshes: Vec::new(),
-            textures: RefCell::new(TextureCache::new()),
+            textures: Locked::new(TextureCache::new()),
             props: HashMap::new(),
             paths: HashSet::new(),
             near_uses: None,
@@ -855,7 +855,7 @@ impl Scene {
             lamps: Vec::new(),
             lamp_of: HashMap::new(),
             sectors: HashMap::new(),
-            room_lights: RefCell::new(HashMap::new()),
+            room_lights: Locked::new(HashMap::new()),
             effect_lights: Vec::new(),
             color_lut: None,
             lut_parts: Vec::new(),
@@ -893,9 +893,9 @@ impl Scene {
             held: HashMap::new(),
             poses: HashMap::new(),
             updated_ms: 0.0,
-            aspect: std::cell::Cell::new(16.0 / 9.0),
-            model_seen: std::cell::RefCell::new(Vec::new()),
-            lamp_seen: std::cell::RefCell::new(Vec::new()),
+            aspect: SharedF32::new(16.0 / 9.0),
+            model_seen: Locked::new(Vec::new()),
+            lamp_seen: Locked::new(Vec::new()),
             lamp_played: Vec::new(),
             model_posed: Vec::new(),
             events: Vec::new(),
@@ -2035,7 +2035,7 @@ impl WorldView {
     }
 
     /// The textures its models share.
-    pub(super) fn textures(&self) -> &RefCell<TextureCache> {
+    pub(super) fn textures(&self) -> &Locked<TextureCache> {
         &self.textures
     }
 

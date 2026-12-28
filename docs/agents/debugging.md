@@ -82,6 +82,14 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   over the posing threads, the time that went to stepping animations, working poses out, writing skins and the models that are
   not units. `OPENSTAR_POSE_EVERY_FRAME=1` poses them all every frame, to compare. The world tick's scene part is timed in its
   parts (`scene:`, `units:`, `effects:` and `marks:` lines).
+- The frame on two threads (`main.rs` `draw_frame`, `renderer.rs`): after the world's tick the frame begins
+  (`GfxContext::begin_frame`: the scene's animation up to now), then the scene's pass is recorded on a thread of its own
+  (`ScenePass::record`) while the scripts' frame runs on the main one, both reading the scene and neither changing it;
+  the costume windows, the UI and the hand-over follow (`finish_frame`). `OPENSTAR_ONE_THREAD=1` records the pass on the
+  main thread before the scripts, to compare. The profile is one for the process, so the pass's own phases are in the
+  report: `scene pass` is its time on its thread, `scene pass: wait` what the main thread waited for it after the scripts.
+  What is changed through a shared reference in the scene is a `Locked` or a `SharedF32` (`scene/shared.rs`), not a
+  `RefCell` or a `Cell`: `Scene` must stay `Sync`, which a line at the end of `scene.rs` checks.
 - Lights: `RUST_LOG=info,lights=debug` tells every five seconds what lights reach the point the camera looks at in the world,
   each with its kind (`spec/rules/model-lights.md` §1), its place and how much of it arrives, and the building's room that
   point and the camera are in. The frame profile logs how many lights are in view and how full the lists of the view's cells are.
