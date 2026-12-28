@@ -595,9 +595,7 @@ fn build_dome_mesh(
 /// colour map on the legacy path.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LayeredMaterials {
-    /// None (the costume windows' figures: they paint from the skin atlas).
-    None,
-    /// Every material (map props, units and the PreGame stage's actors, whose figures read their atlases in place of the
+    /// Every material (map props, units, the costume windows' models and the PreGame stage's actors, whose figures read their atlases in place of the
     /// slots' textures, and sky models).
     All,
     /// Every material, and the model's skins ([`openstar_vfs::m3::Skin`]) with them. **PROVISIONAL**: only the spell
@@ -1459,8 +1457,8 @@ struct AtlasMaps {
     /// Its colour map alone, for the legacy path.
     set: vk::DescriptorSet,
     colour: vk::ImageView,
-    /// Its normal map, when the figure is shaded through its materials' layers.
-    normal: Option<vk::ImageView>,
+    /// Its normal map, for the materials' layers.
+    normal: vk::ImageView,
 }
 
 impl CharacterAtlas {
@@ -1468,12 +1466,34 @@ impl CharacterAtlas {
     fn view(&self, slot: u16) -> Option<vk::ImageView> {
         match slot {
             SKIN_COLOUR_SLOT => self.skin.map(|a| a.colour),
-            SKIN_NORMAL_SLOT => self.skin.and_then(|a| a.normal),
+            SKIN_NORMAL_SLOT => self.skin.map(|a| a.normal),
             ARMOR_COLOUR_SLOT => self.armor.map(|a| a.colour),
-            ARMOR_NORMAL_SLOT => self.armor.and_then(|a| a.normal),
+            ARMOR_NORMAL_SLOT => self.armor.map(|a| a.normal),
             BOARD_COLOUR_SLOT => self.board.map(|a| a.colour),
-            BOARD_NORMAL_SLOT => self.board.and_then(|a| a.normal),
+            BOARD_NORMAL_SLOT => self.board.map(|a| a.normal),
             _ => None,
+        }
+    }
+}
+
+/// Where a layer of a material reads one of its maps from.
+#[derive(Debug, PartialEq, Eq)]
+enum LayerMap<'a> {
+    /// The wearer's atlas of the texture's substitution slot.
+    Atlas(vk::ImageView),
+    /// The model's own texture: it is in no substitution slot, or the wearer has no atlas for it.
+    File(&'a str),
+    /// The layer has none, and the map's blank fill stands in.
+    Blank,
+}
+
+impl<'a> LayerMap<'a> {
+    fn of(atlas: Option<&CharacterAtlas>, texture: Option<&'a openstar_vfs::m3::TextureRef>) -> LayerMap<'a> {
+        let Some(texture) = texture else { return LayerMap::Blank };
+        match atlas.zip(texture.slot).and_then(|(a, slot)| a.view(slot)) {
+            Some(view) => LayerMap::Atlas(view),
+            None if texture.path.is_empty() => LayerMap::Blank,
+            None => LayerMap::File(&texture.path),
         }
     }
 }
@@ -2274,7 +2294,7 @@ impl Scene {
         // each model's own UVs address the whole atlas (see `costume`). Its colour
         // map goes to the models' substitution slot 1. When the atlas can't be
         // built, pieces fall back to their embedded textures (bare skin).
-        // The normal maps go up with them for a figure that is shaded through its materials' layers, slot 2.
+        // The normal maps go up with them, slot 2.
         let atlases = &mut making.images;
         type Atlas = crate::costume::SkinAtlas;
         let mut upload_atlas = |atlas: Option<&Atlas>, first: usize, name: &str| -> Result<Option<AtlasMaps>> {
@@ -2290,7 +2310,7 @@ impl Scene {
                 Ok(view)
             };
             let colour = upload(&atlas.color)?;
-            let normal = (layered != LayeredMaterials::None).then(|| upload(&atlas.normal)).transpose()?;
+            let normal = upload(&atlas.normal)?;
             let set = allocate_texture_set(&self.device, pool, self.set_layout, self.sampler, colour)?;
             Ok(Some(AtlasMaps { set, colour, normal }))
         };
@@ -3602,7 +3622,7 @@ fn build_mesh(
             continue;
         }
 
-        if let Some(m) = material.filter(|m| layered != LayeredMaterials::None && !m.layers.is_empty()) {
+        if let Some(m) = material.filter(|m| !m.layers.is_empty()) {
             // Soft-particle materials (flag 0x2000) fade against the scene
             // depth (`ModelPS` t11), which this renderer doesn't copy yet, so
             // they draw unfaded. The one in the PreGame scenes is the login
@@ -3622,11 +3642,10 @@ fn build_mesh(
             for (i, layer) in m.layers.iter().take(4).enumerate() {
                 for (k, tex) in [layer.texture_a, layer.texture_b].into_iter().enumerate() {
                     let texture = tex.and_then(|t| model.textures.get(t));
-                    let substitute = atlas_set.zip(texture.and_then(|t| t.slot)).and_then(|(a, slot)| a.view(slot));
-                    if let Some(view) = substitute {
-                        views[i + 4 * k] = view;
-                    } else if let Some(t) = texture.filter(|t| !t.path.is_empty()) {
-                        views[i + 4 * k] = load_view(&t.path, &mut making);
+                    match LayerMap::of(atlas_set.as_ref(), texture) {
+                        LayerMap::Atlas(view) => views[i + 4 * k] = view,
+                        LayerMap::File(path) => views[i + 4 * k] = load_view(path, &mut making),
+                        LayerMap::Blank => {}
                     }
                 }
             }
@@ -6253,6 +6272,27 @@ mod tests {
         // Fills of the art tools and no map at all stay with the atlas.
         assert!(!is_own_texture(&texture(None, "Art\\Dev\\BLANK_Grey.tex")));
         assert!(!is_own_texture(&texture(None, "")));
+    }
+
+    #[test]
+    fn a_figures_layers_read_the_atlas_of_their_slot() {
+        use ash::vk::Handle;
+        let view = vk::ImageView::from_raw;
+        let maps = |colour, normal| AtlasMaps { set: vk::DescriptorSet::null(), colour: view(colour), normal: view(normal) };
+        let texture = |slot, path: &str| openstar_vfs::m3::TextureRef {
+            slot, path: path.to_string(), address: Default::default(), density: 1.0,
+        };
+        let atlas = CharacterAtlas { skin: Some(maps(1, 2)), armor: Some(maps(5, 6)), board: None };
+        // `AMR_Raid_Spellslinger_002_Head`: its first layer has no maps, the second the armour's.
+        let (colour, normal) = (texture(Some(ARMOR_COLOUR_SLOT), "a_color.tex"), texture(Some(ARMOR_NORMAL_SLOT), "a_normal.tex"));
+        assert_eq!(LayerMap::of(Some(&atlas), None), LayerMap::Blank);
+        assert_eq!(LayerMap::of(Some(&atlas), Some(&colour)), LayerMap::Atlas(view(5)));
+        assert_eq!(LayerMap::of(Some(&atlas), Some(&normal)), LayerMap::Atlas(view(6)));
+        // Its own where it is in no slot (the glass of `AMR_Raid_Medic_002_Head`), or the wearer has no such atlas.
+        assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(None, "glass.tex"))), LayerMap::File("glass.tex"));
+        assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(Some(BOARD_COLOUR_SLOT), "b.tex"))), LayerMap::File("b.tex"));
+        assert_eq!(LayerMap::of(None, Some(&colour)), LayerMap::File("a_color.tex"));
+        assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(None, ""))), LayerMap::Blank);
     }
 
     #[test]
