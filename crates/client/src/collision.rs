@@ -252,6 +252,11 @@ impl Drawn {
     }
 }
 
+/// The record of `model`'s collision it has while shut: `AP_State0_Idle`'s, where it is not the first.
+fn shut_record(model: &Model) -> Option<usize> {
+    model.collision_sequences.iter().find(|(s, r)| *s == 1118 && *r != 0).map(|r| r.1 as usize)
+}
+
 /// A placement's flag (`+0x44` of a map's record, a dressing prop's flags): nothing collides with it. The prop
 /// answers the mover's query by its vtable `+0x120` (`FUN_14037a1c0`), which is this bit cleared (`FUN_140379200`).
 const PASSABLE: u32 = 0x40;
@@ -332,6 +337,10 @@ pub struct CollisionWorld {
     records: HashMap<u32, u32>,
     /// The placed things that units stand for ([`CollisionWorld::set_bound`]).
     bound: HashSet<u64>,
+    /// The placed things whose model had not come when they were placed, by its path: a model that arrives is given
+    /// to these, where looking through every placement for its path took a fifth of a millisecond a model, and
+    /// models come twenty to a frame. One may be named twice, or be gone since.
+    waiting: HashMap<String, Vec<u64>>,
 }
 
 impl CollisionWorld {
@@ -343,8 +352,10 @@ impl CollisionWorld {
             let placed = self.props.entry(prop_id(prop.unique_id)).or_insert_with(|| placement(prop));
             placed.tiles.insert(tile);
             if placed.buckets.is_empty() {
-                if let Some(Some(mesh)) = self.meshes.get(&placed.path) {
-                    index(&mut self.grid, prop_id(prop.unique_id), placed, mesh);
+                match self.meshes.get(&placed.path) {
+                    Some(Some(mesh)) => index(&mut self.grid, prop_id(prop.unique_id), placed, mesh),
+                    Some(None) => {}
+                    None => self.waiting.entry(placed.path.clone()).or_default().push(prop_id(prop.unique_id)),
                 }
             }
         }
@@ -439,8 +450,10 @@ impl CollisionWorld {
                 tiles: placed.tiles.clone(),
                 buckets: Vec::new(),
             };
-            if let Some(Some(mesh)) = self.meshes.get(&prop.path) {
-                index(&mut self.grid, id, &mut prop, mesh);
+            match self.meshes.get(&prop.path) {
+                Some(Some(mesh)) => index(&mut self.grid, id, &mut prop, mesh),
+                Some(None) => {}
+                None => self.waiting.entry(prop.path.clone()).or_default().push(id),
             }
             self.props.insert(id, prop);
         }
@@ -471,12 +484,33 @@ impl CollisionWorld {
 
     /// Take a streamed model's collision mesh (`None`: missing model) and its drawn triangles.
     pub fn add_model(&mut self, path: &str, model: Option<&Model>, drawn: Option<Arc<Drawn>>) {
-        // `AP_State0_Idle`'s, where it is not the first.
-        let shut = model.and_then(|m| m.collision.get(m.collision_sequences.iter().find(|(s, r)| *s == 1118 && *r != 0)?.1 as usize));
-        let shut = shut.filter(|c| !c.is_empty()).map(|c| Shape::Model(c.clone()));
-        let solid = model.and_then(|m| {
-            let mesh = m.collision.first().filter(|c| !c.is_empty())?.clone();
-            let (mut min, mut max) = (Vec3::from_array(m.collision_min), Vec3::from_array(m.collision_max));
+        let meshes = model.map(|m| {
+            let shut = shut_record(m).and_then(|i| m.collision.get(i)).cloned();
+            (m.collision.first().cloned(), shut, m.collision_min, m.collision_max)
+        });
+        self.add_shapes(path, meshes, drawn);
+    }
+
+    /// As [`add_model`](Self::add_model), taking the collision meshes out of `model` in place of copying them: a
+    /// building's are megabytes, and the copy held the frame it arrived in up for milliseconds. The model is left
+    /// without them.
+    pub fn take_model(&mut self, path: &str, model: Option<&mut Model>, drawn: Option<Arc<Drawn>>) {
+        let meshes = model.map(|m| {
+            let shut = shut_record(m).filter(|&i| i != 0).and_then(|i| m.collision.get_mut(i)).map(std::mem::take);
+            (m.collision.first_mut().map(std::mem::take), shut, m.collision_min, m.collision_max)
+        });
+        self.add_shapes(path, meshes, drawn);
+    }
+
+    /// A model's first collision mesh, the one it has while shut, and the first's bounds.
+    fn add_shapes(
+        &mut self, path: &str, meshes: Option<(Option<CollisionMesh>, Option<CollisionMesh>, [f32; 3], [f32; 3])>,
+        drawn: Option<Arc<Drawn>>,
+    ) {
+        let (first, shut, low, high) = meshes.unwrap_or((None, None, [0.0; 3], [0.0; 3]));
+        let shut = shut.filter(|c| !c.is_empty()).map(Shape::Model);
+        let solid = first.filter(|c| !c.is_empty()).map(|mesh| {
+            let (mut min, mut max) = (Vec3::from_array(low), Vec3::from_array(high));
             if min.cmpge(max).any() {
                 // Bounds missing: take them from the vertices.
                 min = Vec3::splat(f32::MAX);
@@ -486,7 +520,7 @@ impl CollisionWorld {
                     max = max.max(Vec3::from_array(*v));
                 }
             }
-            Some((Shape::Model(mesh), min, max))
+            (Shape::Model(mesh), min, max)
         });
         let bounds = [solid.as_ref().map(|s| (s.1, s.2)), drawn.as_ref().map(|d| (d.min, d.max))];
         let mesh = bounds.into_iter().flatten().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).map(|(min, max)| {
@@ -502,9 +536,12 @@ impl CollisionWorld {
     }
 
     fn add_mesh(&mut self, path: &str, mesh: Option<Arc<PropMesh>>) {
+        let waiting = self.waiting.remove(path).unwrap_or_default();
         if let Some(mesh) = &mesh {
-            for (id, placed) in self.props.iter_mut().filter(|(_, p)| p.path == path && p.buckets.is_empty()) {
-                index(&mut self.grid, *id, placed, mesh);
+            for id in waiting {
+                if let Some(placed) = self.props.get_mut(&id).filter(|p| p.path == path && p.buckets.is_empty()) {
+                    index(&mut self.grid, id, placed, mesh);
+                }
             }
         }
         self.meshes.insert(path.to_string(), mesh);

@@ -1852,10 +1852,12 @@ impl Entities {
                         hangs: Some((p.unit, LOOT_POINT)),
                         ..p.clone()
                     };
-                    vec![UnitPlacement { key: model_key(LOOT_DISPLAY).into(), outline: None, ..p }, model]
+                    [Some(UnitPlacement { key: model_key(LOOT_DISPLAY).into(), outline: None, ..p }), Some(model)]
                 }
-                _ => vec![p],
+                // Nearly every unit: without a list of its own to hold it.
+                _ => [Some(p), None],
             })
+            .flatten()
             .collect()
     }
 
