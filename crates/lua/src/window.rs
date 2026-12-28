@@ -3082,16 +3082,32 @@ fn add_edit_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("GetMaxTextLength", |lua, this, ()| {
         Ok(read(lua, this.0, |w| w.edit.as_ref().and_then(|e| e.max_len))?.flatten().unwrap_or(0))
     });
+    // The box's string list, which Up and Down go through ([`WindowTree::key_down`]).
+    m.add_method("AddHistoryString", |lua, this, s: Option<String>| {
+        write(lua, this.0, |w| {
+            if let (Some(e), Some(s)) = (&mut w.edit, s.filter(|s| !s.is_empty())) {
+                e.history.push(s);
+            }
+        })
+    });
+    m.add_method("ClearHistoryStrings", |lua, this, ()| {
+        write(lua, this.0, |w| {
+            if let Some(e) = &mut w.edit {
+                e.history.clear();
+            }
+        })
+    });
+    m.add_method("GetHistoryStrings", |lua, this, ()| {
+        let lines = read(lua, this.0, |w| w.edit.as_ref().map(|e| e.history.clone()))?.flatten().unwrap_or_default();
+        lua.create_sequence_from(lines)
+    });
     for name in [
-        "AddHistoryString",
-        "ClearHistoryStrings",
         "PasteTextFromClipboard",
         "AddLink",
         "RemoveLinks",
     ] {
         stub(m, "EditBox", name);
     }
-    m.add_method("GetHistoryStrings", |lua, _, ()| lua.create_table());
     m.add_method("GetAllLinks", |lua, _, ()| lua.create_table());
     m.add_method("HitTest", |lua, _, _: Variadic<Value>| {
         ui(lua)?.warn_once("HitTest");
@@ -4408,6 +4424,26 @@ mod tests {
             local f, g = e:GetSel()
             return a == 2 and b == 2 and c == 0 and d == 2 and f == 1 and g == 1"#
         ));
+    }
+
+    #[test]
+    fn edit_box_string_list() {
+        let (rt, _tree) = runtime();
+        rt.exec(
+            "Test",
+            "t.lua",
+            br#"
+            local e = Apollo.LoadForm("UI/Test/Test.xml", "Main", nil, {}):FindChild("Name")
+            assert(#e:GetHistoryStrings() == 0)
+            e:AddHistoryString("/p hi")
+            e:AddHistoryString("yo")
+            local t = e:GetHistoryStrings()
+            assert(#t == 2 and t[1] == "/p hi" and t[2] == "yo")
+            e:ClearHistoryStrings()
+            assert(#e:GetHistoryStrings() == 0)
+            "#,
+        )
+        .unwrap();
     }
 
     #[test]
