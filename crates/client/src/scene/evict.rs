@@ -298,9 +298,11 @@ impl WorldView {
         let mut meshes: HashSet<usize> = keys.iter().filter_map(|key| self.models.remove(key).flatten()).collect();
         meshes.extend(paths.iter().filter_map(|path| self.effect_models.remove(path).flatten()));
         let mut lamps = HashSet::new();
+        // A sector that goes takes its room with it, by which the list of what is placed is made.
+        let mut rooms_stay = true;
         for key in keys {
             self.model_shapes.remove(&**key);
-            self.sectors.remove(&**key);
+            rooms_stay &= self.sectors.remove(&**key).is_none();
             self.creatures.remove(key);
             self.creature_states.remove(key);
             self.cameras.remove(key);
@@ -328,7 +330,18 @@ impl WorldView {
         for lamp in self.lamp_of.values_mut() {
             *lamp = to[*lamp].expect("its key went with it");
         }
-        self.placements = None;
+        // What is placed with the models that stay is listed as it was, under their new numbers: making the list again
+        // took some 6 ms in a town, every time something was let go of.
+        self.near_uses = None;
+        match self.placements.take().filter(|_| rooms_stay) {
+            Some(placements) => {
+                let moved_to = |to: Option<usize>, i: &mut usize| to.map(|to| *i = to).is_some();
+                self.places.props.retain_mut(|p| moved_to(at(p.mesh), &mut p.mesh));
+                self.places.lamps.retain_mut(|l| moved_to(to.get(l.0).copied().flatten(), &mut l.0));
+                self.placements = Some(placements.into_iter().filter_map(|(mesh, world)| Some((at(mesh)?, world))).collect());
+            }
+            None => self.placements = None,
+        }
     }
 
     /// The mips the skin's and the armour's atlas of the figure `key` are to begin with, by the nearest unit that wears it

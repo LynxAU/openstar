@@ -38,11 +38,12 @@ use openstar_vfs::m3::{Bone, Model};
 use openstar_vfs::sky::{ColorLut, ModelLighting, PostProcess, Sky, SH_COEFFICIENTS};
 use openstar_vfs::FileSystem;
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 mod actions;
+mod builder;
 mod clutter_pass;
 mod fog;
 mod outline;
@@ -1579,6 +1580,8 @@ pub struct Scene {
     /// Kept so a character mesh can be built after construction (`set_character`).
     queue: vk::Queue,
     command_pool: vk::CommandPool,
+    /// Where the world's models and figures are made into meshes, off this thread.
+    builder: builder::Builder,
 
     pipelines: Pipelines,
     pipeline_layout: vk::PipelineLayout,
@@ -1880,6 +1883,8 @@ impl Scene {
         allocator: &Arc<Mutex<Allocator>>,
         queue: vk::Queue,
         command_pool: vk::CommandPool,
+        // The queue's family, for the command pools of the uploads recorded off this thread.
+        queue_family: u32,
         color_format: vk::Format,
         depth_format: vk::Format,
         fs: &FileSystem,
@@ -2117,11 +2122,13 @@ impl Scene {
             &env_map, &shadow_pass, &light_masks, texture_samplers,
         )?;
 
+        let start = Instant::now();
         let mut scene = Scene {
             device: device.clone(),
             allocator: allocator.clone(),
             queue,
             command_pool,
+            builder: builder::Builder::new(device, allocator, queue, command_pool, queue_family, start),
             pipelines,
             pipeline_layout,
             glow_layout,
@@ -2153,7 +2160,7 @@ impl Scene {
             slot: 0,
             prop_meshes: Vec::new(),
             props: Vec::new(),
-            start: Instant::now(),
+            start,
             env_drawn_ms: shared::SharedF32::new(f32::NEG_INFINITY),
             lighting_tables: tables,
             updated_ms: 0.0,
@@ -2292,6 +2299,63 @@ impl Scene {
         }
     }
 
+    /// What a mesh is made with here, on this thread.
+    fn maker(&self) -> Maker<'_> {
+        Maker {
+            device: &self.device,
+            allocator: &self.allocator,
+            queue: self.queue,
+            command_pool: self.command_pool,
+            sets: self.shared_sets(),
+            start: self.start,
+        }
+    }
+
+    /// [`Maker::build_character`] on this thread.
+    #[allow(clippy::too_many_arguments)]
+    fn build_character(
+        &self,
+        costume: &Costume,
+        fs: Option<&dyn TextureSource>,
+        pool: vk::DescriptorPool,
+        animator: Option<FigureAnimator>,
+        layered: LayeredMaterials,
+        cache: Option<&Locked<TextureCache>>,
+        first_levels: [usize; 2],
+    ) -> Result<Character> {
+        self.maker().build_character(costume, fs, pool, animator, layered, cache, first_levels)
+    }
+
+    /// [`Maker::build_character_mesh`] on this thread.
+    #[allow(clippy::too_many_arguments)]
+    fn build_character_mesh(
+        &self,
+        model: &Model,
+        pose: Option<&[Mat4]>,
+        atlas_set: Option<CharacterAtlas>,
+        layered: LayeredMaterials,
+        fs: Option<&dyn TextureSource>,
+        pool: vk::DescriptorPool,
+        cache: Option<&Locked<TextureCache>>,
+    ) -> Result<Mesh> {
+        self.maker().build_character_mesh(model, pose, atlas_set, layered, fs, pool, cache)
+    }
+}
+
+/// What meshes are made with: the device, the scene-wide sets they draw on and the scene's clock. The scene has one for
+/// its own thread ([`Scene::maker`]), and the builder's thread one of its own (`scene/builder.rs`).
+struct Maker<'a> {
+    device: &'a ash::Device,
+    allocator: &'a Arc<Mutex<Allocator>>,
+    queue: vk::Queue,
+    /// Where the uploads are recorded; unused on a thread that records apart ([`upload::apart`]).
+    command_pool: vk::CommandPool,
+    sets: SharedSets,
+    /// When the scene's time began.
+    start: Instant,
+}
+
+impl Maker<'_> {
     /// Upload `costume` into a staged [`Character`], allocating every descriptor
     /// set from `pool` (which the character then owns).
     #[allow(clippy::too_many_arguments)]
@@ -2309,7 +2373,7 @@ impl Scene {
     ) -> Result<Character> {
         let model = &costume.body;
         // What is made of it before a failure goes with this.
-        let mut making = Making::new(&self.device, &self.allocator, cache);
+        let mut making = Making::new(self.device, self.allocator, cache);
 
         let FigureAnimator(mut animator, body_bones) = animator.unwrap_or_else(|| FigureAnimator::of(costume));
         // Build it at the first idle frame (or bind pose) so it stands correctly
@@ -2335,7 +2399,7 @@ impl Scene {
                 let levels: Vec<&[u8]> = levels.iter().skip(first).map(Vec::as_slice).collect();
                 let (width, height, format) = (atlas.width >> first, atlas.height >> first, vk::Format::R8G8B8A8_UNORM);
                 let img = GpuImage::upload_levels(
-                    &self.device, &self.allocator, self.queue, self.command_pool, width, height, format, &levels, name,
+                    self.device, self.allocator, self.queue, self.command_pool, width, height, format, &levels, name,
                 )?;
                 let view = img.view;
                 atlases.push(img);
@@ -2343,7 +2407,7 @@ impl Scene {
             };
             let colour = upload(&atlas.color)?;
             let normal = upload(&atlas.normal)?;
-            let set = allocate_texture_set(&self.device, pool, self.set_layout, self.sampler, colour)?;
+            let set = allocate_texture_set(self.device, pool, self.sets.set_layout, self.sets.sampler, colour)?;
             Ok(Some(AtlasMaps { set, colour, normal }))
         };
         let skin = upload_atlas(costume.skin.as_ref(), first_levels[0], "skin.atlas")?;
@@ -2479,23 +2543,13 @@ impl Scene {
         pool: vk::DescriptorPool,
         cache: Option<&Locked<TextureCache>>,
     ) -> Result<Mesh> {
-        let shared = SharedSets {
-            set_layout: self.set_layout,
-            skin_set_layout: self.skin_set_layout,
-            material_set_layout: self.material_set_layout,
-            sampler: self.sampler,
-            white_set: self.white_set,
-            white_view: self.white.view,
-            identity_skin_set: self.identity_skin_set,
-            legacy_material_set: self.legacy_material_set,
-        };
         build_mesh(
-            &self.device,
-            &self.allocator,
+            self.device,
+            self.allocator,
             self.queue,
             self.command_pool,
             pool,
-            &shared,
+            &self.sets,
             model,
             fs,
             false,
@@ -2507,7 +2561,9 @@ impl Scene {
             cache,
         )
     }
+}
 
+impl Scene {
     /// Remove the player's figure. The caller must ensure the GPU is
     /// no longer drawing it (see `GfxContext::clear_character`, which waits on
     /// the in-flight frame).
@@ -3690,7 +3746,33 @@ fn build_mesh(
             Some(cache) => {
                 let key = world::texture_key(p);
                 let first = !making.shared.contains(&key);
-                let view = cache.borrow_mut().get_or_make(&key, first, upload)?.view;
+                let apart = upload::is_apart();
+                let held = cache.borrow_mut().held(&key, first, apart).map(|image| image.view);
+                let view = match held {
+                    Some(view) => view,
+                    // Uploaded with the cache free for the other thread.
+                    None => {
+                        let image = upload()?;
+                        let mut cache = cache.borrow_mut();
+                        match cache.put(&key, image, first, apart).map(|image| image.view) {
+                            Ok(view) => view,
+                            // The other thread made it meanwhile: this one's goes, or stays the mesh's own where that
+                            // one's is not uploaded for this thread yet.
+                            Err(image) => match cache.held(&key, first, apart).map(|image| image.view) {
+                                Some(view) => {
+                                    drop(cache);
+                                    upload::discard(device, allocator, Vec::new(), vec![image]);
+                                    view
+                                }
+                                None => {
+                                    let view = image.view;
+                                    making.images.push(image);
+                                    return Ok(view);
+                                }
+                            },
+                        }
+                    }
+                };
                 if first {
                     making.shared.push(key);
                 }
@@ -6157,23 +6239,52 @@ fn per_frame_copies(data: &[u8]) -> (Vec<u8>, u32) {
 }
 
 /// Things made once per texture key ([`world::texture_key`]), shared from then on and let go of with their last user.
+///
+/// The builder's thread makes them too (`scene/builder.rs`). What it made is `unsent` until the main thread has the
+/// upload batch that fills it: until then it is there for that thread alone, and the main one makes its own.
 struct PathCache<T> {
     by_path: HashMap<String, (T, usize)>,
+    unsent: HashSet<String>,
 }
 
 impl<T> PathCache<T> {
     fn new() -> PathCache<T> {
-        PathCache { by_path: HashMap::new() }
+        PathCache { by_path: HashMap::new(), unsent: HashSet::new() }
     }
 
-    /// What `key` was made into, or what `make` makes of it now, for one more user when `uses`. A failure is not kept.
-    fn get_or_make(&mut self, key: &str, uses: bool, make: impl FnOnce() -> Result<T>) -> Result<&T> {
-        let (made, users) = match self.by_path.entry(key.to_string()) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert((make()?, 0)),
-        };
+    /// What `key` was made into, for one more user when `uses`; `None` when it was not, or is not for this thread yet
+    /// (`apart`: asked on the builder's).
+    fn held(&mut self, key: &str, uses: bool, apart: bool) -> Option<&T> {
+        if !apart && self.unsent.contains(key) {
+            return None;
+        }
+        let (made, users) = self.by_path.get_mut(key)?;
         *users += usize::from(uses);
-        Ok(made)
+        Some(made)
+    }
+
+    /// Keep `made` as what `key` was made into, for one user when `uses`. `Err(made)` when something is kept for it
+    /// already: the other thread made it meanwhile.
+    fn put(&mut self, key: &str, made: T, uses: bool, apart: bool) -> Result<&T, T> {
+        match self.by_path.entry(key.to_string()) {
+            Entry::Occupied(_) => Err(made),
+            Entry::Vacant(e) => {
+                if apart {
+                    self.unsent.insert(key.to_string());
+                }
+                Ok(&e.insert((made, usize::from(uses))).0)
+            }
+        }
+    }
+
+    /// The keys of what the builder's thread made that the main one does not have the uploads of yet.
+    fn unsent(&self) -> Vec<String> {
+        self.unsent.iter().cloned().collect()
+    }
+
+    /// The main thread has the uploads of `keys`.
+    fn sent(&mut self, keys: &[String]) {
+        keys.iter().for_each(|key| _ = self.unsent.remove(key));
     }
 
     /// One user of `key` less: what it was made into, when that was the last.
@@ -6183,6 +6294,7 @@ impl<T> PathCache<T> {
         if *users > 0 {
             return None;
         }
+        self.unsent.remove(key);
         self.by_path.remove(key).map(|(made, _)| made)
     }
 }
@@ -6546,27 +6658,45 @@ mod tests {
     #[test]
     fn path_cache_makes_each_texture_once() {
         let mut cache = PathCache::new();
-        // A failure is retried, not remembered.
         let key = world::texture_key(r"Art\Kit.tex");
-        assert!(cache.get_or_make(&key, true, || Err(anyhow!("no memory"))).is_err());
-        assert_eq!(*cache.get_or_make(&key, true, || Ok(1)).unwrap(), 1);
+        assert!(cache.held(&key, true, false).is_none());
+        assert_eq!(cache.put(&key, 1, true, false).copied(), Ok(1));
         for same in [r"Art\Kit.tex", "art/kit.tex", "ClientData://Art/Kit.tex"] {
-            assert_eq!(*cache.get_or_make(&world::texture_key(same), false, || panic!("made twice")).unwrap(), 1);
+            assert_eq!(cache.held(&world::texture_key(same), false, false), Some(&1));
         }
-        assert_eq!(*cache.get_or_make("art/other.tex", true, || Ok(2)).unwrap(), 2);
+        // Made on the other thread meanwhile, the one kept stays.
+        assert_eq!(cache.put(&key, 2, true, false).copied(), Err(2));
+        assert_eq!(cache.put("art/other.tex", 2, true, false).copied(), Ok(2));
+    }
+
+    #[test]
+    fn what_the_builder_made_waits_for_its_upload() {
+        let mut cache = PathCache::new();
+        assert_eq!(cache.put("kit", 1, true, true).copied(), Ok(1));
+        // The builder's next mesh draws with it; the main thread's would before it is filled.
+        assert_eq!(cache.held("kit", true, true), Some(&1));
+        assert!(cache.held("kit", true, false).is_none());
+        let unsent = cache.unsent();
+        assert_eq!(unsent, ["kit"]);
+        cache.sent(&unsent);
+        assert_eq!(cache.held("kit", true, false), Some(&1));
+        assert!(cache.unsent().is_empty());
+        // One that goes unsent is not waited for.
+        assert_eq!(cache.put("lost", 2, true, true).copied(), Ok(2));
+        assert_eq!((cache.release("lost"), cache.unsent().len()), (Some(2), 0));
     }
 
     #[test]
     fn a_shared_texture_goes_with_its_last_user() {
         let mut cache = PathCache::new();
-        for _ in 0..2 {
-            cache.get_or_make("kit", true, || Ok(1)).unwrap();
-        }
+        assert_eq!(cache.put("kit", 1, true, false).copied(), Ok(1));
+        assert_eq!(cache.held("kit", true, false), Some(&1));
         // A user that draws with it twice counts once.
-        cache.get_or_make("kit", false, || Ok(1)).unwrap();
+        cache.held("kit", false, false).unwrap();
         assert_eq!((cache.release("kit"), cache.release("kit"), cache.release("kit")), (None, Some(1), None));
         // Asked for again, it is made again.
-        assert_eq!(*cache.get_or_make("kit", true, || Ok(2)).unwrap(), 2);
+        assert!(cache.held("kit", true, false).is_none());
+        assert_eq!(cache.put("kit", 2, true, false).copied(), Ok(2));
     }
 
     const IDLE: u16 = 150;

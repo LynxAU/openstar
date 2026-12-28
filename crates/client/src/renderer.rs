@@ -63,6 +63,8 @@ pub struct GfxContext {
     max_anisotropy: Option<f32>,
 
     command_pool: vk::CommandPool,
+    /// The family of the queue, which other threads' command pools are made for (`scene/upload.rs`).
+    queue_family: u32,
     /// Per frame slot: its command buffer, the semaphore its swapchain image
     /// is acquired with, and the fence its submission signals.
     command_buffers: [vk::CommandBuffer; FRAMES_IN_FLIGHT],
@@ -344,6 +346,7 @@ impl GfxContext {
             graphics,
             max_anisotropy,
             command_pool,
+            queue_family: queue_family_index,
             command_buffers,
             scene_pool,
             scene_buffers,
@@ -391,6 +394,7 @@ impl GfxContext {
             allocator,
             self.queue,
             self.command_pool,
+            self.queue_family,
             post::SCENE_FORMAT,
             self.depth_format,
             fs,

@@ -296,6 +296,10 @@ by its bounds, back faces too. A building is read once for all placements that s
   When an allocation fails or is past that, all that is not
   in use goes and what failed is made once more; the log says so once a kind and
   minute, and neither the world nor the UI ends for it.
+- A streamed model, a figure and a creature's held items are made into meshes on a thread of their own
+  (`scene/builder.rs`): the buffers and images are created and filled there, into a batch of uploads of its own,
+  and the main thread takes the mesh with that batch, submits it before the next frame and draws from then on.
+  **PROVISIONAL**: ours; how the client spreads this over threads is not read.
 - The models' textures are uploaded once each and shared (`TextureCache` in
   `scene.rs`), with their stored mips and in DXT blocks as the client has them
   (`spec/rules/textures.md`). A copy per model does not fit a 12 GiB card: in world 22 at (−3189, −913, −704) that is

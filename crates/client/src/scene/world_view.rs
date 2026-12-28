@@ -24,7 +24,8 @@ use openstar_lua::openstar_rules::cinematic::pass;
 use crate::shadow::{ShadowFit, ShadowSettings};
 use super::skies::{CloudBlock, Skies};
 use crate::structure::{self, Building, BuildingRef};
-use crate::world::{LoadedBuilding, LoadedModel, LoadedTile, TileId, WorldDef};
+use crate::world::{DecodedTextures, LoadedBuilding, LoadedModel, LoadedTile, TileId, WorldDef};
+use super::builder::{Job, Made, MadeModel, Order};
 
 #[path = "evict.rs"]
 pub(super) mod evict;
@@ -116,7 +117,10 @@ pub(super) struct WorldView {
     model_shapes: HashMap<String, std::sync::Arc<PickShape>>,
     meshes: Vec<PropMesh>,
     /// The textures of `meshes`, each uploaded once and kept, like them, for the world's life.
-    textures: Locked<TextureCache>,
+    /// The builder's thread fills it too.
+    textures: Arc<Locked<TextureCache>>,
+    /// What is being made, to be taken once it is ([`Scene::world_take_made`]).
+    making: HashSet<(Ordered, Arc<str>)>,
     /// Placed props by their map-wide unique id.
     props: HashMap<u32, WorldProp>,
     /// The paths of `props`, for as long as the world is there: a tile places thousands of props with some hundred models.
@@ -271,7 +275,7 @@ pub fn box_entry(min: Vec3, max: Vec3, o: Vec3, d: Vec3) -> Option<f32> {
 }
 
 impl PickShape {
-    fn new(model: &Model) -> PickShape {
+    pub(super) fn new(model: &Model) -> PickShape {
         let positions: Vec<Vec3> = model.vertices.iter().map(|v| Vec3::from_array(v.position)).collect();
         PickShape::of(positions, model.indices.clone())
     }
@@ -446,18 +450,26 @@ impl EffectPose {
 
 /// The item models a creature model holds (`crate::costume::held_pieces`), shared by every unit of its display that
 /// holds the same items: each unit poses them from its own body.
-struct HeldSet {
+pub(super) struct HeldSet {
     /// The pieces, each held at a point of the creature's model.
-    attachments: Vec<Attachment>,
+    pub(super) attachments: Vec<Attachment>,
     /// Their attachment points by `ItemSlot`, side and `ModelAttachment` id: the creature's bone that holds the item
     /// and the point's offset from it ([`held_points`]).
-    points: HashMap<(u16, u8, u16), Hold>,
+    pub(super) points: HashMap<(u16, u8, u16), Hold>,
     /// Their points' render states, keyed as [`HeldSet::points`] are ([`HeldState`]).
-    states: HashMap<(u16, u8, u16), HeldState>,
+    pub(super) states: HashMap<(u16, u8, u16), HeldState>,
     /// The models' own paths and geoset keys.
-    objects: ItemObjects,
+    pub(super) objects: ItemObjects,
     /// The pool their sets come from, freed with them.
-    pool: vk::DescriptorPool,
+    pub(super) pool: vk::DescriptorPool,
+}
+
+/// A kind of thing the builder makes for the world (`scene/builder.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Ordered {
+    Model,
+    Figure,
+    Held,
 }
 
 /// A skin buffer of a unit's own, and its set 1.
@@ -722,6 +734,117 @@ struct Places {
     /// [`ListedProp`]'s `light`, and whether they cast a shadow.
     bound: HashMap<u64, (Vec4, bool)>,
     rooms: Rooms,
+    /// Each placed building's rooms among `rooms`, by its sectors.
+    rooms_of: HashMap<u32, Vec<Option<usize>>>,
+}
+
+/// Some of what is placed, listed: to be added to [`Places`].
+#[derive(Default)]
+struct Listed {
+    props: Vec<ListedProp>,
+    lamps: Vec<(usize, Mat4, Vec4, Option<usize>)>,
+    bound: Vec<(u64, (Vec4, bool))>,
+}
+
+impl Places {
+    fn add(&mut self, listed: Listed) {
+        self.props.extend(listed.props);
+        self.lamps.extend(listed.lamps);
+        self.bound.extend(listed.bound);
+    }
+}
+
+impl WorldView {
+    /// List the map's prop `p`, whose model is the mesh and the lamp `found`, among `rooms`.
+    fn list_prop(&self, rooms: &Rooms, p: &WorldProp, (mesh, lamp): (Option<usize>, Option<usize>), out: &mut Listed) {
+        if p.guid != 0 && self.bound.contains(&u64::from(p.guid)) {
+            out.bound.push((p.guid.into(), (p.colour.truncate().extend(p.sunlight).wxyz(), p.casts)));
+            return;
+        }
+        let mut room = None;
+        if let Some(i) = mesh {
+            let light = p.colour.truncate().extend(p.sunlight).wxyz();
+            let mut listed = ListedProp::new(i, &self.meshes[i], p.world, light, p.casts, vk::CullModeFlags::BACK);
+            room = rooms.at(listed.centre);
+            listed.room = room;
+            out.props.push(listed);
+        }
+        if let Some(lamp) = lamp {
+            out.lamps.push((lamp, p.world, p.colour, room.or_else(|| rooms.at(p.world.w_axis.truncate()))));
+        }
+    }
+
+    /// List the `part` of the placed building `b`, whose rooms are `of`, likewise.
+    fn list_part(
+        &self,
+        rooms: &Rooms,
+        of: Option<&Vec<Option<usize>>>,
+        b: &WorldBuilding,
+        part: &crate::structure::Part,
+        (mesh, lamp): (Option<usize>, Option<usize>),
+        out: &mut Listed,
+    ) {
+        // The building's colour is its parts' as well (`FUN_140378cc0`).
+        let (world, tint) = (b.world * part.place, part.tint.extend(1.0) * b.colour);
+        // A prop goes by its own flags, not the building's, and by how much sun reaches the building
+        // (`FUN_140376790`).
+        let casts = if part.sector { b.casts } else { part.casts && b.sunlight > 0.0 };
+        let light = tint.truncate().extend(b.sunlight).wxyz();
+        let guid = u64::from(part.id) << 32 | u64::from(b.guid);
+        if part.id != 0 && b.guid != 0 && self.bound.contains(&guid) {
+            out.bound.push((guid, (light, casts)));
+            return;
+        }
+        let room = match part.room {
+            Some(sector) => of.and_then(|r| r.get(sector).copied().flatten()),
+            None => rooms.at(world.w_axis.truncate()),
+        };
+        if let Some(i) = mesh {
+            let listed = ListedProp::new(i, &self.meshes[i], world, light, casts, vk::CullModeFlags::BACK);
+            out.props.push(ListedProp { room, sector: part.sector, ..listed });
+        }
+        if let Some(lamp) = lamp {
+            out.lamps.push((lamp, world, tint, room));
+        }
+    }
+
+    /// The model under `key` came, which is no sector's: list what is placed with it. The rooms stay as they are, so
+    /// the rest of the list does too, and it need not be made again, which takes some 6 ms in a town.
+    fn placed_model(&mut self, key: &Arc<str>) {
+        // The whole list is due: it will have these.
+        if self.placements.is_none() {
+            return;
+        }
+        let found = (self.models.get(key).copied().flatten(), self.lamp_of.get(key).copied());
+        if found == (None, None) {
+            return;
+        }
+        let mut out = Listed::default();
+        let rooms = &self.places.rooms;
+        // The props have their paths from one place, so those of this one are known by where its string is.
+        if let Some(path) = self.paths.get(&**key).map(|path| path.as_ptr()) {
+            for p in self.props.values().filter(|p| p.path.as_ptr() == path) {
+                self.list_prop(rooms, p, found, &mut out);
+            }
+        }
+        let kinds: HashSet<&str> = self
+            .buildings
+            .iter()
+            .filter(|(_, building)| building.parts.iter().any(|part| *part.model == **key))
+            .map(|(kind, _)| kind.as_str())
+            .collect();
+        for (id, b) in self.placed_buildings.iter().filter(|(_, b)| kinds.contains(b.key.as_str())) {
+            let Some(building) = self.buildings.get(&b.key) else { continue };
+            for part in building.parts.iter().filter(|part| *part.model == **key) {
+                self.list_part(rooms, self.places.rooms_of.get(id), b, part, found, &mut out);
+            }
+        }
+        if let (Some(mesh), Some(first), Some(placement)) = (found.0, out.props.first(), self.placements.as_mut()) {
+            placement.entry(mesh).or_insert(first.world);
+        }
+        self.places.add(out);
+        self.near_uses = None;
+    }
 }
 
 impl ListedProp {
@@ -782,15 +905,8 @@ fn list_places(w: &WorldView, mut props: Vec<ListedProp>) -> Places {
         let Some(building) = w.buildings.get(&b.key) else { continue };
         all.extend(building.parts.iter().map(|part| Placed::Part(id, b, part)));
     }
-    #[derive(Default)]
-    struct Share {
-        props: Vec<ListedProp>,
-        lamps: Vec<(usize, Mat4, Vec4, Option<usize>)>,
-        bound: Vec<(u64, (Vec4, bool))>,
-    }
-    let up = |at: Mat4| at.w_axis.truncate();
     let (rooms_of, all_rooms) = (&rooms, &places.rooms);
-    let list = |placed: &[Placed], out: &mut Share| {
+    let list = |placed: &[Placed], out: &mut Listed| {
         // Each path is looked up once, the next ones by where its string is.
         let mut known: HashMap<usize, (Option<usize>, Option<usize>), BuildHasherDefault<AddressHasher>> = HashMap::default();
         let mut look_up = |path: &Arc<str>| {
@@ -799,63 +915,18 @@ fn list_places(w: &WorldView, mut props: Vec<ListedProp>) -> Places {
         };
         for placed in placed {
             match *placed {
-                Placed::Prop(p) => {
-                    if p.guid != 0 && w.bound.contains(&u64::from(p.guid)) {
-                        out.bound.push((p.guid.into(), (p.colour.truncate().extend(p.sunlight).wxyz(), p.casts)));
-                        continue;
-                    }
-                    let mut room = None;
-                    let (mesh, lamp) = look_up(&p.path);
-                    if let Some(i) = mesh {
-                        let light = p.colour.truncate().extend(p.sunlight).wxyz();
-                        let mut listed = ListedProp::new(i, &w.meshes[i], p.world, light, p.casts, vk::CullModeFlags::BACK);
-                        room = all_rooms.at(listed.centre);
-                        listed.room = room;
-                        out.props.push(listed);
-                    }
-                    if let Some(lamp) = lamp {
-                        out.lamps.push((lamp, p.world, p.colour, room.or_else(|| all_rooms.at(up(p.world)))));
-                    }
-                }
-                Placed::Part(id, b, part) => {
-                    // The building's colour is its parts' as well (`FUN_140378cc0`).
-                    let (world, tint) = (b.world * part.place, part.tint.extend(1.0) * b.colour);
-                    // A prop goes by its own flags, not the building's, and by how much sun reaches the building
-                    // (`FUN_140376790`).
-                    let casts = if part.sector { b.casts } else { part.casts && b.sunlight > 0.0 };
-                    let light = tint.truncate().extend(b.sunlight).wxyz();
-                    let guid = u64::from(part.id) << 32 | u64::from(b.guid);
-                    if part.id != 0 && b.guid != 0 && w.bound.contains(&guid) {
-                        out.bound.push((guid, (light, casts)));
-                        continue;
-                    }
-                    let room = match part.room {
-                        Some(sector) => rooms_of.get(&id).and_then(|r| r.get(sector).copied().flatten()),
-                        None => all_rooms.at(up(world)),
-                    };
-                    let (mesh, lamp) = look_up(&part.model);
-                    if let Some(i) = mesh {
-                        let listed = ListedProp::new(i, &w.meshes[i], world, light, casts, vk::CullModeFlags::BACK);
-                        out.props.push(ListedProp { room, sector: part.sector, ..listed });
-                    }
-                    if let Some(lamp) = lamp {
-                        out.lamps.push((lamp, world, tint, room));
-                    }
-                }
+                Placed::Prop(p) => w.list_prop(all_rooms, p, look_up(&p.path), out),
+                Placed::Part(id, b, part) => w.list_part(all_rooms, rooms_of.get(&id), b, part, look_up(&part.model), out),
             }
         }
     };
     let threads = crate::workers::available();
     let size = all.len().div_ceil(threads.max(1)).max(512);
-    let mut shares: Vec<(&[Placed], Share)> = all.chunks(size).map(|c| (c, Share::default())).collect();
+    let mut shares: Vec<(&[Placed], Listed)> = all.chunks(size).map(|c| (c, Listed::default())).collect();
     crate::workers::for_each(&mut shares, threads, |(placed, out)| list(placed, out));
-    let mut props = std::mem::take(&mut places.props);
-    for (_, share) in shares {
-        props.extend(share.props);
-        places.lamps.extend(share.lamps);
-        places.bound.extend(share.bound);
-    }
-    places.props = props;
+    let listed: Vec<Listed> = shares.into_iter().map(|(_, listed)| listed).collect();
+    listed.into_iter().for_each(|listed| places.add(listed));
+    places.rooms_of = rooms;
     places
 }
 
@@ -912,7 +983,8 @@ impl Scene {
             models: HashMap::new(),
             model_shapes: HashMap::new(),
             meshes: Vec::new(),
-            textures: Locked::new(TextureCache::new()),
+            textures: Arc::new(Locked::new(TextureCache::new())),
+            making: HashSet::new(),
             props: HashMap::new(),
             paths: HashSet::new(),
             near_uses: None,
@@ -988,6 +1060,17 @@ impl Scene {
     /// Back to the PreGame backdrops, freeing the world. The GPU must be idle.
     pub fn leave_world(&mut self) {
         let Some(mut w) = self.world.take() else { return };
+        // What is being made for it goes too, once the thread is through and what it uploaded has run.
+        let left = self.builder.leave();
+        if !left.is_empty() {
+            let mut made = Vec::new();
+            for done in left {
+                done.batch.into_iter().for_each(|batch| upload::hand_over(&self.device, batch));
+                made.push(done.made);
+            }
+            upload::wait_idle(&self.device, self.queue);
+            made.into_iter().for_each(|made| self.drop_made(made));
+        }
         // The shown character is another unit in the next world.
         if let Some(anim) = self.character.as_mut().and_then(|c| c.animator.as_mut()) {
             anim.actions = Default::default();
@@ -1008,7 +1091,7 @@ impl Scene {
         for pm in &mut w.meshes {
             pm.mesh.destroy(device, allocator);
         }
-        for (_, (image, _)) in w.textures.get_mut().by_path.drain() {
+        for (_, (image, _)) in w.textures.borrow_mut().by_path.drain() {
             destroy_image(device, allocator, Some(image));
         }
         for image in w.ground.drain().flat_map(|(_, g)| g.maps).flatten().chain(w.retired_images.drain(..).map(|(_, i)| i)) {
@@ -1676,117 +1759,161 @@ impl Scene {
         self.world.as_ref().is_some_and(|w| w.textures.borrow().by_path.contains_key(key))
     }
 
-    /// Upload a streamed prop model (its textures were decoded on the
-    /// streamer's thread).
-    pub fn world_add_model(&mut self, loaded: &LoadedModel) {
-        if self.world.as_ref().is_some_and(|w| w.models.contains_key(loaded.path.as_str())) {
-            return;
+    /// Have a streamed prop model made into a mesh (its textures were decoded on the streamer's thread): it is drawn
+    /// once [`Scene::world_take_made`] has taken it. Gives the model back when the world has it or is having it made.
+    pub fn world_add_model(&mut self, loaded: LoadedModel) -> Option<LoadedModel> {
+        let Some(w) = &mut self.world else { return Some(loaded) };
+        let path: Arc<str> = loaded.path.as_str().into();
+        if w.models.contains_key(&path) || !w.making.insert((Ordered::Model, path)) {
+            return Some(loaded);
         }
-        if let Some(w) = &mut self.world {
-            if loaded.sector {
-                w.sectors.insert(loaded.path.clone(), SectorFile { walls: loaded.solid.clone(), sky: loaded.sky, zone: loaded.zone });
-                w.placed_more();
+        match loaded.model {
+            Some(_) => self.order(Job::Model(Box::new(loaded))),
+            // Nothing to make: taken in its turn.
+            None => self.builder.push(Made::Model(Box::new(loaded), Box::default())),
+        }
+        None
+    }
+
+    /// Have `job` made with the world's textures.
+    fn order(&mut self, job: Job) {
+        let Some(w) = &self.world else { return };
+        let order = Order { job, sets: self.shared_sets(), cache: w.textures.clone() };
+        self.builder.order(order);
+    }
+
+    /// Take what has been made since of the models, figures and held items added, for `budget` at most: from the
+    /// next frame they are drawn. Returns the models taken, each of which [`Scene::world_add_model`] kept.
+    pub fn world_take_made(&mut self, budget: std::time::Duration) -> Vec<LoadedModel> {
+        let start = std::time::Instant::now();
+        let mut models = Vec::new();
+        while let Some(done) = self.builder.next() {
+            if let Some(batch) = done.batch {
+                upload::hand_over(&self.device, batch);
             }
-            self.light_masks.add(&loaded.masks);
-            let mask = |path: &str| self.light_masks.places.get(path).copied();
-            if let Some(lamp) = loaded.model.as_ref().and_then(|m| Lamp::of(m, mask)) {
-                w.lamp_of.insert(loaded.path.as_str().into(), w.lamps.len());
-                w.lamps.push(lamp);
+            let Some(w) = &self.world else {
+                // No world is left without what it ordered ([`Scene::leave_world`]).
+                upload::wait_idle(&self.device, self.queue);
+                self.drop_made(done.made);
+                continue;
+            };
+            w.textures.borrow_mut().sent(&done.sent);
+            match done.made {
+                Made::Model(loaded, made) => {
+                    self.take_made_model(&loaded, *made);
+                    models.push(*loaded);
+                }
+                Made::Figure { key, figure } => self.take_made_figure(key, figure),
+                Made::Held { key, set, missed } => self.take_made_held(key, set, missed),
+                Made::Left => {}
             }
+            if start.elapsed() >= budget {
+                break;
+            }
+        }
+        models
+    }
+
+    /// Free what was made and is not wanted. The GPU must be idle, with the uploads that fill it run.
+    fn drop_made(&mut self, made: Made) {
+        let (device, allocator) = (&self.device, &self.allocator);
+        match made {
+            Made::Model(_, made) => {
+                if let Some(mut mesh) = made.mesh {
+                    mesh.destroy(device, allocator);
+                }
+            }
+            Made::Figure { figure, .. } => {
+                if let Ok(mut c) = figure {
+                    destroy_character(device, allocator, &mut c);
+                }
+            }
+            Made::Held { mut set, .. } => {
+                for att in &mut set.attachments {
+                    att.mesh.destroy(device, allocator);
+                }
+                unsafe { device.destroy_descriptor_pool(set.pool, None) };
+            }
+            Made::Left => {}
+        }
+    }
+
+    /// Take a streamed model with the mesh made of it.
+    fn take_made_model(&mut self, loaded: &LoadedModel, made: MadeModel) {
+        let Some(w) = &mut self.world else { return };
+        let key: Arc<str> = loaded.path.as_str().into();
+        w.making.remove(&(Ordered::Model, key.clone()));
+        if loaded.sector {
+            w.sectors.insert(loaded.path.clone(), SectorFile { walls: loaded.solid.clone(), sky: loaded.sky, zone: loaded.zone });
+            w.placed_more();
+        }
+        self.light_masks.add(&loaded.masks);
+        let mask = |path: &str| self.light_masks.places.get(path).copied();
+        if let Some(lamp) = loaded.model.as_ref().and_then(|m| Lamp::of(m, mask)) {
+            w.lamp_of.insert(key.clone(), w.lamps.len());
+            w.lamps.push(lamp);
         }
         let Some(model) = &loaded.model else {
-            if let Some(w) = &mut self.world {
-                w.models.insert(loaded.path.as_str().into(), None);
-            }
+            w.models.insert(key, None);
             return;
         };
-        let Some(pool) = self.model_pool(sets_needed(model)) else {
-            if let Some(w) = &mut self.world {
-                w.models.insert(loaded.path.as_str().into(), None);
-                w.missed.push(loaded.path.as_str().into());
-            }
+        if made.no_pool {
+            w.models.insert(key.clone(), None);
+            w.missed.push(key);
             return;
-        };
-        let shared = self.shared_sets();
-        // A creature bound to its root alone, as the drops on the ground are, moves with it and has its points.
-        let creature = loaded.path.starts_with(crate::entities::MODEL_KEY_PREFIX);
-        let animator = match creature {
-            true => PropAnimator::of_creature(model).filter(|_| !model.bones.is_empty()),
-            false => PropAnimator::new(model).filter(|_| is_skinned(model)),
-        };
-        let pose = animator.as_ref().map(|a| a.pose(0.0));
-        let layered = if loaded.sector { LayeredMaterials::Structure } else { LayeredMaterials::All };
-        let mesh = build_mesh(
-            &self.device, &self.allocator, self.queue, self.command_pool, pool, &shared, model,
-            Some(&loaded.textures as &dyn TextureSource), false, Mat4::IDENTITY, Vec4::ONE,
-            pose.as_deref(), None, layered, self.world.as_ref().map(|w| &w.textures),
-        );
-        let missed = mesh.as_ref().map_or_else(crate::gpu_memory::is_shortage, |m| m.lacks);
-        let mesh = match mesh {
-            // Nothing to draw, as a camera alone.
-            Err(_) if model.submeshes.is_empty() => {
-                unsafe { self.device.destroy_descriptor_pool(pool, None) };
-                None
-            }
-            mesh => self.with_pool(mesh, pool, "world: model", &loaded.path),
-        };
-        let Some(w) = &mut self.world else { return };
-        if missed {
-            w.missed.push(loaded.path.as_str().into());
         }
-        // A creature that is only a camera, as a cinematic's can be: nothing of it is drawn.
-        if creature && model.submeshes.is_empty() && !model.cameras.is_empty() {
-            if let Some(anim) = Animator::new(model) {
-                w.creatures.insert(loaded.path.as_str().into(), anim);
-                w.cameras.insert(loaded.path.as_str().into(), model.cameras.clone());
-            }
+        if made.missed {
+            w.missed.push(key.clone());
         }
-        let index = match mesh {
+        if let Some(anim) = made.camera {
+            w.creatures.insert(key.clone(), anim);
+            w.cameras.insert(key.clone(), model.cameras.clone());
+        }
+        let index = match made.mesh {
             Some(mesh) => {
                 let min = Vec3::from_array(model.aabb_min);
                 let max = Vec3::from_array(model.aabb_max);
+                let animator = made.animator;
                 w.meshes.push(PropMesh { mesh, animator, center: (min + max) * 0.5, radius: (max - min).length() * 0.5 });
-                if let (false, Some(states)) = (creature || loaded.sector, crate::particles::MeshStates::of_unit(model)) {
-                    let play = PropPlay::of(model).unwrap_or_default();
+                if let Some((states, play)) = made.states {
                     w.prop_states.insert(w.meshes.len() - 1, (states, play, Vec::new()));
                 }
-                if !loaded.sector {
-                    w.model_shapes.insert(loaded.path.clone(), std::sync::Arc::new(PickShape::new(model)));
+                if let Some(shape) = made.shape {
+                    w.model_shapes.insert(loaded.path.clone(), shape);
                 }
-                // A creature's units each play their own sequences, posed as its shared idle is.
-                if w.meshes.last().is_some_and(|m| creature && m.animator.is_some() && m.mesh.skin_buffer.is_some()) {
-                    if let Some(mut anim) = Animator::new(model) {
-                        anim.full_matrices = true;
-                        w.creatures.insert(loaded.path.as_str().into(), anim);
-                        if let Some(states) = crate::particles::MeshStates::of_unit(model) {
-                            w.creature_states.insert(loaded.path.as_str().into(), states);
-                        }
-                        if !model.cameras.is_empty() {
-                            w.cameras.insert(loaded.path.as_str().into(), model.cameras.clone());
-                        }
+                if let Some((anim, states)) = made.creature {
+                    w.creatures.insert(key.clone(), anim);
+                    if let Some(states) = states {
+                        w.creature_states.insert(key.clone(), states);
+                    }
+                    if !model.cameras.is_empty() {
+                        w.cameras.insert(key.clone(), model.cameras.clone());
                     }
                 }
                 Some(w.meshes.len() - 1)
             }
             None => None,
         };
-        w.models.insert(loaded.path.as_str().into(), index);
-        w.placed_more();
+        w.models.insert(key.clone(), index);
+        // A sector makes rooms, which all that stands in them is listed by; a creature's model is placed by no map.
+        if loaded.sector {
+            w.placed_more();
+        } else if !loaded.path.starts_with(crate::entities::MODEL_KEY_PREFIX) {
+            w.placed_model(&key);
+        }
     }
 
-    /// Upload a humanoid unit's costume as the figure every unit placed under
+    /// Have a humanoid unit's costume made into the figure every unit placed under
     /// `key` (see [`Scene::set_world_units`]) is drawn with, its atlases as large as it is seen when memory is short. A no-op outside a
     /// world, or when `key` already has one and none was asked for in its place ([`Gone::figures`]).
-    pub fn world_add_character(
-        &mut self,
-        key: String,
-        costume: &Costume,
-        fs: &dyn TextureSource,
-        animator: FigureAnimator,
-    ) {
+    pub fn world_add_character(&mut self, key: String, costume: Box<Costume>, textures: DecodedTextures, animator: FigureAnimator) {
         let Some(w) = &mut self.world else { return };
-        let remade = w.remaking.remove(key.as_str());
+        // It counts as asked for until the new one is there.
+        let remade = w.remaking.contains(key.as_str());
         if !remade && w.characters.contains_key(key.as_str()) {
+            return;
+        }
+        if !w.making.insert((Ordered::Figure, key.as_str().into())) {
             return;
         }
         let densities = costume.atlas_densities();
@@ -1794,42 +1921,39 @@ impl Scene {
         // more, and a crowd's figures were made again and again.
         let seen = w.atlas_levels_seen(&key, densities).filter(|_| w.tight || remade);
         let first_levels = seen.unwrap_or(densities.map(|d| evict::atlas_level(d, 0.0, textures::skip())));
-        let pool = match create_descriptor_pool(&self.device, figure_sets(costume)) {
-            Ok(p) => p,
+        self.order(Job::Figure { key, costume, textures, animator: Box::new(animator), first_levels });
+    }
+
+    /// Take the figure made for `key`, or note that it could not be.
+    fn take_made_figure(&mut self, key: String, figure: Result<Box<Character>>) {
+        let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
+        let Some(w) = &mut self.world else { return };
+        let key: Arc<str> = key.into();
+        w.making.remove(&(Ordered::Figure, key.clone()));
+        w.remaking.remove(&key);
+        let mut c = match figure {
+            Ok(c) => *c,
             Err(e) => {
-                log::warn!("world: figure {key}: {e}");
-                return;
-            }
-        };
-        let cache = self.world.as_ref().map(|w| &w.textures);
-        let mut c = match self.build_character(costume, Some(fs), pool, Some(animator), LayeredMaterials::All, cache, first_levels) {
-            Ok(c) => c,
-            Err(e) => {
-                unsafe { self.device.destroy_descriptor_pool(pool, None) };
                 crate::gpu_memory::log_failure("world: figure", &key, &e);
-                if let Some(w) = self.world.as_mut().filter(|_| crate::gpu_memory::is_shortage(&e)) {
-                    w.missed.push(key.into());
+                if crate::gpu_memory::is_shortage(&e) {
+                    w.missed.push(key);
                 }
                 return;
             }
         };
-        let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
         if let Some(anim) = &mut c.animator {
             anim.play(&[SEQ_STAND], now_ms, &HashMap::new(), None, Some(0.0));
         }
-        if let Some(w) = &mut self.world {
-            log::debug!("world: figure {key} uploaded ({} pieces, atlases from mips {first_levels:?})", c.attachments.len());
-            let key: Arc<str> = key.into();
-            if c.mesh.lacks || c.attachments.iter().any(|a| a.mesh.lacks) {
-                w.missed.push(key.clone());
-            }
-            if let Some(old) = w.characters.get_mut(&key) {
-                // It goes on as it was, with other atlases.
-                std::mem::swap(&mut old.animator, &mut c.animator);
-            }
-            if let Some(old) = w.characters.insert(key, c) {
-                w.retired_meshes.extend(character_meshes(old).into_iter().map(|m| (FRAMES_IN_FLIGHT + 1, m)));
-            }
+        log::debug!("world: figure {key} uploaded ({} pieces, atlases from mips {:?})", c.attachments.len(), c.atlas_levels);
+        if c.mesh.lacks || c.attachments.iter().any(|a| a.mesh.lacks) {
+            w.missed.push(key.clone());
+        }
+        if let Some(old) = w.characters.get_mut(&key) {
+            // It goes on as it was, with other atlases.
+            std::mem::swap(&mut old.animator, &mut c.animator);
+        }
+        if let Some(old) = w.characters.insert(key, c) {
+            w.retired_meshes.extend(character_meshes(old).into_iter().map(|m| (FRAMES_IN_FLIGHT + 1, m)));
         }
     }
 
@@ -1916,7 +2040,7 @@ impl Scene {
         let mesh = build_mesh(
             &self.device, &self.allocator, self.queue, self.command_pool, pool, &shared, model,
             Some(textures as &dyn TextureSource), false, Mat4::IDENTITY, Vec4::ONE, Some(&d.skin), None,
-            LayeredMaterials::Effect, self.world.as_ref().map(|w| &w.textures),
+            LayeredMaterials::Effect, self.world.as_ref().map(|w| w.textures()),
         );
         let mesh = self.with_pool(mesh, pool, "world: effect model", &d.path)?;
         let w = self.world.as_mut()?;
@@ -1927,70 +2051,47 @@ impl Scene {
         Some(w.meshes.len() - 1)
     }
 
-    /// Upload the item models `pieces` a creature of model key `model` holds, as the set every unit placed with held
-    /// key `key` poses (see [`Scene::set_world_units`]). Each is held at its attachment point of the creature's model;
-    /// one the model lacks is left out, as a figure's is. Returns `false` while the creature's model is not uploaded
-    /// yet (try again later), `true` once done or when it can never be (outside a world, a model with no skeleton).
-    pub fn world_add_held(&mut self, key: String, model: &str, pieces: &[Piece], fs: &dyn TextureSource) -> bool {
-        let Some(w) = &self.world else { return true };
+    /// Whether the items a creature of model key `model` holds can be added: `false` while the creature's model is not
+    /// there yet to hold them (try again later).
+    pub fn world_can_hold(&self, model: &str) -> bool {
+        self.world.as_ref().is_none_or(|w| w.creatures.contains_key(model) || w.models.contains_key(model))
+    }
+
+    /// Have the item models `pieces` made that a creature of model key `model` holds, as the set every unit placed with
+    /// held key `key` poses (see [`Scene::set_world_units`]). Each is held at its attachment point of the creature's
+    /// model; one the model lacks is left out, as a figure's is. A no-op outside a world, for a model with no skeleton
+    /// and for one that is not there ([`Scene::world_can_hold`]).
+    pub fn world_add_held(&mut self, key: String, model: String, pieces: Vec<Piece>, textures: DecodedTextures) {
+        let Some(w) = &mut self.world else { return };
         if w.held.contains_key(key.as_str()) {
-            return true;
+            return;
         }
-        let Some(anim) = w.creatures.get(model) else {
-            if w.models.contains_key(model) {
+        let Some(anim) = w.creatures.get(model.as_str()) else {
+            if w.models.contains_key(model.as_str()) {
                 log::debug!("world: held items {key}: model {model} has no skeleton to hold them");
-                return true;
             }
-            return false;
+            return;
         };
-        let pool = match create_descriptor_pool(&self.device, pieces.iter().map(|p| sets_needed(&p.model)).sum::<u32>() + 1) {
-            Ok(p) => p,
-            Err(e) => {
-                log::warn!("world: held items {key}: {e}");
-                return true;
-            }
-        };
-        let body_skin0 = vec![Mat4::IDENTITY; anim.bones.len()];
-        let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
-        let mut missed = false;
-        let mut set = HeldSet { attachments: Vec::new(), points: HashMap::new(), states: HashMap::new(), objects: HashMap::new(), pool };
-        for piece in pieces {
-            let Some(points) = piece.hold else { continue };
-            let Some(hold) = Hold::of(piece.side, points, |id| anim.points.get(&id).copied()) else {
-                log::debug!("world: held items {key} (slot {}): {model} has none of {points:?}", piece.slot);
-                continue;
-            };
-            // Such a costume does not sheathe: both its points are the drawn one (`costume::held_pieces`).
-            let Some(anchor) = hold.at([false; 2]) else { continue };
-            let bones = piece.model.bones.len().max(1);
-            let init = anchored_skin(anchor, bones, &body_skin0);
-            match self.build_character_mesh(&piece.model, Some(&init), None, LayeredMaterials::All, Some(fs), pool, Some(&w.textures)) {
-                Ok(mesh) => {
-                    held_points(&mut set.points, piece.slot, &piece.model, &hold);
-                    held_states(&mut set.states, (piece.slot, piece.side), &piece.model, points, now_ms);
-                    set.objects.extend(piece.object.clone().map(|object| ((piece.slot, piece.side), object)));
-                    let driver = vec![None; bones];
-                    set.attachments.push(Attachment { mesh, slot: piece.slot, driver, hold: Some(hold) });
-                }
-                Err(e) => {
-                    missed |= crate::gpu_memory::is_shortage(&e);
-                    crate::gpu_memory::log_failure("world: held items", &key, &e);
-                }
-            }
+        let (points, bones) = (anim.points.clone(), anim.bones.len());
+        if w.making.insert((Ordered::Held, key.as_str().into())) {
+            self.order(Job::Held { key, model, pieces, textures, points, bones });
         }
-        missed |= set.attachments.iter().any(|a| a.mesh.lacks);
-        if set.attachments.is_empty() {
-            unsafe { self.device.destroy_descriptor_pool(std::mem::take(&mut set.pool), None) };
+    }
+
+    /// Take the held items made for `key`.
+    fn take_made_held(&mut self, key: String, set: HeldSet, missed: bool) {
+        let Some(w) = &mut self.world else { return };
+        let key: Arc<str> = key.into();
+        w.making.remove(&(Ordered::Held, key.clone()));
+        if missed {
+            w.missed.push(key.clone());
         }
-        log::debug!("world: held items {key} on {model}: {} pieces", set.attachments.len());
-        if let Some(w) = &mut self.world {
-            let key: Arc<str> = key.into();
-            if missed {
-                w.missed.push(key.clone());
-            }
-            w.held.insert(key, set);
+        if let Some(old) = w.held.insert(key, set) {
+            // The pool goes with the first of them (a set of none has no pool).
+            let mut pool = Some(old.pool);
+            let meshes = old.attachments.into_iter().map(|a| (FRAMES_IN_FLIGHT + 1, Mesh { pool: pool.take(), ..a.mesh }));
+            w.retired_meshes.extend(meshes);
         }
-        true
     }
 
     /// The sky of the building's room the camera is in, by `WorldSky.tbl` id; `None` in the open air.
@@ -2033,17 +2134,7 @@ impl Scene {
     /// `mesh` as the owner of the `pool` its sets are from, which goes at once when it could not be made (logged, as
     /// `what` of the kind `kind`).
     pub(super) fn with_pool(&self, mesh: Result<Mesh>, pool: vk::DescriptorPool, kind: &'static str, what: &str) -> Option<Mesh> {
-        match mesh {
-            Ok(mut mesh) => {
-                mesh.pool = Some(pool);
-                Some(mesh)
-            }
-            Err(e) => {
-                unsafe { self.device.destroy_descriptor_pool(pool, None) };
-                crate::gpu_memory::log_failure(kind, what, &e);
-                None
-            }
-        }
+        builder::own_pool(&self.device, mesh, pool, kind, what)
     }
 
     /// The scene-wide layouts and fallbacks a mesh build draws on.
@@ -2085,7 +2176,7 @@ impl WorldView {
         for (left, mut mesh) in std::mem::take(&mut self.retired_meshes) {
             if left <= 1 && start.elapsed() < FREE_BUDGET {
                 mesh.destroy(device, allocator);
-                let textures = self.textures.get_mut();
+                let mut textures = self.textures.borrow_mut();
                 for key in mesh.shared.drain(..) {
                     if let Some(image) = textures.release(&key) {
                         destroy_image(device, allocator, Some(image));

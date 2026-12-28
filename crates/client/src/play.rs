@@ -143,13 +143,12 @@ pub const PLAYER_HEIGHT: f32 = 2.6;
 const FIGURE_HEIGHT: f32 = 1.8;
 /// Movement send interval until 0x00F1 WorldSettings gives one.
 const DEFAULT_INTERVAL: Duration = Duration::from_millis(125);
-/// The most time a frame spends uploading prop models once the world is shown, and the least; the
-/// loading screen allows more. Between them it is a quarter of the last frame's time ([`upload_budget`]).
+/// The most time a frame spends taking tiles and the models made for it (`scene/builder.rs`) once the world is shown,
+/// and the least; the loading screen allows more. Between them it is a quarter of the last frame's time
+/// ([`upload_budget`]).
 const UPLOAD_BUDGET: Duration = Duration::from_millis(6);
 const UPLOAD_BUDGET_LEAST: Duration = Duration::from_millis(2);
 const LOADING_UPLOAD_BUDGET: Duration = Duration::from_millis(60);
-/// What other uploads may have taken of a frame for a figure still to be uploaded in it.
-const UPLOAD_SLACK: Duration = Duration::from_millis(1);
 /// The loading screen gives up waiting for the props after this long.
 const LOADING_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -444,13 +443,12 @@ pub struct WorldSession {
     /// The player's shape and its state between moves.
     mover: Mover,
     body: Body,
-    /// Models read and waiting for their upload, and how many were uploaded.
+    /// Models read and waiting for the scene, how many the scene is making into meshes, and how many it has taken.
     models: VecDeque<LoadedModel>,
+    models_making: usize,
     models_uploaded: usize,
-    /// Humanoid units' assembled figures and creature units' held items waiting for upload, by key.
+    /// Humanoid units' assembled figures and creature units' held items waiting for the scene, by key.
     figures: VecDeque<(String, entities::Assembled)>,
-    /// How long the last figure took to upload.
-    figure_took: Duration,
     /// The tiles that must arrive before the loading screen goes.
     spawn_tiles: Vec<TileId>,
     loading: bool,
@@ -900,9 +898,9 @@ impl WorldSession {
             mover: Mover::new(PLAYER_HALF_WIDTH, PLAYER_HEIGHT),
             body: Body { position, grounded: true, ..Default::default() },
             models: VecDeque::new(),
+            models_making: 0,
             models_uploaded: 0,
             figures: VecDeque::new(),
-            figure_took: Duration::ZERO,
             loading: true,
             loading_since: now,
             server_ready: offline,
@@ -2162,7 +2160,7 @@ impl WorldSession {
             let (tiles, _) = self.streamer.queued();
             let ground = self.spawn_tiles.iter().all(|t| self.areas.contains_key(t));
             let props =
-                self.models.is_empty() && self.streamer.models_outstanding() == 0 && self.creature.is_none();
+                self.models.is_empty() && self.models_making == 0 && self.streamer.models_outstanding() == 0 && self.creature.is_none();
             let timed_out = self.loading_since.elapsed() > LOADING_TIMEOUT;
             // The first sky is shown before the loading screen goes.
             let sky = !self.skies.reading();
@@ -2396,46 +2394,14 @@ impl WorldSession {
         }
         // The humanoid units' figures, assembled once per appearance, and the creature units' held items.
         self.figures.extend(self.entities.poll_costumes());
-        let budget = if self.loading { LOADING_UPLOAD_BUDGET } else { upload_budget(self.frame_dt) };
-        while start.elapsed() < budget {
-            let Some(m) = self.models.pop_front() else { break };
-            let t = Instant::now();
-            if let Some(scene) = gfx.scene_mut() {
-                let _s = crate::frame_profile::span("stream: model upload");
-                scene.world_add_model(&m);
-                // What the scene now holds need not be decoded for later models.
-                let held = m.textures.keys().filter(|k| scene.world_has_texture(k)).cloned();
-                self.streamer.mark_uploaded(held.collect::<Vec<_>>());
+        match gfx.scene_mut() {
+            Some(scene) => self.hand_on_models(scene, start),
+            None => {
+                self.models_uploaded += self.models.len();
+                self.models.clear();
+                self.figures.clear();
             }
-            log::debug!("world: uploaded {} in {:.1?}", m.path, t.elapsed());
-            self.models_uploaded += 1;
         }
-        // Held items wait for their creature's model, which places them.
-        let mut waiting = Vec::new();
-        while start.elapsed() < budget {
-            // A figure takes as long as the whole budget: one that comes on top of other uploads waits for the next frame.
-            if !self.loading && start.elapsed() + self.figure_took > budget && start.elapsed() > UPLOAD_SLACK {
-                break;
-            }
-            let Some((key, assembled)) = self.figures.pop_front() else { break };
-            let t = Instant::now();
-            let Some(scene) = gfx.scene_mut() else { continue };
-            let _s = crate::frame_profile::span("stream: figure upload");
-            match assembled {
-                entities::Assembled::Figure(costume, textures, animator) => {
-                    scene.world_add_character(key.clone(), &costume, &textures, animator);
-                    self.figure_took = t.elapsed();
-                }
-                entities::Assembled::Held { model, pieces, textures } => {
-                    if !scene.world_add_held(key.clone(), &model, &pieces, &textures) {
-                        waiting.push((key, entities::Assembled::Held { model, pieces, textures }));
-                        continue;
-                    }
-                }
-            }
-            log::debug!("world: uploaded figure {key} in {:.1?}", t.elapsed());
-        }
-        self.figures.extend(waiting);
         // The skies where the player stands, which is where the camera looks, or where a scripted one is.
         let skies = area::tile_at(interest.x, interest.z).and_then(|t| {
             Some(world::skies_at(self.areas.get(&t)?, t, interest.x, interest.z))
@@ -2451,6 +2417,50 @@ impl WorldSession {
             // Up from the soles, which can be a hair under the floor.
             self.room_zone = scene.world_room_zone(self.position + Vec3::Y * 0.5);
         }
+    }
+
+    /// Hand the models and the figures that came to the scene, where they are made into meshes off this thread
+    /// (`scene/builder.rs`), and take what has been made since: the frame's share of it, until its budget for
+    /// streaming, begun at `start`, is spent.
+    fn hand_on_models(&mut self, scene: &mut Scene, start: Instant) {
+        for m in std::mem::take(&mut self.models) {
+            match scene.world_add_model(m) {
+                // The scene has it: what it holds need not be decoded for later models.
+                Some(m) => self.model_taken(scene, &m),
+                None => self.models_making += 1,
+            }
+        }
+        // Held items wait for their creature's model, which places them.
+        let mut waiting = VecDeque::new();
+        for (key, assembled) in std::mem::take(&mut self.figures) {
+            match assembled {
+                entities::Assembled::Figure(costume, textures, animator) => {
+                    scene.world_add_character(key, costume, textures, animator);
+                }
+                entities::Assembled::Held { model, pieces, textures } if scene.world_can_hold(&model) => {
+                    scene.world_add_held(key, model, pieces, textures);
+                }
+                held => waiting.push_back((key, held)),
+            }
+        }
+        self.figures = waiting;
+        let budget = if self.loading { LOADING_UPLOAD_BUDGET } else { upload_budget(self.frame_dt) };
+        let made = {
+            let _s = crate::frame_profile::span("stream: take made");
+            scene.world_take_made(budget.saturating_sub(start.elapsed()))
+        };
+        for m in &made {
+            self.models_making -= 1;
+            self.model_taken(scene, m);
+        }
+    }
+
+    /// The scene has taken the streamed model `m`: its textures that the scene holds need not be decoded again.
+    fn model_taken(&mut self, scene: &Scene, m: &world::LoadedModel) {
+        let held = m.textures.keys().filter(|k| scene.world_has_texture(k)).cloned();
+        self.streamer.mark_uploaded(held.collect::<Vec<_>>());
+        log::debug!("world: took {}", m.path);
+        self.models_uploaded += 1;
     }
 
     /// Give the units that stand for props of the map those props, with a model to play their sequences on, and open and
@@ -3001,7 +3011,8 @@ impl WorldSession {
         // Tiles, then the models they place as those become known.
         let tiles = self.spawn_tiles.iter().filter(|t| self.areas.contains_key(t)).count();
         let done = tiles + self.models_uploaded;
-        let total = self.spawn_tiles.len() + self.models_uploaded + self.models.len() + self.streamer.models_outstanding();
+        let waiting = self.models.len() + self.models_making + self.streamer.models_outstanding();
+        let total = self.spawn_tiles.len() + self.models_uploaded + waiting;
         let progress = if total == 0 { 1.0 } else { done as f32 / total as f32 };
         let bar = Rect::new(width * 0.2, height - 40.0, width * 0.8, height - 32.0);
         list.fill(bar, [0.0, 0.0, 0.0, 0.6], &screen);
