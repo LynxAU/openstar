@@ -9,7 +9,7 @@ use glam::Vec3;
 use openstar_nav::grid::{mid, CELL, CELLS, NO_REGION};
 use openstar_vfs::FileSystem;
 
-use crate::collision::{floor_under, Body, Mover, TriangleSource};
+use crate::collision::{floor_under, Body, Mover, TriangleSource, PUSH};
 use crate::forced_move::{carry, flight, random, Outcome};
 use crate::play::{air_velocity, slope_velocity, AIR_DRAG, RUN_SPEED};
 use openstar_lua::openstar_rules::forced_move::{ForcedMove, ForcedMoves, Parties, Place};
@@ -19,14 +19,15 @@ use openstar_lua::openstar_rules::Formulas;
 use crate::nav_ground::{new_search, window_round, Grid, Grids, Ground, NoWay, MARGIN};
 
 const USAGE: &str = "usage: --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [save <file.nav>] [look <x> <y> <z>]...
-  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [gravity <multiplier>] [open|shut <prop guid>]...
+  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [open|shut <prop guid>]...
   [force <effect id> <x> <y> <z> <yaw>]...
   plans the way from the place to each `to` and walks it; `random`: between that many pairs of floors within that
   radius (m) of the place, all in the largest joined part of the grid there; `save`: the grid, for the nav crate's examples;
   `open`, `shut`: as if a door unit in that state stood for that prop;
   `look`: the grid's floors round a place, the triangles the mover meets there, and what stands at the edge of the floor it
   is on, as far as that is joined; `land`: drops the mover there and tells
-  where it comes to rest, and on what; `run`: runs it straight from the one place to the other; `force`: makes a
+  where it comes to rest, and on what; `run`: runs it straight from the one place to the other;
+  `head`: runs it on one heading, whatever turns it aside, 0 being east (+x) and 90 south (+z); `force`: makes a
   player there, facing that way (rad), do that forced move of Spell4Effects with no target; `gravity`: the unit's
   GravityMultiplier (1), a player's being 0.8 where a server says so";
 
@@ -78,17 +79,92 @@ impl Walker {
     }
 }
 
-/// Walk `way` with the mover, a frame at a time, from the ground under `from`.
-fn walk(world: &impl TriangleSource, Walker { mover, drive }: &Walker, from: Vec3, way: &[Vec3]) -> Walked {
+/// Set the mover down on the ground under `from`.
+fn set_down(world: &impl TriangleSource, mover: &Mover, from: Vec3) -> Body {
     let mut body = Body { position: from + Vec3::Y * 0.3, ..Default::default() };
     for _ in 0..60 {
         if body.grounded {
             break;
         }
         mover.advance(&mut body, Vec3::ZERO, FRAME, world);
+        // It is put there, not dropped.
+        (body.loose, body.air) = (false, 0.0);
     }
-    let (mut seconds, mut slide) = (0.0, None::<Vec3>);
-    let (mut velocity, mut top) = (Vec3::ZERO, body.position.y);
+    body
+}
+
+/// What the world session keeps of the figure's motion.
+#[derive(Default)]
+struct Going {
+    velocity: Vec3,
+    slide: Option<Vec3>,
+}
+
+impl Going {
+    /// A frame of the move `target` (m/s), as the world session moves the figure (`play.rs`).
+    fn step(&mut self, world: &impl TriangleSource, Walker { mover, drive }: &Walker, body: &mut Body, target: Vec3) {
+        let velocity = &mut self.velocity;
+        let push = PUSH * velocity.length();
+        // With the grip the ground under it leaves (`locomotion::ground_grip`).
+        let drive = &drive.over(world.ground_flags(body.position));
+        let mover = &Mover { gravity: drive.weight(), grip: drive.grip, pull: drive.weight() + push, ..*mover };
+        if body.sliding {
+            let (n, g) = (body.slope, body.ground);
+            let rise = if g.y > 1e-3 { -(g.x * velocity.x + g.z * velocity.z) / g.y } else { 0.0 };
+            let had = *velocity + Vec3::Y * (rise + body.met.unwrap_or(body.fall_speed));
+            let mut sliding = self.slide.unwrap_or(had - n * had.dot(n));
+            mover.slide(body, &mut sliding, target, FRAME, world);
+            *velocity = Vec3::new(sliding.x, 0.0, sliding.z);
+            self.slide = body.sliding.then_some(sliding);
+        } else {
+            self.slide = None;
+            if body.grounded {
+                let g = body.ground;
+                let rise = if g.y > 1e-3 { -(g.x * velocity.x + g.z * velocity.z) / g.y } else { 0.0 };
+                let way = mover.step_way(body, target, *velocity + Vec3::Y * rise, FRAME, world);
+                *velocity = slope_velocity(*velocity, target, body.ground, way, FRAME, drive);
+            } else {
+                *velocity = air_velocity(*velocity, target, AIR_DRAG, FRAME);
+                body.fall_speed -= (AIR_DRAG * body.fall_speed + push) * FRAME;
+            }
+            let before = body.position;
+            mover.advance(body, *velocity * FRAME, FRAME, world);
+            if !body.sliding {
+                let moved = (body.position - before) / FRAME;
+                velocity.x = velocity.x.clamp(-moved.x.abs(), moved.x.abs());
+                velocity.z = velocity.z.clamp(-moved.z.abs(), moved.z.abs());
+            }
+        }
+        log::trace!(
+            target: "nav", "at {:.3?} v {:.2?} slides at {:.2?} grounded {} sliding {} ground {:.3?} slope {:.3?}",
+            body.position, self.velocity, self.slide, body.grounded, body.sliding, body.ground, body.slope
+        );
+    }
+}
+
+/// Run on the heading `degrees` for `seconds` from the ground under `from`, telling where it is twice a second.
+fn head(world: &impl TriangleSource, walker: &Walker, from: Vec3, degrees: f32, seconds: f32) {
+    let mut body = set_down(world, &walker.mover, from);
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (mut going, mut top, from) = (Going::default(), body.position, body.position);
+    println!("the run from {} on {degrees} degrees", place(from));
+    for i in 1..=(seconds / FRAME) as usize {
+        going.step(world, walker, &mut body, Vec3::new(cos, 0.0, sin) * RUN_SPEED);
+        if body.position.y > top.y {
+            top = body.position;
+        }
+        if i % 30 == 0 {
+            let w = Walked { at: body.position, missed: None, seconds: 0.0, body, top: top.y };
+            println!("  {:5.1} s at {}, {:.1} m/s across, {}", i as f32 * FRAME, place(body.position), going.velocity.length(), w.footing());
+        }
+    }
+    println!("  highest at {}", place(top));
+}
+
+/// Walk `way` with the mover, a frame at a time, from the ground under `from`.
+fn walk(world: &impl TriangleSource, walker: &Walker, from: Vec3, way: &[Vec3]) -> Walked {
+    let mut body = set_down(world, &walker.mover, from);
+    let (mut seconds, mut going, mut top) = (0.0, Going::default(), body.position.y);
     let mut way = way.iter().copied();
     let Some(mut corner) = way.next() else { return Walked { at: body.position, missed: None, seconds, body, top } };
     let (mut nearest, mut nearest_at) = (f32::MAX, 0.0);
@@ -108,38 +184,10 @@ fn walk(world: &impl TriangleSource, Walker { mover, drive }: &Walker, from: Vec
         if seconds - nearest_at > STUCK_AFTER || body.position.y < from.y - 500.0 {
             return Walked { at: body.position, missed: Some(corner), seconds, body, top };
         }
-        // As the world session moves the figure (`play.rs`), its run held toward the corner, with the grip the ground
-        // under it leaves.
-        let target = left.clamp_length_max(RUN_SPEED * FRAME) / FRAME;
-        let drive = &drive.over(world.ground_flags(body.position));
-        let mover = &Mover { gravity: drive.weight(), grip: drive.grip, ..*mover };
-        if body.sliding {
-            let (n, g) = (body.slope, body.ground);
-            let rise = if g.y > 1e-3 { -(g.x * velocity.x + g.z * velocity.z) / g.y } else { 0.0 };
-            let had = velocity + Vec3::Y * (rise + body.fall_speed);
-            let mut sliding = slide.unwrap_or(had - n * had.dot(n));
-            mover.slide(&mut body, &mut sliding, target, FRAME, world);
-            velocity = Vec3::new(sliding.x, 0.0, sliding.z);
-            slide = body.sliding.then_some(sliding);
-        } else {
-            slide = None;
-            if body.grounded {
-                velocity = slope_velocity(velocity, target, body.ground, FRAME, drive);
-            } else {
-                velocity = air_velocity(velocity, target, AIR_DRAG, FRAME);
-                body.fall_speed -= AIR_DRAG * body.fall_speed * FRAME;
-            }
-            let before = body.position;
-            mover.advance(&mut body, velocity * FRAME, FRAME, world);
-            if !body.sliding {
-                let moved = (body.position - before) / FRAME;
-                velocity.x = velocity.x.clamp(-moved.x.abs(), moved.x.abs());
-                velocity.z = velocity.z.clamp(-moved.z.abs(), moved.z.abs());
-            }
-        }
+        // Its run held toward the corner.
+        going.step(world, walker, &mut body, left.clamp_length_max(RUN_SPEED * FRAME) / FRAME);
         seconds += FRAME;
         top = top.max(body.position.y);
-        log::trace!(target: "nav", "at {:.3?} grounded {} sliding {} ground {:.2?} slope {:.2?} to {corner:.2?}", body.position, body.grounded, body.sliding, body.ground, body.slope);
     }
 }
 
@@ -186,7 +234,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let mut numbers = Vec::new();
     let (mut goals, mut random, mut save) = (Vec::new(), None, None);
     let (mut looks, mut lands, mut runs, mut gravity) = (Vec::new(), Vec::new(), Vec::new(), 1.0);
-    let (mut doors, mut forces) = (Vec::new(), Vec::new());
+    let (mut doors, mut heads, mut forces) = (Vec::new(), Vec::new(), Vec::new());
     let mut it = args.iter();
     let place_of = |v: &[f32]| (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]));
     while let Some(a) = it.next() {
@@ -203,6 +251,10 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
                 let ends = (place_of(&some(3)), place_of(&some(3)));
                 runs.push(ends.0.zip(ends.1).ok_or_else(|| anyhow::anyhow!(USAGE))?);
             }
+            "head" => match some(5)[..] {
+                [x, y, z, degrees, seconds] => heads.push((Vec3::new(x, y, z), degrees, seconds)),
+                _ => anyhow::bail!(USAGE),
+            },
             "force" => match some(5)[..] {
                 [effect, x, y, z, yaw] => forces.push((effect as u32, Vec3::new(x, y, z), yaw)),
                 _ => anyhow::bail!(USAGE),
@@ -235,6 +287,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     places.push(from);
     places.extend(forces.iter().map(|f| f.1));
     places.extend(lands.iter().copied().chain(runs.iter().flat_map(|r| [r.0, r.1])));
+    places.extend(heads.iter().map(|h| h.0));
     if let Some((_, r)) = random {
         places.extend([from - Vec3::new(r, 0.0, r), from + Vec3::new(r, 0.0, r)]);
     }
@@ -272,6 +325,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     }
     let walker = Walker::new(shape, gravity);
     lands.iter().for_each(|at| land(&world, &walker, *at));
+    heads.iter().for_each(|&(at, degrees, seconds)| head(&world, &walker, at, degrees, seconds));
     for &(effect, at, yaw) in &forces {
         match moves.forced(effect) {
             Some(rule) => force(&world, &walker, effect, &rule, at, yaw),
