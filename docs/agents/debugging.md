@@ -77,8 +77,11 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `OPENSTAR_POSE_THREADS=<n>` poses the units in view and the props' models on that many threads (1 for none); by
   itself the scene uses up to six (`workers.rs`). The profile logs how many units it posed, and on how many threads,
   and what the scene drew: its items, draws and triangles.
-  A unit far from the eye gets a new pose only every second or third frame (`pose_every` in `scene/world_view.rs`), and
-  the profile tells how many of the posed ones were posed anew; `OPENSTAR_POSE_EVERY_FRAME=1` poses them all every frame, to compare.
+  A unit far from the eye gets a new pose only 30 or 15 times a second (`pose_every` in `scene/world_view.rs`), and one
+  out of view steps its animation 10 times a second; the profile tells how many of the posed ones were posed anew and, summed
+  over the posing threads, the time that went to stepping animations, working poses out, writing skins and the models that are
+  not units. `OPENSTAR_POSE_EVERY_FRAME=1` poses them all every frame, to compare. The world tick's scene part is timed in its
+  parts (`scene:`, `units:`, `effects:` and `marks:` lines).
 - Lights: `RUST_LOG=info,lights=debug` tells every five seconds what lights reach the point the camera looks at in the world,
   each with its kind (`spec/rules/model-lights.md` §1), its place and how much of it arrives, and the building's room that
   point and the camera are in. The frame profile logs how many lights are in view and how full the lists of the view's cells are.
