@@ -2607,10 +2607,11 @@ impl Scene {
     }
 
     /// Record the scene draw into `cb` (inside an active dynamic-rendering pass
-    /// with a bound colour+depth attachment of the pipeline's formats). With telegraphs to draw, the frame is
-    /// [`Part::Ground`], [`Scene::draw_telegraphs`], [`Part::Units`], [`Scene::cut_telegraphs`], then [`Part::Rest`];
-    /// otherwise it is [`Part::All`]. With water in view [`Part::Clutter`], [`Scene::draw_water`] and [`Part::Blended`]
-    /// take the place of [`Part::Rest`], and [`Part::Solid`], the water and [`Part::Blended`] that of [`Part::All`].
+    /// with a bound colour+depth attachment of the pipeline's formats). The frame is [`Part::Ground`], which may be
+    /// recorded into a list of its own beside the rest, then [`Part::Units`] and [`Part::Rest`], with
+    /// [`Scene::draw_telegraphs`] before the units and [`Scene::cut_telegraphs`] after them when there are
+    /// telegraphs. With water in view [`Part::Clutter`], [`Scene::draw_water`] and [`Part::Blended`] take the
+    /// place of [`Part::Rest`].
     /// `mark` labels the GPU time since the last mark (the frame profile's `gpu sky`, `gpu opaque`, ...).
     pub fn draw(&self, cb: vk::CommandBuffer, extent: vk::Extent2D, frame: &Frame, part: Part, mark: &dyn Fn(&'static str)) {
         let device = &self.device;
@@ -2631,7 +2632,7 @@ impl Scene {
             set_viewport(device, cb, extent);
 
             // Sky first (unlit, no depth).
-            if matches!(part, Part::All | Part::Ground | Part::Solid) {
+            if part == Part::Ground {
                 self.draw_sky(cb, frame, sky_proj, view_rot, camera.forward);
                 mark("gpu sky");
             }
@@ -3081,7 +3082,6 @@ impl Scene {
 /// Which part of a frame [`Scene::draw`] draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    All,
     /// The sky and the opaque terrain and props, which telegraphs lie on.
     Ground,
     /// The opaque units, which telegraphs do not lie on.
@@ -3090,8 +3090,6 @@ pub enum Part {
     Rest,
     /// The clutter alone, which the water lies over.
     Clutter,
-    /// The sky, everything opaque and the clutter, which the water lies over.
-    Solid,
     /// Everything translucent, over the water.
     Blended,
     /// The models on the screen, over all of it and the particles; no other part has them.
@@ -3109,11 +3107,10 @@ impl Part {
     /// Whether it has the opaque draws, or the others, of an item that is `ground` (terrain or a prop) or not.
     fn has(self, opaque: bool, ground: bool) -> bool {
         match self {
-            Part::All | Part::Overlay => true,
+            Part::Overlay => true,
             Part::Ground => opaque && ground,
             Part::Units => opaque && !ground,
             Part::Clutter => false,
-            Part::Solid => opaque,
             Part::Rest | Part::Blended => !opaque,
         }
     }
@@ -3121,7 +3118,7 @@ impl Part {
     /// Whether the ground's clutter goes over what it has of the opaque: once a frame, before the water, which shows
     /// it through as it does the ground (`spec/rules/water.md` §8).
     fn has_clutter(self) -> bool {
-        matches!(self, Part::All | Part::Rest | Part::Solid | Part::Clutter)
+        matches!(self, Part::Rest | Part::Clutter)
     }
 }
 
@@ -6426,12 +6423,8 @@ mod tests {
 
     #[test]
     fn a_frames_parts_draw_everything_once() {
-        let splits: [&[Part]; 4] = [
-            &[Part::All],
-            &[Part::Ground, Part::Units, Part::Rest],
-            &[Part::Solid, Part::Blended],
-            &[Part::Ground, Part::Units, Part::Clutter, Part::Blended],
-        ];
+        let splits: [&[Part]; 2] =
+            [&[Part::Ground, Part::Units, Part::Rest], &[Part::Ground, Part::Units, Part::Clutter, Part::Blended]];
         for parts in splits {
             assert_eq!(parts.iter().filter(|p| p.has_clutter()).count(), 1, "{parts:?}");
             for (opaque, ground) in [(true, true), (true, false), (false, true), (false, false)] {

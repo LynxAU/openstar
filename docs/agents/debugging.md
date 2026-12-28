@@ -90,6 +90,12 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   report: `scene pass` is its time on its thread, `scene pass: wait` what the main thread waited for it after the scripts.
   What is changed through a shared reference in the scene is a `Locked` or a `SharedF32` (`scene/shared.rs`), not a
   `RefCell` or a `Cell`: `Scene` must stay `Sync`, which a line at the end of `scene.rs` checks.
+  The pass itself is two lists of commands recorded side by side and run one after the other: the first has the sky's
+  cube, the shadow map, the wind and the ground (`Part::Ground`: the sky, the terrain and the props), the second the
+  units, the clutter and everything translucent. Side by side, the GPU's parts are marked in the second list only, so the first's
+  time (the sky's cube, the shadow map, the ground) is counted with the second's first label; `gpu total` holds either
+  way, and `OPENSTAR_ONE_THREAD=1` has each part by itself. A setting that replaces what a frame's commands name (the graphics settings, vsync) is applied after the
+  frame is handed over, never between its parts.
 - Lights: `RUST_LOG=info,lights=debug` tells every five seconds what lights reach the point the camera looks at in the world,
   each with its kind (`spec/rules/model-lights.md` §1), its place and how much of it arrives, and the building's room that
   point and the camera are in. The frame profile logs how many lights are in view and how full the lists of the view's cells are.

@@ -2180,15 +2180,21 @@ impl WorldView {
         drop(part);
         let part = crate::frame_profile::span("    frame: props");
         let cot = 1.0 / (camera.fov_for_aspect(aspect) * 0.5).tan();
-        let mut in_view: Vec<_> = places
-            .props
-            .iter()
-            .filter(|p| !off(p.pass()))
-            .filter(|p| (p.centre - camera.eye).length() - p.radius <= far && frustum.intersects_sphere(p.centre, p.radius))
-            // One that shows too small is left out (`FUN_1403640d0`). **PROVISIONAL**: the client fades those just
-            // over the limit in; here they are whole.
-            .filter(|p| crate::graphics::prop_opacity(p.radius, (p.centre - camera.eye).length(), cot, self.prop_height_min) > 0.0)
-            .collect();
+        // Every placed prop is tested, some thirteen thousand in a town, so on several threads, a share each.
+        let shows = |p: &&ListedProp| {
+            let distance = (p.centre - camera.eye).length();
+            !off(p.pass())
+                && distance - p.radius <= far
+                && frustum.intersects_sphere(p.centre, p.radius)
+                // One that shows too small is left out (`FUN_1403640d0`). **PROVISIONAL**: the client fades those
+                // just over the limit in; here they are whole.
+                && crate::graphics::prop_opacity(p.radius, distance, cot, self.prop_height_min) > 0.0
+        };
+        let threads = crate::workers::available().min(8);
+        let share = places.props.len().div_ceil(threads.max(1)).max(1024);
+        let mut tested: Vec<(&[ListedProp], Vec<&ListedProp>)> = places.props.chunks(share).map(|c| (c, Vec::new())).collect();
+        crate::workers::for_each(&mut tested, threads, |(props, found)| *found = props.iter().filter(&shows).collect());
+        let mut in_view: Vec<&ListedProp> = tested.into_iter().flat_map(|(_, found)| found).collect();
         // `OPENSTAR_PROPS_AS_PLACED=1` leaves them in the order they were placed, to compare.
         static AS_PLACED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if !*AS_PLACED.get_or_init(|| std::env::var_os("OPENSTAR_PROPS_AS_PLACED").is_some()) {
