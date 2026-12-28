@@ -153,7 +153,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   character is the player. `OPENSTAR_WORLD_CAST=<Spell4 id> [miss] [at] [hold]`
   casts that spell on the player over and over, 6 s apart (its animations, effect models, missiles and telegraphs only); with
   `miss` it hits nobody, as a cast with no target does, with `at` it is cast at `OPENSTAR_WORLD_CREATURE`'s creature, and
-  with `hold` it stays open until the next one, as a channel does (a beam that is bound to its cast shows only then). Its
+  with `hold` it stays open until the next one, as a channel does (a beam that is bound to its cast shows only then), and a channel goes off again
+  with each of its pulses, recording where the player stands by then. Its
   type-0 missiles, which a server times, fly at the spell's `missileSpeed`. `OPENSTAR_WORLD_HOLD=<keys>` (some of `wasdqef`, space and
   `1`..`8`) presses those keys through the bindings once the world is in, to capture the figure moving or, with the
   digits, casting from the action bar (with a server). `OPENSTAR_WORLD_HOLD=<keys>@<ms>` presses them that long after

@@ -256,7 +256,7 @@ struct Demo {
     misses: bool,
     /// The unit it is cast at in the player's place.
     target: Option<u32>,
-    /// Its cast stays open until the next one starts, as a channel's or an aura's does.
+    /// Its cast stays open until the next one starts, as a channel's or an aura's does, and a channel's pulses.
     holds: bool,
     at: Instant,
     /// When its first cast started.
@@ -839,11 +839,20 @@ impl CastAnimations {
             let hit = [HitTarget { unit: target, flags: 4, hit_kind: 0 }];
             let missiles = self.demo_missiles(spell4_id, player, target, stage);
             let targets = if self.demo.misses { &[] } else { &hit[..] };
+            // A SpellGo records where its units stand by then.
+            if let Some((at, yaw)) = stage.place(player) {
+                self.places.insert((DEMO_CAST, player), Recorded { at, yaw, platform: 0 });
+            }
             self.go(DEMO_CAST, 0, (targets, missiles.as_slice()), stage);
+            self.demo.step = Some(DemoStep::Go);
+            let pulsed = self.casts.get(&DEMO_CAST).map_or(0, |live| live.cast.executions);
             if !self.demo.holds {
                 self.finish(DEMO_CAST, SPELL_REMOVED);
+            } else if pulsed < spell.pulses() {
+                // A channel goes off again with each pulse.
+                self.demo.at = Instant::now() + Duration::from_millis(spell.channel_pulse_time_ms.into());
+                return;
             }
-            self.demo.step = Some(DemoStep::Go);
             DEMO_REST_MS
         } else {
             let target = self.demo.target.unwrap_or(player);

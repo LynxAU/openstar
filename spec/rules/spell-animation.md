@@ -928,6 +928,17 @@ by the yaw alone. Until 2026-12-27 it left the half turn out, and the field of t
 (`Spell4` 41624, `stageFlags & 0x200`) lay behind the caster, outside its telegraphs. **PROVISIONAL**: whether the rows at
 `unit + 0x11b0` hold the unit's size too is not traced, and they are taken as a turn alone.
 
+**On a channel's pulses.** Nothing moves what is laid at a recorded position (§6.3), but each pulse is a Go of the same
+cast, and its `positions_a` can have the units where they stand by then ([telegraphs.md](telegraphs.md) §1). To play the
+stage 2 row again with each would then lay a Medic's field every 500 ms, turning and walking with the caster. `[data]`
+The rows at a recorded position that a pulsing channel lays for a time of their own are three, and each has the
+channel's whole time: 42389 and 42390 of 41624 (3000 ms) and the laser of 48399 (3500 ms). So one is meant for the whole
+channel, and Openstar (`spell_visual.rs` `still_laid`) leaves a row out while the one an earlier pulse laid still lasts,
+which for one kept for as long as the cast (`VisualEffect.flags & 4`) is always. A row of duration 0 plays with each
+pulse. **PROVISIONAL**: what in the client keeps it to one, or in its place, was not read: whether `FUN_140541130` or
+`FUN_140543630` leaves the row out, or whether `FUN_14054dd00` keeps the first position recorded for a unit, so that the
+copies lie on each other.
+
 ### 6.2 The placement (`FUN_14071e3f0`)
 
 1. Anchored, and the unit's model has the point: the point's matrix in the world, the unit's size in it. With `0x80` and
