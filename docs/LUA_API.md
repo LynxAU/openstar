@@ -948,7 +948,9 @@ The forms are drawn by our own retained window tree (`crates/ui`,
   a window the press (`MouseButtonDown`, whose handler returning true ends it) and goes on to what is under it
   (`FUN_1400d2120`); ours gives it to such a window alone if it has handlers of any kind (**PROVISIONAL**) but `MouseEnter` and
   `MouseExit`, which a window that lets the mouse through gets as well: the first when nothing over it has the mouse,
-  the second when the mouse leaves its rect (`0x1400d1477`, `0x1400d1540`).
+  the second when the mouse leaves its rect (`0x1400d1477`, `0x1400d1540`). Such a window does not start moving the
+  `Moveable` form it lies in while anything but that form is under it: the stock Costumes form has a window for drags
+  only (`ItemCatcher`) over its buttons.
 - **Which window covers which.** A window's contents lie over its later
   siblings unless `NewControlDepth` raises those higher (it raises a window and
   the siblings after it, and adds up); a `NewWindowDepth="1"`

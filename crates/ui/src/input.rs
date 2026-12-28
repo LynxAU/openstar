@@ -95,6 +95,11 @@ impl WindowTree {
         self.hit_through(x, y, &[]).0
     }
 
+    /// What has the mouse where it is with `id` looked past.
+    pub(crate) fn under(&self, id: WindowId) -> Option<WindowId> {
+        self.hit_through(self.mouse.0, self.mouse.1, &[id]).0
+    }
+
     /// [`Self::hit_test`], and what it went through on the way that listens for the mouse coming and going: a window that
     /// lets the mouse through is told of it all the same ([`Self::update_hover`]). `passed` are looked past.
     fn hit_through(&self, x: f32, y: f32, passed: &[WindowId]) -> (Option<WindowId>, Vec<WindowId>) {
