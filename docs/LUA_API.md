@@ -1056,6 +1056,13 @@ The forms are drawn by our own retained window tree (`crates/ui`,
 - Not done: easing curves for `TransitionMove`
   (linear, **PROVISIONAL**).
 
+An edit box keeps its own string list (`AddHistoryString` `0x1401150e0`, `GetHistoryStrings` `0x140115170`,
+`ClearHistoryStrings` `0x1401152f0`; `window.rs`). With the form's `KeepStringList`, which the chat's input and the
+console's have, Enter adds the line to it and Up and Down recall its lines (`openstar-ui`'s `WindowTree::key_down`);
+the ChatLog addon only saves the list with its settings and puts it back. Escape takes the focus from any edit box,
+and with `ClearOnEscape` empties it. **PROVISIONAL**: the client's edit box was not read for when a line is added,
+what the list holds, how the arrows move through it, or what a box does without `ClearOnEscape`.
+
 ## 6. Open questions
 
 - The marshaller codes `W`, `K`, `X`, `y`, `F`, `@`, `e`, `M` and `U` have no
@@ -1115,7 +1122,7 @@ the documentation says. The right column is what `openstar-ui`
 | `ButtonSignal`, `ButtonCheck`, `ButtonUncheck`, `ButtonDown`, `ButtonUp`, `ButtonUpCancel`, `ButtonHoldBegin` | `eMouseButton` | only Signal, Check, Uncheck, Down and Up are sent |
 | `EditBoxReturn`, `EditBoxChanged` | `strText` | same |
 | `EditBoxTab` | `strText` | same |
-| `EditBoxEscape`, `EditBoxTextTooLarge` | none | Escape only |
+| `EditBoxEscape`, `EditBoxTextTooLarge` | none | Escape only; the box has given up the focus when the handler runs |
 | `EditBoxChanging` | `strNewText, strOldText, bAllowed` | not sent |
 | `SliderBarChanged` / `SliderBarChanging` | `fNewValue, fOldValue` / `+ bOkToChange` | Both (`openstar_ui::slider`, FUN_1401749f0). Changing is sent with `fNewValue, fOldValue` (format `ff>b`): its handler's return is `bOkToChange`, and with no handler the change is allowed. An allowed change is stored, then Changed is sent. They fire when the thumb is dragged and when the Dec/Inc buttons are pressed. **PROVISIONAL**: a handler that returns nothing refuses the change; the buttons do not auto-repeat |
 | `WindowKeyDown` | `strKeyName, nScanCode, nMetakeys` | same, to the focused window |
