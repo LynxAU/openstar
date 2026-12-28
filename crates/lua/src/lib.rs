@@ -41,6 +41,7 @@ pub mod death;
 pub mod disposition;
 pub mod dialog;
 pub mod floater;
+pub mod forced_move;
 pub mod group;
 pub mod matching;
 pub mod pvp_rating;

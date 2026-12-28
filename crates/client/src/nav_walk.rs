@@ -10,19 +10,24 @@ use openstar_nav::grid::{mid, CELL, CELLS, NO_REGION};
 use openstar_vfs::FileSystem;
 
 use crate::collision::{floor_under, Body, Mover, TriangleSource};
+use crate::forced_move::{carry, flight, random, Outcome};
 use crate::play::{air_velocity, slope_velocity, AIR_DRAG, RUN_SPEED};
+use openstar_lua::openstar_rules::forced_move::{ForcedMove, ForcedMoves, Parties, Place};
 use openstar_lua::openstar_rules::vehicle::{player_box, Drive};
+use openstar_protocol::commands::WayKey;
 use openstar_lua::openstar_rules::Formulas;
 use crate::nav_ground::{new_search, window_round, Grid, Grids, Ground, NoWay, MARGIN};
 
 const USAGE: &str = "usage: --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [save <file.nav>] [look <x> <y> <z>]...
   [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [gravity <multiplier>] [open|shut <prop guid>]...
+  [force <effect id> <x> <y> <z> <yaw>]...
   plans the way from the place to each `to` and walks it; `random`: between that many pairs of floors within that
   radius (m) of the place, all in the largest joined part of the grid there; `save`: the grid, for the nav crate's examples;
   `open`, `shut`: as if a door unit in that state stood for that prop;
   `look`: the grid's floors round a place, the triangles the mover meets there, and what stands at the edge of the floor it
   is on, as far as that is joined; `land`: drops the mover there and tells
-  where it comes to rest, and on what; `run`: runs it straight from the one place to the other; `gravity`: the unit's
+  where it comes to rest, and on what; `run`: runs it straight from the one place to the other; `force`: makes a
+  player there, facing that way (rad), do that forced move of Spell4Effects with no target; `gravity`: the unit's
   GravityMultiplier (1), a player's being 0.8 where a server says so";
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -57,14 +62,14 @@ impl Walked {
 }
 
 /// What walks: the player's mover, and how it goes.
-struct Walker {
-    mover: Mover,
+pub struct Walker {
+    pub mover: Mover,
     drive: Drive,
 }
 
 impl Walker {
     /// A player on foot whose `GravityMultiplier` is `gravity`.
-    fn new((half, height): (f32, f32), gravity: f32) -> Walker {
+    pub fn new((half, height): (f32, f32), gravity: f32) -> Walker {
         const GRAVITY_MULTIPLIER: u32 = 130;
         let speeds = (Drive::ON_FOOT.walk, Drive::ON_FOOT.run);
         let drive = Drive::new(speeds, None, false, |id| if id == GRAVITY_MULTIPLIER { gravity } else { 1.0 }, None);
@@ -181,7 +186,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let mut numbers = Vec::new();
     let (mut goals, mut random, mut save) = (Vec::new(), None, None);
     let (mut looks, mut lands, mut runs, mut gravity) = (Vec::new(), Vec::new(), Vec::new(), 1.0);
-    let mut doors = Vec::new();
+    let (mut doors, mut forces) = (Vec::new(), Vec::new());
     let mut it = args.iter();
     let place_of = |v: &[f32]| (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]));
     while let Some(a) = it.next() {
@@ -198,6 +203,10 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
                 let ends = (place_of(&some(3)), place_of(&some(3)));
                 runs.push(ends.0.zip(ends.1).ok_or_else(|| anyhow::anyhow!(USAGE))?);
             }
+            "force" => match some(5)[..] {
+                [effect, x, y, z, yaw] => forces.push((effect as u32, Vec3::new(x, y, z), yaw)),
+                _ => anyhow::bail!(USAGE),
+            },
             "gravity" => gravity = *some(1).first().ok_or_else(|| anyhow::anyhow!(USAGE))?,
             "save" => save = it.next().cloned(),
             state @ ("open" | "shut") => {
@@ -214,10 +223,17 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let from = Vec3::new(x, y, z);
     let formulas = crate::units::table(&fs, "ClientData://DB/GameFormula.tbl").and_then(|t| Formulas::from_tbl(&t).ok());
     let shape = formulas.map_or((crate::play::PLAYER_HALF_WIDTH, crate::play::PLAYER_HEIGHT), |f| player_box(&f));
+    let moves = match forces.is_empty() {
+        true => ForcedMoves::default(),
+        false => crate::units::table(&fs, "ClientData://DB/Spell4Effects.tbl")
+            .and_then(|t| ForcedMoves::from_tbl(&t).ok())
+            .ok_or_else(|| anyhow::anyhow!("no Spell4Effects.tbl"))?,
+    };
     let mut ground = Ground::new(fs, world_id as u32).ok_or_else(|| anyhow::anyhow!("no world {world_id}"))?;
 
     let mut places = goals.clone();
     places.push(from);
+    places.extend(forces.iter().map(|f| f.1));
     places.extend(lands.iter().copied().chain(runs.iter().flat_map(|r| [r.0, r.1])));
     if let Some((_, r)) = random {
         places.extend([from - Vec3::new(r, 0.0, r), from + Vec3::new(r, 0.0, r)]);
@@ -256,6 +272,12 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     }
     let walker = Walker::new(shape, gravity);
     lands.iter().for_each(|at| land(&world, &walker, *at));
+    for &(effect, at, yaw) in &forces {
+        match moves.forced(effect) {
+            Some(rule) => force(&world, &walker, effect, &rule, at, yaw),
+            None => println!("effect {effect} is no forced move"),
+        }
+    }
     for &(a, b) in &runs {
         let w = walk(&world, &walker, a, &[b]);
         tell(&format!("the run from {} to {}, up to {:.2}", place(a), place(b), w.top), &w);
@@ -403,6 +425,42 @@ fn land(world: &impl TriangleSource, Walker { mover, .. }: &Walker, at: Vec3) {
         "  dropped at {}: rests at ({:.3}, {:.3}, {:.3}), {footing} (normal {n:.3?}), {over:.3} m over the ground under its middle",
         place(at), p.x, p.y, p.z
     );
+}
+
+/// Do `rule` from the ground at `at`, facing `yaw`, and tell the way and what is under it.
+fn force(world: &impl TriangleSource, Walker { mover, .. }: &Walker, effect: u32, rule: &ForcedMove, at: Vec3, yaw: f32) {
+    let mut body = Body { position: at, ..Default::default() };
+    for _ in 0..120 {
+        mover.advance(&mut body, Vec3::ZERO, FRAME, world);
+    }
+    let from = body.position;
+    let who = Parties {
+        mover: Place { at: from.to_array(), radius: 0.0 },
+        facing: [-yaw.sin(), 0.0, -yaw.cos()],
+        ..Default::default()
+    };
+    let Some(to) = rule.destination(&who, random()).map(Vec3::from) else { return println!("effect {effect}: goes nowhere") };
+    println!("effect {effect} mode {} from {} toward {}:", rule.mode, place(from), place(to));
+    let over = |p: Vec3| match floor_under(world, p + Vec3::Y * 1.5, 50.0) {
+        Some(y) => format!("{:+.2} m over the ground", p.y - y),
+        None => "no ground under it".into(),
+    };
+    let way = match carry(rule, mover, from, to, world) {
+        None => return println!("  no way: it stays"),
+        Some(Outcome::Put(p)) => vec![WayKey { position: p.to_array(), ..Default::default() }],
+        Some(Outcome::Way(way)) => way,
+        Some(Outcome::Thrown(v)) => {
+            println!("  thrown with {v:.2}");
+            flight(mover, from, v, world)
+        }
+    };
+    for k in &way {
+        let p = Vec3::from(k.position);
+        println!("  {:>5} ms ({:.2}, {:.2}, {:.2}) state {:#x}, {}", k.time, p.x, p.y, p.z, k.state, over(p));
+    }
+    if let Some(k) = way.last() {
+        land(world, &Walker { mover: *mover, drive: Drive::ON_FOOT }, k.position.into());
+    }
 }
 
 /// What ends the floor `at` is on, as far as the grid joins it: at each of its cells next to one that is not joined, the
