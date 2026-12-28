@@ -266,7 +266,16 @@ The preview scene (`+0x870`) has its own light, whose set-up is not read: none o
 **PROVISIONAL**: Openstar lights creatures with a white light from the front, its strength set so that the Arctic
 Shredder comes out as bright as in the real Collectibles window, and figures with the same fixed light as elsewhere.
 
-## 6. Not built
+## 6. The wardrobe's mannequins
+
+The unlock window of the stock `Costumes` addon does not show the player. `Costumes:SetItemToWindow` calls
+`SetCostumeToCreatureId` with 47305 for a male player and 56135 for a female one, then `SetCamera` and `SetItem` with the
+piece `[lua]`. Whatever the player's race, these are the Human costumes 29204 and 30222: the race's skin, eyes and hair with
+`CHR_Human_M_Face_Mannequin`, whose model `Mannequin_000` is a whole figure `[table]`. Each of its parts has the rank 14 (the
+ears 16), above the body's 0 and the hair's 5 and below most gear's 20, and its texture is in no substitution slot `[data]`.
+So by the rules of `docs/CHARACTERS.md` ("Which of two worn parts shows") a grey, bald figure wears the piece.
+
+## 7. Not built
 
 The paint of most hoverboards: their displays name region crops (`skinColorMap`, `skinNormalMap`, `skinDyeMap` with
 `Hoverboard_*` regions) for the model's texture slots 11 and 12, which Openstar does not put together, so such a board is
@@ -280,7 +289,7 @@ nothing. Particle effects of the models are not drawn either.
 `SetCostumeToActor` (`0x1404f9500`) and `SetItemsByCreationId` (`0x1404f9ee0`) are built: the second adds the row's items
 without taking off what is worn, unlike the actor's (`FUN_14004adb0`) `[code]`.
 
-## 7. Not read
+## 8. Not read
 
 What the functions above call, by what is still open:
 
