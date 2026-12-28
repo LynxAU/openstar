@@ -1208,6 +1208,117 @@ fn shadow_opacity(in: VsOut, i: u32, colour: texture_2d<f32>, mask: texture_2d<f
     return shade_layer(i32(i), c, m).opacity;
 }
 
+// A terrain cell, as `LandPS` writes it into the G-buffer (`spec/rules/terrain.md`), and lit from there as a model is.
+//
+// Set 2 holds the colour maps (colour0..3) and normal maps (mask0..3) of the cell's four `WorldLayer`s, the tile's
+// blend-map atlas (skin_mask, cell fields 17 and 18 added up) and its colour-map atlas (skin_ramp, field 13), both at
+// in.uv. The files hold one level of each cell's maps, and so do we read: a smaller level would run the cells, and the
+// unused rows between them, together, and bring in layers a cell does not have as bright dashes along its edge. Of `mat`
+// it reads what `scene.rs` `set_land_layer` puts there.
+fn land(in: VsOut) -> vec4<f32> {
+    let blend = textureSampleLevel(skin_mask, samp, in.uv, 0.0);
+    // Blend R, G, B weigh layers 0..2 and layer 3 takes the rest: with that mapping each layer's weight agrees across cell
+    // edges to DXT precision, whichever order the neighbours list their layers in (`world.rs` `blend_channel_mapping`).
+    let rest = 1.0 - blend.r - blend.g - blend.b;
+    let there = step(vec4<f32>(0.5), mat.combine);
+    var w = clamp(vec4<f32>(blend.rgb, rest), vec4<f32>(0.0), vec4<f32>(1.0)) * blend.a * there;
+    // What no layer covers is grey.
+    let bare = 1.0 - dot(w, vec4<f32>(1.0));
+
+    let uv0 = land_uv(in, 0u);
+    let uv1 = land_uv(in, 1u);
+    let uv2 = land_uv(in, 2u);
+    let uv3 = land_uv(in, 3u);
+    let colours = mat4x4<f32>(
+        textureSample(colour0, samp, uv0), textureSample(colour1, samp, uv1),
+        textureSample(colour2, samp, uv2), textureSample(colour3, samp, uv3),
+    );
+    let normals = mat4x4<f32>(
+        land_normal(textureSample(mask0, samp, uv0), 0u), land_normal(textureSample(mask1, samp, uv1), 1u),
+        land_normal(textureSample(mask2, samp, uv2), 2u), land_normal(textureSample(mask3, samp, uv3), 3u),
+    );
+
+    var n = normalize(in.normal);
+    // `lod.landLod` 1 and 2: the layer that stands higher at a place covers the others, and the normal maps bend the
+    // light. 2 also shifts the maps by their heights, by an amount not known (`spec/rules/terrain.md` §4).
+    if (pc.params.x > 0.5) {
+        let heights = vec4<f32>(normals[0].r, normals[1].r, normals[2].r, normals[3].r);
+        let h = (w * (heights * mat.height_scale + mat.height_offset) + vec4<f32>(0.001)) * there;
+        w = h * h * ((1.0 - bare) / max(dot(h, h), 1e-9));
+        n = normalize(
+            land_bend(normals[0], 0u, n) * w.x + land_bend(normals[1], 1u, n) * w.y + land_bend(normals[2], 2u, n) * w.z
+                + land_bend(normals[3], 3u, n) * w.w + n * bare,
+        );
+    }
+
+    // Each layer's alpha is how much of it glows, and the rest of that how much it shines.
+    let glows = vec4<f32>(colours[0].a, colours[1].a, colours[2].a, colours[3].a);
+    let part = vec4<f32>(mat.glow_colour[0].a, mat.glow_colour[1].a, mat.glow_colour[2].a, mat.glow_colour[3].a);
+    let emits = w * glows * part;
+    let gloss = dot(w, glows * (1.0 - part));
+    let second = dot(w, vec4<f32>(normals[0].b, normals[1].b, normals[2].b, normals[3].b));
+    // The colour map tints by twice its RGB, and its alpha is the shadow baked into the ground (t10 scaled by cb0[4] =
+    // (2, 1, 0, 0), `FUN_1403613f0`; o2.z).
+    let map = textureSampleLevel(skin_ramp, samp, in.uv, 0.0);
+    let tint = map.rgb * 2.0 * in.colour.rgb;
+    let painted = colours * w - colours * emits;
+    let glow = colours[0].rgb * mat.glow_colour[0].rgb * emits.x + colours[1].rgb * mat.glow_colour[1].rgb * emits.y
+        + colours[2].rgb * mat.glow_colour[2].rgb * emits.z + colours[3].rgb * mat.glow_colour[3].rgb * emits.w;
+    // The G-buffer's one 8-bit colour and the emissive's share of it, as `layered` splits them.
+    let luma = vec3<f32>(0.2125, 0.7154, 0.0721);
+    let emissive = glow * tint;
+    let whole = (painted.rgb + vec3<f32>(0.5 * bare)) * tint + emissive;
+    let share = clamp(dot(emissive, luma) / (dot(whole, luma) + 0.001), 0.0, 1.0);
+    let stored = clamp(whole, vec3<f32>(0.0), vec3<f32>(1.0));
+    let albedo = stored * (1.0 - share);
+
+    // The shadow takes from the sun, and the fog goes over what is lit (`LightSunSkyPS`, `LightPS`, then `FogPS`).
+    let shadow = sun_shadow(in.model_pos, map.a);
+    let fog = fog_solid(in.model_pos);
+    var lit: vec3<f32>;
+    if (lighting.sh[11].w > 0.5) {
+        // The two lighting ids the map's file gives the land (`TerrainPresetId`, `0x1402dbf30`), or without one 2 and 3
+        // (`0x140af0748`), as all maps but Arcterra and the Hall of the Hundred do.
+        let ids = vec2<f32>(2.0, 3.0);
+        let view = normalize(in.model_pos - lighting.fog.eye.xyz);
+        lit = deferred_light(n, view, albedo, stored * share, gloss, second, ids, shadow, 0u)
+            + model_lights(in.model_pos, n, view, albedo, gloss, second, ids, 0u);
+    } else {
+        let sun = lighting.sh[10].rgb * max(dot(n, lighting.sh[9].xyz), 0.0);
+        lit = albedo * (irradiance_sh(0u, n) + sun * shadow) + stored * share;
+    }
+    return vec4<f32>(mix(light_target(lit), fog.rgb, fog.a), 1.0);
+}
+
+// Where layer i of the land's maps is read: over world X and Z, or with a `Projection` of 1 or 2 over X or Z and down.
+fn land_uv(in: VsOut, i: u32) -> vec2<f32> {
+    let way = mat.combine[i] % 4.0;
+    var at = in.uv1;
+    if (way > 1.5) {
+        at = vec2<f32>(select(in.uv1.y, in.uv1.x, way < 2.5), -in.model_pos.y);
+    }
+    return at * mat.uv_scale[i];
+}
+
+// Layer i's normal map's texel, or without one the empty one's (`Art\Dev\BLANK_Normal.tex`).
+fn land_normal(texel: vec4<f32>, i: u32) -> vec4<f32> {
+    return select(texel, vec4<f32>(0.0, 128.0 / 255.0, 1.0, 128.0 / 255.0), mat.combine[i] > 4.5);
+}
+
+// Layer i's normal in the world on ground whose own is n: its map's x and y along the way its texture runs
+// (`LandVS`, by the layer's `Projection`).
+fn land_bend(texel: vec4<f32>, i: u32, n: vec3<f32>) -> vec3<f32> {
+    let way = mat.combine[i] % 4.0;
+    let xy = vec2<f32>(2.0 * texel.a - 1.0, 1.0 - 2.0 * texel.g);
+    let z = sqrt(1.0 - min(dot(xy, xy), 1.0));
+    // N x Z, and X x N, which is also the down of a layer on the level.
+    let across = vec3<f32>(n.y, -n.x, 0.0);
+    let along = vec3<f32>(0.0, -n.z, n.y);
+    let t = select(across, along, way > 2.5);
+    let b = select(along, n * n.y - vec3<f32>(0.0, 1.0, 0.0), way > 1.5);
+    return t * (xy.x * inverseSqrt(dot(t, t) + 1e-6)) + b * (xy.y * inverseSqrt(dot(b, b) + 1e-3)) + n * z;
+}
+
 fn shade(in: VsOut) -> vec4<f32> {
     if (pc.light_dir.w > 7.5) {
         return cloud(in);
@@ -1231,49 +1342,9 @@ fn shade(in: VsOut) -> vec4<f32> {
         }
         return vec4<f32>(fog_land(fog_map(normalize(in.model_pos - lighting.fog.eye.xyz)).rgb, flat), 1.0);
     }
-    // World terrain (`scene/world_view.rs`, light_dir.w = 3): world-space
-    // geometry. Set 2 holds the cell's four `WorldLayer` colour maps
-    // (colour0..3, tiled over world X/Z by mat.uv_scale = 1 / meters per
-    // tile), the tile's blend-map atlas (mask0, cell field 17) and colour-map
-    // atlas (mask1, field 13), both at in.uv. The files hold one level of each
-    // cell's maps, and so do we read: a smaller level would run the cells, and
-    // the unused rows between them, together, and bring in layers a cell does
-    // not have as bright dashes along its edge. Blend R, G, B weigh layers
-    // 0..2 and layer 3 takes the rest: with that mapping each layer's weight
-    // agrees across cell edges to DXT precision, whichever order the
-    // neighbours list their layers in (`world.rs` `blend_channel_mapping`). The
-    // colour map tints by 2 × RGB, and its alpha is the shadow baked into the
-    // ground (`LandPS` t10, scaled by cb0[4] = (2, 1, 0, 0) into o2.z;
-    // `FUN_1403613f0`). It goes into the G-buffer (`LandPS`), so it is lit as a model is, with the two lighting ids the
-    // map's file gives the land (`TerrainPresetId`, `0x1402dbf30`), or without one 2 and 3 (`0x140af0748`), as all maps
-    // but Hall of the Hundred do; mat.height_scale has how much of the second each layer takes. **PROVISIONAL**: no
-    // normal maps otherwise, and no gloss, which the colour maps' alpha makes.
+    // World terrain (`scene/world_view.rs`, light_dir.w = 3): world-space geometry.
     if (pc.light_dir.w > 2.5) {
-        let n_terrain = normalize(in.normal);
-        let weights = textureSampleLevel(mask0, samp, in.uv, 0.0).rgb;
-        let w3 = max(1.0 - weights.r - weights.g - weights.b, 0.0);
-        let ground = in.uv1;
-        let layers = textureSample(colour0, samp, ground * mat.uv_scale.x).rgb * weights.r
-            + textureSample(colour1, samp, ground * mat.uv_scale.y).rgb * weights.g
-            + textureSample(colour2, samp, ground * mat.uv_scale.z).rgb * weights.b
-            + textureSample(colour3, samp, ground * mat.uv_scale.w).rgb * w3;
-        let map = textureSampleLevel(mask1, samp, in.uv, 0.0);
-        let albedo = clamp(layers * map.rgb * 2.0 * in.colour.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-        // The shadow takes from the sun, and the fog goes over what is lit (`LightSunSkyPS`, `LightPS`, then `FogPS`).
-        let shadow = sun_shadow(in.model_pos, map.a);
-        let fog = fog_solid(in.model_pos);
-        var lit: vec3<f32>;
-        if (lighting.sh[11].w > 0.5) {
-            let ids = vec2<f32>(2.0, 3.0);
-            let second = dot(vec4<f32>(weights, w3), mat.height_scale);
-            let view = normalize(in.model_pos - lighting.fog.eye.xyz);
-            lit = deferred_light(n_terrain, view, albedo, vec3<f32>(0.0), 0.0, second, ids, shadow, 0u)
-                + model_lights(in.model_pos, n_terrain, view, albedo, 0.0, second, ids, 0u);
-        } else {
-            let sun = lighting.sh[10].rgb * max(dot(n_terrain, lighting.sh[9].xyz), 0.0);
-            lit = albedo * (irradiance_sh(0u, n_terrain) + sun * shadow);
-        }
-        return vec4<f32>(mix(light_target(lit), fog.rgb, fog.a), 1.0);
+        return land(in);
     }
     if (pc.light_dir.w > 1.5) {
         return vec4<f32>(sky_dome(in.model_pos), 1.0);

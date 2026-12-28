@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
 use openstar_net::Character;
-use openstar_vfs::m3::{Bone, Model};
+use openstar_vfs::m3::{Bone, Model, Submesh};
 use openstar_vfs::tbl::Tbl;
 use openstar_vfs::tex;
 use openstar_vfs::FileSystem;
@@ -300,7 +300,6 @@ fn assemble_visuals(
         visuals.iter().any(|v| v.slot == slot_id && ItemDisplayRow::lookup(itd, v.display).is_some_and(|r| r.is_gear()))
     };
     let (chest, legs) = (wears(ARMOR_CHEST), wears(ARMOR_LEGS));
-    let helmet = wears(ARMOR_HEAD);
     visuals.extend(underwear_visuals(fs, race, sex).into_iter().filter(|v| match v.slot {
         slot::UNDERWEAR_CHEST => !chest,
         _ => !legs,
@@ -346,23 +345,20 @@ fn assemble_visuals(
     // e.g. the BodyFacialHair visual activates exactly one beard on the face model.
     // Keys are pooled across all visuals because a visual usually gates geometry
     // on ANOTHER piece's model.
-    let mut active: Vec<u16> = visuals
+    let active: Vec<u16> = visuals
         .iter()
         .filter_map(|v| ItemDisplayRow::lookup(itd, v.display))
         .flat_map(|row| row.mesh_ids)
         .filter(|&k| k != 0)
         .collect();
-    // `Hat_Hair*` geosets (ModelMesh 124..) are the parts of a hairstyle that
-    // headgear removes; with no helmet equipped they show.
-    if !helmet {
-        active.extend(model_mesh_keys(fs, "Hat_Hair"));
-    }
     apply_geoset_gating(&mut body, &active, "body");
     drop_placeholder_submeshes(&mut body, "body");
     for p in &mut pieces {
         apply_geoset_gating(&mut p.model, &active, &format!("slot {}", p.slot));
         drop_placeholder_submeshes(&mut p.model, &format!("slot {}", p.slot));
     }
+    hide_outranked(&mut pieces);
+    hide_worn_over(&mut body, &pieces);
     // The weapon's object models gate their own geosets, so they join after; so do those of the hoverboard a rider has under
     // its feet, which the server dresses it in (0x0905) and not the mount.
     for v in visuals.iter().filter(|v| v.slot == WEAPON_PRIMARY || MOUNT_SLOTS.contains(&v.slot)) {
@@ -549,18 +545,6 @@ fn drop_placeholder_submeshes(model: &mut Model, what: &str) {
     }
 }
 
-/// The `ModelMesh.tbl` ids whose EnumName starts with `prefix` (e.g. `Hat_Hair`).
-fn model_mesh_keys(fs: &FileSystem, prefix: &str) -> Vec<u16> {
-    let Some(t) = read_tbl(fs, "ClientData://DB/ModelMesh.tbl") else { return Vec::new() };
-    let (Some(f_id), Some(f_name)) = (t.field_index("ID"), t.field_index("EnumName")) else {
-        return Vec::new();
-    };
-    (0..t.record_count())
-        .filter(|&r| t.get_string(r, f_name).starts_with(prefix))
-        .map(|r| t.get_uint(r, f_id) as u16)
-        .collect()
-}
-
 /// Drop the submeshes of `model` that its geoset table hides for the `active`
 /// keys (and any flagged hidden in the main pass). A submesh is drawn when it is
 /// ungated (geoset id outside the table), when its key is active, or when it is
@@ -589,6 +573,38 @@ pub(crate) fn apply_geoset_gating(model: &mut Model, active: &[u16], what: &str)
     let hidden = before - model.submeshes.len();
     if hidden > 0 {
         log::info!("costume {what}: geoset gating hid {hidden} of {before} submeshes (active keys {active:?})");
+    }
+}
+
+/// Drop the parts of the body that a piece has its own of: a chest carries the belly and the shoulders it covers, a
+/// helmet or a hair the bald scalp ([`Submesh::stands_in_for`]). Left in, they show through the piece wherever it bends
+/// closer than it was cut. A part no piece has stays, bare or with the sleeve the armour's atlas paints on it.
+///
+/// Call it with the pieces' geosets switched, so that only what is drawn counts.
+fn hide_worn_over(body: &mut Model, pieces: &[Piece]) {
+    let before = body.submeshes.len();
+    let worn = || pieces.iter().flat_map(|p| &p.model.submeshes);
+    body.submeshes.retain(|part| !worn().any(|s| s.stands_in_for(part)));
+    let hidden = before - body.submeshes.len();
+    if hidden > 0 {
+        log::info!("costume body: {hidden} of {before} submeshes are under what is worn");
+    }
+}
+
+/// Of what is worn, drop the submeshes that another worn one of the same part outranks ([`Submesh::outranks`]): the hair
+/// (5) under a closed helmet (20), or under a hat the full hair for the cut of it the hat's `Hat_Hair` key switches on.
+/// Ones of the same rank are all drawn.
+///
+/// Call it with the pieces' geosets switched, so that only what is drawn counts.
+fn hide_outranked(pieces: &mut [Piece]) {
+    let worn: Vec<Submesh> = pieces.iter().flat_map(|p| &p.model.submeshes).cloned().collect();
+    for p in pieces {
+        let before = p.model.submeshes.len();
+        p.model.submeshes.retain(|part| !worn.iter().any(|s| s.outranks(part)));
+        let hidden = before - p.model.submeshes.len();
+        if hidden > 0 {
+            log::info!("costume slot {}: {hidden} of {before} submeshes are outranked by what else is worn", p.slot);
+        }
     }
 }
 
@@ -1476,6 +1492,118 @@ mod tests {
         assert_eq!(points(0x30), [(0, 3), (0, 2)]);
         // One-handed ones share the greatsword's point, two-handed L ones have either's.
         assert_eq!([0x2f, 0x3b, 0x2c, 0x34, 0x32].map(|k| points(k)[0].0), [36, 36, 36, 36, 41]);
+    }
+
+    /// A model of submeshes of these parts: (anatomy id, over it, rank), as the files have them.
+    fn of_parts(parts: impl IntoIterator<Item = (i16, bool, u16)>) -> Model {
+        let submesh = |(anatomy_id, over_part, part_rank)| openstar_vfs::m3::Submesh {
+            start_index: 0, index_count: 3, start_vertex: 0, vertex_count: 3, material: None, group_id: -1, anatomy_id,
+            over_part, part_rank, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0,
+            layer_uv_sets: [3; 4], skin: None,
+        };
+        Model { submeshes: parts.into_iter().map(submesh).collect(), ..Default::default() }
+    }
+
+    /// The parts of `body` still drawn under pieces of these.
+    fn left(mut body: Model, pieces: &[Model]) -> Vec<i16> {
+        let piece = |m: &Model| Piece { slot: 0, side: 0, model: m.clone(), hold: None, object: None };
+        hide_worn_over(&mut body, &pieces.iter().map(piece).collect::<Vec<_>>());
+        body.submeshes.iter().map(|s| s.anatomy_id).collect()
+    }
+
+    /// `Granok_M.M3`.
+    fn granok() -> Model {
+        let parts = [
+            3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 33, 34, 35, 36, 37, 38,
+            39, 81, 84, 85, 92,
+        ];
+        of_parts(parts.map(|part| (part, false, 0)))
+    }
+
+    #[test]
+    fn a_costume_stands_in_for_the_parts_of_the_body_it_has() {
+        let worn = |parts: &[i16]| of_parts([(0, false, 0)].into_iter().chain(parts.iter().map(|&part| (part, false, 20))));
+        // `AMR_Medium_Medium_001_{Pants,Boots,Gloves}_Granok_M.m3` and `Hair_01_Granok_M.m3`.
+        let rest = [
+            worn(&[24, 25, 27, 33, 34]),
+            worn(&[5, 6, 7, 8, 18, 19, 35, 36]),
+            worn(&[16, 17, 20, 21, 22, 23, 38, 39]),
+            of_parts([(81, false, 5)]),
+        ];
+        // The chest of the same set leaves the arms, on which the armour's atlas paints its sleeves; that of
+        // `Light_012` has sleeves of its own.
+        let with = |chest: Model| left(granok(), &[&[chest], &rest[..]].concat());
+        assert_eq!(with(worn(&[9, 10, 29, 30, 37, 85])), [3, 4, 13, 14, 26, 84, 92]);
+        assert_eq!(with(worn(&[3, 4, 9, 10, 13, 14, 29, 30, 37, 85])), [26, 84, 92]);
+        // What is no part of a figure hides none.
+        assert_eq!(left(of_parts([(0, false, 0), (9, false, 0)]), &[worn(&[])]), [0, 9]);
+        assert_eq!(left(granok(), &[]).len(), 35);
+    }
+
+    #[test]
+    fn a_part_worn_over_the_bodys_leaves_it() {
+        // `AMR_Arcane_Arcane_002_Gloves_Granok_M.m3`: its cuffs end on the palms (22, 23), which stay.
+        let gloves = of_parts([
+            (0, false, 0), (20, false, 5), (21, false, 5), (22, true, 5), (23, true, 5), (38, false, 5), (39, false, 5),
+        ]);
+        let left = left(granok(), &[gloves]);
+        assert!([16, 17, 22, 23].iter().all(|part| left.contains(part)));
+        assert!([20, 21, 38, 39].iter().all(|part| !left.contains(part)));
+    }
+
+    #[test]
+    fn a_part_of_the_body_that_outranks_a_piece_stays() {
+        // The head of `Chua_M.M3` and `Face_01_Chua_M.m3`.
+        let chua = || of_parts([(15, true, 5)]);
+        assert_eq!(left(chua(), &[of_parts([(15, true, 5), (15, false, 3)])]), [15]);
+        // `Granok_F.M3` and its `Face_01`, both of rank 0.
+        assert_eq!(left(of_parts([(15, false, 0)]), &[of_parts([(15, false, 0)])]), [0i16; 0]);
+    }
+
+    /// The parts of each of `worn` still drawn together, with the geosets of `keys` on.
+    fn drawn(worn: &[Model], keys: &[u16]) -> Vec<Vec<(i16, u16)>> {
+        let mut pieces: Vec<Piece> =
+            worn.iter().map(|m| Piece { slot: 0, side: 0, model: m.clone(), hold: None, object: None }).collect();
+        for p in &mut pieces {
+            apply_geoset_gating(&mut p.model, keys, "");
+        }
+        hide_outranked(&mut pieces);
+        pieces.iter().map(|p| p.model.submeshes.iter().map(|s| (s.anatomy_id, s.part_rank)).collect()).collect()
+    }
+
+    /// `Hair_01_Human_F.m3`: the full hair, and the cuts of it that the keys `Hat_Hair01` and `Hat_Hair02` switch on.
+    fn hair() -> Model {
+        let mut m = of_parts([(81, false, 5), (81, false, 20), (81, false, 20)]);
+        m.geoset_lut = vec![124, 125];
+        (m.submeshes[1].geoset_id, m.submeshes[2].geoset_id) = (0, 1);
+        m
+    }
+
+    #[test]
+    fn a_closed_helmet_hides_the_hair() {
+        // `AMR_Raid_Medic_002_Head_Human_F.m3`: ears, head, neck and scalp.
+        let mask = of_parts([(0, false, 0), (11, false, 20), (12, false, 20), (15, false, 20), (26, false, 20), (81, false, 20)]);
+        let face = of_parts([(15, false, 0), (0, false, 0)]);
+        let left = drawn(&[hair(), face, mask], &[]);
+        assert_eq!(left[0], []);
+        assert_eq!(left[1], [(0, 0)]);
+        assert_eq!(left[2].len(), 6);
+    }
+
+    #[test]
+    fn a_hat_shows_the_hair_cut_for_it() {
+        let hat = || of_parts([(0, false, 0)]);
+        assert_eq!(drawn(&[hair(), hat()], &[124])[0], [(81, 20)]);
+        // One that asks for no cut, and no hat at all: the full hair alone.
+        assert_eq!(drawn(&[hair(), hat()], &[])[0], [(81, 5)]);
+        assert_eq!(drawn(&[hair()], &[])[0], [(81, 5)]);
+    }
+
+    #[test]
+    fn pieces_of_one_rank_and_ones_over_a_part_hide_nothing() {
+        let gloves = of_parts([(20, false, 20), (22, true, 30)]);
+        let chest = of_parts([(20, false, 20), (22, false, 20)]);
+        assert_eq!(drawn(&[gloves, chest], &[]), [[(20, 20), (22, 30)], [(20, 20), (22, 20)]]);
     }
 
     #[test]

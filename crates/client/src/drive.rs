@@ -5,6 +5,7 @@
 use crate::lua_host::LuaHost;
 use crate::play::WorldSession;
 use glam::Vec3;
+use openstar_lua::Units;
 use openstar_net::NetHandle;
 use openstar_protocol::wire;
 use std::time::{Duration, Instant};
@@ -39,7 +40,7 @@ impl Drive {
     }
 
     /// Run the lines added since, and keep a walk going.
-    pub fn tick(&mut self, session: &mut WorldSession, lua: &LuaHost, net: Option<&NetHandle>) {
+    pub fn tick(&mut self, session: &mut WorldSession, lua: &LuaHost, net: Option<&NetHandle>, units: Option<&Units>) {
         self.keep_walking(session);
         if self.at.elapsed() < EVERY || session.is_loading() {
             return;
@@ -51,7 +52,7 @@ impl Drive {
         let new = text.get(self.read..whole).unwrap_or("").to_owned();
         self.read = whole;
         for line in new.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            self.run(line, session, lua, net);
+            self.run(line, session, lua, net, units);
         }
     }
 
@@ -75,7 +76,7 @@ impl Drive {
         }
     }
 
-    fn run(&mut self, line: &str, session: &mut WorldSession, lua: &LuaHost, net: Option<&NetHandle>) {
+    fn run(&mut self, line: &str, session: &mut WorldSession, lua: &LuaHost, net: Option<&NetHandle>, units: Option<&Units>) {
         let (cmd, rest) = line.split_once(' ').unwrap_or((line, ""));
         let nums: Vec<f32> = rest.split_whitespace().filter_map(|n| n.parse().ok()).collect();
         let here = Vec3::from_array(session.position());
@@ -123,6 +124,16 @@ impl Drive {
                 self.casts += 1;
                 if let Some(net) = net {
                     net.send(&wire::ActivateTarget { client_cast_id: self.casts, target_unit_id: id });
+                }
+            }
+            // `cast <ability index> [<unit id>]`: as `cast` of the headless client, at nothing without a unit.
+            ("cast", [index, ..]) => {
+                // An f32 does not hold a unit's id.
+                let target = rest.split_whitespace().nth(1).and_then(|id| id.parse().ok()).unwrap_or(0);
+                let request = units.and_then(|u| u.request_cast(*index as u16, target));
+                match net.zip(request) {
+                    Some((net, m)) => net.send(&m),
+                    None => log::warn!(target: "drive", "no such ability to cast, or no server"),
                 }
             }
             // `csi <casting id> <Spell4Base id>`: tell the server that a client-side interaction began and went well.

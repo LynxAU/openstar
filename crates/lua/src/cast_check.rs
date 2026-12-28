@@ -5,15 +5,17 @@
 
 use std::collections::HashMap;
 
+use openstar_rules::buff::FOREVER;
 use openstar_rules::cast::SpellCast;
 use openstar_rules::cast_rules::{self as rules, CastRules, RefusedLook, RunnerArt};
 use openstar_rules::unit::prop;
 use openstar_rules::CombatUnit;
 
+use crate::cast::CastEffect;
 use crate::combat_state::Cooldown;
 use crate::targeting::PlayerMotion;
 use crate::unit::{UnitState, Units};
-use crate::vehicle::KIND_MOUNT;
+use crate::vehicle::{KIND_MOUNT, KIND_TAXI};
 
 /// Unit kinds: a creature, a player, a ghost.
 const KIND_CREATURE: u32 = 0;
@@ -185,8 +187,9 @@ impl Units {
     /// What of the target refuses `spell4_id` on its button (`FUN_1403ae8c0`, `FUN_1403b0880`, `FUN_1403b2240`), the last
     /// failure the client lists. `target` is the unit the cast names, 0 for none.
     ///
-    /// **PROVISIONAL**, not looked at: the line of sight and the spell's angle, the target's immunities and target group,
-    /// factions and duels between players, and the place a ground reticle was last at.
+    /// **PROVISIONAL**, not looked at: the line of sight and the spell's angle, the target's group, duels between players,
+    /// and the place a ground reticle was last at. Whether a cast on its own caster asks if they are invulnerable was not
+    /// read, so it is asked of another unit only.
     fn target_failure(&self, caster: u32, target: u32, spell: &SpellCast, rules: &CastRules) -> Option<u16> {
         // A cast round its caster: its telegraph finds its targets, so none of them can be missing or too far.
         let round_caster = spell.is_self();
@@ -202,6 +205,9 @@ impl Units {
         }
         if matches!(spell.target_type, 4 | 7 | 8) || self.get(target).is_none() {
             return None;
+        }
+        if caster != target && self.cannot_be_target(target) {
+            return Some(rules::TARGET_INVULNERABLE);
         }
         let states = [DEAD, IN_COMBAT, IN_STEALTH];
         let state = self.state_failure(target, rules.target_conditions, &states, true);
@@ -232,6 +238,21 @@ impl Units {
         rules::range_failure(spell.min_range, spell.max_range, rules.vertical_range, distance, height)
     }
 
+    /// The first test of `FUN_1403b2240`: a unit is invulnerable (`+0x528`, 0x08F4) or on a taxi.
+    fn cannot_be_target(&self, unit: u32) -> bool {
+        self.get(unit).is_some_and(|u| {
+            u.immunities[rules::INVULNERABLE] != 0 || self.get(u.riding.0).is_some_and(|ride| ride.kind == KIND_TAXI)
+        })
+    }
+
+    /// `FUN_1403b43f0`: 92 while the unit a cast of `spell4_id` names is immune to it. **PROVISIONAL**: where the client asks
+    /// it was not read, so it is listed for the button and does not stop a press, which the server then answers.
+    fn immunity_failure(&self, spell4_id: u32) -> Option<u16> {
+        let target = self.cast_target(spell4_id);
+        let target = self.get(target).filter(|_| Some(target) != self.player())?;
+        self.spells.cast_rules.get(spell4_id).immunity_failure(&target.immunities)
+    }
+
     /// `FUN_1403ad540`: whether the unit a cast of `spell4_id` names is of the wrong side. Not built: the
     /// harvest node `FUN_140466b90` refuses, which answers 181 before it (`spec/rules/ability-queue.md`).
     pub(crate) fn faction_failure(&self, spell4_id: u32) -> Option<u16> {
@@ -246,6 +267,7 @@ impl Units {
     pub(crate) fn shown_failure(&self, spell4_id: u32, queue_max_ms: u32) -> Option<u16> {
         // What stops a press is tested after the caster, or alone.
         self.press_failure(spell4_id)
+            .or_else(|| self.immunity_failure(spell4_id))
             .or_else(|| self.caster_failures(spell4_id, queue_max_ms, SHOWN_IGNORES).failures.last().copied())
     }
 
@@ -331,14 +353,24 @@ impl Units {
         c.recharge = if left < most { c.recharge.or(Some((clock, recharge_ms))) } else { None };
     }
 
-    /// The most charges the ability with `base_id` has at its current tier and its recharge in ms, with the player's
-    /// cooldown modifier; `None` for one without any. **PROVISIONAL**: the bonus charges (`world + 0x6db8`, effect 90)
-    /// are not tracked.
+    /// The charges more the ability with `base_id` can have (`FUN_1405a76a0`, `world + 0x6db8`): those the effects of type 90 on
+    /// the player give it, each until it ends. One without a length stays while its cast does.
+    pub(crate) fn bonus_charges(&self, base_id: u32) -> u32 {
+        let (Some(player), clock, casts) = (self.player(), self.clock(), self.casts.borrow()) else { return 0 };
+        let on_player = casts.values().flat_map(|c| &c.targets).filter(|t| t.unit == player).flat_map(|t| &t.effects);
+        let lasts = |e: &CastEffect| matches!(e.end_ms, 0 | FOREVER) || clock.wrapping_sub(e.started_ms) < e.end_ms;
+        let of_ability = |e: &CastEffect| self.effect_timings.bonus_charges(e.effect_id).filter(|b| b.0 == base_id);
+        on_player.filter(|e| lasts(e)).filter_map(of_ability).map(|(_, more)| more).sum()
+    }
+
+    /// The most charges the ability with `base_id` has at its current tier, the [bonus](Units::bonus_charges) with it, and
+    /// its recharge in ms, with the player's cooldown modifier; `None` for one without any. **PROVISIONAL**: an ability
+    /// whose own count is 0 gets none from a bonus; whether the client has a charge record for one was not read.
     fn charge_record(&self, base_id: u32) -> Option<(u32, u32)> {
         let spell4_id = self.ability_by_base(base_id)?.1;
         let [most, recharge_ms, _] = self.spells.get(spell4_id)?.charges;
         let modifier = self.get(self.player()?)?.props.get(prop::COOLDOWN_REDUCTION_MODIFIER);
-        (most != 0).then_some((most, (recharge_ms as f32 * modifier) as u32))
+        (most != 0).then(|| (most + self.bonus_charges(base_id), (recharge_ms as f32 * modifier) as u32))
     }
 
     /// The charges left of `spell`'s ability, the most it has, and the part of the recharge that is left (`FUN_1405a6f40`).

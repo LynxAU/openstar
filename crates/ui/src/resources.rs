@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::color::ColorTable;
+use crate::cursor::CursorTable;
 use crate::font::{FontTable, Fonts};
 use crate::sprite::SpriteLibrary;
 use crate::template::{Templates, WindowTemplate};
@@ -20,6 +21,7 @@ pub trait UiFiles {
 
 pub const COLORS_FILE: &str = "UI/Assets/Docs/General/ApolloColors.xml";
 pub const FONTS_FILE: &str = "UI/Assets/Docs/General/ApolloFonts.xml";
+pub const CURSORS_FILE: &str = "UI/Assets/Docs/General/ApolloCursors.xml";
 pub const TEMPLATE_FILES: &[&str; 2] = &[
     "UI/Assets/Docs/General/WindowTemplates.xml",
     "UI/ClientWindowTemplates.xml",
@@ -34,6 +36,7 @@ pub struct UiResources {
     pub sprites: SpriteLibrary,
     pub templates: Templates,
     pub fonts: Fonts,
+    pub cursors: CursorTable,
     /// `LocalizedEnum` key → text (`TextId="CRB_Login"`, `Apollo.GetString`).
     pub strings: HashMap<String, String>,
     /// `LocalizedText` by id (`FUN_14034bdd0`).
@@ -56,6 +59,7 @@ impl UiResources {
             sprites: SpriteLibrary::new(),
             templates: Templates::default(),
             fonts: Fonts::new(FontTable::default(), |_| None),
+            cursors: CursorTable::default(),
             strings: HashMap::new(),
             texts: None,
         }
@@ -76,6 +80,13 @@ impl UiResources {
             Some(Ok(n)) => log::debug!(target: "ui", "{n} fonts"),
             Some(Err(e)) => log::warn!(target: "ui", "{FONTS_FILE}: {e}"),
             None => log::warn!(target: "ui", "{FONTS_FILE} missing"),
+        }
+
+        let mut cursors = CursorTable::default();
+        match files.read(CURSORS_FILE).map(|b| cursors.load_xml(&text(&b))) {
+            Some(Ok(n)) => log::debug!(target: "ui", "{n} cursors"),
+            Some(Err(e)) => log::warn!(target: "ui", "{CURSORS_FILE}: {e}"),
+            None => log::warn!(target: "ui", "{CURSORS_FILE} missing"),
         }
 
         let mut sprites = SpriteLibrary::new();
@@ -110,6 +121,7 @@ impl UiResources {
             sprites,
             templates,
             fonts: Fonts::new(font_table, font_reader),
+            cursors,
             strings: HashMap::new(),
             texts: None,
         }

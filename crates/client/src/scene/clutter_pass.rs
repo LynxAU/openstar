@@ -538,7 +538,7 @@ impl Scene {
         let set = &pass.frames[self.slot];
         write_block(&set.clutter, &ClutterBlock {
             view_proj: view_proj.to_cols_array(),
-            eye: eye.extend(0.0).to_array(),
+            eye: eye.extend(if self.land_lod > 0 { 1.0 } else { 0.0 }).to_array(),
             fade: [scale, offset, side as f32 / size, if pass.bends_size.get() == size { side as f32 } else { 0.0 }],
         });
         let bind = |index: u32, set: vk::DescriptorSet, offsets: &[u32]| unsafe {

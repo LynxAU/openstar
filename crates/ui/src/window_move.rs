@@ -24,7 +24,7 @@
 //! A tab torn out of its group moves in the same way ([`crate::tab`]).
 //!
 //! **PROVISIONAL**: `MaintainAspectRatio` (`+0x3a8`) and the manager's `TopLevelWindowMove` (`FUN_1400eaa10`) are not
-//! built. The hover cursor the handles set (`FUN_1400d1710`, the template's `Resize*Cursor`) is not drawn.
+//! built. The cursor the handles set (`FUN_1400d1710`, the template's `Resize*Cursor`) is [`crate::cursor`]'s.
 //!
 //! The chat (`CRB_ChatWindow`) has an adornment for handle 5, a 15 px square in its bottom-right corner, which
 //! moves the bottom edge alone, but the default square of handle 4 in the corner is tested first and moves both:
@@ -93,45 +93,50 @@ impl WindowTree {
         Some(Rect::new(l, t, l + HANDLE_SIZE, t + HANDLE_SIZE))
     }
 
-    /// A left press on `id`: it, or else the window it lies in, starts sizing or moving ([`Self::press_move_one`]).
+    /// A left press on `id`: it, or else the window it lies in, starts sizing or moving ([`Self::moving_edges`]).
     ///
     /// **PROVISIONAL**: that the press goes on to the parent is seen on the real client and not read in it: its
     /// minimap moves from a Ctrl press anywhere on it and sizes from its resize art (2026-12-23), though a plain
-    /// window lies over the whole form. Here it goes up through plain windows that handle no mouse button.
+    /// window lies over the whole form. Here it goes up through plain windows that handle no mouse button. One that lets
+    /// the mouse through (flag bit 14) leaves the press to what is under it first (`FUN_1400d2120`): the stock Costumes
+    /// form is `Moveable` and has its `ItemCatcher`, for drags only, over all its buttons.
     pub(crate) fn press_move(&mut self, id: WindowId) -> bool {
+        // Either way the press is not the window's `MouseButtonDown`.
+        let Some((id, edges)) = self.press_moves(id) else { return false };
+        self.begin_move(id, edges, false);
+        true
+    }
+
+    /// The window a left press on `id` would size or move, and the edges of it that would go with the mouse.
+    pub(crate) fn press_moves(&self, id: WindowId) -> Option<(WindowId, [bool; 4])> {
         let mut at = id;
         loop {
-            if self.press_move_one(at) {
-                return true;
+            if let Some(edges) = self.moving_edges(at) {
+                return Some((at, edges));
             }
-            let Some(w) = self.get(at) else { return false };
+            let w = self.get(at)?;
+            if at == id && w.passes_mouse && self.under(id).is_some_and(|u| !self.is_ancestor(u, id)) {
+                return None;
+            }
             let handles = w.events.iter().any(|(e, _)| e == "MouseButtonDown" || e == "MouseButtonUp");
             if w.class != "Window" || handles {
-                return false;
+                return None;
             }
-            match w.parent() {
-                Some(p) => at = p,
-                None => return false,
-            }
+            at = w.parent()?;
         }
     }
 
-    /// A left press on `id`, which is enabled (`FUN_1400d2120`): starts sizing it from a handle, or moving it.
-    /// Returns whether it did, in which case the press is not the window's `MouseButtonDown`.
-    fn press_move_one(&mut self, id: WindowId) -> bool {
-        let Some(w) = self.get(id) else { return false };
+    /// The edges a left press where the mouse is moves of `id` itself, which is enabled (`FUN_1400d2120`): a sizing
+    /// handle's, or all of them when it moves whole.
+    fn moving_edges(&self, id: WindowId) -> Option<[bool; 4]> {
+        let w = self.get(id)?;
         let (mx, my) = self.mouse;
         if w.sizable {
             if let Some(i) = (0..8).find(|&i| self.sizing_handle(id, i).is_some_and(|r| r.contains(mx, my))) {
-                self.begin_move(id, handle_edges(i), false);
-                return true;
+                return Some(handle_edges(i));
             }
         }
-        if w.moveable && (!w.require_meta_key_to_move || self.meta_keys & MOVE_META_KEY != 0) {
-            self.begin_move(id, [true; 4], false);
-            return true;
-        }
-        false
+        (w.moveable && (!w.require_meta_key_to_move || self.meta_keys & MOVE_META_KEY != 0)).then_some([true; 4])
     }
 
     /// The mouse starts moving `edges` of `id` (`FUN_1400ca2d0`).
@@ -273,6 +278,35 @@ mod tests {
         press_at(&mut tree, 200.0, 200.0);
         assert_eq!(tree.moving_window(), None);
         assert!(events(&mut tree).iter().any(|(e, _)| e == "ButtonDown"));
+    }
+
+    #[test]
+    fn a_press_goes_through_a_drag_catcher_to_the_button_under_it() {
+        // As the stock Costumes window has it.
+        let doc = crate::form::FormDoc::parse(
+            r#"<Forms><Form Class="Window" Name="F" RAnchorOffset="200" BAnchorOffset="100" Moveable="1" SwallowMouseClicks="1">
+                <Control Class="Button" Name="Buy" RAnchorOffset="50" BAnchorOffset="50"/>
+                <Control Class="Window" Name="Catcher" RAnchorOffset="200" BAnchorOffset="100">
+                    <Event Name="DragDrop" Function="On"/>
+                </Control>
+            </Form></Forms>"#,
+        )
+        .unwrap();
+        let res = crate::resources::UiResources::empty();
+        let mut tree = WindowTree::default();
+        tree.set_screen_size(800.0, 600.0);
+        let form = tree.create_form(&doc.forms[0], Parent::Default, None, &res);
+        tree.layout(&res);
+        let [buy, catcher] = ["Buy", "Catcher"].map(|n| tree.find_child(form, n).unwrap());
+        press_at(&mut tree, 10.0, 10.0);
+        assert_eq!(tree.moving_window(), None);
+        assert!(tree.take_events().iter().any(|e| e.name == "MouseButtonDown" && e.target == catcher));
+        tree.press_through(catcher);
+        tree.mouse_button(MouseButton::Left, false);
+        assert!(tree.take_events().iter().any(|e| e.name == "ButtonSignal" && e.target == buy));
+        // With only the form under it, the form moves.
+        press_at(&mut tree, 100.0, 80.0);
+        assert_eq!(tree.moving_window(), Some(form));
     }
 
     #[test]

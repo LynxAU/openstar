@@ -92,6 +92,9 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `OPENSTAR_LUA_PROFILE=<frames>` logs a per-addon report every N frames;
   `OPENSTAR_LUA_FRAME_BUDGET_MS` / `OPENSTAR_LUA_SLOW_CALL_MS` set the warning
   thresholds; `OPENSTAR_LUA_WATCHDOG_ABORT_MS` aborts runaway calls.
+  The garbage collector runs in a short share at each frame's end (`GcPace` in `crates/lua/src/runtime.rs`), not
+  inside the addons' calls; `OPENSTAR_LUA_GC=auto` gives Lua's own pacing back, to compare, and
+  `RUST_LOG=info,lua::perf=debug` logs each finished cycle and any single step of 5 ms or more.
   In the client, F9 toggles the profiler overlay (`OPENSTAR_LUA_OVERLAY=1`
   opens it at startup) and `OPENSTAR_LUA_SCRIPT=<file.lua>` runs a Lua file at
   startup (`crates/client/src/lua_host.rs`); `OPENSTAR_OPTIONS_SCRIPT=<file.lua>`
@@ -103,14 +106,15 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   that made the units, the second after it and the steady frames; `OPENSTAR_FRAME_PROFILE` adds the phases, and an
   `OPENSTAR_LUA_SCRIPT` can turn on nameplates the options hold back, or call the part of an addon to be timed each frame.
 - `openstar --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [look <x> <y> <z>]...
-  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
+  [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [force <effect id> <x> <y> <z> <yaw>]... [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the
   figure, and the straight lines too, and tells where the mover gets stuck and what it stands on there. `look` draws the
   grid round a place, lists the triangles the mover meets and names what stands at the edge of the floor it is on, which
   tells what closes a place in. `land` drops the mover at a place and tells where it comes to
   rest, to the millimetre, and on what slope; `run` runs it straight from one place to another and tells how high it got: with
   world 1346's ramps and steps, what the player gets up. `head` holds one heading for a time (0 is east, 90 south), as a player with
-  the key down does, where `run` steers back to its end, and tells where it is twice a second; `RUST_LOG=nav=trace` has every frame. `gravity 0.8` has it as light as a player on the servers. `open` and `shut` take a prop for a door unit in that state
+  the key down does, where `run` steers back to its end, and tells where it is twice a second; `RUST_LOG=nav=trace` has every frame. `gravity 0.8` has it as light as a player on the servers. `force` does a forced move of
+  `Spell4Effects` (179795 is Urgency's blink, 113704 the warrior's Leap) from a place and tells its way, how far each point is over the ground, and where it rests. `open` and `shut` take a prop for a door unit in that state
   (`spec/rules/doors-and-barriers.md` §2.3 has the guid). `save` writes the grid for the examples of `crates/nav`
   (`navstats`, `navbench`).
 - `openstar --headless [<email> <password>] [--host <h>] [--roster "a; b"] [--char <i|name>]
@@ -125,7 +129,10 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   (`path off`: straight). The grid is made on a thread of its own as the player moves (1 to 4 s in a debug build), a walk
   asked for before it is there waits for it, and with no way the walk is straight and says so. The walker is a point set on the
   grid's floors: it is not stopped by anything, and does not jump. `move` and `forward` are always straight.
-  `bar <slot>` presses and releases an action bar slot's key, `innate` the class innate's.
+  `bar <slot>` presses and releases an action bar slot's key, `innate` the class innate's; `bar` alone tells how each
+  ActionBarButton looks: refused, darkened, its prompt, count and cooldown.
+  With `OPENSTAR_EMOTES=1` the window client's unit tracker runs beside the session: each 0x037F is printed with the
+  sequence its unit is given and whether the unit's model has it, and `emotes` prints the tally.
   With the addons, damage numbers wait for the spell's missile as in the window; there are no figures, so what waits for a
   caster's animation does not (`RUST_LOG=info,openstar::cast_anim=debug,openstar_lua::hit=debug` tells each wait).
   `--roster` runs character list commands before the world (`crates/client/src/roster.rs`): `list`, `create <race>
@@ -135,6 +142,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `camp [<character>]` leaves the world for the character list as the Options screen's button does, its countdown to the end, and
   enters it again with that character: the whole way round of 0x00BF, 0x0092, 0x00C0, 0x0594 and 0x07E0.
   `csi [start|yes|no|down|up|pick <n>|cancel]` shows or plays the client-side interaction a cast opened (a terminal's confirmation).
+  A spell that moves the player (`spec/rules/forced-movement.md` §3) does so against the ground the planner's thread holds, and
+  each such move is printed; the server's own word on where the player is counts only while it has taken the control.
   `dash [forward|back|left|right]` dashes, or breaks a knockdown, and waits for its end.
   `click <x> <y> [<x2> <y2>]` presses and releases the left mouse button on the in-game UI (laid out at 1920x1080
   only for this command), through the same window tree as the window client; `click` alone lists the ActionBarButtons
@@ -148,7 +157,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   character is the player. `OPENSTAR_WORLD_CAST=<Spell4 id> [miss] [at] [hold]`
   casts that spell on the player over and over, 6 s apart (its animations, effect models, missiles and telegraphs only); with
   `miss` it hits nobody, as a cast with no target does, with `at` it is cast at `OPENSTAR_WORLD_CREATURE`'s creature, and
-  with `hold` it stays open until the next one, as a channel does (a beam that is bound to its cast shows only then). Its
+  with `hold` it stays open until the next one, as a channel does (a beam that is bound to its cast shows only then), and a channel goes off again
+  with each of its pulses, recording where the player stands by then. Its
   type-0 missiles, which a server times, fly at the spell's `missileSpeed`. `OPENSTAR_WORLD_HOLD=<keys>` (some of `wasdqef`, space and
   `1`..`8`) presses those keys through the bindings once the world is in, to capture the figure moving or, with the
   digits, casting from the action bar (with a server). `OPENSTAR_WORLD_HOLD=<keys>@<ms>` presses them that long after
@@ -209,7 +219,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   with `OPENSTAR_EMAIL` / `OPENSTAR_PASSWORD` and enters the world with that
   character, to capture the live in-game UI (`OPENSTAR_CAPTURE`). A name no character has (`-`) stops at character select.
 - `OPENSTAR_MOUSE=<x>,<y>` holds the UI's mouse there (physical pixels), whatever the real one does, to
-  capture a tooltip, a hovered window or an actor of the PreGame stage under the mouse.
+  capture a tooltip, a hovered window, an actor of the PreGame stage or a unit of the world under the mouse. The capture has
+  the game's cursor drawn there; without this switch it has none.
 - `OPENSTAR_DRIVEN=1` is for a script that drives the window by messages it posts to it (`WM_MOUSEMOVE`, `WM_LBUTTONDOWN`,
   `WM_KEYDOWN`; `PrintWindow` with flag 3 takes the picture): the posted mouse stays on the PreGame stage although the real
   one is elsewhere, and automatic mouse mode (`spec/rules/camera.md` §2.1) works without the focus.
@@ -218,7 +229,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   velocity the server is told), `near [<n>]` (the units
   nearby with their names and places), `walk <x> <z> [<within m>]` (runs there as autorun does, with collision; it says when it is there or
   stuck), `way <within m> <x> <z> <x> <z> ...` (the same from corner to corner without a stop, as for a ride), `face <x> <z> [<pitch>]`, `hold <InputAction id>` and `release <InputAction id>`
-  (as if the action's key were down, for the figure's move: 24 forward, 36 jump, 150 down in the water), `put <x> <y> <z>` (there at once, in an offline world), `stop`, `activate <unit id>` (0x0097, whether or not the unit offers it here) and
+  (as if the action's key were down, for the figure's move: 24 forward, 36 jump, 150 down in the water), `put <x> <y> <z>` (there at once, in an offline world), `stop`, `activate <unit id>` (0x0097, whether or not the unit offers it here),
+  `cast <ability index> [<unit id>]` (the index as the headless `abilities` lists it) and
   `csi <casting id> <Spell4Base id>` (0x0805: a client-side interaction that went well). With `OPENSTAR_DRIVEN=1` for the keys and clicks a
   script can play a session through.
 - `RUST_LOG=info,messages=trace` prints every world message whole, both ways.
@@ -230,7 +242,7 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `RUST_LOG=info,openstar_audio=debug,sound=debug` shows the zones' kits as they change, the events
   posted for them, the fight's combat and difficulty states, the UI sounds asked for and what the engine could not do. `OPENSTAR_WORLD` plays its zone's sound too.
 - `RUST_LOG=info,move=debug` logs the player's slides on steep ground (where each starts and ends, the face's
-  normal and the speed); `move=trace` also logs the walk's position, velocity and ground normal every frame.
+  normal and the speed), the moves spells make them do, and each change of what the figure's legs do with its one-shot; `move=trace` also logs the walk's position, velocity and ground normal every frame.
 - `RUST_LOG=info,figure=trace` logs the player's figure every frame: its place, velocity, mode and state, how it lies in the
   water (`spec/rules/swimming.md` §6) and the camera's yaw and pitch, to set beside a measurement of the real client.
 - `RUST_LOG=info,camera=trace` logs the player's camera every frame (`spec/rules/camera.md` §8): its eye, its direction and

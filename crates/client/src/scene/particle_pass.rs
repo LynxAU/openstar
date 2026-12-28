@@ -35,6 +35,8 @@ pub struct ParticleDraw {
     pub look: Look,
     /// The length of the model matrix's first row, which sizes the quads.
     pub scale: f32,
+    /// The axes in the world that quads in a plane are turned in ([`crate::particles::quad_axes`]).
+    pub axes: Mat3,
     /// The model instance's tint (R, G, B, A), [`NO_TINT`] for none: with `A` non-zero the particles are drawn grey
     /// and coloured by it (instance `+0x100..0x10C`, `FUN_140315e90`; spec `particles.md` §9.3).
     pub tint: [f32; 4],
@@ -84,6 +86,7 @@ struct GpuEmitter {
     specular: [f32; 4],
     target: [f32; 4],
     fogged: [f32; 4],
+    axes: [[f32; 4]; 3],
 }
 
 /// `particle.wgsl` `Params`, without the emitters.
@@ -172,6 +175,7 @@ impl GpuEmitter {
             specular: look.lighting.and_then(|l| l.specular).unwrap_or_default(),
             target: spherical.map_or([0.0; 4], |([x, y, z], turn)| [x, y, z, turn]),
             fogged: [flag(look.fogged), if look.space_size > 0.0 { 1.0 / look.space_size } else { 0.0 }, 0.0, 0.0],
+            axes: [draw.axes.x_axis, draw.axes.y_axis, draw.axes.z_axis].map(|a| a.extend(0.0).to_array()),
         }
     }
 }
@@ -700,6 +704,7 @@ mod tests {
         assert_eq!(offset("Emitter", "acceleration"), std::mem::offset_of!(GpuEmitter, acceleration));
         assert_eq!(offset("Emitter", "light"), std::mem::offset_of!(GpuEmitter, light));
         assert_eq!(offset("Emitter", "specular"), std::mem::offset_of!(GpuEmitter, specular));
+        assert_eq!(offset("Emitter", "axes"), std::mem::offset_of!(GpuEmitter, axes));
         assert_eq!(offset("Emitter", "centre"), std::mem::offset_of!(GpuEmitter, target));
         assert_eq!(offset("Emitter", "fogged"), std::mem::offset_of!(GpuEmitter, fogged));
         assert_eq!(offset("Params", "light"), std::mem::offset_of!(GpuParams, light));

@@ -52,6 +52,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `buff_window`: The `BuffContainerWindow` class: an icon window for each buff of its unit that it asks for (`openstar_ui::buff`), their tooltips, and 0x0802 on a right click.
 - `unit_presence`: `UnitCreated` / `UnitDestroyed` as units register, leave, go into and out of stealth (0x08F5) or are targeted in it, and for the units known when the UI reloads.
 - `world_window`: the `WorldFixedWindow`s that hang from units (nameplates): `SetUnit`, `IsOnScreen`, and their placing each frame through the host's `WorldView`.
+- `forced_move`: which effects of a cast (`Spell4Effects` types 3 and 142) move the player, by whom and after what delay (`Units::forced_moves`, `Units::vector_slides`). The host moves them.
 - `dash`: the player's evade dash and knockdown break: the client's checks, 0x00DE / 0x015C and `DashCastSuccess` / `DashCastFail`.
 - `ui_event`, `combat_log`: the Apollo events those messages raise (`CombatLog*`, `DamageOrHealingDone`, `SpellCastFailed`, buff and CC events).
 - `hit`: the damage and healing on its way to a unit: its number, combat-log entry and flash wait for the missile or the swing, timed by the host (`Units::time_hits`).
@@ -88,7 +89,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
   screen, written into the UI's draw list. The host gives it the world through `FloaterStage`.
 - `commodity_order`: The `Game.CommodityOrder` object, its tax and count cap, the owned orders from 0x064C and the 0x0093 cancel request.
 - `communicator`: The communicator's messages from 0x0757 and `CommunicatorLib`, with the triggers that offer them by zone, level, reputation and quests.
-- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem` and `WakeHereService` types.
+- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types.
 - `content_finder`: `ContentFinderLib.GetSuggestedContent`'s PvE and PvP suggestions over `MatchingGameMap.tbl` / `MatchingGameType.tbl` and its suggested quest from the episodes, the `Game.MatchMakingEntry` object with `GetInfo`, and `MatchMakingEntry.is`.
 - `contracts`: `ContractsLib`'s contract limit from reward property 37, its per-type contract lists and the contract-board check.
 - `costume`: `CostumesLib`'s active slot, slot count and maximum, `SetCostumeIndex` with its 0x0256 request and cooldown, and the Holo-Wardrobe's unlocked items from 0x025A / 0x0259 / 0x0258.
@@ -143,7 +144,8 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `prerequisite`: `Prerequisite.tbl` and the checker: a rule per condition type, on units, quests, spells, items, challenges, path missions, public events and more (`spec/rules/prerequisites.md` §2 lists those built, those only a server can tell and those not built).
 - `primal_matrix`: The Primal Matrix's node store from `PrimalMatrixNode.tbl` / `PrimalMatrixReward.tbl`, 0x06DF's saved ranks and `MatrixWindow`'s `GetStarterNode`, allocation counts and `GetAllRewards`; the nodes and sectors it fills each matrix window with, and the windows' `Revert`, `GetZoom` / `SetZoom` / `ResetZoom`, `GetPan` / `SetPan`, `GetTotalPendingCosts`, `HasPendingChanges`, `SetNodeButtonTemplate`, `GetMousePointToHexCoord`, `GetNodeAtHexCoord`, `HighlightRewardNodes` and `AttachWindowToNode`.
 - `privilege`: 0x0971's privilege restrictions and `GameLib.IsPrivilegeRestricted`.
-- `public_event`: The joined public events, `PublicEvent.GetActiveEvents`, the public event votes from 0x06F1 / 0x06FE / 0x06FF / 0x06FD with `PublicEvent.GetActiveVote` / `CanVote` / `CastVote`'s 0x06EE, the zone's active events from 0x0700 and `PublicEventsLib.GetActivePublicEventList`.
+- `public_event`: The joined public events and what the server tells of their objectives, clocks, locations and stats (0x0112, 0x0113, 0x00D6, 0x0131..0x013B, 0x06F9) with the addon events they raise, `PublicEvent.GetActiveEvents`, the public event votes from 0x06F1 / 0x06FE / 0x06FF / 0x06FD with `PublicEvent.GetActiveVote` / `CanVote` / `CastVote`'s 0x06EE, the zone's active events from 0x0700 and `PublicEventsLib.GetActivePublicEventList`.
+- `public_event_object`: the `Game.PublicEvent` and `Game.PublicEventObjective` objects.
 - `pvp_rating`: The personal PvP ratings from 0x0140 / 0x05ED with `PvpRatingUpdated` and `MatchMakingLib.GetPvpRatingByType` with its `PvPRatingFloor.tbl` floor.
 - `quest_direction`: The quest direction manager: where a quest direction points the map and the hint arrow (`spec/rules/quests.md` §11).
 - `quest_target`: The units that quests and public events are after: the `TargetGroup.tbl` test, and the activation rows that mark them or let the player talk to them (`spec/rules/quests.md` §2.4, `public-events.md` §5.1).

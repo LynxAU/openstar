@@ -41,7 +41,7 @@ use openstar_lua::mlua;
 use openstar_lua::openstar_ui::alpha::{sprite_alpha, AlphaTest};
 use openstar_lua::openstar_ui::font::GlyphAtlas;
 use openstar_lua::openstar_ui::{
-    DrawList, Key, MouseButton, MovieData, PreviewId, UiFiles, UiResources, WindowId, WindowTree,
+    cursor, DrawList, Key, MouseButton, MovieData, PreviewId, UiFiles, UiResources, WindowId, WindowTree,
 };
 use openstar_lua::combat_floater::Floaters;
 use openstar_lua::stage::{actor_arg, Stage, StageHost};
@@ -380,6 +380,25 @@ impl LuaHost {
     pub fn stage_cursor(&self) -> Option<(f32, f32)> {
         let covered = self.options.as_ref().is_some_and(|o| o.visible());
         self.held_mouse.map(|(at, _)| at).or(self.mouse).filter(|_| !covered)
+    }
+
+    /// Where `OPENSTAR_MOUSE` holds the mouse, if it does.
+    pub fn held_mouse(&self) -> Option<(f32, f32)> {
+        self.held_mouse.map(|(at, _)| at)
+    }
+
+    /// The name of the cursor to show (`openstar_ui::cursor`): what the screen on top asks for, else in the world the one
+    /// for the unit under the mouse, or the game's own over none.
+    pub fn cursor(&self) -> String {
+        let options = self.options.as_ref().filter(|o| o.visible()).map(|o| &o.tree);
+        let store = self.store.as_ref().filter(|s| s.visible()).map(|s| &s.tree);
+        let on_top = options.or(store);
+        let asked = on_top.unwrap_or(&self.tree).borrow().cursor(&self.res.borrow());
+        let in_world = self.screen == Screen::InGame && on_top.is_none();
+        asked.unwrap_or_else(|| match &self.ingame_units {
+            Some(units) if in_world => units.mouse_over_cursor().unwrap_or_else(|| cursor::DEFAULT_GAME.to_owned()),
+            _ => cursor::DEFAULT.to_owned(),
+        })
     }
 
     /// The left mouse button on a PreGame screen, where no window took it: a click as it comes up, and a double one

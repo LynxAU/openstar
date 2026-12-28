@@ -65,6 +65,7 @@ pub mod death;
 pub mod emote;
 pub mod faction;
 pub mod fall;
+pub mod forced_move;
 pub mod formula;
 pub mod global_cooldown;
 pub mod highlight;

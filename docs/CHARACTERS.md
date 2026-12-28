@@ -68,7 +68,7 @@ The fields that matter for body pieces:
   gear.
 - `modelMeshId00..03` — **submesh gating**: which geometry group(s) to show for
   this piece (e.g. Face_01 → `modelMeshId00 = 12`). The body M3's 36 submeshes
-  are variant groups; a display row selects which show.
+  are no such groups but the parts of the body, which the pieces stand in for ("Which parts of the body show" below).
 - `componentRegionFlags` — which atlas regions this display owns: a bitmask over
   `ComponentRegion` ids (below).
 - `dyeChannelFlags`, `itemColorSetId` — dye/tint channels (colour14/dye32 from the
@@ -140,6 +140,35 @@ The fields that matter for body pieces:
   and 112). Submeshes whose UVs are all one point are dropped (`costume::drop_placeholder_submeshes`): the Mordesh and
   Mechari bodies carry a bald stand-in head (submesh 0, anatomy 15, `BLANK_Grey`, every UV 0,0) that would lie over the
   face in the eye's colour.
+- **Which parts of the body show.** A body is cut into parts, one submesh each, and a piece is cut the same way: the `u16`
+  at submesh record `+0x22` numbers the part, alike in every race's body and in what is worn on it. Those seen: 1, 2, 5, 6,
+  18, 19, 35, 36 the feet; 7, 8 the shins; 24, 25 the knees; 33, 34 the thighs; 27 the hips; 9, 37 the belly; 10, 85 the
+  chest; 29, 30 the shoulders; 3, 4 the upper arms; 13, 14 the elbows; 20, 21 and 38, 39 the forearms; 22, 23 the palms;
+  16, 17 the fingers; 26 the neck; 15 the head; 81 the scalp; 11, 12 the ears; 0 no part. **A piece's submesh is drawn
+  instead of the body's of the same part** (`costume::hide_worn_over`, `Submesh::stands_in_for`); a part no worn piece has
+  stays, bare or with the sleeve the armour's atlas paints on it. `ItemDisplay` has no say in it. Two more fields count:
+  - `+0x24` (`u16`, 0 or 1; 1 in 792 of the 118,700 submeshes of the pieces): 1 = it lies over the part, which stays. The
+    cuffs of `AMR_Arcane_Arcane_002_Gloves_Granok_M.m3` have it on the palms they do not cover; without it the hand has a
+    gap. Of the parts Human F's gear has with 0, 0 to 1 % of the body's vertices are further than 8 cm from the piece, slot
+    by slot; of those with 1, 35 % at the pants and 50 % at the helmets. `AMR_General_Invisible_000_Chest` and
+    `AMR_Helm_HeadlessHat_000_Head`, there to hide the figure, name its parts with 0 and have next to no geometry.
+  - `+0x26` (`u16`): a rank, 0 on the bodies (5 on Aurin M's scalp and one head part of Mechari M and Chua), mostly 20 on
+    gear. A part of the body that ranks above the piece's stays: only Chua's head (5, with `+0x24` set, against the faces' 3).
+
+  This is read off the files, not the binary, and so **PROVISIONAL**, as is that the piece wins at equal rank.
+- **Which of two worn parts shows.** Of the submeshes of one part among all that is worn, those of the highest rank are
+  drawn (`costume::hide_outranked`, `Submesh::outranks`); one with `+0x24` set hides none. The hair shows how it is meant:
+  a hairstyle's scalp (81) is there three times, whole at rank 5 with no geoset, and cut for a hat at rank 20 under the
+  `ModelMesh` keys 124 `Hat_Hair01` and 125 `Hat_Hair02` (174 of the 180 or so hair models). So:
+  - a closed helmet, which has a scalp of its own (241 of the 383 head displays with a model at rank 20, others at 10 to
+    30), hides the hair;
+  - a hat whose `ItemDisplay.modelMeshId00..03` name 124 (53 of them, 38 with no scalp of their own) switches on the cut
+    hair, which hides the whole hair. 125 is named by one test display alone;
+  - goggles and other open headgear (76), with neither, leave the hair whole.
+
+  **PROVISIONAL**, read off the files as well: that the submeshes of one piece are held against each other in the same way
+  (the hair needs it; some 80 pieces have a part twice at two ranks with no geoset, and lose the lower), and that both are
+  drawn at equal rank (9 hats with 124 have a scalp at 20 too; a chest's sleeves and the gloves).
 - **Underwear.** `Race.tbl` `itemDisplayIdUnderwear{LegsMale,LegsFemale,ChestFemale}`, composited as masked `Skin_Body`
   layers (`costume::underwear_visuals`). Mordesh M and Draken M have none in the table (Mordesh M's shorts are part of its
   base skin). It is left out where legs or chest gear is worn (**PROVISIONAL**: the client's rule is not traced).
@@ -227,12 +256,15 @@ the units' behaviour are in the GitHub issues.
   `OPENSTAR_FAKE_CHARACTERS=5:0 OPENSTAR_FAKE_LOOK=preset:1`; the cause is not known.
 - **Mordesh male, shoulders**: seen to cull wrongly while the figure turned (back faces or winding). Materials are culled
   by their own two-sided flag; whether that cured it was not checked on a turning figure.
-- **The costume windows' figures** are drawn from the colour atlas alone, lit from vertex normals by a stand-in light
-  (`scene.rs` `LayeredMaterials::None`). The PreGame stage's and the world's go through their materials' layers
-  (`CharacterAtlas`), with their normal maps, gloss, glow and lighting ids, and are lit by the sky and the models' lights
-  around them (`spec/rules/model-lights.md`).
+- **The costume windows' figures** are lit by a stand-in light (`scene/preview.rs` `preview_light`). They go through their
+  materials' layers (`CharacterAtlas`, `LayerMap`) as the PreGame stage's and the world's do, with their normal maps, gloss, glow
+  and lighting ids; those are lit by the sky and the models' lights around them (`spec/rules/model-lights.md`). A model's
+  texture in no substitution slot is its own and not the atlas's: the glass of `AMR_Raid_Medic_002_Head`, all of
+  `Mannequin_000`.
 - **The Mordesh's glass** (blend 7) is drawn as the client's for the PreGame figures alone (`spec/rules/model-lights.md`
   §5, §7).
+- **Two pieces with the same part at the same rank** (some gloves over a chest's sleeves) are both drawn, and the lower one
+  can show through as the body did ([#709](https://github.com/TheResinger/openstar/issues/709), cured for the body).
 - **The face does not move**: only the neck and head bones it shares with the body follow the body's animation.
 - NPCs: boots and hats whose model path does not resolve ([#558](https://github.com/TheResinger/openstar/issues/558)),
   and outfit colours that are missing ([#552](https://github.com/TheResinger/openstar/issues/552)).

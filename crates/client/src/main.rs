@@ -19,15 +19,18 @@ mod clutter;
 mod collision;
 mod config;
 mod costume;
+mod cursor;
 mod customize_dump;
 mod drive;
 mod dye;
 mod entities;
 mod env_map;
+mod forced_move;
 mod frame_profile;
 mod gpu_memory;
 mod graphics;
 mod headless;
+mod headless_emotes;
 mod highlight;
 mod ingame_ui;
 mod loader;
@@ -291,6 +294,12 @@ struct App {
     world_input: world_input::WorldInput,
     /// The cursor is hidden while a mouse look holds it.
     cursor_hidden: bool,
+    /// The cursor is kept inside the window while a mouse look holds it.
+    cursor_confined: bool,
+    /// Where the cursor was when a mouse look took it, to put it back there when the look lets go.
+    cursor_home: Option<(f64, f64)>,
+    /// The game's cursors, one of which the window has.
+    cursors: cursor::Cursors,
     /// `OPENSTAR_AUTO_LOGIN=<character index or name>`: log in with
     /// `OPENSTAR_EMAIL` / `OPENSTAR_PASSWORD` at startup and enter the world
     /// with that character, for captures of the live in-game UI.
@@ -381,6 +390,9 @@ impl App {
             tables_load,
             world_input: world_input::WorldInput::new(),
             cursor_hidden: false,
+            cursor_confined: false,
+            cursor_home: None,
+            cursors: cursor::Cursors::default(),
             auto_login: None,
             auto_enter: None,
             entering: None,
@@ -555,6 +567,7 @@ impl App {
         let graphics = graphics::GraphicsSettings::read(self.lua.cvars());
         let mut session = play::WorldSession::new(fs, def, position, yaw, offline, graphics.view_distance);
         session.far_fog_distance = graphics.far_fog_distance;
+        session.set_particle_scale(graphics.particle_scale);
         session.settings = play::PlaySettings::read(self.lua.cvars());
         session.telegraphs.settings = telegraph::TelegraphSettings::read(self.lua.cvars());
         self.world = Some(session);
@@ -855,7 +868,7 @@ impl App {
                 }
             }
             if let Some(drive) = &mut self.drive {
-                drive.tick(session, &self.lua, self.net.as_ref());
+                drive.tick(session, &self.lua, self.net.as_ref(), self.game.as_ref().map(|g| &*g.units));
             }
             session.set_covered(self.lua.interrupts(), self.lua.covers_world());
             session.tick(gfx, self.net.as_ref(), self.game.as_ref().map(|g| &*g.units));
@@ -868,6 +881,9 @@ impl App {
                     tint: gfx.scene_mut().map_or([1.0; 3], |s| s.world_map_tint()),
                 });
                 game.tick(session.position(), session.player_zone());
+                if let Some(at) = self.lua.held_mouse() {
+                    session.hold_cursor(at);
+                }
                 // The unit under the cursor and the context the bindings are looked up with this frame.
                 if let Some(window) = self.window.as_ref() {
                     let size = window.inner_size();
@@ -916,6 +932,32 @@ impl App {
         if hide_cursor != self.cursor_hidden {
             window.set_cursor_visible(!hide_cursor);
             self.cursor_hidden = hide_cursor;
+        }
+        // A mouse look captures the mouse (`FUN_1404d7830`): the held cursor must not leave the window, where its
+        // movement would no longer be heard. winit keeps a hidden, confined cursor at the middle of the window, so the
+        // place it was taken from is kept here and the cursor put back there when the look lets go.
+        let held_at = self.world.as_ref().filter(|s| s.mouse_captured()).map(|s| s.cursor_held_at());
+        let confine = held_at.is_some();
+        if let Some(Some(at)) = held_at {
+            self.cursor_home.get_or_insert(at);
+        }
+        if confine != self.cursor_confined {
+            let mode = if confine { winit::window::CursorGrabMode::Confined } else { winit::window::CursorGrabMode::None };
+            match window.set_cursor_grab(mode) {
+                Ok(()) => self.cursor_confined = confine,
+                Err(e) => log::debug!("cursor grab {mode:?}: {e}"),
+            }
+        }
+        if !confine {
+            // Not in a window that lost the focus: the cursor is another program's by then.
+            if let Some(at) = self.cursor_home.take().filter(|_| window.has_focus()) {
+                if window.set_cursor_position(winit::dpi::PhysicalPosition::new(at.0, at.1)).is_ok() {
+                    if let Some(session) = self.world.as_mut() {
+                        session.cursor_put_back(at);
+                    }
+                    self.world_input.cursor_put_back(at);
+                }
+            }
         }
 
         // TEMP(fps-title): FPS in the title bar, refreshed once a second; delete later.
@@ -989,6 +1031,7 @@ impl App {
                 if let Some(session) = self.world.as_mut() {
                     session.view_distance = settings.view_distance;
                     session.far_fog_distance = settings.far_fog_distance;
+                    session.set_particle_scale(settings.particle_scale);
                 }
                 if let Err(e) = gfx.set_graphics(settings) {
                     log::warn!(target: "cvars", "graphics settings: {e:#}");
@@ -1102,7 +1145,17 @@ impl App {
                 }
             }
         });
+        let overlay_cursor = full_output.platform_output.cursor_icon;
         egui_state.handle_platform_output(window, full_output.platform_output);
+        // A movie's cursor is `UI\Cursors\Point.tex` (`spec/rules/movies.md`).
+        let cursor = match &self.cinematic {
+            Some(_) => openstar_lua::openstar_ui::cursor::DEFAULT.to_owned(),
+            None => self.lua.cursor(),
+        };
+        if let Some(fs) = &self.vfs {
+            let res = self.lua.resources().borrow();
+            self.cursors.show(event_loop, window, fs, &res.cursors, &cursor, overlay_cursor);
+        }
         let ppp = full_output.pixels_per_point;
         let primitives = self.egui_ctx.tessellate(full_output.shapes, ppp);
         drop(egui_span);
@@ -1133,11 +1186,22 @@ impl App {
             play::cutscene::draw(interface, &o, size, text, &mut self.lua.resources().borrow_mut())
         });
         let render_span = frame_profile::span("render");
+        let mut with_cursor = DrawList::default();
         let result = self.lua.with_draw_data(|list, atlas| {
             let ui = match movie_list.as_ref().or(loading.as_ref()).or(overlay.as_ref()) {
                 Some(over) => Some((over, atlas)),
                 None if scene_only || (in_world && !ingame_ui) => None,
                 None => Some((list, atlas)),
+            };
+            // The system draws the window's cursor, which no capture has: draw it where `OPENSTAR_MOUSE` holds it.
+            let held = self.lua.held_mouse().filter(|_| gfx.captures() && !self.cursor_hidden);
+            let ui = match (ui, held) {
+                (Some((list, atlas)), Some(at)) => {
+                    with_cursor = list.clone();
+                    self.cursors.draw(&mut with_cursor, at, (size.width as f32, size.height as f32));
+                    Some((&with_cursor, atlas))
+                }
+                (ui, _) => ui,
             };
             gfx.render(window, ppp, &primitives, &full_output.textures_delta, ui, &movie_views)
         });
@@ -1527,6 +1591,18 @@ impl ApplicationHandler for App {
         self.egui_state = Some(egui_state);
     }
 
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        // The mouse's own movement, for the camera while a mouse look holds the cursor.
+        if let (winit::event::DeviceEvent::MouseMotion { delta }, Some(session)) = (event, self.world.as_mut()) {
+            session.mouse_motion(delta.0 as f32, delta.1 as f32);
+        }
+    }
+
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -1607,7 +1683,9 @@ impl ApplicationHandler for App {
                         world_action(ev, session, game, &mut self.lua, self.world_input.now_ms());
                     }
                 }
-                if let (Some(at), Some(window)) = (session.cursor_strayed(), self.window.as_ref()) {
+                // A confined cursor is kept in its place by the window.
+                let strayed = session.cursor_strayed().filter(|_| !self.cursor_confined);
+                if let (Some(at), Some(window)) = (strayed, self.window.as_ref()) {
                     if window.set_cursor_position(winit::dpi::PhysicalPosition::new(at.0, at.1)).is_ok() {
                         session.cursor_put_back(at);
                         self.world_input.cursor_put_back(at);
@@ -1641,12 +1719,17 @@ impl ApplicationHandler for App {
                 }
                 self.draw_frame(event_loop)
             }
+            WindowEvent::CursorEntered { .. } | WindowEvent::CursorLeft { .. } => self.cursors.forget(),
             WindowEvent::Focused(focused) => {
+                // The system lets a confined cursor go with the focus: confine it anew when the focus is back.
+                self.cursor_confined = false;
                 if let Some(sound) = self.sound.as_mut() {
                     sound.set_focused(focused);
                 }
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                // The confinement is to the window's old place.
+                self.cursor_confined = false;
                 if let (Some(video), Some(window)) = (self.video.as_ref(), self.window.as_ref()) {
                     video.record_window(window, self.lua.cvars());
                 }

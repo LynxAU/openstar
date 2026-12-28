@@ -153,6 +153,26 @@ entry; 0x34-byte entries) `[code]`. If the current keyset is 3 and the owner 0, 
 the base map is reloaded into list 0, the entries applied without sending (`FUN_1404d7330(world, owner, 0, 0)`), and
 `KeyBindingUpdated` fires with no arguments `[code]`.
 
+**The columns of a written action** (`FUN_1404d7330`, `FUN_1405212e0`) `[code]`. A slot of the manager's record is
+`{device, modifiers, code, event type, context value, context mask, _}` (0x1C bytes from `+0x9c`; the loader
+`FUN_1407a9150` stores the mask as given and the value as `value & mask`, and removes the old entry from its key's
+list). Both the routine that lays a keyset's entries over the base map and the `SaveKeyBinding` button's click copy
+the action's record, put the three keys in, and set bit 0x1000 (`AutomaticMouseMode`, §6.2) by slot before handing
+the record back through `vtable + 0x50`:
+
+| Slot | Options column `[lua]` | Mask | Value | Answers |
+|---|---|---|---|---|
+| 0 | Default | `& ~0x1000` | `& ~0x1000` | either way |
+| 1 | Mouse Pointer | `\| 0x1000` | `& ~0x1000` | with the mouse free |
+| 2 | Mouse Look | `\| 0x1000` | `\| 0x1000` | in automatic mouse mode |
+
+The other context bits stay the record's. The keyset's routine takes each slot's event type anew from
+`vtable + 0x98(mgr, record, device)` (not read); the click keeps the record's. The click writes every record the
+button holds, changed or not. An action no entry and no save has written keeps the conditions of the base map. So a
+key may sit in one action's Mouse Pointer column and another's Mouse Look column, and each is found in its mode.
+Openstar: `SlotInfo::in_column` (`crates/lua/src/keybinding.rs`); the event type is left the base map's slot's
+(**PROVISIONAL**).
+
 **The current keyset** (`world + 0x7590`): 0x025E CharacterInitialize stores its `+0xd0` there if it is 3 or 4, 3
 otherwise, and loads it into list 0 (`FUN_1404db630(world, set, _, 0)`, `0x1403b6365..0x1403b638e`) `[code]`.
 
@@ -554,21 +574,27 @@ flags into a move `[code]`:
   it together only.
   **A climb slides sooner than a stand.** `A` in that test holds the drag `(0 - v) * k` as well as gravity and the push of
   the unit's speed, so on a climb the drag counts with the pull down the slope: at a player's gravity of 0.8 and 5.5 m/s
-  the ground stops holding at about 54.5°, not 56.1° `[code]`. `[measured]` On the run above, the controller read from memory at
-  25 Hz: its frictions were 1.4897 and 1.25 and its gravity -25.6; at 5.2 m/s it held on ground of 54.3° (normal 0.684,
-  0.583, 0.437) and `+0xb4` came on at (-2710.8, -676.6, -4098.2), on 55.2° (0.678, 0.571, 0.464), which the test gives with the
-  drag and not without. It was never off the ground (`+0xa8`). Openstar's run from (-2700, -688, -4098.8) starts to slide at
-  (-2710.9, -676.2, -4098.5), on 55.9°, and is on that same face half a metre on.
-  **Open**, what stops the real client's climb there. Openstar's goes on to about -659 where the real one's highest was -676.4:
-  - With `+0xb4` on and the move still held up the face its velocity changed by a steady (10.5, -16.3, 8.8) m/s² for 0.32 s, all
-    of it down the fall line, where the pull along the face was about 25 and the kinetic friction could have held 22 of it back;
-    it kept back about 5. Openstar's loses about 4 there. A lower kinetic friction alone does not stop Openstar's climb.
-  - Then it drifted at (-0.6, -2.2, 2.4) m/s with the flag off. Openstar's, once a face under 51.3° ends the slide, has the
-    static friction back and climbs on across faces of 50° to 54°.
-  - From a stand at (-2711.9, -678.1, -4094.2), 16 s west, it went to (-2728.1, -676.6, -4070.2): 1.8 m/s along the ground's
-    contour, about the wanted velocity's own part along it (2.1), and nothing up. By this rule it has some 2 m/s² left up the
-    face, and Openstar's climbs. A unit whose footing stayed loose would creep so.
-  - Its place moved at (-4.4, 4.65, 0.0) m/s on the steady climb, 1.17 times that velocity. Openstar's moves at the velocity.
+  the ground stops holding at about 54.5°, not 56.1° `[code]`. `[measured]` 2026-12-27, world 22, a run due west from
+  (-2700, -688, -4098), the controller read from memory at 25 Hz: its frictions were 1.4897 and 1.25 and its gravity
+  -25.6; at 5.2 m/s it held on ground of 54.3° (normal 0.684, 0.583, 0.437) and `+0xb4` came on at (-2710.8, -676.6,
+  -4098.2), on 55.2° (0.678, 0.571, 0.464), which the test gives with the drag and not without. It was never off the
+  ground (`+0xa8`). **Open:** with `+0xb4` on and the move still held up the face it lost its climb at 21.3 m/s² down the
+  fall line, where the pull along the face was 24.3 and the kinetic friction could have held 21 of it back; and from a
+  stand on 53° ground nearby it crept along the slope at 1.8 m/s and did not climb, where this rule leaves 2.3 m/s² up
+  the face. Neither is explained: the wanted velocity `FUN_1407b8e80` gives on such ground, with one contact the move's
+  part along the line where the plane of the move and its second vector meets the ground, was not followed through.
+  **Ground to be slid off.** The `c` above is 1 but where the ground under the unit has bit 7 of its flags (unit `+0x1778`,
+  the byte of the terrain's zone map at the unit's place, as for a road's bit 0 below): there it is the value at
+  `0x140c44820` `[code]`, which is 0.25 `[measured]`. So on ground painted with that bit a player of gravity 0.8 has the
+  frictions 0.3724 and 0.3125 for 1.4897 and 1.25, holds on nothing steeper than 20.4 degrees and slides off the rest. The
+  maps have the bit on the steep faces of their hillsides: it is what keeps a unit from climbing them, not their slope
+  alone. `[measured]` 2026-12-27, world 22, a run due west from (-2700, -688.16, -4097.9), the ground rule
+  (`FUN_1407ba940`) recorded at every step: the frictions were 1.4897 and 1.25 for 70 steps over ground of 47 to 54
+  degrees, then 0.3724 and 0.3125 for 10 steps from (-2710.6, -676.7, -4098.2) on, where the unit stood on a face of 51.2
+  degrees (normal 0.6661, 0.6269, 0.4041) and its sliding flag came on at once, then 1.4897 and 1.25 again as it left; the
+  zone map has 0x08 at (-2710.5, -4098.2) and 0x88 from (-2711.0, -4098.2) on up the hill. The unit got no higher than
+  -675.65 in three runs. Openstar takes the cap in `Drive::over` (`openstar-rules`, `locomotion::ground_grip`) and gets to
+  -676.03 on the same run.
   **A climb's place runs ahead of its velocity.** A move into a contact is tried as a step first (`FUN_1407ba0d0`: up by
   two thirds of the vertical radius, across by the heading, down again; taken when what it gains across, as a share of the
   whole way, is at least the slide's share and the place it comes down holds). Then the step is moved in its own way

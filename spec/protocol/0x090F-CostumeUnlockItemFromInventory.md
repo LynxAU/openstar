@@ -17,6 +17,8 @@ Requests unlocking an inventory/equipped/bank item's appearance into the Holo-Wa
 
 **Where in the flow:** in world (Level 1+ Holo-Wardrobe): sent when confirming 'Unlock Costume Item' via `ActionConfirmButton` (`FUN_14051f440` -> `FUN_1403b8f00`); server replies with [0x0259 CostumeItemUnlockSingleResult](0x0259-CostumeItemUnlockSingleResult.md).
 
+The click itself also fires the event `CostumeUnlockResult(itemData, eResult)` (`0x14051f4d2`) `[code]`. Openstar gives `UnlockRequested` (10) when it sent the request, and else, without sending, `InvalidItem` (12) for an item of no costume slot, `OutOfSpace` (2), `AlreadyKnown` (1) or `InsufficientCredits` (7), looked for in that order. **PROVISIONAL**: which code stands for which check, their order, and that a place with no item fires nothing.
+
 ## Fields in wire order
 
 | # | bits | type | name | meaning |

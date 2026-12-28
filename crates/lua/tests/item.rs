@@ -100,6 +100,20 @@ fn add(units: &Units, r: ItemRecord) {
 }
 
 #[test]
+fn required_classes_are_a_list_of_ids() {
+    let row = |id, class_required| Item2Row { id, class_required, item_type: 100, ..Item2Row::default() };
+    let rows = [row(1, 0), row(2, 1 << 6), row(3, 1 | 1 << 4)];
+    let data = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_items(Rc::new(data));
+    rt.register(ItemLib).unwrap();
+    let classes = "Item = require 'Item' local r = {} for id = 1, 3 do local s = '' \
+                   for _, c in ipairs(Item.GetDataFromId(id):GetRequiredClass()) do s = s .. c.idClassReq .. ' ' end \
+                   r[id] = s end return r[1], r[2], r[3]";
+    assert_eq!(eval(&rt, classes), ["String(\"\")", "String(\"7 \")", "String(\"1 5 \")"]);
+}
+
+#[test]
 fn data_getters() {
     let (rt, _) = runtime();
     assert_eq!(

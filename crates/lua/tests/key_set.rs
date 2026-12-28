@@ -164,3 +164,53 @@ fn the_stun_breakout_actions_have_their_own_lookup_group() {
         "MultiValue([Integer(0), Integer(1)])"
     );
 }
+
+/// A keyset's entry takes its columns' conditions (`FUN_1404d7330`): slot 1 answers with the mouse free and slot 2
+/// while a mouse look holds it, whatever the base map says of the slot. So a key in one action's "Mouse Look"
+/// column and another's "Mouse Pointer" column finds each in its own mode.
+#[test]
+fn a_keysets_slots_answer_by_column() {
+    use openstar_lua::keybinding::CONTEXT_AUTOMATIC_MOUSE_MODE as LOOK;
+    use openstar_lua::openstar_wire::KeyBindingEntry;
+    const MAP: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<InputBindings>
+    <Input Name="LimitedActionSet1">
+        <Key Order="0" Device="Keyboard" Code="2" EventType="Raw" MetaKeys=""/>
+        <Key Order="2" Device="Mouse" Code="0" EventType="Raw" MetaKeys="" AutomaticMouseMode="True"/>
+    </Input>
+    <Input Name="LimitedActionSet3">
+        <Key Order="0" Device="Keyboard" Code="4" EventType="Raw" MetaKeys=""/>
+    </Input>
+</InputBindings>"#;
+    let mut b = KeyBindings::from_input_map(MAP, KeyTexts::default()).unwrap();
+    b.list = vec![
+        InputAction { id: 100, name: "LimitedActionSet1".into(), category: 2, ..Default::default() },
+        InputAction { id: 102, name: "LimitedActionSet3".into(), category: 2, ..Default::default() },
+    ];
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_key_bindings(b));
+    units.apply(&AnyMessage::CharacterInitialize(CharacterInitialize::default()));
+    let pressed = |context: u32, now: u32| -> Vec<u32> {
+        let keys = units.key_bindings();
+        let down = keys.press(1, 2, 0, context, now).iter().map(|e| e.action).collect();
+        keys.release(1, 2, now + 1);
+        down
+    };
+    // The base map alone: key "1" is the first action's either way.
+    assert_eq!(pressed(0, 0), [100]);
+    assert_eq!(pressed(LOOK, 1000), [100]);
+    // The keyset: "1" casts the first action with the mouse free and the third while it is held.
+    let entry = |action_id, pointer: u32, look: (u32, u32)| KeyBindingEntry {
+        action_id,
+        slot1_device: 1,
+        slot1_code: pointer,
+        slot2_device: look.0,
+        slot2_code: look.1,
+        ..Default::default()
+    };
+    units.apply(&AnyMessage::KeyBindingSetData(KeyBindingSetData {
+        entries: vec![entry(100, 2, (2, 0)), entry(102, 4, (1, 2))],
+        key_set_owner_id: 0,
+    }));
+    assert_eq!(pressed(0, 2000), [100]);
+    assert_eq!(pressed(LOOK, 3000), [102]);
+}

@@ -638,12 +638,14 @@ pub struct Submesh {
     /// model; the renderer draws only the lowest present group plus the always-on
     /// submeshes.
     pub group_id: i8,
-    /// Per-submesh `ModelMesh` id (submesh record `+0x22`). It selects a body mesh *group* for gating (an `ItemDisplay`'s
-    /// `modelMeshId00..03` pick which groups a piece shows), not a texture region:
-    /// a head's eye submesh shares its group id with the skin submeshes. Skin
-    /// texturing is done through the composited atlas instead (see
-    /// `client/src/costume.rs`), so this is kept only for future submesh gating.
+    /// Which part of a figure it is (record `+0x22`): the same number in a race's body and in what is worn on it (9 and
+    /// 37 the belly, 7 and 8 the shins, 15 the head), 0 for no part. What a costume piece has of a part stands in for the
+    /// body's ([`Submesh::stands_in_for`]). Not a texture region: the skin and the armour are one atlas each.
     pub anatomy_id: i16,
+    /// Record `+0x24`, 0 or 1: it is worn over its part, which stays (a cuff that leaves the palm bare).
+    pub over_part: bool,
+    /// Record `+0x26`: its rank among the submeshes of the same part. 0 on nearly every body, 5 to 30 on what is worn.
+    pub part_rank: u16,
     /// Geoset id (`groupId | groupRelated << 8`, record `+0x1E`/`+0x1F`): indexes
     /// [`Model::geoset_lut`] to find the key that gates this submesh's visibility
     /// (`0xFFFF` = ungated).
@@ -702,6 +704,22 @@ impl Submesh {
     /// `0x140472924`, `FUN_140379200`), and a model answers with the submeshes that have that bit (`0x1402ff790`).
     pub fn stepped_on(&self) -> bool {
         self.queries & 0x01 != 0
+    }
+
+    /// Whether it is drawn instead of `body`, a submesh of the body it is worn on: it is of the same part, does not lie
+    /// over it, and does not rank below it.
+    ///
+    /// Read off the files, **PROVISIONAL** until the client's own code for it is traced (`docs/CHARACTERS.md`).
+    pub fn stands_in_for(&self, body: &Submesh) -> bool {
+        self.anatomy_id != 0 && self.anatomy_id == body.anatomy_id && !self.over_part && self.part_rank >= body.part_rank
+    }
+
+    /// Whether it is drawn instead of `other`, a submesh of something else worn: it is of the same part, does not lie over
+    /// it, and ranks above it.
+    ///
+    /// Read off the files, **PROVISIONAL** as [`Submesh::stands_in_for`] is.
+    pub fn outranks(&self, other: &Submesh) -> bool {
+        self.stands_in_for(other) && self.part_rank > other.part_rank
     }
 
     /// Not drawn in the main (colour) pass (flag `0x02`).
@@ -2283,6 +2301,8 @@ fn read_geometry(
             material,
             group_id: bytes.get(r + 0x1E).map(|&b| b as i8).unwrap_or(-1),
             anatomy_id: i16_at(bytes, r + 0x22)?,
+            over_part: u16_at(bytes, r + 0x24)? != 0,
+            part_rank: u16_at(bytes, r + 0x26)?,
             field_18: u16_at(bytes, r + 0x18)?,
             geoset_id: u16_at(bytes, r + 0x1E)?,
             flags: bytes.get(r + 0x38).copied().unwrap_or(0),
@@ -2319,6 +2339,8 @@ fn read_geometry(
             material: None,
             group_id: -1,
             anatomy_id: 0,
+            over_part: false,
+            part_rank: 0,
             field_18: 0xFFFF,
             geoset_id: 0xFFFF,
             flags: 0,
@@ -2765,12 +2787,18 @@ mod tests {
             write_u32(&mut buf, r + 0x04, i as u32);
             write_u32(&mut buf, r + 0x0C, 1);
             write_u16(&mut buf, r + SUBMESH_BONE_PALETTE, i as u16 * 2);
+            // The elbow cuff and the palm of `AMR_Arcane_Arcane_002_Gloves_Granok_M.m3`.
+            for (at, value) in [(0x22, [20, 22][i]), (0x24, i as u16), (0x26, 5)] {
+                write_u16(&mut buf, r + at, value);
+            }
         }
 
         let model = Model::parse(&buf).unwrap();
         assert_eq!(model.submeshes.len(), 2);
         assert_eq!(model.vertices.iter().map(|v| v.bone_indices[0]).collect::<Vec<_>>(), [2, 4]);
         assert_eq!(model.vertices[1].bone_weights, [1.0, 0.0, 0.0, 0.0]);
+        let parts = model.submeshes.iter().map(|s| (s.anatomy_id, s.over_part, s.part_rank));
+        assert_eq!(parts.collect::<Vec<_>>(), [(20, false, 5), (22, true, 5)]);
     }
 
     #[test]
@@ -2866,7 +2894,8 @@ mod tests {
         assert!(model.skins[0].value.is_empty());
         let submesh = |skin| Submesh {
             start_index: 0, index_count: 3, start_vertex: 0, vertex_count: 3, material: None, group_id: -1, anatomy_id: 0,
-            field_18: 0xFFFF, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], layer_uv_sets: [3; 4], skin,
+            over_part: false, part_rank: 0, field_18: 0xFFFF, geoset_id: 0xFFFF, flags: 0, queries: 0,
+            uv_animations: [0xFFFF; 4], layer_uv_sets: [3; 4], skin,
         };
         // One names a skin and takes its whole group with those that cover everything; one that names none takes only
         // these, less those with no mask.

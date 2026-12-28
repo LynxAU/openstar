@@ -165,13 +165,16 @@ impl KeyBindings {
         let mut index = Index::new();
         let mut mask = MOD_SHIFT | MOD_CTRL | MOD_ALT;
         for a in &self.list {
-            let infos = self.slot_info.get(&a.name.to_lowercase());
+            let name = a.name.to_lowercase();
+            let infos = self.slot_info.get(&name);
+            let columned = self.columned.borrow().contains(&name);
             for slot in 0..BINDING_SLOTS {
                 let Some(k) = self.key(&a.name, slot) else { break };
                 if k.device == 0 {
                     continue;
                 }
                 let info = infos.and_then(|i| i.get(slot)).copied().unwrap_or_default();
+                let info = if columned { info.in_column(slot) } else { info };
                 let entry = Entry { action: a.id, event: info.event, mask: info.mask, value: info.value };
                 index.entry((k.device, k.code, k.modifiers, group_of(a.id))).or_default().push(entry);
                 if a.id == ACTION_SPRINT_MODIFIER && k.device == DEVICE_KEYBOARD {

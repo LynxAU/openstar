@@ -212,7 +212,12 @@ Each sequence playing has a class, a `ModelBonePriority.BoneSetID`:
 - an action's comes from its M3 record's region (`u16@6`, `FUN_14046c8e0`): `[9,3,17,19,21,22,24,26]` when the model
   has the very sequence asked for, `[13,12,18,20,21,23,25,27]` for a fallback. Region 0 is the whole body, 1 the upper
   body, in every sequence of the human male body;
-- the legs' (channel 0) is 1 standing and 2 moving or in the air (`FUN_14046cdc0`).
+- the legs' (channel 0) is 1 standing and 2 moving or in the air (`FUN_14046cdc0`). It goes by what the legs do, not by the
+  sequence a weapon has for it (`ModelSequenceByWeapon`: 1313 for a Medic's 7673): a landing into a run is 2, one to a
+  stand 1. So under an upper body cast (20 on the legs) the first shows on the legs, and the second only once the cast's
+  sequence is over: a Medic who casts Urgency (1291, 1200 ms) in a jump and stands sees the end of the landing
+  (1312, 1366 ms). **PROVISIONAL**: that the weapon's sequence does not
+  count, and the class of the landing to a stand; neither compared with the real client.
 
 `Priority` for (class, `BoneID`) holds for that `ModelBone` and everything under it until another listed bone;
 `BoneID` 0 is the rest (`FUN_14030dbb0`, `FUN_1402eb270`). So an upper body cast (class 3: 20, 40 from the spine up)
@@ -919,8 +924,25 @@ stands in for the point in 5 has the cast's yaw alone (`0x14054432c`). With `0x8
 more than 1e-5 apart in x or z. An anchored effect also gets a turn and position, the cast's, but they stand in for the
 point only (below), so `0x400` does nothing for it.
 
-Openstar (`cast_anim.rs` `world_place`) turns by the yaw without the half turn. **PROVISIONAL**: whether the rows at
+The unit's turn in 4 needs no half turn: its +Z is the way the unit faces already. The missiles tell
+([spell-visuals-and-beams.md](spell-visuals-and-beams.md) §6.4.1): the ground's normal × the X axis at `unit + 0x11b0` has to
+be negated to give the facing, so that X axis is the unit's left and Z = X × Y its facing.
+
+Openstar (`cast_anim.rs` `world_place`) does the same: a yaw of 0 faces −Z there, so 1 to 4 turn by the yaw and half a turn, and 5
+by the yaw alone. Until 2026-12-27 it left the half turn out, and the field of the Medic's Annihilation
+(`Spell4` 41624, `stageFlags & 0x200`) lay behind the caster, outside its telegraphs. **PROVISIONAL**: whether the rows at
 `unit + 0x11b0` hold the unit's size too is not traced, and they are taken as a turn alone.
+
+**On a channel's pulses.** Nothing moves what is laid at a recorded position (§6.3), but each pulse is a Go of the same
+cast, and its `positions_a` can have the units where they stand by then ([telegraphs.md](telegraphs.md) §1). To play the
+stage 2 row again with each would then lay a Medic's field every 500 ms, turning and walking with the caster. `[data]`
+The rows at a recorded position that a pulsing channel lays for a time of their own are three, and each has the
+channel's whole time: 42389 and 42390 of 41624 (3000 ms) and the laser of 48399 (3500 ms). So one is meant for the whole
+channel, and Openstar (`spell_visual.rs` `still_laid`) leaves a row out while the one an earlier pulse laid still lasts,
+which for one kept for as long as the cast (`VisualEffect.flags & 4`) is always. A row of duration 0 plays with each
+pulse. **PROVISIONAL**: what in the client keeps it to one, or in its place, was not read: whether `FUN_140541130` or
+`FUN_140543630` leaves the row out, or whether `FUN_14054dd00` keeps the first position recorded for a unit, so that the
+copies lie on each other.
 
 ### 6.2 The placement (`FUN_14071e3f0`)
 

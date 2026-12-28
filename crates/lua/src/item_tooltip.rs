@@ -700,6 +700,19 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
             format!("[{}]", crate::weasel::plain_name(d.text(i.name_text)))
         }))
     });
+    // 0x140419480: the classes of `Item2.classRequired`, none for an item any class may use; nil for no item.
+    // **PROVISIONAL**: not read. The stock Costumes addon takes the length and each entry's `idClassReq`, a class id; what
+    // else an entry has is not known.
+    m.add_function("GetRequiredClass", |lua, this: Value| {
+        let Some(mask) = with_def(lua, &this, None, |_, i| Some(i.class_required)) else { return Ok(None) };
+        let list = lua.create_table()?;
+        for class in bits(mask).map(|b| b + 1) {
+            let entry = lua.create_table()?;
+            entry.set("idClassReq", class)?;
+            list.raw_push(entry)?;
+        }
+        Ok(Some(list))
+    });
     // 0x14041cad0: nil for anything but one of the player's items. PROVISIONAL: the trade checks it makes were not
     // traced; an item is taken to be tradeable while it is neither bound nor marked as not for trade.
     m.add_function("IsAlwaysTradeable", |lua, this: Value| {

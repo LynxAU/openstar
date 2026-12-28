@@ -17,8 +17,8 @@
 //! emitter that its particles wrap in, their positions kept relative to it.
 //!
 //! Not simulated yet: emitter kind 1 (`FUN_140319e40`), force fields (header slot `0x308`), the world's wind, the
-//! ground snap, the LOD and particle quality scale on the spawn rate, the base acceleration (object `+0x70`) and the
-//! depth sort, which needs the camera.
+//! ground snap, the LOD scale on the spawn rate, the base acceleration (object `+0x70`) and the depth sort, which needs
+//! the camera. The particle scale on the spawn rate is the host's to set ([`EmitterSim::amount`]).
 
 use std::f32::consts::TAU;
 
@@ -170,6 +170,13 @@ impl Space {
         let put = |p: Option<Vec3>| Some(self.from_world.transform_point3(p?));
         Trail { points: trail.points.map(put), center: put(trail.center) }
     }
+}
+
+/// The axes in the world that a quad of `orientation` 3 or 4 is turned in and lies in the XY plane of
+/// (`ParticleGPUVS`, `spec/rules/particles.md` §9.2 step 3): the world's own with 3 (constants `[4..6]`, the view alone),
+/// those of the emitter's `bone` with 4 (`[16..18]`). The other orientations do not read them.
+pub(crate) fn quad_axes(orientation: u8, bone: Mat3) -> Mat3 {
+    if orientation == 4 { bone } else { Mat3::IDENTITY }
 }
 
 /// What the host gives the emitter each frame. The places are in the effect's [`Space`].
@@ -458,6 +465,8 @@ pub struct EmitterSim {
     /// The space the particles live in and the size of the bone, as last updated.
     space: Space,
     scale: f32,
+    /// That bone's matrix in the world, its place left out.
+    bone: Mat3,
     /// The particles' acceleration as last updated (object `+0x3B0`).
     acceleration: Vec3,
     /// The target point as last updated (object `+0x3C0`).
@@ -467,6 +476,9 @@ pub struct EmitterSim {
     /// Whether its model was stopped: it spawns no more, and its particles live out their lives
     /// (`spec/rules/spell-visuals-and-beams.md` §6.10).
     stopped: bool,
+    /// What the spawn accumulator's gain is multiplied by: `particle.envParticleScale` for the weather's emitters
+    /// (`DAT_140c42610`, §7.1 step 2), 1 for every other. The host sets it.
+    pub amount: f32,
 }
 
 /// The velocity an environment emitter's particles all share (object `+0x550`): it holds a while, then turns into a
@@ -529,10 +541,12 @@ impl EmitterSim {
             place: None,
             space: Space::WORLD,
             scale: 1.0,
+            bone: Mat3::IDENTITY,
             acceleration: Vec3::ZERO,
             target: Vec3::ZERO,
             drift: Drift::default(),
             stopped: false,
+            amount: 1.0,
         })
     }
 
@@ -637,6 +651,7 @@ impl EmitterSim {
         let at = At::of(frame);
         let p = Params::sample(emitter, at);
         (self.space, self.scale) = (frame.space, frame.scale);
+        self.bone = Mat3::from_mat4(frame.space.to_world * frame.bone);
         let place = frame.space.to_world.transform_point3(frame.bone.w_axis.truncate());
         let moved = self.place.map_or(Vec3::ZERO, |was| place - was);
         self.place = Some(place);
@@ -756,8 +771,9 @@ impl EmitterSim {
         } else {
             self.rng.randi(p.interval[0], p.interval[1]).max(1)
         };
-        // PROVISIONAL: the LOD and particle quality scale (DAT_140c42510..DAT_140c42610) is taken as 1.
-        self.accumulator += dt as f32 / interval as f32;
+        // The client scales the gain alone: a burst keeps its size and the cap its number. PROVISIONAL: the LOD scale
+        // (DAT_140c42510) is taken as 1.
+        self.accumulator += dt as f32 / interval as f32 * self.amount;
         let whole = self.accumulator.floor();
         self.accumulator -= whole;
         let mut count = self.rng.randi(p.burst[0], p.burst[1]).saturating_mul(whole as u32);
@@ -1491,7 +1507,10 @@ impl FxModel {
                         let normal_map = lit_by_map.then(|| texture(usize::from(e.textures[2]))).flatten();
                         let texture = texture(usize::from(e.texture));
                         let (particles, scale) = (sim.placed(), sim.scale);
-                        Some(FxDraw::Particles(ParticleDraw { look, scale, tint, particles, texture, normal_map }.into()))
+                        let axes = quad_axes(e.orientation, sim.bone);
+                        Some(FxDraw::Particles(
+                            ParticleDraw { look, scale, axes, tint, particles, texture, normal_map }.into(),
+                        ))
                     }
                     FxSim::Ribbon(sim) => Some(FxDraw::Ribbon(Box::new(RibbonDraw {
                         strip: sim.strip(effect, at)?,
@@ -3139,6 +3158,27 @@ mod tests {
     }
 
     #[test]
+    fn quads_in_a_plane_lie_by_the_bone_or_the_world() {
+        // A bone turned a quarter about Y and shrunk, on a model turned another and grown.
+        let quarter = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let (bind, world) = (quarter * Mat4::from_scale(Vec3::splat(0.5)), quarter * Mat4::from_scale(Vec3::splat(4.0)));
+        for mode in 0..3 {
+            let axes = |orientation| {
+                let mut e = fountain(1, 10, 1000);
+                e.orientation = orientation;
+                let mut fx = effect(e);
+                fx.mode = mode;
+                let fx = model_with(fx, bind);
+                drawn(&fx, &mut fx.sims(1), 0, 3, world).axes
+            };
+            // Half a turn and twice the size, whichever space the particles live in.
+            let by_bone = Mat3::from_diagonal(Vec3::new(-2.0, 2.0, -2.0));
+            assert!(axes(4).abs_diff_eq(by_bone, 1e-4), "mode {mode}: {}", axes(4));
+            assert_eq!(axes(3), Mat3::IDENTITY, "mode {mode}");
+        }
+    }
+
+    #[test]
     fn a_bone_without_size_draws_nothing_wrong() {
         let mut fx = effect(fountain(1, 10, 1000));
         fx.mode = 0;
@@ -3176,6 +3216,28 @@ mod tests {
         e.speed_curve.positions[0] = vec![(0, 0.0)];
         e.speed_curve.values[0] = vec![(0, 0.0)];
         effect(e)
+    }
+
+    #[test]
+    fn the_particle_scale_slows_the_spawning_and_keeps_the_bursts_and_the_cap() {
+        // The live particles after each of ten frames of 100 ms, of an emitter that spawns 20 every 100 ms.
+        let run = |amount: f32, max: u32| {
+            let mut e = fountain(20, 100, 30_000);
+            e.max_particles = vec![(0, max)];
+            let fx = effect(e);
+            let mut sim = EmitterSim::new(&fx, 3).unwrap();
+            sim.amount = amount;
+            (1..=10).map(|i| {
+                sim.update(&fx, &frame(i * 100, 100));
+                sim.particles().len()
+            }).collect::<Vec<_>>()
+        };
+        let whole = run(1.0, 1000);
+        assert_eq!(whole, (1..=10).map(|i| 20 * i).collect::<Vec<_>>());
+        // At a quarter a burst is due every fourth frame, and is of 20 all the same.
+        assert_eq!(run(0.25, 1000), [0, 0, 0, 20, 20, 20, 20, 40, 40, 40]);
+        // The cap on the live particles is not scaled.
+        assert_eq!(run(0.25, 30).last(), Some(&30));
     }
 
     fn at_place(place: Vec3, time_ms: u32, dt_ms: u32) -> Frame<'static> {
@@ -3310,7 +3372,7 @@ mod tests {
         let submesh = Submesh {
             start_index: 0, index_count: 3, start_vertex: 0, vertex_count: 3, material: Some(0), group_id: -1,
             anatomy_id: 0, geoset_id: 0xFFFF, flags: 0, queries: 0, uv_animations: [0xFFFF; 4], field_18: 0,
-            layer_uv_sets: [3; 4], skin: None,
+            layer_uv_sets: [3; 4], skin: None, over_part: false, part_rank: 0,
         };
         let mut model = Model {
             submeshes: vec![submesh],

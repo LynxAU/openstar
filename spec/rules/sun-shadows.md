@@ -1,7 +1,7 @@
 ---
 title: Sun shadows: the shadow map, what casts into it, how the light pass reads it, and the shadows baked into the map
 status: derived
-date: 2026-12-23
+date: 2026-12-27
 client_functions:
   - FUN_14036f190
   - FUN_14036e3a0
@@ -156,7 +156,7 @@ light, over the box of the model's stand (sequence 150), half a unit larger each
 **With `draw.shadows` off the world's units have it** `[capture]`: in pictures of the client of 2026-12-27 with the
 variable false (world 22, near -2610 -744 -4057), a soft dark patch lies on the ground under the player's mount, a creature
 and a bundle the server put there. The ground under the mount has a mean colour of (13, 27, 21), beside it (31, 65, 42). The
-units are dark too: the bundle is (31, 38, 33) where Openstar, which leaves the sun on it, has (97, 83, 55), and a creature's
+units looked dark too, though not checked for a cloud over them (§7): the bundle is (31, 38, 33) where Openstar, which leaves the sun on it, has (97, 83, 55), and a creature's
 yellow cap (76, 86, 50) against (149, 130, 66). The decal's box holds the unit's own pixels as well, so what it takes from the
 baked sunlight would be taken from the unit. **PROVISIONAL**: that this is the cause was not traced.
 
@@ -170,6 +170,14 @@ Captures of world 1346 (flat grass) show the shadow at the screen angle the fixe
 the minimap, under a blue night sky and under an orange one: behind and to the right of a character seen toward the
 north-north-west, and straight to the right of one seen toward the north-east. It starts away from the feet, and its
 edges are as soft. The server's time of day in those captures is not known.
+
+**What `draw.shadows` changes of the ground** `[capture]`: five pictures of the client of 2026-12-27 on a wooded slope (world 22,
+(-2610.4, -744.1, -4056.97), 12:20 to 12:30, `lod.shadowMapSize` 1024). The same ground is (40, 108, 66) in one with the shadows
+off and (26, 73, 52) in the one with them on, but also (27, 75, 52) in another with them **off**. Between those last two, alike
+but for the setting, the ground differs only where a unit's own shadow falls; the shades of the hill and the trees are the
+baked ones either way, as §5 has them. What darkens the whole slope is a **cloud** passing over it (`clouds.md` §4): it goes on
+past the 22.6 units the map reaches. Openstar with the shadows off gives (40, 109, 66) there without the clouds and (25, 72, 51)
+with one over it. Compare pictures for a setting only when the same cloud, or none, is over both: the far slope tells.
 
 ## 8. In Openstar
 

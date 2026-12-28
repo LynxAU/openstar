@@ -70,7 +70,7 @@ This document specifies how the unmodified WildStar client executes, reports, re
 
 All rules are derived from read-only inspection of `WildStar64.exe` (Build 16042) and the client's binary `.tbl` tables. Confidence tags follow [README.md](README.md#1-confidence-marks--provenance-boundary).
 
-**In Openstar**: the evade dash and the knockdown break (§3.4) are built, and other units move by `0x0638`. The spell effects that move the player themselves (`effectType 3` and `142`: §2, §3.1 to §3.3) are not.
+**In Openstar**: the evade dash and the knockdown break (§3.4) are built, and other units move by `0x0638`. So are the spell effects that move the player themselves (`effectType 3` and `142`: §2, §3.1 to §3.3): `openstar-rules` `forced_move` (the rows, destinations, facings and launches), `openstar-lua` `forced_move` (which effects of a cast move the player) and the client's `forced_move.rs` (the sweep and the way) with `play/forced.rs` (the player on it, and the `0x0637` batches). `0x0638` is ignored for the unit the client controls (§1.2). What is not known of them is in §3.5.
 
 ---
 
@@ -331,6 +331,21 @@ not seen on the real client. The speeds, the states and the break's start from r
 
 **In Openstar**: `openstar-rules` `dash` (directions, spells, speeds, bits), `openstar-lua` `dash` (the checks, events and
 requests), `play/dash.rs` and `play.rs` in the client; the headless `dash` command. A spaceship's dashes are not built.
+
+### 3.5 What Openstar Assumes of Them `[unproven]`
+
+**PROVISIONAL**, each until it is read in the binary or seen on the real client:
+
+- **The sweep (`FUN_1407bbc40`, §3.1).** It goes up by the clearance, across, and down. What the gravity and the two slope cosines do in it is not read. Openstar lets ground that would hold the unit (the cosines as the walk's static and kinetic friction) turn the way up along it, with the same distance across; steeper ground, and a wall higher than the clearance, stops it. It does not slide along a wall. The way down ends at the height the straight line to the destination has there: a blink off a ledge or down a hill ends in the air and falls. On ground too steep to stand on it goes on down to the foot of it.
+- **The path (`FUN_1407bbf40`, §3.2).** Steps of 1/60 s and at most 0.5 m. An arc slides along what it meets. Without an arc it goes over the ground by the same sweep and falls at 32 m/s² where the ground drops away. Position keys within 1 cm of the line between their neighbours are left out. Mid-arc the state is `0x40`, off the ground without an arc `0x4`.
+- **The key times** start at the clock's now, not at the `SetTime` (now + 2 intervals) the batch begins with.
+- **The destination.** The anchor's radii are trimmed only when the anchor is nearer than the distance; a trim longer than the way leaves the unit where it is. A cast with no target (0) goes by the unit itself.
+- **The delay** is `SpellEffectInfo.delay_ms`, counted from the message; the move is made even if the cast is over by then.
+- **The camera** keeps its direction through a move that turns the unit.
+- **A launch (`FUN_1403a0670`, §3.3)** is not swept: the flight meets what is in its way. No double jump is possible after it.
+- **The vector slide (§2.4)** is level. Mode 1 goes along the caster's facing. The origin is the caster whatever `dataBits02` says. A pull does not go past the origin.
+- **A destination in a map tile that is not loaded** moves nothing.
+- **The landing** ([locomotion.md](locomotion.md) §5). A blink leaves the jump flag (state `0x40`) and the time in the air alone, as its batch has no state: one begun in a jump falls on in the jump and lands out of it, one that leaves the ground lands like a fall (state `0x8` after 0.5 s, no landing before that). A path begun in a jump has `0x40` beside its `0x4`. A launch counts as a jump.
 
 ---
 

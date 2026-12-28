@@ -2,15 +2,18 @@
 //! and the `Game.Costume` object (`FUN_14073f5c0` and the methods at `0x140c5f200`), 0x0257 CostumeSaveResult, and
 //! `Costume.is`.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::costume::{CostumeTables, DyeRampRow};
 use openstar_lua::openstar_rules::{FormulaRow, Formulas};
+use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
-    AnyMessage, CostumeList, CostumeRecord, CostumeSaveRequest, CostumeSaveResult, CostumeSlotEntry, CostumeUpdate,
-    CostumeUnlockedItemsSnapshot, ItemAdd, ItemLocation, ItemRecord, RegisterUnitKind20, RegisterUnitKindBody,
-    RegisterWorldUnit, RewardProperties, RewardPropertyEntry,
+    AccountCurrencyEntry, AccountCurrencyList, AnyMessage, CharacterInitialize, CostumeForgetUnlockedItem,
+    CostumeItemUnlockSingleResult, CostumeList, CostumeRecord, CostumeSaveRequest, CostumeSaveResult, CostumeSlotEntry,
+    CostumeUnlockItemFromInventory, CostumeUnlockedItemsSnapshot, CostumeUpdate, ItemAdd, ItemLocation, ItemRecord,
+    RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, RewardProperties, RewardPropertyEntry,
 };
 use openstar_lua::{ClientRequest, CostumeLib, CostumesLib, Item2Row, ItemData, ItemKindRow, LuaRuntime, Units};
 
@@ -252,6 +255,25 @@ fn visibility_and_equality_follow_the_working_copy() {
 }
 
 #[test]
+fn a_picked_item_shows() {
+    let (rt, units) = runtime(true);
+    send_records(&units);
+    units.apply(&AnyMessage::CostumeUnlockedItemsSnapshot(CostumeUnlockedItemsSnapshot { item_ids: vec![CHEST, LEGS] }));
+    // A costume the server has sent nothing of shows every slot and has no changes.
+    rt.eval("t", "n = CostumesLib.GetCostume(2)").unwrap();
+    assert_eq!(eval(&rt, "return n:IsSlotVisible(1), n:IsSlotVisible(6), n:IsSlotVisible(20), n:GetSlotItem(1), n:HasChanges()"),
+        "Boolean(true) Boolean(true) Boolean(true) Nil Boolean(false)");
+    // Picking the legs shows their hidden slot; emptying the slot leaves it shown, and discarding hides it again.
+    rt.eval("t", "c = CostumesLib.GetCostume(1)").unwrap();
+    assert_eq!(eval(&rt, &format!("return c:IsSlotVisible(2), c:SetSlotItem(2, {LEGS}), c:IsSlotVisible(2)")),
+        "Boolean(false) Boolean(true) Boolean(true)");
+    assert_eq!(eval(&rt, "return c:SetSlotItem(2, -1), c:IsSlotVisible(2), c:DiscardChanges(), c:IsSlotVisible(2)"),
+        "Boolean(true) Boolean(true) Boolean(true) Boolean(false)");
+    // An item that is refused changes nothing.
+    assert_eq!(eval(&rt, &format!("return c:SetSlotItem(2, {CHEST}), c:IsSlotVisible(2)")), "Boolean(false) Boolean(false)");
+}
+
+#[test]
 fn set_slot_item_needs_the_slot_and_the_unlock() {
     let (rt, units) = runtime(true);
     send_records(&units);
@@ -401,4 +423,157 @@ mod gamelib_dyes {
         assert!(rt.eval("t", "GameLib.GetDyeCost(Chest, 7, 0, 0)").is_err());
         assert!(rt.eval("t", "GameLib.GetDyeCost(Chest, 'x', 0, 0)").is_err());
     }
+}
+
+struct Files;
+
+impl UiFiles for Files {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        let form = r#"<Forms>
+          <Form Class="Window" Name="Main" LAnchorPoint="0" TAnchorPoint="0" RAnchorPoint="1" BAnchorPoint="1">
+            <Control Class="ActionConfirmButton" Name="Confirm" ButtonType="PushButton" LAnchorOffset="10"
+                     TAnchorOffset="10" RAnchorOffset="50" BAnchorOffset="50"/>
+          </Form>
+        </Forms>"#;
+        path.eq_ignore_ascii_case("UI/Test/Test.xml").then(|| form.into())
+    }
+    fn list(&self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// An `ActionConfirmButton` on the screen, and a log of the results the costume events told of.
+struct Button {
+    rt: LuaRuntime,
+    tree: Rc<RefCell<WindowTree>>,
+}
+
+impl Button {
+    fn new(mut rt: LuaRuntime) -> Button {
+        rt.register(openstar_lua::ItemLib).unwrap();
+        rt.register(openstar_lua::GameLib::new(Rc::default())).unwrap();
+        let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
+        let res = Rc::new(RefCell::new(UiResources::empty()));
+        rt.attach_ui(Rc::clone(&tree), Rc::clone(&res), Rc::new(Files));
+        let script = br#"
+            require 'GameLib'
+            require 'Item'
+            Log, H = {}, {}
+            function H:OnUnlock(item, eResult) Log[#Log + 1] = item:GetItemId() .. ":" .. eResult end
+            function H:OnForget(item, eResult) Log[#Log + 1] = "forget " .. item:GetItemId() .. ":" .. eResult end
+            function H:OnSave(...) Log[#Log + 1] = "save " .. table.concat({ ... }, " ") end
+            Apollo.RegisterEventHandler("CostumeUnlockResult", "OnUnlock", H)
+            Apollo.RegisterEventHandler("CostumeForgetResult", "OnForget", H)
+            Apollo.RegisterEventHandler("CostumeSaveResult", "OnSave", H)
+            W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Main", nil, H)
+            function Set(strType, ...)
+                W:FindChild("Confirm"):SetActionData(GameLib.CodeEnumConfirmButtonType[strType], ...)
+            end
+        "#;
+        rt.exec("Test", "t.lua", script).unwrap();
+        tree.borrow_mut().set_screen_size(800.0, 600.0);
+        tree.borrow_mut().layout(&res.borrow());
+        Button { rt, tree }
+    }
+
+    /// Runs `code`, which gives the button its action, clicks it and answers the events since the last time.
+    fn click(&self, code: &str) -> String {
+        self.rt.eval("t", code).unwrap();
+        self.tree.borrow_mut().mouse_move(20.0, 20.0);
+        self.tree.borrow_mut().mouse_button(MouseButton::Left, true);
+        self.tree.borrow_mut().mouse_button(MouseButton::Left, false);
+        self.rt.dispatch_ui_events();
+        self.rt.fire_unit_events();
+        let log = eval(&self.rt, "local l = Log Log = {} return table.concat(l, '|')");
+        log.trim_start_matches("String(\"").trim_end_matches("\")").to_owned()
+    }
+}
+
+/// 0x025E with that many credits.
+fn give_credits(units: &Units, credits: u64) {
+    let mut totals = [0; 15];
+    totals[0] = credits;
+    units.apply(&AnyMessage::CharacterInitialize(CharacterInitialize { currency_totals: totals, ..Default::default() }));
+    // It also asks for the key sets.
+    units.drain_requests();
+}
+
+#[test]
+fn the_unlock_button_asks_for_the_item_at_its_place() {
+    let (rt, units) = runtime(false);
+    let button = Button::new(rt);
+    units.apply(&item(3, HAT, 1, 5, 0));
+    units.drain_requests();
+    let hat = "Set('UnlockCostumeItem', Item.GetItemFromInventoryLoc(0x105):GetInventoryId())";
+    // Level 10 at 75 a level: 750 credits.
+    give_credits(&units, 749);
+    assert_eq!((button.click(hat).as_str(), units.drain_requests()), ("12:7", vec![]));
+    give_credits(&units, 750);
+    let asked = CostumeUnlockItemFromInventory { item_location: ItemLocation { location: 1, slot: 5 } };
+    assert_eq!((button.click(hat).as_str(), units.drain_requests()), ("12:10", vec![ClientRequest::CostumeUnlock(asked)]));
+    // Nothing is unlocked until the server says so; then it is not asked for again.
+    assert_eq!(units.costume_unlock_count(), 0);
+    let done = CostumeItemUnlockSingleResult { item_id: HAT, result: 0 };
+    units.apply(&AnyMessage::CostumeItemUnlockSingleResult(done));
+    assert_eq!(units.costume_unlock_count(), 1);
+    assert_eq!((button.click(hat).as_str(), units.drain_requests()), ("12:0|12:1", vec![]));
+    // An empty place.
+    assert_eq!((button.click("Set('UnlockCostumeItem', 0x106)").as_str(), units.drain_requests()), ("", vec![]));
+}
+
+#[test]
+fn the_forget_button_asks_for_an_unlocked_item() {
+    let (rt, units) = runtime(false);
+    let button = Button::new(rt);
+    units.apply(&AnyMessage::CostumeUnlockedItemsSnapshot(CostumeUnlockedItemsSnapshot { item_ids: vec![HAT] }));
+    units.drain_requests();
+    let forget = |id: u32| (button.click(&format!("Set('ForgetCostumeItem', {id})")), units.drain_requests());
+    let asked = ClientRequest::CostumeForget(CostumeForgetUnlockedItem { item_id: HAT });
+    assert_eq!(forget(HAT), ("forget 12:11".into(), vec![asked]));
+    // It stays unlocked until the server says so.
+    assert_eq!(units.costume_unlock_count(), 1);
+    let done = CostumeItemUnlockSingleResult { item_id: HAT, result: 4 };
+    units.apply(&AnyMessage::CostumeItemUnlockSingleResult(done));
+    assert_eq!(units.costume_unlock_count(), 0);
+    assert_eq!(forget(HAT), ("forget 12:4|forget 12:9".into(), vec![]));
+    // The stock addon asks for this before it shows the button.
+    assert_eq!(eval(&button.rt, "return Item.GetDataFromId(12):IsDeprecated()"), "Boolean(false)");
+    // No item at all.
+    assert_eq!(forget(999), (String::new(), vec![]));
+}
+
+#[test]
+fn the_save_button_pays_for_the_changes() {
+    let (rt, units) = runtime(true);
+    let button = Button::new(rt);
+    send_records(&units);
+    let save = |code: &str| (button.click(code), units.drain_requests());
+    let change = "c = CostumesLib.GetCostume(1) c:SetSlotDyes(1, 3, 2, 0) ";
+    let credits = format!("{change} Set('SaveCostumeChanges', c, false)");
+    let tokens = format!("{change} Set('SaveCostumeChanges', c, true)");
+    // 400 credits or 10 Service Tokens (`dye_changes_cost_by_channel_slot_and_level`).
+    give_credits(&units, 399);
+    assert_eq!(save(&credits), ("save 0 0 11".into(), vec![]));
+    assert_eq!(save(&tokens), ("save 0 0 10".into(), vec![]));
+    let asked = |use_service_tokens| {
+        let mut slots: [CostumeSlotEntry; 7] = Default::default();
+        slots[0] = CostumeSlotEntry { item_id: CHEST, dyes: [3, 2, 0] };
+        slots[1].dyes = [4, 0, 0];
+        slots[6].item_id = GUN;
+        vec![ClientRequest::CostumeSave(CostumeSaveRequest {
+            costume_index: 0, costume_scope: 0, costume_guid_or_owner: 0, slots, slot_visibility_mask: 0x7d,
+            use_service_tokens,
+        })]
+    };
+    give_credits(&units, 400);
+    assert_eq!(save(&credits), ("save 0 0 13".into(), asked(false)));
+    let entries = vec![AccountCurrencyEntry { currency_type: 9, amount: 10 }];
+    units.apply(&AnyMessage::AccountCurrencyList(AccountCurrencyList { entries }));
+    assert_eq!(save(&tokens), ("save 0 0 13".into(), asked(true)));
+    // Free changes cost nothing; without any, or without a costume, nothing is asked for.
+    give_credits(&units, 0);
+    let free = "c = CostumesLib.GetCostume(1) c:SetSlotVisible(2, true) Set('SaveCostumeChanges', c, false)";
+    assert_eq!(save(free).0, "save 0 0 13");
+    assert_eq!(save("Set('SaveCostumeChanges', CostumesLib.GetCostume(1), false)"), (String::new(), vec![]));
+    assert_eq!(save("Set('SaveCostumeChanges', nil, false)"), (String::new(), vec![]));
 }

@@ -46,6 +46,12 @@ pub trait TriangleSource {
     /// Append every triangle that may touch `[min, max]` (extra ones are
     /// fine: the mover tests them).
     fn triangles_in_box(&self, min: Vec3, max: Vec3, out: &mut Vec<Triangle>);
+
+    /// The flags of the ground under `at` (the terrain's zone map, unit `+0x1778`): a road, low gravity, ground to be slid
+    /// off. None but on the world's own terrain.
+    fn ground_flags(&self, _at: Vec3) -> u8 {
+        0
+    }
 }
 
 /// A drawn triangle with what it is made of.
@@ -746,6 +752,11 @@ impl TriangleSource for WorldTriangles<'_> {
         terrain_triangles(self.areas, min, max, out);
         self.props.prop_triangles(min, max, false, out);
     }
+
+    fn ground_flags(&self, at: Vec3) -> u8 {
+        let Some((id, tile)) = area::tile_at(at.x, at.z).and_then(|id| Some((id, self.areas.get(&id)?))) else { return 0 };
+        tile.ground_flags(at.x - area::tile_origin(id.0), at.z - area::tile_origin(id.1))
+    }
 }
 
 /// The loaded world as the camera is kept out of it. Its query (`0x4011`, `FUN_1405d0300`) takes the terrain and, in
@@ -1278,6 +1289,98 @@ impl Mover {
         hit.is_some()
     }
 
+    /// How far a spell's forced move from `from` to `to` (both the feet's) gets (`FUN_1407bbc40`,
+    /// `spec/rules/forced-movement.md` §3.1): up by `clearance`, across as far as nothing is in the way, and down again
+    /// onto what is there. `None` when it gets nowhere.
+    ///
+    /// **PROVISIONAL**: the spec has the three parts, and that the gravity and both frictions go into the sweep, but not
+    /// what they do there. Here ground that would hold the unit does not stop the way across, which goes on up along it;
+    /// anything steeper, and a wall higher than the clearance, does. The way down ends at the height the straight way has
+    /// there, in the air where the ground is lower still, and on ground too steep to stand on it goes on to its foot.
+    pub fn reach(&self, from: Vec3, to: Vec3, clearance: f32, world: &impl TriangleSource) -> Option<Vec3> {
+        /// How long a piece of the way is looked at at a time (m): over the top of a climb it goes level again from the
+        /// next one on.
+        const PIECE: f32 = 1.0;
+        /// How far under its feet the ground is that it stands on (m): 0.46 on the steepest that holds a player.
+        const UNDER: f32 = 0.6;
+        const DOWN: f32 = 0.2;
+        let middle = Vec3::Y * self.radius.y;
+        let space_round = |a: Vec3, b: Vec3, margin: f32| {
+            let mut tris = Vec::new();
+            let reach = self.radius + Vec3::splat(margin);
+            world.triangles_in_box(a.min(b) - reach, a.max(b) + reach, &mut tris);
+            self.space(&tris)
+        };
+        let way = to - from;
+        let start = from + middle;
+        let space = space_round(start, start + Vec3::Y * clearance, 0.1);
+        let free = space.push_out(space.to(start));
+        let mut at = space.from(space.sweep_move(free, space.to_dir(Vec3::Y * clearance)).0);
+        let pieces = (way.length() / PIECE).ceil().max(1.0);
+        let step = way / pieces;
+        let mut share = 0.0;
+        for _ in 0..pieces as u32 {
+            // A climb as steep as any that holds rises less than twice its way across.
+            let space = space_round(at, at + step, step.length() * 2.0);
+            let (next, part) = self.climb(&space, space.to(at), step);
+            at = space.from(next);
+            share += part / pieces;
+            if part < 1.0 {
+                break;
+            }
+        }
+        let drop = Vec3::Y * (at.y - (start.y + way.y * share)).max(0.0);
+        let lowest = at.y - drop.y;
+        // Down a steep face it goes across too.
+        let space = space_round(at - drop, at, 0.1 + drop.y);
+        let (mut landed, mut hit) = space.sweep_move(space.to(at), space.to_dir(-drop));
+        // In short pieces: round an edge a long one would go off along its first tangent.
+        for _ in 0..(drop.y / DOWN).ceil() as u32 + MAX_SLIDES as u32 {
+            let p = space.from(landed);
+            // One that hangs on the edge of a wall touches ground that would hold it, and has none under it.
+            let stands = |n: Vec3| {
+                space.friction.holds(space.footing(landed, n, false).y, false)
+                    && floor_under(world, p, self.radius.y + UNDER).is_some()
+            };
+            if p.y - lowest < SKIN || hit.is_some_and(stands) {
+                break;
+            }
+            let (next, met) = space.slide(landed, space.to_dir(Vec3::NEG_Y * (p.y - lowest).min(DOWN)), false);
+            if p.y - space.from(next).y < SKIN {
+                break;
+            }
+            (landed, hit) = (next, met);
+        }
+        let end = space.from(landed) - middle;
+        ((end - from).length() >= way.length() * 1e-4 && end != from).then_some(end)
+    }
+
+    /// Go by `step` from `p`, on up along ground that holds the shape where that is in the way, with the same way across.
+    /// Returns where it ends and how much of the step it made, 1 when nothing stopped it.
+    fn climb(&self, space: &Space, mut p: Vec3, step: Vec3) -> (Vec3, f32) {
+        const TURNS: u32 = 8;
+        let across = horizontal(step).length();
+        let (mut left, mut made) = (step, 0.0);
+        for _ in 0..TURNS {
+            let whole = left.length();
+            let (at, hit) = space.sweep_move(p, space.to_dir(left));
+            let went = (space.from(at) - space.from(p)).length();
+            p = at;
+            let part = if whole > 1e-6 { (went / whole).min(1.0) } else { 1.0 };
+            made += (1.0 - made) * part;
+            let Some(n) = hit else { return (p, 1.0) };
+            let ground = space.footing(p, n, false);
+            if across < 1e-6 || !space.friction.holds(ground.y, false) {
+                return (p, made);
+            }
+            // Over a crest it goes round the edge it touches: laid along the face behind that, it would push into it.
+            let n = space.touch(p, left).filter(|n| space.friction.holds(n.y, false)).unwrap_or(ground);
+            let level = horizontal(step) * (1.0 - made);
+            left = level - Vec3::Y * (n.x * level.x + n.z * level.z) / n.y;
+        }
+        (p, made)
+    }
+
     /// Rise a step, move across, come back down, each a straight sweep to the first hit, as `FUN_1407ba0d0` does: where that
     /// ends and how far it is (m), if `holds` says that what the drop lands on, by its normal, holds the shape.
     fn step_from(&self, space: &Space, start: Vec3, wanted_e: Vec3, sliding: bool, holds: impl Fn(Vec3) -> bool) -> Option<(Vec3, Vec3)> {
@@ -1449,6 +1552,18 @@ impl Space {
             }
         }
         best
+    }
+
+    /// The world normal of the contact a sphere at `p` pushes into the most by moving by `v`: at an edge the rounded one.
+    fn touch(&self, p: Vec3, v: Vec3) -> Option<Vec3> {
+        let dir = self.to_dir(v).normalize_or_zero();
+        let contacts = self.tris.iter().filter(|t| self.meets(p, t)).filter_map(|tri| {
+            let q = closest_on_triangle(p, tri);
+            let d = (p - q).length();
+            (d < 1.0 + 3.0 * SKIN && d > 1e-6).then(|| (p - q) / d)
+        });
+        let most = contacts.min_by(|a, b| dir.dot(*a).total_cmp(&dir.dot(*b)));
+        most.filter(|n| dir.dot(*n) < 0.0).map(|n| self.normal_from(n))
     }
 
     /// The normal of the ground that all the faces a sphere at `p` touches make together, for one that none of them
@@ -1870,6 +1985,8 @@ mod tests {
             material: None,
             group_id: -1,
             anatomy_id: 0,
+            over_part: false,
+            part_rank: 0,
             geoset_id: 0xFFFF,
             flags: 0,
             queries: 0,

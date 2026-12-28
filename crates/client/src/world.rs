@@ -27,7 +27,7 @@ use glam::Vec3;
 use openstar_vfs::area::{self, Area, Prop, TerrainCell};
 use openstar_vfs::m3::Model;
 use openstar_vfs::tbl::Tbl;
-use openstar_vfs::tex::{Levels, Texture};
+use openstar_vfs::tex::Levels;
 use openstar_vfs::FileSystem;
 
 use crate::backdrop;
@@ -182,8 +182,9 @@ pub struct TerrainMesh {
 pub const TILE_MAP_SIDE: usize = area::CELLS_PER_SIDE * area::CELL_MAP_SIDE;
 
 /// A tile's cell maps packed into two [`TILE_MAP_SIDE`]² RGBA8 images, cell
-/// `(x, z)` at texel `(68·x, 68·z)`: the blend maps (cells without one are
-/// black, all layer 0) and the colour maps (cells without one neutral grey).
+/// `(x, z)` at texel `(68·x, 68·z)`: the blend maps with the finer steps their
+/// compression lost added back ([`TerrainCell::blend_detail`]; cells without
+/// one are all layer 0) and the colour maps (cells without one neutral grey).
 pub struct TileMaps {
     pub blend: Vec<u8>,
     pub colour: Vec<u8>,
@@ -192,6 +193,19 @@ pub struct TileMaps {
 /// The colour map's neutral value: the shader doubles it, so 0x80 leaves the
 /// layers as they are.
 const NEUTRAL_COLOUR: [u8; 4] = [0x80, 0x80, 0x80, 0xFF];
+/// The blend of a cell without a map. **PROVISIONAL**: what the client binds for one was not read.
+const FIRST_LAYER: [u8; 4] = [0xFF, 0, 0, 0xFF];
+
+/// Add to a cell's decoded blend map what its detail holds, as `LandPS` adds the two (t8 and t9): the detail's neutral
+/// grey, 15 of 31 and 31 of 63, stands for nothing.
+fn add_blend_detail(blend: &mut [u8], detail: &[u8]) {
+    const SCALE: [f32; 3] = [31.0 / 15.0, 63.0 / 31.0, 31.0 / 15.0];
+    for (texel, fine) in blend.as_chunks_mut::<4>().0.iter_mut().zip(detail.as_chunks::<4>().0) {
+        for ((w, &f), scale) in texel.iter_mut().zip(fine).zip(SCALE) {
+            *w = (f32::from(*w) + f32::from(f) * scale - 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
 
 /// Decode every cell's blend (DXT1) and colour (DXT5) maps into the tile's
 /// atlases. Rows run along Z and columns along X, as the heightmap's do:
@@ -200,7 +214,7 @@ const NEUTRAL_COLOUR: [u8; 4] = [0x80, 0x80, 0x80, 0xFF];
 /// (`blend_channel_mapping`).
 pub fn tile_maps(area: &Area) -> TileMaps {
     let side = TILE_MAP_SIDE;
-    let mut blend = vec![0u8; side * side * 4];
+    let mut blend: Vec<u8> = FIRST_LAYER.repeat(side * side);
     let mut colour: Vec<u8> = NEUTRAL_COLOUR.repeat(side * side);
     let cell_side = area::CELL_MAP_SIDE;
     let place = |atlas: &mut [u8], cell: &TerrainCell, rgba: &[u8]| {
@@ -212,7 +226,11 @@ pub fn tile_maps(area: &Area) -> TileMaps {
     };
     for cell in &area.cells {
         if let Some(raw) = &cell.blend_map {
-            place(&mut blend, cell, &openstar_vfs::tex::decode_blocks(raw, cell_side, cell_side, 13));
+            let mut weights = openstar_vfs::tex::decode_blocks(raw, cell_side, cell_side, 13);
+            if let Some(detail) = &cell.blend_detail {
+                add_blend_detail(&mut weights, &openstar_vfs::tex::decode_blocks(detail, cell_side, cell_side, 13));
+            }
+            place(&mut blend, cell, &weights);
         }
         if let Some(raw) = &cell.colour_map {
             place(&mut colour, cell, &openstar_vfs::tex::decode_blocks(raw, cell_side, cell_side, 15));
@@ -448,22 +466,32 @@ pub struct LoadedTile {
     pub water_tables: Arc<WaterTables>,
 }
 
-/// A `WorldLayer.tbl` row's colour map, read on a streamer thread.
+/// A `WorldLayer.tbl` row with its maps, read on a streamer thread.
 pub struct GroundLayer {
     pub id: u32,
-    /// World units one repeat of the texture covers (`MetersPerTextureTile`).
-    pub meters_per_tile: f32,
-    /// How much of the second of the land's two lighting materials it takes, 0 to 1: the blue of its normal map, which
-    /// `LandPS` adds up by the layers' weights into the G-buffer's mix of the two (o1.z). **PROVISIONAL**: its mean; it is
-    /// the same all over in the maps looked at.
-    pub second_material: f32,
-    /// `None` when the texture is missing (the layer draws white).
+    pub surface: LayerSurface,
+    /// `None` when the texture is missing (the layer draws white). Its alpha is how much it shines, or glows.
     pub colour: Option<Levels>,
+    /// Normal map: x in alpha, y in green, the height in red and in blue the mix of the land's two lighting materials.
+    pub normal: Option<Levels>,
+}
+
+/// What `LandPS` takes from a layer's row beside its maps (`spec/rules/terrain.md` §2).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LayerSurface {
+    /// World units one repeat of the maps covers (`MetersPerTextureTile`).
+    pub meters_per_tile: f32,
+    /// `Projection`: which way its maps lie, 0 on the level, 1 upright along X and 2 upright along Z.
+    pub projection: u32,
+    /// `emissiveGlow`: the colour that glows, and how much of the colour map's alpha does.
+    pub glow: [f32; 4],
+    /// `HeightScale` and `HeightOffset`: how high the normal map's red stands among the cell's other layers.
+    pub height: [f32; 2],
 }
 
 /// The `WorldLayer.tbl` fields the ground uses, by id.
 struct LayerRow {
-    meters_per_tile: f32,
+    surface: LayerSurface,
     colour_map: String,
     normal_map: String,
 }
@@ -473,19 +501,27 @@ fn load_layer_rows(fs: &FileSystem) -> HashMap<u32, LayerRow> {
         log::warn!("world: WorldLayer.tbl unavailable; the ground draws untextured");
         return HashMap::new();
     };
-    let (Some(id), Some(meters), Some(colour), Some(normal)) = (
-        tbl.field_index("ID"),
-        tbl.field_index("MetersPerTextureTile"),
-        tbl.field_index("ColorMapPath"),
-        tbl.field_index("NormalMapPath"),
-    ) else {
+    let columns = [
+        "ID", "MetersPerTextureTile", "ColorMapPath", "NormalMapPath", "Projection", "emissiveGlow", "HeightScale", "HeightOffset",
+    ];
+    let [
+        Some(id), Some(meters), Some(colour), Some(normal), Some(projection), Some(glow), Some(height), Some(offset),
+    ] = columns.map(|c| tbl.field_index(c))
+    else {
         log::warn!("world: WorldLayer.tbl lacks its expected fields");
         return HashMap::new();
     };
     (0..tbl.record_count())
         .map(|r| {
+            // `0xAARRGGBB`, as the clutter's (`spec/rules/clutter.md` §1).
+            let [b, g, red, a] = tbl.get_uint(r, glow).to_le_bytes().map(|c| f32::from(c) / 255.0);
             let row = LayerRow {
-                meters_per_tile: tbl.get_single(r, meters),
+                surface: LayerSurface {
+                    meters_per_tile: tbl.get_single(r, meters),
+                    projection: tbl.get_uint(r, projection),
+                    glow: [red, g, b, a],
+                    height: [tbl.get_single(r, height), tbl.get_single(r, offset)],
+                },
                 colour_map: tbl.get_string(r, colour),
                 normal_map: tbl.get_string(r, normal),
             };
@@ -554,19 +590,16 @@ pub fn ground_at(area: &Area, tile: TileId, x: f32, z: f32) -> Option<[(u32, u8)
 
 /// Read a ground layer's maps.
 fn decode_layer(fs: &FileSystem, id: u32, row: Option<&LayerRow>) -> GroundLayer {
-    let meters_per_tile = row.map_or(0.0, |r| r.meters_per_tile);
-    let colour = row
-        .filter(|r| !r.colour_map.is_empty())
-        .and_then(|r| read_texture(fs, &r.colour_map, &format!("ground layer {id}")));
-    let normal = row.filter(|r| !r.normal_map.is_empty()).and_then(|r| {
-        let bytes = fs.read(&backdrop::qualify(&r.normal_map)).ok()?;
-        openstar_vfs::tex::decode(&bytes).map_err(|e| log::warn!("world: ground normal map {}: {e}", r.normal_map)).ok()
-    });
-    let blue = |t: Texture| {
-        let sum: u64 = t.rgba.iter().skip(2).step_by(4).map(|&b| u64::from(b)).sum();
-        sum as f32 / (255.0 * (t.rgba.len() / 4).max(1) as f32)
+    let map = |path: fn(&LayerRow) -> &String| {
+        let path = row.map(path).filter(|p| !p.is_empty())?;
+        read_texture(fs, path, &format!("ground layer {id}"))
     };
-    GroundLayer { id, meters_per_tile, colour, second_material: normal.map_or(1.0, blue) }
+    GroundLayer {
+        id,
+        surface: row.map_or(LayerSurface::default(), |r| r.surface),
+        colour: map(|r| &r.colour_map),
+        normal: map(|r| &r.normal_map),
+    }
 }
 
 /// The texture at `path` as the data names it, for `what`. `None` when it is missing or fails to decode (logged).
@@ -1582,8 +1615,18 @@ mod tests {
         let texel = |atlas: &[u8], x: usize, z: usize| atlas[(z * TILE_MAP_SIDE + x) * 4..][..4].to_vec();
         assert_eq!(texel(&maps.blend, 2 * 68, 68), [255, 0, 0, 255]);
         assert_eq!(texel(&maps.blend, 2 * 68 + 67, 68 + 67), [255, 0, 0, 255]);
-        assert_eq!(texel(&maps.blend, 2 * 68 - 1, 68), [0, 0, 0, 0]);
+        assert_eq!(texel(&maps.blend, 2 * 68 - 1, 68), FIRST_LAYER);
         assert_eq!(texel(&maps.colour, 0, 0), NEUTRAL_COLOUR);
+    }
+
+    #[test]
+    fn a_blend_maps_detail_gives_back_its_finer_steps() {
+        // Neutral grey as DXT1 has it, 15 of 31 and 31 of 63, changes nothing; a step over it adds two of 255 thirty-firsts.
+        let neutral = [123, 125, 123, 255];
+        let mut blend = vec![115, 0, 255, 255, 115, 40, 0, 0];
+        add_blend_detail(&mut blend, &[neutral, [131, 121, 115, 255]].concat());
+        assert_eq!(blend[..4], [114, 0, 254, 255]);
+        assert_eq!(blend[4..], [131, 31, 0, 0]);
     }
 
     #[test]

@@ -196,7 +196,7 @@ are keyed from 10,000 ms, where their model's first sequence starts `[data]`.
 | Offset | Type | Meaning |
 |---|---|---|
 | `+0x00` | `u8` | **kind**: 0 = CPU emitter (`0x590`-byte object, constructor `FUN_140312ff0`); 1 = a second implementation (`0x5A0` bytes, `FUN_140319e40`), probably the GPU one `[unproven]`; 2 = CPU emitter of **environment particles** (§7.4) |
-| `+0x01` | `u8` | **quad orientation** (§9.2): 0 = facing the camera; 1 = flat in the world's horizontal plane; 2 = upright, turning about the vertical; 3 and 4 = in the emitter's plane `[unproven]` exact frames |
+| `+0x01` | `u8` | **quad orientation** (§9.2): 0 = facing the camera; 1 = flat in the world's horizontal plane; 2 = upright, turning about the vertical; 3 = in the XY plane of the world's axes; 4 = in the XY plane of the bone's |
 | `+0x08` | `u16` | **spawn shape** (§6) |
 | `+0x0A` | `u16` | flags: 1 = spread a burst evenly over the shape (lines and discs) instead of at random; 2 = mesh spawning tests a bounding box; 4 = mesh spawning is limited to the geosets in `+0x0C..+0x18` |
 | `+0x0C..+0x18` | 4 × `u32` | geoset keys for flag 4 |
@@ -476,8 +476,12 @@ Then, when the `+0x50` switch is on:
 2. The interval is drawn, `randi(interval)`; when that is below 1 it is 1, otherwise the client draws it again. The
    accumulator gains `dt / interval`, scaled by the LOD and the particle quality setting (tables at
    `DAT_140c42510..DAT_140c42610`, `[unproven]` values). The table at `DAT_140c42610` is the console variable
-   `particle.envParticleScale` (1.0 by default), applied when the object's byte `+0x426` is 0; that this byte tells the
-   environment particles apart is `[unproven]`.
+   `particle.envParticleScale` (1.0 by default), applied when the object's byte `+0x426` is 0. The scale is on the
+   accumulator's gain, so a burst keeps its `randi(burst)` and the live particles their most; bursts only come further
+   apart. The sky files' snow is thinned by it (`[capture]`, `weather.md` §7). What the byte `+0x426` is and who sets
+   it is `[unproven]`, and with it which other emitters the scale thins (a spell's, a placed prop's). The Options
+   screen calls it "Particle Scale" and says it "Sets the amount of particles to show on campfires and such" (texts
+   630661 and 632506, `[data]`), and offers 1, 0.5, 0.25 and 0.1 (`Options.lua`, `OnParticleScaleRadio`).
 3. Its whole part `w` is taken off, and `randi(burst) × w` particles spawn, cut so that live particles stay at most
    `min(max particles, 1024)`. A spawn budget at object `+0x178` (`-1` = none) stops the burst when it runs out
    `[unproven]` source.
@@ -615,8 +619,7 @@ With `t` = the age in seconds and `a = (total − remaining) / total`:
    1520 `[code]`).
 3. **Quad**: the particle's position goes to view space. The corner is offset by
    `(pivot − corner UV) × scale × size × size curve` along the rotated axes. `scale` is the length of the
-   first row of the bone's matrix (§7.0). The axes depend on the orientation (`+0x01`): the view plane, the world's XZ plane, or
-   the emitter's frame. With velocity alignment (`+0xEC8 & 0x80`) neither the orientation nor the rotation counts: keys
+   first row of the bone's matrix (§7.0). The axes depend on the orientation (`+0x01`), below. With velocity alignment (`+0xEC8 & 0x80`) neither the orientation nor the rotation counts: keys
    `60` to `89` share two variants. The quad lies along the velocity `v` as it runs in view space, depth and all:
    - along: `v̂`, for a corner V above the pivot, `size × size curve × stretch curve × +0x960` long in full, and with
      `0x100` × `speed curve × |v|` as well (constant `[42].x`; without it the speed does not count);
@@ -626,6 +629,30 @@ With `t` = the age in seconds and `a = (total − remaining) / total`:
    `0x200`, else 1. Kind 2 caps the length at the way come, `|v × speed curve × t + ½ × acceleration × t²|`; kind 3 at the
    distance to the target point; kind 4 at both. `[code]` The compiled variants 60, 64, 68 and 72 (keys 60, 120, 180 and
    240), with the constants `0x1403166d8` to `0x1403167a7` write.
+
+   **The orientation's axes** `[code]`, the variants of keys 0, 2, 4, 6 and 8 (twice the orientation; 10 more with
+   rotation 1, 20 more with 2). With `U` and `V` the turned quad's first two columns (step 2, all three rotations), the
+   corner is at `P + (corner.u − pivot.u) × size × U' + (pivot.v − corner.v) × size × V'`:
+
+   | Orientation | `U'`, `V'` in view space | Constants |
+   |---|---|---|
+   | 0, facing the camera | `U`, `V` themselves | |
+   | 1, flat | the turned quad laid down (its up toward −Z) through the matrix that also takes the particle's place to the view, each made unit | `cb0[7..9]` |
+   | 2, upright | across from the camera's direction, up the vertical | `cb0[13..15]`, then `cb0[4..6]` |
+   | 3 | `U`, `V` through a matrix taken as a pure turn (not made unit again) | `cb0[4..6]` |
+   | 4 | `U`, `V` through a matrix with a size, each made unit | `cb0[16..18]` |
+
+   So neither 3 nor 4 faces the camera: the quad lies in the XY plane of a frame that stays put when the camera turns.
+   Which frame follows from the other variants. `cb0[13..15]` takes the particles' space to the world, as key 4 goes
+   through it and then `cb0[4..6]` to the view: `[4..6]` is the view's turn, so 3 lies by the **world's** axes. `[7..9]` is the
+   particles' space to the view. What is left for `[16..18]` is the other matrix the draw is given (§7.0), the
+   **bone's**, taken to the view. **PROVISIONAL**: the write of `[16..18]` in `FUN_140315e90` was not read; the data agrees.
+
+   `[data]` Of the 18530 emitters under `Art\FX`, 33 have orientation 3 and 267 have 4, 19 of them velocity-aligned, which makes the
+   orientation not count. `RingUp_Revolver_noLensflare_GRN.m3` and `RingFlat_Revolver_noLensflare_GRN.m3`, the same ring standing
+   and lying, differ in 4 and 1. The green field of the Medic's Annihilation (`Spell4` 41624,
+   `Field_GridFlashingSquares_14ml_6mw_GRN.m3`) is squares of orientation 4, rotation 1 and a fixed X angle of π/2: they lie on
+   the ground in rows along the way the caster faced.
 4. **Colour**: `lerp(colour A(a), colour B(a), colour mix)`; **alpha**: `opacity(a) × the effect's opacity`
    (object `+0x418`, `+0x20`).
 5. **Pulse** (`+0x858`): `p = 1 − |2 × frac(age ms / period) − 1|`, `lerp(+0x864, +0x868, p)` multiplies the size (1) or
@@ -648,7 +675,9 @@ With `t` = the age in seconds and `a = (total − remaining) / total`:
      axis (keys 1501, 1510, 1520);
    - velocity-aligned: the tangent is the across axis, the normal `across × v̂`, on the camera's side (key 1581);
    - flat (orientation 1): rows again, the first and second of the view's turn × the quad's (key 1502);
-   - upright (2): the quad's true normal, and `cos × across − sin × up` (key 1504).
+   - upright (2): the quad's true normal, and `cos × across − sin × up` (key 1504);
+   - in a plane (3 and 4): `M`'s first and last rows through the orientation's matrix, not made unit (keys 1506, 1508, 1516
+     and 1518). Two emitters of 4 are lit, none of 3 `[data]`.
 
 ### 9.3 Pixel shader (`ParticlePS`, base variants)
 
@@ -709,19 +738,21 @@ The snow of the Landing Site (`Snow_HeavyDirectional_WTE.m3`, world 426 at 4126.
 client with the same field of view (`camera.fovY` 120) at the same place: the flakes (lighting 2, normal map
 `Normal\Snow_Clump_01.tex`, unlit share 0.5) are grey-blue and shaded there. The brightest pixel of the spots larger than 60 pixels, dots
 included, is (117, 137, 203) in the median; Openstar's was (167, 179, 237) with unlit flakes and is (128, 160, 232) with
-the light above. Count and size agree (`weather.md` §7).
+the light above. Count and size agree (`weather.md` §7; the client's particle scale was not written down for that
+comparison).
 
 ## 10. Not yet traced
 
 - The device's depth and other states behind `rec+0x20` and `rec+0x24` (vtable `+0x190`, `+0x198`; §11.9 has the
   likely reading).
-- The vertex constants' matrices by name (view, projection, the emitter's frames for orientations 2..4), the SH
+- The vertex constants' matrices by name (view, projection; those of the orientations are inferred, §9.2 step 3), the SH
   block (`FUN_140262d50`; the fog's is in `fog.md` §3), the target point the velocity kinds 3 and 4 measure to (constant
   `[21]`; no model under `Art\FX` has them, Openstar draws them as 1 and 2), the `+0x998` curves, `+0xD78`, the
   water-depth variant.
 - What sets the draw's `+0x2C`, the shadow on lit particles (Openstar takes it as 1). **PROVISIONAL**
-- The flat quads (orientation 1): key 1502 lays the corner's up toward the world's −Z `[code]`; Openstar lays it toward +Z,
-  which mirrors them.
+- The flat quads (orientation 1): key 1502 lays the corner's up toward −Z `[code]`; Openstar lays it toward +Z,
+  which mirrors them. The −Z is that of the particles' space (`cb0[7..9]`, §9.2 step 3), not the world's, where Openstar takes
+  the world's: the 381 emitters of modes 0 and 1 `[data]` go with their bone's or model's turn in the client.
 - The base acceleration (object `+0x70`) and the inherit-motion inputs.
 - In the vertex shader: which way the corner UV's V runs on the screen (taken as down).
 - Emitter kind 1 (`FUN_140319e40`).
