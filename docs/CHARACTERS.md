@@ -257,7 +257,8 @@ the units' behaviour are in the GitHub issues.
 - **Mordesh male, shoulders**: seen to cull wrongly while the figure turned (back faces or winding). Materials are culled
   by their own two-sided flag; whether that cured it was not checked on a turning figure.
 - **The costume windows' figures** are drawn from the colour atlas alone, lit from vertex normals by a stand-in light
-  (`scene.rs` `LayeredMaterials::None`). The PreGame stage's and the world's go through their materials' layers
+  (`scene.rs` `LayeredMaterials::None`). A model's texture in no substitution slot is its own there too and not the
+  atlas's (`is_own_texture`): the glass of `AMR_Raid_Medic_002_Head`, all of `Mannequin_000`. The PreGame stage's and the world's go through their materials' layers
   (`CharacterAtlas`), with their normal maps, gloss, glow and lighting ids, and are lit by the sky and the models' lights
   around them (`spec/rules/model-lights.md`).
 - **The Mordesh's glass** (blend 7) is drawn as the client's for the PreGame figures alone (`spec/rules/model-lights.md`

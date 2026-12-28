@@ -3705,17 +3705,14 @@ fn build_mesh(
             }
             continue;
         }
-        let path = material
-            .and_then(|m| m.diffuse_texture())
-            .and_then(|ti| model.textures.get(ti))
-            .map(|t| t.path.as_str());
+        let texture = material.and_then(|m| m.diffuse_texture()).and_then(|ti| model.textures.get(ti));
+        let path = texture.map(|t| t.path.as_str());
 
         // Character models paint from the shared skin atlas (their embedded
-        // textures are dev placeholders); everything else uses its own embedded
-        // texture, skipping dev-placeholder shells.
-        let atlas = atlas_set.and_then(|a| {
-            let slot = material.and_then(|m| m.diffuse_texture()).and_then(|ti| model.textures.get(ti)).and_then(|t| t.slot);
-            match slot {
+        // textures are dev placeholders) but for a texture of their own; everything
+        // else uses its own embedded texture, skipping dev-placeholder shells.
+        let atlas = atlas_set.filter(|_| !texture.is_some_and(is_own_texture)).and_then(|a| {
+            match texture.and_then(|t| t.slot) {
                 Some(ARMOR_COLOUR_SLOT | ARMOR_NORMAL_SLOT) => a.armor.or(a.skin),
                 Some(BOARD_COLOUR_SLOT | BOARD_NORMAL_SLOT) => a.board,
                 _ => a.skin.or(a.armor),
@@ -6026,6 +6023,12 @@ fn is_placeholder_texture(path: &str) -> bool {
     p.contains("/dev/") || p.contains("blank_")
 }
 
+/// Whether a costume model's texture is drawn as it is and not from an atlas of the wearer: it is in no substitution slot
+/// and is real art (the glass of `AMR_Raid_Medic_002_Head`, the whole of `Mannequin_000`).
+fn is_own_texture(texture: &openstar_vfs::m3::TextureRef) -> bool {
+    texture.slot.is_none() && !texture.path.is_empty() && !is_placeholder_texture(&texture.path)
+}
+
 /// Turn an archive-relative asset path (`Art\...\Foo.tex`, backslashes, no
 /// prefix) into a VFS-qualified path (`ClientData://Art/.../Foo.tex`).
 pub(crate) fn qualify_path(path: &str) -> String {
@@ -6238,6 +6241,19 @@ pub(crate) fn texture_barrier(
 mod tests {
     use super::*;
     use openstar_vfs::m3::Animation;
+
+    #[test]
+    fn a_costumes_texture_of_no_slot_is_its_own() {
+        let texture = |slot, path: &str| openstar_vfs::m3::TextureRef {
+            slot, path: path.to_string(), address: Default::default(), density: 1.0,
+        };
+        // The glass of `AMR_Raid_Medic_002_Head`, and the armour beside it, which the atlas paints.
+        assert!(is_own_texture(&texture(None, "Art\\Item\\Armor\\Raid\\Raid_Medic_002_Holo_color.tex")));
+        assert!(!is_own_texture(&texture(Some(ARMOR_COLOUR_SLOT), "Art\\Item\\Armor\\Raid\\Raid_Medic_002_color.tex")));
+        // Fills of the art tools and no map at all stay with the atlas.
+        assert!(!is_own_texture(&texture(None, "Art\\Dev\\BLANK_Grey.tex")));
+        assert!(!is_own_texture(&texture(None, "")));
+    }
 
     #[test]
     fn a_frames_parts_draw_everything_once() {
