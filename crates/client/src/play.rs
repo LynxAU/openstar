@@ -1712,6 +1712,7 @@ impl WorldSession {
         let _scene_span = crate::frame_profile::span("tick: scene");
         let aspect = gfx.aspect();
         if let Some(scene) = gfx.scene_mut() {
+            let span = crate::frame_profile::span("  scene: player");
             scene.set_world_camera(self.camera());
             // The camera looks at the player, and only where that is on the ground's plane counts.
             scene.set_world_focus(self.interest());
@@ -1760,8 +1761,10 @@ impl WorldSession {
             let fighting = self.fighting;
             let offline = self.offline.then_some(fighting);
             // `OPENSTAR_HIDE_UNITS=1` leaves the other units out, to compare captures.
+            drop(span);
             if std::env::var_os("OPENSTAR_HIDE_UNITS").is_none() {
                 let _s = crate::frame_profile::span("tick: units");
+                let span = crate::frame_profile::span("    units: loot");
                 if let Some(units) = units.filter(|_| !self.loading) {
                     units.wait_for_bursts();
                     let (entities, fallbacks) = (&self.entities, &self.fallbacks);
@@ -1773,6 +1776,8 @@ impl WorldSession {
                     let world = WorldTriangles { areas: &self.areas, props: &self.collision };
                     self.loot.sync(units, &mut self.entities, &world, player.map(|p| (p, self.position)));
                 }
+                drop(span);
+                let span = crate::frame_profile::span("    units: entities");
                 self.entities.set_stance(|unit| {
                     let ready = fighting || ready(units, unit, scene.unit_ready(unit, player));
                     stance(units, unit, ready, scene.unit_stance(unit, player))
@@ -1798,6 +1803,8 @@ impl WorldSession {
                 self.bind_props();
                 self.entities.tick();
                 // Each unit's loop, its one-shot and the stand's blend, as the player's figure plays them.
+                drop(span);
+                let span = crate::frame_profile::span("    units: draws");
                 let draws = self.entities.placements().into_iter().map(|mut p| {
                     let ride = units.and_then(|units| ride::Ride::of(units, p.unit, &self.entities, scene));
                     if let Some((ride, units)) = ride.as_ref().zip(units) {
@@ -1851,9 +1858,12 @@ impl WorldSession {
                     }
                 });
                 let draws = draws.collect();
+                drop(span);
+                let _span = crate::frame_profile::span("    units: to scene");
                 scene.set_world_units(draws, &self.transitions);
                 scene.carry_attached();
             }
+            let span = crate::frame_profile::span("  scene: player legs");
             if self.can_strafe.is_none() {
                 self.can_strafe = scene.character_has_sequence(SEQ_STRAFE_LEFT);
                 if self.can_strafe == Some(false) {
@@ -1921,6 +1931,8 @@ impl WorldSession {
                 scene.replay_character_lead_in(&start, &chain);
             }
             self.ride = ride;
+            drop(span);
+            let span = crate::frame_profile::span("  scene: casts");
             let emotes = self.entities.take_emotes();
             let stage = WorldStage {
                 entities: &self.entities,
@@ -2007,6 +2019,8 @@ impl WorldSession {
                     scene.play_actions(&commands, player, bones);
                 }
             }
+            drop(span);
+            let span = crate::frame_profile::span("  scene: sounds, events");
             for sound in self.casts.take_sounds() {
                 let event_ms = match &sound {
                     cast_anim::CastSound::Play(f) => {
@@ -2044,18 +2058,27 @@ impl WorldSession {
                 let footing = at.map_or(Default::default(), |at| self.footing(at, middle));
                 self.sounds.model_event(unit, event, ground, footing);
             }
+            drop(span);
+            let span = crate::frame_profile::span("  scene: telegraphs");
             let draws = self.telegraphs.tick(units.filter(|_| !self.offline), &stage, self.casts.take_demo_step());
             scene.set_telegraphs(draws, self.telegraphs.settings.style);
+            drop(span);
+            let span = crate::frame_profile::span("  scene: effects begun");
             let effects = self.casts.take_effects();
             self.shake.apply(&effects, |e, seed| scene.event_delay_ms(e, seed, player));
             self.spell_fx.apply(effects, |e, seed| scene.event_delay_ms(e, seed, player));
             let missiles = self.casts.take_missiles();
             self.missiles.apply(missiles, |e, seed| scene.event_delay_ms(e, seed, player));
+            drop(span);
             if !self.loading {
                 let CameraPose { eye, up, .. } = self.camera();
+                let span = crate::frame_profile::span("  scene: effects tick");
                 let view = crate::scene::View { eye, up };
                 let fx_stage = FxStage { stage: &stage, scene, view };
+                let part = crate::frame_profile::span("    effects: spells");
                 let (mut particles, mut meshes) = self.spell_fx.tick(dt, &fx_stage);
+                drop(part);
+                let part = crate::frame_profile::span("    effects: marks");
                 if let Some(units) = units {
                     let others: Vec<(u32, Vec3)> = self.entities.positions().map(|(unit, at, _)| (unit, at)).collect();
                     let quiet = self.cutscene.director.quiets_units();
@@ -2064,7 +2087,10 @@ impl WorldSession {
                     particles.extend(sparks);
                     meshes.extend(marks);
                 }
+                drop(part);
+                let part = crate::frame_profile::span("    effects: missiles");
                 let (flying, flying_meshes) = self.missiles.tick(dt, &fx_stage);
+                drop(part);
                 particles.extend(flying);
                 meshes.extend(flying_meshes);
                 if let Some((fx, height)) = self.fx.as_mut() {
@@ -2073,12 +2099,16 @@ impl WorldSession {
                     particles.extend(fx.draws());
                     meshes.extend(fx.mesh_draw());
                 }
+                drop(span);
+                let span = crate::frame_profile::span("  scene: weather");
                 let (skies, over) = self.skies.in_effect();
                 let tables = self.swimming.tables.clone();
                 let motes = self.eye_in().zip(tables.as_ref()).and_then(|(w, tables)| tables.motes_of(w.water_type));
                 let (falling, sky_meshes) = self.weather.tick(dt, view, &skies, over, motes);
                 particles.extend(falling);
                 meshes.extend(sky_meshes);
+                drop(span);
+                let _span = crate::frame_profile::span("  scene: hand over, wind");
                 scene.set_particles(particles);
                 scene.set_effect_meshes(meshes);
                 scene.set_unit_glows(self.spell_fx.take_glows(), player);

@@ -69,6 +69,8 @@ pub const CLUTTER_DENSITY: &str = "lod.clutterDensity";
 pub const CLUTTER_DISTANCE: &str = "lod.clutterDistance";
 pub const LAND_LOD: &str = "lod.landLod";
 pub const PARTICLE_SCALE: &str = "particle.envParticleScale";
+/// How small a prop may show before it is left out, as a share of the screen's height ([`prop_opacity`]).
+pub const PROP_HEIGHT_MIN: &str = "world.propScreenHeightPercentMin";
 
 /// `lod.textureFilter`'s three values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +102,32 @@ pub struct GraphicsSettings {
     pub land_lod: u32,
     /// How much of its particles the weather spawns.
     pub particle_scale: f32,
+    /// `world.propScreenHeightPercentMin` ([`prop_opacity`]).
+    pub prop_height_min: f32,
+}
+
+/// How opaque the scene draws an object of bounding radius `radius` (m) at `distance` (m) from the eye, by its size
+/// on the screen: 0 where it is left out (`FUN_1403640d0`, `spec/rules/prop-culling.md`).
+///
+/// The size is `2 * radius / distance * cot`, `cot` being the projection's Y scale (the cotangent of half the
+/// vertical field of view, scene `+0x514`): the height of the object's sphere in clip space, where the whole screen is
+/// 2. With `percent` the variable's value, `full = percent * 0.01`: at `0.75 * full` and under the object is not
+/// drawn, up to `full` it fades in, and over that it is as it is. So at the default of 4 a prop goes at 1.5% of the
+/// screen's height and is whole at 2%.
+pub fn prop_opacity(radius: f32, distance: f32, cot: f32, percent: f32) -> f32 {
+    let full = percent * 0.01;
+    let none = full * 0.75;
+    if full <= 0.0 || distance <= 1e-3 {
+        return 1.0;
+    }
+    let size = 2.0 * radius / distance * cot;
+    if size <= none {
+        0.0
+    } else if size <= full {
+        (size - none) / (full - none)
+    } else {
+        1.0
+    }
 }
 
 impl Default for GraphicsSettings {
@@ -116,6 +144,7 @@ impl Default for GraphicsSettings {
             clutter: ClutterSettings::default(),
             land_lod: 1,
             particle_scale: 1.0,
+            prop_height_min: 4.0,
         }
     }
 }
@@ -126,6 +155,7 @@ impl GraphicsSettings {
         [
             VIEW_DISTANCE, FAR_FOG_DISTANCE, GAMMA, TEXTURE_FILTER, TEX_LOD_BIAS, TEXTURE_LOD_MIN, RENDER_TARGET_SCALE, SHADOWS,
             SHADOW_MAP_SIZE, COLOR_CORRECTION, FXAA, FXAA_PRESET, CLUTTER_DENSITY, CLUTTER_DISTANCE, LAND_LOD, PARTICLE_SCALE,
+            PROP_HEIGHT_MIN,
         ]
             .iter()
             .any(|n| n.eq_ignore_ascii_case(name))
@@ -170,6 +200,7 @@ impl GraphicsSettings {
             },
             land_lod: num(LAND_LOD, d.land_lod as f32) as u32,
             particle_scale: num(PARTICLE_SCALE, d.particle_scale),
+            prop_height_min: num(PROP_HEIGHT_MIN, d.prop_height_min),
         }
     }
 }
@@ -177,6 +208,20 @@ impl GraphicsSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prop_that_shows_small_is_left_out_and_one_just_over_fades_in() {
+        // The cotangent of half a 60 degree view, a prop of 1 m radius, the default of 4: gone at 3% of clip
+        // height, whole at 4%.
+        let cot = 1.0 / 30f32.to_radians().tan();
+        let at = |size: f32| 2.0 * cot / size;
+        assert_eq!(prop_opacity(1.0, at(0.05), cot, 4.0), 1.0);
+        assert!((prop_opacity(1.0, at(0.035), cot, 4.0) - 0.5).abs() < 1e-3);
+        assert_eq!(prop_opacity(1.0, at(0.0299), cot, 4.0), 0.0);
+        assert_eq!(prop_opacity(1.0, at(0.01), cot, 4.0), 0.0);
+        // 0 turns the test off.
+        assert_eq!(prop_opacity(1.0, 5000.0, cot, 0.0), 1.0);
+    }
 
     #[test]
     fn settings_read_the_options_values() {

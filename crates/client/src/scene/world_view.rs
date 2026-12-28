@@ -83,6 +83,8 @@ pub(super) struct WorldView {
     pool: vk::DescriptorPool,
     /// `lod.viewDistance`: nothing further from the point the camera looks at is drawn but the far land.
     pub(super) view_distance: f32,
+    /// `world.propScreenHeightPercentMin` ([`crate::graphics::prop_opacity`]).
+    pub(super) prop_height_min: f32,
     /// `lod.farFogDistance`: where that ends.
     pub(super) far_distance: f32,
     /// Where the camera looks at.
@@ -193,8 +195,6 @@ pub(super) struct WorldView {
     poses: HashMap<u32, UnitPose>,
     /// The scene time of the last update, and the (unit, model event)s the units' sequences came to since.
     updated_ms: f32,
-    /// The count of [`WorldView::update`]s, by which far units take turns at a new pose ([`pose_every`]).
-    pose_turn: u64,
     /// The last frame's aspect ratio, for [`update`](Self::update) to tell which units are in view.
     aspect: std::cell::Cell<f32>,
     /// The models (by index in `meshes`) the last frame drew, and how many times each was posed, up to
@@ -438,6 +438,10 @@ impl SkinCopy {
 /// body and its pieces are drawn with for it.
 struct UnitPose {
     key: Arc<str>,
+    /// When its animation was last stepped (ms), from where the next step hears its events.
+    stepped_ms: Option<f32>,
+    /// How many of the frames in flight have its pose in their copy of the skin, up to all of them.
+    written: u8,
     /// Where the unit stands, for a creature's billboard bones.
     world: Mat4,
     /// [`UnitDraw::acts`].
@@ -487,29 +491,36 @@ const FIGURE_RADIUS: f32 = 2.0;
 /// How much wider than its culling sphere a unit is still posed, so that what hangs on it (effect models, held
 /// items) and its first frame back in view are right.
 const POSE_MARGIN: f32 = 2.0;
-/// How far off, in its own radii, a unit gets a new pose every frame, and how far every second one; past that every
-/// third ([`pose_every`]).
+/// How far off, in its own radii, a unit gets a new pose every frame, and how far one at [`POSE_MID_MS`]; past that
+/// one at [`POSE_FAR_MS`] ([`pose_every`]).
 const POSE_NEAR: f32 = 15.0;
 const POSE_MID: f32 = 40.0;
+/// How long a unit at a middling distance, a far one and one out of view go on one pose or one step of their
+/// animation (ms): 30, 15 and 10 times a second.
+const POSE_MID_MS: f32 = 33.0;
+const POSE_FAR_MS: f32 = 66.0;
+const STEP_UNSEEN_MS: f32 = 100.0;
 
-/// How many frames a unit of `radius` (m, its culling sphere's) goes on one pose at `distance` (m) from the eye.
+/// How long a unit of `radius` (m, its culling sphere's) goes on one pose at `distance` (m) from the eye, ms; 0 for
+/// a new one every frame.
 ///
 /// A deviation, for the frame rate: in a town the poses of the units in view were the main thread's largest single
-/// piece of work (2.7 ms of 13.9 for 252 units), and most of those units are a few pixels high. One that is far
-/// keeps the pose it has for a frame or two; its animation goes on meanwhile, with its sounds, and anything that
-/// acts (a cast, an emote, a death) is posed every frame wherever it is. `OPENSTAR_POSE_EVERY_FRAME=1` poses all of
-/// them every frame, to compare.
-fn pose_every(radius: f32, distance: f32) -> u64 {
+/// piece of work, 55 µs a figure, and most of those units are a few pixels high. One that is far keeps the pose it
+/// has for a thirtieth or a fifteenth of a second, whatever the frame rate; its animation is stepped with its pose,
+/// and anything that acts (a cast, an emote, a death) is posed every frame wherever it is.
+/// `OPENSTAR_POSE_EVERY_FRAME=1` poses all of them every frame, to compare.
+fn pose_every(radius: f32, distance: f32) -> f32 {
     static ALWAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *ALWAYS.get_or_init(|| std::env::var_os("OPENSTAR_POSE_EVERY_FRAME").is_some()) {
-        return 1;
+        return 0.0;
     }
     match distance / radius.max(1e-3) {
-        d if d <= POSE_NEAR => 1,
-        d if d <= POSE_MID => 2,
-        _ => 3,
+        d if d <= POSE_NEAR => 0.0,
+        d if d <= POSE_MID => POSE_MID_MS,
+        _ => POSE_FAR_MS,
     }
 }
+
 /// How many frames a newly loaded model is posed whether or not it is drawn, so that each frame in flight's copy
 /// of its skin buffer holds a pose before it first shows.
 const FIRST_POSES: u8 = 4;
@@ -540,6 +551,8 @@ fn new_pose(
         death: Vec::new(),
         was_dead: None,
         skin: Vec::new(),
+        stepped_ms: None,
+        written: 0,
         held: None,
         held_since_ms: 0.0,
         weapon: WeaponUse::default(),
@@ -810,6 +823,7 @@ impl Scene {
             def,
             pool,
             view_distance: self.view_distance,
+            prop_height_min: self.prop_height_min,
             far_distance: self.far_distance,
             focus: camera.eye,
             far_land: HashMap::new(),
@@ -875,7 +889,6 @@ impl Scene {
             held: HashMap::new(),
             poses: HashMap::new(),
             updated_ms: 0.0,
-            pose_turn: 0,
             aspect: std::cell::Cell::new(16.0 / 9.0),
             model_seen: std::cell::RefCell::new(Vec::new()),
             model_posed: Vec::new(),
@@ -2154,10 +2167,25 @@ impl WorldView {
         }
         // The props' and the units' models drawn with render states, by item.
         let mut stated: Vec<(usize, Cow<[Option<crate::particles::EffectSubmesh>]>)> = Vec::new();
-        for p in places.props.iter().filter(|p| !off(p.pass())) {
-            if (p.centre - camera.eye).length() - p.radius > far || !frustum.intersects_sphere(p.centre, p.radius) {
-                continue;
-            }
+        // Those in view, the placements of one model side by side: what a draw binds (the mesh's buffers, its
+        // materials, the pipeline) is then bound once for the lot, where placement order had it bound anew for
+        // nearly every prop. Nine in ten of a town's props share their model with another.
+        let cot = 1.0 / (camera.fov_for_aspect(aspect) * 0.5).tan();
+        let mut in_view: Vec<_> = places
+            .props
+            .iter()
+            .filter(|p| !off(p.pass()))
+            .filter(|p| (p.centre - camera.eye).length() - p.radius <= far && frustum.intersects_sphere(p.centre, p.radius))
+            // One that shows too small is left out (`FUN_1403640d0`). **PROVISIONAL**: the client fades those just
+            // over the limit in; here they are whole.
+            .filter(|p| crate::graphics::prop_opacity(p.radius, (p.centre - camera.eye).length(), cot, self.prop_height_min) > 0.0)
+            .collect();
+        // `OPENSTAR_PROPS_AS_PLACED=1` leaves them in the order they were placed, to compare.
+        static AS_PLACED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*AS_PLACED.get_or_init(|| std::env::var_os("OPENSTAR_PROPS_AS_PLACED").is_some()) {
+            in_view.sort_by_key(|p| p.mesh);
+        }
+        for p in in_view {
             seen[p.mesh] = true;
             prop_light.push((items.len(), p.light));
             let states = self.prop_states.get(&p.mesh).filter(|s| !s.2.is_empty());
@@ -2586,7 +2614,6 @@ impl WorldView {
         let mut groups: Vec<PoseGroup> = Vec::new();
         let mut group_of: HashMap<&str, Option<usize>> = HashMap::new();
         let mut fresh_poses = 0usize;
-        self.pose_turn = self.pose_turn.wrapping_add(1);
         for (key, c) in &mut self.characters {
             // A figure with no animator poses nothing, whatever creature model has its key.
             let index = c.animator.as_mut().map(|anim| {
@@ -2608,9 +2635,11 @@ impl WorldView {
                 Some(&Some(i)) => (pose.world.transform_point3(self.meshes[i].center), self.meshes[i].radius * scale),
                 _ => (pose.world.transform_point3(Vec3::Y * FIGURE_CENTRE_Y), FIGURE_RADIUS * scale),
             };
-            // Units that share a rate take turns, so that a frame's work stays even.
+            // Since its last step; a unit's first falls where its number puts it, so that those that came together
+            // do not all fall due together.
             let every = pose_every(radius, (centre - eye).length());
-            let fresh = every == 1 || (self.pose_turn + u64::from(unit)) % every == 0;
+            let since = pose.stepped_ms.map_or(f32::INFINITY, |at| elapsed_ms - at);
+            let fresh = since >= every;
             let radius = radius * POSE_MARGIN;
             let in_view = (centre - eye).length() - radius <= far && frustum.intersects_sphere(centre, radius)
                 || shadow.is_some_and(|fit| fit.casts(centre, radius));
@@ -2619,7 +2648,9 @@ impl WorldView {
             groups[group].in_view += usize::from(posed);
             let fresh = fresh || pose.acts || pose.skin.is_empty();
             fresh_poses += usize::from(posed && fresh);
-            groups[group].jobs.push(PoseJob { unit, pose, posed, fresh });
+            // Its animation is stepped when it gets a new pose; out of view, every third frame, by turns.
+            let steps = if posed { fresh } else { since >= STEP_UNSEEN_MS };
+            groups[group].jobs.push(PoseJob { unit, pose, posed, fresh, steps });
         }
         groups.retain(|g| !g.jobs.is_empty());
         let ctx = PoseContext {
@@ -2647,16 +2678,23 @@ impl WorldView {
         let forced = *FORCED.get_or_init(|| std::env::var("OPENSTAR_POSE_THREADS").ok().and_then(|v| v.parse().ok()));
         let threads = forced.map_or_else(crate::workers::available, |n| n.clamp(1, 64));
         if crate::frame_profile::enabled() && (elapsed_ms as u64 / 5000) != (from_ms as u64 / 5000) {
-            log::info!(target: "perf", "scene update: {posed} units posed ({fresh_poses} anew) on {threads} thread(s)");
+            let ms = |i: usize| POSE_NS[i].swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6;
+            log::info!(
+                target: "perf",
+                "scene update: {posed} units posed ({fresh_poses} anew) on {threads} thread(s), {} models; over five seconds on all threads: steps {:.0} ms, poses {:.0} ms, skins {:.0} ms, models {:.0} ms",
+                work.len(), ms(0), ms(1), ms(2), ms(3),
+            );
         }
         crate::workers::for_each(&mut work, threads, |work| match work {
             PoseWork::Units(group, events) => group.run(&ctx, events),
             PoseWork::Model(pm, world) => {
+                let timed = crate::frame_profile::enabled().then(std::time::Instant::now);
                 pm.mesh.animate_textures(elapsed_ms, slot);
                 let stride = pm.mesh.skin_stride;
                 if let (Some(anim), Some(buf)) = (&pm.animator, &mut pm.mesh.skin_buffer) {
                     write_skin_buffer(buf, slot, stride, &anim.pose_facing(elapsed_ms, *world, eye, up));
                 }
+                pose_took(3, timed);
             }
         });
         for work in work {
@@ -2762,6 +2800,17 @@ struct PoseContext<'a> {
     held: &'a HashMap<Arc<str>, HeldSet>,
 }
 
+/// Where the posing's time goes, summed over its threads (ns), for the frame profile: stepping the animations,
+/// working poses out, writing skins, and the models that are not units.
+static POSE_NS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Add the time since `from` to part `part` of [`POSE_NS`], when profiling.
+fn pose_took(part: usize, from: Option<std::time::Instant>) {
+    if let Some(from) = from {
+        POSE_NS[part].fetch_add(from.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// A unit to animate, and whether to pose it too (it is in view, or has never been posed).
 struct PoseJob<'a> {
     unit: u32,
@@ -2769,6 +2818,8 @@ struct PoseJob<'a> {
     posed: bool,
     /// Whether the pose is worked out anew this frame; else the one it has is written again ([`pose_every`]).
     fresh: bool,
+    /// Whether its animation is stepped this frame: what plays is chosen and its events heard, from the last step on.
+    steps: bool,
 }
 
 /// A piece of [`WorldView::update`]'s posing.
@@ -2795,8 +2846,35 @@ impl PoseGroup<'_> {
     fn run(&mut self, ctx: &PoseContext, events: &mut Vec<(u32, ModelCue)>) {
         let (elapsed_ms, slot) = (ctx.elapsed_ms, ctx.slot);
         let anim = &mut *self.anim;
-        for PoseJob { unit, pose, posed, fresh } in &mut self.jobs {
+        for PoseJob { unit, pose, posed, fresh, steps } in &mut self.jobs {
             let unit = *unit;
+            let timed = crate::frame_profile::enabled().then(std::time::Instant::now);
+            if !*steps {
+                // The pose it has, into this frame's copy of the skin, until every copy has it.
+                if *posed && usize::from(pose.written) < crate::scene::FRAMES_IN_FLIGHT {
+                    pose.written += 1;
+                    let body_skin = std::mem::take(&mut pose.skin);
+                    let attachments = self.figure.unwrap_or_else(|| {
+                        let held = pose.held.as_ref().and_then(|k| ctx.held.get(k));
+                        held.map_or(&[][..], |h| h.attachments.as_slice())
+                    });
+                    let sheathed = pose.state.actions.weapon.sheathed();
+                    if let Some(body) = &mut pose.body {
+                        write_skin_buffer(&mut body.buffer, slot, body.stride, &body_skin);
+                    }
+                    for (att, piece) in attachments.iter().zip(&mut pose.pieces) {
+                        if let Some(piece) = piece {
+                            write_skin_buffer(&mut piece.buffer, slot, piece.stride, &att.pose(&body_skin, sheathed));
+                        }
+                    }
+                    pose.skin = body_skin;
+                    pose_took(2, timed);
+                }
+                continue;
+            }
+            // Its first step is put back by a part of the longest wait, by its number.
+            let first = elapsed_ms - (unit % 16) as f32 * (STEP_UNSEEN_MS / 16.0);
+            let from_ms = pose.stepped_ms.replace(if pose.stepped_ms.is_some() { elapsed_ms } else { first }).unwrap_or(ctx.from_ms);
             let attachments = self.figure.unwrap_or_else(|| {
                 let held = pose.held.as_ref().and_then(|k| ctx.held.get(k));
                 held.map_or(&[][..], |h| h.attachments.as_slice())
@@ -2827,14 +2905,18 @@ impl PoseGroup<'_> {
             if !dead {
                 pose.was_dead = Some(false);
             }
-            anim.advance_hearing(ctx.from_ms, elapsed_ms, |event| events.push((unit, event)));
+            anim.advance_hearing(from_ms, elapsed_ms, |event| events.push((unit, event)));
+            pose_took(0, timed);
             if !*posed {
                 anim.swap_state(&mut pose.state);
                 continue;
             }
+            let timed = crate::frame_profile::enabled().then(std::time::Instant::now);
             // Each frame in flight has its own copy of the skin: a pose that is kept is still written to this one's.
             let mut body_skin = if *fresh { anim.pose(elapsed_ms) } else { std::mem::take(&mut pose.skin) };
             anim.swap_state(&mut pose.state);
+            pose_took(1, timed);
+            let timed = crate::frame_profile::enabled().then(std::time::Instant::now);
             let sheathed = pose.state.actions.weapon.sheathed();
             // A kept pose has its billboard bones turned already.
             if anim.full_matrices && *fresh {
@@ -2849,23 +2931,25 @@ impl PoseGroup<'_> {
                 }
             }
             pose.skin = body_skin;
+            pose.written = 1;
+            pose_took(2, timed);
         }
     }
 }
 
 #[cfg(test)]
 mod pose_every_tests {
-    use super::{pose_every, POSE_MID, POSE_NEAR};
+    use super::{pose_every, POSE_FAR_MS, POSE_MID, POSE_MID_MS, POSE_NEAR};
 
     #[test]
     fn a_unit_is_posed_less_often_the_smaller_it_shows() {
-        // A figure's sphere of 2 m: every frame up to 30 m, every second to 80 m, every third past that.
-        assert_eq!(pose_every(2.0, 2.0 * POSE_NEAR), 1);
-        assert_eq!(pose_every(2.0, 2.0 * POSE_NEAR + 1.0), 2);
-        assert_eq!(pose_every(2.0, 2.0 * POSE_MID), 2);
-        assert_eq!(pose_every(2.0, 2.0 * POSE_MID + 1.0), 3);
+        // A figure's sphere of 2 m: every frame up to 30 m, 30 times a second to 80 m, 15 times past that.
+        assert_eq!(pose_every(2.0, 2.0 * POSE_NEAR), 0.0);
+        assert_eq!(pose_every(2.0, 2.0 * POSE_NEAR + 1.0), POSE_MID_MS);
+        assert_eq!(pose_every(2.0, 2.0 * POSE_MID), POSE_MID_MS);
+        assert_eq!(pose_every(2.0, 2.0 * POSE_MID + 1.0), POSE_FAR_MS);
         // A large creature as far off still shows large, and is posed every frame.
-        assert_eq!(pose_every(12.0, 100.0), 1);
+        assert_eq!(pose_every(12.0, 100.0), 0.0);
     }
 }
 
