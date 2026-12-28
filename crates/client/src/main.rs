@@ -992,8 +992,7 @@ impl App {
             let split = frame_start.as_mut().and_then(|start| gfx.scene_pass(start));
             let scene = split.as_ref().map(|&(_, scene)| scene);
             // `OPENSTAR_ONE_THREAD=1` records it on this thread before the scripts run, to compare.
-            static ONE_THREAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            let apart = !*ONE_THREAD.get_or_init(|| std::env::var_os("OPENSTAR_ONE_THREAD").is_some());
+            let apart = !renderer::one_thread();
             let record = move |(pass, scene): (renderer::ScenePass, &scene::Scene)| {
                 let began = std::time::Instant::now();
                 (pass.record(scene), began.elapsed())
@@ -1109,14 +1108,7 @@ impl App {
                 start.gpu_timer_back(timer);
             }
         });
-        if let Some(on) = new_vsync {
-            gfx.set_vsync(on);
-        }
-        if let Some(settings) = new_graphics {
-            if let Err(e) = gfx.set_graphics(settings) {
-                log::warn!(target: "cvars", "graphics settings: {e:#}");
-            }
-        }
+
         if let (None, Some(costumes)) = (&self.world, &mut self.costumes) {
             let _t = frame_profile::span("stage");
             let size = (size.width as f32, size.height as f32);
@@ -1255,6 +1247,16 @@ impl App {
             log::error!("render error: {e}");
             event_loop.exit();
             return;
+        }
+        // What the scripts' frame changed of the renderer, only now that the frame is handed over: its commands were
+        // recorded with what these replace (the shadow map, the scene's target, the samplers).
+        if let Some(on) = new_vsync {
+            gfx.set_vsync(on);
+        }
+        if let Some(settings) = new_graphics {
+            if let Err(e) = gfx.set_graphics(settings) {
+                log::warn!(target: "cvars", "graphics settings: {e:#}");
+            }
         }
         self.lua.end_frame();
         if gfx.memory_past_stop() {

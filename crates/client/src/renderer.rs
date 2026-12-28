@@ -66,6 +66,10 @@ pub struct GfxContext {
     /// Per frame slot: its command buffer, the semaphore its swapchain image
     /// is acquired with, and the fence its submission signals.
     command_buffers: [vk::CommandBuffer; FRAMES_IN_FLIGHT],
+    /// A second pool, and each frame's first list of commands from it ([`FrameStart`]): two lists recorded at once
+    /// cannot come from one pool.
+    scene_pool: vk::CommandPool,
+    scene_buffers: [vk::CommandBuffer; FRAMES_IN_FLIGHT],
     image_available: [vk::Semaphore; FRAMES_IN_FLIGHT],
     in_flight: [vk::Fence; FRAMES_IN_FLIGHT],
     /// Per swapchain image: signalled when its frame is drawn, waited on by
@@ -249,6 +253,25 @@ impl GfxContext {
                 .try_into()
                 .map_err(|_| anyhow!("command buffer count"))?
         };
+        let scene_pool = unsafe {
+            device.create_command_pool(
+                &vk::CommandPoolCreateInfo::default()
+                    .queue_family_index(queue_family_index)
+                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                None,
+            )?
+        };
+        let scene_buffers: [vk::CommandBuffer; FRAMES_IN_FLIGHT] = unsafe {
+            device
+                .allocate_command_buffers(
+                    &vk::CommandBufferAllocateInfo::default()
+                        .command_pool(scene_pool)
+                        .level(vk::CommandBufferLevel::PRIMARY)
+                        .command_buffer_count(FRAMES_IN_FLIGHT as u32),
+                )?
+                .try_into()
+                .map_err(|_| anyhow!("command buffer count"))?
+        };
 
         let sem_info = vk::SemaphoreCreateInfo::default();
         let mut image_available = [vk::Semaphore::null(); FRAMES_IN_FLIGHT];
@@ -322,6 +345,8 @@ impl GfxContext {
             max_anisotropy,
             command_pool,
             command_buffers,
+            scene_pool,
+            scene_buffers,
             image_available,
             in_flight,
             render_finished,
@@ -709,9 +734,6 @@ impl GfxContext {
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
             let mut gpu_timer = self.gpu_timer.take();
-            if let Some(t) = gpu_timer.as_mut() {
-                t.begin(&self.device, cb, slot);
-            }
 
             let image = self.images[image_index as usize];
 
@@ -738,7 +760,18 @@ impl GfxContext {
                 let _t = crate::frame_profile::span("    update: screen effects");
                 scene.prepare_screen_effects();
             }
-            Ok(Some(FrameStart { slot, cb, image_index, gpu_timer }))
+            // The scene's first list, from a pool of its own: it is recorded while this one is.
+            let first = self.scene_buffers[slot];
+            self.device.reset_command_buffer(first, vk::CommandBufferResetFlags::empty())?;
+            self.device.begin_command_buffer(
+                first,
+                &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )?;
+            // The GPU's time is counted from the first list on, which runs first.
+            if let Some(t) = gpu_timer.as_mut() {
+                t.begin(&self.device, first, slot);
+            }
+            Ok(Some(FrameStart { slot, cb, first, image_index, gpu_timer }))
         }
     }
 
@@ -750,6 +783,7 @@ impl GfxContext {
         let pass = ScenePass {
             device: self.device.clone(),
             cb: start.cb,
+            first: start.first,
             slot: start.slot,
             post,
             depth_image: self.depth_image,
@@ -776,7 +810,7 @@ impl GfxContext {
         ui_frame: Option<(&DrawList, &mut GlyphAtlas)>,
         movies: &[MovieView],
     ) -> Result<()> {
-        let FrameStart { slot, cb, image_index, gpu_timer } = start;
+        let FrameStart { slot, cb, first, image_index, gpu_timer } = start;
         let fence = self.in_flight[slot];
         unsafe {
             let prep_span = crate::frame_profile::span("  ui/egui upload");
@@ -930,6 +964,7 @@ impl GfxContext {
                 None
             };
 
+            self.device.end_command_buffer(first)?;
             self.device.end_command_buffer(cb)?;
             drop(record_span);
             let submit_span = crate::frame_profile::span("  submit+present");
@@ -937,7 +972,7 @@ impl GfxContext {
             let wait_sems = [self.image_available[slot]];
             let wait_stages = [vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT];
             let signal_sems = [self.render_finished[image_index as usize]];
-            let cbs = [cb];
+            let cbs = [first, cb];
             let submit = vk::SubmitInfo::default()
                 .wait_semaphores(&wait_sems)
                 .wait_dst_stage_mask(&wait_stages)
@@ -1034,7 +1069,9 @@ fn memory_kind(name: &str) -> String {
 /// A frame between [`GfxContext::begin_frame`] and [`GfxContext::finish_frame`].
 pub struct FrameStart {
     slot: usize,
+    /// The frame's second list of commands, and the first, which holds what of the scene comes before the units.
     cb: vk::CommandBuffer,
+    first: vk::CommandBuffer,
     image_index: u32,
     /// Marks the ends of the GPU's parts of the frame; with the scene's pass while that is recorded.
     gpu_timer: Option<crate::frame_profile::GpuTimer>,
@@ -1052,6 +1089,7 @@ impl FrameStart {
 pub struct ScenePass<'a> {
     device: ash::Device,
     cb: vk::CommandBuffer,
+    first: vk::CommandBuffer,
     slot: usize,
     post: &'a mut PostChain,
     depth_image: vk::Image,
@@ -1069,11 +1107,13 @@ impl ScenePass<'_> {
     /// telegraphs, water, particles and outline, and the bloom, grade and smoothing that write the frame. Returns
     /// the GPU timer it marked its parts with.
     pub fn record(self, scene: &Scene) -> Option<crate::frame_profile::GpuTimer> {
-        let ScenePass { device, cb, slot, post, depth_image, depth_view, extent, view, render_scale, post_options, gpu_timer } =
-            self;
-        let gpu_timer = std::cell::RefCell::new(gpu_timer);
+        let ScenePass {
+            device, cb, first, slot, post, depth_image, depth_view, extent, view, render_scale, post_options, gpu_timer,
+        } = self;
+        // Marked from whichever thread records the second list.
+        let gpu_timer = Mutex::new(gpu_timer);
         let gpu_mark = |label: &'static str| {
-            if let Some(t) = gpu_timer.borrow_mut().as_mut() {
+            if let Some(t) = gpu_timer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_mut() {
                 t.mark(&device, cb, slot, label);
             }
         };
@@ -1088,29 +1128,16 @@ impl ScenePass<'_> {
                 let _t = crate::frame_profile::span("  scene frame");
                 scene.frame(target)
             };
-            // The sky environment cube the scene's lighting reflects.
-            scene.draw_env(cb, &frame);
-            gpu_mark("gpu env cube");
-            {
-                let _t = crate::frame_profile::span("  shadow draw");
-                scene.draw_shadows(cb, &frame);
-            }
-            gpu_mark("gpu shadow map");
-            scene.draw_wind(cb);
-            gpu_mark("gpu wind");
-            post.begin_scene(cb);
-
-            // UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL
-            depth_barrier(&device, cb, depth_image);
-
             let depth_clear = vk::ClearValue {
                 depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
             };
-            let draw = |part, load, depth_store| {
+            let colour_view = post.scene_view();
+            // One part of the scene into `into`, in a rendering of its own.
+            let draw_into = |into: vk::CommandBuffer, part, load, depth_store, mark: &dyn Fn(&'static str)| {
                 // What lies on the screen has no depth to be tested against.
                 let depth_load = if part == Part::Overlay { vk::AttachmentLoadOp::CLEAR } else { load };
                 let color_attachment = [vk::RenderingAttachmentInfo::default()
-                    .image_view(post.scene_view())
+                    .image_view(colour_view)
                     .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                     .load_op(load)
                     .store_op(vk::AttachmentStoreOp::STORE)
@@ -1126,10 +1153,11 @@ impl ScenePass<'_> {
                     .layer_count(1)
                     .color_attachments(&color_attachment)
                     .depth_attachment(&depth_attachment);
-                device.cmd_begin_rendering(cb, &rendering_info);
-                scene.draw(cb, target, &frame, part, &gpu_mark);
-                device.cmd_end_rendering(cb);
+                device.cmd_begin_rendering(into, &rendering_info);
+                scene.draw(into, target, &frame, part, mark);
+                device.cmd_end_rendering(into);
             };
+            let draw = |part, load, depth_store| draw_into(cb, part, load, depth_store, &gpu_mark);
             use vk::{AttachmentLoadOp as Load, AttachmentStoreOp as Store};
             // The particles and the outline test and read the scene's depth after it.
             let (particles, outline) = (scene.has_particles(), scene.has_outline(&frame));
@@ -1140,30 +1168,71 @@ impl ScenePass<'_> {
             };
             let last_store = if particles || outline || underwater { Store::STORE } else { Store::DONT_CARE };
             let telegraphs = scene.has_telegraphs();
-            if telegraphs {
-                // The ground telegraphs lie on the terrain and props, not on the units.
-                draw(Part::Ground, Load::CLEAR, Store::STORE);
-                gpu_mark("gpu scene ground");
-                scene.draw_telegraphs(cb, target, &frame, depth_image);
-                gpu_mark("gpu telegraphs");
-                draw(Part::Units, Load::LOAD, Store::STORE);
-                gpu_mark("gpu scene units");
-                scene.cut_telegraphs(cb, target, depth_image);
-                gpu_mark("gpu telegraphs");
-            }
-            {
+            // The frame's commands are two lists, recorded side by side and run one after the other. The first has
+            // what comes before the units: the sky's cube, the shadow map, the wind and the ground (the sky, the
+            // terrain and the props). The second has the units, the clutter and everything translucent, in
+            // renderings that keep what the first drew. `OPENSTAR_ONE_THREAD=1` records them one after the other.
+            post.begin_scene(first);
+            // UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL
+            depth_barrier(&device, first, depth_image);
+            // The GPU's parts of the first list are marked only when the lists are recorded one after the other: the
+            // marks are numbered as they are made. Side by side, its time is counted with the second list's first.
+            let in_turn = one_thread();
+            let mark_first = |label: &'static str| {
+                if let Some(t) = gpu_timer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_mut().filter(|_| in_turn) {
+                    t.mark(&device, first, slot, label);
+                }
+            };
+            let before_units = || {
+                // The sky environment cube the scene's lighting reflects.
+                scene.draw_env(first, &frame);
+                mark_first("gpu env cube");
+                {
+                    let _t = crate::frame_profile::span("  shadow draw");
+                    scene.draw_shadows(first, &frame);
+                }
+                mark_first("gpu shadow map");
+                scene.draw_wind(first);
+                mark_first("gpu wind");
+                let _t = crate::frame_profile::span("  scene draw: ground");
+                draw_into(first, Part::Ground, Load::CLEAR, Store::STORE, &mark_first);
+                mark_first("gpu scene ground");
+            };
+            let from_units = || {
                 let _t = crate::frame_profile::span("  scene draw");
-                let load = if telegraphs { Load::LOAD } else { Load::CLEAR };
+                if telegraphs {
+                    // The ground telegraphs lie on the terrain and props, not on the units.
+                    scene.draw_telegraphs(cb, target, &frame, depth_image);
+                    gpu_mark("gpu telegraphs");
+                    draw(Part::Units, Load::LOAD, Store::STORE);
+                    gpu_mark("gpu scene units");
+                    scene.cut_telegraphs(cb, target, depth_image);
+                    gpu_mark("gpu telegraphs");
+                } else {
+                    draw(Part::Units, Load::LOAD, Store::STORE);
+                    gpu_mark("gpu scene units");
+                }
                 if water {
                     // The water lies over what is opaque and shows it through, under what is translucent.
-                    draw(if telegraphs { Part::Clutter } else { Part::Solid }, load, Store::STORE);
+                    draw(Part::Clutter, Load::LOAD, Store::STORE);
                     gpu_mark("gpu scene solid");
                     scene.draw_water(cb, target, &frame, targets);
                     gpu_mark("gpu water");
                     draw(Part::Blended, Load::LOAD, last_store);
                 } else {
-                    draw(if telegraphs { Part::Rest } else { Part::All }, load, last_store);
+                    draw(Part::Rest, Load::LOAD, last_store);
                 }
+            };
+            if in_turn {
+                before_units();
+                from_units();
+            } else {
+                type Job<'a> = Mutex<Option<Box<dyn FnOnce() + Send + 'a>>>;
+                let jobs: [Job; 2] = [Mutex::new(Some(Box::new(before_units))), Mutex::new(Some(Box::new(from_units)))];
+                crate::workers::run(2, 2, &|i| {
+                    let job = jobs[i].lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+                    job.expect("each is taken once")();
+                });
             }
             if underwater {
                 scene.draw_underwater(cb, target, &frame, targets);
@@ -1200,8 +1269,14 @@ impl ScenePass<'_> {
             }
             scene.draw_screen_effects(cb, view, extent);
         }
-        gpu_timer.into_inner()
+        gpu_timer.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+/// `OPENSTAR_ONE_THREAD=1`: the frame's work is done on one thread, in the old order, to compare.
+pub fn one_thread() -> bool {
+    static ONE_THREAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ONE_THREAD.get_or_init(|| std::env::var_os("OPENSTAR_ONE_THREAD").is_some())
 }
 
 impl Drop for GfxContext {
@@ -1229,6 +1304,7 @@ impl Drop for GfxContext {
             for &s in &self.render_finished {
                 self.device.destroy_semaphore(s, None);
             }
+            self.device.destroy_command_pool(self.scene_pool, None);
             self.device.destroy_command_pool(self.command_pool, None);
             self.device.destroy_device(None);
             self.surface_loader.destroy_surface(self.surface, None);
