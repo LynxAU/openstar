@@ -106,6 +106,11 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   be the same with and without it but for what moves.
 - The frame cap: `video.framerateMax` ends at 180, as in the client, so a profile of anything faster measures the
   cap. `OPENSTAR_NO_FRAME_CAP=1` leaves it out.
+- Hitches: `OPENSTAR_FRAME_SLOW_MS=10` on a run through a town tells what each slow frame was made of. What it
+  found on 2026-12-28, and what is left: a streamed model's upload is one piece of 5 to 10 ms and a figure's of 4 to
+  14, whatever the frame's budget for them (`play::upload_budget`, a quarter of the last frame's time between 2 and 6
+  ms); the list of placed props is made again as models come (`places:`, on several threads); the models let go of
+  every few seconds take 5 ms (`stream: let go`); and the walk's own step now and then takes 5 (`tick: walk`).
 - The mouse in a profile: with the cursor over the world the tick looks for the unit under it (`tick: under the
   cursor`), and with it outside the window it does not, which moved the frame's time by a quarter from run to run
   before that was fast. Hold it over the world with `OPENSTAR_MOUSE=<x>,<y>`, as in play.

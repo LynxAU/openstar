@@ -844,6 +844,9 @@ impl App {
 
     fn draw_frame(&mut self, event_loop: &ActiveEventLoop) {
         frame_profile::frame_start();
+        // The whole of the frame's own work: what a slow frame took beyond it went by outside it, in the window's
+        // messages or the system.
+        let _all = frame_profile::span("frame's work");
         if let (Some(session), Some(gfx)) = (self.world.as_mut(), self.gfx.as_mut()) {
             // `OPENSTAR_WORLD_HOLD`'s keys, pressed once the world is in, routed as a real key would be.
             if let (Some(game), false) = (&self.game, session.is_loading()) {
@@ -931,6 +934,7 @@ impl App {
             // `FUN_1403ebfa0`: nor over a cinematic's picture.
             None => self.world.as_ref().is_some_and(|s| s.mouse_captured() || s.is_locked()),
         };
+        let window_calls = frame_profile::span("window: cursor, title");
         if hide_cursor != self.cursor_hidden {
             window.set_cursor_visible(!hide_cursor);
             self.cursor_hidden = hide_cursor;
@@ -975,6 +979,7 @@ impl App {
             }
         }
 
+        drop(window_calls);
         // The WildStar UI: Lua timers and window events, layout, draw list.
         let scene_only = std::env::var("OPENSTAR_SCENE_ONLY").is_ok();
         let size = window.inner_size();
@@ -1260,7 +1265,11 @@ impl App {
                 log::warn!(target: "cvars", "graphics settings: {e:#}");
             }
         }
-        self.lua.end_frame();
+        {
+            // The scripts' share of garbage collecting.
+            let _t = frame_profile::span("lua: garbage");
+            self.lua.end_frame();
+        }
         if gfx.memory_past_stop() {
             gfx.log_memory("past OPENSTAR_GPU_MEMORY_STOP_MIB, ending");
             event_loop.exit();

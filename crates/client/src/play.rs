@@ -143,9 +143,10 @@ pub const PLAYER_HEIGHT: f32 = 2.6;
 const FIGURE_HEIGHT: f32 = 1.8;
 /// Movement send interval until 0x00F1 WorldSettings gives one.
 const DEFAULT_INTERVAL: Duration = Duration::from_millis(125);
-/// Time per frame spent uploading prop models once the world is shown; the
-/// loading screen allows more.
+/// The most time a frame spends uploading prop models once the world is shown, and the least; the
+/// loading screen allows more. Between them it is a quarter of the last frame's time ([`upload_budget`]).
 const UPLOAD_BUDGET: Duration = Duration::from_millis(6);
+const UPLOAD_BUDGET_LEAST: Duration = Duration::from_millis(2);
 const LOADING_UPLOAD_BUDGET: Duration = Duration::from_millis(60);
 /// What other uploads may have taken of a frame for a figure still to be uploaded in it.
 const UPLOAD_SLACK: Duration = Duration::from_millis(1);
@@ -1837,7 +1838,10 @@ impl WorldSession {
                 // Each unit's loop, its one-shot and the stand's blend, as the player's figure plays them.
                 drop(span);
                 let span = crate::frame_profile::span("    units: draws");
-                let draws = self.entities.placements().into_iter().map(|mut p| {
+                let placed = crate::frame_profile::span("      draws: placements");
+                let placements = self.entities.placements();
+                drop(placed);
+                let draws = placements.into_iter().map(|mut p| {
                     let ride = units.and_then(|units| ride::Ride::of(units, p.unit, &self.entities, scene));
                     if let Some((ride, units)) = ride.as_ref().zip(units) {
                         if let Some((motion, one_shot, stopped)) = self.entities.legs(ride.vehicle) {
@@ -2336,13 +2340,13 @@ impl WorldSession {
                         scene.world_add_building(building);
                     }
                 }
-                Loaded::Model(m) => {
+                Loaded::Model(mut m) => {
                     // A creature display's model is drawn on its unit, not placed as a prop.
                     if m.sector {
                         self.collision.add_sector(&m.path, m.solid.clone());
                     } else if !m.path.starts_with(entities::MODEL_KEY_PREFIX) {
                         let _s = crate::frame_profile::span("stream: collision model");
-                        self.collision.add_model(&m.path, m.model.as_ref(), m.drawn.clone());
+                        self.collision.take_model(&m.path, m.model.as_mut(), m.drawn.clone());
                     }
                     self.models.push_back(*m);
                 }
@@ -2392,7 +2396,7 @@ impl WorldSession {
         }
         // The humanoid units' figures, assembled once per appearance, and the creature units' held items.
         self.figures.extend(self.entities.poll_costumes());
-        let budget = if self.loading { LOADING_UPLOAD_BUDGET } else { UPLOAD_BUDGET };
+        let budget = if self.loading { LOADING_UPLOAD_BUDGET } else { upload_budget(self.frame_dt) };
         while start.elapsed() < budget {
             let Some(m) = self.models.pop_front() else { break };
             let t = Instant::now();
@@ -3263,6 +3267,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_frames_uploads_take_a_quarter_of_it_within_their_bounds() {
+        let ms = |dt: f32| upload_budget(dt).as_secs_f32() * 1000.0;
+        assert_eq!((ms(0.005), ms(1.0 / 60.0).round(), ms(0.1)), (2.0, 4.0, 6.0));
+        assert_eq!(ms(f32::NAN), 2.0);
+    }
+
+    #[test]
     fn a_figure_lands_out_of_a_jump_and_a_long_fall() {
         use openstar_lua::openstar_rules::locomotion::{one_shot, SEQ_JUMP_LAND};
         // Its motions by how long it has been off the ground, a frame each, and what it lands with.
@@ -3640,6 +3651,12 @@ mod tests {
         assert_eq!(sequence_chain(&fallbacks, 150), vec![150]);
         assert_eq!(sequence_chain(&fallbacks, 5), vec![5, 6]);
     }
+}
+
+/// What a frame may spend uploading models, after one that took `frame_dt` seconds: a quarter of that, so that a
+/// frame of 5 ms is not made one of 11 by it while a frame held to 60 a second still takes in as much as before.
+fn upload_budget(frame_dt: f32) -> Duration {
+    Duration::from_secs_f32((frame_dt * 0.25).max(0.0)).clamp(UPLOAD_BUDGET_LEAST, UPLOAD_BUDGET)
 }
 
 /// A figure's stand-in for picking: the box a metre wide and two high round its feet, `t` along `o + d·t` in 0..=1.

@@ -762,66 +762,100 @@ impl Hasher for AddressHasher {
 fn list_places(w: &WorldView, mut props: Vec<ListedProp>) -> Places {
     props.clear();
     let mut places = Places { props, ..Places::default() };
+    let part = crate::frame_profile::span("places: rooms");
     // Each building's rooms first, so that a map's own prop standing in one is found there.
     let rooms: HashMap<u32, Vec<Option<usize>>> = w
         .placed_buildings
         .iter()
         .filter_map(|(&id, b)| Some((id, places.rooms.add(w.buildings.get(&b.key)?, b.world, b.colour, &w.sectors))))
         .collect();
-    // Each path is looked up once, the next ones by where its string is: there are tens of thousands of props, and the list
-    // is made again with each model that arrives.
-    let mut known: HashMap<usize, (Option<usize>, Option<usize>), BuildHasherDefault<AddressHasher>> = HashMap::default();
-    let mut look_up = |path: &Arc<str>| {
-        let find = || (w.models.get(path).copied().flatten(), w.lamp_of.get(path).copied());
-        *known.entry(path.as_ptr() as usize).or_insert_with(find)
-    };
-    let up = |at: Mat4| at.w_axis.truncate();
-    for p in w.props.values() {
-        if p.guid != 0 && w.bound.contains(&u64::from(p.guid)) {
-            places.bound.insert(p.guid.into(), (p.colour.truncate().extend(p.sunlight).wxyz(), p.casts));
-            continue;
-        }
-        let mut room = None;
-        let (mesh, lamp) = look_up(&p.path);
-        if let Some(i) = mesh {
-            let light = p.colour.truncate().extend(p.sunlight).wxyz();
-            let mut listed = ListedProp::new(i, &w.meshes[i], p.world, light, p.casts, vk::CullModeFlags::BACK);
-            room = places.rooms.at(listed.centre);
-            listed.room = room;
-            places.props.push(listed);
-        }
-        if let Some(lamp) = lamp {
-            places.lamps.push((lamp, p.world, p.colour, room.or_else(|| places.rooms.at(up(p.world)))));
-        }
+    drop(part);
+    let _part = crate::frame_profile::span("places: props");
+    // The map's props and the buildings' parts a share at a time on several threads: there are tens of thousands, the
+    // list is made again as models arrive, and on one thread that held a frame up for 10 to 20 ms in a town.
+    enum Placed<'a> {
+        Prop(&'a WorldProp),
+        Part(u32, &'a WorldBuilding, &'a crate::structure::Part),
     }
-    for (id, b) in &w.placed_buildings {
+    let mut all: Vec<Placed> = w.props.values().map(Placed::Prop).collect();
+    for (&id, b) in &w.placed_buildings {
         let Some(building) = w.buildings.get(&b.key) else { continue };
-        for part in &building.parts {
-            // The building's colour is its parts' as well (`FUN_140378cc0`).
-            let (world, tint) = (b.world * part.place, part.tint.extend(1.0) * b.colour);
-            // A prop goes by its own flags, not the building's, and by how much sun reaches the building
-            // (`FUN_140376790`).
-            let casts = if part.sector { b.casts } else { part.casts && b.sunlight > 0.0 };
-            let light = tint.truncate().extend(b.sunlight).wxyz();
-            let guid = u64::from(part.id) << 32 | u64::from(b.guid);
-            if part.id != 0 && b.guid != 0 && w.bound.contains(&guid) {
-                places.bound.insert(guid, (light, casts));
-                continue;
-            }
-            let room = match part.room {
-                Some(sector) => rooms.get(id).and_then(|r| r.get(sector).copied().flatten()),
-                None => places.rooms.at(up(world)),
-            };
-            let (mesh, lamp) = look_up(&part.model);
-            if let Some(i) = mesh {
-                let listed = ListedProp::new(i, &w.meshes[i], world, light, casts, vk::CullModeFlags::BACK);
-                places.props.push(ListedProp { room, sector: part.sector, ..listed });
-            }
-            if let Some(lamp) = lamp {
-                places.lamps.push((lamp, world, tint, room));
+        all.extend(building.parts.iter().map(|part| Placed::Part(id, b, part)));
+    }
+    #[derive(Default)]
+    struct Share {
+        props: Vec<ListedProp>,
+        lamps: Vec<(usize, Mat4, Vec4, Option<usize>)>,
+        bound: Vec<(u64, (Vec4, bool))>,
+    }
+    let up = |at: Mat4| at.w_axis.truncate();
+    let (rooms_of, all_rooms) = (&rooms, &places.rooms);
+    let list = |placed: &[Placed], out: &mut Share| {
+        // Each path is looked up once, the next ones by where its string is.
+        let mut known: HashMap<usize, (Option<usize>, Option<usize>), BuildHasherDefault<AddressHasher>> = HashMap::default();
+        let mut look_up = |path: &Arc<str>| {
+            let find = || (w.models.get(path).copied().flatten(), w.lamp_of.get(path).copied());
+            *known.entry(path.as_ptr() as usize).or_insert_with(find)
+        };
+        for placed in placed {
+            match *placed {
+                Placed::Prop(p) => {
+                    if p.guid != 0 && w.bound.contains(&u64::from(p.guid)) {
+                        out.bound.push((p.guid.into(), (p.colour.truncate().extend(p.sunlight).wxyz(), p.casts)));
+                        continue;
+                    }
+                    let mut room = None;
+                    let (mesh, lamp) = look_up(&p.path);
+                    if let Some(i) = mesh {
+                        let light = p.colour.truncate().extend(p.sunlight).wxyz();
+                        let mut listed = ListedProp::new(i, &w.meshes[i], p.world, light, p.casts, vk::CullModeFlags::BACK);
+                        room = all_rooms.at(listed.centre);
+                        listed.room = room;
+                        out.props.push(listed);
+                    }
+                    if let Some(lamp) = lamp {
+                        out.lamps.push((lamp, p.world, p.colour, room.or_else(|| all_rooms.at(up(p.world)))));
+                    }
+                }
+                Placed::Part(id, b, part) => {
+                    // The building's colour is its parts' as well (`FUN_140378cc0`).
+                    let (world, tint) = (b.world * part.place, part.tint.extend(1.0) * b.colour);
+                    // A prop goes by its own flags, not the building's, and by how much sun reaches the building
+                    // (`FUN_140376790`).
+                    let casts = if part.sector { b.casts } else { part.casts && b.sunlight > 0.0 };
+                    let light = tint.truncate().extend(b.sunlight).wxyz();
+                    let guid = u64::from(part.id) << 32 | u64::from(b.guid);
+                    if part.id != 0 && b.guid != 0 && w.bound.contains(&guid) {
+                        out.bound.push((guid, (light, casts)));
+                        continue;
+                    }
+                    let room = match part.room {
+                        Some(sector) => rooms_of.get(&id).and_then(|r| r.get(sector).copied().flatten()),
+                        None => all_rooms.at(up(world)),
+                    };
+                    let (mesh, lamp) = look_up(&part.model);
+                    if let Some(i) = mesh {
+                        let listed = ListedProp::new(i, &w.meshes[i], world, light, casts, vk::CullModeFlags::BACK);
+                        out.props.push(ListedProp { room, sector: part.sector, ..listed });
+                    }
+                    if let Some(lamp) = lamp {
+                        out.lamps.push((lamp, world, tint, room));
+                    }
+                }
             }
         }
+    };
+    let threads = crate::workers::available();
+    let size = all.len().div_ceil(threads.max(1)).max(512);
+    let mut shares: Vec<(&[Placed], Share)> = all.chunks(size).map(|c| (c, Share::default())).collect();
+    crate::workers::for_each(&mut shares, threads, |(placed, out)| list(placed, out));
+    let mut props = std::mem::take(&mut places.props);
+    for (_, share) in shares {
+        props.extend(share.props);
+        places.lamps.extend(share.lamps);
+        places.bound.extend(share.bound);
     }
+    places.props = props;
     places
 }
 

@@ -44,8 +44,11 @@ pub struct LuaRuntime {
 /// and with the stock addons' heap of some hundred megabytes its long steps (the sweep of a big table, the atomic
 /// phase) stalled a frame for 40 to 220 ms: `Nameplates:VisibilityTimer`, `CastBar:OnUpdate` and
 /// `ChatLog:OnChatLineFadeTimer` each showed it, none of them doing more than usual. Here the collector is stopped
-/// and stepped at each frame's end for a short while, a cycle beginning when the heap is twice what the last one
-/// left (Lua's own default pause).
+/// and stepped at each frame's end for a short while, a cycle beginning when the heap has grown by a quarter of what
+/// the last one left. Lua's own pause is a doubling, and with that the last step of each cycle took 30 to 60 ms in a
+/// dungeon fight, every 15 s: the addons make strings by the hundred thousand between two cycles, Lua's table of
+/// strings doubles to hold them, and at the end of the sweep it is halved again in one piece
+/// (`checkSizes`, `luaS_resize`), every string in it hashed anew. Collected sooner, the table keeps its size.
 ///
 /// A deviation in timing only: what is collected is the same. How the client drives its collector was not read.
 /// `OPENSTAR_LUA_GC=auto` gives Lua's own pacing back.
@@ -63,9 +66,15 @@ impl GcPace {
     /// And once it has grown past three times that: the addons allocate faster than the share collects.
     const HURRIED: std::time::Duration = std::time::Duration::from_millis(5);
 
+    /// A cycle begins when the heap has grown by one part in this many of what the last one left, and by no less than
+    /// [`LEAST_GROWTH`](Self::LEAST_GROWTH) bytes.
+    const GROWTH: usize = 4;
+    const LEAST_GROWTH: usize = 2 << 20;
+
     /// Whether a cycle is to run with the heap at `used` bytes.
     fn due(&self, used: usize) -> bool {
-        self.collecting || used >= self.floor.saturating_mul(2)
+        // The first cycle of a new state begins at once.
+        self.collecting || self.floor == 0 || used >= self.floor + (self.floor / Self::GROWTH).max(Self::LEAST_GROWTH)
     }
 
     fn share(&self, used: usize) -> std::time::Duration {
@@ -257,10 +266,15 @@ impl LuaRuntime {
             pace.collecting = true;
             let (began, share) = (std::time::Instant::now(), pace.share(used));
             let mut longest = std::time::Duration::ZERO;
+            let (mut steps, mut long_at, mut freed) = (0usize, 0usize, 0isize);
             loop {
                 let step = std::time::Instant::now();
+                let before = self.lua.used_memory() as isize;
                 let done = self.lua.gc_step().unwrap_or(true);
-                longest = longest.max(step.elapsed());
+                steps += 1;
+                if step.elapsed() > longest {
+                    (longest, long_at, freed) = (step.elapsed(), steps, before - self.lua.used_memory() as isize);
+                }
                 if done {
                     pace = GcPace { floor: self.lua.used_memory(), collecting: false };
                     log::debug!(target: "lua::perf", "gc: cycle done, heap {} KiB", pace.floor >> 10);
@@ -271,7 +285,11 @@ impl LuaRuntime {
                 }
             }
             if longest.as_millis() >= 5 {
-                log::debug!(target: "lua::perf", "gc: one step took {:.1} ms", longest.as_secs_f64() * 1e3);
+                log::debug!(
+                    target: "lua::perf",
+                    "gc: one step took {:.1} ms: step {long_at} of {steps} this frame, freeing {} KiB",
+                    longest.as_secs_f64() * 1e3, freed >> 10,
+                );
             }
             // A step leaves the collector running: stop it again, so none falls into an addon's call.
             self.lua.gc_stop();
@@ -1241,10 +1259,13 @@ mod gc_pace_tests {
     use super::GcPace;
 
     #[test]
-    fn a_cycle_begins_when_the_heap_has_doubled_and_runs_to_its_end() {
-        let rest = GcPace { floor: 10 << 20, collecting: false };
-        assert!(!rest.due(19 << 20));
-        assert!(rest.due(20 << 20));
+    fn a_cycle_begins_when_the_heap_has_grown_by_a_quarter_and_runs_to_its_end() {
+        let rest = GcPace { floor: 40 << 20, collecting: false };
+        assert!(!rest.due(49 << 20));
+        assert!(rest.due(50 << 20));
+        // A small heap by no less than two megabytes.
+        let small = GcPace { floor: 1 << 20, collecting: false };
+        assert!(!small.due(2 << 20) && small.due(3 << 20));
         // Once begun it goes on, however small the heap has become.
         assert!(GcPace { collecting: true, ..rest }.due(1 << 20));
         // The first cycle of a new state begins at once.
