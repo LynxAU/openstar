@@ -124,7 +124,8 @@ pub struct ShapeParams {
 pub struct Emitter {
     /// `+0x00`: 0 = CPU emitter, 1 = a second implementation `[unproven]`, 2 = environment particles.
     pub kind: u8,
-    /// `+0x01`: the quads' orientation (§9.2): 0 = facing the camera, 1 = flat, 2 = upright, 3 / 4 = the emitter's plane.
+    /// `+0x01`: the quads' orientation (§9.2): 0 = facing the camera, 1 = flat, 2 = upright, 3 / 4 = in the XY plane of
+    /// the world's axes / the bone's.
     pub orientation: u8,
     /// `+0x08`: the spawn shape (§6).
     pub shape: u16,
