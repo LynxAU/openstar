@@ -25,6 +25,7 @@ mod drive;
 mod dye;
 mod entities;
 mod env_map;
+mod forced_move;
 mod frame_profile;
 mod gpu_memory;
 mod graphics;
@@ -867,7 +868,7 @@ impl App {
                 }
             }
             if let Some(drive) = &mut self.drive {
-                drive.tick(session, &self.lua, self.net.as_ref());
+                drive.tick(session, &self.lua, self.net.as_ref(), self.game.as_ref().map(|g| &*g.units));
             }
             session.set_covered(self.lua.interrupts(), self.lua.covers_world());
             session.tick(gfx, self.net.as_ref(), self.game.as_ref().map(|g| &*g.units));

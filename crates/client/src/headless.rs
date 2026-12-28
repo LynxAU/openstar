@@ -19,7 +19,8 @@
 //!   follow a way over a walkable grid made of what the window client's mover collides with ([`crate::nav_worker`]), at
 //!   the height of its floors, and go in a straight line when there is none. This is a help for scripts: the client
 //!   finds no path for the player. `move` and `forward` are always straight, at the height they are given. The grid has the
-//!   shut doors in it, and is made again as they open and shut.
+//!   shut doors in it, and is made again as they open and shut. Only what a spell makes the player do goes by the
+//!   mover and the world's ground ([`crate::forced_move`]).
 //! - The in-game addons and libraries are the window client's
 //!   ([`crate::ingame_ui`]).
 
@@ -34,20 +35,26 @@ use std::time::{Duration, Instant};
 use openstar_lua::csi::CsiInput;
 use openstar_lua::openstar_ui::{UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_rules::dash::{Asked, Dash, Direction, Kind};
+use openstar_lua::openstar_rules::forced_move::{ForcedMove, Parties, Place};
+use openstar_lua::openstar_rules::vehicle::player_box;
 use openstar_lua::openstar_rules::{cinematic, CcHold, CombatUnit};
+use openstar_lua::forced_move::MoveCause;
 use openstar_lua::{rez_type, AddonStatus, ClientRequest, CombatEvent, GameInfo, LuaRuntime, Units};
 use openstar_net::{NetEvent, NetHandle, ServerConfig, Status};
 use openstar_protocol::commands::{
     chat_channel, chat_line, last_position, movement_batch, set_position, set_rotation, Movement,
 };
+use openstar_protocol::commands::{put_batch, way_batch, Turning, WayKey};
 use openstar_protocol::wire::{AnyMessage, ClientUnitCommands, RegisterUnitVariantF0, TargetUnitChanged};
 use openstar_vfs::FileSystem;
 
 use crate::cast_anim::CastAnimations;
 use crate::config::DataConfig;
 use crate::entities;
+use crate::forced_move::{self, Outcome};
 use crate::lua_host::{load_ui_resources, VfsFiles};
 use crate::headless_emotes::EmoteWatch;
+use crate::nav_walk::Walker;
 use crate::nav_worker::{Planner, Told, Way};
 use crate::play::cutscene;
 use crate::server_reports::{option_flags, ZoneReport};
@@ -405,6 +412,20 @@ fn spawn_stdin() -> Receiver<String> {
     rx
 }
 
+/// `UnitProperty2` 130.
+const GRAVITY_MULTIPLIER: u32 = 130;
+
+/// The forced moves of our unit (`spec/rules/forced-movement.md` §3).
+#[derive(Default)]
+struct Forced {
+    /// Those whose delay is not over.
+    due: Vec<(Instant, MoveCause)>,
+    /// The one asked of the planner: its id, its rule, and the yaw it leaves us with.
+    asked: Option<(u32, ForcedMove, f32)>,
+    /// The way we are on, since when, and whether the server was told of it whole.
+    way: Option<(Vec<WayKey>, Instant, bool)>,
+}
+
 /// The in-world state of the session and its movement.
 struct Session {
     net: NetHandle,
@@ -450,6 +471,8 @@ struct Session {
     walk_waited: bool,
     /// The dash under way, when its last frame was and where it started.
     dash: Option<(Dash, Instant, [f32; 3])>,
+    /// What spells make us do.
+    forced: Forced,
     speed: f32,
     interval: Duration,
     last_step: Instant,
@@ -575,6 +598,7 @@ impl Session {
             walk_unit: 0,
             walk_waited: false,
             dash: None,
+            forced: Forced::default(),
             speed: DEFAULT_SPEED,
             interval: DEFAULT_INTERVAL,
             last_step: now,
@@ -668,6 +692,7 @@ impl Session {
                 self.yaw = cw.yaw;
                 self.sent_yaw = Some(cw.yaw);
                 self.drop_way();
+                self.forced = Forced::default();
                 // A new world registers its units afresh.
                 self.units.change_world(cw.world_id);
                 self.zone_report = ZoneReport::default();
@@ -707,13 +732,20 @@ impl Session {
                     );
                 }
                 self.control = ours;
+                if !ours {
+                    self.forced = Forced::default();
+                }
                 if let Some(m) = ours.then(|| self.zone_report.given()).flatten() {
                     self.net.send(&m);
                 }
             }
             NetEvent::EntityCommand(c) => {
-                // The server moving our own unit: a correction or a forced move.
-                if Some(c.unit_id) == self.unit {
+                // `FUN_14057a830`: not of a unit we have the control of (see `play.rs`).
+                if Some(c.unit_id) == self.unit && self.control {
+                    if let Some(p) = last_position(&c.commands) {
+                        println!("server says we are at {}: ignored, the control is ours", fmt_pos(p));
+                    }
+                } else if Some(c.unit_id) == self.unit {
                     if let Some(p) = last_position(&c.commands) {
                         println!("server moved us to {}", fmt_pos(p));
                         self.position = p;
@@ -739,7 +771,13 @@ impl Session {
                     AnyMessage::CharacterSelectFail(f) => {
                         anyhow::bail!("character select refused by the server (0x0162 result {})", f.result)
                     }
-                    AnyMessage::ControlRevoked(_) => self.zone_report.revoked(),
+                    AnyMessage::ControlRevoked(_) => {
+                        self.zone_report.revoked();
+                        self.forced = Forced::default();
+                        if std::mem::take(&mut self.control) {
+                            println!("movement control: taken away");
+                        }
+                    }
                     AnyMessage::RegisterWorldUnit(r) => {
                         if let Some(p) = last_position(&r.entries_98) {
                             self.positions.insert(r.unit_id, p);
@@ -777,6 +815,11 @@ impl Session {
                     log::trace!("net: {} (0x{:04X})", m.name(), m.opcode());
                 }
                 self.follow_cast(&m);
+                let now = Instant::now();
+                let due = |c: MoveCause| (now + Duration::from_millis(c.delay_ms.into()), c);
+                self.forced.due.extend(self.units.forced_moves(&m).into_iter().map(due));
+                // One with no delay begins inside the message's handler, before what the server says next.
+                self.begin_forced();
             }
         }
         Ok(())
@@ -893,7 +936,7 @@ impl Session {
                 }
                 crate::ingame_ui::send_request(&self.net, r);
             }
-            let still = self.target.is_none() && self.units.walking_to().is_none() && self.dash.is_none();
+            let still = self.stands();
             let idle = queue.is_empty() && matches!(block, Block::None) && still;
             if self.units.quits() {
                 println!("the client closes");
@@ -903,7 +946,10 @@ impl Session {
                 return self.finish().map(|()| None);
             }
 
-            if self.dash.is_some() {
+            self.begin_forced();
+            if self.forced.way.is_some() {
+                self.forced_step();
+            } else if self.dash.is_some() {
                 self.dash_step();
                 self.last_step = Instant::now();
             } else if self.last_step.elapsed() >= self.interval {
@@ -975,7 +1021,7 @@ impl Session {
         let done = match block {
             Block::None => true,
             Block::Until(t) => Instant::now() >= *t,
-            Block::Stopped => self.target.is_none() && self.units.walking_to().is_none() && self.dash.is_none(),
+            Block::Stopped => self.stands(),
             Block::Where => self.where_done(),
             Block::Left => false,
         };
@@ -1907,6 +1953,89 @@ impl Session {
         self.net.send(&ClientUnitCommands { time, commands: movement_batch(&movement) });
     }
 
+    /// Whether nothing moves us, nor is about to.
+    fn stands(&self) -> bool {
+        let f = &self.forced;
+        let forced = !f.due.is_empty() || f.asked.is_some() || f.way.is_some();
+        self.target.is_none() && self.units.walking_to().is_none() && self.dash.is_none() && !forced
+    }
+
+    /// Ask the planner's thread, which has the world's ground, what the spells whose delay is over make us do.
+    fn begin_forced(&mut self) {
+        let now = Instant::now();
+        while let Some(i) = self.forced.due.iter().position(|d| d.0 <= now) {
+            let (_, cause) = self.forced.due.remove(i);
+            let place = |at: [f32; 3]| Place { at, radius: crate::telegraph::HIT_RADIUS };
+            let anchor = match cause.anchor.map(|a| self.positions.get(&a)) {
+                Some(None) => {
+                    println!("forced move (effect {}): the unit it goes by is not here", cause.effect_id);
+                    continue;
+                }
+                at => at.flatten().map(|&at| place(at)),
+            };
+            let [x, z] = forward(self.yaw);
+            let who = Parties { mover: place(self.position), facing: [x, 0.0, z], velocity: [0.0; 3], anchor };
+            let Some(to) = cause.rule.destination(&who, forced_move::random()) else { continue };
+            let Some(planner) = self.planner.as_mut().filter(|_| self.control) else { continue };
+            println!("forced move (effect {}, mode {}) from {} toward {}", cause.effect_id, cause.rule.mode, fmt_pos(self.position), fmt_pos(to));
+            let gravity = self.unit.and_then(|u| Some(self.units.get(u)?.prop(GRAVITY_MULTIPLIER))).unwrap_or(1.0);
+            let mover = Walker::new(player_box(self.units.formulas()), gravity).mover;
+            let caster = self.positions.get(&cause.caster).filter(|_| Some(cause.caster) != self.unit).copied();
+            let yaw = cause.rule.yaw(self.position, to, caster).unwrap_or(self.yaw);
+            let id = planner.carry(self.world_id, cause.rule, mover, self.position.into(), to.into());
+            self.forced.asked = Some((id, cause.rule, yaw));
+            (self.dash, self.forced.way) = (None, None);
+            self.drop_way();
+        }
+    }
+
+    /// The planner's answer: go, and tell the server as the window client does (`play/forced.rs`).
+    fn carried(&mut self, id: u32, outcome: Option<Outcome>, flown: Vec<WayKey>) {
+        let Some((_, rule, yaw)) = self.forced.asked.take_if(|a| a.0 == id) else { return };
+        let Some(outcome) = outcome.filter(|_| self.control) else {
+            return println!("the forced move has no way: we stay at {}", fmt_pos(self.position));
+        };
+        (self.yaw, self.sent_yaw) = (yaw, Some(yaw));
+        let time = self.started.elapsed().as_millis() as u32;
+        let shown = time + 2 * self.interval.as_millis() as u32;
+        let commands = match outcome {
+            Outcome::Put(at) => {
+                self.position = at.into();
+                println!("the forced move put us at {}", fmt_pos(self.position));
+                put_batch(shown, self.position, [0.0; 3], yaw)
+            }
+            Outcome::Thrown(v) => {
+                self.forced.way = Some((flown, Instant::now(), false));
+                put_batch(shown, self.position, v.into(), yaw)
+            }
+            Outcome::Way(way) => {
+                let turning = (rule.spin() != 0.0).then_some(Turning { duration_ms: rule.duration_ms, speed: rule.spin() });
+                let keys: Vec<WayKey> = way.iter().map(|k| WayKey { time: time.wrapping_add(k.time), ..*k }).collect();
+                self.forced.way = Some((way, Instant::now(), true));
+                way_batch(shown, &keys, rule.keeps_velocity(), yaw, turning)
+            }
+        };
+        self.net.send(&ClientUnitCommands { time, commands });
+    }
+
+    /// Go on along the way a spell has us on. A flight is told of as it goes, like a walk.
+    fn forced_step(&mut self) {
+        let Some((way, since, told)) = &self.forced.way else { return };
+        let (ms, told) = (since.elapsed().as_millis() as u32, *told);
+        if let Some((at, _)) = forced_move::at(way, ms) {
+            self.position = at.into();
+        }
+        let over = way.last().is_none_or(|k| ms >= k.time);
+        if over {
+            self.forced.way = None;
+            println!("the forced move ended at {}", fmt_pos(self.position));
+        }
+        if over || !told && self.last_step.elapsed() >= self.interval {
+            self.send_movement(true);
+            self.last_step = Instant::now();
+        }
+    }
+
     /// What crowd control keeps our unit from.
     fn cc_hold(&self) -> CcHold {
         self.unit.map(|u| self.units.cc_hold(u)).unwrap_or_default()
@@ -2011,7 +2140,7 @@ impl Session {
 
     /// Keep the planner's grid with us, and take what it tells.
     fn hear_planner(&mut self) {
-        let Some(planner) = self.planner.as_mut().filter(|_| self.paths) else { return };
+        let Some(planner) = &mut self.planner else { return };
         planner.follow(self.world_id, self.position.into());
         let mut told: Vec<Told> = Vec::new();
         loop {
@@ -2021,6 +2150,7 @@ impl Session {
                 Err(TryRecvError::Disconnected) => {
                     // Its thread died: whoever waits for it goes straight, as do all after.
                     self.planner = None;
+                    self.forced.asked = None;
                     if let Route::Asked { id, .. } = self.route {
                         told.push(Told::Way(id, Err("the path planner stopped".into())));
                     }
@@ -2032,6 +2162,10 @@ impl Session {
             let (id, way) = match told {
                 Told::Line(line) => {
                     println!("{line}");
+                    continue;
+                }
+                Told::Carried(id, outcome, flown) => {
+                    self.carried(id, outcome, flown);
                     continue;
                 }
                 Told::Way(id, way) => (id, way),

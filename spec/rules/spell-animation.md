@@ -212,7 +212,12 @@ Each sequence playing has a class, a `ModelBonePriority.BoneSetID`:
 - an action's comes from its M3 record's region (`u16@6`, `FUN_14046c8e0`): `[9,3,17,19,21,22,24,26]` when the model
   has the very sequence asked for, `[13,12,18,20,21,23,25,27]` for a fallback. Region 0 is the whole body, 1 the upper
   body, in every sequence of the human male body;
-- the legs' (channel 0) is 1 standing and 2 moving or in the air (`FUN_14046cdc0`).
+- the legs' (channel 0) is 1 standing and 2 moving or in the air (`FUN_14046cdc0`). It goes by what the legs do, not by the
+  sequence a weapon has for it (`ModelSequenceByWeapon`: 1313 for a Medic's 7673): a landing into a run is 2, one to a
+  stand 1. So under an upper body cast (20 on the legs) the first shows on the legs, and the second only once the cast's
+  sequence is over: a Medic who casts Urgency (1291, 1200 ms) in a jump and stands sees the end of the landing
+  (1312, 1366 ms). **PROVISIONAL**: that the weapon's sequence does not
+  count, and the class of the landing to a stand; neither compared with the real client.
 
 `Priority` for (class, `BoneID`) holds for that `ModelBone` and everything under it until another listed bone;
 `BoneID` 0 is the rest (`FUN_14030dbb0`, `FUN_1402eb270`). So an upper body cast (class 3: 20, 40 from the spine up)

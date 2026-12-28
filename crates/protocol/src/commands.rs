@@ -4,8 +4,8 @@
 //! ChatSend, 0x01C8 ChatMessage).
 
 use openstar_wire::{
-    ChatChannelId, ChatSend, ChatTextOut, CommandHalfVector, CommandU32, CommandVector, EntityCommand,
-    EntityCommandBody, HalfVector3, WString, F16,
+    ChatChannelId, ChatSend, ChatTextOut, CommandFlag, CommandHalfVector, CommandRotation20, CommandU32, CommandU32Keys,
+    CommandVector, CommandVectorKeys, EntityCommand, EntityCommandBody, HalfVector3, Vector3, WString, F16,
 };
 
 /// `SetPosition` (type 2): world position, `blend` set while streaming.
@@ -65,6 +65,90 @@ pub fn movement_batch(m: &Movement) -> Vec<EntityCommand> {
     body.into_iter().map(|body| EntityCommand { body }).collect()
 }
 
+/// A point of a way: the clock (ms) it is reached at, where it is and the `SetState` flags from there on.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WayKey {
+    pub time: u32,
+    pub position: [f32; 3],
+    pub state: u32,
+}
+
+/// A unit that turns on its way: for how long and how fast (rad/s).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turning {
+    pub duration_ms: u32,
+    pub speed: f32,
+}
+
+/// The start of every batch: `SetTime`, and `SetPlatform` for none.
+fn batch(time: u32, bodies: impl IntoIterator<Item = EntityCommandBody>) -> Vec<EntityCommand> {
+    let start = [
+        EntityCommandBody::SetTime(CommandU32 { value: time }),
+        EntityCommandBody::SetPlatform(CommandU32 { value: 0 }),
+    ];
+    start.into_iter().chain(bodies).map(|body| EntityCommand { body }).collect()
+}
+
+fn halves([x, y, z]: [f32; 3]) -> CommandHalfVector {
+    CommandHalfVector { value: HalfVector3 { x: F16::from_f32(x), y: F16::from_f32(y), z: F16::from_f32(z) }, blend: false }
+}
+
+/// What the client reports of a spell that puts its unit elsewhere at once (`FUN_14039fb30`), or throws it from where it is
+/// with `velocity` (`FUN_1403a0670`): `spec/rules/forced-movement.md` §3.1, §3.3. `time` as in [`Movement::time`].
+pub fn put_batch(time: u32, position: [f32; 3], velocity: [f32; 3], yaw: f32) -> Vec<EntityCommand> {
+    batch(time, [
+        set_position(position, false).body,
+        EntityCommandBody::SetVelocity(halves(velocity)),
+        EntityCommandBody::SetMove(halves([0.0; 3])),
+        set_rotation([yaw, 0.0, 0.0], false).body,
+    ])
+}
+
+/// What it reports of a spell that sends its unit along a way (`FUN_14039fff0`, §3.2): the whole way at once.
+/// `keeps_velocity` is the effect's flag 0x20. The state's keys are those at which it changes (`FUN_1407bdd70`).
+pub fn way_batch(time: u32, way: &[WayKey], keeps_velocity: bool, yaw: f32, turning: Option<Turning>) -> Vec<EntityCommand> {
+    let mut states: Vec<&WayKey> = way.iter().collect();
+    states.dedup_by_key(|k| k.state);
+    let positions = CommandVectorKeys {
+        times: way.iter().map(|k| k.time).collect(),
+        values: way.iter().map(|k| Vector3 { x: k.position[0], y: k.position[1], z: k.position[2] }).collect(),
+        unknown_18: 0,
+        unknown_1c: 0,
+        blend: false,
+    };
+    let states = CommandU32Keys {
+        times: states.iter().map(|k| k.time).collect(),
+        values: states.iter().map(|k| k.state).collect(),
+        unknown_18: 0,
+    };
+    let (velocity, moving) = if keeps_velocity {
+        let none = || CommandFlag { unknown_0: false };
+        (EntityCommandBody::SetVelocityDefaults(none()), EntityCommandBody::SetMoveDefaults(none()))
+    } else {
+        (EntityCommandBody::SetVelocity(halves([0.0; 3])), EntityCommandBody::SetMove(halves([0.0; 3])))
+    };
+    let rotation = match turning {
+        None => set_rotation([yaw, 0.0, 0.0], false).body,
+        Some(t) => EntityCommandBody::SetRotation20(CommandRotation20 {
+            unknown_0: yaw,
+            unknown_4: 0.0,
+            unknown_8: 0.0,
+            unknown_c: t.duration_ms,
+            unknown_10: F16::from_f32(t.speed).0,
+            unknown_14: 0,
+            unknown_18: false,
+        }),
+    };
+    batch(time, [
+        EntityCommandBody::SetPositionKeys(positions),
+        EntityCommandBody::SetStateKeys(states),
+        velocity,
+        moving,
+        rotation,
+        EntityCommandBody::SetMode(CommandU32 { value: 0 }),
+    ])
+}
+
 /// The position of the last `SetPosition` in `commands`.
 pub fn last_position(commands: &[EntityCommand]) -> Option<[f32; 3]> {
     commands.iter().rev().find_map(|c| match &c.body {
@@ -116,6 +200,28 @@ mod tests {
             "SetTime", "SetPlatform", "SetPosition", "SetVelocity", "SetMove", "SetRotation", "SetState", "SetMode",
         ]);
         assert_eq!(last_position(&back.commands), Some([1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn a_way_is_told_whole() {
+        let key = |time, x, state| WayKey { time, position: [x, 0.0, 0.0], state };
+        let way = [key(100, 0.0, 0x100), key(200, 5.0, 0x40), key(300, 8.0, 0x40), key(400, 10.0, 0x100)];
+        let names = |c: &[EntityCommand]| c.iter().map(|c| c.body.name()).collect::<Vec<_>>();
+        let p = ClientUnitCommands { time: 50, commands: way_batch(300, &way, false, 0.5, None) };
+        let back = decode_payload::<ClientUnitCommands>(&encode_payload(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(names(&back.commands), [
+            "SetTime", "SetPlatform", "SetPositionKeys", "SetStateKeys", "SetVelocity", "SetMove", "SetRotation", "SetMode",
+        ]);
+        let EntityCommandBody::SetStateKeys(states) = &back.commands[3].body else { panic!() };
+        assert_eq!((&states.times[..], &states.values[..]), (&[100, 200, 400][..], &[0x100, 0x40, 0x100][..]));
+        let turning = Some(Turning { duration_ms: 300, speed: 2.0 });
+        assert_eq!(names(&way_batch(300, &way, true, 0.5, turning))[4..], [
+            "SetVelocityDefaults", "SetMoveDefaults", "SetRotation20", "SetMode",
+        ]);
+        let put = put_batch(300, [1.0, 2.0, 3.0], [0.0; 3], 0.5);
+        assert_eq!(names(&put), ["SetTime", "SetPlatform", "SetPosition", "SetVelocity", "SetMove", "SetRotation"]);
+        assert_eq!(last_position(&put), Some([1.0, 2.0, 3.0]));
     }
 
     #[test]

@@ -88,6 +88,7 @@ use crate::world::{self, Loaded, LoadedModel, Streamer, TileId, WorldDef};
 pub mod cutscene;
 mod dash;
 mod fall;
+mod forced;
 mod ride;
 mod swim;
 
@@ -516,6 +517,8 @@ pub struct WorldSession {
     fall: fall::PlayerFall,
     /// The evade dash or knockdown break under way.
     dash: dash::PlayerDash,
+    /// The moves spells make the player do.
+    forced: forced::PlayerForced,
     /// The player in the water.
     swimming: swim::Swimming,
     /// The actions a script holds down ([`WorldSession::hold_action`]).
@@ -963,6 +966,7 @@ impl WorldSession {
             move_input: false,
             air_time: 0.0,
             dash: dash::PlayerDash::new(offline),
+            forced: Default::default(),
             swimming: swim::Swimming::default(),
             held_actions: Default::default(),
             move_keys: false,
@@ -1381,6 +1385,7 @@ impl WorldSession {
             scene,
         };
         self.casts.on_message(m, units, &stage);
+        units.forced_moves(m).into_iter().for_each(|cause| self.forced_by(cause));
         self.unit_effects.on_message(m);
         self.telegraphs.on_message(m, units);
         // Nothing here reads them.
@@ -1402,6 +1407,7 @@ impl WorldSession {
             NetEvent::Status(Status::InWorld) => self.server_ready = true,
             NetEvent::PlayerUnit(u) => self.unit = Some(*u),
             NetEvent::ChangeWorld(_) => {
+                self.forced.stop();
                 self.zone_report = ZoneReport::default();
                 self.casts.clear();
                 self.shake.clear();
@@ -1432,6 +1438,7 @@ impl WorldSession {
                 self.control = (m.unit_id != 0).then_some(m.unit_id);
                 if self.control != self.unit {
                     self.dash.stop();
+                    self.forced.stop();
                 } else if self.control.is_some() {
                     self.zone_due = self.zone_report.given();
                 }
@@ -1445,11 +1452,20 @@ impl WorldSession {
                 self.control = None;
                 self.zone_report.revoked();
                 self.dash.stop();
+                self.forced.stop();
                 log::info!("world: movement control revoked");
             }
             NetEvent::EntityCommand(c) if Some(c.unit_id) == self.unit || Some(c.unit_id) == self.steering => {
-                // The server moving our own unit, or the one we steer: a correction or a forced move. A place on a
-                // platform is in that unit's space, and ours is where the unit we ride is (`play/ride.rs`).
+                // `FUN_14057a830` drops what is said of a unit the client moves itself (unit `+0xd50`): to put the player
+                // elsewhere the server takes the control first (0x0639). So a spell's forced move, which the client has
+                // made against the world by then (`play/forced.rs`), is not undone by where the server thinks it ends
+                // (`spec/rules/forced-movement.md` §1.2).
+                if self.control == Some(c.unit_id) {
+                    let to = last_position(&c.commands);
+                    return log::debug!(target: "move", "0x0638 for the unit we move, to {to:?}: ignored");
+                }
+                // The server moving our own unit, or the one we steer, while it has it. A place on a platform is in that
+                // unit's space, and ours is where the unit we ride is (`play/ride.rs`).
                 let aboard = c.commands.iter().rev().find_map(|c| match &c.body {
                     openstar_protocol::wire::EntityCommandBody::SetPlatform(p) => Some(p.value),
                     _ => None,
@@ -1647,7 +1663,11 @@ impl WorldSession {
         let cc = units.zip(self.unit).map(|(units, id)| units.cc_hold(id)).unwrap_or_default();
         // Nor does the figure move by itself while a cinematic has the keys (`FUN_1403a25c0`).
         let locked = self.is_locked() || !self.has_control();
-        let cc = if locked { CcHold { no_move: true, no_turn: true } } else { cc };
+        if !self.loading {
+            self.begin_forced();
+        }
+        // Nor do the keys while a spell has it on a way.
+        let cc = if locked || self.forced.is_under_way() { CcHold { no_move: true, no_turn: true } } else { cc };
         if locked {
             (self.dragging, self.cursor_hold, self.autorun) = (false, None, false);
         }
@@ -1872,6 +1892,9 @@ impl WorldSession {
             let lead_in = lead_in.and_then(|(id, _)| {
                 legs.one_shot(id).into_iter().find(|&id| scene.character_has_sequence(id) == Some(true))
             });
+            if was != self.motion {
+                log::debug!(target: "move", "legs {was:?} -> {:?} by {lead_in:?} at {:.2?}", self.motion, self.position);
+            }
             let own = |id: u16| sequence_chain(&self.fallbacks, id).into_iter()
                 .find(|&id| scene.character_has_sequence(id) == Some(true));
             let lead_in = match (&self.ride, &ride, &riding) {
@@ -2528,6 +2551,9 @@ impl WorldSession {
         // has passed since the last jump. In the air after a jump, within 1.35 air times of it, it jumps again,
         // once (`FUN_1403a25c0`, spec/rules/key-bindings.md §6.7). Otherwise it is dropped, not kept for later.
         let (launch, airtime) = jump_launch(drive.jump_height, drive.gravity);
+        if self.forced.is_under_way() {
+            return self.carried(dt);
+        }
         if swims {
             if let Some(units) = units {
                 units.set_on_road(false);
@@ -2535,7 +2561,7 @@ impl WorldSession {
             return self.swim_on(dt, (ahead, side, rise), speed, (launch, airtime), &drive, cc, (faced, dead, ours));
         }
         let speed = speed * self.road(units);
-        let mut jumped = false;
+        let mut jumped = std::mem::take(&mut self.forced.thrown);
         // What it jumps from need not hold it: a slide refuses it only once that has gone on for half a second (state
         // 0x20), or while it carries the figure up. Just off the ground the jump waits for it: the controller adds the
         // impulse to a velocity only where it points away from something it touches (`FUN_1407ba940`, `+0x80`), and the
@@ -2610,6 +2636,12 @@ impl WorldSession {
             let level = water.reduce(f32::max).filter(|&y| before.position.y >= y - reach);
             let world = WorldTriangles { areas: &self.areas, props: &self.collision };
             let triangles = ride::OverWater { world, level };
+            // A field that drags it along has no part in its own velocity.
+            let drag = self.dragged(units, dt);
+            if drag != Vec3::ZERO && !sliding {
+                self.mover.advance(&mut self.body, drag * dt, 0.0, &triangles);
+            }
+            let walks_from = self.body.position;
             let went = self.velocity;
             if sliding {
                 // It starts with the velocity the figure had along the ground it came off, less what points into
@@ -2648,7 +2680,6 @@ impl WorldSession {
             if dropped {
                 self.body = before;
             }
-            let before = before.position;
             log::trace!(target: "move", "walk at {:.2?} v {:.2?} ground {:.2?} grounded {} sliding {}", self.body.position, self.velocity, self.body.ground, self.body.grounded, self.body.sliding);
             if sliding != self.body.sliding || sliding {
                 log::debug!(
@@ -2666,7 +2697,7 @@ impl WorldSession {
             self.position = self.body.position;
             // A wall the figure meets takes the speed it stops.
             if dt > 0.0 && !sliding && !self.body.sliding {
-                let moved = (self.body.position - before) / dt;
+                let moved = (self.body.position - walks_from) / dt;
                 for (v, m) in [(&mut self.velocity.x, moved.x), (&mut self.velocity.z, moved.z)] {
                     if v.abs() > m.abs() {
                         *v = m;
@@ -2691,9 +2722,6 @@ impl WorldSession {
         // Unsure of its footing (controller `+0xb4`): at once after a jump, soon off the ground, and sliding.
         let unsure = self.body.sliding || !self.body.grounded && (self.jumping || self.air_time >= FALLS_AFTER);
         self.falling = unsure.then(|| self.falling.map_or(0.0, |t| t + dt));
-        // In the air after a jump; a fall off a ledge keeps the ground motion.
-        // **PROVISIONAL**: the client plays the jump loop whenever its unit is
-        // airborne (state 0x40); our mover's brief drops would flicker it.
         self.move_target = target;
         self.move_input = moving;
         // The body turns toward the move, eased, while the facing stays, and standing it stays while the facing turns
@@ -2704,7 +2732,8 @@ impl WorldSession {
         let gears = locomotion::gear_speeds(drive.walk, drive.run);
         let (turn, motion) = ground_motion(ahead, side, target.length(), &gears, strafes);
         self.gear = gear_of(motion);
-        let motion = if !self.body.grounded && !cc.no_move && (jumped || self.motion == Motion::Jump) { Motion::Jump } else { motion };
+        let air = (!self.body.grounded && !cc.no_move).then_some(if self.body.sliding { 0.0 } else { self.air_time });
+        let motion = in_air(self.motion, jumped, air, motion);
         let motion = locomotion::dash_start(self.dash.state).map_or(motion, Motion::Dash);
         let held = if moving {
             self.body_turn.moves(&self.stance);
@@ -2822,6 +2851,16 @@ impl WorldSession {
     /// Send our position and facing at the server's interval when they
     /// changed (0x0637 ClientUnitCommands, as `headless.rs` does).
     fn send_place(&mut self, net: &NetHandle) {
+        // A spell's move is told whole as it begins, and nothing else until it is over.
+        let told = self.forced.take_told();
+        if !told.is_empty() || self.forced.is_under_way() {
+            for commands in told {
+                net.send(&ClientUnitCommands { time: self.started.elapsed().as_millis() as u32, commands });
+                self.snap_next = false;
+                self.last_send = Instant::now();
+            }
+            return;
+        }
         // A frame of an evade dash goes out at once, and so does one that ends a fall.
         let at_once = self.dash.told || self.fall.is_due();
         if !at_once && self.last_send.elapsed() < self.interval {
@@ -2949,6 +2988,19 @@ fn movement_state(
         state |= 0x800;
     }
     state
+}
+
+/// What the figure's legs do: `ground`, or what it does off the ground, where it has been for `air` seconds. After a jump
+/// that is the jump until it lands (state 0x40); any other fall keeps the ground motion until it has lasted half a second
+/// (state 0x8), and is the jump's loop from there on (`FUN_14046cdc0`, state 0x29). A landing plays out of both alone.
+///
+/// **PROVISIONAL**: a slide on steep ground, which our mover has off the ground too, does not become a fall.
+fn in_air(was: Motion, jumped: bool, air: Option<f32>, ground: Motion) -> Motion {
+    match air {
+        Some(_) if jumped || was == Motion::Jump => Motion::Jump,
+        Some(t) if t >= FALLS_LONG_AFTER => Motion::Fall,
+        _ => ground,
+    }
 }
 
 /// The gear of a unit whose legs do `motion` on the ground or in the water.
@@ -3166,6 +3218,23 @@ pub(crate) fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_figure_lands_out_of_a_jump_and_a_long_fall() {
+        use openstar_lua::openstar_rules::locomotion::{one_shot, SEQ_JUMP_LAND};
+        // Its motions by how long it has been off the ground, a frame each, and what it lands with.
+        let lands = |mut was: Motion, jumped: bool, air: &[f32]| {
+            for &t in air {
+                was = in_air(was, jumped, Some(t), Motion::Idle);
+            }
+            one_shot(was, in_air(was, false, None, Motion::Idle), false).map(|o| o.0)
+        };
+        // Thrown or jumping; blinking in the middle of a jump, which it stays in; off a ledge for long, and for a moment.
+        assert_eq!(lands(Motion::Idle, true, &[0.0]), Some(SEQ_JUMP_LAND));
+        assert_eq!(lands(Motion::Jump, false, &[0.1, 0.0, 0.1]), Some(SEQ_JUMP_LAND));
+        assert_eq!(lands(Motion::Idle, false, &[0.1, 0.3, 0.5, 0.6]), Some(SEQ_JUMP_LAND));
+        assert_eq!(lands(Motion::Idle, false, &[0.1, 0.3]), None);
+    }
 
     #[test]
     fn a_figure_moves_where_its_tile_is_in_with_or_without_terrain() {

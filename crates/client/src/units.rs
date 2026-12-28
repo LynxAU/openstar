@@ -10,6 +10,7 @@
 
 use openstar_lua::openstar_rules::cast_rules::{CastRuleTable, CastRuleTables};
 use openstar_lua::openstar_rules::dash::KnockdownLockouts;
+use openstar_lua::openstar_rules::forced_move::ForcedMoves;
 use openstar_lua::openstar_rules::screen_effect::SpellScreenEffects;
 use openstar_lua::openstar_rules::CcFlags;
 use openstar_lua::openstar_rules::{
@@ -548,6 +549,10 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             KnockdownLockouts::from_tbls(e, a).map_err(|e| log::warn!("the knockdowns' waits: {e}")).ok()
         })
         .unwrap_or_default();
+    let forced_moves = spell4_effects
+        .as_ref()
+        .and_then(|e| ForcedMoves::from_tbl(e).map_err(|e| log::warn!("the spells' forced moves: {e}")).ok())
+        .unwrap_or_default();
     let screen_effects = spell4_effects
         .as_ref()
         .zip(cc_additional.as_ref())
@@ -579,6 +584,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_cc_state_names(cc_states)
             .with_cc_flags(cc_flags)
             .with_knockdown_lockouts(knockdown_lockouts)
+            .with_forced_moves(forced_moves)
             .with_spell_screen_effects(screen_effects)
             .with_cast_results(cast_results)
             .with_resource_alerts(resource_alerts)

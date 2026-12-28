@@ -378,6 +378,8 @@ pub struct Units {
     pub(crate) cc_flags: openstar_rules::CcFlags,
     /// How long each knockdown is refused a break, and the player's running: when it began and its ms ([`crate::dash`]).
     pub(crate) knockdown_lockouts: openstar_rules::dash::KnockdownLockouts,
+    /// The effects that move the player's unit ([`crate::forced_move`]).
+    pub(crate) forced_moves: openstar_rules::forced_move::ForcedMoves,
     pub(crate) knockdown_lockout: Cell<Option<(u32, u32)>>,
     /// The full screen effects the spells start ([`crate::combat_state`]).
     pub(crate) spell_screen_effects: openstar_rules::screen_effect::SpellScreenEffects,
@@ -1165,6 +1167,7 @@ impl Units {
             cc_state_names: HashMap::new(),
             cc_flags: Default::default(),
             knockdown_lockouts: Default::default(),
+            forced_moves: Default::default(),
             knockdown_lockout: Cell::new(None),
             spell_screen_effects: Default::default(),
             screen_wanted: Default::default(),
@@ -1351,6 +1354,12 @@ impl Units {
     /// The same store with these crowd-control state names (`CCStates.tbl` `localizedTextIdName`, as text).
     pub fn with_cc_state_names(mut self, names: CcStateNames) -> Units {
         self.cc_state_names = names;
+        self
+    }
+
+    /// The same store with these effects that move the player's unit.
+    pub fn with_forced_moves(mut self, moves: openstar_rules::forced_move::ForcedMoves) -> Units {
+        self.forced_moves = moves;
         self
     }
 

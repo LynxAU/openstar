@@ -4055,7 +4055,8 @@ struct Animator {
     /// (a `ModelSequenceTransition.tbl` transition or a start sequence),
     /// ends, and the blend it was asked for.
     queued: Option<(u16, Option<f32>)>,
-    /// The bone priority class of the legs' target, when its sequence does not tell it (a weapon's own run).
+    /// The bone priority class of the legs' target, when its sequence does not tell it (a weapon's own run). The one-shot
+    /// that leads into it has the same: a landing into a run is class 2 like the run, one to a stand class 1.
     legs_class: Option<u32>,
     /// How fast (m/s) the unit goes ahead of its body, for its size: what its legs keep step with.
     going: f32,
@@ -4458,7 +4459,7 @@ impl Animator {
             .and_then(|id| self.sequence(id))
             .or_else(|| lead_in.and_then(|id| self.sequence(id)))
             .filter(|a| a.sequence_id != target)
-            .map(|a| (self.leg_clip(a, now_ms, false), a.blend_ms as f32));
+            .map(|a| (Clip { class: self.legs_class, ..self.leg_clip(a, now_ms, false) }, a.blend_ms as f32));
         let step = self.layers.iter().rev().find(|l| l.clip.ground_speed != 0.0).map(|l| l.clip);
         match via {
             Some((clip, blend)) => {
@@ -4500,7 +4501,7 @@ impl Animator {
     fn interject(&mut self, lead_in: &[u16], ids: &[u16], now_ms: f32) -> Option<u16> {
         let target = ids.iter().find_map(|&id| self.sequence(id))?.sequence_id;
         let a = lead_in.iter().find_map(|&id| self.sequence(id))?;
-        let (clip, blend) = (Clip::new(a, now_ms, false), a.blend_ms as f32);
+        let (clip, blend) = (Clip { class: self.legs_class, ..Clip::new(a, now_ms, false) }, a.blend_ms as f32);
         self.queued = Some((target, None));
         self.push(clip, blend, now_ms);
         Some(target)
@@ -6784,6 +6785,11 @@ mod tests {
         assert_eq!(anim.queued, Some((RUN, None)));
         x_at(&mut anim, 600.0);
         assert_eq!(anim.current().id, RUN);
+        // It holds the bones as the legs' target does, whatever its own id is (a weapon's own landing).
+        let mut anim = animator();
+        anim.legs_class = Some(2);
+        anim.play(&[RUN], 0.0, &HashMap::new(), Some(TRANSITION), None);
+        assert_eq!((anim.current().id, anim.current().class), (TRANSITION, Some(2)));
         // A lead-in the model does not carry: straight to the target.
         let mut anim = animator();
         anim.play(&[RUN], 0.0, &HashMap::new(), Some(9999), None);
