@@ -207,6 +207,11 @@ pub struct UnitMarks {
     paths: HashMap<String, Arc<str>>,
 }
 
+/// How far round the view's cone a unit's icon is still kept up to date, and how high over its feet the icon is
+/// taken to be for that (m): generous, as the cone is tested and not the icon's own size.
+const SIGHT_MARGIN: f32 = 8.0;
+const SIGHT_HEIGHT: f32 = 2.0;
+
 impl UnitMarks {
     pub fn new(fs: Arc<FileSystem>) -> UnitMarks {
         UnitMarks {
@@ -254,7 +259,22 @@ impl UnitMarks {
         let dt_ms = (dt * 1000.0).max(0.0);
         let view = View { eye: camera.eye, up: camera.up };
         let (mut heads, mut callouts) = (std::mem::take(&mut self.heads), std::mem::take(&mut self.callouts));
-        for &(unit, _) in others.iter().filter(|_| !quiet) {
+        let part = crate::frame_profile::span("      marks: heads");
+        // A unit the camera does not look toward keeps the icon it has and is not asked for one: every unit the
+        // server told of was asked each frame, and its icon's model run, most of them out of sight.
+        let reach = (camera.fov_y * 0.5).tan() * (1.0 + aspect * aspect).sqrt();
+        let in_sight = |at: Vec3| {
+            let to = at + Vec3::Y * SIGHT_HEIGHT - camera.eye;
+            let ahead = to.dot(camera.forward);
+            ahead > -SIGHT_MARGIN && (to - camera.forward * ahead).length() <= ahead.max(0.0) * reach + SIGHT_MARGIN
+        };
+        for &(unit, at) in others.iter().filter(|_| !quiet) {
+            if !in_sight(at) {
+                if let Some(run) = heads.remove(&unit) {
+                    self.heads.insert(unit, run);
+                }
+                continue;
+            }
             let Some(icon) = units.overhead_icon(unit) else { continue };
             let Some(at) = stage.point(unit, POINT_NAME) else { continue };
             let path = crate::scene::qualify_path(&icon);
@@ -263,6 +283,8 @@ impl UnitMarks {
                 self.heads.insert(unit, run);
             }
         }
+        drop(part);
+        let part = crate::frame_profile::span("      marks: callouts");
         for &(unit, at) in others {
             let wanted = units.callout(unit).filter(|&(_, range)| !quiet && at.distance(player) < range).map(|(k, _)| k);
             let old = callouts.remove(&unit);
@@ -292,8 +314,12 @@ impl UnitMarks {
                 self.callouts.insert(unit, run);
             }
         }
+        drop(part);
+        let part = crate::frame_profile::span("      marks: ring, arrows");
         self.tick_ring(dt_ms, units, stage, view);
         self.tick_arrows(dt_ms, units, (player, yaw), view);
+        drop(part);
+        let _part = crate::frame_profile::span("      marks: draws");
         let (mut particles, mut meshes) = (Vec::new(), Vec::new());
         let callouts = self.callouts.values().map(|c| &c.run).filter(|r| r.world.x_axis.length_squared() > 0.0);
         let ring = self.ring.as_ref().map(|r| &r.2);
