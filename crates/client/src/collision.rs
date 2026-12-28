@@ -2802,7 +2802,7 @@ mod tests {
         };
         let area = Area {
             props: vec![prop(1, "a.m3", 0, [10.0, 0.0, 0.0]), prop(2, "a.m3", PASSABLE, [20.0, 0.0, 0.0]), prop(3, "b.m3", PASSABLE, [0.0; 3])],
-            cells: Vec::new(),
+            ..Default::default()
         };
         let mut world = CollisionWorld::default();
         world.add_tile((64, 64), &area);
@@ -2844,7 +2844,7 @@ mod tests {
             props: Vec::new(),
             water: Vec::new(),
         };
-        let areas = HashMap::from([((64u8, 64u8), Arc::new(Area { props: Vec::new(), cells: vec![cell] }))]);
+        let areas = HashMap::from([((64u8, 64u8), Arc::new(Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell] }))]);
         let mut out = Vec::new();
         terrain_triangles(&areas, Vec3::new(0.5, 0.0, 0.5), Vec3::new(3.5, 5.0, 1.5), &mut out);
         // Quads (0, 0) (a hole) and (1, 0): four triangles from the second.

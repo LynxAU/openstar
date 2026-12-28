@@ -1285,6 +1285,9 @@ struct Pipelines {
     sky_alpha: vk::Pipeline,
     sky_additive: vk::Pipeline,
     sky_modulate: vk::Pipeline,
+    /// The sky's behind the world ([`Pass::Behind`]), by [`Blend::DRAW_ORDER`], and its clouds'.
+    sky_behind: [vk::Pipeline; 4],
+    cloud_behind: vk::Pipeline,
     /// The clouds, which alone of the sky leave their opacity in the target's alpha.
     cloud: vk::Pipeline,
     /// The marked models into the outline's mask, over the scene's depth as it stands.
@@ -1312,6 +1315,9 @@ enum Pass {
     FadedDepth,
     /// Its colour, by its item's opacity.
     Faded,
+    /// The sky after the world, where the world left the depth as it was cleared: only the sky that shows is shaded.
+    /// The real client draws its sky first; the picture is the same.
+    Behind,
 }
 
 impl Pipelines {
@@ -1341,6 +1347,7 @@ impl Pipelines {
     fn for_pass(&self, pass: Pass, sky: bool, blend: Blend, d: &DrawCall) -> vk::Pipeline {
         match (pass, blend) {
             (Pass::With(pipeline), _) => pipeline,
+            (Pass::Behind, _) => self.sky_behind[Blend::DRAW_ORDER.iter().position(|&b| b == blend).unwrap_or(0)],
             (Pass::FadedDepth, _) => self.faded_depth,
             (Pass::Faded, Blend::Opaque) if d.decal => self.faded_decal,
             (Pass::Faded, Blend::Opaque) => self.faded_solid,
@@ -1614,9 +1621,10 @@ pub struct Scene {
     /// into that frame slot's copy.
     lighting_set_layout: vk::DescriptorSetLayout,
     lighting: Mutex<SceneLighting>,
-    /// The sky rendered into a cube each frame ([`Scene::draw_env`]), which
-    /// the deferred light reflects.
+    /// The sky rendered into a cube ([`Scene::draw_env`]), which
+    /// the deferred light reflects, and when it last was, in ms since the scene began.
     env_map: EnvMap,
+    env_drawn_ms: shared::SharedF32,
     /// The shadow map and what draws it ([`Scene::draw_shadows`]).
     shadow_pass: shadow_pass::ShadowPass,
     /// What the lights of the stage and the worlds shine through, kept for all of them.
@@ -1997,14 +2005,19 @@ impl Scene {
         let build = |depth_test: bool, depth_write: bool, blend: Blend| biased(depth_test, depth_write, blend, 0.0);
         // The sky's models leave the target's alpha as it is (`FUN_1403283c0`: write mask 7, 0xF for the clouds): in the
         // environment cube it is the clouds' alone, which shade the ground.
-        let sky = |blend: Blend| {
+        let sky_tested = |blend: Blend, depth_test: bool| {
             let rgb = vk::ColorComponentFlags::R | vk::ColorComponentFlags::G | vk::ColorComponentFlags::B;
             let state = blend_state(blend).color_write_mask(rgb);
             build_pipeline(
-                device, pipeline_layout, vs_module, (fs_module, c"fs_main"), color_format, depth_format, false, false, 0.0,
-                state,
+                device, pipeline_layout, vs_module, (fs_module, c"fs_main"), color_format, depth_format, depth_test, false,
+                0.0, state,
             )
         };
+        let sky = |blend: Blend| sky_tested(blend, false);
+        let mut sky_behind = [vk::Pipeline::null(); 4];
+        for (pipeline, blend) in sky_behind.iter_mut().zip(Blend::DRAW_ORDER) {
+            *pipeline = sky_tested(blend, true)?;
+        }
         let faded = |entry: &std::ffi::CStr, blend: Blend, bias: f32| {
             build_pipeline(
                 device, pipeline_layout, vs_module, (fs_module, entry), color_format, depth_format, true, false, bias,
@@ -2024,6 +2037,8 @@ impl Scene {
             sky_modulate: sky(Blend::Modulate)?,
             // One over the other: INV_DST_ALPHA, ONE.
             cloud: build(false, false, Blend::Alpha)?,
+            sky_behind,
+            cloud_behind: build(true, false, Blend::Alpha)?,
             mask: build_pipeline(
                 device, pipeline_layout, vs_module, (fs_module, c"fs_mask"), outline::MASK_FORMAT, depth_format,
                 true, false, 0.0, blend_state(Blend::Opaque),
@@ -2136,6 +2151,7 @@ impl Scene {
             prop_meshes: Vec::new(),
             props: Vec::new(),
             start: Instant::now(),
+            env_drawn_ms: shared::SharedF32::new(f32::NEG_INFINITY),
             updated_ms: 0.0,
             character_events: Vec::new(),
             character: None,
@@ -2631,9 +2647,12 @@ impl Scene {
             self.bind_lighting(cb, frame);
             set_viewport(device, cb, extent);
 
-            // Sky first (unlit, no depth).
-            if part == Part::Ground {
-                self.draw_sky(cb, frame, sky_proj, view_rot, camera.forward);
+            // The sky goes after the ground, at the far end of the depth, so that what the world hides of it is not
+            // shaded. `OPENSTAR_SKY_FIRST=1` draws it first with no depth, as it was, to compare.
+            static SKY_FIRST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let sky_first = *SKY_FIRST.get_or_init(|| std::env::var_os("OPENSTAR_SKY_FIRST").is_some());
+            if part == Part::Ground && sky_first {
+                self.draw_sky(cb, frame, sky_proj, view_rot, camera.forward, Pass::Own);
                 mark("gpu sky");
             }
             // Each item's matrices, once for all four blend passes: the MVP
@@ -2675,7 +2694,7 @@ impl Scene {
                     }
                     if mesh.terrain {
                         if blend == Blend::Opaque {
-                            self.draw_terrain(cb, &mut bound, mesh, mvp, &frustum);
+                            self.draw_terrain(cb, &mut bound, mesh, mvp, &frustum, frame.horizon.as_ref());
                         }
                         continue;
                     }
@@ -2714,6 +2733,13 @@ impl Scene {
                     Blend::Additive => "gpu additive",
                 });
             }
+            if part == Part::Ground && !sky_first {
+                // All of it at depth 1, which only what the world left untouched still has.
+                set_viewport_depth(device, cb, extent, 1.0, 1.0);
+                self.draw_sky(cb, frame, sky_proj, view_rot, camera.forward, Pass::Behind);
+                set_viewport(device, cb, extent);
+                mark("gpu sky");
+            }
             // Every five seconds, as the scene's other counts.
             static LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let window = self.updated_ms as u64 / 5000;
@@ -2734,6 +2760,14 @@ impl Scene {
                     if skin.is_some() { skinned += each } else if !mesh.terrain { plain += each }
                 }
                 log::info!(target: "perf", "scene draw: {skinned} draws of skinned items, {plain} of plain ones");
+                if let Some(h) = &frame.horizon {
+                    let (asked, hidden) = h.counts();
+                    log::info!(
+                        target: "perf",
+                        "horizon: {} cells of land with {} stretches of curtain; of {asked} props and cells in view it hides {hidden}",
+                        h.cells, h.stretches,
+                    );
+                }
                 let alone = uses.remove(&std::ptr::null()).map_or(0, |u| u.0);
                 let shared: usize = uses.values().filter(|u| u.0 > 1).map(|u| u.0).sum();
                 let instanced: usize = uses.values().map(|u| u.1).sum();
@@ -2804,6 +2838,13 @@ impl Scene {
         let device = &self.device;
         let extent = vk::Extent2D { width: ENV_SIZE, height: ENV_SIZE };
         let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 5000.0);
+        // No more often than the sky can be seen to change: it turns with the hour and its clouds drift, and a frame
+        // between two of these keeps the cube of the one before.
+        let now = self.start.elapsed().as_secs_f32() * 1000.0;
+        if now - self.env_drawn_ms.get() < ENV_EVERY_MS {
+            return;
+        }
+        self.env_drawn_ms.set(now);
         self.env_map.begin(device, cb);
         for face in 0..6 {
             let colour = [vk::RenderingAttachmentInfo::default()
@@ -2837,7 +2878,7 @@ impl Scene {
                     &[frame.lighting_set.1],
                 );
                 set_viewport(device, cb, extent);
-                self.draw_sky(cb, frame, proj, env_map::face_view(face), forward);
+                self.draw_sky(cb, frame, proj, env_map::face_view(face), forward, Pass::Own);
                 device.cmd_end_rendering(cb);
             }
         }
@@ -2860,7 +2901,9 @@ impl Scene {
     /// Draw the shown sky through `proj · view_rot` (a camera at the sky's
     /// origin looking along `forward`). Billboard sprites get a per-frame
     /// camera-facing matrix.
-    unsafe fn draw_sky(&self, cb: vk::CommandBuffer, frame: &Frame, proj: Mat4, view_rot: Mat4, forward: Vec3) {
+    unsafe fn draw_sky(
+        &self, cb: vk::CommandBuffer, frame: &Frame, proj: Mat4, view_rot: Mat4, forward: Vec3, pass: Pass,
+    ) {
         let mut bound = Bound::default();
         for (i, &mesh) in frame.skies.iter().enumerate() {
             let item = (frame.items.len() + i) as u32;
@@ -2878,7 +2921,7 @@ impl Scene {
             for blend in Blend::DRAW_ORDER {
                 self.draw_mesh(
                     cb, &mut bound, mesh, mvp, Some(sky_camera), LEGACY_LIGHT, true, vk::CullModeFlags::NONE, blend, item,
-                    None, None, Pass::Own,
+                    None, None, pass,
                 );
             }
         }
@@ -2888,20 +2931,20 @@ impl Scene {
                 continue;
             }
             let item = frame.items.len() + frame.skies.len() + i;
-            self.draw_cloud(cb, cloud, proj * view_rot * cloud.world, item as u32);
+            self.draw_cloud(cb, cloud, proj * view_rot * cloud.world, item as u32, pass);
         }
         if let Some(mesh) = frame.sky_fog {
             let camera = Some((Vec3::ZERO, forward));
             let (light, cull) = (LEGACY_LIGHT, vk::CullModeFlags::NONE);
             let mut bound = Bound::default();
             self.draw_mesh(
-                cb, &mut bound, mesh, proj * view_rot, camera, light, true, cull, Blend::Alpha, 0, None, None, Pass::Own,
+                cb, &mut bound, mesh, proj * view_rot, camera, light, true, cull, Blend::Alpha, 0, None, None, pass,
             );
         }
     }
 
     /// Record one cloud (`scene.wgsl` `cloud`).
-    unsafe fn draw_cloud(&self, cb: vk::CommandBuffer, cloud: &skies::CloudDraw, mvp: Mat4, item: u32) {
+    unsafe fn draw_cloud(&self, cb: vk::CommandBuffer, cloud: &skies::CloudDraw, mvp: Mat4, item: u32, pass: Pass) {
         let (device, mesh, graphics) = (&self.device, cloud.mesh, vk::PipelineBindPoint::GRAPHICS);
         let push = PushConstants {
             mvp: mvp.to_cols_array(),
@@ -2910,7 +2953,8 @@ impl Scene {
             params: [0.0, 0.0, 0.0, item as f32],
             glow: [0.0; 4],
         };
-        device.cmd_bind_pipeline(cb, graphics, self.pipelines.cloud);
+        let pipeline = if pass == Pass::Behind { self.pipelines.cloud_behind } else { self.pipelines.cloud };
+        device.cmd_bind_pipeline(cb, graphics, pipeline);
         device.cmd_set_cull_mode(cb, vk::CullModeFlags::NONE);
         device.cmd_bind_vertex_buffers(cb, 0, &[mesh.vertex_buffer.buffer], &[0]);
         device.cmd_bind_index_buffer(cb, mesh.index_buffer.buffer, 0, vk::IndexType::UINT32);
@@ -2939,9 +2983,18 @@ impl Scene {
     }
 
     /// Record the cells of the terrain tile `mesh` that `frustum` holds.
-    unsafe fn draw_terrain(&self, cb: vk::CommandBuffer, bound: &mut Bound, mesh: &Mesh, mvp: Mat4, frustum: &Frustum) {
+    unsafe fn draw_terrain(
+        &self, cb: vk::CommandBuffer, bound: &mut Bound, mesh: &Mesh, mvp: Mat4, frustum: &Frustum,
+        horizon: Option<&crate::horizon::Horizon>,
+    ) {
         let Some(first) = mesh.opaque_draws.first() else { return };
-        let seen = |i: usize| mesh.cells.get(i).is_none_or(|&(centre, radius)| frustum.intersects_sphere(centre, radius));
+        // A cell in view, and not behind nearer land (`FUN_1403617a0`): the middle of its bounds is in it.
+        let seen = |i: usize| {
+            mesh.cells.get(i).is_none_or(|&(centre, radius)| {
+                frustum.intersects_sphere(centre, radius)
+                    && !horizon.is_some_and(|h| h.hides_land(crate::horizon::cell_at(centre.x, centre.z)))
+            })
+        };
         let mut runs = cells_in_view(&mesh.opaque_draws, seen).peekable();
         if runs.peek().is_none() {
             return;
@@ -3257,6 +3310,8 @@ pub struct Frame<'a> {
     /// Set 3 and its dynamic offset (this frame's copy of the buffer).
     lighting_set: (vk::DescriptorSet, u32),
     /// Clip planes.
+    /// What the land hides this frame (`horizon.rs`); the land's own cells are asked as they are drawn.
+    horizon: Option<crate::horizon::Horizon>,
     near: f32,
     far: f32,
     /// The fog, as `lighting_set` has it, for the particles.
@@ -3345,6 +3400,9 @@ fn cells_in_view(
     runs.into_iter()
 }
 
+/// The least time between two renderings of the sky's cube ([`Scene::draw_env`]), in ms.
+const ENV_EVERY_MS: f32 = 33.0;
+
 /// `scene.wgsl` `shade`'s way for a cloud (light_dir.w).
 const CLOUD_DRAW: f32 = 8.0;
 
@@ -3386,14 +3444,12 @@ impl Frustum {
 }
 
 fn set_viewport(device: &ash::Device, cb: vk::CommandBuffer, extent: vk::Extent2D) {
-    let viewport = vk::Viewport {
-        x: 0.0,
-        y: 0.0,
-        width: extent.width as f32,
-        height: extent.height as f32,
-        min_depth: 0.0,
-        max_depth: 1.0,
-    };
+    set_viewport_depth(device, cb, extent, 0.0, 1.0);
+}
+
+/// The whole of `extent`, its depths laid from `min_depth` to `max_depth`.
+fn set_viewport_depth(device: &ash::Device, cb: vk::CommandBuffer, extent: vk::Extent2D, min_depth: f32, max_depth: f32) {
+    let viewport = vk::Viewport { x: 0.0, y: 0.0, width: extent.width as f32, height: extent.height as f32, min_depth, max_depth };
     let scissor = vk::Rect2D { offset: vk::Offset2D { x: 0, y: 0 }, extent };
     unsafe {
         device.cmd_set_viewport(cb, 0, &[viewport]);
@@ -3462,6 +3518,11 @@ impl Drop for Scene {
                 self.pipelines.sky_additive,
                 self.pipelines.sky_modulate,
                 self.pipelines.cloud,
+                self.pipelines.cloud_behind,
+                self.pipelines.sky_behind[0],
+                self.pipelines.sky_behind[1],
+                self.pipelines.sky_behind[2],
+                self.pipelines.sky_behind[3],
                 self.pipelines.mask,
                 self.pipelines.faded_depth,
                 self.pipelines.faded_solid,

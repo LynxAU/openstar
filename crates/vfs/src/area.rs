@@ -8,8 +8,8 @@
 //!
 //! An `.area` file is the magic `aera` (`0x61726561` LE), a version `u32`, then
 //! blocks `[tag u32][size u32][data]`. Tags read as four characters with the
-//! bytes reversed (`CHNK`, `PROp`, `CURT`). This module reads `PROp` (props)
-//! and `CHNK` (terrain cells); other blocks are skipped.
+//! bytes reversed (`CHNK`, `PROp`, `CURT`). This module reads `PROp` (props),
+//! `CHNK` (terrain cells) and `CURT` (curtains); other blocks are skipped.
 //!
 //! ## `PROp`
 //!
@@ -38,6 +38,24 @@
 //! | 0x56 | u16 | over 65535 (`FUN_1402e3b70`); 65535 on every prop checked; not read |
 //! | 0x5C | u32 | the id the server names the prop by, where a unit stands for it ([`Prop::guid`], `0x1402e3b10`) |
 //! | 0x60 | u32 | of a `.dgn`: the dressing it shows, 0xFFFFFFFF for none named (`FUN_1402e3ba0`, `spec/rules/structure-dgn.md` §4) |
+//!
+//! ## `CURT`
+//!
+//! The curtains: lines along the tops of what hides the land behind it (ridges, cliffs, walls), which the client's
+//! horizon takes for walls that reach down from them (`FUN_14035a150`, `spec/rules/horizon-occlusion.md`).
+//! `count u32`, then `count` records of 24 bytes, then the points, three `f32` each, in world space
+//! (`FUN_1402dfd40` keeps a pointer to each record). The layout was read from the shipped data and holds for all
+//! 1 606 curtains of `Map\Eastern`, `Map\Western` and `Map\NewCentral`: every offset lands after the records and
+//! the points lie within the record's bounds. A curtain that crosses tiles is repeated in each with the same id.
+//!
+//! | Offset | Type | Field |
+//! |---|---|---|
+//! | 0x00 | u32 | id |
+//! | 0x04 | u16 | number of points |
+//! | 0x06 | u16×4 | bounds in 32-unit cells of the whole map (`floor(coord / 32) + 1024`): least x, least z, greatest x + 1, greatest z + 1 |
+//! | 0x0E | u16 | 0 |
+//! | 0x10 | u32 | offset of the points, from the start of the block (the `count` field) |
+//! | 0x14 | u32 | another id, shared by some curtains; what it names is not known; not read |
 //!
 //! ## `CHNK`
 //!
@@ -96,6 +114,8 @@ const MAGIC: u32 = 0x6172_6561; // "aera"
 const HEADER_SIZE: usize = 8;
 const TAG_PROP: u32 = 0x5052_4F70; // "PROp"
 const TAG_CHUNK: u32 = 0x4348_4E4B; // "CHNK"
+const TAG_CURTAINS: u32 = 0x4355_5254; // "CURT"
+const CURTAIN_RECORD_SIZE: usize = 24;
 /// "PROP" and "WAtG", among the chunks after a cell's fields.
 const TAG_CELL_PROPS: u32 = 0x5052_4F50;
 const TAG_WATER: u32 = 0x5741_7447;
@@ -410,6 +430,17 @@ pub struct Area {
     pub props: Vec<Prop>,
     /// Terrain cells, in file order (ascending index).
     pub cells: Vec<TerrainCell>,
+    /// The `CURT` block: every curtain that crosses the tile.
+    pub curtains: Vec<Curtain>,
+}
+
+/// A line along the top of something that hides the land behind it; the client's horizon takes each stretch of it
+/// for a wall that reaches down from it (`spec/rules/horizon-occlusion.md`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Curtain {
+    pub id: u32,
+    /// Its points in world space, each joined to the next.
+    pub points: Vec<[f32; 3]>,
 }
 
 impl Area {
@@ -477,6 +508,7 @@ impl Area {
 
         let mut props = Vec::new();
         let mut cells = Vec::new();
+        let mut curtains = Vec::new();
         let mut at = HEADER_SIZE;
         while at < bytes.len() {
             let tag = u32_at(bytes, at)?;
@@ -491,12 +523,33 @@ impl Area {
             match tag {
                 TAG_PROP => read_props(&bytes[start..end], &mut props)?,
                 TAG_CHUNK => read_cells(&bytes[start..end], &mut cells)?,
+                // One that does not hold what it says is left out: the land draws without it. The client refuses
+                // the whole file (`FUN_1402dfd40`).
+                TAG_CURTAINS => curtains = read_curtains(&bytes[start..end]).unwrap_or_default(),
                 _ => {}
             }
             at = end;
         }
-        Ok(Area { props, cells })
+        Ok(Area { props, cells, curtains })
     }
+}
+
+/// The curtains of a `CURT` block, `None` where a record runs past it.
+fn read_curtains(block: &[u8]) -> Option<Vec<Curtain>> {
+    let u32_at = |at: usize| Some(u32::from_le_bytes(block.get(at..at + 4)?.try_into().ok()?));
+    let count = u32_at(0)? as usize;
+    let records = block.get(4..4 + count.checked_mul(CURTAIN_RECORD_SIZE)?)?;
+    let mut curtains = Vec::with_capacity(count);
+    for record in records.as_chunks::<CURTAIN_RECORD_SIZE>().0 {
+        let id = u32::from_le_bytes(record[0..4].try_into().ok()?);
+        let points = u16::from_le_bytes(record[4..6].try_into().ok()?) as usize;
+        let offset = u32::from_le_bytes(record[16..20].try_into().ok()?) as usize;
+        let data = block.get(offset..offset.checked_add(points * 12)?)?;
+        let points = data.as_chunks::<12>().0.iter();
+        let points = points.map(|p| [0, 4, 8].map(|at| f32::from_le_bytes([p[at], p[at + 1], p[at + 2], p[at + 3]]))).collect();
+        curtains.push(Curtain { id, points });
+    }
+    Some(curtains)
 }
 
 fn read_props(block: &[u8], out: &mut Vec<Prop>) -> Result<()> {
@@ -987,7 +1040,31 @@ mod tests {
         out
     }
 
-    const TAG_CURT: u32 = 0x4355_5254; // "CURT"
+    const TAG_CURT: u32 = TAG_CURTAINS;
+
+    #[test]
+    fn a_curtain_is_its_points_in_the_world() {
+        // Two records, the second's points first in the heap.
+        let mut block = 2u32.to_le_bytes().to_vec();
+        for (id, points, offset) in [(0x6143u32, 2u16, 52 + 12u32), (0x61C3, 1, 52)] {
+            block.extend_from_slice(&id.to_le_bytes());
+            block.extend_from_slice(&points.to_le_bytes());
+            block.extend_from_slice(&[0; 10]);
+            block.extend_from_slice(&offset.to_le_bytes());
+            block.extend_from_slice(&7u32.to_le_bytes());
+        }
+        for v in [9.0f32, 8.0, 7.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            block.extend_from_slice(&v.to_le_bytes());
+        }
+        let area = Area::parse(&area_file(&[(TAG_CURT, block.clone())])).unwrap();
+        assert_eq!(area.curtains, [
+            Curtain { id: 0x6143, points: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]] },
+            Curtain { id: 0x61C3, points: vec![[9.0, 8.0, 7.0]] },
+        ]);
+        // One whose points run past the block leaves the tile without curtains, and with the rest of it.
+        block.truncate(block.len() - 4);
+        assert!(Area::parse(&area_file(&[(TAG_CURT, block)])).unwrap().curtains.is_empty());
+    }
 
     /// One `CHNK` cell entry: `skip` indices after the previous cell, `data`
     /// starting with the flags word.
@@ -1438,7 +1515,7 @@ mod tests {
         assert_eq!(cell.zone_at(19.9, 1.7), 11);
         assert_eq!(cell.zone_at(32.0, 32.0), 11, "the far edge clamps to the last sample");
         assert_eq!((cell.ground_flags(20.2, 1.7), cell.ground_flags(19.9, 1.7)), ((2 << 3) | 0x87, 0));
-        let area = Area { props: Vec::new(), cells: vec![cell.clone()] };
+        let area = Area { props: Vec::new(), cells: vec![cell.clone()], ..Default::default() };
         assert_eq!(area.zone_at(32.0 + 20.2, 1.7), 33);
         assert_eq!(area.zone_at(1.0, 1.0), 0, "no cell there");
         cell.zone_map = None;

@@ -484,6 +484,9 @@ pub struct WorldSession {
     /// `OPENSTAR_DRIVEN`: a script has the keys, whoever has the focus.
     driven: bool,
     cursor: Option<(f64, f64)>,
+    /// Where this tick put each unit it draws, with its model's key, for the cursor's ray
+    /// ([`unit_under_cursor`](Self::unit_under_cursor)); `None` when it drew none.
+    placed: Option<Vec<(u32, glam::Mat4, Arc<str>)>>,
     /// The cursor's trail for the camera drag, which a put-back does not break (`CursorTrack`).
     cursor_track: crate::world_input::CursorTrack,
     /// Where the cursor was when that began, and stays.
@@ -949,6 +952,7 @@ impl WorldSession {
             focused: true,
             driven: std::env::var_os("OPENSTAR_DRIVEN").is_some(),
             cursor: None,
+            placed: None,
             cursor_track: Default::default(),
             cursor_hold: None,
             autorun: false,
@@ -1191,17 +1195,45 @@ impl WorldSession {
         let ndc = (2.0 * cx as f32 / size.0 as f32 - 1.0, 1.0 - 2.0 * cy as f32 / size.1 as f32);
         let near = inv.project_point3(Vec3::new(ndc.0, ndc.1, 0.0));
         let far = inv.project_point3(Vec3::new(ndc.0, ndc.1, 1.0));
-        let mut best: Option<(f32, u32, std::sync::Arc<str>)> = None;
-        for p in self.entities.placements().into_iter().filter(|p| pickable(p.unit)) {
-            let to_model = p.world.inverse();
+        // Where the tick put them; made anew when it drew none (`OPENSTAR_HIDE_UNITS`).
+        let made;
+        let placements = match &self.placed {
+            Some(placed) => placed,
+            None => {
+                made = self.entities.placements().into_iter().map(|p| (p.unit, p.world, p.key)).collect();
+                &made
+            }
+        };
+        let _hits = crate::frame_profile::span("    cursor: hits");
+        // Those whose box the ray goes through, by where it enters it: a unit is crossed no nearer than that, so
+        // once one is hit, those entered further off need no look. Trying every one's triangles took 2 ms a frame
+        // in a town.
+        let mut entered = Vec::new();
+        for (unit, world, key) in placements.iter().filter(|p| pickable(p.0)) {
+            let to_model = world.inverse();
             let (o, e) = (to_model.transform_point3(near), to_model.transform_point3(far));
+            let shape = shape(key);
             // The same t along the ray in model and world space.
-            let t = match shape(&p.key) {
-                Some(s) => s.hit(o, e - o),
+            let entry = match &shape {
+                Some(s) => s.entry(o, e - o),
                 None => figure_hit(o, e - o),
             };
+            if let Some(entry) = entry {
+                entered.push((entry, o, e - o, shape, *unit, key));
+            }
+        }
+        entered.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best: Option<(f32, u32, &Arc<str>)> = None;
+        for (entry, o, d, shape, unit, key) in entered {
+            if best.as_ref().is_some_and(|(bt, _, _)| entry >= *bt) {
+                break;
+            }
+            let t = match shape {
+                Some(s) => s.hit(o, d),
+                None => Some(entry),
+            };
             if let Some(t) = t.filter(|&t| best.as_ref().is_none_or(|(bt, _, _)| t < *bt)) {
-                best = Some((t, p.unit, p.key));
+                best = Some((t, unit, key));
             }
         }
         best.map_or((0, String::new()), |(_, id, key)| (id, key.to_string()))
@@ -1857,7 +1889,8 @@ impl WorldSession {
                         prop: p.prop,
                     }
                 });
-                let draws = draws.collect();
+                let draws: Vec<UnitDraw> = draws.collect();
+                self.placed = Some(draws.iter().map(|d| (d.unit, d.world, Arc::clone(&d.key))).collect());
                 drop(span);
                 let _span = crate::frame_profile::span("    units: to scene");
                 scene.set_world_units(draws, &self.transitions);

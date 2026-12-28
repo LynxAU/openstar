@@ -165,6 +165,13 @@ table):
 The heights, the tile naming and the world coordinates line up. Northern Wilds
 probably stands on a structure.
 
+## Data: curtains (`.area` `CURT`)
+
+A tile may also hold curtains: lines of points in world space along cliff tops, ridges and town walls, each stretch
+of which the client takes for a wall from the line down when it works out what the land hides. `vfs::area` reads
+them into `Area::curtains`; the layout is in its module docs, and what they are for in
+`spec/rules/horizon-occlusion.md`. All 1 606 of Eastern, Western and NewCentral read as that layout says.
+
 ## Headless client: world entry and movement, verified
 
 `openstar --headless` (`crates/client/src/headless.rs`) logs in, selects a

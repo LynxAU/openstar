@@ -112,6 +112,8 @@ Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDE
 | [`rules/clouds.md`](rules/clouds.md) | Clouds: the drifting cloud models, how they are shaded, and the shadows they cast | `derived` | 122 | 12 | SkyCloudSet.tbl, SkyTrackCloudSet.tbl |  |
 | [`rules/window-fade.md`](rules/window-fade.md) | Window Opacity Fades and the Auto-Fade Styles | `derived` | 102 | 15 |  |  |
 | [`rules/word-filter.md`](rules/word-filter.md) | Word Filter and the Chat Profanity Filter | `derived` | 99 | 10 | WordFilter.tbl |  |
+| [`rules/prop-culling.md`](rules/prop-culling.md) | Leaving out what shows too small: world.propScreenHeightPercentMin | `derived` | 65 | 3 |  |  |
+| [`rules/horizon-occlusion.md`](rules/horizon-occlusion.md) | What the land hides: the horizon and the curtains | `derived` | 146 | 7 |  |  |
 
 ### Protocol Topic Docs (`spec/protocol/_*.md`)
 

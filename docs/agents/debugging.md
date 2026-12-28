@@ -96,6 +96,19 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   time (the sky's cube, the shadow map, the ground) is counted with the second's first label; `gpu total` holds either
   way, and `OPENSTAR_ONE_THREAD=1` has each part by itself. A setting that replaces what a frame's commands name (the graphics settings, vsync) is applied after the
   frame is handed over, never between its parts.
+  In the ground the props go first, the models by their nearest placement, then the land a tile at a time from the
+  nearest, and the sky last at the far end of the depth, so that what is hidden is not shaded: `OPENSTAR_LAND_FIRST=1`
+  and `OPENSTAR_SKY_FIRST=1` give the old order (the land, then the props by model; the sky first with no depth), to
+  compare. The sky's cube is rendered at most 30 times a second.
+- What the land hides (`horizon.rs`, `spec/rules/horizon-occlusion.md`): `OPENSTAR_NO_HORIZON=1` draws everything in
+  view, to compare a capture or a profile. With the frame profile, a `horizon:` line every five seconds tells how many
+  cells of land and stretches of curtain it took and how many of the props and cells in view it hid. A picture must
+  be the same with and without it but for what moves.
+- The frame cap: `video.framerateMax` ends at 180, as in the client, so a profile of anything faster measures the
+  cap. `OPENSTAR_NO_FRAME_CAP=1` leaves it out.
+- The mouse in a profile: with the cursor over the world the tick looks for the unit under it (`tick: under the
+  cursor`), and with it outside the window it does not, which moved the frame's time by a quarter from run to run
+  before that was fast. Hold it over the world with `OPENSTAR_MOUSE=<x>,<y>`, as in play.
 - Lights: `RUST_LOG=info,lights=debug` tells every five seconds what lights reach the point the camera looks at in the world,
   each with its kind (`spec/rules/model-lights.md` §1), its place and how much of it arrives, and the building's room that
   point and the camera are in. The frame profile logs how many lights are in view and how full the lists of the view's cells are.

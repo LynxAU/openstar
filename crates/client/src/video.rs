@@ -244,6 +244,11 @@ impl Video {
 
     /// Wait out the rest of the frame `video.framerateMax` allows, then start the next one.
     pub fn limit_frame(&mut self) {
+        // `OPENSTAR_NO_FRAME_CAP=1` leaves the cap out, to measure past the 180 frames a second the setting ends at.
+        static NO_CAP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *NO_CAP.get_or_init(|| std::env::var_os("OPENSTAR_NO_FRAME_CAP").is_some()) {
+            return;
+        }
         let period = Duration::from_secs_f64(1.0 / f64::from(self.settings.framerate_max));
         // A sleep wakes up to a millisecond late, which made the frame times, and every step of what moves by them,
         // uneven by a tenth at 120 frames a second: the last part is waited out awake.

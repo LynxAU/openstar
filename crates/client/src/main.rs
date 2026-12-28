@@ -32,6 +32,7 @@ mod graphics;
 mod headless;
 mod headless_emotes;
 mod highlight;
+mod horizon;
 mod ingame_ui;
 mod loader;
 mod loot;
@@ -886,6 +887,7 @@ impl App {
                 }
                 // The unit under the cursor and the context the bindings are looked up with this frame.
                 if let Some(window) = self.window.as_ref() {
+                    let _t = frame_profile::span("  tick: under the cursor");
                     let size = window.inner_size();
                     let scene = gfx.scene_mut();
                     let scene = scene.as_deref();
