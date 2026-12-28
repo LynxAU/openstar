@@ -203,6 +203,9 @@ pub struct KeyBindings {
     pub(crate) paused: Cell<bool>,
     /// Each slot's event type and context condition, by action name (lower case) like `actions`.
     pub(crate) slot_info: HashMap<String, Vec<SlotInfo>>,
+    /// The actions (lower case) a keyset or a save has laid its slots over: their first three slots answer by
+    /// column ([`SlotInfo::in_column`]).
+    pub(crate) columned: RefCell<std::collections::HashSet<String>>,
     /// The manager's key and action state (`spec/rules/key-bindings.md` §6).
     pub(crate) input: RefCell<crate::input_dispatch::InputState>,
 }
@@ -287,6 +290,23 @@ pub(crate) struct SlotInfo {
     pub event: EventType,
     pub mask: u32,
     pub value: u32,
+}
+
+impl SlotInfo {
+    /// The condition of slot `slot` of an action a keyset's entry or the `SaveKeyBinding` button has written
+    /// (`FUN_1404d7330`, `FUN_1405212e0`): both take the manager's record and set bit 0x1000,
+    /// `AutomaticMouseMode`, by column before they hand it back. Slot 0 loses the condition and answers either
+    /// way, slot 1 answers with the mouse free (the Options screen's "Mouse Pointer") and slot 2 with the mouse
+    /// held (its "Mouse Look"). The other bits and the event type stay the record's.
+    pub(crate) fn in_column(self, slot: usize) -> SlotInfo {
+        let bit = CONTEXT_AUTOMATIC_MOUSE_MODE;
+        match slot {
+            0 => SlotInfo { mask: self.mask & !bit, value: self.value & !bit, ..self },
+            1 => SlotInfo { mask: self.mask | bit, value: self.value & !bit, ..self },
+            2 => SlotInfo { mask: self.mask | bit, value: self.value | bit, ..self },
+            _ => self,
+        }
+    }
 }
 
 /// A binding's event type: the index into the client's table at `0x140b52e00` (`spec/rules/key-bindings.md` §6.2).
@@ -403,6 +423,11 @@ impl KeyBindings {
     /// Slot `slot` of the action named `name` in the base map (its default).
     pub fn default_key(&self, name: &str, slot: usize) -> Option<Key> {
         slot_of(&self.base, name, slot)
+    }
+
+    /// The names (lower case) of the actions `saved` has entries for.
+    fn names_of(&self, saved: &[SavedBinding]) -> std::collections::HashSet<String> {
+        saved.iter().filter_map(|s| self.action_by_id(s.action_id)).map(|a| a.name.to_lowercase()).collect()
     }
 
     /// The base map with a keyset's saved slots laid over it (`FUN_1404db630`; PROVISIONAL: the entry for an
@@ -590,6 +615,13 @@ impl Units {
     pub(crate) fn load_key_set(&self, key_set: i32) -> bool {
         let map = self.key_set_bindings(key_set);
         let complete = map.is_some();
+        // The entries a keyset lays over the base map take their columns' conditions (`FUN_1404d7330`).
+        let b = &self.key_bindings;
+        let laid = match self.key_set_owner(key_set).filter(|_| complete && key_set >= KEY_SET_ACCOUNT) {
+            Some(owner) => b.cache.borrow().get(&owner).map(|saved| b.names_of(saved)),
+            None => None,
+        };
+        *b.columned.borrow_mut() = laid.unwrap_or_default();
         *self.key_bindings.active.borrow_mut() = map.unwrap_or_else(|| self.key_bindings.base.clone());
         self.key_bindings.input.borrow_mut().bindings_changed();
         complete
@@ -653,6 +685,8 @@ impl Units {
                 }
             }
             let name = a.name.to_lowercase();
+            // Every record the button holds is written back by column, changed or not (`FUN_1405212e0`).
+            b.columned.borrow_mut().insert(name.clone());
             let changed = {
                 let mut active = b.active.borrow_mut();
                 let slots = active.entry(name).or_default();

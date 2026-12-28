@@ -153,6 +153,26 @@ entry; 0x34-byte entries) `[code]`. If the current keyset is 3 and the owner 0, 
 the base map is reloaded into list 0, the entries applied without sending (`FUN_1404d7330(world, owner, 0, 0)`), and
 `KeyBindingUpdated` fires with no arguments `[code]`.
 
+**The columns of a written action** (`FUN_1404d7330`, `FUN_1405212e0`) `[code]`. A slot of the manager's record is
+`{device, modifiers, code, event type, context value, context mask, _}` (0x1C bytes from `+0x9c`; the loader
+`FUN_1407a9150` stores the mask as given and the value as `value & mask`, and removes the old entry from its key's
+list). Both the routine that lays a keyset's entries over the base map and the `SaveKeyBinding` button's click copy
+the action's record, put the three keys in, and set bit 0x1000 (`AutomaticMouseMode`, §6.2) by slot before handing
+the record back through `vtable + 0x50`:
+
+| Slot | Options column `[lua]` | Mask | Value | Answers |
+|---|---|---|---|---|
+| 0 | Default | `& ~0x1000` | `& ~0x1000` | either way |
+| 1 | Mouse Pointer | `\| 0x1000` | `& ~0x1000` | with the mouse free |
+| 2 | Mouse Look | `\| 0x1000` | `\| 0x1000` | in automatic mouse mode |
+
+The other context bits stay the record's. The keyset's routine takes each slot's event type anew from
+`vtable + 0x98(mgr, record, device)` (not read); the click keeps the record's. The click writes every record the
+button holds, changed or not. An action no entry and no save has written keeps the conditions of the base map. So a
+key may sit in one action's Mouse Pointer column and another's Mouse Look column, and each is found in its mode.
+Openstar: `SlotInfo::in_column` (`crates/lua/src/keybinding.rs`); the event type is left the base map's slot's
+(**PROVISIONAL**).
+
 **The current keyset** (`world + 0x7590`): 0x025E CharacterInitialize stores its `+0xd0` there if it is 3 or 4, 3
 otherwise, and loads it into list 0 (`FUN_1404db630(world, set, _, 0)`, `0x1403b6365..0x1403b638e`) `[code]`.
 
