@@ -728,6 +728,19 @@ mod tests {
     }
 
     #[test]
+    fn a_one_shot_holds_the_bones_as_what_it_leads_into() {
+        use crate::spell_visual::locomotion_class;
+        for from in [Motion::Jump, Motion::DoubleJump, Motion::Fall] {
+            assert_eq!(one_shot(from, Motion::Idle, false).map(|o| locomotion_class(o.0)), Some(1));
+            for gear in [0, 4, 5] {
+                let to = Motion::Move { gear, strafe: None };
+                assert_eq!(one_shot(from, to, false).map(|o| locomotion_class(o.0)), Some(2));
+            }
+        }
+        assert_eq!(one_shot(Motion::Idle, Motion::Jump, false).map(|o| locomotion_class(o.0)), Some(2));
+    }
+
+    #[test]
     fn jumps_and_landings_play_their_one_shots() {
         let s = gear_speeds(PLAYER_LAND_SPEEDS.0, PLAYER_LAND_SPEEDS.1);
         let run = Motion::of(0x102, &s, 0.0, 8.0, None);
