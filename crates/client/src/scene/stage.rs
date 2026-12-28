@@ -642,7 +642,7 @@ impl Scene {
         }
         m.states = MeshStates::of_stage(&file.model);
         let built = create_descriptor_pool(&self.device, world_view::sets_needed(&file.model) + 1).and_then(|pool| {
-            self.build_creature(&file.model, &file.textures, &[], LayeredMaterials::All, models.fs(), pool)
+            self.build_creature(&file.model, &file.textures, &[], LayeredMaterials::All, pool)
                 .inspect_err(|_| unsafe { self.device.destroy_descriptor_pool(pool, None) })
         });
         match built {

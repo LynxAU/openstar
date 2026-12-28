@@ -235,30 +235,31 @@ impl Scene {
     }
 
     /// Give costume window `id` the model `key`, in place of the one it has.
-    pub fn set_preview(&mut self, id: PreviewId, key: u64, model: &PreviewModel, fs: &FileSystem) -> Result<()> {
+    pub fn set_preview(&mut self, id: PreviewId, key: u64, model: &PreviewModel) -> Result<()> {
         if self.previews.lighting.is_none() {
             let pool = create_descriptor_pool(&self.device, 4)?;
             let mut lighting = SceneLighting::new(
                 &self.device, &self.allocator, pool, self.lighting_set_layout, ITEM_CAPACITY,
-                LightingTables::load(fs).as_ref(), &self.env_map, &self.shadow_pass, &self.light_masks,
+                self.lighting_tables.as_ref(), &self.env_map, &self.shadow_pass, &self.light_masks,
                 self.texture_samplers,
             )?;
             lighting.solid = true;
             self.previews.lighting = Some((lighting, pool));
         }
         let pool_size = match model {
-            PreviewModel::Figure(costume) => world_view::figure_sets(costume),
+            PreviewModel::Figure(costume, _) => world_view::figure_sets(costume),
             PreviewModel::Creature { model, pieces, .. } => {
                 world_view::sets_needed(model) + pieces.iter().map(|p| world_view::sets_needed(&p.model)).sum::<u32>()
             }
         };
         let pool = create_descriptor_pool(&self.device, pool_size)?;
         let built = match model {
-            PreviewModel::Figure(costume) => self
-                .build_character(costume, Some(fs as &dyn TextureSource), pool, None, LayeredMaterials::All, None, [0; 2])
+            // Its textures were decoded with it, off this thread: read here they held the frame up for 30 ms and more.
+            PreviewModel::Figure(costume, textures) => self
+                .build_character(costume, Some(textures as &dyn TextureSource), pool, None, LayeredMaterials::All, None, [0; 2])
                 .map(|c| (c, &costume.body)),
             PreviewModel::Creature { model, textures, pieces } => {
-                self.build_creature(model, textures, pieces, LayeredMaterials::All, fs, pool).map(|c| (c, &**model))
+                self.build_creature(model, textures, pieces, LayeredMaterials::All, pool).map(|c| (c, &**model))
             }
         };
         let (mut character, body) = built.inspect_err(|_| unsafe { self.device.destroy_descriptor_pool(pool, None) })?;
@@ -294,7 +295,7 @@ impl Scene {
         Ok(())
     }
 
-    /// A creature's model with the items it holds, as the world draws one ([`Scene::world_add_model`],
+    /// A creature's model with the items it holds, `textures` having those of both, as the world draws one ([`Scene::world_add_model`],
     /// [`Scene::world_add_held`]).
     pub(super) fn build_creature(
         &self,
@@ -302,7 +303,6 @@ impl Scene {
         textures: &crate::world::DecodedTextures,
         pieces: &[crate::costume::Piece],
         layered: LayeredMaterials,
-        fs: &FileSystem,
         pool: vk::DescriptorPool,
     ) -> Result<Character> {
         // Also for a model that has no vertices to skin: a hoverboard stands on an invisible one, whose cameras are
@@ -330,7 +330,7 @@ impl Scene {
             let bones = piece.model.bones.len().max(1);
             let init = anchored_skin(anchor, bones, &skin);
             let made = self.build_character_mesh(
-                &piece.model, Some(&init), None, LayeredMaterials::All, Some(fs as &dyn TextureSource), pool, None,
+                &piece.model, Some(&init), None, LayeredMaterials::All, Some(textures as &dyn TextureSource), pool, None,
             );
             let mesh = match made {
                 Ok(mesh) => mesh,
