@@ -16,6 +16,7 @@ use openstar_wire::{
 
 use crate::activation::UI_FLAG_UNTARGETABLE;
 use crate::cast::CombatEvent;
+use crate::housing::PLAYER_UNIT_KIND;
 use crate::ui_event::EventArg;
 use crate::unit::{stat, UnitState, Units};
 
@@ -63,6 +64,9 @@ impl Units {
             AnyMessage::UnitDestroy(m) => {
                 self.remove(m.unit_id);
                 self.loot_owner_gone(m.unit_id);
+            }
+            AnyMessage::UnitItemVisuals(_) | AnyMessage::UnitIdListUpdate(_) | AnyMessage::UnitModelUpdate(_) => {
+                self.player_looks(msg);
             }
             AnyMessage::UnitStealth(m) => self.unit_stealth(m.unit_id, m.stealthed),
             AnyMessage::UnitMiniMapMarkerChanged(m) => self.minimap_marker_changed(m),
@@ -462,6 +466,25 @@ impl Units {
         true
     }
 
+    /// What a player shows and is: 0x0933 its displays, 0x0931 its face's bones and 0x0905 (`FUN_1403dbb70`) its race, sex and
+    /// displays. The drawing side reads the messages itself.
+    fn player_looks(&self, msg: &AnyMessage) {
+        let player = |id: u32, f: &dyn Fn(&mut UnitState)| {
+            self.update(id, |u| if u.kind == PLAYER_UNIT_KIND { f(u) });
+        };
+        match msg {
+            AnyMessage::UnitItemVisuals(m) => player(m.unit_id, &|u| {
+                u.displays.extend(m.visuals.iter().map(|v| (u32::from(v.value_0), u32::from(v.value_1))));
+            }),
+            AnyMessage::UnitIdListUpdate(m) => player(m.unit_id, &|u| u.face_bones = m.bones.clone()),
+            AnyMessage::UnitModelUpdate(m) => player(m.unit_id, &|u| {
+                (u.race, u.sex) = (m.race_id.into(), m.gender.into());
+                u.displays = m.visuals.iter().map(|v| (v.unknown_0 as u32, v.unknown_4 as u32)).collect();
+            }),
+            _ => {}
+        }
+    }
+
     /// 0x0262 (`FUN_1403d9760` -> `FUN_140456960`): the server's stats first (`FUN_140458140`), then the unit's
     /// base properties (`FUN_1404584b0`: synthesized from its `Creature2` row at its effective level, or the
     /// defaults), then the server's property overrides, and `UnitCreated` at the end (`FUN_140456880`, `0x140457f6e`).
@@ -496,6 +519,9 @@ impl Units {
         u.checklist_index = checklist_index(&m.kind_body_08);
         // `0x14045787b`: `unit + 0x360c`.
         u.minimap_marker = m.field_114.into();
+        if u.kind == PLAYER_UNIT_KIND {
+            u.displays = m.entries_b8.iter().map(|v| (v.value_0.into(), v.value_1.into())).collect();
+        }
         register_stats(&mut u, m);
         // 0x140457bc5: no health at the spawn is a corpse. `0x140457ca2`: so it looks with the flag, too.
         let no_health = u.health == 0;

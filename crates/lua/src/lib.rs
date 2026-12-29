@@ -116,6 +116,7 @@ pub mod commodity_order;
 pub mod incident_report;
 pub mod communicator;
 pub mod customer_survey;
+mod customize;
 pub mod hazard;
 pub mod leaderboard;
 pub mod macros;

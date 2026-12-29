@@ -6,6 +6,7 @@ use std::rc::Rc;
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
     AccountTier, AnyMessage, RegisterUnitCreature, RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit,
+    UnitModelUpdate,
 };
 use openstar_lua::{LuaRuntime, LuaUnit, UnitState, Units, UNKNOWN_NAME_TEXT};
 
@@ -56,6 +57,24 @@ fn a_player_is_who_its_body_says() {
         ["String(\"Tessa\")", "Integer(3)", "Integer(7)", "Integer(1)", "String(\"Player\")", "Integer(1)"]
     );
     assert_eq!(units.get(0x10).unwrap().title, 42);
+}
+
+/// 0x0905 (`FUN_1403dbb70`) makes a player another race and sex, for the scripts too. PROVISIONAL: another unit keeps its own
+/// here, though the client sets those of any unit.
+#[test]
+fn a_new_model_has_its_own_race_and_sex() {
+    let (rt, units) = runtime();
+    let body = RegisterUnitKind20 { name_18: "Tessa".into(), race: 3, class: 7, sex: 1, ..Default::default() };
+    register(&units, 0x10, RegisterUnitKindBody::PlayerCandidate(body));
+    register(&units, 0x20, creature(100));
+    let who = |id| identity(&rt, id)[1..4].to_vec();
+    let swooper = who(0x20);
+    for unit_id in [0x10, 0x20] {
+        let m = UnitModelUpdate { unit_id, race_id: 16, gender: 0, ..Default::default() };
+        assert!(units.apply(&AnyMessage::UnitModelUpdate(m)));
+    }
+    assert_eq!(who(0x10), ["Integer(16)", "Integer(7)", "Integer(0)"], "the class stays");
+    assert_eq!(who(0x20), swooper);
 }
 
 #[test]

@@ -365,7 +365,7 @@ pub const MANNEQUIN_RECORDS: usize = 5;
 /// A costume's slots: `ItemSlot` 1..6 and 20, as the buckets.
 pub const COSTUME_SLOTS_PER_COSTUME: usize = 7;
 /// A packed dye word's flag: its three 10-bit ramp indices are set.
-const DYED: u32 = 0x8000_0000;
+pub(crate) const DYED: u32 = 0x8000_0000;
 /// `GameFormula` row of the per-channel dye cost (`FUN_14070c8c0`): `dataint0..04` the channels' base cost,
 /// `datafloat0..02` the level curve.
 pub const DYE_COST_FORMULA: u32 = 0x25a;

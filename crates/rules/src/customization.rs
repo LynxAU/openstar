@@ -18,7 +18,7 @@
 //! | `SetFaction` (`FUN_14004b1d0`) | [`Figure::set_faction`] |
 //!
 //! What the figure is drawn with comes out of [`Figure::visuals`] (an item display per slot) and
-//! [`Customizations::bone_changes`].
+//! [`Customizations::bone_changes`]. [`change`] is what a costume window holds, a figure being changed and what it was.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
@@ -26,6 +26,8 @@ use std::io::{Read, Write};
 use openstar_tables::format::Tbl;
 
 use crate::{column, Error};
+
+pub mod change;
 
 /// Race ids are below this and sexes below [`SEXES`] in the client's arrays (`FUN_1400323e0`).
 const RACES: u32 = 0x11;
@@ -150,8 +152,8 @@ pub struct Customizations {
     labels: BTreeMap<u32, Label>,
     /// The labels that pick the race.
     race_sliders: BTreeSet<u32>,
-    /// `CharacterCustomizationSelection.tbl`: (label, value).
-    selections: BTreeSet<(u32, u32)>,
+    /// `CharacterCustomizationSelection.tbl`: the `cost` of a (label, value).
+    selections: BTreeMap<(u32, u32), u64>,
     /// `CustomizationParameter.tbl`: id to `localizedTextId`.
     parameters: BTreeMap<u32, u32>,
     bones: HashMap<(u32, u32), BoneSliders>,
@@ -172,7 +174,8 @@ impl Customizations {
 
         let s = t.selection;
         let (label, value) = (column(s, "characterCustomizationLabelId")?, column(s, "value")?);
-        out.selections = (0..s.row_count).map(|r| (s.u32(r, label), s.u32(r, value))).collect();
+        let cost = column(s, "cost")?;
+        out.selections = (0..s.row_count).map(|r| ((s.u32(r, label), s.u32(r, value)), s.u64(r, cost))).collect();
 
         let c = t.customization;
         let (race, sex) = (column(c, "raceId")?, column(c, "gender")?);
@@ -260,13 +263,23 @@ impl Customizations {
     /// The slider that picks `race` for `faction` (0 for any), if a character can be of that race (`FUN_1400322e0`).
     pub fn race_slider(&self, race: u32, faction: u32) -> Option<u32> {
         let of_faction = |label: &u32| faction == 0 || self.labels.get(label).is_some_and(|l| l.faction == faction);
-        self.race_sliders.iter().copied().find(|label| self.selections.contains(&(*label, race)) && of_faction(label))
+        self.race_sliders.iter().copied().find(|label| self.selections.contains_key(&(*label, race)) && of_faction(label))
+    }
+
+    /// What choosing `value` for `label` costs, 0 without a `CharacterCustomizationSelection.tbl` row (`FUN_140500700`).
+    pub fn cost(&self, label: u32, value: u32) -> u64 {
+        self.selections.get(&(label, value)).copied().unwrap_or(0)
+    }
+
+    /// The text of a label's name, 0 for no such label.
+    pub fn label_name(&self, label: u32) -> u32 {
+        self.labels.get(&label).map_or(0, |l| l.name)
     }
 
     /// The faction a race belongs to, by its race sliders: its own, or the lower id for the humans, who have both.
     /// For a figure whose faction is not known.
     pub fn faction_of(&self, race: u32) -> u32 {
-        let sliders = self.race_sliders.iter().filter(|label| self.selections.contains(&(**label, race)));
+        let sliders = self.race_sliders.iter().filter(|label| self.selections.contains_key(&(**label, race)));
         sliders.filter_map(|label| Some(self.labels.get(label)?.faction)).min().unwrap_or(0)
     }
 
@@ -305,6 +318,20 @@ impl Customizations {
         self.bones.get(&(race, sex)).map(|s| s.wire.iter().map(of_part).collect()).unwrap_or_default()
     }
 
+    /// The sliders (parameter id, value) of a character whose `bones` came over the wire, on a face with these `limits`, for a
+    /// costume window given a unit (`FUN_1401e3710`): each by the first of its parts whose bone has limits.
+    pub fn sliders_from_wire(
+        &self, race: u32, sex: u32, bones: &[f32], limits: impl Fn(u32) -> Option<BoneLimits>,
+    ) -> Vec<(u32, f32)> {
+        let Some(of_figure) = self.bones.get(&(race, sex)) else { return Vec::new() };
+        let changes = self.bone_changes_from_wire(race, sex, bones);
+        let value = |parts: &[BonePart]| {
+            let (part, limits) = parts.iter().find_map(|p| Some((p, limits(p.bone)?)))?;
+            Some(limits.slider(part.part, changes.get(&part.bone).map_or(0.0, |c| c.get(part.part))))
+        };
+        of_figure.by_parameter.iter().map(|(&id, parts)| (id, value(parts).unwrap_or(0.0))).collect()
+    }
+
     /// What a character's `bones` change, read back from the wire (costume `+0x138`, `FUN_1401e2b30`): nothing when
     /// there are not as many as the race and sex has.
     pub fn bone_changes_from_wire(&self, race: u32, sex: u32, bones: &[f32]) -> BoneChanges {
@@ -337,6 +364,18 @@ impl BoneLimits {
             Part::Rotation(i) => self.rotation[side][i] * value.abs(),
             Part::Position(i) => self.position[side][i] * value.abs(),
         }
+    }
+
+    /// The slider value that changes `part` by `change`, the way back (`FUN_1401e3710`): towards the lower limit when the
+    /// change is on its side of none, else towards the upper one, and 0 for a limit that is no change.
+    fn slider(&self, part: Part, change: f32) -> f32 {
+        let [low, high] = match part {
+            Part::Scale(i) => [0, 1].map(|side| self.scale[side][i] - 1.0),
+            Part::Rotation(i) => [0, 1].map(|side| self.rotation[side][i]),
+            Part::Position(i) => [0, 1].map(|side| self.position[side][i]),
+        };
+        let (limit, end) = if (low < 0.0) == (change < 0.0) { (low, -1.0) } else { (high, 1.0) };
+        if limit == 0.0 { 0.0 } else { change / limit * end }
     }
 }
 
@@ -523,6 +562,32 @@ impl Figure {
         let mut out = Figure::new(tables, race, sex, faction);
         for (label, value) in looks {
             out.set_look(tables, label, value);
+        }
+        out
+    }
+
+    /// The figure of a unit that shows `displays`, of which the client is told the displays and not the values
+    /// (`FUN_1400314d0`): every row with one of them, whose labels the figure all has, counts for its conditions' values, and
+    /// each label takes the value with the most, the smallest of several. A label none counts for keeps its first value. So a
+    /// display that several values share can come out as another of them.
+    pub fn from_displays(tables: &Customizations, race: u32, sex: u32, faction: u32, displays: &[u32]) -> Figure {
+        let mut out = Figure::new(tables, race, sex, faction);
+        let mut votes: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
+        for display in displays {
+            for row in tables.rows.get(&(race, sex)).into_iter().flatten().filter(|r| r.display == *display) {
+                let named = || row.conditions.iter().filter(|c| c.0 != 0);
+                if named().all(|(label, _)| out.chosen.contains_key(label)) {
+                    for &(label, value) in named() {
+                        *votes.entry(label).or_default().entry(value).or_default() += 1;
+                    }
+                }
+            }
+        }
+        for (label, values) in votes {
+            let most = values.values().copied().max();
+            if let Some((&value, _)) = values.iter().find(|(_, &n)| Some(n) == most) {
+                out.set_look(tables, label, value);
+            }
         }
         out
     }
@@ -839,7 +904,22 @@ mod tests {
     /// The preset of `CharacterCreationPreset.tbl` row 10: a human woman of the Dominion with three sliders moved.
     const PRESET: &str = "eNrj/cDAwMTAwMAIxcuBmB2ImRkg4mxAzAKVA4mzArEAEHMCsRhUXAKIOYBYEsrnBeJ+R34g+b9eGEh++QgA0d0GmA==";
 
-    fn tables() -> Customizations {
+    /// `CharacterCustomizationSelection.tbl` with these labels, values and costs.
+    fn selection(rows: &[(u32, u32, u64)]) -> Tbl {
+        let word = |name: &str| (name.to_string(), ColType::U32, 0);
+        let row = |(i, &(label, value, cost)): (usize, &(u32, u32, u64))| {
+            [Cell::W(i as u32 + 1), Cell::W(label), Cell::W(value), Cell::Q(cost)]
+        };
+        let model = Model {
+            name: "CharacterCustomizationSelection".into(),
+            columns: vec![word("ID"), word("characterCustomizationLabelId"), word("value"), ("cost".into(), ColType::U64, 0)],
+            record_size: 24,
+            cells: rows.iter().enumerate().flat_map(row).collect(),
+        };
+        Tbl::parse(model.to_bytes()).unwrap()
+    }
+
+    pub(super) fn tables() -> Customizations {
         let customization = tbl(
             "CharacterCustomization",
             &["ID", "raceId", "gender", "itemSlotId", "itemDisplayId", "flags", "characterCustomizationLabelId00",
@@ -872,11 +952,7 @@ mod tests {
                 &[27, 1027, 167, 0],
             ],
         );
-        let selection = tbl(
-            "CharacterCustomizationSelection",
-            &["ID", "characterCustomizationLabelId", "value"],
-            &[&[1, 27, 1], &[2, 2, 1]],
-        );
+        let selection = selection(&[(27, 1, 300), (2, 1, 1500), (22, 3, 2500)]);
         let mut parameter_columns = vec!["ID", "localizedTextId"];
         parameter_columns.extend(PART_COLUMNS.map(|c| c.0));
         let parameter = tbl(
@@ -915,7 +991,7 @@ mod tests {
         .unwrap()
     }
 
-    fn available(t: &Customizations) -> Availability {
+    pub(super) fn available(t: &Customizations) -> Availability {
         let creation = tbl(
             "CharacterCreation",
             &["ID", "classId", "raceId", "enabled", "entitlementIdRequired"],

@@ -20,6 +20,8 @@ mod collision;
 mod config;
 mod costume;
 mod cursor;
+#[cfg(test)]
+mod customization_addon;
 mod customize_dump;
 mod drive;
 mod dye;

@@ -107,6 +107,10 @@ pub struct UnitState {
     pub class_id: u32,
     /// Sex (`unit + 0x34`): 0 male, 1 female, 2 neutral.
     pub sex: u32,
+    /// For a player, the `ItemDisplay` it shows in each `ItemSlot` (0x0262, 0x0905, 0x0933) and the changes to its face's bones (`unit +
+    /// 0xd28`, 0x0262 and 0x0931): what a costume window customizes ([`crate::customize`]).
+    pub displays: BTreeMap<u32, u32>,
+    pub face_bones: Vec<f32>,
     /// The active title (`unit + 0x168`, `CharacterTitle.tbl`), 0 for none.
     pub title: u32,
     /// The title's text (`unit + 0x170`), unset (nil) until a title is set on a named unit (`character_title`).
@@ -964,6 +968,8 @@ pub enum ClientRequest {
     SetCostumeIndex(openstar_wire::SetActiveCostumeIndex),
     /// 0x0255, from `Costume:SaveChanges` (`FUN_140740f60` -> `FUN_14073fe40`).
     CostumeSave(openstar_wire::CostumeSaveRequest),
+    /// 0x0144, a costume window's customization bought ([`crate::customize`]).
+    CommitCustomization(openstar_wire::CommitCharacterCustomization),
     /// 0x090F, from the `UnlockCostumeItem` confirm button (`FUN_14051f440` -> `FUN_1403b8f00`).
     CostumeUnlock(openstar_wire::CostumeUnlockItemFromInventory),
     /// 0x038B, from the `ForgetCostumeItem` confirm button (`FUN_14051fa40` -> `FUN_1403b90b0`).

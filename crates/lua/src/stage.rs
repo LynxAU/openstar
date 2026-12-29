@@ -18,7 +18,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use mlua::{Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
-use openstar_rules::customization::{self, Availability, CodeError, CodeReport, Customizations};
+use openstar_rules::customization::{
+    self, Availability, BoneOption, CodeError, CodeReport, Customizations, LookOption,
+};
 use openstar_ui::WindowId;
 
 use crate::window::{color_arg, ui};
@@ -257,9 +259,16 @@ pub trait StageHost {
     fn customizations(&self) -> Rc<Customizations>;
     /// The races and classes the account can create, for `SetBySliderCodes`.
     fn availability(&self) -> Rc<Availability>;
+    /// How far the model of the face `display` (`ItemDisplay`) lets each of its bones be changed; empty when it has none.
+    fn face_limits(&self, display: u32) -> Rc<FaceLimits>;
+    /// The `ItemSlot` of an `ItemDisplay.tbl` row, by its item type.
+    fn display_slot(&self, display: u32) -> Option<u32>;
     /// A `LocalizedText.tbl` text.
     fn text(&self, id: u32) -> String;
 }
+
+/// The limits of a face's bones, by `ModelBone.tbl` id.
+pub type FaceLimits = BTreeMap<u32, customization::BoneLimits>;
 
 struct State {
     map: Option<u32>,
@@ -379,6 +388,12 @@ impl StageHost for EmptyHost {
     }
     fn availability(&self) -> Rc<Availability> {
         Rc::default()
+    }
+    fn face_limits(&self, _: u32) -> Rc<FaceLimits> {
+        Rc::default()
+    }
+    fn display_slot(&self, _: u32) -> Option<u32> {
+        None
     }
     fn text(&self, _: u32) -> String {
         String::new()
@@ -922,33 +937,14 @@ impl UserData for LuaActor {
         // FUN_14004aa60.
         m.add_method("GetBones", |lua, this, ()| {
             let (host, tables) = (this.stage.host(), this.stage.customizations());
-            let Some(bones) = this.figure(|a| a.figure.custom.bones(&tables)) else { return Ok(None) };
-            let list = lua.create_table()?;
-            for bone in bones {
-                let t = lua.create_table()?;
-                t.set("sliderId", bone.slider_id)?;
-                t.set("name", host.text(bone.name))?;
-                t.set("value", bone.value)?;
-                list.push(t)?;
-            }
-            Ok(Some(list))
+            let bones = this.figure(|a| a.figure.custom.bones(&tables));
+            bones.map(|bones| bones_table(lua, &*host, bones)).transpose()
         });
         // FUN_14004ac30.
         m.add_method("GetLooks", |lua, this, ()| {
             let (host, tables) = (this.stage.host(), this.stage.customizations());
-            let Some(looks) = this.figure(|a| a.figure.custom.looks(&tables)).flatten() else { return Ok(None) };
-            let list = lua.create_table()?;
-            for look in looks {
-                let t = lua.create_table()?;
-                t.set("sliderId", look.slider_id)?;
-                t.set("name", host.text(look.name))?;
-                t.set("nDisplayIndex", look.display_index)?;
-                t.set("count", look.values.len())?;
-                t.set("values", look.values)?;
-                t.set("valueIdx", look.value_index)?;
-                list.push(t)?;
-            }
-            Ok(Some(list))
+            let looks = this.figure(|a| a.figure.custom.looks(&tables)).flatten();
+            looks.map(|looks| looks_table(lua, &*host, looks)).transpose()
         });
         // FUN_14004aca0.
         m.add_method("GetLookIndexes", |_, this, ()| {
@@ -980,8 +976,37 @@ impl UserData for LuaActor {
     }
 }
 
+/// `GetBones` (`FUN_14002fbe0`).
+pub(crate) fn bones_table(lua: &Lua, host: &dyn StageHost, bones: Vec<BoneOption>) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    for bone in bones {
+        let t = lua.create_table()?;
+        t.set("sliderId", bone.slider_id)?;
+        t.set("name", host.text(bone.name))?;
+        t.set("value", bone.value)?;
+        list.push(t)?;
+    }
+    Ok(list)
+}
+
+/// `GetLooks` (`FUN_14002ed40`).
+pub(crate) fn looks_table(lua: &Lua, host: &dyn StageHost, looks: Vec<LookOption>) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    for look in looks {
+        let t = lua.create_table()?;
+        t.set("sliderId", look.slider_id)?;
+        t.set("name", host.text(look.name))?;
+        t.set("nDisplayIndex", look.display_index)?;
+        t.set("count", look.values.len())?;
+        t.set("values", look.values)?;
+        t.set("valueIdx", look.value_index)?;
+        list.push(t)?;
+    }
+    Ok(list)
+}
+
 /// What `SetBySliderCodes` answers: nothing for what is not a code.
-fn code_report(lua: &Lua, report: Result<CodeReport, CodeError>) -> mlua::Result<Option<Table>> {
+pub(crate) fn code_report(lua: &Lua, report: Result<CodeReport, CodeError>) -> mlua::Result<Option<Table>> {
     let t = lua.create_table()?;
     match report {
         Err(CodeError::Invalid) => return Ok(None),
@@ -1084,12 +1109,12 @@ impl LuaRuntime {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Models with a sequence of 1000 ms for every id, and points where `points` says.
     #[derive(Default)]
-    struct Models {
+    pub(crate) struct Models {
         points: RefCell<BTreeMap<(ActorId, u32), Matrix>>,
         loading: Cell<bool>,
         tables: Rc<Customizations>,
@@ -1129,6 +1154,12 @@ mod tests {
         }
         fn availability(&self) -> Rc<Availability> {
             Rc::clone(&self.available)
+        }
+        fn face_limits(&self, _: u32) -> Rc<FaceLimits> {
+            Rc::default()
+        }
+        fn display_slot(&self, _: u32) -> Option<u32> {
+            None
         }
         fn text(&self, id: u32) -> String {
             format!("text {id}")
@@ -1275,7 +1306,7 @@ mod tests {
 
     /// Customization tables of a race 1 woman: skins 1 and 6 (label 2) and a face (21) of faction 166 alone, and two
     /// sliders.
-    fn customized_models() -> Models {
+    pub(crate) fn customized_models() -> Models {
         use openstar_rules::customization::CustomizationTables;
         use openstar_tables::format::{Cell, ColType, Model, Tbl};
         let tbl = |name: &str, columns: &[&str], rows: &[&[u32]]| {
@@ -1298,8 +1329,16 @@ mod tests {
         let customization = tbl("CharacterCustomization", &looks, &rows);
         let label = ["ID", "localizedTextId", "faction2Id", "displayIndex"];
         let label = tbl("CharacterCustomizationLabel", &label, &[&[2, 1002, 0, 24], &[21, 1021, 166, 2], &[27, 1027, 166, 0]]);
-        let selection = ["ID", "characterCustomizationLabelId", "value"];
-        let selection = tbl("CharacterCustomizationSelection", &selection, &[&[1, 27, 1]]);
+        let selection = Model {
+            name: "CharacterCustomizationSelection".into(),
+            columns: vec![
+                ("ID".into(), ColType::U32, 0), ("characterCustomizationLabelId".into(), ColType::U32, 0),
+                ("value".into(), ColType::U32, 0), ("cost".into(), ColType::U64, 0),
+            ],
+            record_size: 24,
+            cells: vec![Cell::W(1), Cell::W(27), Cell::W(1), Cell::Q(300)],
+        };
+        let selection = Tbl::parse(selection.to_bytes()).unwrap();
         let parameter = [
             "ID", "localizedTextId", "sclX", "sclY", "sclZ", "rotX", "rotY", "rotZ", "posX", "posY", "posZ",
         ];

@@ -26,6 +26,9 @@
 //! - `SaveCostumeChanges` (30): a `Game.Costume` and whether to pay with Service Tokens. The click (`FUN_14051fe90`)
 //!   sends 0x0255 and fires the event `CostumeSaveResult` ([`crate::costume::save_confirmed`]). **PROVISIONAL**: the
 //!   costume is kept as it is when `SetActionData` is called (the stock addon calls it again after every change).
+//! - `CommitCustomizationChanges` (31): a costume window and whether to pay with Service Tokens. The click
+//!   (`FUN_140520280`) sends 0x0144 for what the window shows ([`crate::customize`]) and fires
+//!   `CommitCustomizationChangesResult` on the button.
 //! - `WakeHereService` (34), no data: the click (`FUN_140520f80`), when the account holds the Service Token price
 //!   and the player has a unit, sends 0x015A with type 0x40 ([`crate::unit::Units::resurrect_with_service_tokens`])
 //!   and fires `WakeHereServiceTokenCompleted` on the button.
@@ -65,6 +68,8 @@ const CONFIRM_UNLOCK_COSTUME_ITEM: i64 = 28;
 const CONFIRM_FORGET_COSTUME_ITEM: i64 = 29;
 /// `CodeEnumConfirmButtonType.SaveCostumeChanges`.
 const CONFIRM_SAVE_COSTUME_CHANGES: i64 = 30;
+/// `CodeEnumConfirmButtonType.CommitCustomizationChanges`.
+const CONFIRM_COMMIT_CUSTOMIZATION: i64 = 31;
 /// `CodeEnumConfirmButtonType.WakeHereService`.
 const CONFIRM_WAKE_HERE_SERVICE: i64 = 34;
 
@@ -90,6 +95,8 @@ pub(crate) enum ActionData {
     ForgetCostumeItem(i64),
     /// The costume, if one was given, and whether Service Tokens pay for it.
     SaveCostumeChanges(Option<Box<Costume>>, bool),
+    /// The costume window, if one was given, and whether Service Tokens pay for it.
+    CommitCustomization(Option<(WindowId, bool)>),
     WakeHereService,
     /// A mail, marketplace or support ticket button.
     Market(crate::market_confirm::MarketAction),
@@ -127,6 +134,7 @@ pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, args: MultiVal
             let tokens = !matches!(more, Value::Nil | Value::Boolean(false));
             ActionData::SaveCostumeChanges(crate::costume::costume_of(&data).map(Box::new), tokens)
         }
+        CONFIRM_COMMIT_CUSTOMIZATION => ActionData::CommitCustomization(crate::customize::commit_args(&data, &more)),
         CONFIRM_WAKE_HERE_SERVICE => ActionData::WakeHereService,
         CONFIRM_MATCHING_GAME_RESPOND => {
             ActionData::RespondToPendingGame(!matches!(data, Value::Nil | Value::Boolean(false)))
@@ -212,6 +220,13 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
         ActionData::SaveCostumeChanges(costume, tokens) => {
             if let Some(c) = costume {
                 crate::costume::save_confirmed(lua, &c, tokens);
+            }
+        }
+        ActionData::CommitCustomization(what) => {
+            if let Some((window, tokens)) = what {
+                if crate::customize::commit(lua, window, tokens)? {
+                    ui.tree.borrow_mut().push_event("CommitCustomizationChangesResult", id, Vec::new());
+                }
             }
         }
         ActionData::WakeHereService => {

@@ -1596,11 +1596,15 @@ impl Entities {
                 let (display_id, outfit_id) = tables.draw_creature(creature_id, costume.pick)?;
                 Entity { creature_id, display_id, outfit_id, ..Entity::default() }
             }
-            CostumeSource::Figure { .. } => return crate::preview::figure(costume),
+            CostumeSource::Figure { .. } | CostumeSource::GuildStandard => return crate::preview::figure(costume),
         };
         for (&slot, item) in &costume.items {
             let CostumeItem { display, color_set, dye } = item.unwrap_or_default();
             e.visuals.insert(slot, Visual { slot, display, color_set, dye });
+        }
+        // What the window's own customization made of the unit.
+        if let Some((race, sex)) = costume.body {
+            (e.race, e.sex, e.bones) = (race, sex, crate::preview::face(&costume.face));
         }
         if let Some(display) = tables.displays.get(&e.display_id) {
             let visuals = tables.held(&e).map(|(_, v)| v).unwrap_or_default();
@@ -2944,6 +2948,13 @@ mod tests {
         assert!(look(&[(5, Some(CostumeItem { display: 3080, color_set: 0, dye: 3 }))]).contains(&(5, 3080, 0, 3)));
         assert!(look(&[(1, Some(CostumeItem { display: 3073, color_set: 41, dye: 0 }))]).contains(&(1, 3073, 41, 0)));
         assert!(!look(&[(20, None)]).iter().any(|v| v.0 == 20 && v.1 != 0));
+        // Customized in the window, the player is another there: of that race and sex, with that face.
+        let mut data = openstar_lua::openstar_ui::CostumeData::default();
+        data.show(CostumeSource::Unit(7));
+        data.customize((1, 1), vec![(3, 0.5f32.to_bits())], [(24, 1424), (25, 0)]);
+        let Some(Look::Figure(a)) = e.look(&data.look) else { panic!("a figure") };
+        assert_eq!((a.race, a.sex, &a.bones), (1, 1, &FaceBones::sliders(&[(3, 0.5)])));
+        assert!(a.visuals.iter().any(|v| (v.slot, v.display) == (24, 1424)) && a.visuals.iter().any(|v| v.slot == 1));
     }
 
     #[test]

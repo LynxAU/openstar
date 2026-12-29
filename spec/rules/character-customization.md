@@ -1,7 +1,7 @@
 ---
 title: Character Customization (looks, face sliders, slider codes)
 status: derived
-date: 2026-12-24
+date: 2026-12-29
 client_functions:
   - FUN_14001d450
   - FUN_140023e90
@@ -55,6 +55,36 @@ client_functions:
   - FUN_140300fd0
   - FUN_14043f790
   - FUN_14043f8c0
+  - FUN_1404f9580
+  - FUN_1404fab20
+  - FUN_1404fac10
+  - FUN_1404fac70
+  - FUN_1404fad60
+  - FUN_1404faf40
+  - FUN_1404fbbe0
+  - FUN_1404fc390
+  - FUN_1404fc930
+  - FUN_1404fd050
+  - FUN_1404fd530
+  - FUN_1404fd910
+  - FUN_1404fdb50
+  - FUN_1404fee90
+  - FUN_1404fef30
+  - FUN_1404ff150
+  - FUN_140500700
+  - FUN_1400314d0
+  - FUN_14002ebd0
+  - FUN_1401e3710
+  - FUN_1404f69b0
+  - FUN_1404f9970
+  - FUN_1404fa860
+  - FUN_1404faa40
+  - FUN_1404fb070
+  - FUN_1404fb3d0
+  - FUN_1404fd1c0
+  - FUN_1404fe250
+  - FUN_1404fe380
+  - FUN_140520280
 client_tables:
   - CharacterCreation.tbl
   - CharacterCreationPreset.tbl
@@ -63,6 +93,7 @@ client_tables:
   - CharacterCustomizationSelection.tbl
   - CustomizationParameter.tbl
   - CustomizationParameterMap.tbl
+  - GameFormula.tbl
   - ItemDisplay.tbl
   - ModelPose.tbl
 ---
@@ -121,7 +152,7 @@ and hair style 24 / 23, the human men's facial hair 20 / 19, and jewelry 16 / 15
 - With a race slider (`FUN_14002eaf0`) the value is a race the figure turns into, with that race's first looks and
   sliders, if the object's class can be of it (§3.3). Between `0x140020000` and `0x140050000`, where the actors' code is,
   only the constructor (`FUN_14002e3f0`) and the reset (`0x14002ea60`) write the class, and both write 0x17: an actor's
-  `SetLook` with a race slider returns false. So does Openstar's. What a costume window does was not read.
+  `SetLook` with a race slider returns false. So does Openstar's. A costume window's figure has its unit's class (§7).
 
 ### 1.3 What shows `[code: FUN_140031c90, FUN_14002f5d0]`
 
@@ -286,9 +317,80 @@ change as the sliders are called and evenly on both sides. None of the 14 charac
 
 ## 6. In Openstar
 
-`openstar_rules::customization` has all of §1 to §4 but the race sliders' effect. `client/src/costume/customized.rs` turns a
+`openstar_rules::customization` has all of §1 to §4, and `customization::change` §7. `client/src/costume/customized.rs` turns a
 `Figure` into what a costume is assembled from (`appearance`) and the `bones` a creation sends (`creation_bones`). The change
 of the bones is made once to the vertices of the face, whose own bones are not animated here. The body type's pose is
-`Costume::body_pose`, held by the figure's animator. The prices of the in-game barber (`GetTotalCustomizationCost` and
-its kin), `GetAppearanceValues`, `GetBonesInfo` and the way a costume window finds the values of a figure it is given
-(`FUN_1400314d0`, `FUN_1401e3710`) are not built.
+`Costume::body_pose`, held by the figure's animator. The costume window's natives are `openstar_lua`'s `customize`.
+
+## 7. Changing a character in the world `[code]`
+
+The stock addon `CharacterCustomization` (event `ShowDye`, interaction 69) shows the player in a costume window and changes it
+there. The window holds what the player is and what it was:
+
+| Window | |
+|---|---|
+| `+0x920` | the customization object of §1: labels `+0x1b78`, chosen values `+0x1b98`, sliders `+0x1bf8`, race slider `+0x1c10`, race `+0x1c14`, sex `+0x1c18`, class `+0x1c20` |
+| `+0x1c50`, `+0x1c30` | the values and the sliders it had at first |
+| `+0x1c70` | the changes to the bones it had at first, as on the wire (§4.4) |
+| `+0x1c88`, `+0x1c8c` | the race and the sex it had at first |
+
+Every native but `GetRaceSliderId`, `IsDirty` and `GetTotalCustomizationCost` answers nil or nothing for a window without a
+costume (`+0x878`); so do those without a window.
+
+**What it is at first** (`SetCostume`, `FUN_1404f69b0`). A unit comes with displays (0x0262, 0x0905, 0x0933) and the changes to
+its bones, not with values and sliders. Its faction is its faction object's, 0 without one, and its class the unit's.
+
+- **The values** (`FUN_1400314d0`). Every `CharacterCustomization.tbl` row of the race and sex with one of the displays, all of
+  whose labels the figure has, counts one for each of its conditions' values. Each label is then set to the value with the most,
+  the smallest of several. A label that no row counts for keeps its first value. So where values share a display the client can
+  take another than the one chosen: of 600 random figures, 495 came back with the same values and 595 with the same looks.
+- **The sliders** (`FUN_1401e3710`), when the unit has bones: for each the first of its parts, inert ones too, whose bone has
+  limits in the face. With `c` the change of that part and `min`, `max` its limits (less 1 for a scale), the value is `-c / min`
+  when `c` and `min` are both below 0 or both not, else `c / max`; 0 for a limit of 0.
+- `+0x1c70` is worked out from these sliders again (`FUN_140030010`), so that nothing has changed at first.
+
+**When two values differ.** Two floats do when they are more than 0x54 steps of an `f32` apart, counted through zero.
+
+| Native | |
+|---|---|
+| `GetRaceSliderId()` `0x1404fac10` | `+0x1c10`: the label of the race (26 or 27). The addon closes itself without one `[lua]` |
+| `IsDirty()` `0x1404fac70` | another race or sex; a label with another value, or that it did not have; a slider that differs (`FUN_1404fef30`) |
+| `GetAvailableRaces()` `0x1404fbbe0` | `idSlider` (the first race's), `arRaces`, `nValueIdx` (its value was not read) and `bChanged`, when the figure is one of the races and not what it was. `arRaces` goes by race and sex (0, then 1; the Chua, 13, have 0 alone) through the races the class can be of or could with an entitlement (§3.3). Each has `idRace`, `idGender`, `idSlider` (the label that picks the race), `bAvailable`, `idEntitlementRequired`, `strRequiredEntitlementDesc` (the entitlement's description, absent without one) and `bCurrent` |
+| `SetRaceAndGender(race, sex)` `0x1404fd050` | nothing for what it is already, or a race the class cannot be of; else the figure of that race (`FUN_14002eaf0`), then sex (`FUN_14002ebd0`), each with its first looks and sliders. Sex 0 for the Chua |
+| `SetLook(sliderId, value)` `0x1404fb070` | §1.2, 0 for what is not given; a race slider picks the race as above, and one the figure is already starts over |
+| `SetBySliderCodes(strCode)` `0x1404fb3d0` | §3.3 for the figure's own class; it takes none |
+| `GetBoneValue(sliderId)` `0x1404fa860`, `ResetBone(sliderId)` `0x1404faa40` | a slider's value, 0 for one there is not; its first value back |
+| `GetAppearanceValues(sliderId)` `0x1404fc390` | nil for a negative id; else `idSlider`, `nCurrentValue`, `nOriginalValue`, `bChanged` and `arValues`. With another race or sex the first value is 0 and nothing has changed |
+| `GetBonesInfo()` `0x1404fc930` | `bBonesChanged` and `arBones`, each `idSlider` (its place from 0), `strName`, `nCurrentValue`, `nOriginalValue` and `bChanged`. With another race, sex or face the first value is 0, and with another race or sex nothing has changed |
+| `ResetLook(sliderId)` `0x1404fad60` | that label's first value, with `SetLook`'s answer; for a race slider the first race, sex and values, with the sliders at 0, and true |
+| `ResetAllLooks()` `0x1404faf40` | the first race, sex and values |
+| `ResetAllBones()` `0x1404fab20` | the sliders' first values, by their place |
+
+**The price** (`FUN_1404fd530`, `0x1404fdb50`). `GetItemizedCustomizationCost()` gives `nCount` and `arCosts` of `idSlider`, `nCost`
+and `strName`; `GetTotalCustomizationCost()` gives `monCost` (credits) and `monTokenCost` (Service Tokens, account currency 9).
+
+- Each label with another value costs the `cost` of its `CharacterCustomizationSelection.tbl` row (label and value,
+  `FUN_140500700`): 150000 for a skin, 250000 for a face `[table]`. 0 without a row.
+- The sliders cost `GameFormula` 1175 `dataint0` (150000) together, once, as slider -1 with the text `0x9d553` "Face
+  Customization", when any of the changes they make to the bones (§4.4) differs. One that moves nothing costs nothing.
+- With another face (`FUN_1404ff150`: one of the labels 1, 21 and 22, at `0x140b0fb48`, has another value) the sliders cost nothing.
+- In Service Tokens a change that costs anything is `GameFormula` 1176 `dataint0`, 10, however large.
+- Another race or sex costs no credits and lists nothing. It costs the `cost` of the race in the race slider's rows, 300 for
+  every race `[table]`, in Service Tokens.
+
+- `GetCostForCustomizationSelection(sliderId, value)` (`0x1404fe250`) and `GetCostForBoneChanges()` (`0x1404fe380`) give the prices
+  above alone, in credits, whatever the window shows.
+
+The confirm button `CommitCustomizationChanges` (31, `FUN_140520280`) is given the window and whether to pay in Service Tokens.
+When the player has the price in that currency it sends [0x0144](../protocol/0x0144-CommitCharacterCustomization.md)
+(`FUN_1404fd1c0`), also when nothing was changed, and fires `CommitCustomizationChangesResult` on itself, without arguments.
+
+Another costume window can take the customization over (`SetCostumeFromCostumeWindow`, [costume-window.md](costume-window.md) §2):
+the addon's thumbnails do.
+
+**PROVISIONAL**:
+
+- That the races listed are those of the figure's faction. `FUN_1400322e0` finds a race's slider for a faction or for any; which
+  one `FUN_14002e8d0` and `FUN_14002eaf0` ask for does not show in what was read.
+- That the displays the values are found from are those the figure shows in any slot (`FUN_14002e510`, not read).
+- Openstar customizes only a player's unit; the client does any unit but one of kind 33.

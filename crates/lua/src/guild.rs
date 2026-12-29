@@ -328,6 +328,8 @@ pub struct GuildStandardPartRow {
     pub part_type: u32,
     /// `localizedTextIdName` (`+0x08`) as text.
     pub name: String,
+    /// `itemDisplayIdStandard` (`+0x0c`): what it paints on the banner.
+    pub display: u32,
 }
 
 /// The pending guild invite 0x0491 keeps.
@@ -887,7 +889,7 @@ fn part_field(t: &Table, key: &str) -> mlua::Result<Option<u32>> {
 /// `FUN_14069dd00`: one layer of a standard (`{ idPart, idColor1, idColor2, idColor3 }`). Zero unless `idPart` names
 /// a `GuildStandardPart.tbl` row (`FUN_140202860`); the colours are read only then. The writer keeps 14 bits of
 /// each.
-fn standard_part(t: Option<&Table>, parts: &std::collections::HashSet<u32>) -> mlua::Result<GuildStandardPartGroup> {
+pub(crate) fn standard_part(t: Option<&Table>, parts: &std::collections::HashSet<u32>) -> mlua::Result<GuildStandardPartGroup> {
     let mut g = GuildStandardPartGroup::default();
     let Some(t) = t else { return Ok(g) };
     let Some(part) = part_field(t, "idPart")? else { return Ok(g) };
