@@ -1068,7 +1068,9 @@ fn draw_grid(w: &Window, g: &GridData, res: &mut UiResources, opacity: f32, t: f
 }
 
 /// A grid cell's image and text (FUN_1401606f0): the image fitted at the
-/// left (FUN_140160560), then the text after it and `ImageTextSpacing`.
+/// left (FUN_140160560), then the text after it and `ImageTextSpacing`, in what is left of the cell's rect: the
+/// client hands the text that rect and then measures whether it was cut short. So a column no wider than its image
+/// shows no text (the 30 pixel status column of the Options' addon list, whose "Off" and "On" are for sorting).
 #[allow(clippy::too_many_arguments)]
 fn grid_content(
     res: &mut UiResources,
@@ -1094,7 +1096,11 @@ fn grid_content(
     }
     text_rect.left += g.image_text_spacing;
     if !text.is_empty() {
-        draw_text(res, &[(text, style)], text_rect, flags, opacity, clip, out);
+        // Cut at the cell's sides only: its margins above and below are not where a line of text ends.
+        let clip = Rect::new(clip.left.max(text_rect.left), clip.top, clip.right.min(text_rect.right), clip.bottom);
+        if !clip.is_empty() {
+            draw_text(res, &[(text, style)], text_rect, flags, opacity, &clip, out);
+        }
     }
 }
 

@@ -826,19 +826,26 @@ impl WindowTree {
         if now == checked {
             return;
         }
+        // The member that was checked hears of it before the new one does. The stock addons count on it: the social
+        // panel's Housing and Circles tabs hide their row of sub-tabs in their `ButtonUncheck` handlers alone
+        // (`SocialPanel.lua` `OnSplashNeighborUncheck`, `OnSplashCirclesUncheck`), and nothing else hides them when
+        // another tab is taken. **PROVISIONAL**: the client's click handler was not read, so the order of the two
+        // events and the uncheck's `eMouseButton` (taken to be the click's) are not confirmed.
         if now && radio {
-            self.uncheck_radio_group(id);
+            for other in self.uncheck_radio_group(id) {
+                self.push_event("ButtonUncheck", other, vec![EventArg::Int(b)]);
+            }
         }
         self.set_checked(id, now);
         let name = if now { "ButtonCheck" } else { "ButtonUncheck" };
         self.push_event(name, id, vec![EventArg::Int(b)]);
     }
 
-    /// Uncheck the other members of `id`'s radio group. Plain groups are
+    /// Uncheck the other members of `id`'s radio group, and say which of them were checked. Plain groups are
     /// scoped to the form's top-level window, global groups to the tree.
-    pub fn uncheck_radio_group(&mut self, id: WindowId) {
+    pub fn uncheck_radio_group(&mut self, id: WindowId) -> Vec<WindowId> {
         let Some(bd) = self.get(id).and_then(|w| w.button.clone()) else {
-            return;
+            return Vec::new();
         };
         let members: Vec<WindowId> = if !bd.global_radio_group.is_empty() {
             self.all_windows()
@@ -860,9 +867,14 @@ impl WindowTree {
                 })
                 .collect()
         };
+        let mut were = Vec::new();
         for m in members.into_iter().filter(|m| *m != id) {
+            if self.is_checked(m) {
+                were.push(m);
+            }
             self.set_checked(m, false);
         }
+        were
     }
 
     /// `id` and all its descendants.
@@ -1774,6 +1786,9 @@ mod tests {
         assert!(!checked(&tree, a) && checked(&tree, b));
         let ev = names(&mut tree);
         assert_eq!(ev.iter().filter(|(e, _)| e == "ButtonCheck").count(), 2);
+        // The one that was checked is told, before the new one: the social panel's tabs hide their sub-tabs on it.
+        let order: Vec<&str> = ev.iter().map(|(e, _)| e.as_str()).filter(|e| e.starts_with("Button") && e.contains("heck")).collect();
+        assert_eq!(order, ["ButtonCheck", "ButtonUncheck", "ButtonCheck"]);
     }
 
     #[test]
