@@ -281,7 +281,7 @@ For **every** in-game upsell button (Inventory Bank/Satchel, Holo-Wardrobe, Char
 | `20` | `UnlockRealmBank` | `0` | `0` | **`3084`** | Offer granting `AccountItem` `3084` (`Shared Realm Bank Unlock`). |
 | `21` | `RealmBankSlots` | `0` | `0` | **`3085`** | Offer granting `AccountItem` `3085` (`Shared Realm Bank Expansion`). |
 
-In addition, `FUN_14044ad50` registers every `AccountItem.storeIdentifierUpsell` (`+0x40`) as `StorefrontLib.CodeEnumStoreLink.<storeIdentifierUpsell> = 20 + row_index` (e.g. `Sky_FallingIntoTheSun` -> `230`/`815`, `Ground_Asteroid` -> `236`/`820`, `Plug_HauntedHouse` -> `602`/`813`, `ExtraSupplyItemStack` -> `2584`). As long as those `AccountItem`s exist in any `StoreOffer` in `0x098B`, `FUN_14044d450` automatically links them!
+In addition, `FUN_14044ad50` registers every `AccountItem.storeIdentifierUpsell` (`+0x40`) as `StorefrontLib.CodeEnumStoreLink.<storeIdentifierUpsell> = 20 + row_index` (`row_index` from 0, not the `ID`: `Sky_FallingIntoTheSun` is on `AccountItem` `230`, whose row 200 gives link `220`, and `Ground_Asteroid` on `236`, link `226`, checked against the real client on 2026-12-29; the names are also on `AccountItem`s `815` and `820`, `Plug_HauntedHouse` on `602` and `813`, `ExtraSupplyItemStack` on `2584`). As long as those `AccountItem`s exist in any `StoreOffer` in `0x098B`, `FUN_14044d450` automatically links them!
 
 ### 4.5 Deterministic Category Tree Mapping (`0x0988` + `0x098B`)
 

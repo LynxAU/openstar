@@ -5,7 +5,9 @@
 //! StoreCatalogHeader, which drops the old ones, and 0x0987 StoreCatalogReady (`FUN_14044b750`); a group or an offer
 //! whose id is there already is left out. 0x0987 then resolves the links (`FUN_14044d450`): a `StoreLink.tbl` row leads to
 //! its category (`categoryData`) when the catalog has it, or to the offer with the lowest id that holds its
-//! `accountItemId`.
+//! `accountItemId`. An `AccountItem.tbl` row with a `storeIdentifierUpsell` has a link too, [`FIRST_UPSELL_LINK`] and
+//! its row's place from 0 (`FUN_14044ad50`), to such an offer; [`Units::upsell_link`] finds it by the account item. Those
+//! links are not among `CodeEnumStoreLink`'s names, which no stock script reads.
 //!
 //! - `GetOfferGroupsForCategory(nId, tSort, nFlags)` (`0x1404ebe50`) and `GetOfferGroupsForSearchStr(str, tSort, nFlags)`
 //!   (`0x1404ec560`): the ids of groups; see [`category_groups`] and [`search_groups`].
@@ -25,8 +27,7 @@
 //!
 //! The keys the decompiler drops were found in the client's strings (`0x140b0d480` to `0x140b0df50`) and matched to the stock
 //! `Storefront` addon's reads. **PROVISIONAL**: groups the client's order leaves equal stay in id order (its sort,
-//! `FUN_1404f4660`, is not read). Not modelled: the links of `AccountItem.storeIdentifierUpsell`, whose numbers are not in
-//! `CodeEnumStoreLink`.
+//! `FUN_1404f4660`, is not read).
 
 use std::collections::HashMap;
 
@@ -100,7 +101,11 @@ pub struct StoreDisplayRow {
     pub keywords: Vec<String>,
 }
 
-/// A `StoreLink.tbl` row.
+/// The link of `AccountItem.tbl`'s first row, for a row with a `storeIdentifierUpsell` (`FUN_14044ad50`; 206 rows on,
+/// account item 236 has link 226 in the real client, checked on 2026-12-29).
+pub const FIRST_UPSELL_LINK: u32 = 20;
+
+/// A `StoreLink.tbl` row, or the link of an account item's `storeIdentifierUpsell`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StoreLinkRow {
     /// `categoryData`, 0 for none (`categoryDataPTR` on the test realms, which are not modelled).
@@ -244,6 +249,13 @@ impl Units {
     /// Where a link leads (`FUN_14044fac0`), `None` until the catalog is here or when it holds nothing for it.
     pub fn store_link(&self, link: i32) -> Option<LinkTarget> {
         self.store_ready().then(|| self.store_offers.borrow().links.get(&link).copied()).flatten()
+    }
+
+    /// `FUN_14044fb30`: the first link of account item `item` that leads somewhere, `None` without one.
+    /// **PROVISIONAL**: an item's links (`+0x90`) are taken in the order of their numbers.
+    pub fn upsell_link(&self, item: u32) -> Option<u32> {
+        let links = self.store_tables.links.iter().filter(|(_, row)| item != 0 && row.account_item == item);
+        links.map(|(&link, _)| link).filter(|&link| self.store_link(link as i32).is_some()).min()
     }
 
     /// 0x098C and 0x098D (`FUN_14044c780`).

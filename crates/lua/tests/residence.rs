@@ -13,6 +13,7 @@ use openstar_lua::map_zone::MapZones;
 use openstar_lua::openstar_rules::FormulaRow;
 use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::*;
+use openstar_lua::store_offers::{StoreLinkRow, StoreTables};
 use openstar_lua::unit::ClientRequest;
 use openstar_lua::{HousingLib, LuaRuntime, UnitState, Units};
 use openstar_rules::formula::Formulas;
@@ -54,7 +55,7 @@ fn tables() -> HousingTables {
         ]),
         warplot_plugs: vec![WarplotPlugInfoRow { plug_item: 23, maintenance_cost: 6, ..Default::default() }],
         wallpapers: vec![paper(5, 29), paper(6, 2), paper(7, 0x40), paper(8, 0x100), paper(9, 0x200), paper(30, 1), paper(31, 4),
-            WallpaperRow { prerequisite_unlock: 99, ..paper(32, 1) }],
+            WallpaperRow { prerequisite_unlock: 99, ..paper(32, 1) }, WallpaperRow { prerequisite_unlock: 99, upsell: 236, ..paper(33, 0x40) }],
         properties: HashMap::from([
             (PROPERTY, PropertyRow { zone: ZONE, location: 0, main_socket: 1159 }),
             (100, PropertyRow { zone: 1161, location: 0, main_socket: 2304 }),
@@ -86,6 +87,10 @@ impl World {
         let types = HashMap::from([(WORLD, 5)]);
         let units = Units::new(formulas)
             .with_housing_tables(tables())
+            .with_store_tables(StoreTables {
+                links: HashMap::from([(226, StoreLinkRow { category: 0, account_item: 236 })]),
+                ..Default::default()
+            })
             .with_map_zones(MapZones::new(vec![], Default::default(), types));
         let units = Rc::new(units);
         units.insert(1, UnitState { kind: 20, character: Some((REALM, ME)), ..Default::default() });
@@ -726,6 +731,24 @@ fn a_house_being_built_refuses_decor() {
     w.eval("H.PurchaseDecorIntoCrate(10); H.CrateAllDecor(); r:DestroyDecorFromCrate(5, 0); r:GetDecorById(7, 0):Crate(); r:ModifyResidenceDecor(1)");
     w.eval("r:PurchaseInteriorWallpaper(30)");
     assert!(w.requests().is_empty());
+}
+
+#[test]
+fn a_locked_sky_the_store_sells_is_listed_with_its_link() {
+    let w = World::home();
+    let skies = "local s = '' for _, t in ipairs(H.GetRemodelSkyExteriorList()) do s = s .. t.nId .. ':' .. t.kUpsellLink .. ' ' end return s";
+    let sell = |account_item_id| {
+        let target = StoreOfferItemTarget::GameItem(StoreOfferItemGameItem { account_item_id, ..Default::default() });
+        let offer = StoreOffer { offer_id: 5, items: vec![StoreOfferItem { target, count: 1 }], ..Default::default() };
+        let groups = vec![StoreOfferGroup { offer_group_id: 4, offers: vec![offer], ..Default::default() }];
+        w.units.apply(&AnyMessage::StoreCatalogHeader(StoreCatalogHeader::default()));
+        w.units.apply(&AnyMessage::StoreCatalogOffers(StoreCatalogOffers { groups }));
+        w.units.apply(&AnyMessage::StoreCatalogReady(StoreCatalogReady {}));
+    };
+    sell(235);
+    assert_eq!(w.eval(skies), "7:0 ");
+    sell(236);
+    assert_eq!(w.eval(skies), "7:0 33:226 ");
 }
 
 #[test]

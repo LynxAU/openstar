@@ -363,7 +363,7 @@ Other property layouts in `HousingPlotInfo.tbl` `[table]`:
    - `eType = 3` (`Renown`): checks `*(u64 *)(world + 0x1600) >= req`.
    - `eType = 4` (`WarCoins`): checks Warparty (`guild.type == 3`) `guild + 0x1f8 >= req`.
    - *Community scaling:* if `housingPlugTypeEnum == 5` (`param_2[0x20] == 5`) and `contributionPointValueTier00 != 0`, `FUN_1406a6c80` divides `req` by `contributionPointValueTier00` (`0x1406a77a9`).
-2. **`tPrerequisites` (`prerequisiteId00..02` -> `Prerequisite.tbl`):** evaluated via `CPrerequisiteManager::Check` (`*DAT_140c659a0 + 0x18`, `FUN_1404b6f80`). Furthermore, if `prerequisiteIdUnlock` (`+0x78`) is non-zero and unmet, `FUN_1406a6c80` hides the plug unless `accountItemIdUpsell != 0` (Store upsell).
+2. **`tPrerequisites` (`prerequisiteId00..02` -> `Prerequisite.tbl`):** evaluated via `CPrerequisiteManager::Check` (`*DAT_140c659a0 + 0x18`, `FUN_1404b6f80`). Furthermore, if `prerequisiteIdUnlock` (`+0x78`) is non-zero and unmet, `FUN_1406a6c80` hides the plug unless the store sells its `accountItemIdUpsell` (§4.2, the remodel lists), whose link is then `kUpsellLink`.
 3. **Housing Resources (`HousingResource.tbl`):** `1` `'Water'`, `2` `'Feed'`, `3` `'Fertilizer'`, `4` `'Power'`, `6` `'Shadow'`, `7` `'Style'`. `FUN_1404ba200` verifies across all plots of the active residence that placing or removing a plug will not leave any remaining placed plug with an unsatisfied `housingResourceIdPrerequisite00..02` against the union of other plugs' `housingResourceIdProvided00..04` `[code][table]`.
 
 ### 3.3 Representative Level 1–20 Plugs & FABkits `[table]`
@@ -449,6 +449,12 @@ All plug lifecycle mutations send C2S **[0x0510 UpdateHousingPlug](../protocol/0
   - Confirming via `ActionConfirmButton` `0x26` (`DecorColorShift`, `FUN_140522600`) or `0x27` (`PurchaseDecorColorShift`, `FUN_140522c10`) sends `0x050B` with `color_id` (`+0x60`) and `use_service_tokens[0] = bUseToken` (`1` = Service Token, `0` = Credits).
 - **Exterior & Interior Remodel (`0x050A`, `0x050D`) `[code][table]`:**
   - **Exterior ([0x050A ModifyResidenceDecor](../protocol/0x050A-ModifyResidenceDecor.md)):** 7 `u32` slots (`[0] roof`, `[1] entryway`, `[2] door` from `HousingDecorInfo.tbl`; `[3] exterior wallpaper`, `[4] sky`, `[5] music`, `[6] ground` from `HousingWallpaperInfo.tbl`; Community residences remap `[0..2]` to `{sky, music, ground}` in `FUN_1406a9890`). Note that `0x04DF` serializes `entryway` (`+0x44`) before `roof` (`+0x48`), opposite to `0x050A` (`[0] roof`, `[1] entryway`) `[code]`. Sky (`Item2Type 553`) and Music (`Item2Type 556`) items unlock account/character `Prerequisite` entries via `ItemSpecial` (`Spell4` `81964` / `65458` / `83266`) `[table]`.
+  - **What the remodel lists show (`FUN_1406ad9f0`) `[code]`:** a wallpaper, sky, music or ground that is in use is always
+    listed. Any other is left out when its `prerequisiteIdUse` fails, or when it is locked and not sold: its bit of the residence's
+    unlocks is clear, its `prerequisiteIdUnlock` fails, and no link of its `accountItemIdUpsell` leads to an offer
+    (`FUN_14044fb30`, the item's first link that leads somewhere). A locked one that is sold has that link as `kUpsellLink`
+    (Falling into the Sun, wallpaper 219: 220; Asteroid, 217: 226); every other has 0. Checked against the real client on 2026-12-29:
+    five skies and three grounds were listed so. Openstar: `Units::upsell_link`.
   - **Interior ([0x050D UpdateInteriorWallpaper](../protocol/0x050D-UpdateInteriorWallpaper.md)):** sends a `HousingDecorEntry` with `wire_decor_type = 3`, `hook_sector = player_world_zone_id` (room zone), `hook_index = 1..6` (6 room remodel slots: walls, floor, ceiling, trim, lighting, music), and `decor_info_id = HousingWallpaperInfo.ID` (`ID == 5` resets the slot and is omitted by `Residence:GetInteriorWallpaperList` `FUN_1406a9b20`) `[code]`.
 
 ### 4.3 Decor Count Limits, Scale Limits & Spatial Placement Bounds `[code][table][lua]`

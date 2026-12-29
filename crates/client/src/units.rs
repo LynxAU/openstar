@@ -1628,6 +1628,16 @@ fn store_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::
             out.links = (0..t.row_count).map(|r| (t.u32(r, id), link(r))).collect();
         }
     }
+    // FUN_14044ad50: an account item with a `storeIdentifierUpsell` has a link of its own, by its row's place.
+    if let Some(t) = table(fs, ACCOUNT_ITEM) {
+        if let Some([id, upsell]) = columns(&t, ACCOUNT_ITEM, ["ID", "storeIdentifierUpsell"]) {
+            let named = (0..t.row_count).filter(|&r| !t.str(r, upsell).is_empty());
+            out.links.extend(named.map(|r| {
+                let link = openstar_lua::store_offers::FIRST_UPSELL_LINK + r as u32;
+                (link, StoreLinkRow { category: 0, account_item: t.u32(r, id) })
+            }));
+        }
+    }
     out
 }
 
