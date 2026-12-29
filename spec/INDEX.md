@@ -115,6 +115,7 @@ Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDE
 | [`rules/word-filter.md`](rules/word-filter.md) | Word Filter and the Chat Profanity Filter | `derived` | 99 | 10 | WordFilter.tbl |  |
 | [`rules/prop-culling.md`](rules/prop-culling.md) | Leaving out what shows too small: world.propScreenHeightPercentMin | `derived` | 65 | 3 |  |  |
 | [`rules/horizon-occlusion.md`](rules/horizon-occlusion.md) | What the land hides: the horizon and the curtains | `derived` | 146 | 7 |  |  |
+| [`rules/slash-commands.md`](rules/slash-commands.md) | Slash Commands (the client's own, what each reads, sends and says) | `derived` | 221 | 90 | ChatChannel.tbl, Emotes.tbl, GuildPermission.tbl ... | `0x00B8`, `0x00C9`, `0x00EA`, `0x00EC`, `0x0173`, `0x01BA` ... |
 | [`rules/stun-breakout.md`](rules/stun-breakout.md) | Breaking Out of a Stun (the tapped key, its count and its events) | `derived` | 67 | 6 | GameFormula.tbl, InputAction.tbl | `0x00C3`, `0x00C4` |
 
 ### Protocol Topic Docs (`spec/protocol/_*.md`)

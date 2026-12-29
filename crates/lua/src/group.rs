@@ -910,25 +910,115 @@ fn target_member(u: &Units, idx: i64) -> Option<(u64, Member)> {
     Some((g.id, m.clone()))
 }
 
-/// `FUN_140601d20(mgr, nMemberIdx - 1, bOn, mask)`: the member's flags with `mask` set or cleared, sent as 0x0408
-/// with the changed bits; nothing is sent (false) without a primary group or the member. It is sent (true) even when
-/// no bit changes, with a changed mask of 0: `FUN_140601d20` has no such check
-/// (`spec/protocol/0x0408-GroupSetMemberFlags.md`). `bOn` is anything but nil and false. For `bReady` (0x800) the
-/// new flags also get `bHasSetReady` (0x4000), as `SetReady` sends them.
-///
-/// PROVISIONAL: the 0x4000 rule is in `FUN_140601d20` by the reading this was built from; no `GroupLib` native
-/// passes 0x800 (only `/psetready`).
-fn set_member_flag(lua: &Lua, idx: &Value, on: &Value, mask: u32) -> bool {
-    let Some(u) = units(lua) else { return false };
-    let Some((group_id, m)) = target_member(&u, index_arg(idx)) else { return false };
-    let mut flags = if truthy(on) { m.flags | mask } else { m.flags & !mask };
-    if mask == FLAG_READY {
-        flags |= FLAG_HAS_SET_READY;
+/// The requests on the primary group that both `GroupLib` and the slash commands ([`crate::slash`]) make. Members are
+/// named by their 1-based Lua index, 0 for nobody.
+impl Units {
+    /// 0x0416, unless the name is empty.
+    pub(crate) fn group_invite(&self, name: &str, realm: &str) {
+        if !name.is_empty() {
+            self.push_request(ClientRequest::GroupInvite(GroupInvite { name: name.into(), realm: realm.into() }));
+        }
     }
-    let changed = flags ^ m.flags;
-    let target = wire_identity(m.identity);
-    u.push_request(ClientRequest::GroupSetMemberFlags(GroupSetMemberFlags { group_id, target, flags, changed }));
-    true
+
+    /// 0x0422, unless the name is empty.
+    pub(crate) fn group_join(&self, name: &str, realm: &str) {
+        if !name.is_empty() {
+            self.push_request(ClientRequest::GroupJoinRequest(GroupJoinRequest { name: name.into(), realm: realm.into() }));
+        }
+    }
+
+    /// `FUN_140605380`: the index of the primary group's member of that name (`FUN_14018e2c0`), 0 for none.
+    pub(crate) fn group_member_named(&self, name: &str) -> i64 {
+        let groups = self.groups();
+        let Some(g) = groups.primary.as_ref() else { return 0 };
+        let name = crate::chat_text::fold(name);
+        let is_named = |n: &i64| {
+            member_at(g, groups.me, *n).is_some_and(|(_, m, _)| crate::chat_text::fold(&m.name) == name)
+        };
+        (0..g.members.len() as i64).find(is_named).map_or(0, |n| n + 1)
+    }
+
+    /// `FUN_140601ad0`: 0x0428 for a member that is not the player.
+    pub(crate) fn group_kick(&self, idx: i64) {
+        let me = self.groups().me;
+        if let Some((group_id, m)) = target_member(self, idx).filter(|(_, m)| Some(m.identity) != me) {
+            let target = wire_identity(m.identity);
+            self.push_request(ClientRequest::GroupKick(GroupKick { group_id, target }));
+        }
+    }
+
+    /// `FUN_140601b80`: 0x0446.
+    pub(crate) fn group_promote(&self, idx: i64) {
+        if let Some((group_id, m)) = target_member(self, idx) {
+            let target = wire_identity(m.identity);
+            self.push_request(ClientRequest::GroupPromote(GroupPromote { group_id, target }));
+        }
+    }
+
+    /// 0x042B.
+    pub(crate) fn group_leave(&self, disband: bool) {
+        let group_id = self.groups().primary.as_ref().map(|g| g.id);
+        if let Some(group_id) = group_id {
+            self.push_request(ClientRequest::GroupLeave(GroupLeave { group_id, disband }));
+        }
+    }
+
+    /// `FUN_140601d20`: the member's flags with `mask` set or cleared, sent as 0x0408 with the changed bits; nothing is
+    /// sent (false) without a primary group or the member. It is sent (true) even when no bit changes, with a changed
+    /// mask of 0: `FUN_140601d20` has no such check (`spec/protocol/0x0408-GroupSetMemberFlags.md`). For `bReady` (0x800)
+    /// the new flags also get `bHasSetReady` (0x4000).
+    pub(crate) fn set_group_member_flag(&self, idx: i64, on: bool, mask: u32) -> bool {
+        let Some((group_id, m)) = target_member(self, idx) else { return false };
+        let mut flags = if on { m.flags | mask } else { m.flags & !mask };
+        if mask == FLAG_READY {
+            flags |= FLAG_HAS_SET_READY;
+        }
+        let changed = flags ^ m.flags;
+        let target = wire_identity(m.identity);
+        self.push_request(ClientRequest::GroupSetMemberFlags(GroupSetMemberFlags { group_id, target, flags, changed }));
+        true
+    }
+
+    /// `bReady` of the player's own row (`group + 0x68`), as `GroupLib.SetReady` (0x1407432c0) and `/psetready`
+    /// (`FUN_14063c240`) send it.
+    pub(crate) fn group_set_ready(&self, ready: bool) -> bool {
+        self.set_group_member_flag(1, ready, FLAG_READY)
+    }
+
+    /// `FUN_140602020`: 0x044A with a primary group, a message that passes the text check for type 11
+    /// (`FUN_1403e1170`), and no ready-check timer running (`mgr + 0x70`); whether sent.
+    pub(crate) fn group_ready_check(&self, lua: &Lua, message: &str) -> bool {
+        let group_id = {
+            let groups = self.groups();
+            groups.primary.as_ref().map(|g| g.id).filter(|_| groups.ready_check.is_none())
+        };
+        let Some(group_id) = group_id.filter(|_| crate::user_text::is_valid_text(lua, message, 11)) else {
+            return false;
+        };
+        let message = message.into();
+        self.push_request(ClientRequest::GroupReadyCheckStart(GroupReadyCheckStart { group_id, message }));
+        true
+    }
+
+    /// 0x0406 with the primary group's flags and the raid's.
+    pub(crate) fn group_convert_to_raid(&self) {
+        let primary = self.groups().primary.as_ref().map(|g| (g.id, g.flags | FLAG_RAID));
+        if let Some((group_id, flags)) = primary {
+            self.push_request(ClientRequest::GroupSetFlags(GroupSetFlags { group_id, flags }));
+        }
+    }
+
+    /// 0x0411 when [`can_goto_group_instance`].
+    pub(crate) fn goto_group_instance(&self) {
+        if let Some(group_id) = can_goto_group_instance(self) {
+            self.push_request(ClientRequest::GroupGotoInstance(GroupGotoInstance { group_id }));
+        }
+    }
+}
+
+/// [`Units::set_group_member_flag`] by Lua arguments; `bOn` is anything but nil and false.
+fn set_member_flag(lua: &Lua, idx: &Value, on: &Value, mask: u32) -> bool {
+    units(lua).is_some_and(|u| u.set_group_member_flag(index_arg(idx), truthy(on), mask))
 }
 
 /// Member flag 0x800 `bReady` and 0x4000 `bHasSetReady`.
@@ -1010,7 +1100,7 @@ fn invite_row(lua: &Lua, u: &Units, inv: &Invite, n: usize) -> mlua::Result<Opti
 /// `FUN_1406019a0` (accept, with the role mask) / `FUN_140601a50` (decline): false without an invite (group id 0);
 /// else 0x041A, `HideInstanceGameModeDialog` and `Group_AcceptInvite`, or `Group_DeclineInvite`, and the invite is
 /// forgotten (`FUN_1406070a0`).
-fn answer_invite(u: &Units, accept: bool, roles: u32) -> bool {
+pub(crate) fn answer_invite(u: &Units, accept: bool, roles: u32) -> bool {
     let Some(group_id) = u.groups().invite.as_ref().map(|i| i.group_id).filter(|&id| id != 0) else { return false };
     u.push_request(ClientRequest::GroupInviteResponse(GroupInviteResponse { group_id, accept, roles }));
     if accept {
@@ -1287,10 +1377,8 @@ impl ApiModule for GroupLib {
             "Invite",
             lua.create_function(|lua, (name, realm): (Option<mlua::LuaString>, Option<mlua::LuaString>)| {
                 let text = |s: Option<mlua::LuaString>| s.map(|s| s.to_string_lossy()).unwrap_or_default();
-                let (name, realm) = (text(name), text(realm));
-                if let (false, Some(u)) = (name.is_empty(), units(lua)) {
-                    let (name, realm) = (WString::from(name.as_str()), WString::from(realm.as_str()));
-                    u.push_request(ClientRequest::GroupInvite(GroupInvite { name, realm }));
+                if let Some(u) = units(lua) {
+                    u.group_invite(&text(name), &text(realm));
                 }
                 Ok(())
             })?,
@@ -1305,11 +1393,7 @@ impl ApiModule for GroupLib {
                 if idx == 0 {
                     return Ok(());
                 }
-                let me = u.groups().me;
-                if let Some((group_id, m)) = target_member(&u, idx).filter(|(_, m)| Some(m.identity) != me) {
-                    let target = wire_identity(m.identity);
-                    u.push_request(ClientRequest::GroupKick(GroupKick { group_id, target }));
-                }
+                u.group_kick(idx);
                 Ok(())
             })?,
         )?;
@@ -1323,10 +1407,7 @@ impl ApiModule for GroupLib {
                 if idx == 0 {
                     return Ok(());
                 }
-                if let Some((group_id, m)) = target_member(&u, idx) {
-                    let target = wire_identity(m.identity);
-                    u.push_request(ClientRequest::GroupPromote(GroupPromote { group_id, target }));
-                }
+                u.group_promote(idx);
                 Ok(())
             })?,
         )?;
@@ -1334,9 +1415,9 @@ impl ApiModule for GroupLib {
         t.set(
             "LeaveGroup",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                let Some(group_id) = u.groups().primary.as_ref().map(|g| g.id) else { return Ok(()) };
-                u.push_request(ClientRequest::GroupLeave(GroupLeave { group_id, disband: false }));
+                if let Some(u) = units(lua) {
+                    u.group_leave(false);
+                }
                 Ok(())
             })?,
         )?;
@@ -1476,9 +1557,9 @@ impl ApiModule for GroupLib {
         t.set(
             "DisbandGroup",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                let Some(group_id) = u.groups().primary.as_ref().map(|g| g.id) else { return Ok(()) };
-                u.push_request(ClientRequest::GroupLeave(GroupLeave { group_id, disband: true }));
+                if let Some(u) = units(lua) {
+                    u.group_leave(true);
+                }
                 Ok(())
             })?,
         )?;
@@ -1487,9 +1568,8 @@ impl ApiModule for GroupLib {
             "Join",
             lua.create_function(|lua, (name, realm): (Value, Value)| {
                 let (name, realm) = (text_arg(lua, name), text_arg(lua, realm));
-                if let (false, Some(u)) = (name.is_empty(), units(lua)) {
-                    let (name, realm) = (WString::from(name.as_str()), WString::from(realm.as_str()));
-                    u.push_request(ClientRequest::GroupJoinRequest(GroupJoinRequest { name, realm }));
+                if let Some(u) = units(lua) {
+                    u.group_join(&name, &realm);
                 }
                 Ok(())
             })?,
@@ -1514,48 +1594,24 @@ impl ApiModule for GroupLib {
         // changes; true when sent.
         t.set(
             "SetReady",
-            lua.create_function(|lua, on: Value| {
-                let Some(u) = units(lua) else { return Ok(false) };
-                let target = {
-                    let groups = u.groups();
-                    groups.primary.as_ref().and_then(|g| member_at(g, groups.me, 0).map(|(g, m, _)| (g.id, m.clone())))
-                };
-                let Some((group_id, m)) = target else { return Ok(false) };
-                let flags = if truthy(&on) { m.flags | FLAG_READY } else { m.flags & !FLAG_READY } | FLAG_HAS_SET_READY;
-                let target = wire_identity(m.identity);
-                let changed = flags ^ m.flags;
-                let m = GroupSetMemberFlags { group_id, target, flags, changed };
-                u.push_request(ClientRequest::GroupSetMemberFlags(m));
-                Ok(true)
-            })?,
+            lua.create_function(|lua, on: Value| Ok(units(lua).is_some_and(|u| u.group_set_ready(truthy(&on)))))?,
         )?;
         // 0x140743c20 -> FUN_140602020: `(strMessage)` -> 0x044A with a primary group, a message that passes the
         // text check for type 11 (`FUN_1403e1170`), and no ready-check timer running (`mgr + 0x70`); whether sent.
         t.set(
             "ReadyCheck",
             lua.create_function(|lua, message: Value| {
-                let Some(u) = units(lua) else { return Ok(false) };
                 let message = text_arg(lua, message);
-                let group_id = {
-                    let groups = u.groups();
-                    groups.primary.as_ref().map(|g| g.id).filter(|_| groups.ready_check.is_none())
-                };
-                let Some(group_id) = group_id.filter(|_| crate::user_text::is_valid_text(lua, &message, 11)) else {
-                    return Ok(false);
-                };
-                let message = WString::from(message.as_str());
-                u.push_request(ClientRequest::GroupReadyCheckStart(GroupReadyCheckStart { group_id, message }));
-                Ok(true)
+                Ok(units(lua).is_some_and(|u| u.group_ready_check(lua, &message)))
             })?,
         )?;
         // 0x140743d70: 0x0406 with the primary group's flags | 0x2.
         t.set(
             "ConvertToRaid",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                let primary = u.groups().primary.as_ref().map(|g| (g.id, g.flags));
-                let Some((group_id, flags)) = primary else { return Ok(()) };
-                u.push_request(ClientRequest::GroupSetFlags(GroupSetFlags { group_id, flags: flags | FLAG_RAID }));
+                if let Some(u) = units(lua) {
+                    u.group_convert_to_raid();
+                }
                 Ok(())
             })?,
         )?;
@@ -1624,9 +1680,8 @@ impl ApiModule for GroupLib {
         t.set(
             "GotoGroupInstance",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                if let Some(group_id) = can_goto_group_instance(&u) {
-                    u.push_request(ClientRequest::GroupGotoInstance(GroupGotoInstance { group_id }));
+                if let Some(u) = units(lua) {
+                    u.goto_group_instance();
                 }
                 Ok(())
             })?,

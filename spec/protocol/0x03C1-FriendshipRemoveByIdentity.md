@@ -14,7 +14,7 @@ date: 2026-11-18
 
 Removes a character social relationship (`Friend`, `Ignore`, or `Rival`) by `ItemCharacterIdentity`. Sent through `FUN_1403f4740`: `0x0244{0x038C{frame}}` with `0x038C` selector `11`.
 
-**Where in the flow:** in world (Level 1+): sent by `FriendshipLib.Remove(nId, eType)` (`FUN_14070da00`) or target-unit `/unfriend` (`0x5b649`), `/unignore` (`0x5b64d`), `/unrival` (`0x5d113`) via `FUN_1405e3190`. Confirmed by [0x03C3 FriendshipRemoved](0x03C3-FriendshipRemoved.md) or [0x03CB FriendshipTypeUpdated](0x03CB-FriendshipTypeUpdated.md).
+**Where in the flow:** in world (Level 1+): sent by `FriendshipLib.Remove(nId, eType)` (`FUN_14070da00`) or target-unit `/unfriend` (`0x59d76`), `/unignore` (`0x59d7a`), `/unrival` (`0x59d7c`) via `FUN_1405e3190`. Confirmed by [0x03C3 FriendshipRemoved](0x03C3-FriendshipRemoved.md) or [0x03CB FriendshipTypeUpdated](0x03CB-FriendshipTypeUpdated.md).
 
 ## Fields in wire order
 

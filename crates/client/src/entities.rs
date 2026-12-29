@@ -1282,11 +1282,20 @@ impl Entities {
         }
     }
 
+    /// The player's own emote as it is asked for (0x037E): the client plays it at once (`FUN_140405e90`).
+    pub fn own_emote(&mut self, m: &openstar_protocol::wire::Emote) {
+        if let Some(unit_id) = self.player {
+            let silent = m.unknown_10;
+            let (target_unit_id, has_target) = (m.target_unit_id, m.has_target);
+            self.emote(&UnitEmote { emote_id: m.emote_id, seed: m.seed, unit_id, target_unit_id, has_target, silent });
+        }
+    }
+
     /// 0x037F (`FUN_1404739b0`): the unit stands as the emote has it, or plays it once.
     ///
-    /// **PROVISIONAL**, not done: the player's own emotes (0x037E), and a stand the server puts the player in, of whose
-    /// emotes only the ones played once show; that a drawn weapon is sheathed (`SheathWeapons`), the unit turned
-    /// (`TurnToFace`) and the line in the chat, which the server keeps quiet for its creatures' (`silent`).
+    /// **PROVISIONAL**, not done: a stand the player is put in, of whose emotes only the ones played once show; that a
+    /// drawn weapon is sheathed (`SheathWeapons`) and the unit turned (`TurnToFace`). The line in the chat is
+    /// `openstar_lua`'s (`chat_inbound`).
     fn emote(&mut self, m: &UnitEmote) {
         let Some(tables) = &self.tables else { return self.early_emotes.push(m.clone()) };
         let e = if Some(m.unit_id) == self.player { Some(&self.player_look) } else { self.units.get(&m.unit_id) };
@@ -2367,6 +2376,14 @@ mod tests {
         for (to, via) in [(17, 1697), (18, 1699), (19, 1701), (20, 1627), (6, 1469), (5, 1469)] {
             assert_eq!(emotes.transition(0, 0, to), Some(via), "into {to}");
         }
+    }
+
+    #[test]
+    fn the_players_emote_plays_as_it_is_asked_for() {
+        let mut e = Entities::with_tables(tables());
+        e.on_net_event(&NetEvent::PlayerUnit(9));
+        e.own_emote(&openstar_protocol::wire::Emote { emote_id: 9, seed: 5, ..Default::default() });
+        assert_eq!(e.take_emotes(), [EmoteCue::Once { unit: 9, sequence: 1631, effect: 77, seed: 5 }]);
     }
 
     #[test]

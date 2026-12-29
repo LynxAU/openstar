@@ -54,11 +54,11 @@ fn with_guild<R>(lua: &Lua, this: &Value, f: impl FnOnce(&Guild) -> R) -> Option
     let id = guild_of(this)?.0;
     let u = units(lua)?;
     let guilds = u.guilds();
-    guilds.get(id).map(f)
+    guilds.readable(id).map(f)
 }
 
 /// What a request on a guild of the list works with.
-struct Call {
+pub(crate) struct Call {
     units: std::rc::Rc<Units>,
     /// The realm (`DAT_140c635f0 + 0x1680`) and guild id its messages carry.
     guild: GuildIdentity,
@@ -73,14 +73,75 @@ impl Call {
         Some(Call { units: units(lua)?, guild, kind })
     }
 
+    /// The call on the player's first guild `pick` takes.
+    pub(crate) fn find(lua: &Lua, units: &std::rc::Rc<Units>, pick: impl Fn(&Guild) -> bool) -> Option<Call> {
+        let found = units.guilds().list().iter().find(|g| pick(g)).map(|g| (g.id, g.kind));
+        let (id, kind) = found?;
+        Some(Call { units: units.clone(), guild: GuildIdentity { realm_id: realm_id(lua), guild_id: id }, kind })
+    }
+
+    /// Reads the guild.
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&Guild) -> R) -> Option<R> {
+        self.units.guilds().get(self.guild.guild_id).map(f)
+    }
+
+    /// `FUN_14057fc00`: 0x04B2.
+    pub(crate) fn activate_perk(self, perk: u32) {
+        self.units.push_request(ClientRequest::GuildActivatePerk(GuildActivatePerk {
+            guild: self.guild,
+            reserved_10: 0,
+            perk_id: perk.into(),
+            reserved_20: "".into(),
+            operation: op::ACTIVATE_PERK,
+        }));
+    }
+
+    /// `FUN_14057f920`: 0x04B3.
+    pub(crate) fn rename_bank_tab(self, location: u32, name: &str) {
+        self.units.push_request(ClientRequest::GuildRenameBankTab(GuildRenameBankTab {
+            guild: self.guild,
+            reserved_10: 0,
+            tab_location: location.into(),
+            new_name: name.into(),
+            operation: op::RENAME_BANK_TAB,
+        }));
+    }
+
+    /// `FUN_14057ee50`.
+    pub(crate) fn open_bank_tab(self, location: u32) {
+        self.units.open_bank_tab(self.guild, location);
+    }
+
+    /// `FUN_14057fb20`: 0x04A8 with the credits taken out (a deposit is negative), when they are no more than the trade
+    /// limit or there is none (`FUN_1403b5040`); whether sent.
+    pub(crate) fn transfer_money(self, taken: i64) -> bool {
+        let limited = self.units.reward_property_int(crate::reward_property::MONEY_TRADE_LIMIT, 0) != 0;
+        let may = !limited || taken.unsigned_abs() <= self.units.wallet().trade_limit;
+        if may {
+            self.units.push_request(ClientRequest::GuildBankTransferMoney(GuildBankTransferMoney {
+                guild: self.guild,
+                money_delta: taken as u64,
+            }));
+        }
+        may
+    }
+
+    /// `FUN_14057f0b0`: the item at one location to another; [`Units::transfer`] refuses an empty one.
+    pub(crate) fn move_bank_item(self, from: ItemLocation, count: u32, to: ItemLocation) {
+        let at = |i: &crate::item::ItemInstance| (i.location, i.slot) == (from.location, from.slot);
+        let banked = self.read(|g| g.bank.items.values().find(|i| at(i)).map(|i| i.guid)).flatten();
+        let item = banked.or_else(|| self.units.item_at(from.location, from.slot).map(|i| i.guid));
+        self.units.transfer(self.guild, item.unwrap_or(0), count, to, false);
+    }
+
     /// The location of the bank tab `tab` counts from 1.
-    fn tab_location(&self, tab: i64) -> u32 {
+    pub(crate) fn tab_location(&self, tab: i64) -> u32 {
         let base = if self.kind == TYPE_GUILD { 100 } else { 200 };
         (base + tab - 1) as u32
     }
 
     /// 0x04B1.
-    fn operation(&self, op: u8, arg_u32: u32, arg_u64: u64, text: &str) {
+    pub(crate) fn operation(&self, op: u8, arg_u32: u32, arg_u64: u64, text: &str) {
         self.units.push_request(ClientRequest::GuildOperation(GuildOperation {
             guild: self.guild.clone(),
             arg_u32,
@@ -96,17 +157,18 @@ fn realm_id(lua: &Lua) -> u16 {
     crate::gamelib::game_info(lua).map_or(0, |i| i.realm_id.get())
 }
 
-const TYPE_GUILD: u32 = 1;
-const TYPE_WAR_PARTY: u32 = 3;
+pub(crate) const TYPE_GUILD: u32 = 1;
+pub(crate) const TYPE_WAR_PARTY: u32 = 3;
 /// The arena team types, by size.
 const ARENA_TYPES: std::ops::RangeInclusive<u32> = 4..=6;
 
 /// The ops of 0x04B1 (`spec/protocol/0x04B1-GuildOperation.md`).
-mod op {
+pub(crate) mod op {
     pub const DISBAND: u8 = 0x01;
     pub const ADD_RANK: u8 = 0x02;
     pub const REMOVE_RANK: u8 = 0x03;
     pub const MODIFY_RANK: u8 = 0x04;
+    pub const VOTE: u8 = 0x05;
     pub const PROMOTE: u8 = 0x06;
     pub const DEMOTE: u8 = 0x07;
     pub const INVITE: u8 = 0x08;
@@ -334,7 +396,7 @@ fn add_getters<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("GetPerks", |lua, this: Value| {
         let Some((id, u)) = guild_of(&this).zip(units(lua)) else { return Ok(None) };
         let guilds = u.guilds();
-        let Some(g) = guilds.get(id.0) else { return Ok(None) };
+        let Some(g) = guilds.readable(id.0) else { return Ok(None) };
         let out = lua.create_table()?;
         for row in &guilds.tables().perks {
             out.raw_push(perk_table(lua, g, Some(row), u.clock())?)?;
@@ -345,7 +407,7 @@ fn add_getters<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("GetPerk", |lua, (this, perk): (Value, Value)| {
         let Some((id, u)) = guild_of(&this).zip(units(lua)) else { return Ok(None) };
         let guilds = u.guilds();
-        let Some(g) = guilds.get(id.0) else { return Ok(None) };
+        let Some(g) = guilds.readable(id.0) else { return Ok(None) };
         let perk = check_integer(&perk, 2, "GetPerk")? as u32;
         if perk == 0 {
             return Ok(None);
@@ -511,13 +573,7 @@ fn add_requests<M: UserDataMethods<LuaGuild>>(m: &mut M) {
         if let Some(c) = Call::on(lua, &this) {
             let perk = check_integer(&perk, 2, "ActivatePerk")? as u32;
             if perk != 0 {
-                c.units.push_request(ClientRequest::GuildActivatePerk(GuildActivatePerk {
-                    guild: c.guild,
-                    reserved_10: 0,
-                    perk_id: perk.into(),
-                    reserved_20: "".into(),
-                    operation: op::ACTIVATE_PERK,
-                }));
+                c.activate_perk(perk);
             }
         }
         Ok(())
@@ -586,13 +642,7 @@ fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
             let Some(money) = money_of(&money).filter(|m| m.money_type == currency_type::CREDITS) else {
                 return Ok(());
             };
-            let limited = c.units.reward_property_int(crate::reward_property::MONEY_TRADE_LIMIT, 0) != 0;
-            if !limited || money.amount.unsigned_abs() <= c.units.wallet().trade_limit {
-                c.units.push_request(ClientRequest::GuildBankTransferMoney(GuildBankTransferMoney {
-                    guild: c.guild,
-                    money_delta: money.amount.wrapping_mul(sign) as u64,
-                }));
-            }
+            c.transfer_money(money.amount.wrapping_mul(sign));
             Ok(())
         });
     }
@@ -600,7 +650,7 @@ fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("OpenBankTab", |lua, (this, tab): (Value, Value)| {
         if let Some(c) = Call::on(lua, &this) {
             let location = c.tab_location(check_integer(&tab, 2, "OpenBankTab")?);
-            c.units.open_bank_tab(c.guild, location);
+            c.open_bank_tab(location);
         }
         Ok(())
     });
@@ -662,13 +712,7 @@ fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
             let location = c.tab_location(check_integer(&tab, 2, "RenameBankTab")?);
             if location != NO_TAB {
                 let new_name = check_string(lua, name, 3, "RenameBankTab")?;
-                c.units.push_request(ClientRequest::GuildRenameBankTab(GuildRenameBankTab {
-                    guild: c.guild,
-                    reserved_10: 0,
-                    tab_location: location.into(),
-                    new_name: new_name.as_str().into(),
-                    operation: op::RENAME_BANK_TAB,
-                }));
+                c.rename_bank_tab(location, &new_name);
             }
         }
         Ok(())
@@ -809,7 +853,7 @@ fn use_boss_token(lua: &Lua, c: &Call, item: u32) {
 fn ranks(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     let Some((u, id)) = units(lua).zip(guild_of(this)) else { return Ok(None) };
     let guilds = u.guilds();
-    let Some(guild) = guilds.get(id.0) else { return Ok(None) };
+    let Some(guild) = guilds.readable(id.0) else { return Ok(None) };
     let out = lua.create_table()?;
     for rank in &guild.ranks {
         let t = lua.create_table()?;
@@ -859,7 +903,7 @@ mod event {
 fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     let Some((u, id)) = units(lua).zip(guild_of(this)) else { return Ok(None) };
     let guilds = u.guilds();
-    let Some(guild) = guilds.get(id.0) else { return Ok(None) };
+    let Some(guild) = guilds.readable(id.0) else { return Ok(None) };
     let out = lua.create_table()?;
     for e in guild.event_log.values() {
         let subject = e.args[0];

@@ -522,8 +522,7 @@ impl ApiModule for GameLib {
                 Ok(())
             })?,
         )?;
-        // FUN_1406f7480 -> FUN_1403d9200, which is not read: a player's unit of that name, nothing without one.
-        // **PROVISIONAL**: names are compared without case.
+        // FUN_1406f7480 -> FUN_1403d9200: a player's unit of that name, nothing without one.
         t.set(
             "GetPlayerUnitByName",
             lua.create_function(|lua, name: String| {

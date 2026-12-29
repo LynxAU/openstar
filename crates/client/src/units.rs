@@ -373,6 +373,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut titles = (HashMap::new(), HashMap::new());
     let mut emotes = Vec::new();
     let mut emote_universal = Vec::new();
+    let mut emote_targets = Vec::new();
     let mut say_command = String::new();
     let mut chat_channels = Vec::new();
     let mut word_filter = openstar_lua::word_filter::WordFilter::default();
@@ -460,6 +461,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 titles = title_tables(fs, &text);
                 emotes = emote_commands(fs, &text);
                 emote_universal = emote_universal_commands(fs);
+                emote_targets = emote_rows(fs);
                 word_filter = word_filter_rows(fs);
                 say_command = text(0x65);
                 chat_channels = chat_channel_rows(fs, &text);
@@ -744,6 +746,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_chat_channels(chat_channels)
             .with_word_filter(word_filter)
             .with_emote_universal_commands(emote_universal)
+            .with_emote_rows(emote_targets)
             .with_say_command(say_command)
             .with_chat_text_opt(chat_text)
             .with_quest_data(
@@ -1742,10 +1745,17 @@ fn bug_category_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> Vec<ope
 /// spells, for `GuildLib`.
 fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::guild::GuildTables {
     let mut out = openstar_lua::guild::GuildTables::default();
-    let names =
-        ["ID", "luaVariable", "localizedTextIdName", "localizedTextIdDescription", "guildTypeEnumFlags", "displayIndex"];
+    let names = [
+        "ID",
+        "luaVariable",
+        "localizedTextIdName",
+        "localizedTextIdDescription",
+        "guildTypeEnumFlags",
+        "displayIndex",
+        "localizedTextIdCommand",
+    ];
     if let Some(t) = table(fs, GUILD_PERMISSION) {
-        if let Some([id, lua, name, desc, flags, index]) = columns(&t, GUILD_PERMISSION, names) {
+        if let Some([id, lua, name, desc, flags, index, command]) = columns(&t, GUILD_PERMISSION, names) {
             out.permissions = (0..t.row_count)
                 .map(|r| openstar_lua::guild::GuildPermission {
                     id: t.u32(r, id),
@@ -1754,6 +1764,7 @@ fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_l
                     description: text(t.u32(r, desc)),
                     type_flags: t.u32(r, flags),
                     display_index: t.u32(r, index),
+                    command: text(t.u32(r, command)),
                 })
                 .collect();
         }
@@ -2412,8 +2423,38 @@ fn emote_commands(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> Vec<String> 
     (0..t.row_count).map(|r| text(t.u32(r, command))).collect()
 }
 
-/// `Emotes.tbl`'s `universalCommand00/01` strings in row order, which the chat manager's setup (`FUN_1404050c0`)
-/// registers as slash commands with the row's command. A column the table does not have reads as empty.
+/// `Emotes.tbl` in row order, for what a row's command sends and its line in the chat (`FUN_140405e90`, `FUN_1404739b0`).
+fn emote_rows(fs: &FileSystem) -> Vec<openstar_lua::chat::EmoteRow> {
+    let Some(t) = table(fs, EMOTES) else { return Vec::new() };
+    let names = [
+        "ID",
+        "ChangesStandState",
+        "localizedTextIdNoArgToSelf",
+        "localizedTextIdNoArgToAll",
+        "localizedTextIdArgToSelf",
+        "localizedTextIdArgToArg",
+        "localizedTextIdArgToAll",
+        "localizedTextIdSelfToSelf",
+        "localizedTextIdSelfToAll",
+        "localizedTextIdNotFoundToSelf",
+        "localizedTextIdNotFoundToAll",
+    ];
+    let Some(columns) = columns(&t, EMOTES, names) else { return Vec::new() };
+    let row = |r| {
+        let [id, stands, none_self, none_all, arg_self, arg_arg, arg_all, self_self, self_all, lost_self, lost_all] =
+            columns.map(|c| t.u32(r, c));
+        openstar_lua::chat::EmoteRow {
+            id,
+            stands: stands != 0,
+            alone: (none_self, none_all),
+            at: (arg_self, arg_arg, arg_all),
+            at_self: (self_self, self_all),
+            not_found: (lost_self, lost_all),
+        }
+    };
+    (0..t.row_count).map(row).collect()
+}
+
 /// `WordFilter.tbl`'s English rows as the client's word filter loads them (`FUN_1403e0b60`,
 /// `openstar_lua::word_filter`).
 fn word_filter_rows(fs: &FileSystem) -> openstar_lua::word_filter::WordFilter {
@@ -2435,6 +2476,8 @@ fn word_filter_rows(fs: &FileSystem) -> openstar_lua::word_filter::WordFilter {
     WordFilter::from_rows(&rows, ENGLISH)
 }
 
+/// `Emotes.tbl`'s `universalCommand00/01` strings in row order, which the chat manager's setup (`FUN_1404050c0`)
+/// registers as slash commands with the row's command. A column the table does not have reads as empty.
 fn emote_universal_commands(fs: &FileSystem) -> Vec<[String; 2]> {
     let Some(t) = table(fs, EMOTES) else { return Vec::new() };
     let cols = ["universalCommand00", "universalCommand01"].map(|c| t.column_index(c));

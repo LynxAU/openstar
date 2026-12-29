@@ -139,6 +139,7 @@ mod stored;
 mod name_lookup;
 pub mod friend_suggestion;
 pub mod who;
+pub mod slash;
 pub mod speech;
 pub mod live_event;
 pub mod server_event;

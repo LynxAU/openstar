@@ -279,6 +279,8 @@ pub struct GuildPermission {
     pub type_flags: u32,
     /// `displayIndex` (`+0x20`).
     pub display_index: u32,
+    /// `localizedTextIdCommand` (`+0x18`) as text: what `/grank` and its kind call it.
+    pub command: String,
 }
 
 /// The guild tables the natives read.
@@ -354,6 +356,8 @@ pub struct Guilds {
     list: Vec<Guild>,
     tables: GuildTables,
     invite: GuildInvite,
+    /// The guild the event being fired is about, when it has left the list since ([`crate::ui_event::fire`]).
+    gone: Option<std::sync::Arc<Guild>>,
     /// `DAT_140c7de70`: when the recruitment subscription ends (client clock), `None` without one.
     recruitment_ends: Option<u32>,
 }
@@ -405,10 +409,18 @@ impl Guilds {
     }
 
     /// `FUN_140584b00`.
-    fn remove(&mut self, id: u64) {
-        if let Ok(i) = self.search(id) {
-            self.list.remove(i);
-        }
+    fn remove(&mut self, id: u64) -> Option<Guild> {
+        self.search(id).ok().map(|i| self.list.remove(i))
+    }
+
+    /// Puts a guild that has left the list where [`Guilds::readable`] finds it, and gives what was there.
+    pub(crate) fn swap_gone(&mut self, guild: Option<std::sync::Arc<Guild>>) -> Option<std::sync::Arc<Guild>> {
+        std::mem::replace(&mut self.gone, guild)
+    }
+
+    /// The guild a `Game.Guild` reads: of the list, or the one that went after the event being fired.
+    pub(crate) fn readable(&self, id: u64) -> Option<&Guild> {
+        self.get(id).or_else(|| self.gone.as_deref().filter(|g| g.id == id))
     }
 }
 
@@ -448,7 +460,13 @@ impl Units {
     /// 0x0495 and what 0x0497 does not list (`FUN_140584b00`): the guild and its chat channels go.
     fn remove_guild(&self, id: u64) {
         self.leave_guild_channels(id);
-        self.guilds.borrow_mut().remove(id);
+        let Some(gone) = self.guilds.borrow_mut().remove(id).map(std::sync::Arc::new) else { return };
+        // The client's handlers of what came before have run by now: disbanding, 0x04C9 comes with 0x0495, and the stock
+        // `GuildAlerts` asks the guild of the first for its ranks.
+        let about = |e: &&mut crate::ui_event::UiEvent| e.args.contains(&EventArg::Guild(id));
+        for event in self.ui_events.borrow_mut().iter_mut().filter(about) {
+            event.guild.get_or_insert_with(|| gone.clone());
+        }
     }
 
     /// Adds or updates a guild (`FUN_1405848f0` -> `FUN_14057b840`) and joins its chat channels; whether it is new.
@@ -928,31 +946,37 @@ fn create(lua: &Lua, args: mlua::MultiValue) -> mlua::Result<()> {
         Value::Table(t) => (false, standard(&t, &u.guilds().tables.standard_parts)?),
         _ => (false, GuildStandard::default()),
     };
-    if name.is_empty() {
-        u.fire(
-            "GuildResult",
-            vec![EventArg::Nil, EventArg::Str(name), EventArg::Int(0), EventArg::Int(RESULT_INVALID_NAME)],
-        );
-        return Ok(());
-    }
-    let registrar_unit_id = match (kind as u32, u.interaction()) {
-        (TYPE_GUILD, (unit, rows::GUILD_REGISTRAR)) | (TYPE_WAR_PARTY, (unit, rows::WAR_PARTY_REGISTRAR)) => unit,
-        _ => 0,
-    };
-    let [master, council, member] = ranks;
-    u.push_request(ClientRequest::GuildCreate(GuildCreate {
-        registrar_unit_id,
-        charter: GuildCharterData {
-            guild_type: kind as u8,
-            name: name.as_str().into(),
-            master_rank_name: master.as_str().into(),
-            council_rank_name: council.as_str().into(),
-            member_rank_name: member.as_str().into(),
-            standard,
-            use_alternate_cost: alternate,
-        },
-    }));
+    u.create_guild(kind as u32, &name, ranks, standard, alternate);
     Ok(())
+}
+
+impl Units {
+    /// `FUN_140584490`, and `FUN_140584360` for the slash commands: 0x0481 with the ranks' names (master, council, member),
+    /// or `GuildResult(nil, strName, 0, 3)` for an empty name.
+    pub(crate) fn create_guild(&self, kind: u32, name: &str, ranks: [String; 3], standard: GuildStandard, alternate: bool) {
+        if name.is_empty() {
+            let args = vec![EventArg::Nil, EventArg::Str(String::new()), EventArg::Int(0), EventArg::Int(RESULT_INVALID_NAME)];
+            self.fire("GuildResult", args);
+            return;
+        }
+        let registrar_unit_id = match (kind, self.interaction()) {
+            (TYPE_GUILD, (unit, rows::GUILD_REGISTRAR)) | (TYPE_WAR_PARTY, (unit, rows::WAR_PARTY_REGISTRAR)) => unit,
+            _ => 0,
+        };
+        let [master, council, member] = ranks;
+        self.push_request(ClientRequest::GuildCreate(GuildCreate {
+            registrar_unit_id,
+            charter: GuildCharterData {
+                guild_type: kind as u8,
+                name: name.into(),
+                master_rank_name: master.as_str().into(),
+                council_rank_name: council.as_str().into(),
+                member_rank_name: member.as_str().into(),
+                standard,
+                use_alternate_cost: alternate,
+            },
+        }));
+    }
 }
 
 /// `GuildLib.GuildResult_*` 3, which `FUN_140584490` raises for an empty name.

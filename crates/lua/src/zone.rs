@@ -215,6 +215,22 @@ pub(crate) fn current_zone_name(lua: &Lua) -> String {
     units(lua).map(|u| u.shown_zone_name(u.zone_state().current)).unwrap_or_default()
 }
 
+impl Units {
+    /// `FUN_1403b5ef0`: with a player out of combat and not forced into PvP, 0x0173 asks to unflag (false) when the player
+    /// is flagged and no unflag countdown runs, and to flag (or cancel the countdown) otherwise.
+    /// An active PvP quest (type 3) that is not Achieved keeps it from being asked (`FUN_1405fd420`).
+    pub(crate) fn toggle_pvp_flags(&self) {
+        let Some(player) = self.player().and_then(|id| self.get(id)).map(|p| (p.pvp_flags, p.in_combat)) else { return };
+        let (flags, in_combat) = player;
+        if in_combat || flags & PVP_FORCED != 0 || self.on_pvp_quest() {
+            return;
+        }
+        let unflag = flags & PVP_FLAGGED != 0 && self.pvp_cooldown_remaining_ms() == 0;
+        let m = openstar_wire::TogglePvpFlags { enable_pvp: !unflag };
+        self.push_request(crate::unit::ClientRequest::TogglePvpFlags(m));
+    }
+}
+
 /// Adds the zone natives to `GameLib`.
 impl Units {
     /// `FUN_1403c9450`: whether zone `zone` is `outer` or lies in it, following `zone`'s `parentZoneId` chain in
@@ -270,21 +286,13 @@ pub(crate) fn add_zone_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "IsPvpFlagged",
         lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.player().is_some_and(|p| u.is_pvp_flagged(p)))))?,
     )?;
-    // FUN_140701090: with a player not forced into PvP, 0x0173 asks to unflag (false) when the player is flagged
-    // and no unflag countdown runs, and to flag (or cancel the countdown) otherwise.
-    // **PROVISIONAL:** two more gates are not modelled and taken as passing: the player unit's `+0x2ac` being 0,
-    // and `FUN_1405fd420` (a count over `DAT_140c65b80`'s entries) being 0.
+    // FUN_140701090 -> FUN_1403b5ef0.
     t.set(
         "TogglePvpFlags",
         lua.create_function(|lua, ()| {
-            let Some(u) = units(lua) else { return Ok(()) };
-            let Some(flags) = u.player().and_then(|id| u.get(id)).map(|p| p.pvp_flags) else { return Ok(()) };
-            if flags & PVP_FORCED != 0 {
-                return Ok(());
+            if let Some(u) = units(lua) {
+                u.toggle_pvp_flags();
             }
-            let unflag = flags & PVP_FLAGGED != 0 && u.pvp_cooldown_remaining_ms() == 0;
-            let m = openstar_wire::TogglePvpFlags { enable_pvp: !unflag };
-            u.push_request(crate::unit::ClientRequest::TogglePvpFlags(m));
             Ok(())
         })?,
     )?;

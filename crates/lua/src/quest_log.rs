@@ -791,6 +791,13 @@ impl Units {
         self.quest_data.quests.contains_key(&quest)
     }
 
+    /// `FUN_1405fd420`: whether an active quest (`mgr + 0x08`) is a PvP one and not Achieved.
+    pub(crate) fn on_pvp_quest(&self) -> bool {
+        let log = self.quest_log.borrow();
+        let is_pvp = |quest: &u32| self.quest_data.quests.get(quest).is_some_and(|r| r.kind == crate::quest::QUEST_TYPE_PVP);
+        log.active.keys().any(|q| is_pvp(q) && quest_state(&self.quest_data, &log, *q) != 2)
+    }
+
     /// `FUN_1405fbc40` for the quest.
     pub fn quest_state(&self, quest: u32) -> u32 {
         quest_state(&self.quest_data, &self.quest_log.borrow(), quest)

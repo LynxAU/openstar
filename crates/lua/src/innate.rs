@@ -115,6 +115,11 @@ impl Units {
         self.class_innates.get(&class).filter(|i| !i.tiers.is_empty())
     }
 
+    /// `/GetStance`'s number (`FUN_14063e490`): the index (`+0x30`) from 1, 0 without a record.
+    pub(crate) fn innate_stance(&self) -> u32 {
+        self.player_innate().map_or(0, |_| self.innate_index.get() as u32 + 1)
+    }
+
     /// 0x019F StanceChanged (`FUN_1403b9530`): with a record, an index below the tier count selects that tier when
     /// it differs from the current one and its active is non-zero (an active of 0 ends the handler), binds the
     /// active onto the innate bar (`FUN_1405c7960`, [`Units::bind_gc_bar`]), then `StanceChanged` fires.

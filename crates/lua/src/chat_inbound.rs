@@ -66,6 +66,11 @@ use crate::incident_report::ChatReportLine;
 use crate::ui_event::EventArg;
 use crate::unit::Units;
 
+/// `ChatChannel_System`, and the line of a roll there.
+const SYSTEM: u32 = 2;
+const ROLL_TEXT: u32 = 0x97079;
+/// `ChatChannel_AnimatedEmote`.
+const ANIMATED_EMOTE: u32 = 0x1b;
 /// `ChatChannel_Realm`, where the realm's broadcasts go.
 const REALM: u32 = 25;
 /// Row flag 0x10: lines on the channel can show a chat bubble.
@@ -147,6 +152,9 @@ impl Units {
                     self.system_line(u32::from(m.channel.r#type), m.channel.id, text, sender);
                 }
             }
+            AnyMessage::UnitEmote(m) if m.silent => return false,
+            AnyMessage::UnitEmote(m) => self.emote_line(m.unit_id, m.emote_id.into(), m.target_unit_id, m.has_target),
+            AnyMessage::RandomRollResult(m) => self.random_roll_result(m),
             AnyMessage::RealmBroadcast(m) => self.realm_broadcast(m),
             AnyMessage::RealmFirstAchievementAnnounce(m) => self.realm_first(m),
             AnyMessage::ChatChannelJoined(m) => self.chat_joined(m),
@@ -396,18 +404,7 @@ impl Units {
         let report_id = if m.is_self {
             0
         } else {
-            let id = {
-                let mut cc = self.chat.borrow_mut();
-                cc.last_report_id = cc.last_report_id.wrapping_add(1);
-                cc.last_report_id
-            };
-            let line = ChatReportLine {
-                character: identity,
-                name: m.sender_name.to_string_lossy(),
-                text: m.text.text.to_string_lossy(),
-            };
-            self.add_chat_report_line(id, line);
-            id
+            self.report_id(identity, m.sender_name.to_string_lossy(), m.text.text.to_string_lossy())
         };
         let bubble = flags.is_some_and(|f| f & BUBBLE != 0)
             && m.unit_id != 0
@@ -457,6 +454,78 @@ impl Units {
             premium_tier: m.premium_tier,
         };
         self.chat_message(&echo);
+    }
+
+    /// `FUN_140405ac0`: keeps a line to report it by, and gives its id.
+    fn report_id(&self, character: (u16, u64), name: String, text: String) -> u32 {
+        let id = {
+            let mut cc = self.chat.borrow_mut();
+            cc.last_report_id = cc.last_report_id.wrapping_add(1);
+            cc.last_report_id
+        };
+        self.add_chat_report_line(id, ChatReportLine { character, name, text });
+        id
+    }
+
+    /// The end of `FUN_1404739b0`: the line of an emote on the AnimatedEmote channel, with the unit that makes it as `self` and
+    /// the one it is made at as `target`, in the words for who the player is of the two. Nothing for a character on the
+    /// ignore list, nor for a row that changes how a unit stands while it rides. Another player's line can be reported.
+    ///
+    /// **PROVISIONAL**: how the player's own and a creature's line goes out (`FUN_140474b80`) is not read; it is taken as the
+    /// unit's line without a bubble.
+    pub(crate) fn emote_line(&self, unit: u32, emote: u32, target: u32, has_target: bool) {
+        let Some(row) = self.chat.borrow().emote_rows.iter().find(|r| r.id == emote).copied() else { return };
+        let Some((name, character, rides, premium_tier)) =
+            self.get(unit).map(|u| (u.name.clone(), u.character, u.riding.0 != 0, u.premium_tier))
+        else {
+            return;
+        };
+        if row.stands && rides || self.friendship_with(unit) == Some(TYPE_IGNORE) {
+            return;
+        }
+        let own = self.player() == Some(unit);
+        let pick = |(own_text, all): (u32, u32)| if own { own_text } else { all };
+        let known = self.get(target).is_some();
+        let text = match () {
+            _ if !has_target => pick(row.alone),
+            _ if !known => pick(row.not_found),
+            _ if target == unit => pick(row.at_self),
+            _ if own => row.at.0,
+            _ if self.player() == Some(target) => row.at.1,
+            _ => row.at.2,
+        };
+        let mut args = vec![self.unit_text_arg(unit, "self")];
+        if has_target && known {
+            args.push(self.unit_text_arg(target, "target"));
+        }
+        let line = self.format_args(&self.chat_text(text), &args);
+        if line.is_empty() {
+            return;
+        }
+        let who = character.filter(|&(realm, id)| !own && realm != 0 && id != 0);
+        let report_id = who.map_or(0, |who| self.report_id(who, name.clone(), line.clone()));
+        let text = line.encode_utf16().collect();
+        self.fire_chat_line(&ChatLine {
+            kind: ANIMATED_EMOTE,
+            unit,
+            sender: name,
+            text,
+            is_self: own,
+            report_id,
+            premium_tier,
+            ..ChatLine::default()
+        });
+    }
+
+    /// 0x071C (`FUN_14040aa40`): "%s rolls %d (%d-%d) " on the System channel, the name the player's or a member's of their
+    /// primary group. **PROVISIONAL**: nothing for anybody else.
+    fn random_roll_result(&self, m: &openstar_wire::RandomRollResult) {
+        let who = (m.roller.realm_id, m.roller.character_id);
+        let own = self.player().and_then(|p| self.get(p).filter(|p| p.character == Some(who)).map(|p| p.name.clone()));
+        let Some(name) = own.or_else(|| self.groups().primary_member_name(who)) else { return };
+        let line = self.chat_text(ROLL_TEXT).replacen("%s", &name, 1);
+        let line = [m.roll_result, m.min_roll, m.max_roll].iter().fold(line, |l, n| l.replacen("%d", &n.to_string(), 1));
+        self.system_line(SYSTEM, 0, line.encode_utf16().collect(), String::new());
     }
 
     /// `FUN_1404039f0` (module docs).

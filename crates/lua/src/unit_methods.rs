@@ -88,10 +88,12 @@ fn is_local_player(u: &Units, unit: u32) -> bool {
 }
 
 impl Units {
-    /// `FUN_1406020b0`: asks the server to put `marker` on `unit` (0: on nothing); false when the player may not.
+    /// `FUN_1406020b0`: asks the server to put `marker` on `unit` (0: on nothing), or to take it off a unit that has it;
+    /// false when the player may not.
     pub fn set_target_marker(&self, marker: u32, unit: u32) -> bool {
         let may = self.can_mark_targets();
         if may {
+            let unit = if self.target_marker(unit) == Some(marker) { 0 } else { unit };
             self.push_request(ClientRequest::GroupSetTargetMarker(GroupSetTargetMarker { marker_id: marker, unit_id: unit }));
         }
         may
