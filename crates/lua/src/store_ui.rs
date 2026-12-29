@@ -378,7 +378,6 @@ const UNBUILT: &[(&str, u64)] = &[
     ("RedirectToAccountSettings", 0x1404f18f0),
     ("RedirectToSignatureOffer", 0x1404f1900),
     ("RedirectToLegalLink", 0x1404f1930),
-    ("GetLinkInfo", 0x1404f1730),
 ];
 
 /// The children of `parent` by priority (`FUN_1404f44e0` with `LAB_140450ab0`, unsigned and ascending), out of the
@@ -472,7 +471,7 @@ pub(crate) fn add_storefront_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
                 let count = if count.is_nil() { 1 } else { int(&count) as u32 };
                 let name = name.map(|n| n.to_string_lossy()).unwrap_or_default();
                 let currency = money.account_currency as u32;
-                u.purchase_offer(offer, currency, int(&category) as u32, count, int(&friend) as u64, &name);
+                u.purchase_offer(offer, currency, int(&category) as u32, count, int(&friend) as u32, &name);
                 Ok(())
             },
         )?,
@@ -496,16 +495,16 @@ pub(crate) fn add_storefront_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             Ok(out)
         })?,
     )?;
-    // Nil: 0x1404ee970 (the tutorial's offer), 0x1404ef570, 0x1404f1ba0 (no banner) and 0x1404f1e50. PROVISIONAL: the flair
-    // an item unlocks, which an offer's preview puts on its mount, is not read, nor what the other natives answer.
-    for name in [
-        "GetStoreTutorialOffer",
+    // 0x1404f1730, 0x1404ee970, 0x1404f1e50 and 0x1404ef570.
+    t.set("GetLinkInfo", lua.create_function(|lua, link: Option<i32>| crate::store_offers::link_info(lua, link.unwrap_or(0)))?)?;
+    t.set("GetStoreTutorialOffer", lua.create_function(|lua, ()| crate::store_offers::tutorial_offer(lua))?)?;
+    t.set("GetProtobucksOffers", lua.create_function(|lua, ()| crate::store_offers::protobucks_offers(lua))?)?;
+    t.set(
         "GetPetFlairUnlockedFromItem",
-        "GetBannerById",
-        "GetProtobucksOffers",
-    ] {
-        t.set(name, lua.create_function(|_, _: MultiValue| Ok(Value::Nil))?)?;
-    }
+        lua.create_function(|lua, item: Value| Ok(crate::store_offers::item_flair(lua, &item)))?,
+    )?;
+    // 0x1404f1ba0: there are no banners.
+    t.set("GetBannerById", lua.create_function(|_, _: MultiValue| Ok(Value::Nil))?)?;
     // Nothing to do: the banners' HTTP `data.json` (0x1404f1d30, 0x1404f1050), Steam (0x1404f1db0) and the
     // telemetry (0x1404f2300, 0x1404f2330, 0x1404f2360, 0x1404f2420, 0x1404f24b0).
     for name in [

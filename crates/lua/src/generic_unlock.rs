@@ -187,6 +187,15 @@ impl Units {
         self.apply_taxi_unlocks(msg) || self.apply_zone_exploration(msg) || self.apply_generic_unlock(msg, true)
     }
 
+    /// `FUN_140452750`: whether the player has all that a `GenericUnlockSet.tbl` row unlocks. **PROVISIONAL** (not read): an
+    /// entry counts with either flag, as `FUN_1404528b0` counts what is held.
+    pub(crate) fn unlock_set_owned(&self, set: u32) -> bool {
+        let unlocks = self.generic_unlocks.borrow();
+        let Some(row) = unlocks.sets.get(&set) else { return false };
+        let mut entries = row.entries.iter().filter_map(|&id| unlocks.flags_of(id)).peekable();
+        entries.peek().is_some() && entries.all(|e| e.flag4 || e.flag8)
+    }
+
     /// Adds the generic unlock tables.
     pub fn with_generic_unlocks(self, unlocks: GenericUnlocks) -> Units {
         *self.generic_unlocks.borrow_mut() = unlocks;

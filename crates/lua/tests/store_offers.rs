@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{
-    AccountItemAdd, AccountItemRecord, AccountOperationResults, AccountPendingItemAdd, AccountPendingItemRecord, AnyMessage,
+    AccountEntitlementUpdate, AccountItemAdd, AccountItemRecord, AccountOperationResults, AccountPendingItemAdd, AccountPendingItemRecord, AnyMessage,
+    CharacterFriendEntry, FriendshipAdded, ItemCharacterIdentity,
     StoreCatalogHeader, StoreCatalogOffers, StoreCatalogReady, StoreCategoryEntry, StoreGiftOfferResult, StoreHistoryEntry,
     StoreOffer, StoreOfferDiscount, StoreOfferGroup, StoreOfferItem, StoreOfferItemGameItem, StoreOfferItemSubscription,
     StoreOfferItemTarget, StorePurchaseHistory, StorePurchaseOfferResult, StorePurchaseVirtualCurrencyPackageResult,
@@ -52,6 +53,7 @@ fn units() -> Rc<Units> {
         name: name.into(),
         camera: "Paperdoll".into(),
         keywords: keywords.iter().map(|k| k.to_string()).collect(),
+        camera_id: 4,
     };
     let store = StoreTables {
         displays: HashMap::from([
@@ -65,7 +67,8 @@ fn units() -> Rc<Units> {
             (5, StoreLinkRow { category: 0, account_item: 555 }),
         ]),
     };
-    let units = Units::new(Formulas::from_rows([])).with_account_item_tables(items).with_store_tables(store);
+    let tutorial = (2356, FormulaRow { ints: [10, 11, 12, 0, 101], ..Default::default() });
+    let units = Units::new(Formulas::from_rows([tutorial])).with_account_item_tables(items).with_store_tables(store);
     units.set_wall_clock(Arc::new(FixedClock));
     units.insert(1, UnitState { kind: 20, character: Some((3, 42)), ..Default::default() });
     units.set_player(Some(1));
@@ -160,9 +163,12 @@ fn a_categorys_offers_are_listed() {
     let stray = vec![group(1, 0, &[(78, 1)], vec![offer(1, 1.0, 0.0, Vec::new())])];
     units.apply(&AnyMessage::StoreCatalogOffers(StoreCatalogOffers { groups: stray }));
     catalog(&units);
-    // By priority, 0 last; the expired one is not there.
+    // By priority; the expired one is not there.
     let of = |args: &str| eval(&rt, &format!("return L(S.GetOfferGroupsForCategory({args}))"));
-    assert_eq!(of("78, {}, 0"), r#"String("11 10 12")"#);
+    assert_eq!(of("78, {}, 0"), r#"String("12 11 10")"#);
+    assert_eq!([of("78"), of("78, {}, 15")], [of("78, {}, 0"), of("78, {}, 0")]);
+    // Those limited in time first.
+    assert_eq!(of("78, { eDisplayFlag = 8 }"), r#"String("11 12 10")"#);
     assert_eq!(of("77, {}, 0"), "Nil");
     // Recommended, then what is limited in time.
     assert_eq!(of("78, {}, 2"), r#"String("10")"#);
@@ -176,7 +182,9 @@ fn a_categorys_offers_are_listed() {
     let search = |text: &str| eval(&rt, &format!("return L(S.GetOfferGroupsForSearchStr('{text}', {{}}, 0))"));
     assert_eq!(search("costume"), r#"String("10")"#);
     assert_eq!(search("Shiny"), r#"String("11 12")"#);
-    assert_eq!(search(""), r#"String("")"#);
+    assert_eq!(search("shiny GAMBLE"), r#"String("11 12")"#);
+    assert_eq!(search("shiny clothes"), r#"String("")"#);
+    assert_eq!(search(""), r#"String("10 11 12 13")"#);
 
     // A new catalog starts empty.
     units.apply(&AnyMessage::StoreCatalogHeader(StoreCatalogHeader::default()));
@@ -216,8 +224,10 @@ fn a_group_and_its_offers() {
     // What cannot be given away, and what asks for an entitlement.
     let code = "local o = S.GetOfferInfo(11, 1) return o.bItemsAreGiftable, o.tPrices.tPremium, o.tItems[1].monCurrency:GetAmount()";
     assert_eq!(eval(&rt, code), "Boolean(false) Nil Integer(9)");
-    let code = "local o = S.GetOfferInfo(12, 1) return o.bCanPurchase, L(o.arRequiredEntitlements)";
-    assert_eq!(eval(&rt, code), "Boolean(false) String(\"63\")");
+    let code = "local o = S.GetOfferInfo(12, 1) return o.bCanPurchase, L(o.arRequiredEntitlements), o.bAccountLevelItemsOnly";
+    assert_eq!(eval(&rt, code), "Boolean(false) String(\"63\") Boolean(true)");
+    units.apply(&AnyMessage::AccountEntitlementUpdate(AccountEntitlementUpdate { entitlement_id: 63, count: 1 }));
+    assert_eq!(eval(&rt, code), "Boolean(true) String(\"63\") Boolean(true)");
     // Category 214 is for Signature players.
     let code = "local o = S.GetOfferInfo(13, 1) local i = o.tItems[1] return o.nRequiredTier, i.eItemType, i.nDuration, i.eUnitType";
     assert_eq!(eval(&rt, code), "Integer(1) Integer(1) Integer(30) Integer(4)");
@@ -238,6 +248,8 @@ fn links_lead_to_categories_and_offers() {
     assert_eq!(eval(&rt, valid), r#"String("true false false false false false ")"#);
     catalog(&units);
     assert_eq!(eval(&rt, valid), r#"String("true true true false false false ")"#);
+    let info = "local a = S.GetLinkInfo(3) return a.nOfferGroupId, a.nVariantIndex, S.GetLinkInfo(4)";
+    assert_eq!(eval(&rt, info), "Integer(10) Integer(1) Nil");
     assert_eq!((units.store_link(1), units.store_link(3)), (Some(LinkTarget::Category(78)), Some(LinkTarget::Offer(10, 0))));
 
     rt.eval("t", "S.OpenLink(1) S.OpenLink(3) S.OpenLink(4)").unwrap();
@@ -259,9 +271,14 @@ fn purchases_are_sent_and_answered() {
     let units = units();
     let rt = environment(&units);
     catalog(&units);
+    let who = ItemCharacterIdentity { realm_id: 3, character_id: 77 };
+    let entry = CharacterFriendEntry { friendship_uuid: 5, character: who, ..Default::default() };
+    units.apply(&AnyMessage::FriendshipAdded(FriendshipAdded { entry }));
     let _ = units.drain_requests();
+    let _ = units.drain_store_events();
     rt.eval("t", "local p = S.GetOfferInfo(10, 1).tPrices S.PurchaseOffer(500, p.tPremium.monPrice, 78) \
-        S.PurchaseOffer(500, p.tAlternative.monPrice, 78, 1, 0, 'Durek') S.PurchaseOffer(500, p.tPremium.monPrice, 0, 1, 77, '') \
+        S.PurchaseOffer(500, p.tAlternative.monPrice, 78, 1, 0, 'Durek') S.PurchaseOffer(500, p.tPremium.monPrice, 0, 1, 1, 'Durek') \
+        S.PurchaseOffer(500, p.tPremium.monPrice, 0, 1, 99, 'Durek') \
         S.PurchaseOffer(1, p.tPremium.monPrice, 78) S.PurchaseOffer(502, p.tPremium.monPrice, 78)")
         .unwrap();
     match units.drain_requests().as_slice() {
@@ -271,12 +288,15 @@ fn purchases_are_sent_and_answered() {
             assert_eq!((p.buyer.realm_id, p.buyer.character_id), (3, 42));
             assert_eq!((b.purchase.currency_type, b.purchase.unit_price, b.recipient.character_id), (6, 40.0, 0));
             assert_eq!(b.recipient_character_name.to_string_lossy(), "Durek");
-            assert_eq!((c.recipient.realm_id, c.recipient.character_id), (0, 77));
+            assert_eq!((c.recipient.realm_id, c.recipient.character_id), (3, 77));
+            assert_eq!(c.recipient_character_name.to_string_lossy(), "");
         }
         other => panic!("{other:?}"),
     }
 
-    let _ = units.drain_store_events();
+    // The friend 99 is nobody.
+    let errors: Vec<_> = units.drain_store_events().into_iter().map(|e| (e.name, format!("{:?}", e.args))).collect();
+    assert_eq!(errors, [("StoreError", "[Int(18)]".to_owned())]);
     let _ = units.drain_ui_events();
     units.apply(&AnyMessage::StorePurchaseOfferResult(StorePurchaseOfferResult { success: true, error_code: 0 }));
     units.apply(&AnyMessage::StoreGiftOfferResult(StoreGiftOfferResult { success: false, error_code: 18 }));
@@ -312,16 +332,17 @@ fn the_purchase_history() {
     let row = StoreHistoryEntry { purchase_id: 9, purchase_filetime: NOW, name: "Slot".into(), price: 75.0, ..Default::default() };
     let entries = vec![
         StoreHistoryEntry { account_currency: 11, refunded: true, ..row.clone() },
-        StoreHistoryEntry { real_currency: 2, price: 4.5, ..row },
+        StoreHistoryEntry { real_currency: 2, price: 4.5, refunded: true, refunded_filetime: 5000, quantity: 3, ..row },
     ];
     units.apply(&AnyMessage::StorePurchaseHistory(StorePurchaseHistory { entries }));
     assert!(units.drain_store_events().iter().any(|e| e.name == "StorePurchaseHistoryReady"));
     let code = "local a, b = unpack(S.GetPurchaseHistory()) return a.strPurchaseId, a.strName, a.bRefunded, \
-        a.monPrice:GetAmount(), a.eRealCurrency, a.strTimestamp, b.eRealCurrency, b.nPrice, b.monPrice";
+        a.monPrice:GetAmount(), a.eRealCurrency, a.strTimestamp, a.nTimestamp == 134419842050000, b.eRealCurrency, b.nPrice, \
+        b.monPrice, b.bRefunded, b.nRefundedTimestamp, b.nQuantity";
     assert_eq!(
         eval(&rt, code),
-        "String(\"9\") String(\"Slot\") Boolean(true) Integer(75) Nil String(\"12/17/2026 12:30:05\") Integer(2) \
-         Number(4.5) Nil"
+        "String(\"9\") String(\"Slot\") Nil Integer(75) Nil String(\"12/17/2026 12:30:05\") Boolean(true) Integer(2) \
+         Number(4.5) Nil Boolean(true) Integer(5) Integer(3)"
     );
 }
 
@@ -350,4 +371,29 @@ fn what_was_bought_is_claimed_and_taken() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn the_tutorial_and_the_protobucks() {
+    let units = units();
+    let rt = environment(&units);
+    let tutorial = "local t = S.GetStoreTutorialOffer() return t and t.nCategoryId, t and t.nSubCategoryId, t and t.nOfferGroupId";
+    assert_eq!(eval(&rt, tutorial), "Nil Nil Nil");
+    let category = |id, parent_id| StoreCategoryEntry { category_id: id, parent_id, displayable: parent_id != 0, ..Default::default() };
+    let categories = vec![category(31, 26), category(33, 31), category(216, 0)];
+    units.apply(&AnyMessage::StoreCatalogHeader(StoreCatalogHeader { categories, ..Default::default() }));
+    let groups = vec![
+        group(20, 0, &[(33, 1)], vec![offer(600, 5.0, 0.0, vec![game_item(101, 1)])]),
+        group(21, 0, &[(216, 1)], vec![offer(601, 7.0, 0.0, vec![game_item(101, 50)])]),
+    ];
+    units.apply(&AnyMessage::StoreCatalogOffers(StoreCatalogOffers { groups }));
+    units.apply(&AnyMessage::StoreCatalogReady(StoreCatalogReady {}));
+    // A character of neither faction is not asked for the quest; an Exile without it is told nothing.
+    assert_eq!(eval(&rt, tutorial), "Integer(31) Integer(33) Integer(20)");
+    units.update(1, |u| u.faction = 167);
+    assert_eq!(eval(&rt, tutorial), "Nil Nil Nil");
+
+    let code = "local p = S.GetProtobucksOffers() local t = p[1].tPrice return #p, p[1].nId, p[1].nCount, t.eCurrencyType, \
+        t.monPrice:GetAmount()";
+    assert_eq!(eval(&rt, code), "Integer(1) Integer(601) Integer(50) Integer(7) Integer(7)");
 }

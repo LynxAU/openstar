@@ -1369,6 +1369,7 @@ fn mount_data(fs: &FileSystem, creature2: Option<&Tbl>) -> openstar_lua::MountDa
     const MOUNT_EFFECT: u32 = 36;
     const VANITY_PET_TAG: u32 = 10;
     const VANITY_PET_EFFECT: u32 = 137;
+    const PET_FLAIR_EFFECT: u32 = 123;
     let mut out = MountData::default();
     let Some(spell4) = table(fs, SPELL4) else { return out };
     let Some([id, base, t0, t1, t2, t3, t4]) = columns(
@@ -1404,6 +1405,9 @@ fn mount_data(fs: &FileSystem, creature2: Option<&Tbl>) -> openstar_lua::MountDa
                 }
                 if e.u32(r, kind) == VANITY_PET_EFFECT && pet_spells.contains(&s) {
                     out.pet_creatures.entry(s).or_insert(e.u32(r, d0));
+                }
+                if e.u32(r, kind) == PET_FLAIR_EFFECT {
+                    out.flairs.entry(s).or_insert(e.u32(r, d0));
                 }
             }
         }
@@ -1460,6 +1464,7 @@ fn store_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::
                 let row = StoreDisplayRow {
                     kind: t.u32(r, kind),
                     value: t.u32(r, value),
+                    camera_id: t.u32(r, camera),
                     camera: cameras.get(&t.u32(r, camera)).cloned().unwrap_or_default(),
                     name: text(t.u32(r, name)),
                     keywords: Vec::new(),

@@ -107,6 +107,8 @@ pub struct MountData {
     pub vanity_pets: Vec<u32>,
     /// The first `effectType` 137 effect's `dataBits00` by `Spell4` id (the pet's preview creature).
     pub pet_creatures: HashMap<u32, u32>,
+    /// The first `effectType` 123 effect's `dataBits00` by `Spell4` id (the `PetFlair` it unlocks).
+    pub flairs: HashMap<u32, u32>,
 }
 
 /// `Game.PetCustomization` (`FUN_1406b7660`): `+8` the pet type (0 scanbot, 1 mount, 2 hoverboard), `+0xc` the
@@ -460,17 +462,26 @@ impl Units {
 }
 
 impl Units {
-    /// What the store shows of a mount: the creature, whether it is a hoverboard and the board's item display, and its
-    /// customization. `base_id` is the summoning spell's `Spell4Base` id, as `StoreDisplayInfo.displayValue` has it (all 121
-    /// rows of its type 4 have a tier-1 `Spell4` with an `effectType` 36 effect).
-    pub(crate) fn mount_display(&self, t: &Table, base_id: u32) -> mlua::Result<()> {
-        let Some(spell_id) = self.spells.spell4_for(base_id, 1) else { return Ok(()) };
+    /// What the store shows of a mount (`0x1404eeec0`): the creature, whether it is a hoverboard and the board's item
+    /// display, and its customization. `base_id` is the summoning spell's `Spell4Base` id, as `StoreDisplayInfo.displayValue`
+    /// has it (all 121 rows of its type 4 have a tier-1 `Spell4` with an `effectType` 36 effect). Returns whether the spell is
+    /// known.
+    pub(crate) fn mount_display(&self, t: &Table, base_id: u32) -> mlua::Result<bool> {
+        let Some(spell_id) = self.spells.spell4_for(base_id, 1) else { return Ok(false) };
         let effect = self.mounts.effects.get(&spell_id).copied().unwrap_or_default();
         let hoverboard = self.mounts.vehicles.get(&effect.data0).is_some_and(|&(kind, _)| kind == VEHICLE_HOVERBOARD);
-        t.set("idCreature", if effect.data3 != 0 { effect.data3 } else { effect.data0 })?;
+        t.set("idCreature", effect.data0)?;
         t.set("bIsHoverboard", hoverboard)?;
         t.set("idPreviewHoverboardItemDisplay", effect.data4)?;
-        t.set("custPetCustomization", LuaPetCustomization { pet_type: u32::from(hoverboard) + 1, pet_id: spell_id })
+        t.set("bCanCustomize", self.mount_customizable(spell_id))?;
+        t.set("custPetCustomization", LuaPetCustomization { pet_type: u32::from(hoverboard) + 1, pet_id: spell_id })?;
+        Ok(true)
+    }
+
+    /// The flair that the first `effectType` 123 effect of a spell unlocks (its `dataBits00`), if the table has it.
+    pub(crate) fn flair_of_spell(&self, spell4_id: u32) -> Option<LuaPetFlair> {
+        let id = *self.mounts.flairs.get(&spell4_id)?;
+        self.pet_flairs.rows.contains_key(&id).then_some(LuaPetFlair(id))
     }
 }
 

@@ -11,6 +11,9 @@
 //!   (`0x1404ec560`): the ids of groups; see [`category_groups`] and [`search_groups`].
 //! - `GetOfferGroupInfo(nId)` (`0x1404ecf40`), `GetOfferInfo(nId, nVariant)` (`FUN_1404ed920`) and
 //!   `GetStoreDisplayInfo(nId)` (`0x1404eeec0`): see [`group_info`], [`offer_info`] and [`display_info`].
+//! - `GetLinkInfo(eLink)` (`0x1404f1730`), `GetStoreTutorialOffer()` (`0x1404ee970`), `GetProtobucksOffers()`
+//!   (`0x1404f1e50`) and `GetPetFlairUnlockedFromItem(item)` (`0x1404ef570`): see [`link_info`], [`tutorial_offer`],
+//!   [`protobucks_offers`] and [`item_flair`].
 //! - `PurchaseOffer(nOfferId, monPrice, nCategoryId, nCount, nFriendId, strCharacter)` (`0x1404f1150` ->
 //!   `FUN_140450720` / `FUN_1404507e0`): 0x082A, or 0x0828 for somebody else; see [`Units::purchase_offer`]. 0x098C and
 //!   0x098D answer with `StorePurchaseOfferResult(bSuccess, eError)` (`FUN_14044c780`).
@@ -20,10 +23,10 @@
 //! An offer past its expiration is left out here as it is asked for; the client's timer (`FUN_14044da90`,
 //! `FUN_14044e0d0`) deletes it.
 //!
-//! **PROVISIONAL**: of these natives only `FUN_1404ed920`'s prices and tier and `FUN_1404efb10` are read (`_STORE.md`).
-//! The tables' other fields are those the stock `Storefront` addon reads, filled from what their names say, and marked
-//! where they are used. Not modelled: the links of `AccountItem.storeIdentifierUpsell`, whose numbers are not in
-//! `CodeEnumStoreLink`; the generic unlocks an item gives (`bAccountUnlockAlreadyOwned`).
+//! The keys the decompiler drops were found in the client's strings (`0x140b0d480` to `0x140b0df50`) and matched to the stock
+//! `Storefront` addon's reads. **PROVISIONAL**: groups the client's order leaves equal stay in id order (its sort,
+//! `FUN_1404f4660`, is not read). Not modelled: the links of `AccountItem.storeIdentifierUpsell`, whose numbers are not in
+//! `CodeEnumStoreLink`.
 
 use std::collections::HashMap;
 
@@ -39,14 +42,23 @@ use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 use crate::wall_clock::LuaTime;
 
-/// Categories whose offers are priced in other currencies (`FUN_1404ed920`): the Protobucks top-up's in NCoins and the
-/// Cosmic Rewards' in loyalty points; and the one only Signature players may buy from.
+/// The category of the Protobucks sold for NCoins (`FUN_1404f1e50`), and the one only Signature players may buy from
+/// (`FUN_1404ed920`).
 const TOP_UP_CATEGORY: u32 = 216;
-const LOYALTY_CATEGORY: u32 = 166;
 const SIGNATURE_CATEGORY: u32 = 214;
 /// `AccountItemLib.CodeEnumAccountCurrency`.
 const NCOINS: u32 = 7;
-const LOYALTY: u32 = 8;
+/// `GameFormula.tbl` 2356: `dataint0` is the quest of the store's tutorial, `dataint01` the Exiles' and `dataint02` the
+/// Dominion's, `dataint04` the account item it has the player buy (`FUN_1404ee970`).
+const TUTORIAL_FORMULA: u32 = 0x934;
+const FACTION_DOMINION: u32 = 166;
+const FACTION_EXILE: u32 = 167;
+/// The display flags that together mean every group (`0x1404ebe50`).
+const ALL_FLAGS: u32 = 0xf;
+/// What the client cuts a search at (`0x140b033e0`).
+const SEARCH_SEPARATORS: [char; 4] = [' ', '\t', '\r', '\n'];
+/// `StorefrontLib.CodeEnumStoreError.IneligibleGiftRecipient`.
+const NO_SUCH_FRIEND: u8 = 0x12;
 
 /// `StorefrontLib.CodeEnumStoreItemType`.
 const GAME_ITEM: u32 = 0;
@@ -68,8 +80,9 @@ const DISPLAY_DECOR: u32 = 2;
 const DISPLAY_MOUNT: u32 = 4;
 const DISPLAY_CUSTOM_MANNEQUIN: u32 = 5;
 
-/// `FILETIME` ticks in a second.
+/// `FILETIME` ticks in a second, and in one of the history's `nTimestamp` (`FUN_1404ef920`).
 const SECOND_TICKS: u64 = 10_000_000;
+const STAMP_TICKS: u64 = 1000;
 
 /// A `StoreDisplayInfo.tbl` row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -78,7 +91,8 @@ pub struct StoreDisplayRow {
     pub kind: u32,
     /// `displayValue`: a `Creature2` id for types 1, 3 and 5, a `HousingDecorInfo` id for 2, the `Spell4Base` id of the mount for 4.
     pub value: u32,
-    /// `ModelCamera.EnumName` of `modelCameraId`.
+    /// `modelCameraId`, and its row's `ModelCamera.EnumName`.
+    pub camera_id: u32,
     pub camera: String,
     /// `localizedTextIdName`, as text.
     pub name: String,
@@ -150,12 +164,29 @@ fn price(offer: &StoreOffer, currency: u32, base: f32, now: u64) -> Option<Price
     })
 }
 
-/// An offer's prices: in the premium currency and in the other one (`FUN_1404ed920`).
-fn prices(group: &StoreOfferGroup, offer: &StoreOffer, now: u64) -> [Option<Price>; 2] {
-    let within = |category: u32| group.category_ids.contains(&category);
-    let premium = if within(TOP_UP_CATEGORY) { NCOINS } else { crate::account_item::PREMIUM_CURRENCY };
-    let other = if within(LOYALTY_CATEGORY) { LOYALTY } else { crate::account_item::ALTERNATIVE_CURRENCY };
-    [price(offer, premium, offer.base_price_premium, now), price(offer, other, offer.base_price_alternative, now)]
+/// An offer's price in `currency`: OmniBits have the second base price, every other currency the first (`FUN_140450ce0`,
+/// `FUN_1404f1e50`).
+fn price_in(offer: &StoreOffer, currency: u32, now: u64) -> Option<Price> {
+    let base = match currency {
+        crate::account_item::ALTERNATIVE_CURRENCY => offer.base_price_alternative,
+        _ => offer.base_price_premium,
+    };
+    price(offer, currency, base, now)
+}
+
+/// A price as the addons read it (`FUN_1404ed2d0`).
+fn price_table(lua: &Lua, p: &Price, now: u64) -> mlua::Result<Table> {
+    let money = |amount: f32| Money::account(p.currency as i32, amount as i64);
+    let c = lua.create_table()?;
+    c.set("eCurrencyType", p.currency)?;
+    c.set("monPrice", money(p.price))?;
+    c.set("monBasePrice", money(p.base))?;
+    if let Some((kind, amount, end)) = p.discount {
+        c.set("eDiscountType", kind)?;
+        c.set("nDiscountAmount", amount)?;
+        c.set("nDiscountTimeRemaining", (end - now) / SECOND_TICKS)?;
+    }
+    Ok(c)
 }
 
 impl Units {
@@ -292,22 +323,33 @@ impl Units {
     }
 
     /// `FUN_140450720` / `FUN_1404507e0`: buys `count` of an offer at the price it has now in `currency`, for the account
-    /// (0x082A) or for somebody else (0x0828): the character named, or else the account friend `friend`. Returns whether
-    /// the offer is there and sold for that currency; if not, nothing is sent.
+    /// (0x082A) or for somebody else (0x0828): the character of the friend with the `nId` `friend`, or else the one named.
+    /// Returns whether the offer is there and sold for that currency; if not, nothing is sent. A friend that is not there
+    /// fires `StoreError(18)` (`0x1404f1150`).
     pub fn purchase_offer(
         &self,
         offer_id: u32,
         currency: u32,
         category_id: u32,
         quantity: u32,
-        friend: u64,
+        friend: u32,
         character: &str,
     ) -> bool {
+        let to_friend = match friend {
+            0 => None,
+            id => match self.friendships.borrow().friend(id).map(|f| f.character.clone()) {
+                None => {
+                    crate::store_ui::store_error(self, NO_SUCH_FRIEND);
+                    return false;
+                }
+                found => found,
+            },
+        };
         let now = self.store_now();
         let price = {
             let offers = self.store_offers.borrow();
-            let found = offers.groups.iter().find_map(|g| g.offers.iter().find(|o| o.offer_id == offer_id).map(|o| (g, o)));
-            found.and_then(|(g, o)| prices(g, o, now).into_iter().flatten().find(|p| p.currency == currency))
+            let found = offers.groups.iter().flat_map(|g| &g.offers).find(|o| o.offer_id == offer_id);
+            found.and_then(|o| price_in(o, currency, now))
         };
         let Some(price) = price else { return false };
         let purchase = StorePurchaseOfferCore {
@@ -319,15 +361,14 @@ impl Units {
             buyer: self.store_buyer(),
             quantity,
         };
-        self.push_request(if friend == 0 && character.is_empty() {
+        self.push_request(if to_friend.is_none() && character.is_empty() {
             ClientRequest::StorefrontPurchase(StorefrontPurchaseOffer { purchase })
         } else {
-            let character_id = if character.is_empty() { friend } else { 0 };
             ClientRequest::StorefrontGift(Box::new(StorefrontGiftOffer {
                 purchase,
                 zero: 0,
-                recipient: ItemCharacterIdentity { realm_id: 0, character_id },
-                recipient_character_name: character.into(),
+                recipient_character_name: if to_friend.is_some() { "" } else { character }.into(),
+                recipient: to_friend.unwrap_or(ItemCharacterIdentity { realm_id: 0, character_id: 0 }),
             }))
         });
         true
@@ -340,58 +381,79 @@ impl Units {
     }
 }
 
+/// What a list of groups is ordered by.
+#[derive(Clone, Copy, PartialEq)]
+enum Order {
+    /// The priority in the category (`FUN_140450ad0`).
+    Place,
+    /// Those with one of these display flags first (`FUN_140450bc0`).
+    Flag(u32),
+    /// The price of the first offer in a currency, and whether the lowest comes first (`FUN_140450ce0`).
+    Price(u32, bool),
+}
+
 /// How the groups of a list are ordered and which are in it.
 struct Listing {
-    /// The currency to order by the price in, and whether the lowest comes first.
-    by_price: Option<(u32, bool)>,
-    /// `CodeEnumStoreDisplayFlag`s, any of which a group must have; 0 for all groups.
+    order: Order,
+    /// `CodeEnumStoreDisplayFlag`s, any of which a group must have; none or all four for every group.
     flags: u32,
 }
 
 impl Listing {
-    /// `{ eCurrency, bIncreasingOrder }` and the flags. **PROVISIONAL**: the order is as the field is named, though the
-    /// stock button that asks for the increasing one has the tooltip `Storefront_PremiumCurrencyHighToLow`.
+    /// `{ eCurrency, bIncreasingOrder }` or `{ eDisplayFlag }`, whose values must be of the right type, and the flags, all
+    /// without a number (`0x1404ebe50`, `0x1404ec560`).
     fn read(lua: &Lua, sort: &Value, flags: &Value) -> mlua::Result<Listing> {
-        let by_price = match sort {
-            Value::Table(t) => match t.get::<Option<u32>>("eCurrency")? {
-                Some(currency) => Some((currency, t.get::<Option<bool>>("bIncreasingOrder")?.unwrap_or(false))),
-                None => None,
-            },
-            _ => None,
-        };
-        Ok(Listing { by_price, flags: crate::costume::to_integer(lua, flags) as u32 })
+        let mut order = Order::Place;
+        if let Value::Table(t) = sort {
+            let number = |key: &str| {
+                Ok::<_, mlua::Error>(match t.get::<Value>(key)? {
+                    v @ (Value::Integer(_) | Value::Number(_)) => Some(crate::costume::to_integer(lua, &v) as u32),
+                    _ => None,
+                })
+            };
+            if let Some(currency) = number("eCurrency")? {
+                order = Order::Price(currency, matches!(t.get::<Value>("bIncreasingOrder")?, Value::Boolean(true)));
+            } else if let Some(flag) = number("eDisplayFlag")? {
+                order = Order::Flag(flag);
+            }
+        }
+        let flags = if flags.is_nil() { ALL_FLAGS } else { crate::costume::to_integer(lua, flags) as u32 };
+        Ok(Listing { order, flags })
     }
 
     /// The ids of `groups`, which come with their place in the list, in order. A group that is not sold for the currency
     /// comes last.
     fn ids<'a>(&self, now: u64, groups: impl Iterator<Item = (u32, &'a StoreOfferGroup)>) -> Vec<u32> {
-        let shown = |g: &StoreOfferGroup| self.flags == 0 || g.display_flags & self.flags != 0;
-        let running = |g: &StoreOfferGroup| g.offers.iter().any(|o| o.expiration_filetime > now);
+        let all = self.flags == 0 || self.flags & ALL_FLAGS == ALL_FLAGS;
         let mut list: Vec<_> = groups
-            .filter(|(_, g)| shown(g) && running(g))
-            .map(|(place, g)| {
-                let cost = self.by_price.and_then(|(currency, _)| {
-                    let offer = g.offers.iter().find(|o| o.expiration_filetime > now)?;
-                    prices(g, offer, now).into_iter().flatten().find(|p| p.currency == currency).map(|p| p.price)
-                });
-                (cost, place, g.offer_group_id)
+            .filter(|(_, g)| all || g.display_flags & self.flags != 0)
+            .filter_map(|(place, g)| {
+                let offer = g.offers.iter().find(|o| o.expiration_filetime > now)?;
+                let first = match self.order {
+                    Order::Flag(flag) => g.display_flags & flag == 0,
+                    _ => false,
+                };
+                let cost = match self.order {
+                    Order::Price(currency, _) => price_in(offer, currency, now).map(|p| p.price).filter(|&p| p != 0.0),
+                    _ => None,
+                };
+                Some((first, cost, place, g.offer_group_id))
             })
             .collect();
-        // A place of 0 comes after the others.
-        list.sort_by_key(|&(_, place, id)| (place.wrapping_sub(1), id));
-        if let Some((_, increasing)) = self.by_price {
-            list.sort_by(|a, b| match (a.0, b.0) {
-                (Some(a), Some(b)) if increasing => a.total_cmp(&b),
-                (Some(a), Some(b)) => b.total_cmp(&a),
-                (a, b) => b.is_some().cmp(&a.is_some()),
-            });
-        }
-        list.into_iter().map(|(_, _, id)| id).collect()
+        list.sort_by(|a, b| {
+            let by_cost = match (a.1, b.1, self.order) {
+                (Some(a), Some(b), Order::Price(_, true)) => a.total_cmp(&b),
+                (Some(a), Some(b), _) => b.total_cmp(&a),
+                (a, b, _) => b.is_some().cmp(&a.is_some()),
+            };
+            a.0.cmp(&b.0).then(by_cost).then((a.2, a.3).cmp(&(b.2, b.3)))
+        });
+        list.into_iter().map(|(.., id)| id).collect()
     }
 }
 
-/// `GetOfferGroupsForCategory`: the category's groups by their priority in it, 0 last, `None` for a category the catalog
-/// does not have.
+/// `GetOfferGroupsForCategory`: the category's groups, by their priority in it unless asked otherwise, `None` for a
+/// category the catalog does not have.
 pub(crate) fn category_groups(lua: &Lua, id: u32, sort: &Value, flags: &Value) -> mlua::Result<Option<Vec<u32>>> {
     let Some(u) = units(lua) else { return Ok(None) };
     if !u.store_catalog.borrow().categories.iter().any(|c| c.category_id == id) {
@@ -406,18 +468,20 @@ pub(crate) fn category_groups(lua: &Lua, id: u32, sort: &Value, flags: &Value) -
     Ok(Some(listing.ids(u.store_now(), within)))
 }
 
-/// `GetOfferGroupsForSearchStr`: the groups whose name, or a keyword of whose display rows (`StoreKeyword.tbl`), holds
-/// the text, in any case. **PROVISIONAL**: how `0x1404ec560` matches is not read.
+/// `GetOfferGroupsForSearchStr` (`FUN_140450340`): the groups in which each word of the text is in the name or in a keyword
+/// of one of its display rows (`StoreKeyword.tbl`); every group for no text. Words in quotes count as one.
+/// **PROVISIONAL**: the comparison (`FUN_14018e520`) is taken to ignore case.
 pub(crate) fn search_groups(lua: &Lua, text: &str, sort: &Value, flags: &Value) -> mlua::Result<Vec<u32>> {
-    let text = text.trim().to_lowercase();
-    let Some(u) = units(lua).filter(|_| !text.is_empty()) else { return Ok(Vec::new()) };
+    let words = crate::mail_text::split(&text.to_lowercase(), &SEARCH_SEPARATORS);
+    let Some(u) = units(lua) else { return Ok(Vec::new()) };
     let listing = Listing::read(lua, sort, flags)?;
     let offers = u.store_offers.borrow();
     let found = offers.groups.iter().filter(|g| {
-        let keywords = |id: u32| u.store_tables.displays.get(&id).is_some_and(|d| d.keywords.iter().any(|k| k.contains(&text)));
-        u.group_name(g).to_lowercase().contains(&text)
-            || keywords(g.display_info_override.into())
-            || g.offers.iter().flat_map(|o| u.offer_items(o)).any(|(_, _, row)| keywords(row.store_display))
+        let name = u.group_name(g).to_lowercase();
+        let rows = g.offers.iter().flat_map(|o| u.offer_items(o)).map(|(_, _, row)| row.store_display);
+        let rows: Vec<u32> = rows.chain([g.display_info_override.into()]).collect();
+        let keywords = || rows.iter().filter_map(|id| u.store_tables.displays.get(id)).flat_map(|d| &d.keywords);
+        words.iter().all(|word| name.contains(word) || keywords().any(|k| k.contains(word)))
     });
     Ok(listing.ids(u.store_now(), found.map(|g| (0, g))))
 }
@@ -439,6 +503,7 @@ pub(crate) fn group_info(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> {
         t.set("strDescription", g.description.to_string_lossy())?;
         t.set("nDisplayInfoOverride", g.display_info_override)?;
         t.set("nNumVariants", offers.len())?;
+        t.set("nFlags", g.display_flags)?;
         let flags = lua.create_table()?;
         for (name, bit) in [("bNew", 1), ("bRecommended", 2), ("bPopular", 4), ("bLimitedTime", 8)] {
             flags.set(name, g.display_flags & bit != 0)?;
@@ -452,9 +517,12 @@ pub(crate) fn group_info(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> {
 /// `GetOfferInfo` (`FUN_1404ed920`): one of a group's offers, from 1; `None` when there is none.
 ///
 /// A price is `{ eCurrencyType, monPrice, monBasePrice }`, with `{ eDiscountType, nDiscountAmount,
-/// nDiscountTimeRemaining }` (seconds) while there is a discount. `nRequiredTier` is 1 in the category of goods for
-/// Signature players, else 0. The offer can be bought while the account holds each entitlement its items ask for
-/// (`AccountItem.entitlementIdPurchase`, `FUN_140450160`).
+/// nDiscountTimeRemaining }` (seconds) while there is a discount: `tPremium` in Protobucks and `tAlternative` in OmniBits,
+/// whatever the category. `nRequiredTier` is 1 in the category of goods for Signature players, else 0. The offer can be
+/// bought while the account holds each entitlement its items ask for (`AccountItem.entitlementIdPurchase`, all of them
+/// `arRequiredEntitlements`, `FUN_140450160`), and given while none of its items has flag 1 (`FUN_140450280`).
+/// `bAccountLevelItemsOnly` is false with an item for a character among them: an `Item2` or an entitlement of another
+/// scope. `ePurchaseResultDisplayType` is 0 here: the client only gives another in the China build.
 pub(crate) fn offer_info(lua: &Lua, id: u32, variant: usize) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua) else { return Ok(None) };
     let now = u.store_now();
@@ -464,41 +532,29 @@ pub(crate) fn offer_info(lua: &Lua, id: u32, variant: usize) -> mlua::Result<Opt
     t.set("nId", offer.offer_id)?;
     t.set("strVariantName", offer.variant_name.to_string_lossy())?;
     t.set("strVariantDescription", offer.variant_description.to_string_lossy())?;
-    t.set("ePurchaseResultDisplayType", offer.purchase_result_display_type)?;
+    t.set("ePurchaseResultDisplayType", 0)?;
     t.set("nRequiredTier", u32::from(group.category_ids.contains(&SIGNATURE_CATEGORY)))?;
 
     let costs = lua.create_table()?;
-    for (name, price) in ["tPremium", "tAlternative"].into_iter().zip(prices(&group, &offer, now)) {
-        let Some(p) = price else { continue };
-        let money = |amount: f32| Money::account(p.currency as i32, amount as i64);
-        let c = lua.create_table()?;
-        c.set("eCurrencyType", p.currency)?;
-        c.set("monPrice", money(p.price))?;
-        c.set("monBasePrice", money(p.base))?;
-        if let Some((kind, amount, end)) = p.discount {
-            c.set("eDiscountType", kind)?;
-            c.set("nDiscountAmount", amount)?;
-            c.set("nDiscountTimeRemaining", (end - now) / SECOND_TICKS)?;
+    for (name, currency) in
+        [("tPremium", crate::account_item::PREMIUM_CURRENCY), ("tAlternative", crate::account_item::ALTERNATIVE_CURRENCY)]
+    {
+        if let Some(p) = price_in(&offer, currency, now) {
+            costs.set(name, price_table(lua, &p, now)?)?;
         }
-        costs.set(name, c)?;
     }
     t.set("tPrices", costs)?;
 
     let rows: Vec<_> = u.offer_items(&offer).collect();
-    let missing = rows.iter().map(|(_, _, r)| r.purchase_entitlement).filter(|&e| e != 0 && u.account_entitlement(e) == 0);
-    let missing: Vec<u32> = missing.collect();
-    t.set("bCanPurchase", missing.is_empty())?;
-    t.set("arRequiredEntitlements", missing)?;
-    let games_only = rows.len() == offer.items.len() && !rows.is_empty();
-    t.set("bItemsAreGiftable", games_only && rows.iter().all(|(_, _, r)| r.flags & NOT_GIFTABLE == 0))?;
-    // What goes to the account and not to a character: its currencies and its entitlements.
-    let to_account = |r: &AccountItemRow| {
-        r.account_currency != 0 || (r.entitlement_id != 0 && r.entitlement_scope == SCOPE_ACCOUNT)
+    let needs: Vec<u32> = rows.iter().map(|(_, _, r)| r.purchase_entitlement).filter(|&e| e != 0).collect();
+    t.set("bCanPurchase", needs.iter().all(|&e| u.account_entitlement(e) != 0))?;
+    t.set("arRequiredEntitlements", needs)?;
+    t.set("bItemsAreGiftable", rows.iter().all(|(_, _, r)| r.flags & NOT_GIFTABLE == 0))?;
+    let for_character = |r: &AccountItemRow| {
+        r.item_id != 0
+            || (r.entitlement_scope != SCOPE_ACCOUNT && u.account_item_tables.entitlements.contains_key(&r.entitlement_id))
     };
-    t.set("bAccountLevelItemsOnly", rows.iter().all(|(_, _, r)| to_account(r)))?;
-    let bound = |id: u32| u.account_inventory.borrow().bound.iter().any(|b| b.account_item_id == id);
-    let again = rows.iter().any(|(id, _, r)| r.flags & MULTI_REDEEM != 0 && bound(*id));
-    t.set("bAlreadyOwnBoundMultiRedeem", again)?;
+    t.set("bAccountLevelItemsOnly", !rows.iter().any(|(_, _, r)| for_character(r)))?;
 
     let mut displays: Vec<u32> = Vec::new();
     for (_, _, r) in &rows {
@@ -544,7 +600,10 @@ fn item_info(lua: &Lua, u: &Units, item: &openstar_wire::StoreOfferItem) -> mlua
     let pending = inv.groups.iter().flat_map(|g| &g.items).chain(&inv.singles).filter(|p| p.account_item_id == id).count();
     t.set("bAlreadyOwnPendingMultiRedeem", multi && pending != 0)?;
     t.set("bAlreadyOwnBoundMultiRedeem", multi && inv.bound.iter().any(|b| b.account_item_id == id))?;
-    t.set("bAccountUnlockAlreadyOwned", false)?;
+    // Its own set, else its item's.
+    let item_set = u.generic_unlocks.borrow().item_sets.get(&row.item_id).copied().unwrap_or(0);
+    let set = if row.unlock_set != 0 { row.unlock_set } else { item_set };
+    t.set("bAccountUnlockAlreadyOwned", u.unlock_set_owned(set))?;
     if row.item_id != 0 && crate::item::data(lua).items.contains_key(&row.item_id) {
         t.set("item", crate::item::LuaItem::Data(row.item_id))?;
     }
@@ -575,12 +634,13 @@ fn item_info(lua: &Lua, u: &Units, item: &openstar_wire::StoreOfferItem) -> mlua
             CAN_CLAIM
         };
         t.set("eClaimState", state)?;
+        t.set("eScope", row.entitlement_scope)?;
     }
     Ok(Some(t))
 }
 
-/// `GetStoreDisplayInfo`: a `StoreDisplayInfo.tbl` row with what it shows: `idCreature`, `idDecor`, or, for a mount, the
-/// creature, board and customization its item's spell summons.
+/// `GetStoreDisplayInfo` (`0x1404eeec0`): a `StoreDisplayInfo.tbl` row with what it shows: `idCreature`, `idDecor`, or, for a
+/// mount, the creature, board and customization its item's spell summons; nil for a mount whose spell is not known.
 pub(crate) fn display_info(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua) else { return Ok(None) };
     let Some(row) = u.store_tables.displays.get(&id) else { return Ok(None) };
@@ -588,35 +648,132 @@ pub(crate) fn display_info(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> {
     t.set("nId", id)?;
     t.set("eDisplayType", row.kind)?;
     t.set("strName", row.name.as_str())?;
-    t.set("strModelCamera", row.camera.as_str())?;
+    t.set("strModelCamera", if row.camera.is_empty() { "Paperdoll" } else { row.camera.as_str() })?;
+    t.set("eModelCamera", row.camera_id)?;
+    let mut known = true;
     match row.kind {
         DISPLAY_CREATURE | DISPLAY_CUSTOM_MANNEQUIN => t.set("idCreature", row.value)?,
         DISPLAY_DECOR => t.set("idDecor", row.value)?,
-        DISPLAY_MOUNT => u.mount_display(&t, row.value)?,
+        DISPLAY_MOUNT => known = u.mount_display(&t, row.value)?,
         _ => {}
     }
+    Ok(known.then_some(t))
+}
+
+/// `GetLinkInfo` (`0x1404f1730`): the group and the variant (from 1) a link leads to, nothing for one that leads nowhere.
+/// **PROVISIONAL**: a link to a category, which no stock script asks for, gives 0 for both.
+pub(crate) fn link_info(lua: &Lua, link: i32) -> mlua::Result<Option<Table>> {
+    let Some(target) = units(lua).and_then(|u| u.store_link(link)) else { return Ok(None) };
+    let (group, variant) = match target {
+        LinkTarget::Offer(group, at) => (group, at + 1),
+        LinkTarget::Category(_) => (0, 0),
+    };
+    let t = lua.create_table()?;
+    t.set("nOfferGroupId", group)?;
+    t.set("nVariantIndex", variant)?;
     Ok(Some(t))
 }
 
+/// `GetStoreTutorialOffer` (`0x1404ee970`): where the store's tutorial leads while the player has its quest or his
+/// faction's: `{ nCategoryId, nSubCategoryId, nOfferGroupId }` of the offer with the tutorial's account item, the first of its
+/// group's categories the store shows and that one's parent.
+///
+/// **PROVISIONAL**: the quest counts while it is accepted or achieved (`FUN_140552f50` is not read), and a category that
+/// has no shown parent is `nCategoryId` itself, with 0 for the other.
+pub(crate) fn tutorial_offer(lua: &Lua) -> mlua::Result<Option<Table>> {
+    let Some(u) = units(lua) else { return Ok(None) };
+    let value = |i: usize| u.formulas().int(TUTORIAL_FORMULA, i, 0);
+    let own = match u.player().and_then(|id| u.get(id)).map(|p| p.faction) {
+        Some(FACTION_EXILE) => Some(value(1)),
+        Some(FACTION_DOMINION) => Some(value(2)),
+        _ => None,
+    };
+    let has = |quest: u32| matches!(u.quest_state(quest), 1 | 2);
+    if own.is_some_and(|own| !has(value(0)) && !has(own)) {
+        return Ok(None);
+    }
+    let now = u.store_now();
+    let offers = u.store_offers.borrow();
+    let all = offers.groups.iter().flat_map(|g| g.offers.iter().map(move |o| (o, g)));
+    let sold = all.filter(|(o, _)| o.expiration_filetime > now && u.offer_items(o).any(|(id, ..)| id == value(4)));
+    let Some((_, group)) = sold.min_by_key(|(o, _)| o.offer_id).filter(|_| u.store_ready()) else { return Ok(None) };
+
+    let catalog = u.store_catalog.borrow();
+    let shown = |id: u32| catalog.categories.iter().find(|c| c.category_id == id && c.displayable);
+    let mut categories = group.category_ids.clone();
+    categories.sort_unstable();
+    let (mut category, mut sub) = (0, 0);
+    for c in categories.into_iter().filter_map(shown) {
+        category = c.category_id;
+        if let Some(parent) = shown(c.parent_id) {
+            (category, sub) = (parent.category_id, c.category_id);
+            break;
+        }
+    }
+    let t = lua.create_table()?;
+    t.set("nCategoryId", category)?;
+    t.set("nSubCategoryId", sub)?;
+    t.set("nOfferGroupId", group.offer_group_id)?;
+    Ok(Some(t))
+}
+
+/// `GetProtobucksOffers` (`0x1404f1e50`): what category 216 sells for NCoins, `{ nId, tPrice, nCount }` with the first offer of
+/// each group and the count of its first item; nil without the category.
+pub(crate) fn protobucks_offers(lua: &Lua) -> mlua::Result<Option<Table>> {
+    let Some(u) = units(lua) else { return Ok(None) };
+    if !u.store_catalog.borrow().categories.iter().any(|c| c.category_id == TOP_UP_CATEGORY) {
+        return Ok(None);
+    }
+    let now = u.store_now();
+    let out = lua.create_table()?;
+    let offers = u.store_offers.borrow();
+    for group in offers.groups.iter().filter(|g| g.category_ids.contains(&TOP_UP_CATEGORY)) {
+        let Some(offer) = group.offers.iter().find(|o| o.expiration_filetime > now) else { continue };
+        let t = lua.create_table()?;
+        t.set("nId", offer.offer_id)?;
+        if let Some(p) = price_in(offer, NCOINS, now) {
+            t.set("tPrice", price_table(lua, &p, now)?)?;
+        }
+        t.set("nCount", offer.items.first().map_or(0, |i| i.count))?;
+        out.push(t)?;
+    }
+    Ok(Some(out))
+}
+
+/// `GetPetFlairUnlockedFromItem` (`0x1404ef570`): the flair the spell of an item unlocks (its first effect of type 123).
+pub(crate) fn item_flair(lua: &Lua, item: &Value) -> Option<crate::collectibles::LuaPetFlair> {
+    let d = crate::item::data(lua);
+    let def = d.items.get(&crate::item::item_id_of(lua, item)?)?;
+    let spell = d.specials.get(&def.special).filter(|_| def.special != 0)?.spell_on_activate;
+    units(lua)?.flair_of_spell(spell)
+}
+
 /// `GetPurchaseHistory` (`FUN_1404efb10`): a purchase costs `monPrice` of an account currency, or `nPrice` of a real one
-/// (`eRealCurrency`). **PROVISIONAL**: `nTimestamp`, which the stock list sorts by, is the time in seconds since 1601,
-/// and `strTimestamp` it as a `Time` writes itself.
+/// (`eRealCurrency`), and only the latter says whether it was refunded and when. **PROVISIONAL**: a time is written as a
+/// `Time` writes itself (`FUN_14018cf50` is not read).
 pub(crate) fn purchase_history(lua: &Lua) -> mlua::Result<Table> {
     let out = lua.create_table()?;
     let Some(u) = units(lua) else { return Ok(out) };
     for e in &u.store_offers.borrow().history {
         let t = lua.create_table()?;
+        // FUN_1404ef920.
+        let stamp = |text: &str, number: &str, time: u64| {
+            t.set(number, (time / STAMP_TICKS) as f64)?;
+            t.set(text, Value::UserData(lua.create_userdata(LuaTime(time))?).to_string().unwrap_or_default())
+        };
         t.set("strPurchaseId", e.purchase_id.to_string())?;
         t.set("strName", e.name.to_string_lossy())?;
-        t.set("nTimestamp", (e.purchase_filetime / SECOND_TICKS) as f64)?;
-        let time = Value::UserData(lua.create_userdata(LuaTime(e.purchase_filetime))?);
-        t.set("strTimestamp", time.to_string().unwrap_or_default())?;
-        t.set("bRefunded", e.refunded)?;
+        t.set("nQuantity", e.quantity)?;
+        stamp("strTimestamp", "nTimestamp", e.purchase_filetime)?;
         if e.account_currency != 0 {
             t.set("monPrice", Money::account(e.account_currency.into(), e.price as i64))?;
         } else {
             t.set("eRealCurrency", e.real_currency)?;
             t.set("nPrice", e.price)?;
+            t.set("bRefunded", e.refunded)?;
+            if e.refunded {
+                stamp("strRefundedTimestamp", "nRefundedTimestamp", e.refunded_filetime)?;
+            }
         }
         out.push(t)?;
     }
