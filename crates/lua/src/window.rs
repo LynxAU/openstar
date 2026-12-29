@@ -1225,9 +1225,10 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
     Ok(calls)
 }
 
-/// `FUN_1400eaa10`: the Apollo event `TopLevelWindowMove(wndControl, nLeft, nTop, nRight, nBottom)` when a window without
-/// a parent moved, which the Options addon keeps the windows' places by and the FriendsList addon lays its buttons out
-/// anew at. **PROVISIONAL**: the function was not read; it is fired with each `WindowMove`, after it and with its rect.
+/// The Apollo event `TopLevelWindowMove(wndControl, nLeft, nTop, nRight, nBottom)` when a window without a parent moved,
+/// which the Options addon keeps the windows' places by and the FriendsList addon lays its buttons out anew at.
+/// **PROVISIONAL**: `FUN_1400eaa10` only fires the manager's events by number (2, in the names at `0x140c2c4d0`, is this
+/// one); what calls it with 2 was not read. Here it goes with each `WindowMove`, after it and with its rect.
 fn top_level_moved(lua: &Lua, id: WindowId, rect: Vec<Value>) -> mlua::Result<()> {
     if ui(lua)?.tree.borrow().get(id).is_none_or(|w| w.parent().is_some()) {
         return Ok(());

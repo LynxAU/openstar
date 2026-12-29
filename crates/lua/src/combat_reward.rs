@@ -10,9 +10,13 @@
 //!
 //! The texts are formatted with the count as their first argument (`combatbuff`): "$1n Interrupt".
 //!
-//! **PROVISIONAL**: 23 and 25 wait their turn in the queue of `FUN_1404cfa80`, here they show at once; 24
-//! (KillingPerformance) is taken to use the row of type 7 for both texts, where the map the client looks it up in
-//! (`FUN_1403d2710`) was seen to be filled for 26 to 28 alone; the rows' `visualEffectIdVisual00` / `01` are not played.
+//! - 24 (KillingPerformance) logs the text of the last row of type 7. Its floater is looked up through a map that has 26 to
+//!   28 alone (`FUN_1403d2710` puts a 0 in for any other), which reads from before the texts (`0x140dc2260`), so there is
+//!   none.
+//!
+//! **PROVISIONAL**: 23 and 25 go through the notification queue (`FUN_1404cfa80`, `DAT_140c65a28`) as
+//! `PlayerNotificationType` 3 (priority 99, 5 s), at once only while it is empty; the queue is not built, here they always
+//! show at once. What is at `0x140dc2260` was not seen. The rows' `visualEffectIdVisual00` / `01` are not played.
 
 use openstar_wire::{PlayerCounterUpdate, UnitEvaded};
 
@@ -60,9 +64,10 @@ impl Units {
                 self.log_kill_streak(m.r#type, count);
                 (own.floater.as_str(), "")
             }
+            KILLING_PERFORMANCE => ("", rows.iter().rfind(|r| r.kind == 7).map_or("", |r| r.log.as_str())),
             t => {
-                let kind = if t == KILLING_PERFORMANCE { 7 } else { u32::from(t) - 22 };
-                rows.iter().rfind(|r| r.kind == kind).map_or(("", ""), |r| (r.floater.as_str(), r.log.as_str()))
+                let row = rows.iter().rfind(|r| r.kind == u32::from(t) - 22);
+                row.map_or(("", ""), |r| (r.floater.as_str(), r.log.as_str()))
             }
         };
         if !floater.is_empty() {
@@ -115,6 +120,7 @@ mod tests {
                 row(4, 2, "Double Kill", "You have earned a Double Kill!"),
                 row(16, 4, "$1n Evade", "$1n Evade"),
                 row(18, 5, "$1n Interrupt", "$1n Interrupt"),
+                row(19, 7, "Performance", "$1n Performance"),
             ],
             ..Default::default()
         });
@@ -145,6 +151,12 @@ mod tests {
         assert_eq!(e[0].args[0].get("eStatType"), Some(&EventArg::Int(25)));
         assert_eq!(e[0].args[0].get("nStreakAmount"), Some(&EventArg::Int(2)));
         assert_eq!(e[1].args[2], EventArg::Str("Double Kill".into()));
+    }
+
+    #[test]
+    fn a_killing_performance_is_logged_alone() {
+        let text = EventArg::Str("6 Performance".into());
+        assert_eq!(told(&store(), 24, 6, 19), [UiEvent::new("CombatLogString", vec![text])]);
     }
 
     #[test]

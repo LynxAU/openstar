@@ -3,8 +3,8 @@
 //! `FUN_14053bba0`), `IsInventorySlotLocked` (`FUN_14065cb00`) and `UnlockAllInventorySlots` (`FUN_14065cc80`) take an
 //! inventory id (`location << 8 | slot`) and work on the local player alone.
 //!
-//! **PROVISIONAL**: `FUN_14053bab0` and `FUN_14053bba0` were not read. The map's value is taken to be how often the slot
-//! was locked, each unlock taking one off; what else they do (the bag window's cell is likely to show it) is not made.
+//! The map counts how often a slot was locked; each unlock takes one off, down to 0, which is unlocked. Nothing else of the
+//! client is told.
 
 use mlua::{Lua, UserDataMethods, Value};
 
