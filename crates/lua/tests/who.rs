@@ -24,6 +24,16 @@ fn text(id: u32) -> Option<String> {
         0x6a9ef => "Total: $1c days, $2c hours, $3c minutes, $4c seconds.",
         0x6aa12 => "Level: $1c days, $2c hours, $3c minutes, $4c seconds.",
         0x6acbd => "Session: $1c hours, $2c minutes, $3c seconds.",
+        0x5b86d => "level",
+        0x5b86c => "race",
+        0x5b86b => "path",
+        0x5b86a => "class",
+        0x5b869 => "zone",
+        0x5b868 => "guild",
+        0x5b867 => "player",
+        0xbbf5f => "faction",
+        0x20dbc => "Dominion",
+        0x72132 => "Exile",
         5 => "Warrior",
         6 => "Chua",
         _ => return None,
@@ -46,6 +56,9 @@ impl WallClock for Clock {
     }
     fn format_time(&self, t: &CivilTime) -> Option<String> {
         Some(format!("{:02}h{:02}", t.hour, t.minute))
+    }
+    fn format_date(&self, t: &CivilTime) -> Option<String> {
+        Some(format!("{}.{}.{}", t.day, t.month, t.year))
     }
 }
 
@@ -104,6 +117,34 @@ fn who_sends_a_filter_per_word() {
 }
 
 #[test]
+fn a_keyword_says_what_the_next_word_is() {
+    let (rt, units) = runtime();
+    let line = r#"level 5 Race chua path EXPLORER class warrior zone gallow guild "The Few" player bo faction exile 7-3 0x class"#;
+    rt.eval("t", &format!("C.Command([[/who {line}]])")).unwrap();
+    let sent = units.drain_requests();
+    let [ClientRequest::Who(m)] = &sent[..] else { panic!("{sent:?}") };
+    let show = |b: &WhoFilterBody| match b {
+        WhoFilterBody::Level(l) => format!("level {} {}", l.min_level, l.max_level_exclusive),
+        WhoFilterBody::Race(r) => format!("race {}", r.id),
+        WhoFilterBody::Path(p) => format!("path {}", p.path_id),
+        WhoFilterBody::Class(c) => format!("class {}", c.id),
+        WhoFilterBody::Zone(z) => format!("zone {}", z.world_zone_id),
+        WhoFilterBody::Guild(g) => format!("guild {}", g.pattern.to_string_lossy()),
+        WhoFilterBody::Player(p) => format!("player {}", p.pattern.to_string_lossy()),
+        WhoFilterBody::Faction(f) => format!("faction {}", f.id),
+        WhoFilterBody::FreeText(t) => format!("text {}", t.text.to_string_lossy()),
+    };
+    let shown: Vec<String> = m.filters.iter().map(|f| show(&f.body)).collect();
+    assert_eq!(
+        shown,
+        [
+            "level 5 6", "race 13", "path 3", "class 1", "zone 2", "guild The Few", "player bo", "faction 167", "level 7 8",
+            "text 0x", "text class"
+        ]
+    );
+}
+
+#[test]
 fn the_players_found_have_their_names_and_zones() {
     let (rt, units) = runtime();
     rt.eval("t", "C.Command('/who all')").unwrap();
@@ -157,7 +198,7 @@ fn played_tells_the_times() {
         .collect();
     assert_eq!(events[0].name, "PlayedTime");
     let at = civil_from_filetime(NOW - 7 * 3600 * 10_000_000).unwrap();
-    let date = format!("{}/{}/{} {:02}h{:02}", at.month, at.day, at.year, at.hour, at.minute);
+    let date = format!("{}.{}.{} {:02}h{:02}", at.day, at.month, at.year, at.hour, at.minute);
     assert_eq!(
         args,
         [

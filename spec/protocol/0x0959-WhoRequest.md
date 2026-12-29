@@ -27,6 +27,13 @@ Submits a parsed `/who` player search query consisting of `WhoFilter` predicates
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 
+## The words
+
+- The line is cut at blanks (`FUN_14018f570` with `" \t\r\n"`), but not inside `"`, and `\` takes the next character as it is `[code]`.
+- A word that starts with a number other than 0 is a `Level`: the number, or from it to the one after the first `-` if that is higher; the upper bound goes out one more `[code]`.
+- `0x140b29ff0` names the filter the next word is for: `level` (`LocalizedText` 0x5b86d, type 0), `race` (0x5b86c, 1), `path` (0x5b86b, 2), `class` (0x5b86a, 3), `zone` (0x5b869, 4), `guild` (0x5b868, 5), `player` (0x5b867, 6) and `faction` (0xbbf5f, 8). The factions are named by 0x20dbc (166, Dominion) and 0x72132 (167, Exiles) `[table]`.
+- Any other word is `FreeText` `[code]`. When `FUN_140647740` (not read) answers a keyword with 0x80070057, the keyword itself becomes one; any other failure posts a text on the system channel and sends nothing `[code]`.
+
 ## Confidence and open questions
 
 - Wire layout (`u32 filter_count`, `WhoFilter[filter_count]`, `u32 or_split_count`, `u32[or_split_count]` via `FUN_14007f1b0` / `FUN_14007f270`) and full `/who` parser (`FUN_140409b60` -> `FUN_140647c90`, keyword tables `0x140b29ff0`, `0x140b6fc60`, `0x140b6fc80`) are `[code][table]`-proven.
