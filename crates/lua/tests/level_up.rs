@@ -268,11 +268,14 @@ fn a_levels_unlocks_are_what_it_grants_the_players_class() {
 #[test]
 fn a_path_levels_rewards_are_unlocks() {
     use openstar_lua::path::{PathRewardRow, ScanBotProfileRow};
+    use openstar_lua::quest_log::{QuestData, QuestText};
     use openstar_lua::{Item2Row, ItemData, TitleRow};
     let reward = |id, path, level| PathRewardRow { id, object_id: 75, level: Some((path, level)), ..Default::default() };
     let rewards = vec![
         PathRewardRow { item: 30690, ..reward(39, 0, 10) },
         PathRewardRow { item: 30690, spell: 58860, title: 34, ..reward(99, 2, 10) },
+        // Made up: a quest's unlock goes before a title's.
+        PathRewardRow { quest: 8, title: 34, ..reward(98, 2, 9) },
         PathRewardRow { scanbot_profile: 3, ..reward(308, 2, 10) },
         PathRewardRow { title: 32, prerequisite: 19, ..reward(396, 2, 10) },
         PathRewardRow { title: 211, ..reward(397, 2, 2) },
@@ -280,10 +283,13 @@ fn a_path_levels_rewards_are_unlocks() {
         PathRewardRow { item: 30690, reward_type: 1, ..reward(400, 2, 10) },
         PathRewardRow { item: 30690, level: None, ..reward(406, 2, 10) },
     ];
+    let mut quests = QuestData::default();
+    quests.texts.insert(8, QuestText { title: "A Quest".into(), ..Default::default() });
     let title = |t: &str| TitleRow { title: t.into(), ..Default::default() };
     let types = [(36, "New Item!"), (37, "New Ability!"), (38, "New Title!"), (40, "New ScanBot!")];
     let units = Units::new(Formulas::from_rows([]))
         .with_path_rewards(rewards)
+        .with_quest_data(quests)
         .with_level_up_unlock_types(Some(types.map(|(id, t)| (id, t.to_string())).to_vec()))
         .with_prerequisites(prerequisites())
         .with_scanbot_profiles(HashMap::from([(3, ScanBotProfileRow::default())]))
@@ -314,6 +320,8 @@ fn a_path_levels_rewards_are_unlocks() {
     ];
     assert_eq!(list("GetUnlocksForLevel(10, 1, true)"), ten.join("|"));
     assert_eq!(list("GetUnlocksForLevel(10, 0, true)"), "");
+    let nine = format!("134217826,1,9,39,8,,A Quest,ClientSprites:UI_Temp_Quest|268435554,1,9,38,34,New Title!,The Scholar,{letter}");
+    assert_eq!(list("GetUnlocksForLevel(9, 1, true)"), nine);
     // The pending list goes by level, then id.
     list("GetUnlocksForLevel(10, 1)");
     list("GetUnlocksForLevel(2, 1)");

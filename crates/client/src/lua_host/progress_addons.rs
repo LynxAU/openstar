@@ -217,6 +217,11 @@ fn progress_natives_answer_as_the_real_client_did() {
         return n(6) .. ' ' .. n(33) .. ' ' .. n(35)";
     assert_eq!(run(&host, missions), "20 20 0");
 
+    // Tutorial 306, "C.R.E.D.D.", is not among them.
+    let tutorials = "local s, t = '', GameLib.GetAllTutorials() for _, t in ipairs(t) do
+            if t.id > 304 and t.id < 309 then s = s .. t.id .. ' ' .. t.title .. ', ' end end return s .. #t";
+    assert_eq!(run(&host, tutorials), "305 Welcome to Nursery Trading Post, 307 Account Inventory, 308 Adventure Medals, 207");
+
     let zone = "local e = require('QuestLib').GetAllEpisodes(true, true) local s = {}
         for _, e in ipairs(e) do s[e:GetId()] = e:GetZoneId() .. ' ' .. e:GetZoneName() end return s[303] .. ', ' .. s[454]";
     assert_eq!(run(&host, zone), "483 Deradune, 137 Whitevale");

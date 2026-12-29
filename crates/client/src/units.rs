@@ -3822,7 +3822,8 @@ fn chat_channel_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> Vec<opens
         .collect()
 }
 
-/// `Tutorial.tbl` with its `TutorialPage.tbl` rows in `page` order, the tutorial manager's tutorials (`tutorial`).
+/// `Tutorial.tbl` with its `TutorialPage.tbl` rows in `page` order, of which the tutorial manager takes its own
+/// (`openstar_lua::Units::with_tutorials`).
 fn tutorial_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> BTreeMap<u32, openstar_lua::tutorial::Tutorial> {
     let Some(t) = table(fs, TUTORIAL) else { return BTreeMap::new() };
     let names = [

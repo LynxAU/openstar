@@ -351,8 +351,10 @@ once the object's refresh (vtable `+0x30`) has bound one, which a button that sh
 constructor (`FUN_1403e1400`), drops the objects there are and builds them anew with no spell but Sprint's (5,
 `FUN_1403982a0(world, 1)`), so what was bound goes with the world `[code]`. In the real client on 2026-12-29 the commands 1 (the
 class's default attack), 19, 28 and 29 had none in one session and theirs in another, 20 and 21 in both. The refreshes of 20 and
-21 bind before they ask for a player, but the constructor does not bind them, and what runs those early is not read
-`[unproven]`.
+21 bind before they ask for a player, but neither the constructor nor the question itself (vtable `+0x80`, `FUN_1405c8450`: only
+a look at `+0x114`) binds them, and what runs those early is not found `[unproven]`. The default attack's own constructor
+(`FUN_14077dd90`, vtable `0x140b77a30`) binds the attack `FUN_140397740` gives when there is a player already, which there is not
+as the world is made.
 
 ### 5.3 The stock buttons `[table]`
 

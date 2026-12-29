@@ -337,6 +337,7 @@ Below is the master index of `GameFormula.tbl` rows read by the client rules doc
 | `1317` (`0x525`) | `Unit:IsCertainDeath` ("??" Skull) Threshold Parameters | `i0=4`, `f0=0.75`, `f1=10.0`, `f2=4.0`, `f3=4.0` | `FUN_14045b550`, `FUN_140654c00` |
 | `1323` (`0x52b`) | Rapid Transport Same-World Minimum Distance (m) | `f0=200.0` | `FUN_1404adfe0` |
 | `1324` (`0x52c`) | Universal Master Craftsman Circuit Overrides | `i0=2`, `i1=75`, `i2=3`, `i3=4` | `FUN_140591490` |
+| `1336` (`0x538`) | Tutorial left out of the manager's map | `i0=306` ("C.R.E.D.D.") | `FUN_140436fb0` |
 | `2359` (`0x937`) | Default Rallied / Scaled Item Level | `i0=90` | `FUN_140445320` |
 | `2365` (`0x93d`) | Multi-Path Unlock Service Token Cost | `i0=60` | `FUN_14056f550` |
 | `2366` (`0x93e`) | Multi-Path Swap Cooldown (s) & Service Token Bypass Cost | `i0=1800`, `i1=10` | `FUN_14056f650` |

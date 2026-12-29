@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{
     AnyMessage, RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, TutorialPopup,
 };
@@ -293,18 +293,20 @@ fn tutorial_anchor_info() {
 /// Units whose player is character 77 of level 3, with a tutorial for each thing that decides whether one shows.
 fn shown_units() -> Rc<Units> {
     let popup = |f: &dyn Fn(&mut Tutorial)| {
-        let mut t = Tutorial { category: 1, popup: Some("Look here".into()), anchor: 13, ..Default::default() };
+        let mut t = Tutorial { flags: 4, category: 1, popup: Some("Look here".into()), anchor: 13, ..Default::default() };
         f(&mut t);
         t
     };
     let tutorials = [
         (1, popup(&|_| {})),
-        (2, popup(&|t| (t.flags, t.popup, t.anchor) = (1, None, 18))),
-        (3, popup(&|t| (t.flags, t.category) = (2, 4))),
+        (2, popup(&|t| (t.flags, t.popup, t.anchor, t.pages) = (1, None, 18, vec![page(0, "Page")]))),
+        (3, popup(&|t| (t.flags, t.category) = (6, 4))),
         (4, popup(&|t| t.category = 4)),
         (5, popup(&|t| t.min_level = 4)),
     ];
-    let units = Units::new(Formulas::from_rows([])).with_tutorials(tutorials.into_iter().collect());
+    let layouts = vec![TutorialLayout { id: 3, form: "TutorialPrompt_Small".into(), flags: 0 }];
+    let units = Units::new(Formulas::from_rows([])).with_tutorial_layouts(layouts);
+    let units = units.with_tutorials(tutorials.into_iter().collect());
     units.insert(1, UnitState { kind: 20, level: 3, character: Some((1, 77)), ..Default::default() });
     units.set_player(Some(1));
     units.drain_ui_events();
@@ -316,6 +318,40 @@ fn popup(units: &Units, id: u32) -> Option<String> {
     let events = units.drain_ui_events();
     assert!(events.len() < 2);
     events.first().map(|e| format!("{}{:?}", e.name, e.args))
+}
+
+/// What the manager's constructor (`FUN_140436fb0`) takes of the tables: the tutorials with pages but for the one
+/// `GameFormula` 1336 names, and those of `flags & 4` with an anchor.
+#[test]
+fn the_manager_leaves_out_one_tutorial_and_those_with_nothing_to_show() {
+    let popup_text = Some("Look here".to_string());
+    let of = |flags, anchor, pages| Tutorial { flags, anchor, pages, popup: popup_text.clone(), ..Default::default() };
+    let tutorials = [
+        (306, of(3, 18, vec![page(0, "C.R.E.D.D.")])),
+        (307, of(3, 18, vec![page(0, "Account Inventory")])),
+        (308, of(0, 18, vec![TutorialPage { layout: 9, ..page(0, "No such layout") }])),
+        (290, of(0, 13, Vec::new())),
+        (62, of(4, 9, Vec::new())),
+        (61, Tutorial { popup: None, ..of(4, 9, Vec::new()) }),
+        (63, of(4, 18, Vec::new())),
+        (64, of(4, 73, Vec::new())),
+        (415, of(4, 0, Vec::new())),
+    ];
+    let formula = FormulaRow { ints: [306, 0, 0, 0, 0], ..Default::default() };
+    let layouts = vec![TutorialLayout { id: 3, form: "TutorialPrompt_Small".into(), flags: 0 }];
+    let units = Units::new(Formulas::from_rows([(1336, formula)])).with_tutorial_layouts(layouts);
+    let units = units.with_tutorials(tutorials.into_iter().collect());
+    units.insert(1, UnitState { kind: 20, level: 3, character: Some((1, 77)), ..Default::default() });
+    units.set_player(Some(1));
+    units.drain_ui_events();
+    let shown: Vec<u32> =
+        [306, 307, 308, 290, 62, 61, 63, 64, 415].into_iter().filter(|&id| popup(&units, id).is_some()).collect();
+    assert_eq!(shown, [307, 62]);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::new(units));
+    rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
+    let code = "require 'GameLib' local t = GameLib.GetAllTutorials() return #t, t[1].id, GameLib.GetTutorial(306)";
+    assert_eq!(eval(&rt, code), ["Integer(1)", "Integer(307)", "Nil"]);
 }
 
 #[test]

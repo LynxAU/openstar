@@ -2393,10 +2393,10 @@ impl UserData for LuaEpisode {
             let own = units(lua).is_some_and(|u| u.quests_of_episode(id).contains(&quest));
             Ok(own.then_some(crate::quest::LuaQuest(quest)))
         });
-        // FUN_14072e930: a table of the categories on a list of the episode's (`+0x38`, vtable `+0xd0`). The constructor
-        // (`FUN_140787970`) makes it empty and putting a quest on the episode (`FUN_140787bd0`) leaves it so; the real
-        // client gave an empty table for each of the 122 episodes asked, those with quests in the log among them
-        // (2026-12-29). PROVISIONAL: always empty, as the recompute (`FUN_140787d10`) was not read for it.
+        // FUN_14072e930: a table of the categories on a list of the episode's (`+0x38`, vtable `+0xd0`), which is always
+        // empty: the constructor (`FUN_140787970`) makes it so, and neither putting a quest on the episode
+        // (`FUN_140787bd0`) nor recomputing it (`FUN_140787d10`) touches it. The real client gave an empty table for each
+        // of the 122 episodes asked (2026-12-29).
         m.add_function("GetCategories", |lua, this: Value| episode_of(&this).map(|_| lua.create_table()).transpose());
         // FUN_14072ed60: the hub for the player's faction (vtable `+0x80`) when `QuestHub.tbl` has it, else nil.
         m.add_function("GetHub", |lua, this: Value| {

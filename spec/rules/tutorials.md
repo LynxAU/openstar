@@ -35,7 +35,7 @@ In this order, and nothing happens when one fails:
 1. There is a world and a local player.
 2. The ID is not in the viewed set (`mgr + 0x20`).
 3. It is not in the pending set of the player's character (`mgr + 0x40`, by the unit's `+0x1a8`).
-4. The manager holds the tutorial (`mgr + 0x00`, `Tutorial.tbl` with its pages).
+4. The manager holds the tutorial (`mgr + 0x08`, §5).
 5. `flags & 2`, or the bit `tutorialCategoryEnum` of the console variable `tutorial.visibilityFlags` (all on by default).
 6. The player's level is at least `requiredLevel`.
 7. `prerequisiteId` is 0 or passes for the player. The server sends the six class tutorials to everybody and leaves the
@@ -113,9 +113,19 @@ character ID (`"%I64d"`):
 A character with nothing pending is `<Character ID="77"/>`. So a player who has seen a tutorial does not see it again with a new
 character.
 
-`GetAllTutorials` and `GetTutorialsForCategory` (`FUN_140438080`) leave out tutorial 306 ("C.R.E.D.D.", category 0) in the real
-client (2026-12-29), so the C.R.E.D.D. window's Tutorial menu has none there. The lists
-themselves leave out only a tutorial with `flags & 8` and one without pages `[code]`, so 306 is not in the manager's map there
-(`+0x08`) or has no pages in it. Its rows of `Tutorial.tbl` (`flags` 3, level 0) and `TutorialPage.tbl` (370, 372, 373: pages 0 to
-2) have nothing that listed ones lack, so it is the code that fills the map, not read, that knows it `[unproven]`; Openstar
-still lists it.
+## 5. Which tutorials there are: `FUN_140436fb0` `[code][table]`
+
+The manager's constructor, run as the client starts, fills its map (`mgr + 0x08`):
+
+1. Each `TutorialPage.tbl` row whose `Tutorial.tbl` and `TutorialLayout.tbl` rows are there goes on its tutorial's list of
+   pages, which makes the tutorial's entry. The pages of the tutorial that `GameFormula` 1336 (`0x538`) `dataint0` names are
+   passed over: 306, "C.R.E.D.D.".
+2. Each list is then put in order (`FUN_14043a320`, not read; taken as by `page`, which the lists' titles bear out).
+3. Each `Tutorial.tbl` row with `flags & 4` that has no entry yet gets one without pages when its `tutorialAnchorId` is 1 to 72
+   and not 18 and it has a popup text (`FUN_140439fc0`).
+
+So 306 is in no list, cannot be asked for and is never raised, and the C.R.E.D.D. window's Tutorial menu has none (as in the real
+client on 2026-12-29, whose `GetAllTutorials` gives 207). Nor is any of the 27 others raised that have neither pages nor
+`flags & 4`, 290 and 356 among them, whoever asks for it.
+
+`GetAllTutorials` and `GetTutorialsForCategory` (`FUN_140438080`) list the entries with pages and without `flags & 8`, by ID.

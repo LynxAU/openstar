@@ -110,26 +110,28 @@ pub enum PathUnlock {
     ScanBotProfile = 4,
 }
 
-/// The icon of a title's and a scanbot profile's unlock.
+/// The icon of a title's and a scanbot profile's unlock, and of a quest's.
 const LETTER_ICON: &str = "ClientSprites:Icon_ItemMisc_letter_0001";
+const QUEST_ICON: &str = "ClientSprites:UI_Temp_Quest";
 
 impl PathUnlock {
     /// `FUN_1404b37e0` for each object `reward` gives: the level rewards of `PathReward.tbl` as unlocks, `index` being the
-    /// row's place in the table. Nothing for another type's reward or one whose `PathLevel.tbl` row is not there. The order
-    /// of a row's objects and that of a level's rows were checked against the real client on 2026-12-29 (item, spell,
-    /// title, then the next row's scanbot profile); no level reward gives a quest.
+    /// row's place in the table. Nothing for another type's reward or one whose `PathLevel.tbl` row is not there. In
+    /// the order `FUN_1404af8c0` adds them: item, spell, quest, title, scanbot profile, then the next row's. It leaves out an
+    /// object without its own row, which no shipped level reward has; none gives a quest either.
     pub(crate) fn unlocks(index: usize, reward: &PathRewardRow) -> Vec<LevelUpUnlockRow> {
         let Some((path, level)) = reward.level.filter(|_| reward.reward_type == 0) else { return Vec::new() };
         [
             (PathUnlock::Item, reward.item),
             (PathUnlock::Spell, reward.spell),
-            (PathUnlock::Title, reward.title),
             (PathUnlock::Quest, reward.quest),
+            (PathUnlock::Title, reward.title),
             (PathUnlock::ScanBotProfile, reward.scanbot_profile),
         ]
         .into_iter()
-        .filter(|&(_, value)| value != 0)
-        .map(|(kind, value)| LevelUpUnlockRow {
+        .enumerate()
+        .filter(|&(_, (_, value))| value != 0)
+        .map(|(at, (kind, value))| LevelUpUnlockRow {
             id: 1 << (30 - kind as u32) | reward.id,
             system: 1,
             level,
@@ -138,7 +140,7 @@ impl PathUnlock {
             value,
             path: Some(path),
             reward: Some(kind),
-            order: index as u32 * 5 + kind as u32,
+            order: (index * 5 + at) as u32,
             ..Default::default()
         })
         .collect()
@@ -157,8 +159,10 @@ impl PathUnlock {
                 (name, u.spells.icon(value).to_string())
             }
             PathUnlock::Title => (crate::character_title::title_text(lua, value), LETTER_ICON.to_string()),
-            // Not known: no shipped level reward gives a quest.
-            PathUnlock::Quest => Default::default(),
+            PathUnlock::Quest => {
+                let title = u.quest_data.texts.get(&value).map(|t| t.title.clone()).unwrap_or_default();
+                (title, QUEST_ICON.to_string())
+            }
             PathUnlock::ScanBotProfile => {
                 let name = u.scanbot_profiles.get(&value).map(|p| u.chat_text(p.name_text)).unwrap_or_default();
                 (name, LETTER_ICON.to_string())

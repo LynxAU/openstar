@@ -25,7 +25,7 @@
 //!
 //! **PROVISIONAL / not modelled:** the gadget's item and spell and the potion's item (`FUN_1405c7ad0`), so those two
 //! have neither `itemAbility` nor `splAbility`. The recalls 20 and 21 bind theirs before they ask for a player, and had
-//! them in the client in both. `FUN_1405b3270` does not bind them; what refreshed them is not traced, and here they are
+//! them in the client in both. Neither `FUN_1405b3270` nor vtable `+0x80` binds them; what refreshed them is not traced, and here they are
 //! bound when asked for.
 
 use mlua::{Lua, Table, Value};

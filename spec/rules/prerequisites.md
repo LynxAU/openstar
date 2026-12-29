@@ -236,11 +236,13 @@ level -1 unlock such as "+1 AMP Power" is listed at the levels that grant it.
 | `SpellLevel.tbl` rows of a class below 0x17, a level below 100 and a known spell (`FUN_1404b38e0`) | `0x80000000 \| ID` | 0 | `characterLevel` | 22 | `Spell4Base.localizedTextIdName` | `Spell4Base.icon` | `spell4Id` |
 
 The path rewards' kinds: 0 item (type 0x24, the item's icon), 1 spell (0x25, its base spell's icon), 2 title (0x26) and
-4 scanbot profile (0x28), both with `ClientSprites:Icon_ItemMisc_letter_0001`, and 3 quest (0x27). Each keeps the
+4 scanbot profile (0x28), both with `ClientSprites:Icon_ItemMisc_letter_0001`, and 3 quest (0x27, below). Each keeps the
 reward's `prerequisiteId` and path. Only a row of type 0 with a `PathLevel.tbl` row counts. A level's unlocks come out in the
-order they were added: by row, and a row's item, spell, title and scanbot profile in turn. A Dominion Scientist's 30 levels
+order they were added (`FUN_1404af8c0`): by row, and a row's item, spell, quest, title and scanbot profile in turn, each only when its
+own row is there. A Dominion Scientist's 30 levels
 gave these ids, texts, icons and order in the real client on 2026-12-29 (level 10: `0x40000063`, `0x20000063`, `0x10000063`,
-`0x04000134`). No shipped level reward gives a quest, so where one would stand and what its text is are not known.
+`0x04000134`). A quest's has its `localizedTextIdTitle` and
+`ClientSprites:UI_Temp_Quest`; no shipped level reward gives one, and all the objects they give have their rows.
 
 ### 4.1 What is remembered `[code][data]`
 

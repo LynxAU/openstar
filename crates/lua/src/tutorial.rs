@@ -38,8 +38,12 @@
 //! same ([`Units::tutorials_xml`], [`Units::load_tutorials_xml`]). The server is told nothing.
 //!
 //! **The tutorials** (manager `+0x08`, tutorial id to a record: the `Tutorial.tbl` row at `+0x00`, its pages from
-//! `+0x08`, a vector `GameLib.PlayTutorialSound` indexes by page). **PROVISIONAL:** the code that fills the map is not
-//! traced; here it holds every `Tutorial.tbl` row with its `TutorialPage.tbl` rows in `page` order.
+//! `+0x08`, a vector `GameLib.PlayTutorialSound` indexes by page). The constructor (`FUN_140436fb0`) fills the map
+//! ([`Units::with_tutorials`]): first with each `TutorialPage.tbl` row whose `Tutorial.tbl` and `TutorialLayout.tbl` rows are
+//! there, but for those of the tutorial `GameFormula` 1336 names (306, "C.R.E.D.D."), then with the tutorials without pages
+//! that have `flags & 4`, a popup text (`FUN_140439fc0`) and an anchor of 1 to 72 other than 18. So no other tutorial
+//! without pages is ever raised. **PROVISIONAL:** the pages' order, by `page` (`FUN_14043a320`, not read; the titles in the
+//! lists agree with the real client's).
 //! - `GetTutorialsForCategory(e)` (`FUN_1406fd270`) and `GetAllTutorials()` (`0x1406fd2a0`, category 31) both call
 //!   `FUN_140438080`: for each tutorial in id order whose category is `e` (any for 31), without `flags & 8` and
 //!   with a page, `{ id, title, tutorialCategoryEnum, viewed }`, the title being the first page's
@@ -153,9 +157,15 @@ pub struct Tutorial {
     pub pages: Vec<TutorialPage>,
 }
 
+/// The `GameFormula` row whose `dataint0` is the tutorial whose pages the manager leaves out (`FUN_140436fb0`, `0x538`).
+const LEFT_OUT_FORMULA: u32 = 1336;
+/// The anchors a tutorial without pages may have: 1 to this one, but for the one that stands for none.
+const LAST_ANCHOR: u32 = 72;
+const NO_ANCHOR: u32 = 18;
 /// `Tutorial.flags`.
 const FLAG_INSTANT: u32 = 1;
 const FLAG_FORCED: u32 = 2;
+const FLAG_NO_PAGE_ALERT: u32 = 4;
 
 /// The tutorials the client raises for the quests, the communicator and the dialog, by `Tutorial.tbl` id.
 pub(crate) mod raised {
@@ -280,8 +290,16 @@ impl Units {
         }
     }
 
-    /// The tutorials by id.
-    pub fn with_tutorials(mut self, tutorials: BTreeMap<u32, Tutorial>) -> Units {
+    /// The tutorials the manager holds (`FUN_140436fb0`, module docs), of all `Tutorial.tbl` rows by id with their pages. To
+    /// be called after [`with_tutorial_layouts`](Self::with_tutorial_layouts).
+    pub fn with_tutorials(mut self, mut tutorials: BTreeMap<u32, Tutorial>) -> Units {
+        let left_out = self.formulas().int(LEFT_OUT_FORMULA, 0, 0);
+        let layouts = &self.tutorial_layouts;
+        tutorials.retain(|&id, t| {
+            t.pages.retain(|p| id != left_out && layouts.iter().any(|l| l.id == p.layout));
+            let anchored = (1..=LAST_ANCHOR).contains(&t.anchor) && t.anchor != NO_ANCHOR;
+            !t.pages.is_empty() || t.flags & FLAG_NO_PAGE_ALERT != 0 && anchored && t.popup.is_some()
+        });
         self.tutorials = tutorials;
         self
     }
@@ -472,7 +490,7 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "IsTutorialNoPageAlert",
         lua.create_function(|lua, id: f64| {
             let id = id as i64 as u32;
-            Ok(units(lua).and_then(|u| u.tutorials.get(&id).map(|t| t.flags & 4 != 0)))
+            Ok(units(lua).and_then(|u| u.tutorials.get(&id).map(|t| t.flags & FLAG_NO_PAGE_ALERT != 0)))
         })?,
     )?;
     t.set(
