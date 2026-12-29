@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::{
-    AbilityBook, AbilityBookEntry, AbilityPoints, ActionSetTierRequest, AmpList, AnyMessage, CharacterInitialize,
-    RegisterWorldUnit, RequestActionSetChanges,
+    AbilityBook, AbilityBookEntry, AbilityPoints, ActionSet, ActionSetEntry, ActionSetTierRequest, AmpList, AnyMessage,
+    CharacterInitialize, ItemLocation, RegisterWorldUnit, RequestActionSetChanges, SpecChanged,
 };
 use openstar_lua::openstar_wire::{RegisterUnitEntries88, RegisterUnitEntries88Body, RegisterUnitEntries88Tag0};
 use openstar_lua::{
@@ -121,6 +121,67 @@ const NOTHING: &str = "MultiValue([Integer(0), Nil, Integer({})])";
 
 fn nothing(points: u32) -> String {
     NOTHING.replace("{}", &points.to_string())
+}
+
+/// A player on the second action set, with its own tiers and AMPs, changes worlds: the server sends the abilities of
+/// every spec again, but not which spec is the current one (0x025E and 0x0175 alone do), which the client keeps.
+#[test]
+fn a_world_change_keeps_the_current_spec() {
+    let (rt, units) = runtime();
+    let abilities = || {
+        let entry = |tier, spec_index| AbilityBookEntry { spell4_base_id: STRIKE, tier, spec_index };
+        units.apply(&AnyMessage::AbilityBook(AbilityBook { entries: vec![entry(1, 0), entry(3, 1)] }));
+        units.apply(&AnyMessage::AbilityPoints(AbilityPoints { available_points: 7, total_points: 10 }));
+        for (action_set_index, slot) in [(0, 0), (1, 2)] {
+            units.apply(&AnyMessage::ActionSet(ActionSet {
+                action_set_index,
+                set_flags: 1,
+                result: 1,
+                entries: vec![ActionSetEntry {
+                    shortcut_type: 4,
+                    location: ItemLocation { location: 4, slot },
+                    object_id: STRIKE,
+                }],
+            }));
+        }
+        units.apply(&AnyMessage::AmpList(AmpList { spec_index: 0, amp_ids: vec![] }));
+        units.apply(&AnyMessage::AmpList(AmpList { spec_index: 1, amp_ids: vec![10, 21] }));
+    };
+    let state = || {
+        let amps = "(function() local n = 0 for _, a in ipairs(A.GetEldanAugmentationData(A.GetCurrentSpec()).tAugments) do \
+            if a.eEldanAvailability == 3 then n = n + 1 end end return n end)()";
+        ask(
+            &rt,
+            &format!(
+                "A.GetCurrentSpec(), A.GetAbilityInfo(5001, 1).nCurrentTier, {amps}, L.GetCurrentActionSet()[1], \
+                 L.GetCurrentActionSet()[3], A.GetNumUnlockedSpecs(), G.GetAbilityPoints()"
+            ),
+        )
+    };
+    abilities();
+    units.apply(&AnyMessage::SpecChanged(SpecChanged { spec_index: 1, result: 0 }));
+    let before = state();
+    assert_eq!(
+        before,
+        "MultiValue([Integer(2), Integer(3), Integer(2), Integer(0), Integer(500), Integer(2), Integer(7)])"
+    );
+
+    units.change_world(382);
+    // The Ability Book is wiped (`FUN_1403baba0`), the spec is not.
+    assert_eq!(units.spec(), 1);
+    assert_eq!(units.abilities(), []);
+    units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: 1, entries_88: alive(), ..Default::default() }));
+    units.set_player(Some(1));
+    units.update(1, |u| {
+        u.level = 30;
+        u.class_id = CLASS;
+    });
+    assert_eq!(ask(&rt, "#A.GetAbilitiesList()"), "MultiValue([Integer(0)])");
+    abilities();
+    assert_eq!(state(), before);
+    // AMP 21 is still an unlocked one (0x025E's): a commit with it staged is not refused as locked.
+    units.apply(&AnyMessage::AmpList(AmpList { spec_index: 1, amp_ids: vec![] }));
+    assert_eq!(ask(&rt, "A.UpdateEldanAugmentationSpec(21)"), "MultiValue([Integer(1)])");
 }
 
 #[test]
