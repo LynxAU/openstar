@@ -410,7 +410,7 @@ Three distinct scale layers combine in `FUN_14047a940` and `FUN_1405b5070`:
 
 - **`Unit:GetRank()` (`FUN_1406569f0` / `FUN_14045ba60`)**: for `1 <= difficultyId <= 24`, returns `(difficultyId - 1) % 6` (or `5` if `> 24`):
   - `0 = Fodder`, `1 = Minion`, `2 = Standard`, `3 = Champion`, `4 = Superior`, `5 = Elite` (`Unit.CodeEnumRank`) `[code][lua]`.
-- **`Unit:GetEliteness()` (`FUN_140656960`)**: returns the record's `+0x2c`, which `FUN_1404852b0` sets to `clamp(floor((difficultyId - 1) / 6), 0, 3)` for a row with a `creature2DifficultyId` and leaves at 0 for one without:
+- **`Unit:GetEliteness()` (`FUN_140656960`)**: returns the record's `+0x2c`, which `FUN_1404852b0` sets to `clamp(floor((difficultyId - 1) / 6), 0, 3)` for a row with a `creature2DifficultyId`. A row without one (a bank terminal, a janitor) gives 4, checked against the real client on 2026-12-29:
   - `0 = Solo` (`ID 1..6`, `groupValue = 0`), `1 = Group` (`ID 7..12`, `groupValue = 5`), `2 = SmallRaid` (`ID 13..18`, `groupValue = 20`), `3 = LargeRaid` (`ID 19..24`, `groupValue = 40`) `[code][table][lua]`.
 - **`Unit:GetGroupValue()` (`FUN_140656a80`)**: returns `Creature2Difficulty.groupValue` (`+0x14`: `0`, `5`, `20`, or `40`), displayed as the `"5+"` / `"20+"` / `"40+"` badge on `TargetFrame.lua` and `Nameplates.lua` `[code][table][lua]`.
 - **`Unit:GetCreatureRisk()` (`FUN_140654ff0`)**: maps `Rank` `0..1 -> 1` (Low), `2..3 -> 2` (Medium), `4..5 -> 3` (High) `[code]`.

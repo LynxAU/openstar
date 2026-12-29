@@ -19,6 +19,8 @@
 //! `Unit:GetGuildName` (`FUN_140660bd0`) is the tag, nil when unset; `Unit:GetGuildType` (`FUN_140660c80`) the type,
 //! nil while 0. Kind 23 is not decoded by `openstar-wire`, so only players get theirs from 0x0262.
 
+use std::collections::HashMap;
+
 use mlua::{Lua, MultiValue, UserDataMethods, Value};
 use openstar_rules::creature::{effective_level, is_certain_death, player_power};
 use openstar_wire::{AnyMessage, RegisterUnitKindBody};
@@ -70,6 +72,9 @@ const KIND_NAMES: [&str; 37] = [
     "Lockbox",
 ];
 
+/// The class of a unit without one.
+const NO_CLASS: u32 = 0x17;
+
 /// Kinds `FUN_140458a40` does not name from the creature (they name themselves).
 const SELF_NAMED: [u32; 6] = [0x12, 0x14, 0x16, 0x17, 0x18, 0x1b];
 
@@ -97,8 +102,14 @@ impl Units {
         }
     }
 
-    /// The kind setup's identity fields (module docs).
-    pub(crate) fn set_identity(&self, u: &mut UnitState, body: &RegisterUnitKindBody) {
+    /// The same store with `Creature2DisplayInfo.tbl`'s `(raceId, sex)` by `ID`.
+    pub fn with_display_people(mut self, rows: HashMap<u32, (u32, u32)>) -> Units {
+        self.display_people = rows;
+        self
+    }
+
+    /// The kind setup's identity fields (module docs), of a unit that shows `display`.
+    pub(crate) fn set_identity(&self, u: &mut UnitState, display: u32, body: &RegisterUnitKindBody) {
         if let RegisterUnitKindBody::PlayerCandidate(b) = body {
             u.name = self.unit_name(&b.name_18.to_string_lossy(), None);
             u.race = b.race.into();
@@ -115,9 +126,11 @@ impl Units {
             u.guilds = b.words_58.clone();
             return;
         }
+        // Every other unit has no class (23). Its race and sex are those of the display the server picked for it
+        // (`Creature2DisplayInfo.raceId` / `sex`; checked against the real client on 2026-12-29).
+        u.class_id = NO_CLASS;
         let Some(creature) = self.creature_names.get(&u.creature_id).filter(|_| u.creature_id != 0) else { return };
-        u.race = 0;
-        u.sex = 2;
+        (u.race, u.sex) = self.display_people.get(&display).copied().unwrap_or((0, 2));
         if !SELF_NAMED.contains(&u.kind) {
             u.name = self.unit_name("", Some(creature));
         }
@@ -157,9 +170,10 @@ fn set_guild(u: &mut UnitState, name: &str, guild_type: u32) {
 /// `GetName`, `GetRaceId`, `GetClassId`, `GetGender`, `GetType`, `GetRank`, `IsRare`, `GetArchetype`,
 /// `GetTargetMarker`.
 pub(crate) fn add_identity_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
-    // FUN_140652a40: `unit + 0x178`, nil while unset, "" for a missing unit.
+    // FUN_140652a40: `unit + 0x178`, "" while unset (an NPC's; checked against the real client on 2026-12-29) and for a
+    // missing unit.
     m.add_method("GetTitle", |lua, this, ()| {
-        Ok(units(lua).map_or(Some(String::new()), |u| u.get(this.0).map_or(Some(String::new()), |s| s.title_text.clone())))
+        Ok(units(lua).and_then(|u| u.get(this.0).and_then(|s| s.title_text.clone())).unwrap_or_default())
     });
     // FUN_140652b00: the name while the title is 0, else the title text.
     m.add_method("GetTitleOrName", |lua, this, ()| {
@@ -173,12 +187,12 @@ pub(crate) fn add_identity_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
     // FUN_140649d30: the unit's id (`unit + 8`), nil for a missing unit.
     m.add_method("GetId", |lua, this, ()| Ok(units(lua).and_then(|u| u.get(this.0).map(|_| this.0))));
     // FUN_140652910: `unit + 0x90` (the guild tag), else `unit + 0xb0` (the creature's affiliation title,
-    // spec/rules/creature-presentation.md §3.4); nil when neither is set. For a missing unit it converts the empty
-    // string at `DAT_1409f446c` (**PROVISIONAL**: "" here; whether the conversion gives nil was not traced).
+    // spec/rules/creature-presentation.md §3.4); "" when neither is set (checked against the real client on 2026-12-29) and,
+    // from the empty string at `DAT_1409f446c`, for a missing unit.
     m.add_method("GetAffiliationName", |lua, this, ()| {
-        let Some(u) = units(lua) else { return Ok(Some(String::new())) };
-        let Some(s) = u.get(this.0) else { return Ok(Some(String::new())) };
-        Ok(s.guild_name.clone().or_else(|| u.creature_affiliations.get(&s.creature_id).cloned()))
+        let Some(u) = units(lua) else { return Ok(String::new()) };
+        let Some(s) = u.get(this.0) else { return Ok(String::new()) };
+        Ok(s.guild_name.clone().or_else(|| u.creature_affiliations.get(&s.creature_id).cloned()).unwrap_or_default())
     });
     m.add_method("GetGuildType", |lua, this, ()| {
         Ok(units(lua).and_then(|u| u.get(this.0).map(|s| s.guild_type)).filter(|&t| t != 0))

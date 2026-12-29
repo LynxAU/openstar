@@ -117,7 +117,7 @@ fn a_units_title_text_uses_the_name_format_with_the_unit() {
     rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
     rt.eval("t", "GameLib = require 'GameLib' P = GameLib.GetPlayerUnit() U2 = GameLib.GetUnitById(2)").unwrap();
     let read = "return P:GetTitle(), P:GetTitleOrName()";
-    assert_eq!(eval(&rt, read), r#"Nil String("Ana")"#);
+    assert_eq!(eval(&rt, read), r#"String("") String("Ana")"#);
     units.apply(&AnyMessage::UnitTitleUpdate(UnitTitleUpdate { unit_id: 1, title_id: 5 }));
     assert_eq!(eval(&rt, read), r#"String("Ana of Thayd") String("Ana of Thayd")"#);
     // A title without a row has empty text.
@@ -125,7 +125,7 @@ fn a_units_title_text_uses_the_name_format_with_the_unit() {
     assert_eq!(eval(&rt, read), r#"String("") String("")"#);
     // An unnamed unit does not take the title.
     units.apply(&AnyMessage::UnitTitleUpdate(UnitTitleUpdate { unit_id: 2, title_id: 5 }));
-    assert_eq!(eval(&rt, "return U2:GetTitle(), U2:GetTitleOrName()"), r#"Nil String("")"#);
+    assert_eq!(eval(&rt, "return U2:GetTitle(), U2:GetTitleOrName()"), r#"String("") String("")"#);
 }
 
 #[test]

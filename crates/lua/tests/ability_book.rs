@@ -160,6 +160,7 @@ fn the_amp_tables_outlive_a_world_change() {
         unit_id: 1,
         ..Default::default()
     }));
+    units.update(1, |u| u.class_id = 0);
     units.set_player(Some(1));
     assert_eq!(format!("{:?}", rt.eval("t", amps).unwrap()), before);
     assert_eq!(before, "MultiValue([Integer(2), Integer(2), Integer(4)])");
@@ -209,7 +210,7 @@ fn respec_runtime(level: u32) -> (LuaRuntime, Rc<Units>) {
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_amp_table(table));
     units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: 1, ..Default::default() }));
     units.set_player(Some(1));
-    units.update(1, |u| u.level = level);
+    units.update(1, |u| (u.level, u.class_id) = (level, 0));
     units.apply(&AnyMessage::AmpList(AmpList { spec_index: 0, amp_ids: vec![10, 11, 12, 13] }));
     // The registration's `UnitCreated`.
     units.drain_ui_events();

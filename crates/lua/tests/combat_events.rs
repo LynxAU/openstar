@@ -58,7 +58,7 @@ fn store() -> Rc<Units> {
         units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: id, ..Default::default() }));
     }
     for id in [PLAYER, OTHER_PLAYER] {
-        units.update(id, |u| u.kind = PLAYER_KIND);
+        units.update(id, |u| (u.kind, u.class_id) = (PLAYER_KIND, 0));
     }
     units.set_player(Some(PLAYER));
     units.drain_ui_events();

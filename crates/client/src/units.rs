@@ -44,6 +44,7 @@ const SPELL4_MODIFICATION: &str = "ClientData://DB/Spell4Modification.tbl";
 const SPELL4_EFFECT_MODIFICATION: &str = "ClientData://DB/Spell4EffectModification.tbl";
 const SPELL_LEVEL: &str = "ClientData://DB/SpellLevel.tbl";
 const SPELL4_TIER_REQUIREMENTS: &str = "ClientData://DB/Spell4TierRequirements.tbl";
+const DISPLAY_INFO: &str = "ClientData://DB/Creature2DisplayInfo.tbl";
 const XP_PER_LEVEL: &str = "ClientData://DB/XpPerLevel.tbl";
 const SPELL4_SERVICE_TOKEN_COST: &str = "ClientData://DB/Spell4ServiceTokenCost.tbl";
 const CREATURE2: &str = "ClientData://DB/Creature2.tbl";
@@ -386,6 +387,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut quest_pvp_prefix = String::new();
     let mut reward_factions = HashMap::new();
     let mut property_rows = HashMap::new();
+    let mut display_people = HashMap::new();
     let mut content_finder = openstar_lua::content_finder::ContentFinderData::default();
     let mut challenges = openstar_lua::challenge::ChallengeTables::default();
     let mut reward_rotations = openstar_lua::reward_rotation::RewardRotationTables::default();
@@ -470,6 +472,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 quest_pvp_prefix = text(openstar_lua::quest_log::QUEST_PVP_PREFIX_TEXT);
                 reward_factions = reward_faction_rows(fs, &text);
                 property_rows = unit_property_rows(fs, &text);
+                display_people = display_people_rows(fs);
                 content_finder = content_finder_tables(fs, &text);
                 challenges = challenge_tables(fs, &text);
                 reward_rotations = reward_rotation_tables(fs, &text);
@@ -760,6 +763,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             )
             .with_content_finder(content_finder)
             .with_property_rows(property_rows)
+            .with_display_people(display_people)
             .with_communicator(communicator)
             .with_dialog_data(dialog)
             .with_macro_icon_groups(fs.map(macro_icon_groups).unwrap_or_default())
@@ -5208,6 +5212,13 @@ fn quest_category_rows(
     let Some(t) = table(fs, QUEST_CATEGORY) else { return BTreeMap::new() };
     let Some([id, title, kind]) = columns(&t, QUEST_CATEGORY, ["ID", "localizedTextIdTitle", "questCategoryTypeEnum"])
     else {
+/// `Creature2DisplayInfo.tbl`: `(raceId, sex)` by `ID`.
+fn display_people_rows(fs: &FileSystem) -> HashMap<u32, (u32, u32)> {
+    let Some(t) = table(fs, DISPLAY_INFO) else { return HashMap::new() };
+    let Some([id, race, sex]) = columns(&t, DISPLAY_INFO, ["ID", "raceId", "sex"]) else { return HashMap::new() };
+    (0..t.row_count).map(|r| (t.u32(r, id), (t.u32(r, race), t.u32(r, sex)))).collect()
+}
+
         return BTreeMap::new();
     };
     (0..t.row_count)

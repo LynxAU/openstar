@@ -500,7 +500,7 @@ impl Units {
         set_dead(&mut u, no_health);
         let ui_flags = self.creatures.as_ref().and_then(|c| c.ui_flags(u.creature_id)).unwrap_or(0);
         set_ui_flags(&mut u, ui_flags);
-        self.set_identity(&mut u, &m.kind_body_08);
+        self.set_identity(&mut u, m.field_118, &m.kind_body_08);
         u.props = self.base_props(u.creature_id, u.kind, effective_level(u.level, u.scaled_level));
         // FUN_1400961d0 entries, applied by FUN_140466a90 after the base values.
         for p in &m.entries_a8 {

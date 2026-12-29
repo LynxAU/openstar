@@ -405,6 +405,8 @@ pub struct Units {
     vital_names: BTreeMap<u32, String>,
     /// The names each class gives its resource vitals, by class and vital ([`crate::unit_lib`]).
     pub(crate) class_vital_names: HashMap<u32, BTreeMap<u32, String>>,
+    /// `Creature2DisplayInfo.tbl`'s `(raceId, sex)` by `ID` ([`crate::unit_identity`]).
+    pub(crate) display_people: HashMap<u32, (u32, u32)>,
     /// `Class.tbl`'s `vitalEnumResource00..07` by class: the vital each class resource is.
     pub(crate) class_resources: HashMap<u32, [u32; crate::unit_lib::CLASS_RESOURCES]>,
     /// `Creature2.localizedTextIdName` of each creature, as text (empty when the row has none).
@@ -1392,6 +1394,7 @@ impl Units {
             resource_alerts: HashMap::new(),
             vital_names: BTreeMap::new(),
             class_vital_names: HashMap::new(),
+            display_people: HashMap::new(),
             class_resources: HashMap::new(),
             ui_texts: HashMap::new(),
             creature_names: HashMap::new(),

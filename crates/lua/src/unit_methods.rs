@@ -217,11 +217,11 @@ fn unit_properties(lua: &Lua, u: &Units, unit: u32) -> mlua::Result<Option<Table
     }
     let out = lua.create_table()?;
     for (&id, row) in &u.property_rows {
-        if row.name.is_empty() || row.flags & PROPERTY_SHOWN == 0 {
+        if row.enum_name.is_empty() || row.flags & PROPERTY_SHOWN == 0 {
             continue;
         }
         if let Some(t) = crate::unit_property::property_table(lua, u, unit, id)? {
-            out.set(row.name.as_str(), t)?;
+            out.set(row.enum_name.as_str(), t)?;
         }
     }
     Ok(Some(out))

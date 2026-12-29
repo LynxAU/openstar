@@ -73,10 +73,10 @@ fn a_premium_tier_of_255_is_stored_as_0_and_account_tier_updates_the_player() {
 fn a_creature_takes_its_creature2_name() {
     let (rt, units) = runtime();
     register(&units, 0x20, creature(100));
-    // No display info is resolved: race 0, sex 2, class 0 (module docs).
+    // No display info is resolved: race 0, sex 2; and a creature has no class.
     assert_eq!(
         identity(&rt, 0x20),
-        ["String(\"Bloodwing Swooper\")", "Integer(0)", "Integer(0)", "Integer(2)", "String(\"NonPlayer\")", "Integer(0)"]
+        ["String(\"Bloodwing Swooper\")", "Integer(0)", "Integer(23)", "Integer(2)", "String(\"NonPlayer\")", "Integer(0)"]
     );
     // A row with no name is "Unknown"; a creature the tables do not have keeps no name.
     register(&units, 0x21, creature(101));
