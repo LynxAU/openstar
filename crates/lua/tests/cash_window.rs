@@ -176,6 +176,23 @@ fn coins_follow_the_amounts() {
     assert_eq!(coins(&tree, "AltCashWindow"), [vec![0], vec![]]);
 }
 
+/// What the market's windows ask of the box a price is typed in.
+#[test]
+fn an_input_does_what_the_market_needs() {
+    let (rt, tree) = runtime_with_tree();
+    let set = "I = W:FindChild('Typed') local m = Money.new(1) m:SetAmount(70) I:SetAmount(m) \
+        I:SetTextColor('ffff0000') I:SetData({ nPrice = 7 }) I:SetTooltip('Price') I:Enable(true) \
+        return I:GetAmount():GetAmount(), I:GetData().nPrice, Money.is(I:GetAmount())";
+    assert_eq!(eval(&rt, set), ["Integer(70)", "Integer(7)", "Boolean(true)"]);
+    // Neither a script's amount nor a limit tells of a change, what is typed does and is held to the limit.
+    rt.eval("t", "I:SetAmountLimit(500) I:SetFocus()").unwrap();
+    rt.dispatch_ui_events();
+    assert_eq!(eval(&rt, "return New"), ["Nil"]);
+    tree.borrow_mut().text_input("9");
+    rt.dispatch_ui_events();
+    assert_eq!(eval(&rt, "return New, Old, I:GetAmount():GetAmount()"), ["Integer(500)", "Integer(70)", "Integer(500)"]);
+}
+
 /// A `CashInput` gives its amount as a `Game.Money`, and `AmountChanged` tells what the player types.
 #[test]
 fn an_input_is_typed_in() {
