@@ -84,10 +84,14 @@ fn tables() -> PrimalMatrixTables {
 }
 
 fn runtime(units: &Rc<Units>) -> LuaRuntime {
+    runtime_over(units, UiResources::empty())
+}
+
+fn runtime_over(units: &Rc<Units>, res: UiResources) -> LuaRuntime {
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(units));
     let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
-    let res = Rc::new(RefCell::new(UiResources::empty()));
+    let res = Rc::new(RefCell::new(res));
     rt.attach_ui(
         tree,
         res,
@@ -313,6 +317,22 @@ fn the_view_is_the_scripts_to_set() {
     assert_eq!(eval(&rt, view), "MultiValue([Integer(1), Integer(20), Integer(30)])");
     let bad = rt.eval("t", "return pcall(M.SetNodeButtonTemplate, M, 6, 0, 'x')").unwrap();
     assert!(format!("{bad:?}").contains("Invalid node type"), "{bad:?}");
+}
+
+#[test]
+fn the_link_and_path_pictures_are_the_second_argument() {
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_primal_matrix(sector_tables()));
+    let mut res = UiResources::empty();
+    let sprite = |name: &str| format!(r#"<Sprite Name="{name}"><Frame Texture="a.tga" x5="8" y5="8" Stretchy="1"/></Sprite>"#);
+    let sheet = format!("<Sprites>{}{}</Sprites>", sprite("Link"), sprite("Node_Pathfinding"));
+    res.sprites.load_sheet("PrimalMatrix", &sheet, &res.colors.clone()).unwrap();
+    let rt = runtime_over(&units, res);
+    let names = "return M:GetNodeConnectorSprite(), M:GetNodePathSprite()";
+    // The stock picture of an unlit link is not in this sheet.
+    rt.exec("Test", "s.lua", b"M = W:FindChild('Matrix')").unwrap();
+    assert_eq!(eval(&rt, names), r#"MultiValue([Nil, String("PrimalMatrix:Node_Pathfinding")])"#);
+    rt.exec("Test", "s.lua", b"M:SetNodeConnectorSprite(1, 'Link') M:SetNodePathSprite('Link')").unwrap();
+    assert_eq!(eval(&rt, names), r#"MultiValue([String("Link"), Nil])"#);
 }
 
 #[test]

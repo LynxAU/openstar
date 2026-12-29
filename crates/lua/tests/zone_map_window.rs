@@ -13,7 +13,7 @@ use openstar_lua::map_overlay::{HexGroupRow, LevelBandRow, MapOverlayTables, Nem
 use openstar_lua::openstar_rules::{Factions, Formulas};
 use openstar_lua::quest_log::{QuestData, RewardFaction};
 use openstar_lua::openstar_ui::zone_map::{MapPicture, ZoneMapData};
-use openstar_lua::openstar_wire::{AnyMessage, MapZoneExploreBitmap};
+use openstar_lua::openstar_wire::{AnyMessage, MapZoneExploreBitmap, ZoneMapUpdateHexGroup};
 use openstar_lua::{GameInfo, GameLib, LuaRuntime, UnitState, Units};
 
 struct Files(HashMap<String, String>);
@@ -451,6 +451,82 @@ fn level_bands_and_the_hexes_looks_and_counts_answer_the_scripts() {
     assert!(m.show_level_bands);
     assert_eq!(m.hex_sprites.active, ["Fill", "Edge1", "Edge2", "Edge3", "Edge4", "Edge5", "Edge6"]);
     assert_eq!(m.hex_sprites.inactive, ["", "Lit1", "Lit2", "Lit3", "Lit4", "Lit5", "Lit6"]);
+}
+
+#[test]
+fn lines_join_their_places_until_they_are_removed() {
+    let d = Drawn::new();
+    let (from, to) = (middle((1, 1)), middle((2, 2)));
+    // The second end stands 100 units higher, which the length counts.
+    d.rt.eval("t", &format!(
+        "A = M:AddLine({{x = {}, y = 0, z = {}}}, {{x = {}, y = 100, z = {}}}, 3, {{r = 1, g = 0, b = 0, a = 1}}, 'From', 'To') \
+         B = M:AddLine({{x = 0, y = 0, z = 0}}, {{x = 1, y = 0, z = 0}})",
+        from.0, from.1, to.0, to.1
+    )).unwrap();
+    assert_eq!(
+        eval(&d.rt, "local i = M:GetLineInfo(A.id) return B.id > A.id, i.id == A.id, i.fWidth, i.crLine.r, i.crLine.g, i.locTo.y, \
+            Vector3.Is(i.locFrom), select('#', M:AddLine('no', {})), select('#', M:GetLineInfo(0)), select('#', W:AddLine({}, {}))"),
+        "MultiValue([Boolean(true), Boolean(true), Integer(3), Integer(1), Integer(0), Integer(100), Boolean(true), \
+         Integer(0), Integer(0), Integer(0)])"
+    );
+    let lines = d.frame().lines;
+    let (l, arrow) = (&lines[0], d.frame().arrow.unwrap().0);
+    assert_eq!((lines.len(), l.width, l.ends.clone(), lines[1].width), (2, 3.0, ["From".into(), "To".into()], 0.0));
+    // The player stands at its first end; a pixel is 249.4 / 200 world units.
+    assert!((l.from.0 - arrow.0 as f32).abs() <= 1.0 && (l.from.1 - arrow.1 as f32).abs() <= 1.0, "{l:?} {arrow:?}");
+    let way = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2) + 100.0f32.powi(2)).sqrt();
+    assert!((l.length - way * 200.0 / 249.4153).abs() < 0.01, "{l:?}");
+    // They belong to the zone they were put on.
+    d.rt.eval("t", "M:SetLineColor(A.id, {r = 0, g = 1, b = 0, a = 1}) M:SetLineColor(B.id, nil) M:RemoveLine(B.id) M:SetZone(10)").unwrap();
+    assert!(d.frame().lines.is_empty());
+    d.rt.eval("t", "M:SetZone(7)").unwrap();
+    let lines = d.frame().lines;
+    assert_eq!((lines.len(), lines[0].color.g), (1, 1.0));
+    d.rt.eval("t", "M:RemoveAllLines()").unwrap();
+    assert!(d.frame().lines.is_empty());
+}
+
+#[test]
+fn the_map_tells_its_zones_continents_and_what_it_shows() {
+    let d = Drawn::new();
+    assert_eq!(
+        eval(&d.rt, "local z, c = M:GetAllZoneInfo(), M:GetContinents() return #z, z[1].id, z[2].id, #c, c[1], \
+            M:GetCurrentContinentIndex(), W:FindChild('Other'):GetCurrentContinentIndex(), select('#', W:GetAllZoneInfo())"),
+        "MultiValue([Integer(2), Integer(7), Integer(10), Integer(1), Integer(6), Integer(6), Integer(0), Integer(0)])"
+    );
+    // The art is there once the renderer has drawn it, and a change of the hexes keeps it.
+    let ready = || eval(&d.rt, "return M:IsZoneReady(), W:IsZoneReady()");
+    let no = "MultiValue([Boolean(false), Boolean(false)])";
+    assert_eq!(ready(), no);
+    d.frame().picture.unwrap().0.ready.set();
+    d.explore(&[5]);
+    d.frame();
+    assert_eq!(ready(), "MultiValue([Boolean(true), Boolean(false)])");
+    d.rt.eval("t", "M:SetZone(10)").unwrap();
+    assert_eq!(ready(), no);
+    d.rt.eval("t", "M:SetZone(7) A = M:IsShowLabelsOn() M:ShowLabels(true) M:SetLabelBackerSprite('Box') M:ShowPlayer(false)").unwrap();
+    assert_eq!(eval(&d.rt, "return A, M:IsShowLabelsOn(), M:IsShowPlayerOn(), W:IsShowLabelsOn()"),
+        "MultiValue([Boolean(false), Boolean(true), Boolean(false)])");
+    let m = d.frame();
+    assert_eq!((m.label_backer.as_str(), m.arrow), ("Box", None));
+    d.rt.eval("t", "M:ShowPlayer(true)").unwrap();
+    assert!(d.frame().arrow.is_some());
+}
+
+#[test]
+fn a_hex_groups_region_goes_on_its_own_zone() {
+    let d = Drawn::new();
+    d.rt.exec("Test", "g.lua", b"Apollo.RegisterEventHandler('ZoneMapUpdateHexGroup', 'On', {On = function(_, g) G = g end})").unwrap();
+    let m = ZoneMapUpdateHexGroup { hex_group_id: 2, visible: true, ..Default::default() };
+    d.units.apply(&AnyMessage::ZoneMapUpdateHexGroup(m));
+    d.rt.fire_unit_events();
+    // The group is zone 10's, the map shows 7. Entries that name no hex are left out.
+    d.rt.eval("t", "T = M:CreateOverlayType() M:AddRegion(T, 0, {{x = 9, y = 1}, 'no', {x = '1', y = 1}}, G) \
+        M:HighlightRegionsByType(T)").unwrap();
+    let lit = |d: &Drawn| d.frame().picture.unwrap().0.cells.iter().filter(|c| c[1] == 6).count();
+    assert_eq!((lit(&d), d.frame().marks.len()), (0, 0));
+    d.rt.eval("t", "M:SetZone(10)").unwrap();
+    assert_eq!((lit(&d), d.frame().marks.len()), (1, 1));
 }
 
 #[test]

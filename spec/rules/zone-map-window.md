@@ -20,8 +20,14 @@ client_functions:
   - FUN_1405286f0
   - FUN_140528bd0
   - FUN_140529ff0
+  - FUN_14052eaf0
+  - FUN_14052ebc0
+  - FUN_14052ec10
   - FUN_14052f370
   - FUN_14052f4e0
+  - FUN_14052f7b0
+  - FUN_14052fa00
+  - FUN_14052fa80
   - FUN_14052fc40
   - FUN_140530160
   - FUN_140530210
@@ -39,8 +45,14 @@ client_functions:
   - FUN_140535a60
   - FUN_1405366b0
   - FUN_1405367f0
+  - FUN_140536930
   - FUN_140536a50
   - FUN_140536c20
+  - FUN_140536f30
+  - FUN_1405372e0
+  - FUN_1405373c0
+  - FUN_140537500
+  - FUN_1405375a0
   - FUN_140770e90
   - FUN_140770fc0
   - FUN_1407711c0
@@ -86,12 +98,13 @@ of 1758 x 971 pixels.
 | `+0x520` | the player's position |
 | `+0x530` / `+0x534` / `+0x538` / `+0x53c` | show the labels (`ShowLabels`) / the player / the level bands' labels (`ShowLevelBandLabels`) / the points of interest (`TogglePOIs`). At first the player and the points show, the labels do not |
 | `+0x548` | a byte per hex; a point of interest needs its hex's to be set |
-| `+0x560` | the objects and regions of each zone, by zone id |
+| `+0x560` | the store of each zone's objects, regions and lines, by zone id. The constructor leaves it empty; `FUN_140538120` gives a zone's, made when it is not there yet |
 | `+0x580` | the number of overlay types, 5 before `CreateOverlayType` adds any |
+| `+0x584` | 2 once the loaded zone's art is there |
 | `+0x588` / `+0x590` / `+0x598` / `+0x5a8` | the textures: the zone's art, the zone's hexes, the palette, the overlay's hexes |
 | `+0x5c0` / `+0x5f0` | the sprites left and right of a continent, `sprMap_SuperMapEdgeLeft` and `sprMap_SuperMapEdgeRight` |
 | `+0x620` | the overlay's hexes are to be written again |
-| `+0x640` | the level bands (`MapZoneLevelBand.tbl` rows) by map zone, a multimap |
+| `+0x640` | the `MapZoneLevelBand.tbl` rows by the `mapZoneId` of their hex group, a multimap the constructor fills in table order |
 
 The first values are the constructor's (`FUN_140528bd0`). Setter names are matched by their use in the stock addon
 where the setter itself was not read.
@@ -107,7 +120,15 @@ where the setter itself was not read.
   table for an unknown continent.
 - `CanZoomZone()` (`FUN_140530160`): with a zone loaded, whether 2048, or 4096 in the SuperPanning mode, is more than the
   client rect's width or height.
-- `IsShowPlayerOn()` (`FUN_14052ec80`): `+0x534`.
+- `IsShowPlayerOn()` (`FUN_14052ec80`): `+0x534`. `ShowPlayer(bShow)` (`FUN_14052ec10`) sets it, without an event, until it
+  is worked out again (§1.3).
+- `IsShowLabelsOn()` (`FUN_14052ebc0`): `+0x530`. `SetLabelBackerSprite(strSprite)` (`FUN_140536930`): `+0x438`.
+- `IsZoneReady()` (`FUN_14052eaf0`): with a zone loaded, whether `+0x584` is 2; false for a window that is not a zone map.
+  In Openstar the art is loaded when the map is first drawn, so it is false until then.
+- `GetAllZoneInfo()` (`FUN_14052f7b0`): the tables of every zone without a parent, those that have none left out.
+- `GetContinents()` (`FUN_14052fa80`): the ids, in order, of the continents whose `flags` have bit 2, one with bit 0 as well
+  only when it holds the current world (slot `0x40`).
+- `GetCurrentContinentIndex()` (`FUN_14052fa00`): the id of the map's continent (`+0x4a8`), no index; 0 without one.
 - `GetRevealedHexCount()` (`FUN_140531c50`) and `GetNecessaryHexCount()` (`FUN_140531bf0`): the loaded zone's explored
   hexes and those that count, the two numbers of its slot `0xa8` ([map-zones.md](map-zones.md) §7); 0 without a zone.
 - `GetHexAtPoint(x, y)` (`FUN_140531050`): `{ x, y }`, the hex under the point (`FUN_14052ad50`), nil for a window that is
@@ -130,16 +151,17 @@ highlights them: what they look like is the overlay type's border and interior c
   `faction2Id` (vtable `+0x30`) is 0, Hostile. In the data many areas have two rows with the same text, for a
   faction under `Faction2` 971 and for one under 974 `[table]`.
 - `GetAllNemesisRegionInfo()` (`FUN_140530210`): a list of the same tables for the loaded zone, by the same conditions; an
-  empty one when none is left. **PROVISIONAL**: which rows a zone has comes from `FUN_140449a00` (how many) and
-  `FUN_140449890` (the n-th), not read; taken as those whose hex group is the zone's, in table order.
+  empty one when none is left. The shared index has a range for each zone (its 0x30-byte record of the manager's `+0x48`,
+  `+0x28..+0x2c`) in the list at the manager's `+0x70`, of `MapZoneNemesisRegion.tbl` row numbers (`FUN_140449a00` counts them,
+  `FUN_140449890` gives the n-th). **PROVISIONAL**: what puts them there (`FUN_140446360`) is not read; taken as the rows
+  whose hex group is the zone's, the only link between the two tables, in table order.
 - `GetLevelBandRegionInfo(idMapZone)` (`FUN_140530990`): a list of `{ id, hexGroupId }` from `+0x640`, empty for a zone
-  without any. `MapZoneLevelBand.tbl` has no rows in build 16042 `[data]`, so it always is. **PROVISIONAL**: the zone a band
-  is filed under is taken as its hex group's.
+  without any. `MapZoneLevelBand.tbl` has no rows in build 16042 `[data]`, so it always is.
 - `ShowLevelBandLabels(bShow)` (`FUN_14052ecd0`): `+0x538`, for the labels of §5.
 - `SetActiveHexSprite(strSprite)`, `SetInactiveHexSprite(strSprite)` (`FUN_1405366b0`, `FUN_1405367f0`) and
   `SetActiveHexEdgeSprite(nEdge, strSprite)`, `SetInactiveHexEdgeSprite(nEdge, strSprite)` (`FUN_140536a50`,
-  `FUN_140536c20`; edges 1 to 6, nothing for another) set a sprite in every zone's store of objects and regions
-  (`+0x568`): the fills at `+0x90` and `+0x200` of its tree node, the edges at `+0xc0` and `+0x230`, 0x30 apart.
+  `FUN_140536c20`; edges 1 to 6, nothing for another) set a sprite in each zone's store there is
+  by then (`+0x560`): the fills at the store's `+0x60` and `+0x1d0`, the edges at `+0x90` and `+0x200`, 0x30 apart.
   **PROVISIONAL**: nothing draws them: the paint of §5 has no step for them, and the hexes are the shader's (§3). What
   else could read them was not looked for.
 
@@ -276,6 +298,12 @@ The natives, with the names the stock addons give the arguments `[addons]`:
 An object or region belongs to one map zone, the loaded one unless its user data, the unit or `nWorldZoneId` names
 another, and shows only while that zone, or its continent in the Continent mode, is on the map.
 
+`AddRegion` goes by the user data first: a `Game.Challenges`' zone is that of `FUN_14052bab0`, a `Game.PublicEvent`'s or
+`Game.PublicEventObjective`'s that of `FUN_14052b980`, a `Game.HexGroups`' its row's `mapZoneId`. For any other, quests and
+missions among them, an `nWorldZoneId` that is not 0 asks the search of [map-zones.md](map-zones.md) §3 for the zone at the
+first hex, with the loaded zone as the hint, and without one, or when it finds none, it is the loaded zone. A type that is
+no number counts as 0; an entry of `tHexes` that is no table, or whose `x` or `y` is not a number, is left out.
+
 `tInfo` has `strIcon`, `crObject`, and for the map's edge `strIconEdge` and `crEdge`. A region's marker is its type's
 sprite, at `tIndicator`; the lit one while the region is highlighted.
 
@@ -306,10 +334,35 @@ wider than high such an object stops short of the side `[code]`. Openstar does t
 - `tInfo`'s keys are those of [minimap-window.md](minimap-window.md) §7 (`FUN_140770630`); what reads `tOptions`
   (`FUN_140770490`) was not seen. A missing colour is taken as
   white; no option is known for bit `0x40`.
-- A region's marker is 32 pixels square, starts visible and is not highlighted. `[capture]` The three Scientist missions'
+- A region's marker is 32 pixels square, starts visible and is not highlighted (its constructor is in `FUN_140772910`, not
+  read). `[capture]` The three Scientist missions'
   icons are 32 pixels square at the missions' indicators, and their hexes are not lit.
 
-Not read, and built from their names and the stock addons' calls: `RemoveObject`, `RemoveUnit`, `RemoveAllObjects`,
+### 6.1 Lines `[code]`
+
+A line (0xf0 bytes) belongs to the zone loaded when it was put on, in the store's map by id at `+0x330`. No stock addon has
+any.
+
+| Native | Effect |
+|--------|--------|
+| `AddLine(locFrom, locTo, fWidth, crLine, strSpriteFrom, strSpriteTo)` (`FUN_140536f30`) | puts one on and gives its table; nothing without both places. The id counts up over all maps (`DAT_140c8a07c`), a missing colour is white |
+| `RemoveLine(id)` (`FUN_1405372e0`), `RemoveAllLines()` (`FUN_140537500`) | of every zone |
+| `GetLineInfo(id)` (`FUN_1405373c0`) | its table (`FUN_140774a40`), of any zone's; nothing for an unknown id |
+| `SetLineColor(id, crLine)` (`FUN_1405375a0`) | nothing without a colour |
+
+`FUN_140773a90` draws those of a zone in the order of their ids. The ends are put on the map as objects are, but not held at
+its edge (`FUN_140771080`). Each line is the sprite `LineFill` in its colour, over a rect from (0, 0) to its length by its
+width, turned by the angle from the first end to the second and moved to the first: the way between the ends is the rect's
+upper edge, not its middle. The length is that of the way in the world, its height too, over the scale; the width is in
+pixels. Then, two depths higher, the sprites at the first and at the second end, by their hotspots, in white.
+
+**PROVISIONAL**: a line's table has the names `id`, `locFrom`, `locTo`, `fWidth` and `crLine`; `FUN_140774a40` is not read
+further, and Openstar gives the line's fields of that meaning, the places as `Vector3`. `GetLinesAt` (`FUN_140537710`, which
+leaves the work to `FUN_140774bf0`) and `GetAllLines` (`FUN_140537910`, `FUN_140775220`) are not built.
+
+### 6.2 Not read
+
+Built from their names and the stock addons' calls: `RemoveObject`, `RemoveUnit`, `RemoveAllObjects`,
 `RemoveAllRegions`, the `Remove`, `Show`, `Hide`, `Highlight` and `Unhighlight` natives `...ByType` and `...ByUserData`,
 `Get` / `SetObjectRadius`, `AddObjectByWorldLocId`, `GetObjectsAt` and `GetRegionsAt`.
 
@@ -361,7 +414,8 @@ order, those without a parent whose bounds hold the hex; the first whose `MapZon
 The wheel and the click of the Continent mode are built; the player indicator is worked out again in place of
 `FUN_140529f90`.
 
-Built: the art and the hexes in the modes 1 to 3, following the player, the continent's art with its sides, the objects, units and regions of §6, the points of
+Built: the art and the hexes in the modes 1 to 3, following the player, the continent's art with its sides, the objects, units,
+regions and lines of §6, the points of
 interest and their labels, and the player.
 
 **PROVISIONAL**
@@ -375,5 +429,5 @@ interest and their labels, and the player.
   the file, and what writes it is not read.
 - Any move of the player centres the map (§2.1).
 
-Not built: the lines, the level bands' labels (the table has no rows to draw or check them with), and dragging the map
-with the mouse. The hex sprites of §1.2 are only remembered.
+Not built: `GetLinesAt` and `GetAllLines`, the level bands' labels (the table has no rows to draw or check them with), and
+dragging the map with the mouse. The hex sprites of §1.2 are only remembered.

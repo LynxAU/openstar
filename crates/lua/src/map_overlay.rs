@@ -129,6 +129,11 @@ impl Units {
         self
     }
 
+    /// The map zone of a hex group (`FUN_140213040`, `mapZoneId`).
+    pub(crate) fn hex_group_zone(&self, group: u32) -> Option<u32> {
+        self.map_overlays.borrow().tables.hex_groups.get(&group).map(|g| g.map_zone)
+    }
+
     /// Applies `msg` if it is one of the messages above; returns whether it was.
     pub(crate) fn apply_map_overlay(&self, msg: &AnyMessage) -> bool {
         match msg {
@@ -248,8 +253,9 @@ pub(crate) fn nemesis_region(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> 
 }
 
 /// `ZoneMapWindow:GetAllNemesisRegionInfo` (`FUN_140530210`): the regions of map zone `zone` ([`nemesis_region_table`]),
-/// nothing at all without a player's faction object. **PROVISIONAL**: which regions a zone has, and their order, is in
-/// `FUN_140449a00` and `FUN_140449890`, not read; taken as those whose hex group is the zone's, in table order.
+/// nothing at all without a player's faction object. The client goes through a list of row numbers the shared zone index
+/// keeps for each zone (`FUN_140449a00`, `FUN_140449890`). **PROVISIONAL**: `FUN_140446360`, which makes that list, is not
+/// read; taken as the rows whose hex group is the zone's, the only link between the two tables, in table order.
 pub(crate) fn nemesis_regions(lua: &Lua, zone: u32) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua).filter(|u| u.player_faction_object().is_some()) else { return Ok(None) };
     let rows: Vec<_> = {
@@ -266,8 +272,8 @@ pub(crate) fn nemesis_regions(lua: &Lua, zone: u32) -> mlua::Result<Option<Table
 }
 
 /// `ZoneMapWindow:GetLevelBandRegionInfo` (`FUN_140530990`): `{ id, hexGroupId }` of each level band of map zone `zone`,
-/// from the window's multimap by zone (`+0x640`). **PROVISIONAL**: what fills that is not read; taken as the zone of the
-/// band's hex group, in table order.
+/// from the window's multimap (`+0x640`), which the constructor (`FUN_140528bd0`) fills by the zone of each band's hex group
+/// in table order.
 pub(crate) fn level_bands(lua: &Lua, zone: u32) -> mlua::Result<Table> {
     let list = lua.create_table()?;
     let Some(u) = units(lua) else { return Ok(list) };

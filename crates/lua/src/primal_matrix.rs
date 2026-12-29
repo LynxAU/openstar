@@ -323,6 +323,25 @@ pub(crate) fn add_graph_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })
         .map(drop)
     });
+    // FUN_1406ead80 / FUN_1406eaf60: `(unused, strSprite)`: the client reads the sprite from the second argument and does
+    // not look at the first. FUN_1406eae90 / FUN_1406eb070: its name, nil for one that is not loaded.
+    type Picture = fn(&mut MatrixData) -> &mut String;
+    let pictures: [(&str, &str, Picture); 2] = [
+        ("SetNodeConnectorSprite", "GetNodeConnectorSprite", |m| &mut m.connector_sprite),
+        ("SetNodePathSprite", "GetNodePathSprite", |m| &mut m.path_sprite),
+    ];
+    for (setter, getter, picture) in pictures {
+        m.add_method(setter, move |lua, this, args: Variadic<Value>| {
+            let name = crate::zone_map_marks::string_arg(args.get(1));
+            graph(lua, this.0, |m| *picture(m) = name).map(drop)
+        });
+        m.add_method(getter, move |lua, this, _args: Variadic<Value>| {
+            let name = graph(lua, this.0, |m| picture(m).clone())?;
+            let ui = crate::window::ui(lua)?;
+            let res = ui.res.borrow();
+            Ok(name.filter(|n| res.sprites.get(n).is_some()))
+        });
+    }
     // FUN_1406ea2b0: the hex under a point of the window, `{ nX, nY }`.
     m.add_method("GetMousePointToHexCoord", |lua, this, args: Variadic<Value>| {
         let (rect, inset) = client(lua, this.0)?;

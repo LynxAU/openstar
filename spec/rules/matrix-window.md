@@ -32,6 +32,10 @@ client_functions:
   - FUN_1406e9c80
   - FUN_1406e9f80
   - FUN_1406ea2b0
+  - FUN_1406ead80
+  - FUN_1406eae90
+  - FUN_1406eaf60
+  - FUN_1406eb070
 ---
 
 # The matrix window
@@ -174,8 +178,21 @@ All picture names in §4 to §6 are the `PrimalMatrix` sheet's.
 The rank colours are filled in when the client starts, from three of a row of plain colours: `DAT_140c53e70` from
 `DAT_140c77820` = (0, 1, 0, 1) and `DAT_140c53f30` from `DAT_140c77810` = (1, 0, 0, 1). The fourth number is the alpha: the
 window outline of `FUN_1400cf460` halves it in the same colours `[code]`. So the rank is green, and one that costs too much
-is red. `DAT_140c53ff0` is from `DAT_140c777f0`, the grey (0.5, 0.5, 0.5, 1) (`0x1401a4017`). **PROVISIONAL**: that the
-first number is red, which only tells the second colour from blue.
+is red. `DAT_140c53ff0` is from `DAT_140c777f0`, the grey (0.5, 0.5, 0.5, 1).
+
+One initializer copies that row from constants `[code]`:
+
+| Colour | Value | From, stored at |
+|---|---|---|
+| `DAT_140c777e0` | (0.25, 0.25, 0.25, 1) | `0x140b7afd0`, `0x1401a4025` |
+| `DAT_140c777f0` | (0.5, 0.5, 0.5, 1) | `0x140b7b0c0`, `0x1401a4017` |
+| `DAT_140c77800` | (0.75, 0.75, 0.75, 1) | `0x140b7b180`, `0x1401a4041` |
+| `DAT_140c77810` | (1, 0, 0, 1), red | `0x140b7ad50`, `0x1401a4033` |
+| `DAT_140c77820` | (0, 1, 0, 1), green | `0x140b7aee0`, `0x1401a40a6` |
+| `DAT_140c77830` | (0, 0, 1, 1), blue | `0x140b7b1c0`, `0x1401a4091` |
+
+The first number of the client's colours is the red: the zone map's palette has (0.35, 1, 1, 1) (`0x140b7b230`) for the edge
+that a screenshot shows as 89, 255, 255 `[capture]` ([zone-map-window.md](zone-map-window.md) §3.3).
 
 ## 7. Ranks and states `[code]`
 
@@ -237,10 +254,12 @@ The natives:
 | `SetZoom(zoom)` (`FUN_1406ea630`), `ResetZoom()` (`FUN_1406ea6f0`) | the zoom at once, within the limits (`FUN_1406e47a0`), or 1; the pan stays |
 | `GetPan` (`FUN_1406ea730`), `SetPan(x, y)` (`FUN_1406ea9b0`) | `{ nX, nY }`, `+0x450` and `+0x454`; `FUN_1406e4880` with the two |
 | `GetMousePointToHexCoord(x, y)` (`FUN_1406ea2b0`) | `{ nX, nY }`, the three hex axes rounded and the one furthest off worked out from the others (`FUN_1406df8a0`) |
-| `GetPointToHexCoord(x, y)` (`FUN_1406e9f80`) | `{ nX, nY }`. `FUN_1406df8a0` takes a point's opposite, as `GetMousePointToHexCoord` gives it (the origin less the mouse); this native gives it the point itself, over the zoom and without the origin, so the hex is the one across the origin |
+| `GetPointToHexCoord(x, y)` (`FUN_1406e9f80`) | `{ nX, nY }`. `FUN_1406df8a0(point, zoom)` rounds the three axes of the point (a half up) and gives the hex with both signs turned, so it wants a point's opposite, as `GetMousePointToHexCoord` gives it (the origin less the mouse); this native gives it the point itself, over the zoom and without the origin, so the hex is the one across the origin |
 | `GetHexCoordToPoint(x, y)` (`FUN_1406e9c80`) | `{ nX, nY }`, the hex's centre in graph space (§2), without zoom or origin; the arguments rounded down (`FUN_1400f26a0`) |
 | `GetNodeAtHexCoord(x, y)` (`FUN_1406e99b0`) | the node's table with the window's own rank, or nil; the arguments rounded down |
 | `SetNodeButtonTemplate(type, state, sprite)` (`FUN_1406eaad0`) | an error "Invalid node type" above 5 or "Invalid node state" above 3; one left out counts as 6 or 4 |
+| `SetNodeConnectorSprite(unused, sprite)` (`FUN_1406ead80`), `SetNodePathSprite(unused, sprite)` (`FUN_1406eaf60`) | the picture of a link that is not lit (`+0x538`) and that of a highlighted node (`+0xa20`). Both read the sprite from the second argument and never look at the first |
+| `GetNodeConnectorSprite()` (`FUN_1406eae90`), `GetNodePathSprite()` (`FUN_1406eb070`) | the name of that sprite (its `+0x20`), nil when none is loaded. **PROVISIONAL**: Openstar gives the name it was set by |
 | `HighlightRewardNodes(type, id)` / `UnhighlightRewardNodes()` (`FUN_1406ed970` / `FUN_1406eda20`) | the nodes with that reward for the player's class (`FUN_1406e6ed0`): any for AbilityPoint (2) and AMPPoint (3), the one with that object for 1, 4 and 5, none for other types; none at all |
 | `AttachWindowToNode(id, window)` / `DetachWindowFromNode(id)` (`FUN_1406ed830` / `FUN_1406ed8e0`) | the node's window, one each, moved with `FUN_1400cc900` to the node's centre plus the pan, cut to whole numbers and without the zoom, now and whenever the pan changes (`FUN_1406e52a0`, `FUN_1406e4880`); no window (`FUN_1406e5380`) |
 

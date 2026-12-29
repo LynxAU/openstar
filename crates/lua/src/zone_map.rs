@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use mlua::{Lua, MultiValue, UserDataMethods, Value, Variadic};
 use openstar_ui::geom::Rect;
-use openstar_ui::zone_map::{HexSprites, HexState, MapPicture, MapPoint, MAP_SIZE};
+use openstar_ui::zone_map::{ArtReady, HexSprites, HexState, MapPicture, MapPoint, MAP_SIZE};
 use openstar_ui::WindowId;
 
 use crate::map_zone::{hex_at, hex_corner, hex_middle, zone_edges, MapZoneRow};
@@ -138,9 +138,12 @@ fn update_map(lua: &Lua, u: &Units, id: WindowId) -> mlua::Result<()> {
     let mode = window::zone_map_int(lua, id, "zone_map_mode", 3)?;
     let view = window::zone_map_view(lua, id)?;
     let (mut picture, mut continent, mut points, mut arrow) = (None, None, Vec::new(), None);
-    let marks = match shown_area(lua, id)? {
-        Some(s) => with_state(lua, id, |m| m.marks.drawn(&s.area, |unit| u.unit_position(unit), |z| s.zones.contains(&z)))?,
-        None => Vec::new(),
+    let (marks, lines) = match shown_area(lua, id)? {
+        Some(s) => with_state(lua, id, |m| {
+            let shows = |z| s.zones.contains(&z);
+            (m.marks.drawn(&s.area, |unit| u.unit_position(unit), shows), m.marks.lines_drawn(&s.area, shows))
+        })?,
+        None => Default::default(),
     };
     if let Some((row, client)) = &view {
         let rect = |[l, t, r, b]: [i32; 4]| Rect::new(l as f32, t as f32, r as f32, b as f32);
@@ -181,6 +184,7 @@ fn update_map(lua: &Lua, u: &Units, id: WindowId) -> mlua::Result<()> {
     let host = ui(lua)?;
     if let Some(m) = host.tree.borrow_mut().get_mut(id).and_then(|w| w.zone_map.as_mut()) {
         (m.picture, m.continent, m.points, m.arrow, m.marks) = (picture, continent, points, arrow, marks);
+        m.lines = lines;
     }
     Ok(())
 }
@@ -206,7 +210,8 @@ fn zone_picture(lua: &Lua, u: &Units, id: WindowId, row: &MapZoneRow) -> mlua::R
         if let Some(p) = s.picture.as_ref().filter(|p| (p.zone, p.explored, p.overlay) == (row.id, explored, s.marks.version)) {
             return p.picture.clone();
         }
-        let picture = Arc::new(make_picture(u, row, &s.marks));
+        let ready = s.picture.as_ref().filter(|p| p.zone == row.id).map(|p| p.picture.ready.clone());
+        let picture = Arc::new(make_picture(u, row, &s.marks, ready.unwrap_or_default()));
         s.picture = Some(Picture { zone: row.id, explored, overlay: s.marks.version, picture: picture.clone() });
         picture
     })
@@ -214,7 +219,7 @@ fn zone_picture(lua: &Lua, u: &Units, id: WindowId, row: &MapZoneRow) -> mlua::R
 
 /// The art and the hexes of `row`: `FUN_14052d5c0` and `FUN_14052d8a0` for the cells, the constants of
 /// `FUN_14052db00` for where the art lies in the world.
-fn make_picture(u: &Units, row: &MapZoneRow, marks: &Marks) -> MapPicture {
+fn make_picture(u: &Units, row: &MapZoneRow, marks: &Marks, ready: ArtReady) -> MapPicture {
     let overlay = marks.overlay_cells(row.id);
     let bounds @ [x0, y0, x1, y1] = row.bounds();
     let mut cells = Vec::with_capacity(((x1 - x0).max(0) * (y1 - y0).max(0)) as usize);
@@ -234,6 +239,7 @@ fn make_picture(u: &Units, row: &MapZoneRow, marks: &Marks) -> MapPicture {
     let margin = |size: i32| (2048 - size) as f32 * 0.5 * scale;
     MapPicture {
         art: format!("UI/Maps/{}/UI_CRB_Revealed.tex", row.folder).into(),
+        ready,
         bounds,
         scale,
         origin: [west - margin(w), north - margin(h)],
@@ -326,6 +332,49 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("SetPlayerArrowSprite", |lua, this, sprite: Option<String>| {
         set(lua, this.0, |m| m.arrow_sprite = sprite.unwrap_or_default())
     });
+    // FUN_14052ebc0: `+0x530`.
+    m.add_method("IsShowLabelsOn", |lua, this, _args: Variadic<Value>| {
+        let on = window::read(lua, this.0, |w| w.zone_map.as_ref().map(|m| m.show_labels))?.flatten();
+        Ok(on.map(Value::Boolean).into_iter().collect::<MultiValue>())
+    });
+    // FUN_140536930: `+0x438`.
+    m.add_method("SetLabelBackerSprite", |lua, this, args: Variadic<Value>| {
+        set(lua, this.0, |m| m.label_backer = string_arg(args.first()))
+    });
+    // FUN_14052ec10: `+0x534`, until the map works it out again; no event tells of it.
+    m.add_method("ShowPlayer", |lua, this, args: Variadic<Value>| {
+        let off = matches!(args.first(), None | Some(Value::Nil | Value::Boolean(false)));
+        with_state(lua, this.0, |s| s.player_off = off)
+    });
+    // FUN_14052eaf0: whether the loaded zone's art is there (`+0x584` is 2), false for another window. The client loads
+    // the art with the zone; here it is there once the map has been drawn with it, so never without a renderer.
+    m.add_method("IsZoneReady", |lua, this, _args: Variadic<Value>| {
+        let Some(row) = window::zone_map_row(lua, this.0)? else { return Ok(false) };
+        with_state(lua, this.0, |s| s.picture.as_ref().is_some_and(|p| p.zone == row.id && p.picture.ready.get()))
+    });
+    // FUN_14052f7b0.
+    m.add_method("GetAllZoneInfo", |lua, this, _args: Variadic<Value>| {
+        if !window::is_zone_map(lua, this.0)? {
+            return Ok(MultiValue::new());
+        }
+        Ok(maybe(Some(crate::map_zone::all_zone_tables(lua)?)))
+    });
+    // FUN_14052fa80: the ids of the continents that have a map.
+    m.add_method("GetContinents", |lua, this, _args: Variadic<Value>| {
+        let Some(u) = units(lua).filter(|_| window::is_zone_map(lua, this.0).unwrap_or(false)) else {
+            return Ok(MultiValue::new());
+        };
+        Ok(maybe(Some(lua.create_sequence_from(u.map_zones().listed_continents(world(lua)))?)))
+    });
+    // FUN_14052fa00: not an index, the id of the map's continent (`+0x4a8`), 0 without one.
+    m.add_method("GetCurrentContinentIndex", |lua, this, _args: Variadic<Value>| {
+        if !window::is_zone_map(lua, this.0)? {
+            return Ok(MultiValue::new());
+        }
+        let row = window::zone_map_row(lua, this.0)?.zip(units(lua));
+        let id = row.and_then(|(r, u)| u.map_zones().continent(r.continent).map(|c| c.id)).unwrap_or(0);
+        Ok(MultiValue::from_vec(vec![Value::Integer(id.into())]))
+    });
     // FUN_14052f370: the zone's table, as `GetContinentZoneInfo` lists it; the loaded zone's without an id or with a
     // negative one.
     m.add_method("GetZoneInfo", |lua, this, args: Variadic<Value>| {
@@ -366,16 +415,17 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("IsShowPlayerOn", |lua, this, _args: Variadic<Value>| with_state(lua, this.0, |s| !s.player_off));
 }
 
+/// The first argument as an id, read only when it is given and not nil, and then checked (`FUN_140056d60`).
+pub(crate) fn id_arg(args: &[Value], name: &str) -> mlua::Result<u32> {
+    match args.first() {
+        None | Some(Value::Nil) => Ok(0),
+        Some(v) => crate::chat::check_integer(v, 1, name).map(|n| n as u32),
+    }
+}
+
 /// The natives about the map's hexes, its nemesis regions and its level bands. Each gives nothing for a window that is
 /// not a zone map (`FUN_14052e9b0`).
 fn add_hex_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
-    /// An id read only when it is given and not nil, and then checked (`FUN_140056d60`).
-    fn id_arg(args: &[Value], name: &str) -> mlua::Result<u32> {
-        match args.first() {
-            None | Some(Value::Nil) => Ok(0),
-            Some(v) => crate::chat::check_integer(v, 1, name).map(|n| n as u32),
-        }
-    }
     /// The loaded zone's id.
     fn loaded(lua: &Lua, id: WindowId) -> mlua::Result<Option<u32>> {
         Ok(window::zone_map_row(lua, id)?.map(|z| z.id))

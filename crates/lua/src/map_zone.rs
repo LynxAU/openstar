@@ -380,6 +380,15 @@ impl MapZones {
         self.rows().filter(move |z| listed && z.continent == continent)
     }
 
+    /// The continents `ZoneMapWindow:GetContinents` (`FUN_14052fa80`) lists, by id: those with `flags` bit 2, and one with
+    /// bit 0 as well only when it holds `world` (slot `0x40`).
+    pub(crate) fn listed_continents(&self, world: u32) -> Vec<u32> {
+        let listed = |c: &&MapContinentRow| c.flags & 4 != 0 && (c.flags & 1 == 0 || self.continent_holds(c.id, world));
+        let mut ids: Vec<u32> = self.continent_rows.iter().filter(listed).map(|c| c.id).collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Whether `FUN_14052ed60` builds a table for the zone: its continent exists with `flags` bit 0 clear.
     pub fn shown(&self, zone: &MapZoneRow) -> bool {
         self.continents.get(&zone.continent).is_some_and(|f| f & 1 == 0)
@@ -704,6 +713,17 @@ pub(crate) fn continent_zone_tables(lua: &Lua, continent: u32) -> mlua::Result<T
         for (i, z) in zones.continent_zones(continent).enumerate() {
             out.raw_set(i + 1, zone_table(lua, zones, z)?)?;
         }
+    }
+    Ok(out)
+}
+
+/// `ZoneMapWindow:GetAllZoneInfo` (`FUN_14052f7b0`): the tables of every zone without a parent that has one (§4).
+pub(crate) fn all_zone_tables(lua: &Lua) -> mlua::Result<Table> {
+    let out = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(out) };
+    let zones = u.map_zones();
+    for z in zones.rows().filter(|z| z.parent == 0 && zones.shown(z)) {
+        out.raw_push(zone_table(lua, zones, z)?)?;
     }
     Ok(out)
 }

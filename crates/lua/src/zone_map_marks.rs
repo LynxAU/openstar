@@ -7,16 +7,18 @@
 //! A `MiniMapWindow` has the same objects in one store of its own (`+0x400`), with natives of the same names
 //! ([`crate::mini_map`]).
 
-use mlua::{Lua, Table, UserDataMethods, Value, Variadic};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use mlua::{Lua, MultiValue, Table, UserDataMethods, Value, Variadic};
 use openstar_ui::mini_map::{held_in_rect, EDGE_MARGIN};
-use openstar_ui::zone_map::{HexColors, MapMark, OVERLAY_DEFAULT};
+use openstar_ui::zone_map::{HexColors, MapLine, MapMark, OVERLAY_DEFAULT};
 use openstar_ui::{Color, WindowId};
 
 use crate::map_zone::{hex_at, MapZoneRow};
 use crate::stored::Stored;
 use crate::unit::{units, Units};
 use crate::window::{self, color_arg, int_arg, ui, Wnd};
-use crate::zone_map::{with_state, world, Area};
+use crate::zone_map::{id_arg, with_state, world, Area};
 
 /// The overlay types a map starts with (`+0x580`).
 const FIRST_TYPES: usize = 5;
@@ -94,8 +96,26 @@ struct Region {
     lit: bool,
 }
 
+/// A line between two places (0xf0 bytes).
+struct Line {
+    /// `+0x00`, counted over all maps (`DAT_140c8a07c`).
+    id: u32,
+    zone: u32,
+    /// `+0x10` and `+0x20`.
+    from: [f32; 3],
+    to: [f32; 3],
+    /// `+0x30`, in pixels.
+    width: f32,
+    /// `+0x40`.
+    color: Color,
+    /// The sprites at its ends (`+0x80`, `+0xb0`).
+    ends: [String; 2],
+}
+
 /// What a map holds.
 pub(crate) struct Marks {
+    /// By zone in the client (each store's `+0x330`), by id in each.
+    lines: Vec<Line>,
     types: Vec<OverlayType>,
     objects: Vec<MapObject>,
     regions: Vec<Region>,
@@ -110,6 +130,7 @@ impl Default for Marks {
             types: vec![OverlayType::default(); FIRST_TYPES + 1],
             objects: Vec::new(),
             regions: Vec::new(),
+            lines: Vec::new(),
             last_id: 0,
             version: 0,
         }
@@ -163,6 +184,20 @@ impl Marks {
         out
     }
 
+    /// The lines of the zones `shows` accepts (`FUN_140773a90`). Their ends are not held at the map's edge
+    /// (`FUN_140771080`), and their length counts the height between them.
+    pub(crate) fn lines_drawn(&self, area: &Area, shows: impl Fn(u32) -> bool) -> Vec<MapLine> {
+        let line = |l: &Line| MapLine {
+            from: area.point(l.from[0], l.from[2]),
+            to: area.point(l.to[0], l.to[2]),
+            length: (0..3).map(|i| (l.to[i] - l.from[i]).powi(2)).sum::<f32>().sqrt() / area.scale,
+            width: l.width,
+            color: l.color,
+            ends: l.ends.clone(),
+        };
+        self.lines.iter().filter(|l| shows(l.zone)).map(line).collect()
+    }
+
     /// The objects above the overlay or those under it (`FUN_140773320`), of each unit the first one that is not hidden.
     pub(crate) fn objects_drawn(
         &self,
@@ -212,6 +247,12 @@ fn object_mark(o: &MapObject, plan: &MapPlan, [x, y, z]: [f32; 3]) -> Option<Map
 }
 
 impl Area {
+    /// `FUN_140771080`: the pixel of a world place, on the map or off it.
+    fn point(&self, x: f32, z: f32) -> (f32, f32) {
+        let [l, t, r, b] = self.rect;
+        (((l + r) >> 1) as f32 + (x - self.centre.0) / self.scale, ((t + b) >> 1) as f32 + (z - self.centre.1) / self.scale)
+    }
+
     /// `FUN_1407711c0`: where a world place goes, and for one past the map's edge the way to it, clockwise from north.
     /// It is then held 20 pixels inside the edge, on the line from the middle ([`held_in_rect`]). **PROVISIONAL**: the
     /// angle's arguments are lost, so the way is taken from the sprite, an arrow that points up from its hotspot.
@@ -334,27 +375,41 @@ pub(crate) fn add_indicator(
     add_object(lua, id, MapObject { text: string_arg(text), ..o })
 }
 
+/// The map zone `AddRegion` puts a region in (`FUN_140533770`), 0 for none: a hex group's (`FUN_140213040`); a public
+/// event's, one of its objectives' or a challenge's, by [`zone_of`]; else, with a `nWorldZoneId`, the one the search
+/// (`FUN_140448be0`) finds at the first hex, the loaded zone being the hint; and the loaded zone.
+fn region_zone(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, first: (i32, i32), world_zone: u32, data: Option<&Value>) -> u32 {
+    let hint = loaded.map(|z| z.id);
+    if let Some(Value::UserData(d)) = data {
+        if let Ok(g) = d.borrow::<crate::map_overlay::LuaHexGroup>() {
+            return u.hex_group_zone(g.id).or(hint).unwrap_or(0);
+        }
+        let event = d.is::<crate::public_event::LuaPublicEvent>() || d.is::<crate::public_event_object::LuaPublicEventObjective>();
+        if event || d.is::<crate::challenge::LuaChallenge>() {
+            return zone_of(lua, u, loaded, first);
+        }
+    }
+    let found = (world_zone != 0).then(|| u.map_zones().find(world(lua), world_zone, first, hint, |a, b| u.zone_within(a, b)));
+    found.flatten().map(|z| z.id).or(hint).unwrap_or(0)
+}
+
 /// `AddRegion(eType, nWorldZoneId, tHexes, userData, tIndicator, strText)` (`FUN_140533770`).
 fn add_region(lua: &Lua, id: WindowId, args: &[Value]) -> mlua::Result<Option<i32>> {
     let kind = int_arg(args.first());
     let (Some(u), Some(Value::Table(list)), true) = (units(lua), args.get(2), kind >= 0) else { return Ok(None) };
     let mut hexes = Vec::new();
-    for pair in list.pairs::<Value, Table>() {
-        let (_, hex) = pair?;
-        hexes.push((int_arg(Some(&hex.get("x")?)), int_arg(Some(&hex.get("y")?))));
+    // An entry that is no table, or whose `x` or `y` is no number, is left out; a numeric string is none.
+    for pair in list.pairs::<Value, Value>() {
+        let (_, Value::Table(hex)) = pair? else { continue };
+        let at: [Value; 2] = [hex.get("x")?, hex.get("y")?];
+        if at.iter().all(|v| matches!(v, Value::Integer(_) | Value::Number(_))) {
+            hexes.push((int_arg(Some(&at[0])), int_arg(Some(&at[1]))));
+        }
     }
     let Some(&first) = hexes.first() else { return Ok(None) };
     let loaded = window::zone_map_row(lua, id)?;
     let world_zone = int_arg(args.get(1)) as u32;
-    let zone = if has_own_zone(args.get(3)) {
-        zone_of(lua, &u, loaded.as_deref(), first)
-    } else if world_zone != 0 {
-        let hint = loaded.as_ref().map(|z| z.id);
-        let found = u.map_zones().find(world(lua), world_zone, first, hint, |a, b| u.zone_within(a, b)).map(|z| z.id);
-        found.or(hint).unwrap_or(0)
-    } else {
-        loaded.as_ref().map_or(0, |z| z.id)
-    };
+    let zone = region_zone(lua, &u, loaded.as_deref(), first, world_zone, args.get(3));
     if let Some(row) = u.map_zones().get(zone) {
         hexes.retain(|&h| row.hex_flags(h) & 1 == 0);
     }
@@ -465,7 +520,66 @@ fn is_map(lua: &Lua, w: &Wnd) -> mlua::Result<bool> {
     Ok(window::is_zone_map(lua, w.0)? || crate::mini_map::is_mini_map(lua, w.0)?)
 }
 
+/// The table of a line (`FUN_140774a40`), `{ id, locFrom, locTo, fWidth, crLine }`. **PROVISIONAL**: that function is not
+/// read, only the names it gives; the values are the line's own fields of that meaning, the places as `Vector3`.
+fn line_table(lua: &Lua, l: &Line) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    t.set("id", l.id)?;
+    t.set("locFrom", crate::vector::new_vector3(lua, l.from)?)?;
+    t.set("locTo", crate::vector::new_vector3(lua, l.to)?)?;
+    t.set("fWidth", l.width)?;
+    t.set("crLine", crate::ccolor::new_color(lua, [l.color.r, l.color.g, l.color.b, l.color.a])?)?;
+    Ok(t)
+}
+
+/// The natives of a zone map's lines. `GetLinesAt` (`FUN_140537710`) and `GetAllLines` (`FUN_140537910`) are not built:
+/// what they answer is in `FUN_140774bf0` and `FUN_140775220`, not read.
+fn add_line_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
+    /// `DAT_140c8a07c`: the last line's id.
+    static LAST_LINE: AtomicU32 = AtomicU32::new(0);
+    // FUN_140536f30: `(locFrom, locTo, fWidth, crLine, strSpriteFrom, strSpriteTo)`: a line on the loaded zone, white
+    // without a colour; gives its table. Nothing without both places, nor without a zone, which the client does not check.
+    m.add_method("AddLine", |lua, this, args: Variadic<Value>| {
+        let (Some(zone), Some(Value::Table(_)), Some(Value::Table(_))) =
+            (window::zone_map_row(lua, this.0)?, args.first(), args.get(1))
+        else {
+            return Ok(MultiValue::new());
+        };
+        let line = Line {
+            id: LAST_LINE.fetch_add(1, Ordering::Relaxed) + 1,
+            zone: zone.id,
+            from: place_arg(args.first())?,
+            to: place_arg(args.get(1))?,
+            width: args.get(2).and_then(window::number_arg).unwrap_or(0.0) as f32,
+            color: args.get(3).and_then(|v| color_arg(lua, v)).unwrap_or(Color::WHITE),
+            ends: [string_arg(args.get(4)), string_arg(args.get(5))],
+        };
+        let t = line_table(lua, &line)?;
+        with_state(lua, this.0, |s| s.marks.lines.push(line))?;
+        Ok(MultiValue::from_vec(vec![Value::Table(t)]))
+    });
+    // FUN_1405372e0 (FUN_140774850 of each zone's store) / FUN_140537500 (FUN_140774990).
+    m.add_method("RemoveLine", |lua, this, args: Variadic<Value>| {
+        let id = id_arg(&args, "RemoveLine")?;
+        with_state(lua, this.0, |s| s.marks.lines.retain(|l| l.id != id))
+    });
+    m.add_method("RemoveAllLines", |lua, this, _: Variadic<Value>| with_state(lua, this.0, |s| s.marks.lines.clear()));
+    // FUN_1405373c0: nothing for an unknown line.
+    m.add_method("GetLineInfo", |lua, this, args: Variadic<Value>| {
+        let id = id_arg(&args, "GetLineInfo")?;
+        let t = with_state(lua, this.0, |s| s.marks.lines.iter().find(|l| l.id == id).map(|l| line_table(lua, l)))?;
+        Ok(t.transpose()?.map(Value::Table).into_iter().collect::<MultiValue>())
+    });
+    // FUN_1405375a0: `(idLine, crLine)`; nothing without a colour.
+    m.add_method("SetLineColor", |lua, this, args: Variadic<Value>| {
+        let id = id_arg(&args, "SetLineColor")?;
+        let Some(color) = args.get(1).and_then(|v| color_arg(lua, v)) else { return Ok(()) };
+        with_state(lua, this.0, |s| s.marks.lines.iter_mut().filter(|l| l.id == id).for_each(|l| l.color = color))
+    });
+}
+
 pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
+    add_line_methods(m);
     // The minimap's natives of the names below are 0x1406c0270 to 0x1406c0d30 and 0x1406c29f0 to 0x1406c2cd0. Its overlay
     // types are only numbers (FUN_1406c0270), its objects have no zone and its `AddUnit` (FUN_1406c02d0) no user data.
     //

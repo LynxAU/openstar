@@ -5,10 +5,11 @@
 //! picture shows where, and which points and labels lie on it, and leaves them in [`ZoneMapData`]. The positions are
 //! relative to the window's corner.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::color::Color;
-use crate::draw::{DrawList, Quad, TexRef};
+use crate::draw::{DrawList, Quad, TexRef, Transform};
 use crate::font::TextStyle;
 use crate::geom::Rect;
 use crate::render::{draw_sprite, draw_text, draw_turned};
@@ -20,8 +21,8 @@ use crate::tree::{TextFlags, Window, WindowId, WindowTree};
 pub const MAP_SIZE: f32 = 2048.0;
 /// What a label's box is wider than its text (`FUN_14052bd40`), and higher than its line.
 const LABEL_MARGIN: (f32, f32) = (40.0, 15.0);
-/// The label box's sprite (`+0x438`, from the constructor `FUN_140528bd0`).
-pub const LABEL_BACKER: &str = "sprMap_LabelBacker";
+/// The label box's sprite (`+0x438`) from the constructor (`FUN_140528bd0`).
+const LABEL_BACKER: &str = "sprMap_LabelBacker";
 /// The player's sprite (`+0x408`) from the constructor.
 const PLAYER_ARROW: &str = "sprMap_PlayerArrow";
 
@@ -63,11 +64,32 @@ pub const BASE_COLORS: [HexColors; 3] = [
 pub const OVERLAY_DEFAULT: HexColors =
     HexColors { fill: opaque(0, 0, 0), edge: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } };
 
+/// Whether the art of a zone's picture is there (`+0x584` is 2, `IsZoneReady`): the renderer says so when it draws it.
+#[derive(Debug, Clone, Default)]
+pub struct ArtReady(Arc<AtomicBool>);
+
+impl ArtReady {
+    pub fn set(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl PartialEq for ArtReady {
+    fn eq(&self, other: &Self) -> bool {
+        self.get() == other.get()
+    }
+}
+
 /// A zone's picture, as the client's `Shaders/ZoneMapPS` draws it from the zone's art, its hexes and their colours.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapPicture {
     /// The art, `UI/Maps/<folder>/UI_CRB_Revealed.tex`, [`MAP_SIZE`] square.
     pub art: Arc<str>,
+    pub ready: ArtReady,
     /// The hexes `cells` covers: `[x0, y0, x1, y1)`.
     pub bounds: [i32; 4],
     /// The world units a map pixel spans.
@@ -125,6 +147,23 @@ impl MapMark {
     }
 }
 
+/// What a line is filled with (`FUN_140536f30`).
+const LINE_FILL: &str = "LineFill";
+
+/// A line `AddLine` put on the map (`FUN_140773a90`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MapLine {
+    /// Where its ends are.
+    pub from: (f32, f32),
+    pub to: (f32, f32),
+    /// Its length, which is that of the way in the world, height and all, and its width.
+    pub length: f32,
+    pub width: f32,
+    pub color: Color,
+    /// The sprites at its ends.
+    pub ends: [String; 2],
+}
+
 /// The sprites scripts give the hexes: the fill, then the edges 1 to 6 (`SetActiveHexSprite`, `SetActiveHexEdgeSprite` and
 /// the two for inactive ones). The client keeps them with each zone's objects and regions; its paint, as far as it is
 /// read, draws the hexes with a shader and the overlay types' colours and does not look at them, and neither does ours.
@@ -143,6 +182,8 @@ pub struct ZoneMapData {
     pub continent: Option<(Arc<str>, Rect, Rect)>,
     /// The regions' markers, then the objects.
     pub marks: Vec<MapMark>,
+    /// Over the marks.
+    pub lines: Vec<MapLine>,
     pub points: Vec<MapPoint>,
     /// `ShowLabels` (`+0x530`): the points' labels show without the mouse on them.
     pub show_labels: bool,
@@ -151,6 +192,8 @@ pub struct ZoneMapData {
     pub hex_sprites: HexSprites,
     /// `SetLabelTextColor` (`+0x470`).
     pub label_color: Color,
+    /// `SetLabelBackerSprite` (`+0x438`): the box behind a label.
+    pub label_backer: String,
     /// `SetPlayerArrowSprite` (`+0x408`).
     pub arrow_sprite: String,
     /// Where the player is and how far the arrow is turned clockwise from pointing north, in radians.
@@ -159,7 +202,12 @@ pub struct ZoneMapData {
 
 impl ZoneMapData {
     pub fn new() -> ZoneMapData {
-        ZoneMapData { label_color: Color::WHITE, arrow_sprite: PLAYER_ARROW.into(), ..Default::default() }
+        ZoneMapData {
+            label_color: Color::WHITE,
+            label_backer: LABEL_BACKER.into(),
+            arrow_sprite: PLAYER_ARROW.into(),
+            ..Default::default()
+        }
     }
 
     /// The paint (`FUN_14052bd40`), `t` seconds into the sprites' animation.
@@ -199,6 +247,7 @@ impl ZoneMapData {
         for m in &self.marks {
             draw_mark(w, m, res, opacity, t, clip, out);
         }
+        self.draw_lines((dx, dy), res, opacity, t, clip, out);
         for p in &self.points {
             let icon = hotspot_rect(res, &p.sprite, at(p.at), t);
             if let Some(dst) = icon {
@@ -212,6 +261,28 @@ impl ZoneMapData {
         if let Some((player, angle)) = self.arrow {
             out.raise(1);
             draw_sprite_turned(res, &self.arrow_sprite, at(player), Color::WHITE, angle, opacity, t, clip, out);
+        }
+    }
+
+    /// The lines (`FUN_140773a90`), then the sprites at their ends over them. A line lies along the way from its first end
+    /// to its second, which is its upper edge as seen going to the right: the width all goes to one side.
+    fn draw_lines(&self, (dx, dy): (f32, f32), res: &UiResources, opacity: f32, t: f32, clip: &Rect, out: &mut DrawList) {
+        if self.lines.is_empty() {
+            return;
+        }
+        for l in &self.lines {
+            let turn = (l.to.1 - l.from.1).atan2(l.to.0 - l.from.0);
+            let outer = out.push_transform(Transform::new(1.0, turn, (l.from.0 + dx, l.from.1 + dy)));
+            draw_sprite(res, LINE_FILL, Rect::new(0.0, 0.0, l.length, l.width), l.color, opacity, t, None, clip, out);
+            out.set_transform(outer);
+        }
+        out.raise(2);
+        for l in &self.lines {
+            for ((x, y), sprite) in [l.from, l.to].into_iter().zip(&l.ends) {
+                if let Some(dst) = hotspot_rect(res, sprite, (x + dx, y + dy), t) {
+                    draw_sprite(res, sprite, dst, Color::WHITE, opacity, t, None, clip, out);
+                }
+            }
         }
     }
 
@@ -232,7 +303,7 @@ impl ZoneMapData {
         let layout = res.fonts.layout(&[(text, &style)], None);
         let size = (layout.width.ceil() + LABEL_MARGIN.0, layout.height.ceil() + LABEL_MARGIN.1);
         let rect = label_rect(at, size, w.client);
-        draw_sprite(res, LABEL_BACKER, rect, Color::WHITE, opacity, t, None, clip, out);
+        draw_sprite(res, &self.label_backer, rect, Color::WHITE, opacity, t, None, clip, out);
         let flags = TextFlags { center: true, vcenter: true, ..Default::default() };
         draw_text(res, &[(text, &style)], rect, flags, opacity, clip, out);
     }
@@ -378,6 +449,7 @@ mod tests {
         let id = tree.create_form(&FormDoc::parse(xml).unwrap().forms[0], Parent::Default, None, &res);
         let picture = Arc::new(MapPicture {
             art: "UI/Maps/A/UI_CRB_Revealed.tex".into(),
+            ready: ArtReady::default(),
             bounds: [0, 0, 1, 1],
             scale: 1.0,
             origin: [0.0, 0.0],
@@ -401,6 +473,29 @@ mod tests {
         for (q, name) in list.quads[2..].iter().zip(["base.tex", "glow.tex"]) {
             assert_eq!((&q.tex, q.dst), (&TexRef::Texture(name.into()), Rect::new(64.0, 63.0, 136.0, 137.0)));
         }
+    }
+
+    #[test]
+    fn lines_go_from_end_to_end_under_the_sprites_there() {
+        let mut res = UiResources::empty();
+        let sheet = r#"<Sprites>
+            <Sprite Name="LineFill"><Frame Texture="fill.tga" x2="64" x3="64" x4="64" x5="64" y2="64" y3="64" y4="64" y5="64" Stretchy="1"/></Sprite>
+            <Sprite Name="Pin"><Frame Texture="pin.tga" x5="20" y5="20" HotspotX="10" HotspotY="10" Stretchy="1"/></Sprite>
+        </Sprites>"#;
+        res.sprites.load_sheet("S", sheet, &res.colors.clone()).unwrap();
+        let xml = r#"<Forms><Form Class="ZoneMapWindow" Name="M" RAnchorOffset="200" BAnchorOffset="200"/></Forms>"#;
+        let mut tree = WindowTree::default();
+        let id = tree.create_form(&FormDoc::parse(xml).unwrap().forms[0], Parent::Default, None, &res);
+        let line = MapLine { from: (50.0, 60.0), to: (50.0, 100.0), length: 40.0, width: 4.0, color: Color::WHITE, ends: ["".into(), "Pin".into()] };
+        tree.get_mut(id).unwrap().zone_map = Some(ZoneMapData { lines: vec![line], ..ZoneMapData::new() });
+        let mut list = DrawList::default();
+        tree.draw(&mut res, &mut list);
+        assert_eq!(list.quads.len(), 2, "{:?}", list.quads);
+        // Down the screen, its width all to the left.
+        let l = list.quads[0].dst;
+        let off = [l.left - 46.0, l.top - 60.0, l.right - 50.0, l.bottom - 100.0];
+        assert!(off.iter().all(|d| d.abs() < 1e-3), "{l:?}");
+        assert_eq!(list.quads[1].dst, Rect::new(40.0, 90.0, 60.0, 110.0));
     }
 
     #[test]

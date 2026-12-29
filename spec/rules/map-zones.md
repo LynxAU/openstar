@@ -7,6 +7,8 @@ client_functions:
   - FUN_140448be0
   - FUN_140448420
   - FUN_140449680
+  - FUN_140449890
+  - FUN_140449a00
   - FUN_1403c9450
   - FUN_140445ee0
   - FUN_140446360
@@ -50,7 +52,8 @@ welcome window, zone completion and level-up addons which map zone the player is
   `....ZoneToIndices`), with these parts `[code]`:
   - `+0x40`: one 0x30-byte record per map zone;
   - `+0x48`: per zone, `+0x10..+0x14` a range of `MapZoneHex.tbl` ids sorted by `pos1`, then `pos0`
-    (`FUN_140448970` binary-searches it), and `+0x18..+0x1c` a range of `MapZoneWorldJoin.tbl` ids;
+    (`FUN_140448970` binary-searches it), `+0x18..+0x1c` a range of `MapZoneWorldJoin.tbl` ids, and `+0x28..+0x2c` a range
+    into `+0x70` of `MapZoneNemesisRegion.tbl` row numbers (`FUN_140449a00`, `FUN_140449890`);
   - `+0x60`: 12-byte `(worldId, first, end)` ranges into `+0x70`, a list of zone indices per world;
   - `+0x68`: the continents.
 - Continents (`+0x10`, 0x18 bytes, vtable `0x140b73a90`) hold a `MapContinent.tbl` row at `+0x10`. Slot `0x30`
