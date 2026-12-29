@@ -703,6 +703,29 @@ fn over_a_continent_only_the_loaded_zones_objects_are_found() {
     };
     assert_eq!(found(7), "MultiValue([Integer(1), Boolean(true)])");
     assert_eq!(found(10), "MultiValue([Integer(1), Boolean(false)])");
+    // Its regions too, and nothing at all without a zone.
+    d.rt.eval("t", "M:SetZone(7) M:AddRegion(6, 0, {{x = 9, y = 1}}, East)").unwrap();
+    let region = |zone: &str| {
+        eval(&d.rt, &format!("M:SetZone({zone}) local t = M:GetRegionsAt({}, {}) return t and #t, M:GetObjectsAt(0, 0) == nil", x as i32, y as i32))
+    };
+    assert_eq!(region("7"), "MultiValue([Integer(0), Boolean(false)])");
+    assert_eq!(region("10"), "MultiValue([Integer(1), Boolean(false)])");
+    assert_eq!(region("99"), "MultiValue([Nil, Boolean(true)])");
+}
+
+#[test]
+fn a_mode_set_by_a_script_starts_or_keeps_the_pan_on_the_map() {
+    // The player stands in the far corner of zone 12, so both panning modes pan as far as they go.
+    let rt = runtime_at([-32310.0, 0.0, -32220.0]);
+    let z = "string.format('%.0f', m:GetWorldLocAtPoint(0, 0).z)";
+    assert_eq!(
+        eval(&rt, &format!(
+            "local m = W:FindChild('Map') m:SetZone(12) m:SetDisplayMode(2) m:CenterOnPlayer() local panning = {z} \
+             m:SetDisplayMode(1) m:CenterOnPlayer() m:SetDisplayMode(2) local held = {z} == panning \
+             m:SetDisplayMode(3) m:SetDisplayMode(2) return held, {z}, panning ~= {z}"
+        )),
+        r#"MultiValue([Boolean(true), String("-32796"), Boolean(true)])"#
+    );
 }
 
 #[test]

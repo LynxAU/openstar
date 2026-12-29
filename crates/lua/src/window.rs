@@ -3891,12 +3891,13 @@ fn add_zone_map_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         Ok(if is_zone_map(lua, this.0)? { zone_map_int(lua, this.0, "zone_map_mode", 3)? } else { 3 })
     });
     // FUN_140530dd0: the argument (0 when not a number) held to the maximum, then to the minimum. The player
-    // indicator (`FUN_140529ff0`, `+0x534`) is worked out again.
+    // indicator (`FUN_140529ff0`, `+0x534`) is worked out again. It leaves the pan alone; see [`zone_map_keep_pan`].
     m.add_method("SetDisplayMode", |lua, this, args: Variadic<Value>| {
         if is_zone_map(lua, this.0)? {
             let n = int_arg(args.first()).min(zone_map_int(lua, this.0, "zone_map_max", 5)? as i32);
             let n = n.max(zone_map_int(lua, this.0, "zone_map_min", 1)? as i32);
             set_prop(lua, this.0, "zone_map_mode", Value::Integer(n.into()))?;
+            zone_map_keep_pan(lua, this.0, n.into())?;
             crate::zone_map::player_indicator(lua, this.0)?;
         }
         Ok(())
@@ -4093,6 +4094,19 @@ fn run_zone_map_presses(lua: &Lua) -> mlua::Result<()> {
         host(lua).fire(lua, "ZoneMapWindowModeChange", &MultiValue::from_vec(vec![Value::Integer(3)]));
     }
     Ok(())
+}
+
+/// What becomes of the pan when a script sets the display mode. None from the Scaled mode on, so that a panning mode after
+/// it starts at the map's top left, as the real client's does (checked against it on 2026-12-29). **PROVISIONAL**: what
+/// zeroes it there is not read; `SetDisplayMode` itself does not. Between the panning modes it is held on the map, which is
+/// a deliberate deviation: the client keeps a pan made for the map of twice the size, which can leave the window empty.
+fn zone_map_keep_pan(lua: &Lua, id: WindowId, mode: i64) -> mlua::Result<()> {
+    let (x, y) = match zone_map_view(lua, id)?.filter(|_| mode < 3) {
+        Some((row, client)) => zone_map_clamp_pan(&row, client, mode, zone_map_pan(lua, id)?),
+        None => (0.0, 0.0),
+    };
+    set_prop(lua, id, "zone_map_pan_x", Value::Number(x.into()))?;
+    set_prop(lua, id, "zone_map_pan_y", Value::Number(y.into()))
 }
 
 /// `CenterOnPlayer`, which the map also does whenever the player moves (`FUN_14052e160`).

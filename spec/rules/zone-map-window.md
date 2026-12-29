@@ -4,6 +4,8 @@ status: partial
 date: 2026-12-22
 client_functions:
   - FUN_140528300
+  - FUN_140528400
+  - FUN_140528590
   - FUN_14052a8c0
   - FUN_14052bd40
   - FUN_14052e160
@@ -35,10 +37,14 @@ client_functions:
   - FUN_140530990
   - FUN_140531050
   - FUN_1405318e0
+  - FUN_140530dd0
+  - FUN_1405315d0
+  - FUN_140531780
   - FUN_140531bf0
   - FUN_140531c50
   - FUN_140531cb0
   - FUN_140531fb0
+  - FUN_140532880
   - FUN_140532e50
   - FUN_140533770
   - FUN_140535130
@@ -204,13 +210,19 @@ highlights them: what they look like is the overlay type's border and interior c
   2026-12-29).
 - `FUN_140528300`, a continent: its art fills the drawn rect, and its hexes (`MapContinent.tbl` `hexMinX`.., the edges as
   for a zone) the part of it from `imageOffsetX`, `imageOffsetY` on, scaled with the art. `s` is that part's world width
-  over its pixel width, for both axes. **PROVISIONAL**: the part's size. `FUN_140528400` takes the
-  hexes' extents over the longer one's quotient by the object's `+0x40` (wide) or `+0x44` (`FUN_140528590`), and what fills those two
-  was not read: as the image's own size the part would run past the art of the continents with an offset. In Openstar the width is
+  over its pixel width, for both axes. The offset and the size are scaled by the drawn rect over `+0x40` and `+0x44`, each cut
+  to a whole number. The size (`FUN_140528400`) is the hexes' extents over `f`, a half up, `f` (`FUN_140528590`) being the
+  width over `+0x40` when they are wider than deep, else the depth over `+0x44`.
+  **PROVISIONAL**: what fills those two (`FUN_140527f50`) is not read. As the image's own size the part would run past the art
+  of the two continents that are wide and have an `imageOffsetX` above 0 (9 and 31). In Openstar the width is
   taken as the image's less the offset on both sides, the height from it by the hexes' aspect. On four of the five
   continents with a map that also leaves `imageOffsetY` free below, to a percent. The check above has the same width and top for
   Olyssia (offset 0 by 100); Arcterra (92) has an offset of its own
   kind, -60 by 160 `[data]`.
+
+- `FUN_14052b1a0`, what the objects, the regions' markers and the lines go by: the drawn rect (in the Continent mode the
+  part of `FUN_140528300`), the world place in its middle, the middle of the edges of `FUN_14044a3b0`, and the scale. As the
+  rect's sides are whole numbers, a mark on a continent can lie a pixel from where `FUN_14052ab00` has the same place.
 
 `[capture]` The hexes of `MapZoneHex.tbl` projected this way fall on the shot's hexes to the pixel.
 
@@ -220,6 +232,11 @@ The frame update (`FUN_14052a8c0`) compares the player's x and z with those it l
 they moved at all (the square of the way over 1e-5, `DAT_140c46288`) it takes the new position into `+0x520`, works out §1.3
 again, and in the panning modes `FUN_14052e160` centres the map on them, as `CenterOnPlayer` does, unless `+0x4c8` is
 set. A player who stands still leaves the pan alone.
+
+`SetDisplayMode` (`FUN_140530dd0`) only sets the mode and works out §1.3. The real client's Panning mode, set by a script
+after the Scaled mode, starts at the map's top left (checked against it on 2026-12-29). **PROVISIONAL**: what zeroes the pan is
+not read; Openstar does it when a script sets the Scaled mode or one after it. From SuperPanning to Panning it also holds the
+pan on the map, a deliberate deviation: the client keeps the one of the map of twice the size.
 
 ## 3. The hexes
 
@@ -324,6 +341,9 @@ missions and events' objectives among them, an `nWorldZoneId` that is not 0 asks
 first hex, with the loaded zone as the hint, and without one, or when it finds none, it is the loaded zone. A type that is
 no number counts as 0; an entry of `tHexes` that is no table, or whose `x` or `y` is not a number, is left out.
 
+`AddObjectByWorldLocId` (`FUN_140532880`) puts an object on the zone the search finds at the location, in the row's `worldId` and
+`worldZoneId`, the loaded zone being the hint, and adds none when there is no such row or zone.
+
 `AddObject` (`FUN_140532e50`) gives an object the loaded zone, but for
 
 - `Game.PathMission` whose `worldLocation2Id00` has a row: the search at that place in the `worldId` and `worldZoneId` of its
@@ -421,11 +441,17 @@ arguments' truth, in this order.
 
 Built from their names and the stock addons' calls: `RemoveObject`, `RemoveUnit`, `RemoveAllObjects`,
 `RemoveAllRegions`, the `Remove`, `Show`, `Hide`, `Highlight` and `Unhighlight` natives `...ByType` and `...ByUserData`,
-`Get` / `SetObjectRadius`, `AddObjectByWorldLocId`, `GetObjectsAt` and `GetRegionsAt`.
+and `Get` / `SetObjectRadius`.
 
-`GetObjectsAt` finds the objects of the loaded zone alone, also over a continent, which draws those of all its zones: with
-Deradune loaded the real client finds 3 of the 7 portals it draws on Olyssia, those of Deradune (checked against it on
-2026-12-29). **PROVISIONAL**: Openstar's `GetRegionsAt` looks through all the zones shown.
+### 6.4 Under a point `[code]`
+
+`GetObjectsAt` (`FUN_1405315d0`) and `GetRegionsAt` (`FUN_140531780`) look through the store of the loaded zone alone, also
+over a continent, which draws those of all its zones: with Deradune loaded the real client finds 3 of the 7 portals it draws
+on Olyssia, those of Deradune (checked against it on 2026-12-29). Without a loaded zone they give nothing. The first goes by the
+point and the area of `FUN_14052b1a0`, the second by the world place under the point (`FUN_14052af60`).
+
+**PROVISIONAL**: what they ask of each object (`FUN_140775350`) and region (`FUN_140771b60`) is not read; Openstar takes the
+rect an object is drawn in, and the hex under the point.
 
 ## 7. Points of interest `[code]`
 
