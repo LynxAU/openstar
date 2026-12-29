@@ -22,7 +22,13 @@
 //! need it unlocked; `SetViewed` (`FUN_14066c1a0`) marks it read and sends 0x0105. An entry object finds its
 //! article through the definitions' entry map (`FUN_14066dab0`) and its slot's bits in that article's masks.
 //!
-//! Not yet: the links, chat links and the entries' styles and images.
+//! `GetLinks(eQueryType)` (`FUN_14066c250`) walks the definition's links (`+0x58`): for each parent and child of
+//! `ArchiveLink.tbl`, those the query wants (`LinkQueryType_*`). A linked article that is not unlocked is there too when
+//! its link has flags, and otherwise leaves an empty string in its place, unless its own flag 0x1 is set.
+//! **PROVISIONAL**: that the parents come first, that any of `archiveLinkFlags` counts (the node's `+0x24`), and that the
+//! string (`0x140b2ee38`) is empty.
+//!
+//! Not yet: `Entry:GetProgress` (`FUN_140499b40`, how much of an entry's `ArchiveEntryUnlockRule.tbl` rule is done).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -63,8 +69,10 @@ pub struct ArticleRow {
     pub world_zone: u32,
     /// `characterTitleIdReward` (`+0x84`).
     pub title_reward: u32,
-    /// `archiveArticleFlags`: bit 0 keeps the client from asking for it ([`Units::archive_requestable`]).
+    /// `archiveArticleFlags` (`+0x6c`): bit 0 keeps the client from asking for it ([`Units::archive_requestable`]).
     pub flags: u32,
+    /// `linkName` (`+0x88`).
+    pub link_name: String,
 }
 
 /// One `ArchiveEntry.tbl` row.
@@ -78,6 +86,27 @@ pub struct EntryRow {
     pub scientist_text: Vec<String>,
     /// `archiveEntryFlags` (`+0x54`): bit 0 the Scientist text, bit 1 hidden until unlocked.
     pub flags: u32,
+    /// `creature2IdPortrait` (`+0x38`).
+    pub creature: u32,
+    /// `iconAssetPath` (`+0x40`).
+    pub icon: String,
+    /// `inlineAssetPath` (`+0x48`).
+    pub image: String,
+    /// `archiveEntryTypeEnum` (`+0x50`), one of `ArchiveEntryEnum_*`.
+    pub body_style: u32,
+    /// `archiveEntryHeaderEnum` (`+0x58`), one of `ArchiveEntryHeaderEnum_*`.
+    pub header_style: u32,
+    /// `characterTitleIdReward` (`+0x5c`).
+    pub title_reward: u32,
+}
+
+/// An `ArchiveLink.tbl` row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LinkRow {
+    pub parent: u32,
+    pub child: u32,
+    /// `archiveLinkFlags`.
+    pub flags: u32,
 }
 
 /// What the archive reads of `ArchiveArticle.tbl`, `ArchiveEntry.tbl` and `ArchiveCategory.tbl`.
@@ -87,6 +116,16 @@ pub struct ArchiveTables {
     pub entries: HashMap<u32, EntryRow>,
     /// Each `ArchiveCategory.tbl` row's `ID` and `localizedTextId` text, in row order.
     pub categories: Vec<(u32, String)>,
+    /// `ArchiveLink.tbl` in row order.
+    pub links: Vec<LinkRow>,
+}
+
+/// What `GetLinks` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArticleLink {
+    Article(u32),
+    /// The empty string that stands for one the player has not unlocked.
+    Locked,
 }
 
 impl ArchiveTables {
@@ -182,6 +221,34 @@ impl Units {
     /// The same, only for an unlocked article (the entry's `+0x48` virtual).
     fn unlocked_article(&self, id: u32) -> Option<(&ArticleRow, ArchiveState)> {
         self.sent_article(id).filter(|(_, s)| s.unlocked & ARTICLE_UNLOCKED != 0)
+    }
+
+    /// `GetLinks` of an unlocked article (module docs): `query` 1 for its parents, 2 for its children, else both.
+    pub fn article_links(&self, id: u32, query: u32) -> Vec<ArticleLink> {
+        if self.unlocked_article(id).is_none() {
+            return Vec::new();
+        }
+        let links = &self.archive_tables.links;
+        let parents = links.iter().filter(|l| query != 2 && l.child == id).map(|l| (l.parent, l.flags));
+        let children = links.iter().filter(|l| query != 1 && l.parent == id).map(|l| (l.child, l.flags));
+        parents
+            .chain(children)
+            .filter_map(|(linked, flags)| {
+                let row = self.archive_tables.articles.get(&linked)?;
+                if self.unlocked_article(linked).is_some() {
+                    return Some(ArticleLink::Article(linked));
+                }
+                if row.flags & 1 != 0 {
+                    return None;
+                }
+                Some(if flags != 0 { ArticleLink::Article(linked) } else { ArticleLink::Locked })
+            })
+            .collect()
+    }
+
+    /// An unlocked entry's row (the article's `+0x58` virtual).
+    fn unlocked_entry(&self, entry: u32) -> Option<&EntryRow> {
+        self.sent_entry(entry).filter(|(_, slot, s)| s.unlocked & (1 << slot) != 0).map(|(e, _, _)| e)
     }
 
     /// `GalacticArchiveArticle:SetViewed` (`FUN_14066c1a0`): for an unlocked article not yet read, or whose
@@ -323,13 +390,45 @@ impl UserData for LuaArchiveArticle {
             let id = units(lua).and_then(|u| u.unlocked_article(this.0).map(|(a, _)| a.title_reward));
             Ok(id.filter(|&t| t != 0).map(crate::character_title::CharacterTitle))
         });
-        for &(name, addr) in ARTICLE_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!(
-                    "GalacticArchiveArticle:{name} is not implemented (client FUN_{addr:x})"
-                )))
-            });
-        }
+        // FUN_14066b5b0: `linkName`, nil for a locked article with flag 0x1.
+        m.add_method("GetLinkName", |lua, this, ()| {
+            Ok(units(lua).and_then(|u| {
+                u.player()?;
+                let row = u.archive_tables.articles.get(&this.0)?;
+                (row.flags & 1 == 0 || u.unlocked_article(this.0).is_some()).then(|| row.link_name.clone())
+            }))
+        });
+        // FUN_14066b920 / FUN_14066ba60: the icon and the creature of an unlocked article, "" and 0 for another.
+        m.add_method("GetIcon", |lua, this, ()| {
+            Ok(with_units(lua, String::new(), |u| u.unlocked_article(this.0).map(|(a, _)| a.icon.clone())))
+        });
+        m.add_method("GetCreaturePortrait", |lua, this, ()| {
+            Ok(with_units(lua, 0, |u| u.unlocked_article(this.0).map(|(a, _)| a.creature)))
+        });
+        // FUN_14066bc80: the article's `+0x40` virtual, for an unlocked one. PROVISIONAL: whether every entry it has is
+        // unlocked.
+        m.add_method("IsComplete", |lua, this, ()| {
+            Ok(with_units(lua, false, |u| {
+                let (row, s) = u.unlocked_article(this.0)?;
+                Some(row.entries.iter().enumerate().all(|(slot, &e)| e == 0 || s.unlocked & (1 << slot) != 0))
+            }))
+        });
+        // FUN_14066c250: argument 2 as an integer, 0 when it is above 2 or absent.
+        m.add_method("GetLinks", |lua, this, query: Value| {
+            let query = crate::quest_log::number_arg(&query);
+            let list = lua.create_table()?;
+            for link in with_units(lua, Vec::new(), |u| Some(u.article_links(this.0, if query > 2 { 0 } else { query }))) {
+                match link {
+                    ArticleLink::Article(id) => list.raw_push(LuaArchiveArticle(id))?,
+                    ArticleLink::Locked => list.raw_push("")?,
+                }
+            }
+            Ok(list)
+        });
+        // FUN_14066c620: `<A` and the id in hexadecimal, for any article while there is a player.
+        m.add_method("GetChatLinkString", |lua, this, ()| {
+            Ok(units(lua).and_then(|u| u.player()).map(|_| format!("<A{:x}>", this.0)))
+        });
     }
 }
 
@@ -364,6 +463,41 @@ impl UserData for LuaArchiveEntry {
         m.add_method("IsViewed", |lua, this, ()| {
             Ok(with_units(lua, false, |u| u.sent_entry(this.0).map(|(_, slot, s)| s.viewed & (1 << slot) != 0)))
         });
+        // FUN_14066ce50: an unlocked entry's Scientist texts run together, for a Scientist; "" for anyone else and when
+        // `GetText` gives them already (`archiveEntryFlags` bit 0).
+        m.add_method("GetScientistText", |lua, this, ()| {
+            Ok(with_units(lua, String::new(), |u| {
+                let e = u.unlocked_entry(this.0)?;
+                let scientist = u.paths().is_some_and(|p| p.active == PATH_SCIENTIST);
+                (scientist && e.flags & ENTRY_SCIENTIST_TEXT == 0).then(|| e.scientist_text.concat())
+            }))
+        });
+        // FUN_14066d360: the article that lists the entry, once the server has sent it.
+        m.add_method("GetArticle", |lua, this, ()| {
+            Ok(units(lua).and_then(|u| {
+                u.sent_entry(this.0)?;
+                u.archive_tables.entry_article(this.0).map(|(id, _)| LuaArchiveArticle(id))
+            }))
+        });
+        // The rest are an unlocked entry's own columns, nil for a locked one: FUN_14066d430, FUN_14066d520,
+        // FUN_14066d770, FUN_14066d610, FUN_14066d860, FUN_14066d9c0.
+        for (name, pick) in [
+            ("GetHeaderStyle", (|e| e.header_style) as fn(&EntryRow) -> u32),
+            ("GetBodyStyle", |e| e.body_style),
+            ("GetHeaderCreature", |e| e.creature),
+        ] {
+            m.add_method(name, move |lua, this, ()| Ok(units(lua).and_then(|u| u.unlocked_entry(this.0).map(pick))));
+        }
+        for (name, pick) in [
+            ("GetHeaderIcon", (|e| e.icon.clone()) as fn(&EntryRow) -> String),
+            ("GetBodyImage", |e| e.image.clone()),
+        ] {
+            m.add_method(name, move |lua, this, ()| Ok(units(lua).and_then(|u| u.unlocked_entry(this.0).map(pick))));
+        }
+        m.add_method("GetCompletionTitle", |lua, this, ()| {
+            let title = units(lua).and_then(|u| u.unlocked_entry(this.0).map(|e| e.title_reward));
+            Ok(title.filter(|&t| t != 0).map(crate::character_title::CharacterTitle))
+        });
         for &(name, addr) in ENTRY_NOT_BUILT {
             m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
                 Err(mlua::Error::runtime(format!(
@@ -374,28 +508,8 @@ impl UserData for LuaArchiveEntry {
     }
 }
 
-/// The `Game.GalacticArchiveArticle` methods not built here.
-const ARTICLE_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetLinkName", 0x14066b5b0),
-    ("GetIcon", 0x14066b920),
-    ("GetCreaturePortrait", 0x14066ba60),
-    ("IsComplete", 0x14066bc80),
-    ("GetLinks", 0x14066c250),
-    ("GetChatLinkString", 0x14066c620),
-];
-
 /// The `Game.GalacticArchiveEntry` methods not built here.
-const ENTRY_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetScientistText", 0x14066ce50),
-    ("GetProgress", 0x14066d280),
-    ("GetArticle", 0x14066d360),
-    ("GetHeaderStyle", 0x14066d430),
-    ("GetBodyStyle", 0x14066d520),
-    ("GetHeaderIcon", 0x14066d610),
-    ("GetHeaderCreature", 0x14066d770),
-    ("GetBodyImage", 0x14066d860),
-    ("GetCompletionTitle", 0x14066d9c0),
-];
+const ENTRY_NOT_BUILT: &[(&str, u64)] = &[("GetProgress", 0x14066d280)];
 
 /// `GalacticArchiveArticle` (preloaded, `FUN_14066aa40`).
 pub struct GalacticArchiveArticleLib;
@@ -439,6 +553,17 @@ impl ApiModule for GalacticArchiveArticleLib {
                     list.raw_push(LuaArchiveArticle(id))?;
                 }
                 Ok(list)
+            })?,
+        )?;
+        // FUN_14066b140: the names of the zones of the definitions' zone map (`DAT_140c65998 + 0xb0`), by zone id,
+        // whatever the player has unlocked; a zone without a row is left out.
+        t.set(
+            "GetZonesWithArticles",
+            lua.create_function(|lua, ()| {
+                let Some(u) = units(lua) else { return lua.create_table() };
+                let zones: std::collections::BTreeSet<u32> =
+                    u.archive_tables.articles.values().map(|a| a.world_zone).collect();
+                lua.create_sequence_from(zones.iter().filter_map(|z| Some(u.world_zones.get(z)?.name.as_str())))
             })?,
         )?;
         Ok(t)

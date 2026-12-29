@@ -5,10 +5,11 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
-    AnyMessage, RewardTrackEntry, RewardTrackEntryUpdate, RewardTrackProgressUpdate, RewardTracksSnapshot,
+    AnyMessage, ClaimRewardTrackPoint, RewardTrackEntry, RewardTrackEntryUpdate, RewardTrackProgressUpdate,
+    RewardTracksSnapshot,
 };
 use openstar_lua::reward_track::{RewardRow, RewardTrackTables, RewardTrackTexts};
-use openstar_lua::{LuaRuntime, RewardTrackLib, RewardTrackTypeLib, Units};
+use openstar_lua::{ClientRequest, LuaRuntime, RewardTrackLib, RewardTrackTypeLib, Units};
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
     let tables = RewardTrackTables {
@@ -198,4 +199,50 @@ fn a_reward_s_choices_follow_the_template_rules() {
     assert_eq!(reward_choices(0, &[(1, 6, 2)]), None, "an account item counts once");
     assert_eq!(reward_choices(4, &[(0, 5, 1), (0, 6, 1)]), None, "flag 4 takes one choice");
     assert_eq!(reward_choices(0, &[(2, 5, 1)]), None, "no choices");
+}
+
+#[test]
+fn a_milestone_reached_is_claimed_once() {
+    let (rt, units) = runtime();
+    units.apply(&AnyMessage::RewardTrackEntryUpdate(RewardTrackEntryUpdate { track: entry(30, 1500, &[1, 2, 3], true) }));
+    units.drain_ui_events();
+    let track = "local t = RewardTrackLib.GetActiveRewardTrackByType(1) ";
+    assert_eq!(
+        eval(&rt, &format!("{track} return t:GetNumRewards(), t:GetRewardCost(1), t:GetRewardCost(3), t:GetRewardCost()")),
+        "Integer(3) Integer(2000) Nil Nil"
+    );
+    assert_eq!(eval(&rt, &format!("{track} return t:GetAllRewards()[1].tRewardChoices[1].nChoiceIdx")), "Integer(0)");
+    // Not reached: nothing. Past the milestones: the generic error.
+    eval(&rt, &format!("{track} t:ClaimRewardPoint(1, 0)"));
+    assert!(units.drain_ui_events().is_empty());
+    eval(&rt, &format!("{track} t:ClaimRewardPoint(3, 0)"));
+    assert_eq!(units.drain_ui_events()[0].name, "GenericError");
+    assert!(units.drain_requests().is_empty());
+    eval(&rt, &format!("{track} t:ClaimRewardPoint(0)"));
+    let claim = ClaimRewardTrackPoint { reward_id: 1, choice_index: u32::MAX };
+    assert_eq!(units.drain_requests(), [ClientRequest::ClaimRewardTrackPoint(claim)]);
+    let progress = RewardTrackProgressUpdate { reward_track_id: 30, claimed_reward_mask: 1, progress_points: 1500, ..Default::default() };
+    units.apply(&AnyMessage::RewardTrackProgressUpdate(progress));
+    eval(&rt, &format!("{track} t:ClaimRewardPoint(0, 0)"));
+    assert!(units.drain_requests().is_empty());
+}
+
+#[test]
+fn a_child_track_opens_with_its_parent() {
+    let mut tables = RewardTrackTables::default();
+    for id in [9, 10] {
+        tables.add_track(id, 2, &[100]);
+    }
+    tables.link_parents(&[(9, 0, 1), (10, 9, 0)]);
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_reward_track_tables(tables));
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(RewardTrackLib).unwrap();
+    units.apply(&AnyMessage::RewardTrackEntryUpdate(RewardTrackEntryUpdate { track: entry(9, 0, &[], true) }));
+    let get = "local t = require('RewardTrackLib').GetActiveRewardTrackByType(2) local c = t:GetChild() \
+        return t:IsUnlocked(), t:IsLinear(), c:IsUnlocked(), c:IsLinear()";
+    assert_eq!(eval(&rt, get), "Boolean(true) Boolean(true) Boolean(false) Boolean(false)");
+    let done = RewardTrackProgressUpdate { reward_track_id: 9, completion_count: 1, ..Default::default() };
+    units.apply(&AnyMessage::RewardTrackProgressUpdate(done));
+    assert_eq!(eval(&rt, get), "Boolean(true) Boolean(true) Boolean(true) Boolean(false)");
 }

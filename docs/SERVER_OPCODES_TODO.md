@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 204 implemented, 6 partial, 176 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 205 implemented, 6 partial, 175 to do (of 386 client → server opcodes; 339 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -166,7 +166,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x090F` | CostumeUnlockItemFromInventory | `C2S` | `derived` | [`0x090F-CostumeUnlockItemFromInventory.md`](../spec/protocol/0x090F-CostumeUnlockItemFromInventory.md) |
 | [~] | `0x0943` | ItemUseRequest | `C2S` | `verified` | [`0x0943-ItemUseRequest.md`](../spec/protocol/0x0943-ItemUseRequest.md) |
 
-## Quests, paths, challenges and events  (19/37 done)
+## Quests, paths, challenges and events  (20/37 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -205,7 +205,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0793` | OpenFortunesWorldNotify | `C2S` | `derived` | [`0x0793-OpenFortunesWorldNotify.md`](../spec/protocol/0x0793-OpenFortunesWorldNotify.md) |
 | [x] | `0x07A5` | PlayerLevelUpBroadcastRequest | `C2S` | `derived` | [`0x07A5-PlayerLevelUpBroadcastRequest.md`](../spec/protocol/0x07A5-PlayerLevelUpBroadcastRequest.md) |
 | [x] | `0x07CC` | RequestRewardRotationUpdate | `C2S` | `derived` | [`0x07CC-RequestRewardRotationUpdate.md`](../spec/protocol/0x07CC-RequestRewardRotationUpdate.md) |
-| [ ] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
+| [x] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
 ## Chat and social  (36/67 done)

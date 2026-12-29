@@ -30,7 +30,7 @@
 //! `Unit:GetTitle` (`FUN_140652a40`) is that text (nil before any, "" for a missing unit), and `Unit:GetTitleOrName`
 //! (`FUN_140652b00`) the unit's name while its title is 0.
 //!
-//! Not yet: `AlertTitle` (0x018A's alert text), `GetForUnit`, `GetSpell`, `GetLifetime` and `CannotRemove`.
+//! Not yet: `AlertTitle` (0x018A's alert text).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -58,6 +58,8 @@ pub struct TitleRow {
     pub flags: u32,
     /// `scheduleId`.
     pub schedule: u32,
+    /// `spell4IdActivate` (`+0x10`): the spell the title gives, 0 for none.
+    pub spell: u32,
 }
 
 /// A held title (the tree's value).
@@ -226,13 +228,13 @@ fn category_text(lua: &Lua, id: u32) -> String {
     u.player_title_text(id, |t, row| t.categories.get(&row.category).cloned().unwrap_or_default())
 }
 
-/// The `Game.CharacterTitle` methods not built here.
-const NOT_BUILT: &[(&str, u64)] = &[
-    ("GetForUnit", 0x14072cd30),
-    ("GetSpell", 0x14072cef0),
-    ("GetLifetime", 0x14072cf70),
-    ("CannotRemove", 0x14072d010),
-];
+/// A title's row, while there is a player (`FUN_1401f1860`).
+fn title_row(lua: &Lua, args: &MultiValue) -> Option<TitleRow> {
+    let u = units(lua)?;
+    u.player()?;
+    let row = u.titles.borrow().rows.get(&first(args)?).cloned();
+    row
+}
 
 impl UserData for CharacterTitle {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
@@ -240,11 +242,26 @@ impl UserData for CharacterTitle {
         m.add_function("GetCategory", |lua, args: MultiValue| {
             Ok(first(&args).map_or_else(String::new, |id| category_text(lua, id)))
         });
-        for &(name, addr) in NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("CharacterTitle:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        // FUN_14072cd30 -> FUN_1403ca8b0: the row's `localizedTextIdName` with argument 2 as `self`, the player for
+        // anything but a known unit; "" without a player or the row.
+        m.add_function("GetForUnit", |lua, args: MultiValue| {
+            let (Some(row), Some(u)) = (title_row(lua, &args), units(lua)) else { return Ok(String::new()) };
+            let unit = args.get(1).and_then(|v| v.as_userdata()?.borrow::<crate::unit::LuaUnit>().ok().map(|u| u.0));
+            let unit = unit.and_then(|id| u.get(id)).or_else(|| u.player().and_then(|p| u.get(p)));
+            Ok(format_named(&row.name, &[("self", unit.map(|u| u.name.clone()).unwrap_or_default())]))
+        });
+        // FUN_14072cef0: the title's spell, nil without one.
+        m.add_function("GetSpell", |lua, args: MultiValue| {
+            let spell = title_row(lua, &args).map_or(0, |r| r.spell);
+            Ok(units(lua).filter(|u| u.spells.get(spell).is_some()).map(|_| crate::buff::LuaSpell(spell)))
+        });
+        // FUN_14072cf70: `lifeTimeSeconds` in ms; FUN_14072d010: `playerTitleFlagsEnum` bit 3.
+        m.add_function("GetLifetime", |lua, args: MultiValue| {
+            Ok(title_row(lua, &args).map_or(0, |r| r.lifetime_seconds.wrapping_mul(1000) as i32))
+        });
+        m.add_function("CannotRemove", |lua, args: MultiValue| {
+            Ok(title_row(lua, &args).is_some_and(|r| r.flags & 8 != 0))
+        });
         // FUN_14072c2a0: false unless both are titles with the same id.
         m.add_meta_function(MetaMethod::Eq, |_, (a, b): (Value, Value)| {
             Ok(matches!((title_of(&a), title_of(&b)), (Some(a), Some(b)) if a == b))

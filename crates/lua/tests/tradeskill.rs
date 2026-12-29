@@ -28,6 +28,7 @@ fn tables() -> TradeskillTables {
         craft_xp: 10,
         fail_xp: 2,
         max_additives: 0,
+        achievement_category: required_xp + 1,
         relearn_cost,
     };
     let mut t = TradeskillTables::default();
@@ -763,4 +764,17 @@ fn the_supply_satchel_lists_materials_by_category() {
     );
     assert_eq!(list("U:GetSupplySatchelItems('3')"), "MultiValue([String(\"Metals: 601/3/250/198151\")])");
     assert_eq!(list("Other:GetSupplySatchelItems(0)"), "MultiValue([String(\"\")])");
+}
+
+#[test]
+fn a_tier_has_an_achievement_category() {
+    let (_units, rt) = setup();
+    let get = "return CraftingLib.GetAchievementCategoryForTier";
+    assert_eq!(eval(&rt, &format!("{get}({COOKING}, 2), {}", &format!("{get}({COOKING}, 4)")[7..])), "MultiValue([Integer(271), Nil])");
+    // The highest tier's category is never found.
+    let find = "CraftingLib.GetTierForAchievementCategory";
+    assert_eq!(
+        eval(&rt, &format!("return {find}({COOKING}, 271), {find}({COOKING}, 1711)")),
+        "MultiValue([Integer(2), Nil])"
+    );
 }

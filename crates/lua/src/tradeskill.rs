@@ -52,6 +52,8 @@ pub struct TierRow {
     pub fail_xp: u32,
     /// `maxAdditives` (`+0x1c`).
     pub max_additives: u32,
+    /// `achievementCategoryId` (`+0x20`): the category of the tier's achievements.
+    pub achievement_category: u32,
     /// `relearnCost` (`+0x28`, credits).
     pub relearn_cost: u64,
 }

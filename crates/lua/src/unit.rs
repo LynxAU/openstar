@@ -1070,6 +1070,8 @@ pub enum ClientRequest {
     DialogOpened(openstar_wire::DialogOpened),
     /// 0x035B, from `DialogResponse:Select` on a QuestAccept response (`FUN_140556b20`).
     QuestAccept(openstar_wire::QuestAccept),
+    /// 0x07CE, from `RewardTrack:ClaimRewardPoint` (`FUN_1404d1490`).
+    ClaimRewardTrackPoint(openstar_wire::ClaimRewardTrackPoint),
     /// 0x0365, the same for a Botched quest (`FUN_140556b20`).
     QuestRetry(openstar_wire::QuestRetry),
     /// 0x035D, from `DialogResponse:Select` on a QuestComplete response (`FUN_140557000`).

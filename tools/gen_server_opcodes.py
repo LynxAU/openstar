@@ -54,6 +54,7 @@ DONE = {
     0x0185,  # TargetUnitChanged (GameLib.SetTargetUnit / headless `target`)
     0x057C,  # LeavePendingRemovalInstance (GameLib.LeavePendingRemovalInstance)
     0x07CC,  # RequestRewardRotationUpdate (GameLib.RequestRewardUpdate)
+    0x07CE,  # ClaimRewardTrackPoint (RewardTrack:ClaimRewardPoint)
     0x0170,  # SetIgnoreDuelRequests (GameLib.SetIgnoreDuelRequests)
     0x0174,  # SetSpec (AbilityBook.SetCurrentSpec / NextSpec / PrevSpec)
     0x017A,  # ActivateToggledSpell (AbilityBook.ActivateSpell)

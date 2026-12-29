@@ -175,6 +175,27 @@ impl ApiModule for CraftingLib {
                 Ok(end.map_or(0.0, |end| f64::from(end.wrapping_sub(u.clock()) as i32).max(0.0) * 1.157_407_4e-8))
             })?,
         )?;
+        // FUN_140599e60 / FUN_140599f50: the achievement category of a tradeskill's tier, and the tier of a category;
+        // nothing for a tier or a category it does not have. The second never finds the highest tier (its loop ends
+        // below the max tier, `+0xc`).
+        t.set(
+            "GetAchievementCategoryForTier",
+            lua.create_function(|lua, (id, tier): (Value, Value)| {
+                let Some(u) = units(lua) else { return Ok(None) };
+                let def = u.tradeskill_tables().tradeskills.get(&to_u32(&id));
+                Ok(def.and_then(|d| d.tier(to_u32(&tier))).map(|t| t.achievement_category))
+            })?,
+        )?;
+        t.set(
+            "GetTierForAchievementCategory",
+            lua.create_function(|lua, (id, category): (Value, Value)| {
+                let Some(u) = units(lua) else { return Ok(None) };
+                let category = to_u32(&category);
+                let Some(def) = u.tradeskill_tables().tradeskills.get(&to_u32(&id)) else { return Ok(None) };
+                let below_max = def.tiers.len().saturating_sub(1);
+                Ok(def.tiers.iter().take(below_max).position(|t| t.achievement_category == category).map(|i| i + 1))
+            })?,
+        )?;
         t.set(
             "GetRelearnCost",
             lua.create_function(|lua, id: Value| {

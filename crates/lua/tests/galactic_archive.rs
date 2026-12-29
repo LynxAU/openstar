@@ -3,13 +3,13 @@
 
 use std::rc::Rc;
 
-use openstar_lua::galactic_archive::{ArchiveState, ArchiveTables, ArticleRow, EntryRow};
+use openstar_lua::galactic_archive::{ArchiveState, ArchiveTables, ArticleRow, EntryRow, LinkRow};
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
     AnyMessage, GalacticArchiveArticleUpdate, GalacticArchiveReset, GalacticArchiveSetViewed,
 };
 use openstar_lua::unit::ClientRequest;
-use openstar_lua::{GalacticArchiveArticleLib, GalacticArchiveEntryLib, LuaRuntime, Units};
+use openstar_lua::{GalacticArchiveArticleLib, GalacticArchiveEntryLib, LuaRuntime, UnitState, Units};
 
 fn update(units: &Units, article_id: u16, unlock_mask: u32, viewed_mask: u32) -> Vec<String> {
     assert!(units.apply(&AnyMessage::GalacticArchiveArticleUpdate(GalacticArchiveArticleUpdate {
@@ -18,6 +18,10 @@ fn update(units: &Units, article_id: u16, unlock_mask: u32, viewed_mask: u32) ->
         viewed_mask,
     })));
     units.drain_ui_events().into_iter().map(|e| e.name.to_string()).collect()
+}
+
+fn link(parent: u32, child: u32, flags: u32) -> LinkRow {
+    LinkRow { parent, child, flags }
 }
 
 fn units() -> Rc<Units> {
@@ -39,12 +43,18 @@ fn units() -> Rc<Units> {
         text: vec!["Plain".into()],
         scientist_text: vec!["Scanned".into()],
         flags,
+        creature: 12,
+        icon: "Icon_Entry".into(),
+        header_style: 2,
+        title_reward: 41,
+        ..Default::default()
     };
     let tables = ArchiveTables {
         articles: [(5, article), (7, ArticleRow::default())].into(),
         // 900 hidden until unlocked; 902 shown and with a Scientist text.
         entries: [(900, entry("First", 2)), (902, entry("Third", 1))].into(),
         categories: vec![(1, "Lore".into()), (2, "Creatures".into())],
+        links: vec![link(5, 7, 0), link(7, 5, 2), link(5, 99, 1)],
     };
     Rc::new(Units::new(Formulas::from_rows([])).with_archive_tables(tables))
 }
@@ -194,4 +204,33 @@ fn set_viewed_marks_the_masks_and_sends_0x0105_once() {
         sent.as_slice(),
         [ClientRequest::ArchiveSetViewed(GalacticArchiveSetViewed { article_id: 5 })]
     ));
+}
+
+#[test]
+fn articles_link_to_each_other_and_entries_tell_their_look() {
+    let units = units();
+    units.insert(1, UnitState { kind: 20, ..Default::default() });
+    units.set_player(Some(1));
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(GalacticArchiveArticleLib).unwrap();
+    rt.register(GalacticArchiveEntryLib).unwrap();
+    // Article 5 with entry 900 unlocked, 902 not.
+    update(&units, 5, 0x8000_0001, 0);
+    let ask = |e: &str| {
+        let code = format!("local a = require('GalacticArchiveArticle').GetArticles()[1] return {e}");
+        rt.eval("t", &code).unwrap().iter().map(|v| v.to_string().unwrap()).collect::<Vec<_>>().join("|")
+    };
+    assert_eq!(ask("a:GetIcon(), a:GetCreaturePortrait(), a:GetChatLinkString(), a:IsComplete()"), "Icon_Lore|31|<A5>|false");
+    // The parent's link has flags, the locked child's none; child 99 has no row.
+    assert_eq!(ask("#a:GetLinks(), a:GetLinks()[1]:GetTitle(), a:GetLinks()[2]"), "2||");
+    assert_eq!(ask("#a:GetLinks(1), a:GetLinks(1)[1] ~= '', #a:GetLinks(2), a:GetLinks(2)[1]"), "1|true|1|");
+    update(&units, 7, 0x8000_0000, 0);
+    assert_eq!(ask("a:GetLinks(2)[1]:GetChatLinkString()"), "<A7>");
+    let entry = |e: &str| ask(&format!("(function(e, l) return {e} end)(a:GetEntries()[1], a:GetEntries()[2])"));
+    assert_eq!(entry("e:GetHeaderStyle(), e:GetBodyStyle(), e:GetHeaderIcon(), e:GetHeaderCreature()"), "2|0|Icon_Entry|12");
+    assert_eq!(entry("e:GetArticle() == l:GetArticle(), e:GetCompletionTitle() ~= nil, e:GetScientistText()"), "true|true|");
+    assert_eq!(entry("l:GetHeaderStyle(), l:GetHeaderIcon(), l:GetCompletionTitle()"), "nil|nil|nil");
+    update(&units, 5, 0x8000_0005, 0);
+    assert_eq!(ask("a:IsComplete()"), "true");
 }

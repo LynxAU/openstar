@@ -125,7 +125,7 @@ Every claim carries an explicit provenance tag (`[code]`, `[table]`, `[lua]`, `[
 - **The collection outlives `0x00AD`.** On the first world entry `0x00E0` must follow `0x019B` (§5) `[code][lua]`.
 - **A found prop is hidden for each player by their own client**, with no despawn or flag update (§6) `[code][table][lua]`.
 
-**In Openstar**: `openstar-lua`'s `datacube` and `zone_completion`; their heads list what is not built (the articles' markup, `GetTotalCollectionSize`, the count at a quest's completion, among others).
+**In Openstar**: `openstar-lua`'s `datacube` and `zone_completion`; their heads list what is not built (the articles' markup, the count at a quest's completion, among others).
 
 ---
 

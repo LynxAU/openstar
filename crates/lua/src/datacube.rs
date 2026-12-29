@@ -28,7 +28,7 @@
 //! **PROVISIONAL / not built:** the article text is the plain concatenation of the texts, without the markup
 //! pass the client runs it through (`FUN_1404db7e0`); `CombatLogDatacube` goes out without the caster fields
 //! and the log filter; the sounds are not played (`PlayDatacubeSound` / `StopDatacubeSound` do nothing and no
-//! `DatacubePlaybackEnded` follows); `GetTotalCollectionSize` is not built.
+//! `DatacubePlaybackEnded` follows).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -513,6 +513,17 @@ impl ApiModule for DatacubeLib {
         }
         // FUN_140757330: the faction's volumes.
         t.set("GetTotalVolumeCount", lua.create_function(|lua, ()| Ok(units(lua).map_or(0, |u| u.faction_volumes().count())))?)?;
+        // FUN_1407572c0 -> FUN_1404a8510: how many the faction can find of `DatacubeLib.DatacubeType` argument 1: the
+        // datacubes, the tales or the volumes. PROVISIONAL: 0 for any other type.
+        t.set(
+            "GetTotalCollectionSize",
+            lua.create_function(|lua, kind: Value| {
+                Ok(units(lua).map(|u| match to_u32(&kind) {
+                    TYPE_JOURNAL => u.faction_volumes().count(),
+                    kind => u.faction_datacubes(kind).count(),
+                }))
+            })?,
+        )?;
         // FUN_1407573d0 / FUN_140757420: local audio only, not played here.
         t.set("PlayDatacubeSound", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
         t.set("StopDatacubeSound", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
