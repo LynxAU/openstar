@@ -995,3 +995,16 @@ The result is the nearest of the zoned list, or of the unzoned list when the zon
 - For each slot, node or datacube: the location becomes the candidate when it is in the world (`FUN_1403f8270`). A nonzero answer is added as is (`FUN_140003460`, no world check); otherwise the location is added when it counted.
 - The function returns nothing without `world + 0x6490`.
 - **[unproven]** The datacube types' `nearest` branch also asks the `CScene` (`world + 0x7248`, vtable `+0x1c8` at the player's position, then `+0x18`). That test decides whether answers that are not exits go out at once and the rest are held back until nothing else was added.
+
+## 12. The Choices of a Turn-In (`FUN_140555350`) `[code][table]`
+
+When the dialog lists a quest that can be turned in, `FUN_140555350` builds the QuestComplete state's responses from the quest's `Quest2Reward.tbl` rows:
+
+- `FUN_140551ac0` splits the rows. A row with `flags & 0x1` is a choice; it goes on the first list when `FUN_140551c60` passes it (not an item, or `flags & 0x2`, or an item the player's class, race and proficiencies allow). When the quest has choices and none passes, the first choice row alone goes on that list. The rows without the flag go on the second list.
+- With no choice on the first list there is one QuestComplete response (type 10) without a reward, its text the quest's line (`FUN_1405582b0`). Otherwise there is one response for each choice, with the row's id as its reward and `FUN_14048ba10`'s text.
+- `FUN_14048ba10` by `quest2RewardTypeId`: 1 the item's name, or text 23709 (`%s (%d)`) with the name and `objectAmount` from 2 on, nothing when the item has no row; 2 text 23708 (`%s Reputation (%d)`) with the faction's name and the amount; 3 and 7 a money string of the amount (`FUN_140505290`); 4 text 200437 (`%s Tradeskill XP (%d)`); 5 text 223114 (`Learn %s`); the others an unlock's text.
+- A Goodbye (type 9) follows.
+
+The stock Dialog addon shows each response's text beside the reward's icon, so a choice reads as its reward.
+
+**In Openstar**: `crate::quest::turn_in_choices` and `DialogSys.GetResponses`. Kinds 3 to 9 keep the quest's line (**PROVISIONAL**, not built).

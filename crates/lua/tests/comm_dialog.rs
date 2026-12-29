@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use openstar_lua::communicator::{CommRow, CommunicatorData, CommunicatorLib};
 use openstar_lua::dialog::{DialogData, QuestDialogText};
+use openstar_lua::item::{Item2Row, ItemData};
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
     AnyMessage, CommunicatorMessage, DialogOpened, DialogStart, ItemLocation, QuestAccept, QuestComplete, QuestInit,
@@ -51,13 +52,18 @@ fn text_of(id: u32) -> Option<String> {
 }
 
 fn store() -> Units {
+    let choice = |id| QuestRewardRow { id, kind: 3, object: 1, amount: 5, flags: 1 };
+    store_with(vec![choice(70), choice(71)])
+}
+
+/// [`store`] with these rewards for the quest to turn in.
+fn store_with(rewards: Vec<QuestRewardRow>) -> Units {
     let mut quests = QuestData::default();
     quests.quests.insert(OFFER, QuestRow { flags: 0x4, ..QuestRow::default() });
     quests.quests.insert(TURN_IN, QuestRow { flags: 0x8, ..QuestRow::default() });
     quests.quests.insert(OTHER, QuestRow::default());
     quests.quests.insert(ANY_INFO, QuestRow { flags: 0x2_0004, ..QuestRow::default() });
-    let choice = |id| QuestRewardRow { id, kind: 3, object: 1, amount: 5, flags: 1 };
-    quests.rewards.insert(TURN_IN, vec![choice(70), choice(71)]);
+    quests.rewards.insert(TURN_IN, rewards);
     let rows = [CommRow {
         id: 20,
         text: "Come see me, Tester.".into(),
@@ -234,6 +240,33 @@ fn complete_with_a_reward_sends_quest_complete_by_communicator() {
     assert_eq!(eval(&rt, "return DialogSys.GetResponseText()"), [r#"String("I'll take it")"#]);
     assert_eq!(eval(&rt, "return Pick(10, 71)"), ["Boolean(true)"]);
     let m = QuestComplete { quest_id: TURN_IN as u16, reward_id: 71, by_communicator: true };
+    assert_eq!(units.drain_requests(), [ClientRequest::QuestComplete(m)]);
+}
+
+#[test]
+fn a_turn_in_lists_the_choices_the_player_is_offered_by_their_rewards() {
+    // FUN_140555350: the choices FUN_140551ac0 offers, each with FUN_14048ba10's text, not the quest's line for all.
+    let item = |id, object, amount| QuestRewardRow { id, kind: 1, object, amount, flags: 1 };
+    let rewards = vec![item(70, 900, 1), item(71, 901, 1), item(72, 902, 3), QuestRewardRow { id: 73, kind: 3, object: 1, amount: 5, flags: 0 }];
+    let (mut rt, units) = runtime(store_with(rewards));
+    // 901 is for a race the player is not.
+    let row = |id, race_required, name_text| Item2Row { id, race_required, name_text, max_stack: 1, ..Item2Row::default() };
+    let mut items = ItemData::from_rows(&[row(900, 0, 1), row(901, 2, 2), row(902, 0, 3)], HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+    items.texts = HashMap::from([(1, "Sword".to_owned()), (2, "Staff".to_owned()), (3, "Potion".to_owned())]);
+    rt.attach_items(Rc::new(items));
+    let active = QuestInitActive { quest_id: TURN_IN as u16, state: 2, ..Default::default() };
+    assert!(units.apply(&AnyMessage::QuestInit(QuestInit { active: vec![active], ..Default::default() })));
+    rt.fire_unit_events();
+    rt.eval("t", "CommunicatorLib.CallContact(nil)").unwrap();
+    assert_eq!(eval(&rt, "return Pick(7)"), ["Boolean(true)"]);
+    let list = "local s = '' for _, r in ipairs(DialogSys.GetResponses(Quest)) do \
+        s = s .. r:GetType() .. ':' .. r:GetRewardId() .. ':' .. r:GetText() .. ';' end return s";
+    let got = eval(&rt, list);
+    assert!(got[0].starts_with(r#"String("10:70:Sword;10:72:Potion (3);9:0:"#), "{got:?}");
+    // A reward that is not offered cannot be picked from the list.
+    assert_eq!(eval(&rt, "return Pick(10, 71)"), ["Boolean(false)"]);
+    assert_eq!(eval(&rt, "return Pick(10, 72)"), ["Boolean(true)"]);
+    let m = QuestComplete { quest_id: TURN_IN as u16, reward_id: 72, by_communicator: true };
     assert_eq!(units.drain_requests(), [ClientRequest::QuestComplete(m)]);
 }
 

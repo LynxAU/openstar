@@ -80,8 +80,9 @@
 //!   list keeps that order (the client sorts it, `LAB_140555320`: by the response's `+0x68`, not known here).
 //! - `FUN_140552550` is [`Units::quest_accept_check`], built in part (`crate::communicator`); the quest object's
 //!   byte `+0x6d` that lets a completed quest be offered again is not known and reads 0.
-//! - Every choice reward is listed for the turn-in: the item class / race checks of `FUN_140551ac0` need the item
-//!   tables, which the unit store does not have.
+//! - The lists hold every choice reward of a turn-in. `GetResponses` hands out the ones the player is offered, named by
+//!   their rewards ([`crate::quest::turn_in_choices`]): the item checks of `FUN_140551ac0` need the item tables, which the
+//!   unit store does not have. A reward chosen by another way than the listed responses is not checked.
 //! - Texts are formatted with `target` bound to the player's name and `quest` to the quest's title; the NPC token
 //!   and `objective%d` are not bound.
 //! - A random line (`FUN_14077cb20`) is the first line of its list, its text the `RandomTextLine`'s own
@@ -1291,8 +1292,20 @@ impl ApiModule for DialogSysLib {
                 if list.is_empty() {
                     return Ok(MultiValue::new());
                 }
+                // The choices of a turn-in are the ones the player is offered, each named by its reward
+                // (`FUN_140555350`: `FUN_140551ac0`'s list with `FUN_14048ba10`'s text). The item tables this needs
+                // are the scripts', so the list is narrowed here and not where it is built.
+                let mut offers: HashMap<u32, Vec<(u32, Option<String>)>> = HashMap::new();
                 let out = lua.create_table()?;
-                for r in list {
+                for mut r in list {
+                    if r.kind == rt::QUEST_COMPLETE && r.reward != 0 {
+                        let offered = offers.entry(r.quest).or_insert_with(|| crate::quest::turn_in_choices(lua, r.quest));
+                        match offered.iter().find(|(id, _)| *id == r.reward) {
+                            Some((_, Some(text))) => r.text = text.clone(),
+                            Some((_, None)) => {}
+                            None => continue,
+                        }
+                    }
                     out.raw_push(LuaDialogResponse(r))?;
                 }
                 Ok(MultiValue::from_vec(vec![Value::Table(out)]))

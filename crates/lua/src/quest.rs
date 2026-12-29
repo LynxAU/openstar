@@ -732,6 +732,34 @@ fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> 
     proficient && has(def.class_required, class) && has(def.race_required, race)
 }
 
+/// The choices a turn-in offers for `quest`, each with the text of its response: `FUN_140551ac0`'s first list (the
+/// choices [`reward_offered`] passes, or the first choice when there are some and none passes) and `FUN_14048ba10`'s
+/// text for each. An item is its name, or text 23709 (`%s (%d)`) with its count from 2 on; a reputation is text 23708
+/// (`%s Reputation (%d)`) with the faction's name. An item or faction without a row has no text.
+///
+/// **PROVISIONAL**: the other kinds have no text here (None), and their responses keep the quest's own line. The client
+/// writes money and account currency as a money string (`FUN_140505290`), tradeskill XP as text 200437, a tradeskill
+/// as text 223114 and an unlock by its own format.
+pub(crate) fn turn_in_choices(lua: &Lua, quest: u32) -> Vec<(u32, Option<String>)> {
+    let Some(u) = units(lua) else { return Vec::new() };
+    let rows = u.quest_data.rewards.get(&quest).map(Vec::as_slice).unwrap_or_default();
+    let mut offered: Vec<&QuestRewardRow> =
+        rows.iter().filter(|r| r.flags & REWARD_CHOICE != 0 && reward_offered(lua, &u, r)).collect();
+    if offered.is_empty() {
+        offered.extend(rows.iter().find(|r| r.flags & REWARD_CHOICE != 0));
+    }
+    let items = crate::item::data(lua);
+    let text = |r: &QuestRewardRow| match r.kind {
+        1 => Some(items.items.get(&r.object).map_or_else(String::new, |d| {
+            let name = crate::weasel::plain_name(items.text(d.name_text));
+            if r.amount < 2 { name } else { format!("{name} ({})", r.amount) }
+        })),
+        2 => Some(u.quest_data.factions.get(&r.object).map_or_else(String::new, |f| format!("{} Reputation ({})", f.name, r.amount))),
+        _ => None,
+    };
+    offered.into_iter().map(|r| (r.id, text(r))).collect()
+}
+
 /// `Quest:GetRewardData` (`FUN_140665c80`): `{arRewardChoices, arFixedRewards}`.
 ///
 /// `FUN_140551ac0` splits the quest's `Quest2Reward` rows: the choices (flag 0x1) the player is offered
