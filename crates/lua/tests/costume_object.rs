@@ -535,7 +535,8 @@ fn the_forget_button_asks_for_an_unlocked_item() {
     let done = CostumeItemUnlockSingleResult { item_id: HAT, result: 4 };
     units.apply(&AnyMessage::CostumeItemUnlockSingleResult(done));
     assert_eq!(units.costume_unlock_count(), 0);
-    assert_eq!(forget(HAT), ("forget 12:4|forget 12:9".into(), vec![]));
+    // One that is not unlocked is refused as the button gets it, and the click does nothing (`FUN_1403b91d0`).
+    assert_eq!(forget(HAT), ("forget 12:4".into(), vec![]));
     // The stock addon asks for this before it shows the button.
     assert_eq!(eval(&button.rt, "return Item.GetDataFromId(12):IsDeprecated()"), "Boolean(false)");
     // No item at all.

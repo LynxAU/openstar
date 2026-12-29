@@ -22,7 +22,8 @@
 //!   `CraftingBotched` on the button.
 //! - `UnlockCostumeItem` (28): the item's place. The click (`FUN_14051f440`) sends 0x090F and fires the event
 //!   `CostumeUnlockResult` ([`crate::costume::unlock_confirmed`]).
-//! - `ForgetCostumeItem` (29): the `Item2` id. The click (`FUN_14051fa40`) sends 0x038B and fires the event
+//! - `ForgetCostumeItem` (29): the `Item2` id. `SetActionData` answers whether it is unlocked (`FUN_1403b91d0`), and a button
+//!   given one that is not does nothing. The click (`FUN_14051fa40`) sends 0x038B and fires the event
 //!   `CostumeForgetResult` ([`crate::costume::forget_confirmed`]).
 //! - `SaveCostumeChanges` (30): a `Game.Costume` and whether to pay with Service Tokens. The click (`FUN_14051fe90`)
 //!   sends 0x0255 and fires the event `CostumeSaveResult` ([`crate::costume::save_confirmed`]). **PROVISIONAL**: the
@@ -43,15 +44,11 @@
 //! The mail's, the marketplace's and the support ticket's buttons are in [`crate::market_confirm`], those of the taxi map,
 //! the paths, the runes, the account's items, the communities and the rest in [`crate::feature_confirm`].
 //!
-//! **Not built**: `SavePrimalMatrix` (41). Its data (`FUN_1405239b0`) is the matrix window, of which `FUN_1406e6910` takes
-//! the changed nodes; the click (`FUN_140523a60`) sends 0x0072, has the window play its saving effect and fires
-//! `PrimalMatrixSaving`. The message's writer (`FUN_14008be20`) was not read, so nothing is sent and the button is told
-//! nothing: the click is logged. The types 8 and 9 have no action object.
+//! The types 8 and 9 have no action object.
 //!
 //! **PROVISIONAL**: the button also signals `ButtonSignal` like a push button; whether the client's class does is not
 //! traced. Of the stock forms only the trade window's `AcceptBtn` binds it, to a function its addon does not have.
-//! `ForgetCostumeItem` answers whether the item can be forgotten (`FUN_1403b91d0`), and `CastSpellService` and
-//! `WakeHereService` hand back their last argument, none of which is done here.
+//! `CastSpellService` and `WakeHereService` hand back their last argument, which is not done here.
 
 use mlua::{Lua, MultiValue, Table, Value};
 use openstar_ui::{EventArg, WindowId};
@@ -197,7 +194,12 @@ pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, args: MultiVal
         }
         CONFIRM_COMMIT_TRADE => ActionData::CommitTrade,
         CONFIRM_CRAFTING_ABANDON => ActionData::CraftingAbandon,
-        CONFIRM_FORGET_COSTUME_ITEM => ActionData::ForgetCostumeItem(int(&data)),
+        CONFIRM_FORGET_COSTUME_ITEM => {
+            let item = int(&data);
+            let known = u32::try_from(item).is_ok_and(|id| units(lua).is_some_and(|u| u.costume_item_unlocked(id)));
+            answer = Some(known);
+            ActionData::ForgetCostumeItem(if known { item } else { 0 })
+        }
         CONFIRM_SAVE_COSTUME_CHANGES => {
             let costume = crate::costume::costume_of(&data).map(Box::new);
             answer = Some(costume.is_some());
@@ -298,6 +300,7 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
                 crate::costume::unlock_confirmed(lua, item);
             }
         }
+        ActionData::ForgetCostumeItem(0) => {}
         ActionData::ForgetCostumeItem(item) => crate::costume::forget_confirmed(lua, item),
         ActionData::SaveCostumeChanges(costume, tokens) => {
             if let Some(c) = costume {

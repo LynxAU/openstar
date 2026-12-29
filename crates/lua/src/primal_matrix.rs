@@ -13,18 +13,18 @@
 //! makes them when a window is first used and keeps what they read of the store and the player's essence up to date.
 //!
 //! **PROVISIONAL:** the AMP power bonus 0x06DF carries (`world + 0x6e68`) is not kept, and AbilityUnlock (4) rewards are
-//! left out of a node's reward lists (`FUN_1406e8a60` checks them against the Ability Book, `FUN_1403acd90`). Saving
-//! the ranks (the `SavePrimalMatrix` confirm button) is not built: how its message 0x0072 is written is not known.
+//! left out of a node's reward lists (`FUN_1406e8a60` checks them against the Ability Book, `FUN_1403acd90`). The
+//! `SavePrimalMatrix` confirm button saves the ranks ([`Units::save_matrix`], [`crate::feature_confirm`]).
 
 use std::collections::{BTreeMap, HashMap};
 
 use mlua::{Lua, Table, UserDataMethods, Value, Variadic};
 use openstar_ui::{MatrixData, MatrixNode, WindowId};
-use openstar_wire::AnyMessage;
+use openstar_wire::{AnyMessage, PrimalMatrixSave};
 
 use crate::buff::LuaSpell;
 use crate::money::Money;
-use crate::unit::{units, Units};
+use crate::unit::{units, ClientRequest, Units};
 use crate::window::{laid_out, number_arg, ui, wnd_arg, Wnd};
 
 /// A `PrimalMatrixNode.tbl` row.
@@ -157,6 +157,13 @@ impl Units {
             ..MatrixNode::default()
         };
         self.primal_matrix.nodes.iter().map(node).collect()
+    }
+
+    /// The `SavePrimalMatrix` confirm button's click (`FUN_140523a60`): 0x0072 for the ranks given on top of the saved
+    /// ones, by node. The scene behind the graph, which plays an animation then (`FUN_1406e6ad0`), is not drawn here.
+    pub(crate) fn save_matrix(&self, changes: Vec<(u32, u8)>) {
+        let (node_ids, added_ranks) = changes.into_iter().unzip();
+        self.push_request(ClientRequest::PrimalMatrixSave(PrimalMatrixSave { node_ids, added_ranks }));
     }
 
     /// The red, blue, green and purple essence the player holds (`world + 0x1648..0x1660`).

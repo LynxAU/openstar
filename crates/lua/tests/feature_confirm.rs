@@ -12,22 +12,23 @@ use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
     AccountCurrencyEntry, AccountCurrencyList, AccountFriendEntry, AccountItemAdd, AccountItemRecord,
     AccountPendingItemAdd, AccountPendingItemRecord, AnyMessage, CharacterInitialize, FriendshipAccountFriendsSnapshot,
-    GenericMapNodeState, GuildInfo, GuildJoined, GuildMemberEntry, ItemAdd, ItemLocation, ItemRecord, MatchReady,
-    PathInitialization, SpellCooldown,
+    GenericMapNodeState, GuildInfo, GuildJoined, GuildMemberEntry, ItemAdd, ItemCharacterIdentity, ItemLocation, ItemRecord,
+    MatchReady, PathInitialization, PlayerCounterUpdate, SpellCooldown,
 };
+use openstar_lua::primal_matrix::{MatrixNodeRow, PrimalMatrixTables};
 use openstar_lua::path_episode::{PathData, WorldLocation};
 use openstar_lua::resource_conversion::{ResourceConversionRow, ResourceConversions};
 use openstar_lua::taxi::TaxiNodeRow;
 use openstar_lua::{
-    AccountItemRow, AccountItemTables, ClientRequest, EntitlementRow, GameInfo, GameLib, Item2Row, ItemData, LuaRuntime, UnitState,
+    AccountItemRow, AccountItemTables, ClientRequest, EntitlementRow, GameInfo, GameLib, Item2Row, ItemData, ItemKindRow, LuaRuntime, UnitState,
     Units,
 };
 
 /// Every window event of these buttons.
-const EVENTS: [&str; 21] = [
+const EVENTS: [&str; 22] = [
     "EldanForgeRequested", "AccountPendingItemsClaimed", "AccountPendingItemTook", "AccountPendingItemsGifted",
     "AccountPendingItemsReturned", "AccountCREDDRedeemed", "StringCopiedToClipboard", "GenericMapNodeChosen",
-    "ReportPlayerComplete", "RuneSlotRerolled", "RuneSlotAdded", "RuneSlotCleared", "RapidTransportResult",
+    "PrimalMatrixSaving", "ReportPlayerComplete", "RuneSlotRerolled", "RuneSlotAdded", "RuneSlotCleared", "RapidTransportResult",
     "PathUnlockResult", "PathChangeResult", "ResourceConversioning", "CommunityRenameResult",
     "MatchingGameRespondedToPending", "DeleteItemRequested", "SalvageItemRequested", "EquipItemRequested",
 ];
@@ -40,6 +41,7 @@ impl UiFiles for Files {
         let form = format!(
             r#"<Forms><Form Class="Window" Name="Main" RAnchorOffset="300" BAnchorOffset="200">
                <Control Class="ActionConfirmButton" Name="Button" RAnchorOffset="100" BAnchorOffset="50">{events}</Control>
+               <Control Class="MatrixWindow" Name="Matrix" LAnchorOffset="100" RAnchorOffset="300" BAnchorOffset="200"/>
                </Form></Forms>"#
         );
         Some(form.into_bytes())
@@ -84,8 +86,9 @@ impl Setup {
             source_count: 200,
             target_id: 13,
             target_count: 200,
+            surcharge_id: 9,
+            surcharge_count: 5,
             flags,
-            ..Default::default()
         };
         let item = |instant_event, entitlement_id| AccountItemRow { instant_event, entitlement_id, ..Default::default() };
         let credd = AccountItemRow { account_currency: 1, ..Default::default() };
@@ -93,6 +96,7 @@ impl Setup {
             items: HashMap::from([(100, item(0, 0)), (101, item(3, 0)), (102, item(0, 7)), (103, credd)]),
             entitlements: HashMap::from([(7, EntitlementRow::default())]),
         };
+        let matrix_node = MatrixNodeRow { id: 4, flags: 1, max_allocations: 5, costs: [100, 0, 0, 0], ..Default::default() };
         let map_node = GenericMapNodeRow { map: 2, ..Default::default() };
         let overlays = MapOverlayTables { generic_nodes: HashMap::from([(31, map_node)]), ..Default::default() };
         let texts = REPORT_TEXTS.iter().map(|&id| (id, format!("text {id:x}")));
@@ -103,6 +107,7 @@ impl Setup {
             .with_taxi_nodes([node(5, 1), node(6, 2)])
             .with_resource_conversions(ResourceConversions::new(vec![conversion(85, 1), conversion(12, 0)], Vec::new()))
             .with_account_item_tables(account)
+            .with_primal_matrix(PrimalMatrixTables::new(vec![matrix_node], HashMap::new()))
             .with_map_overlays(overlays)
             .with_ui_texts(texts.chain(ranks).collect());
         let units = Rc::new(units);
@@ -113,8 +118,10 @@ impl Setup {
         let res = Rc::new(RefCell::new(UiResources::empty()));
         rt.attach_ui(Rc::clone(&tree), Rc::clone(&res), Rc::new(Files));
         rt.attach_units(Rc::clone(&units));
-        let rows = [Item2Row { id: 7, ..Item2Row::default() }];
-        rt.attach_items(Rc::new(ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())));
+        // Item 8 is of another quality.
+        let rows = [7, 8].map(|id| Item2Row { id, quality: id - 3, ..Item2Row::default() });
+        let kinds = HashMap::from([(0, ItemKindRow { flags: 0x20000, ..Default::default() })]);
+        rt.attach_items(Rc::new(ItemData::from_rows(&rows, kinds, HashMap::new(), HashMap::new(), HashMap::new())));
         let info = GameInfo::default();
         info.world_id.set(WORLD);
         info.realm_id.set(REALM);
@@ -197,9 +204,13 @@ impl Setup {
     }
 
     fn add_item(&self, guid: u64, slot: u32) {
+        self.add_item_of(guid, slot, 7);
+    }
+
+    fn add_item_of(&self, guid: u64, slot: u32, item_id: u32) {
         let location = ItemLocation { location: 1, slot };
         let runes = vec![0, 20, 0, 0, 0, 0, 0, 0];
-        let item = ItemRecord { item_guid: guid, item_id: 7, location, unknown_88: runes, ..Default::default() };
+        let item = ItemRecord { item_guid: guid, item_id, location, unknown_88: runes, ..Default::default() };
         self.apply(AnyMessage::ItemAdd(ItemAdd { item, reason: 49 }));
     }
 }
@@ -222,7 +233,7 @@ fn rapid_transport_is_paid_in_credits_or_while_on_cooldown_in_tokens() {
     assert_eq!(log, "RapidTransportResult 5 0");
     // Not enough credits.
     s.currency(1, 100);
-    assert_eq!(s.click(), (Vec::new(), "RapidTransportResult 5 19".to_owned()));
+    assert_eq!(s.click(), (Vec::new(), "RapidTransportResult 5 331".to_owned()));
     // The spell for tokens while the other cools down.
     s.apply(AnyMessage::SpellCooldown(SpellCooldown {
         r#type: 1,
@@ -334,14 +345,21 @@ fn account_items_are_claimed_taken_given_and_returned() {
     assert_eq!(log, "AccountPendingItemsClaimed");
     // The index went with the click.
     assert_eq!(s.click(), (Vec::new(), String::new()));
-    let (sent, log) = s.click_with("17, 1");
-    assert!(matches!(sent.as_slice(), [ClientRequest::ReturnPendingGift(m)] if m.group_id.to_string_lossy() == "g1"));
+    // Nobody gave it.
+    s.refused("17, 1", "must be a valid pending account item group");
+    let gifter = ItemCharacterIdentity { realm_id: 1, character_id: 5 };
+    let item = AccountPendingItemRecord { guid: 3, account_item_id: 100, group_id: "g3".into(), can_return_flag: 1, gifter, ..Default::default() };
+    s.apply(AnyMessage::AccountPendingItemAdd(AccountPendingItemAdd { item }));
+    let (sent, log) = s.click_with("17, 3");
+    assert!(matches!(sent.as_slice(), [ClientRequest::ReturnPendingGift(m)] if m.group_id.to_string_lossy() == "g3"));
     assert_eq!(log, "AccountPendingItemsReturned");
 
     let friend = AccountFriendEntry { account_key: 9, friend_uuid: 600, ..Default::default() };
     let friends = FriendshipAccountFriendsSnapshot { friends: vec![friend] };
     s.apply(AnyMessage::FriendshipAccountFriendsSnapshot(friends));
     s.refused("16, 1, true, 77", "must be valid friend");
+    // A gift that can be returned is not given on.
+    s.refused("16, 3, true, 1", "must be a valid pending account item group");
     let (sent, log) = s.click_with("16, 1, true, 1");
     match sent.as_slice() {
         [ClientRequest::GiftPendingToAccount(m)] => {
@@ -378,6 +396,10 @@ fn essence_is_exchanged() {
     s.refused("40, 84, 1", "bad argument #2 to 'SetActionData' (Must be a valid conversion)");
     s.refused("40, 12, 1", "Provided conversion must be done with a creature");
     s.refused("40, 85, 0", "bad argument #3 to 'SetActionData' (Must be non zero amount)");
+    // Without the tokens for both.
+    s.account_currency(9, 9);
+    assert_eq!(s.click_with("40, 85, 2"), (Vec::new(), String::new()));
+    s.account_currency(9, 15);
     let (sent, log) = s.click_with("40, 85, 2");
     match sent.as_slice() {
         [ClientRequest::ConvertResource(m)] => assert_eq!((m.conversion_id, m.count, m.item_guid), (85, 400, 0)),
@@ -424,6 +446,33 @@ fn a_community_is_bought_and_renamed() {
 }
 
 #[test]
+fn the_primal_matrix_is_saved() {
+    let s = Setup::new();
+    s.apply(AnyMessage::PlayerCounterUpdate(PlayerCounterUpdate { r#type: 10, value: 250, ..Default::default() }));
+    s.eval("M = B:GetParent():FindChild('Matrix')");
+    s.rt.update(0.0);
+    s.refused("41, nil", "MatrixWindow expected");
+    assert_eq!(s.click_with("41, M"), (Vec::new(), String::new()));
+    // Two ranks of the starter node, in the middle of the window.
+    for _ in 0..2 {
+        let mut tree = s.tree.borrow_mut();
+        tree.mouse_move(200.0, 100.0);
+        tree.mouse_button(MouseButton::Left, true);
+        tree.mouse_button(MouseButton::Left, false);
+    }
+    s.rt.dispatch_ui_events();
+    // The button has what there was when it was given the window.
+    assert_eq!(s.click(), (Vec::new(), String::new()));
+    let (sent, log) = s.click_with("41, M");
+    match sent.as_slice() {
+        [ClientRequest::PrimalMatrixSave(m)] => assert_eq!((m.node_ids.as_slice(), m.added_ranks.as_slice()), (&[4][..], &[2][..])),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, "PrimalMatrixSaving");
+    assert_eq!(s.click(), (Vec::new(), String::new()));
+}
+
+#[test]
 fn a_player_is_reported_once() {
     let s = Setup::new();
     s.eval("R = GameLib.PrepareInfractionReport('Bad Bot', 2) R:SetPermanentIgnore(true)");
@@ -460,6 +509,8 @@ fn a_map_node_a_text_and_four_items() {
     }
     assert_eq!(s.set("7, 0x103, 0x104, 0x105, 0x106"), "false");
     assert_eq!(s.click(), (Vec::new(), String::new()));
+    s.add_item_of(1001, 7, 8);
+    assert_eq!(s.set("7, 0x103, 0x104, 0x105, 0x107"), "false", "not of one quality");
     s.add_item(1000, 6);
     assert_eq!(s.set("7, 0x103, 0x104, 0x105, 0x106"), "true");
     let (sent, log) = s.click();

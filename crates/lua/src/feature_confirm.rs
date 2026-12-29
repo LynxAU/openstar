@@ -5,12 +5,12 @@
 //! - `EldanForge` (7): four items' places (`FUN_140515a40`). The click (`FUN_140515fe0`) sends 0x059F and fires
 //!   `EldanForgeRequested(iData1, iData2, iData3, iData4)` ([`crate::bag_window`]). No stock addon has such a button.
 //! - `AccountClaimItem` (14) and `AccountGiftItemReturn` (17): a pending group's index, from 1 (`FUN_1405188d0`; an
-//!   argument error without that group). The clicks (`FUN_140518b70`, `FUN_140519440`) send 0x0233 or 0x07C6 and fire
+//!   argument error without that group, and for the second for one with an item nobody gave). The clicks (`FUN_140518b70`, `FUN_140519440`) send 0x0233 or 0x07C6 and fire
 //!   `AccountPendingItemsClaimed` or `AccountPendingItemsReturned`.
 //! - `AccountTakeItem` (15): a bound item's index, from 1 (`FUN_140519030`; an argument error for one that may not be
 //!   taken). The click (`FUN_140518be0`) sends 0x0839 and fires `AccountPendingItemTook`.
 //! - `AccountGiftItem` (16): a pending group's index and, as the third, the `nId` of a friend or an account friend
-//!   (`FUN_1405192e0`; an error for neither). The click (`FUN_140519260`) sends 0x03F2 or 0x03F1 and fires
+//!   (`FUN_1405192e0`; an error for neither, and the argument error for a group with an item that may not be given on). The click (`FUN_140519260`) sends 0x03F2 or 0x03F1 and fires
 //!   `AccountPendingItemsGifted`.
 //! - `AccountCreddRedeem` (19), no data, an argument error without a C.R.E.D.D. (`0x14051b9e0`): the click
 //!   (`FUN_14051b690`) sends 0x0770 and fires `AccountCREDDRedeemed`.
@@ -42,11 +42,15 @@
 //!   The first's click (`FUN_140524160`) sends 0x0481 ([`crate::guild`]) and fires nothing; the second's
 //!   (`FUN_140524710`) sends 0x0788 ([`crate::housing`]) and fires `CommunityRenameResult(eResult)` whatever came of it.
 //!
+//! - `SavePrimalMatrix` (41): a `MatrixWindow` (`FUN_1405239b0`), whose ranks that are not saved are taken then. The click
+//!   (`FUN_140523a60`), when there are any, sends 0x0072 ([`crate::primal_matrix`]) and fires `PrimalMatrixSaving`; they are
+//!   gone after it.
+//!
 //! The buttons of the account's groups and items do nothing on a second click: the index they had is gone.
 //!
-//! **PROVISIONAL**: `SetActionData` asks each item of a pending group whether the group may be claimed, given or returned
-//! (the action's `vtable+0x50`), which was not read; here the group only has to be there. That the account's requests are
-//! not for the Chinese client (`DAT_140c635f0 + 0x1708`) is taken as given.
+//! `SetActionData` asks each item of a pending group whether it may be given or returned (the action's `vtable+0x50`,
+//! `0x1405191f0` and `0x1405193f0`); any may be claimed. **PROVISIONAL**: that the account's requests are not for the Chinese
+//! client (`DAT_140c635f0 + 0x1708`) is taken as given.
 
 use mlua::{Lua, MultiValue, Value};
 use openstar_ui::{EventArg, WindowId};
@@ -54,8 +58,8 @@ use openstar_ui::{EventArg, WindowId};
 use crate::confirm::{bad_arg, text_arg, truthy, Place};
 use crate::incident_report::LuaIncidentReport;
 use crate::map_overlay::LuaGenericMapNode;
-use crate::unit::{units, ClientRequest};
-use crate::window::ui;
+use crate::unit::{units, ClientRequest, Units};
+use crate::window::{ui, wnd_arg};
 
 /// `GameLib.CodeEnumConfirmButtonType`.
 const ELDAN_FORGE: i64 = 7;
@@ -74,6 +78,7 @@ const RAPID_TRANSPORT: i64 = 32;
 const UNLOCK_PATH: i64 = 36;
 const CHANGE_PATH: i64 = 37;
 const RESOURCE_CONVERSION: i64 = 40;
+const SAVE_PRIMAL_MATRIX: i64 = 41;
 const PURCHASE_COMMUNITY: i64 = 42;
 const RENAME_COMMUNITY: i64 = 43;
 
@@ -108,6 +113,8 @@ pub(crate) enum FeatureAction {
     ChangePath(i64, bool),
     /// The conversion and how many times.
     Convert(u32, u32),
+    /// The nodes with ranks that are not saved, and how many each.
+    SaveMatrix(Vec<(u32, u8)>),
     /// The name, and whether the other price is paid.
     PurchaseCommunity(String, bool),
     RenameCommunity(String, bool),
@@ -121,9 +128,9 @@ pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Opti
     // An index from 1; anything below is past every list's end.
     let index = |i: usize| usize::try_from(int(i)).unwrap_or(0);
     let world = || crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get());
-    let group = |i: usize| match units(lua).is_some_and(|u| u.has_pending_group(index(i))) {
-        true => Ok(index(i)),
-        false => Err(bad_arg(i, "must be a valid pending account item group")),
+    let group = |passes: fn(&Units, usize) -> bool| match units(lua).is_some_and(|u| passes(&u, index(0))) {
+        true => Ok(index(0)),
+        false => Err(bad_arg(0, "must be a valid pending account item group")),
     };
     // FUN_14040f320: the six elements, not `Fusion`.
     let element = |i: usize| u8::try_from(int(i)).ok().filter(|e| (7..=12).contains(e)).unwrap_or(0);
@@ -136,8 +143,8 @@ pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Opti
             let can = places.is_some_and(|p| crate::bag_window::can_forge(lua, p));
             return Ok(Some((FeatureAction::EldanForge(places), Some(can))));
         }
-        ACCOUNT_CLAIM => FeatureAction::Claim(group(0)?),
-        ACCOUNT_RETURN => FeatureAction::Return(group(0)?),
+        ACCOUNT_CLAIM => FeatureAction::Claim(group(Units::has_pending_group)?),
+        ACCOUNT_RETURN => FeatureAction::Return(group(Units::may_return_group)?),
         ACCOUNT_TAKE => match units(lua).is_some_and(|u| u.may_take_account_item(index(0))) {
             true => FeatureAction::Take(index(0)),
             false => return Err(bad_arg(0, "must be a valid account item")),
@@ -151,7 +158,7 @@ pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Opti
             if !character && !account {
                 return Err(mlua::Error::runtime("must be valid friend"));
             }
-            FeatureAction::Gift(group(0)?, friend, account)
+            FeatureAction::Gift(group(Units::may_gift_group)?, friend, account)
         }
         CREDD_REDEEM if units(lua).is_some_and(|u| u.has_credd()) => FeatureAction::RedeemCredd,
         CREDD_REDEEM => return Err(bad_arg(0, "must be at least 1 C.R.E.D.D. to redeem")),
@@ -194,6 +201,13 @@ pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Opti
             }
             FeatureAction::Convert(id, times)
         }
+        SAVE_PRIMAL_MATRIX => {
+            let changes = match wnd_arg(arg(0)) {
+                Some(window) => crate::primal_matrix::graph(lua, window, |m| m.changes())?,
+                None => None,
+            };
+            FeatureAction::SaveMatrix(changes.ok_or_else(|| bad_arg(0, "MatrixWindow expected"))?)
+        }
         PURCHASE_COMMUNITY => FeatureAction::PurchaseCommunity(text_arg(lua, arg(0))?, truthy(arg(1))),
         RENAME_COMMUNITY => FeatureAction::RenameCommunity(text_arg(lua, arg(0))?, truthy(arg(1))),
         _ => return Ok(None),
@@ -228,7 +242,7 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId, action: FeatureAction) -> mlua::R
         }
         FeatureAction::Gift(group, friend, account) if u.has_pending_group(group) => {
             match account {
-                true => u.gift_pending_to_account(group, friend),
+                true => u.send_group_to_account(group, friend),
                 false => u.gift_pending_to_character(group, friend),
             }
             spent();
@@ -294,6 +308,13 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId, action: FeatureAction) -> mlua::R
         FeatureAction::Convert(conversion, times) => {
             if u.exchange_resource(conversion, times) {
                 fire("ResourceConversioning", Vec::new());
+            }
+        }
+        FeatureAction::SaveMatrix(changes) => {
+            if !changes.is_empty() {
+                u.save_matrix(changes);
+                spent();
+                fire("PrimalMatrixSaving", Vec::new());
             }
         }
         FeatureAction::PurchaseCommunity(name, alternate) => crate::guild::purchase_community(lua, &name, alternate),

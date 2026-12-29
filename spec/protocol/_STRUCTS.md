@@ -1819,6 +1819,9 @@ Read inline by `FUN_140080710` (two `FUN_14006c090(.., 0x20)` per element), fixe
 | 7 | 5 | bits | `purchase_currency_type` | `AccountCurrencyType.tbl` ID used to buy the item (`+0x40` -> `rec+0x4c`; `== 6` `Omnibits` disables `canGift` in `FUN_1404e2120`) |
 | 8 | 64 | u64 | `gift_return_deadline_filetime` | UTC Windows `FILETIME` (`+0x48` -> `rec+0x58`); when `> GetSystemTimeAsFileTime()`, exposes remaining return time in `giftReturnTimeRemaining` |
 | 9 | struct | ItemCharacterIdentity | `recipient_identity` | trailing `{14-bit realm_id, u64 character_id}` (`+0x50..+0x5f`, `FUN_1400852f0`); unread by `FUN_140005bf0` (`{0, 0}` safe) |
+
+The `rec` offsets of fields 2 and 5 are **PROVISIONAL**: `group_id` is at `rec+0x38` and `can_return_flag` at `rec+0x28` (`FUN_140006c50`, `FUN_1405191f0`), so `gifter_identity` cannot fill `rec+0x30..+0x3f`; the return button reads a 32-bit value and a 64-bit one at `rec+0x18` and `rec+0x20` as an identity (`0x1405193f0`), which is taken to be the giver's `[code]`.
+
 ## NameLookupRecord
 
 `read FUN_1400a2eb0`, in-memory size `0x60`. Header record of [0x0599 CharacterNameLookupResponse](0x0599-CharacterNameLookupResponse.md); unpacked by `FUN_1403f3b50` to populate the character-name cache (`FUN_1403f8590` when `status == 0`) and wake pending callbacks in `world+0x6808` and `world+0x6810`. Added 2026-11-18.

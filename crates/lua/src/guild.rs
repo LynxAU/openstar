@@ -953,8 +953,7 @@ fn create(lua: &Lua, args: mlua::MultiValue) -> mlua::Result<()> {
 }
 
 /// The `PurchaseCommunity` confirm button's click (`FUN_140524160` -> `FUN_140584490`): 0x0481 for a community, with no
-/// answer to the button. Its ranks are named by three texts, the first of them the circle's; **PROVISIONAL**: the
-/// decompilation loses the ids of the other two, taken to be the circle's as well.
+/// answer to the button. Its ranks are named by the circle's three texts (`0x14052417c`, `0x1405241f2`, `0x140524257`).
 pub(crate) fn purchase_community(lua: &Lua, name: &str, alternate: bool) {
     const TYPE_CIRCLE: u32 = 2;
     let Some(u) = units(lua) else { return };

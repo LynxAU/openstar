@@ -1302,8 +1302,9 @@ pub enum ClientRequest {
     TaxiTravel(openstar_wire::TaxiTravel),
     /// 0x00D7, from `Unit:ConvertResource` ([`crate::resource_conversion`]).
     ConvertResource(openstar_wire::ConvertResource),
-    /// 0x0141, 0x06B2, 0x06BD, 0x0859, 0x085A, 0x085C, 0x059F, 0x06C5, 0x0754, 0x0788 and 0x07C6, from the confirm buttons
-    /// ([`crate::feature_confirm`]).
+    /// 0x0072, 0x0141, 0x06B2, 0x06BD, 0x0859, 0x085A, 0x085C, 0x059F, 0x06C5, 0x0754, 0x0788 and 0x07C6, from the confirm
+    /// buttons ([`crate::feature_confirm`]).
+    PrimalMatrixSave(openstar_wire::PrimalMatrixSave),
     RapidTransport(openstar_wire::RapidTransportRequest),
     PathChange(openstar_wire::PathChangeRequest),
     PathUnlock(openstar_wire::PathUnlockRequest),

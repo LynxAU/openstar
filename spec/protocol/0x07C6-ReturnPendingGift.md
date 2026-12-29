@@ -26,6 +26,7 @@ Returns an unclaimed gifted escrow group (`mgr+0x38`, where `can_return_flag != 
 ## Behaviour
 
 - **`FUN_140006c50(mgr, group_id)`:** verifies `group_id` exists in `mgr+0x38` and sends `0x07C6` on selector `19`.
+- The `AccountGiftItemReturn` confirm button (17) refuses a group with an item whose identity at `rec+0x18` (realm) and `rec+0x20` (character) is not whole, as it gets its data (`0x1405193f0`) `[code]`. **PROVISIONAL**: that it is the giver's; see [AccountPendingItemRecord](_STRUCTS.md#accountpendingitemrecord).
 
 ## Confidence and open questions
 

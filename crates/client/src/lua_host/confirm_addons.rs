@@ -4,7 +4,7 @@
 use openstar_lua::{ClientRequest, UnitState};
 use openstar_protocol::wire::{
     AccountCurrencyEntry, AccountCurrencyList, AnyMessage, ItemAdd, ItemLocation, ItemRecord, PathInitialization,
-    PathUnlockResult, PlayerCounterUpdate, RewardProperties, RewardPropertyEntry,
+    PathUnlockResult, PlayerCounterUpdate, PrimalMatrixStateUpdate, RewardProperties, RewardPropertyEntry,
 };
 
 use super::market_addons::click;
@@ -149,6 +149,26 @@ fn stock_confirm_addons_send_what_the_player_confirms() {
     let requests = sent(&mut game, &mut host, "Button");
     let exchanged = |r: &ClientRequest| matches!(r, ClientRequest::ConvertResource(m) if (m.conversion_id, m.count) == (85, 200));
     assert!(requests.iter().any(exchanged), "{requests:?}");
+    // The starter node's first rank, saved; the server's word takes the window back to what is saved.
+    let node = {
+        let mut tree = host.tree.borrow_mut();
+        let id = tree.shown_matrices()[0];
+        let m = tree.matrix_mut(id).unwrap();
+        let i = m.nodes.iter().position(|n| n.starter).unwrap();
+        assert!(m.click(i, openstar_lua::openstar_ui::MouseButton::Left, 0.0).is_some());
+        m.nodes[i].id
+    };
+    run(&host, "M:CheckPendingState() local w = M.tWndRefs.wndPendingSaveBtn M:OnSaveChanges(w, w)");
+    let requests = sent(&mut game, &mut host, "M.tWndRefs.wndConfirmSaveSaveBtn");
+    let saved = |r: &ClientRequest| matches!(r, ClientRequest::PrimalMatrixSave(m) if m.node_ids == [node] && m.added_ranks == [1]);
+    assert!(requests.iter().any(saved), "{requests:?}");
+    assert_eq!(run(&host, "return tostring(M.tWndRefs.wndConfirmSave:IsShown())"), "false");
+    let update = PrimalMatrixStateUpdate { node_ids: vec![node], allocations: vec![1], bonus_amp_power: 0 };
+    assert!(game.units.apply(&AnyMessage::PrimalMatrixStateUpdate(update)));
+    frames(&mut game, &mut host, 5);
+    check(&host, "the saved ranks");
+    let counts = "local w = M.tWndRefs.wndMatrix return w:GetAllocationCount() .. ' ' .. w:GetPendingAllocationCount()";
+    assert_eq!(run(&host, counts), "1 0");
     run(&host, "M.tWndRefs.wndMain:Close()");
 
     // A player nearby is reported.

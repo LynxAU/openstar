@@ -673,6 +673,7 @@ pub enum AnyMessage {
     StoreGiftOfferResult(StoreGiftOfferResult),
     StorePurchaseHistory(StorePurchaseHistory),
     MovementSendIntervalUpdate(MovementSendIntervalUpdate),
+    PrimalMatrixSave(PrimalMatrixSave),
     CancelCommodityOrder(CancelCommodityOrder),
     CancelItemAuction(CancelItemAuction),
     ChallengeSharedPrompt(ChallengeSharedPrompt),
@@ -1677,6 +1678,7 @@ impl AnyMessage {
             StoreGiftOfferResult::OPCODE => Self::StoreGiftOfferResult(StoreGiftOfferResult::decode(&mut r)?),
             StorePurchaseHistory::OPCODE => Self::StorePurchaseHistory(StorePurchaseHistory::decode(&mut r)?),
             MovementSendIntervalUpdate::OPCODE => Self::MovementSendIntervalUpdate(MovementSendIntervalUpdate::decode(&mut r)?),
+            PrimalMatrixSave::OPCODE => Self::PrimalMatrixSave(PrimalMatrixSave::decode(&mut r)?),
             CancelCommodityOrder::OPCODE => Self::CancelCommodityOrder(CancelCommodityOrder::decode(&mut r)?),
             CancelItemAuction::OPCODE => Self::CancelItemAuction(CancelItemAuction::decode(&mut r)?),
             ChallengeSharedPrompt::OPCODE => Self::ChallengeSharedPrompt(ChallengeSharedPrompt::decode(&mut r)?),
@@ -2682,6 +2684,7 @@ impl AnyMessage {
             Self::StoreGiftOfferResult(_) => StoreGiftOfferResult::OPCODE,
             Self::StorePurchaseHistory(_) => StorePurchaseHistory::OPCODE,
             Self::MovementSendIntervalUpdate(_) => MovementSendIntervalUpdate::OPCODE,
+            Self::PrimalMatrixSave(_) => PrimalMatrixSave::OPCODE,
             Self::CancelCommodityOrder(_) => CancelCommodityOrder::OPCODE,
             Self::CancelItemAuction(_) => CancelItemAuction::OPCODE,
             Self::ChallengeSharedPrompt(_) => ChallengeSharedPrompt::OPCODE,
@@ -3684,6 +3687,7 @@ impl AnyMessage {
             Self::StoreGiftOfferResult(_) => StoreGiftOfferResult::NAME,
             Self::StorePurchaseHistory(_) => StorePurchaseHistory::NAME,
             Self::MovementSendIntervalUpdate(_) => MovementSendIntervalUpdate::NAME,
+            Self::PrimalMatrixSave(_) => PrimalMatrixSave::NAME,
             Self::CancelCommodityOrder(_) => CancelCommodityOrder::NAME,
             Self::CancelItemAuction(_) => CancelItemAuction::NAME,
             Self::ChallengeSharedPrompt(_) => ChallengeSharedPrompt::NAME,
@@ -4687,6 +4691,7 @@ impl AnyMessage {
             Self::StoreGiftOfferResult(m) => m.encode(&mut w)?,
             Self::StorePurchaseHistory(m) => m.encode(&mut w)?,
             Self::MovementSendIntervalUpdate(m) => m.encode(&mut w)?,
+            Self::PrimalMatrixSave(m) => m.encode(&mut w)?,
             Self::CancelCommodityOrder(m) => m.encode(&mut w)?,
             Self::CancelItemAuction(m) => m.encode(&mut w)?,
             Self::ChallengeSharedPrompt(m) => m.encode(&mut w)?,
@@ -9000,6 +9005,12 @@ impl From<StorePurchaseHistory> for AnyMessage {
 impl From<MovementSendIntervalUpdate> for AnyMessage {
     fn from(m: MovementSendIntervalUpdate) -> Self {
         Self::MovementSendIntervalUpdate(m)
+    }
+}
+
+impl From<PrimalMatrixSave> for AnyMessage {
+    fn from(m: PrimalMatrixSave) -> Self {
+        Self::PrimalMatrixSave(m)
     }
 }
 

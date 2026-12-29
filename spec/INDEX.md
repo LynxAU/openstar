@@ -9,11 +9,11 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-29), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **993** | **87.5%** (`verified`: 265, `rig-verified`: 16, `derived`: 707, `complete`: 4, `partial`: 1) |
-| Specified, by direction | | `C2S`: 346, `S2C`: 647 |
-| Specs with **0** `[unproven]` / `unknown_` fields | **892** | 89.8% of specs fully named |
+| Specified (`spec/protocol/0x*.md`) | **994** | **87.6%** (`verified`: 265, `rig-verified`: 16, `derived`: 708, `complete`: 4, `partial`: 1) |
+| Specified, by direction | | `C2S`: 347, `S2C`: 647 |
+| Specs with **0** `[unproven]` / `unknown_` fields | **893** | 89.8% of specs fully named |
 | Specs with remaining `[unproven]` / `unknown_` fields | **101** | listed below |
-| **Not yet specified** | **142** | **51** with a known world handler, sender or Lua binding; 91 other |
+| **Not yet specified** | **141** | **50** with a known world handler, sender or Lua binding; 91 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
 | Game rule specs (`spec/rules/`) | **95** | |
 
@@ -253,13 +253,12 @@ Total: **101** specified opcodes still have unproven or unknown fields.
 
 ## Unspecified Opcodes Roadmap
 
-### A. With a Known World Handler, Sender or Lua Binding (51)
+### A. With a Known World Handler, Sender or Lua Binding (50)
 
 The easiest to specify next: the client's world dispatcher case, sender call site and/or Lua API name is already known.
 
 | Opcode | Dir | Size | Read / Write | World Handler(s) | World Sender(s) | Lua Bindings |
 |---|---|---:|---|---|---|---|
-| `0x0072` | `C2S` | 24 | `FUN_14008be20` | - | `FUN_140523a60` | - |
 | `0x0091` | `S2C` | 8 | `FUN_140081eb0` | `FUN_14062d0f0` | - | - |
 | `0x00B7` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1403c9a70` | - | - |
 | `0x00DF` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_140008410`, `FUN_1400ea3e0` | - | - |

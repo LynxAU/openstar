@@ -714,6 +714,15 @@ impl Arb for MovementSendIntervalUpdate {
     }
 }
 
+impl Arb for PrimalMatrixSave {
+    fn arb(g: &mut Gen) -> Self {
+        let n_count = g.len(32);
+        let f_node_ids = (0..n_count).map(|_| g.uint(32) as u32).collect();
+        let f_added_ranks = (0..n_count).map(|_| g.uint(8) as u8).collect();
+        Self { node_ids: f_node_ids, added_ranks: f_added_ranks }
+    }
+}
+
 impl Arb for CancelCommodityOrder {
     fn arb(g: &mut Gen) -> Self {
         let f_order_id = g.uint(64);

@@ -532,6 +532,7 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::ItemFromSupplySatchel(m) => net.send(&m),
         ClientRequest::TaxiTravel(m) => net.send(&m),
         ClientRequest::ConvertResource(m) => net.send(&m),
+        ClientRequest::PrimalMatrixSave(m) => net.send(&m),
         ClientRequest::RapidTransport(m) => net.send(&m),
         ClientRequest::PathChange(m) => net.send(&m),
         ClientRequest::PathUnlock(m) => net.send(&m),

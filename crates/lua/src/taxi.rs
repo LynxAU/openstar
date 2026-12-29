@@ -323,14 +323,16 @@ impl Units {
     /// that is due, the one for credits, or the one for Service Tokens while that has a cooldown. The `Spell4CastResult`
     /// of the button's `RapidTransportResult`, 0 when it was sent; any other but 317 is told with `SpellCastFailed` too.
     ///
-    /// **PROVISIONAL**: the price is asked after the rest of the cast check, where the client asks it (`FUN_1403b1f40`)
-    /// was not read. A sitting player does not stand up first (0x037E, `FUN_1403a2550`).
+    /// The check (`FUN_1403988d0`) first ends an open trade. The price is asked with the spell's effect (`FUN_1403b1f40`, type
+    /// 0x8b), whose only answer to one that cannot be paid is 331, for credits too.
+    ///
+    /// **PROVISIONAL**: that this comes after the rest of the cast check (`FUN_140398800`, which was not read), and how the
+    /// price is compared (`FUN_1404adf20`). A sitting player does not stand up first (0x037E, `FUN_1403a2550`).
     pub(crate) fn rapid_transport(&self, node: u32, world: u32) -> u16 {
-        const NOT_ENOUGH_CASH: u16 = 19;
         const NO_SPELL: u16 = 5;
         const QUEUED: u16 = 0x13d;
         const INVALID: u16 = 0x14a;
-        const NOT_ENOUGH_TOKENS: u16 = 0x14b;
+        const CANNOT_PAY: u16 = 0x14b;
         if !self.rapid_transport_allowed(node, world) {
             return INVALID;
         }
@@ -338,14 +340,17 @@ impl Units {
         if self.spells.get(spell).is_none() {
             return NO_SPELL;
         }
+        if self.trade().is_some() {
+            self.push_request(ClientRequest::CancelTrade(openstar_wire::P2PTradeCancel {}));
+        }
         let check = self.cast_check(spell, self.action_bar.borrow().settings.queue_max_ms);
         let unpaid = || {
             let price = self.taxi_price(&self.taxi_nodes[&node], world, spell)?;
-            let (held, code) = match price.account_currency {
-                0 => (self.wallet().currency(price.money_type), NOT_ENOUGH_CASH),
-                account => (self.wallet().account_currency(account), NOT_ENOUGH_TOKENS),
+            let held = match price.account_currency {
+                0 => self.wallet().currency(price.money_type),
+                account => self.wallet().account_currency(account),
             };
-            (held < price.amount.max(0) as u64).then_some(code)
+            (held < price.amount.max(0) as u64).then_some(CANNOT_PAY)
         };
         if let Some(reason) = check.failures.first().copied().or_else(unpaid) {
             self.cast_refused(spell, reason);

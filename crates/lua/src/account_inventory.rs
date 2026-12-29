@@ -166,6 +166,26 @@ impl Units {
         }
     }
 
+    /// Whether every item of the pending group at `index` (from 1) may be given on (`0x1405191f0`): a row without flag 1,
+    /// of an item that cannot be returned.
+    pub(crate) fn may_gift_group(&self, index: usize) -> bool {
+        self.group_items_pass(index, |p| {
+            let row = self.account_item_tables.items.get(&p.account_item_id);
+            row.is_some_and(|r| r.flags & 1 == 0) && p.can_return_flag == 0
+        })
+    }
+
+    /// Whether every item of the pending group at `index` (from 1) may go back (`0x1405193f0`), having come from a
+    /// character: the realm and id at the item's `+0x18` and `+0x20`. **PROVISIONAL**: that these are the giver's.
+    pub(crate) fn may_return_group(&self, index: usize) -> bool {
+        self.group_items_pass(index, |p| p.gifter.realm_id != 0 && p.gifter.character_id != 0)
+    }
+
+    fn group_items_pass(&self, index: usize, pass: impl Fn(&AccountPendingItemRecord) -> bool) -> bool {
+        let inv = self.account_inventory.borrow();
+        index.checked_sub(1).and_then(|i| inv.groups.get(i)).is_some_and(|g| g.items.iter().all(pass))
+    }
+
     /// Whether there is a pending group at `index` (from 1).
     pub(crate) fn has_pending_group(&self, index: usize) -> bool {
         self.pending_group_id(index).is_some()
@@ -203,23 +223,23 @@ impl Units {
         }
     }
 
-    /// `FUN_140006e50`: 0x03F1, a pending group to the account friend with that `nId`, when it may be given on: not a
-    /// gift itself, not bought for OmniBits and with nothing in it that cannot be given.
+    /// `AccountItemLib.GiftPendingItemGroupToAccount`: [`Units::send_group_to_account`] when the group may be given on: not a
+    /// gift itself, not bought for OmniBits and with nothing in it that cannot be given. **PROVISIONAL**: the native
+    /// (`FUN_1404e5270`) was not read, and what it calls asks nothing of this.
     pub fn gift_pending_to_account(&self, index: usize, friend: u32) {
+        let giftable = self.group_items_pass(index, |p| {
+            let row = self.account_item_tables.items.get(&p.account_item_id);
+            p.gifter.character_id == 0 && p.purchase_currency_type != 6 && row.is_none_or(|r| r.flags & 1 == 0)
+        });
+        if giftable {
+            self.send_group_to_account(index, friend);
+        }
+    }
+
+    /// `FUN_140006e50`: 0x03F1, a pending group to the account friend with that `nId`.
+    pub(crate) fn send_group_to_account(&self, index: usize, friend: u32) {
         let friend_account_id = self.friendships.borrow().account(friend).map(|f| f.uuid);
-        let giftable = {
-            let inv = self.account_inventory.borrow();
-            let group = index.checked_sub(1).and_then(|i| inv.groups.get(i));
-            group.is_some_and(|g| {
-                g.items.iter().all(|p| {
-                    let row = self.account_item_tables.items.get(&p.account_item_id);
-                    p.gifter.character_id == 0
-                        && p.purchase_currency_type != 6
-                        && row.is_none_or(|r| r.flags & 1 == 0)
-                })
-            })
-        };
-        if let (Some(group_id), Some(friend_account_id), true) = (self.pending_group_id(index), friend_account_id, giftable) {
+        if let (Some(group_id), Some(friend_account_id)) = (self.pending_group_id(index), friend_account_id) {
             self.push_request(ClientRequest::GiftPendingToAccount(openstar_wire::GiftPendingItemGroupToAccount {
                 group_id,
                 friend_account_id,

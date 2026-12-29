@@ -44,6 +44,53 @@ impl Message for MovementSendIntervalUpdate {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0072 PrimalMatrixSave (C2S).
+///
+/// Spec: `spec/protocol/0x0072-PrimalMatrixSave.md` (status derived).
+///
+/// Client functions: write `FUN_14008be20`; sender `FUN_140523a60 (ActionConfirmButton kind 0x29 `SavePrimalMatrix`)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrimalMatrixSave {
+    /// raw `count * 4` byte array (`*(+0x08)`, `FUN_1403360d0`) of `PrimalMatrixNode.tbl` row IDs, in the order of the window's nodes
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub node_ids: Vec<u32>,
+    /// raw `count`-byte array (`*(+0x10)`, `FUN_1403360d0`): how many ranks each node gets on top of the saved ones
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub added_ranks: Vec<u8>,
+}
+
+impl Wire for PrimalMatrixSave {
+    const MIN_BITS: usize = 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        let n_count = self.node_ids.len();
+        if self.added_ranks.len() != n_count { return Err(EncodeError::CountMismatch { field: "PrimalMatrixSave.count", a: n_count, b: self.added_ranks.len() }); }
+        w.write_count(n_count, 32, "PrimalMatrixSave.count")?;
+        for e in self.node_ids.iter() {
+            w.write_uint(*e as u64, 32, "PrimalMatrixSave.node_ids")?;
+        }
+        for e in self.added_ranks.iter() {
+            w.write_uint(*e as u64, 8, "PrimalMatrixSave.added_ranks")?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let n_count = r.read_count(32, (32) + (8), "PrimalMatrixSave.count")?;
+        let mut f_node_ids = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_node_ids.push(r.read_bits(32)? as u32); }
+        let mut f_added_ranks = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_added_ranks.push(r.read_bits(8)? as u8); }
+        Ok(Self { node_ids: f_node_ids, added_ranks: f_added_ranks })
+    }
+}
+
+impl Message for PrimalMatrixSave {
+    const OPCODE: u16 = 0x0072;
+    const NAME: &'static str = "PrimalMatrixSave";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0093 CancelCommodityOrder (C2S).
 ///
 /// Spec: `spec/protocol/0x0093-CancelCommodityOrder.md` (status derived).

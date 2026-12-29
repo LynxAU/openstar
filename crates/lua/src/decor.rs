@@ -572,10 +572,15 @@ impl Units {
 ///
 /// Read by `FUN_140522520` and `FUN_140522a40`, with an argument error for a decor or a `ColorShift.tbl` row that is not
 /// there. The clicks (`FUN_140522600`, `FUN_140522c10`) send 0x050B (`spec/protocol/0x050B-UpdateHousingDecor.md`) and fire
-/// `HousingColorShifted` on the button while the decor is there, and always for one bought into the crate. The stock
-/// handler of that one (`HousingDecorate:OnBuyToCrateBtn`) then buys another without the colour, as it does on the real
-/// client by its code. What the click buys into the crate is paid for in credits even with `bServiceTokens`, which it
-/// does not hand on (`FUN_1404b8f30`).
+/// `HousingColorShifted` on the button while the decor is there.
+///
+/// **DELIBERATE DEVIATION**, agreed with the owner on 2026-12-29: the button is not told of a decor bought into the crate.
+/// The client fires `HousingColorShifted` for that too (`0x140522c10`, after `FUN_1404b8f30`), and the stock handler,
+/// `HousingDecorate:OnBuyToCrateBtn`, answers with `HousingLib.PurchaseDecorIntoCrate`: the player pays for a second decor,
+/// without the dye, that they did not ask for.
+///
+/// What the click buys into the crate is paid for in credits even with `bServiceTokens`, as on the client, which does not
+/// hand it on (`FUN_1404b8f30`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DecorConfirm {
     /// `DecorColorShift, decor, bServiceTokens`: the colour of the decor being edited.
@@ -625,7 +630,10 @@ impl Units {
                 let Some(handle) = find(decor) else { return false };
                 self.buy_preview(handle, service_tokens);
             }
-            DecorConfirm::Crate { info, color } => self.buy_into_crate(info, color),
+            DecorConfirm::Crate { info, color } => {
+                self.buy_into_crate(info, color);
+                return false;
+            }
         }
         true
     }

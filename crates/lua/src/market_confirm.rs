@@ -5,7 +5,7 @@
 //!   (`FUN_140517890`) sends 0x0168 (`spec/protocol/0x0168-MailSendRequest.md`; [`send_mail`]) and fires
 //!   `EmailSent(bSuccess)` on the button, also when nothing was sent.
 //! - `MarketplaceAuctionSellSubmit` (11): `item, monBid, monBuyout` (`FUN_140519ec0`; argument errors for an item that is
-//!   not the player's or not auctionable, a bid that is not in credits or not above 0, and a buyout below it but not 0).
+//!   not the player's, needs a repair or is not auctionable, a bid that is not in credits or not above 0, and a buyout below it but not 0).
 //!   The click (`FUN_140519a00`) sends 0x06DC while the item is there and fires `ItemAuctionSellOrderSubmitted`.
 //! - `MarketplaceAuctionBuySubmit` (12): `auction, bBuyout, monBid`, the bid a number too (`FUN_14051a590`; argument
 //!   errors for the player's own auction and a bid that is not in credits). The click (`FUN_14051a0e0` ->
@@ -24,7 +24,7 @@
 //!   that are no `TicketCategory.tbl` row and no `TicketSubCategory.tbl` row of it). The subject keeps 100 characters, the
 //!   body 500. The click (`FUN_14051d2e0`) sends 0x06D1 with where the player stands and fires `SupportTicketSubmitted`.
 //!
-//! **PROVISIONAL**: two more tests of an item for sale (its `vtable+0x60` and `FUN_140569f10`) were not read, and what a
+//! **PROVISIONAL**: one more test of an item for sale (its `vtable+0x60`) was not read, and what a
 //! button does with a value that is no item, auction, order or money at all is taken to be the argument error Lua's own
 //! library gives. A C.R.E.D.D. order the player cannot pay is not refused by `SetActionData` ("not enough credits" there
 //! compares the price the button had before, which the reader has just cleared). A sitting player who casts with Service
@@ -144,7 +144,7 @@ pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Opti
         AUCTION_SELL => {
             const CURRENCY: &str = "must be in credits";
             let item = crate::item::instance_of(lua, &arg(0)).ok_or_else(|| bad_arg(0, "item is not valid"))?;
-            if !crate::item::data(lua).items.get(&item.item_id).is_some_and(crate::marketplace::auctionable) {
+            if !crate::marketplace::may_be_auctioned(&crate::item::data(lua), &item) {
                 return Err(bad_arg(0, "item is not auctionable"));
             }
             let bid = credits(args, 1, CURRENCY)?;
