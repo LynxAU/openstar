@@ -46,12 +46,16 @@ pub enum EventArg {
     Spell(u32),
     /// A `Game.ItemData` (`Item2` id).
     Item(u32),
+    /// A `Game.ItemData` (`Item2` id), nil for a row the tables do not have.
+    KnownItem(u32),
     /// A `Game.ItemData` (`Item2` id) with a stack count.
     ItemStack(u32, u32),
     /// A `Game.ItemData` over one of the local player's items (its guid).
     ItemInstance(u64),
     /// A `Game.ItemData` over an item of the unit inspected last (its guid, [`crate::inspect`]).
     ItemInspected(u64),
+    /// A `Game.ItemData` over an item a chat line links (its guid, [`crate::chat`]), nil for a row the tables do not have.
+    ItemLinked(u64),
     /// The durability in points of an `Item2` row's item with this fraction of it left (`crate::item::durability`).
     ItemDurability(u32, f32),
     /// A `Game.Decor` (its handle), 0 for one that is in no residence.
@@ -151,8 +155,14 @@ impl EventArg {
             EventArg::Spell(id) => Value::UserData(lua.create_userdata(LuaSpell(id))?),
             EventArg::ItemStack(id, count) => Value::UserData(lua.create_userdata(LuaItem::Stack(id, count))?),
             EventArg::Item(id) => Value::UserData(lua.create_userdata(LuaItem::Data(id))?),
+            EventArg::KnownItem(id) if !crate::item::data(lua).items.contains_key(&id) => Value::Nil,
+            EventArg::KnownItem(id) => Value::UserData(lua.create_userdata(LuaItem::Data(id))?),
             EventArg::ItemInstance(guid) => Value::UserData(lua.create_userdata(LuaItem::Instance(guid))?),
             EventArg::ItemInspected(guid) => Value::UserData(lua.create_userdata(LuaItem::Inspected(guid))?),
+            EventArg::ItemLinked(guid) => {
+                let v = Value::UserData(lua.create_userdata(LuaItem::Linked(guid))?);
+                if crate::item::def_of(lua, &v).is_some() { v } else { Value::Nil }
+            }
             EventArg::ItemDurability(id, fraction) => {
                 let d = crate::item::data(lua);
                 let points = d.items.get(&id).map_or(0, |i| {

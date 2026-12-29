@@ -642,6 +642,18 @@ pub struct VirtualItemRow {
     pub flavor_text: u32,
 }
 
+/// `Item2.flags` of an item whose level and quality can be raised.
+const RAISABLE: u32 = 0x10_0000;
+
+impl ItemDef {
+    /// The level and quality of an item of this row whose own are `levels` ([`ItemInstance::levels`]): the row's where it has
+    /// none, or cannot have any (`0x14040d078`, `0x14040c9d6`).
+    fn raised(&self, levels: u32) -> (u32, u32) {
+        let or = |own, row| if own != 0 && self.flags & RAISABLE != 0 { own } else { row };
+        (or(levels & 0xffff, self.power_level), or(levels >> 16 & 0xff, self.quality))
+    }
+}
+
 impl ItemData {
     /// The records for these rows, each from its type, category and family.
     pub fn from_rows(
@@ -729,9 +741,8 @@ pub fn socket_type_bit(socket_type: u8) -> u32 {
 /// The parts of an item's levels block (the 0x138 bytes `FUN_14040c610` fills; the static one at item record
 /// `+0x08`, an instance's at `+0x48`) the rune natives read.
 ///
-/// **PROVISIONAL**: the quality and level are the `Item2` row's. The client takes both from the instance's
-/// `ItemRecord.unknown_a0` data (`FUN_140445320`) when `Item2.flags` bit 20 is set, and then sets `flags` bit 3;
-/// that data, and level scaling (which empties the layout), are not modelled.
+/// The quality and level are the `Item2` row's, or what the item has in their place ([`ItemData::levels_of`]).
+/// **PROVISIONAL**: level scaling (which empties the layout) is not modelled.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ItemLevels {
     /// `+0x00`: the quality (`ItemQuality.tbl` row).
@@ -778,11 +789,24 @@ impl ItemData {
     /// the slot count is the base plus the layout's added slots, at most the maximum, plus its bonus slots, at most
     /// the second maximum. An item with no layout word has the base.
     pub fn levels(&self, def: &ItemDef, layout: &RuneLayout, f: &openstar_rules::Formulas) -> ItemLevels {
+        self.levels_raised(def, layout, 0, f)
+    }
+
+    /// [`levels`](Self::levels) of an item with what is set in it, `None` for the row alone.
+    pub fn levels_of(&self, def: &ItemDef, item: Option<&ItemInstance>, f: &openstar_rules::Formulas) -> ItemLevels {
+        let (layout, raised) = item.map_or((0, 0), |i| (i.rune_layout, i.levels));
+        self.levels_raised(def, &RuneLayout::unpack(layout), raised, f)
+    }
+
+    /// With an item's own level and quality ([`ItemDef::raised`]), the latter of which sets `flags` bit 3 (`0x14040d078`).
+    fn levels_raised(&self, def: &ItemDef, layout: &RuneLayout, raised: u32, f: &openstar_rules::Formulas) -> ItemLevels {
+        let (level, quality) = def.raised(raised);
+        let own_quality = def.flags & RAISABLE != 0 && raised >> 16 & 0xff != 0;
         let mut levels = ItemLevels {
-            quality: def.quality,
-            level: def.power_level,
+            quality,
+            level,
             required_level: def.required_level,
-            flags: u32::from(def.flags & 0x8000 != 0),
+            flags: u32::from(def.flags & 0x8000 != 0) | if own_quality { 8 } else { 0 },
             bonus_slot: def.flags >> 12 & 1,
             rune_slots: 0,
         };
@@ -827,6 +851,9 @@ pub struct ItemInstance {
     /// `item+0xBC..`: the socketed runes' `Item2` ids in slot order (`ItemRecord.unknown_88`, 0x056D), 0 for an
     /// empty slot.
     pub runes: [u32; 8],
+    /// `item+0xE8` (`ItemRecord.unknown_a0`): the level in bits 0-15 and the quality in bits 16-23 an item whose level can
+    /// be raised has in place of its row's, each unless 0 (`FUN_140445320`).
+    pub levels: u32,
 }
 
 /// The runes of a record's list, the slots past it empty.
@@ -859,6 +886,29 @@ impl ItemInstance {
             expires_at: if r.duration_ms == 0 { 0 } else { clock.wrapping_add(r.duration_ms) },
             return_end: if r.return_time_ms == 0 { 0 } else { clock.wrapping_add(r.return_time_ms) },
             dyes: r.unknown_44,
+            levels: r.unknown_a0,
+        }
+    }
+
+    /// The item of another player's chat link, or of the player's own as the server sent it back (`FUN_1404112e0`): what is
+    /// set in it, with no place, count or use. **PROVISIONAL**: the random and crafted stats (`unknown_18`), the imbuement
+    /// (`unknown_3c` and the first list) and the dyes (`unknown_28`) are not modelled for any item.
+    pub(crate) fn from_link(r: &openstar_wire::ChatFormatItem) -> ItemInstance {
+        ItemInstance {
+            guid: r.item_guid,
+            item_id: r.item_id,
+            location: 0,
+            slot: 0,
+            stack_count: 0,
+            charges: 0,
+            durability: 0.0,
+            flags: 0,
+            return_end: 0,
+            dyes: 0,
+            expires_at: 0,
+            rune_layout: r.unknown_20,
+            runes: rune_list(&r.values_58),
+            levels: r.unknown_34,
         }
     }
 
@@ -1213,20 +1263,21 @@ pub enum LuaItem {
     Data(u32),
     /// An item of the unit inspected last, by guid ([`crate::inspect`]): its data and what is set in it, no instance.
     Inspected(u64),
+    /// An item a chat line links, by guid ([`crate::chat`]): as an inspected one.
+    Linked(u64),
     /// An `Item2` row with a stack count, as `FUN_140415e70` builds one (the supply satchel's entries).
     Stack(u32, u32),
 }
 
 /// `FUN_1403a7c50`: the local player's average item level from its equipped items
-/// ([`openstar_rules::creature::average_item_level`]). PROVISIONAL: an item's level is its `powerLevel`, as in
-/// `GetEffectiveLevel`; the client reads the instance's levels block, which level scaling and `Item2.flags & 8`
-/// can change.
+/// ([`openstar_rules::creature::average_item_level`]). PROVISIONAL: as in `GetEffectiveLevel`, without the level scaling and
+/// `Item2.flags & 8` that can change it.
 pub(crate) fn average_item_level(lua: &Lua, u: &Units, level: u32) -> f32 {
     use openstar_rules::creature::{average_item_level, AVERAGED_EQUIP_SLOTS};
     let d = data(lua);
     let equipped = AVERAGED_EQUIP_SLOTS.iter().filter_map(|&slot| {
         let item = u.item_at(EQUIPPED_LOCATION, slot)?;
-        d.items.get(&item.item_id).map(|def| (def.item_slot, def.power_level))
+        d.items.get(&item.item_id).map(|def| (def.item_slot, def.raised(item.levels).0))
     });
     average_item_level(equipped.collect::<Vec<_>>(), &d.slot_weights, level)
 }
@@ -1245,14 +1296,15 @@ pub(crate) fn item_of(v: &Value) -> Option<LuaItem> {
 pub(crate) fn instance_of(lua: &Lua, v: &Value) -> Option<ItemInstance> {
     match item_of(v)? {
         LuaItem::Instance(guid) => units(lua)?.item(guid),
-        LuaItem::Data(_) | LuaItem::Stack(..) | LuaItem::Inspected(_) => None,
+        LuaItem::Data(_) | LuaItem::Stack(..) | LuaItem::Inspected(_) | LuaItem::Linked(_) => None,
     }
 }
 
-/// The record a value's data comes from: the instance's, or an inspected item's.
+/// The record a value's data comes from: the instance's, or an inspected or linked item's.
 pub(crate) fn record_of(lua: &Lua, v: &Value) -> Option<ItemInstance> {
     match item_of(v)? {
         LuaItem::Inspected(guid) => units(lua)?.inspected_item(guid),
+        LuaItem::Linked(guid) => units(lua)?.linked_item(guid).map(|(i, _)| i),
         _ => instance_of(lua, v),
     }
 }
@@ -1263,7 +1315,7 @@ pub(crate) fn item_id_of(lua: &Lua, v: &Value) -> Option<u32> {
         Value::Integer(i) => u32::try_from(*i).ok(),
         Value::Number(n) => Some(*n as i64 as u32),
         _ => match item_of(v)? {
-            LuaItem::Instance(_) | LuaItem::Inspected(_) => record_of(lua, v).map(|i| i.item_id),
+            LuaItem::Instance(_) | LuaItem::Inspected(_) | LuaItem::Linked(_) => record_of(lua, v).map(|i| i.item_id),
             LuaItem::Data(id) | LuaItem::Stack(id, _) => Some(id),
         },
     }
@@ -1338,14 +1390,19 @@ impl UserData for LuaItem {
         });
         // The levels block (`FUN_140417c90`, built by `FUN_14040c610`). PROVISIONAL: the effective level is the
         // item level; with `Item2.flags & 8` the client uses a level from context, not modelled.
-        m.add_function("GetItemQuality", |lua, this: Value| Ok(with_def(lua, &this, None, |_, i| Some(i.quality))));
+        m.add_function("GetItemQuality", |lua, this: Value| {
+            let own = record_of(lua, &this).map_or(0, |i| i.levels);
+            Ok(with_def(lua, &this, None, |_, i| Some(i.raised(own).1)))
+        });
         m.add_function("GetRequiredLevel", |lua, this: Value| {
             Ok(with_def(lua, &this, 0, |_, i| i.required_level))
         });
-        m.add_function("GetPowerLevel", |lua, this: Value| Ok(with_def(lua, &this, None, |_, i| Some(i.power_level))));
-        m.add_function("GetEffectiveLevel", |lua, this: Value| {
-            Ok(with_def(lua, &this, None, |_, i| Some(i.power_level)))
-        });
+        for name in ["GetPowerLevel", "GetEffectiveLevel"] {
+            m.add_function(name, |lua, this: Value| {
+                let own = record_of(lua, &this).map_or(0, |i| i.levels);
+                Ok(with_def(lua, &this, None, |_, i| Some(i.raised(own).0)))
+            });
+        }
         crate::item_tooltip::add_methods(m);
         crate::vendor::add_item_methods(m);
         crate::item_methods::add_methods(m);

@@ -127,8 +127,17 @@ pub struct EditData {
     pub history: Vec<String>,
     /// The line of `history` Up and Down have brought up, and what the box held before the first of them.
     pub(crate) recalled: Option<(usize, String)>,
+    /// The links in the text, in the order they were put in ([`crate::edit_links`]).
+    pub links: Vec<crate::edit_links::EditLink>,
     /// The `CashInput` whose count the box holds ([`crate::cash_input`]).
     pub(crate) cash_owner: Option<WindowId>,
+}
+
+/// An MLWindow writing its text out (`FUN_140116940`): from `start`, on the tree's clock, `rate` pixels a second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Doogie {
+    pub start: f64,
+    pub rate: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -347,6 +356,10 @@ pub struct Window {
     pub tooltip_form: bool,
 
     pub button: Option<ButtonData>,
+    /// A `ColorPicker`'s state ([`crate::color_picker`]).
+    pub color_picker: Option<Box<crate::color_picker::ColorPickerData>>,
+    /// An `IconButton`'s icon and counts ([`crate::icon_button`]).
+    pub icon_button: Option<crate::icon_button::IconButtonData>,
     /// A button's `ContentType` (`+0x5b8`) and `ContentId` (`+0x5d8`): from its form, `SetContentType` and
     /// `SetContentId`. An ActionBarButton finds its shortcut from them ([`crate::render`]).
     pub content_type: String,
@@ -376,6 +389,8 @@ pub struct Window {
     /// (`spec/rules/ui-controls.md` §5).
     pub ml_document: bool,
     pub ml_source: String,
+    /// `BeginDoogie`: the text is written out along its lines ([`Doogie`]).
+    pub doogie: Option<Doogie>,
     /// A `ProgressBar`'s state ([`crate::progress`]).
     pub progress: Option<Box<crate::progress::ProgressData>>,
     /// The buff an icon of a `BuffContainerWindow` shows ([`crate::buff`]).
@@ -499,6 +514,8 @@ impl Window {
             tooltip_type: Default::default(),
             tooltip_form: false,
             button: None,
+            color_picker: None,
+            icon_button: None,
             content_type: String::new(),
             content_id: 0,
             shortcut_icon: String::new(),
@@ -512,6 +529,7 @@ impl Window {
             ml: None,
             ml_document: false,
             ml_source: String::new(),
+            doogie: None,
             progress: None,
             buff: None,
             cash: None,
@@ -675,6 +693,7 @@ pub enum EventArg {
     Num(f64),
     Bool(bool),
     Str(String),
+    Color(Color),
 }
 
 struct Slot {
@@ -2066,7 +2085,10 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
         // PROVISIONAL: the `ActionConfirmButton` is taken as a push button (its forms give it `Base` and
         // `ButtonType` like one); its click runs its action (`openstar-lua`'s `confirm`).
         // The ActionBarButton's class is the Button's subclass (its vtable `0x140b70780` starts with the Button's).
-        "Button" | "ActionConfirmButton" | "ActionBarButton" => {
+        "Button" | "ActionConfirmButton" | "ActionBarButton" | crate::icon_button::CLASS => {
+            if class == crate::icon_button::CLASS {
+                w.icon_button = Some(crate::icon_button::IconButtonData::from_form(node));
+            }
             let tc = |k: &str| color(k);
             w.button = Some(ButtonData {
                 base: button_base(node, &w.template, res),
@@ -2092,6 +2114,9 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 attached: None,
             });
         }
+        crate::color_picker::CLASS => {
+            w.color_picker = Some(Box::new(crate::color_picker::ColorPickerData::from_form(node)));
+        }
         "EditBox" => {
             let prompt_id = a("PromptTextId").unwrap_or("");
             w.edit = Some(EditData {
@@ -2113,6 +2138,7 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 keep_history: flag("KeepStringList"),
                 history: Vec::new(),
                 recalled: None,
+                links: Vec::new(),
                 cash_owner: None,
                 cursor: w.text.chars().count(),
                 reveal_caret: false,

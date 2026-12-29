@@ -244,6 +244,11 @@ impl LuaRuntime {
         out
     }
 
+    /// The methods of the window classes (`Apollo.*`) that are not built ([`crate::window_catalog`]).
+    pub fn unbuilt_window_methods(&self) -> Result<Vec<crate::window_catalog::WindowMethod>> {
+        Ok(crate::window_catalog::unbuilt(&self.lua)?)
+    }
+
     /// Evaluate a chunk and return its values (tests and a future debug
     /// console). Not attributed to any addon.
     pub fn eval(&self, chunk_name: &str, source: &str) -> Result<MultiValue> {

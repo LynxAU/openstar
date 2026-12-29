@@ -225,7 +225,7 @@ commands:
   money                 what the character and the account hold of each currency
   items                 the character's items: location, slot, item id, stack, charges
   addons                in-game addon report
-  unbuilt               the library natives not implemented yet
+  unbuilt               the library natives and window methods not implemented yet
   unfired               the events the addons wait for that nothing fires (docs/LUA_EVENTS_TODO.md)
   lua <code>            run Lua in the in-game UI state
   options               open the Options screen (as InvokeOptionsScreen does)
@@ -1381,7 +1381,13 @@ impl Session {
                 None => println!("the in-game UI is not loaded"),
             },
             "unbuilt" => match ui {
-                Some(ui) => ui.runtime.unbuilt_natives().iter().for_each(|n| println!("unbuilt {n}")),
+                Some(ui) => {
+                    ui.runtime.unbuilt_natives().iter().for_each(|n| println!("unbuilt {n}"));
+                    match ui.runtime.unbuilt_window_methods() {
+                        Ok(methods) => methods.iter().for_each(|m| println!("unbuilt {}:{}", m.class, m.name)),
+                        Err(e) => println!("the window classes: {e}"),
+                    }
+                }
                 None => println!("the in-game UI is not loaded"),
             },
             "unfired" => match ui {

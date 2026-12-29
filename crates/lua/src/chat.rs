@@ -94,7 +94,7 @@
 //! **PROVISIONAL / not built**: `/Follow` and `/autoexec` ([`crate::slash`]); whether the manager's
 //! command hash compares names case-insensitively, as the command map does (taken so), and whether a later channel's command or abbreviation
 //! replaces an earlier one there (taken so); the random value of an alien range (`FUN_1401ae6xx`), here a fixed
-//! xorshift sequence; the link fields of a message's segments (`FUN_140409330`) and the garbling of alien text; the
+//! xorshift sequence; the
 //! chat log file (`+0x58`). `ChatResult` and `ChatMessage` are queued with the other UI events, while a Lua slash
 //! command runs inside the call.
 
@@ -1231,10 +1231,66 @@ pub(crate) struct ChatLine {
 }
 
 impl Units {
+    /// Keeps the item of a line's link ([`crate::item::LuaItem::Linked`]). **PROVISIONAL**: an item linked again later is
+    /// as it was then in the older lines too, where the client's lines keep their own.
+    pub(crate) fn keep_linked_item(&self, r: &openstar_wire::ChatFormatItem) {
+        let item = crate::item::ItemInstance::from_link(r);
+        self.extras.linked_items.borrow_mut().insert(r.item_guid, (item, r.unknown_10));
+    }
+
+    /// An item a line linked, and the id of the character that made it.
+    pub(crate) fn linked_item(&self, guid: u64) -> Option<(crate::item::ItemInstance, u64)> {
+        self.extras.linked_items.borrow().get(&guid).copied()
+    }
+
+    /// The name of the character that made a linked item, one of the player's realm, if the client knows it. The client has
+    /// "Unknown" (`0x75017`) for one it does not, which the tooltip leaves out.
+    pub(crate) fn linked_maker(&self, guid: u64) -> Option<String> {
+        let (_, maker) = self.linked_item(guid).filter(|(_, maker)| *maker != 0)?;
+        let (realm, _) = self.get(self.player()?)?.character?;
+        self.known_name((realm, maker))
+    }
+
+    /// The field a link gives its segment (`FUN_140409330`), if what it stands for is known, and whether it gets a segment
+    /// also when it is over no text: an item id, quest, article and nav point always, the other items only when known.
+    /// An item with its record is that record's, also one of the player's own: no instance (`FUN_1404112e0`).
+    fn link_field(&self, f: &crate::chat_text::Format) -> (Option<(&'static str, EventArg)>, bool) {
+        use crate::chat_text as t;
+        let id = f.value as u32;
+        match f.kind {
+            t::ITEM_ID => (Some(("uItem", EventArg::KnownItem(id))), true),
+            t::QUEST => (self.quest_known(id).then_some(("uQuest", EventArg::Quest(id))), true),
+            t::ARCHIVE_ARTICLE => (self.archive_article_known(id).then_some(("uArchiveArticle", EventArg::ArchiveArticle(id))), true),
+            t::NAV_POINT => {
+                let (zone, x, z) = f.nav;
+                let axis = |v: f32| EventArg::Float(v.into());
+                let name = self.map_zones().get(zone).filter(|z| z.flags & 1 == 0).map(|z| z.name.clone());
+                let point = EventArg::Table(vec![
+                    ("tPosition", EventArg::Table(vec![("x", axis(x)), ("y", axis(0.0)), ("z", axis(z))])),
+                    ("nMapZoneId", EventArg::Int(zone.into())),
+                    ("strZoneName", name.map_or(EventArg::Nil, EventArg::Str)),
+                ]);
+                (Some(("tNavPoint", point)), true)
+            }
+            t::ITEM | t::ITEM_GUID | t::ITEM_KEY => {
+                let item = match f.kind {
+                    t::ITEM_KEY => self.drop_item(id),
+                    t::ITEM => EventArg::ItemLinked(f.value),
+                    _ if self.item(f.value).is_some() => EventArg::ItemInstance(f.value),
+                    _ => EventArg::Nil,
+                };
+                let known = item != EventArg::Nil;
+                (known.then_some(("uItem", item)), known)
+            }
+            _ => (None, false),
+        }
+    }
+
     /// `FUN_1404045c0`: queues `ChatMessage(channel, tMessage)` when the channel exists and its row has no flag
     /// 0x100. `tMessage` (`FUN_1404045c0`'s key order): `bAutoResponse`, `bGM`, `bSelf`, `strSender`, `strRealmName`
     /// (a null realm narrows to `""`: `ChatLog` calls `strRealmName:len()` on every line), `nPresenceState`,
-    /// `arMessageSegments` (`{ bAlien, bRolePlay, bProfanity, strText }` each, `FUN_140408850` / `FUN_140409860`),
+    /// `arMessageSegments` (`{ bAlien, bRolePlay, bProfanity, strText }` each and what its links stand for,
+    /// `FUN_140408850` / `FUN_140409860`),
     /// `unitSource` for a unit the client knows, `bShowChatBubble`, `bCrossFaction`, `nReportId` when not 0, and
     /// `nPremiumTier`. The client also writes the line to the chat log file when one is open, and passes type 0x13
     /// lines to a UI object at `manager + 0xd0`: neither is modelled.
@@ -1256,15 +1312,17 @@ impl Units {
         if flags & NOT_LISTED != 0 {
             return;
         }
-        let segs = segments(&line.text, &line.formats)
+        let segs = segments(&line.text, &line.formats, |f| self.link_field(f).1)
             .into_iter()
             .map(|s| {
-                EventArg::Table(vec![
+                let mut fields = vec![
                     ("bAlien", EventArg::Bool(s.alien)),
                     ("bRolePlay", EventArg::Bool(s.role_play)),
                     ("bProfanity", EventArg::Bool(s.profanity)),
                     ("strText", EventArg::Str(s.text)),
-                ])
+                ];
+                fields.extend(s.links.iter().filter_map(|f| self.link_field(f).0));
+                EventArg::Table(fields)
             })
             .collect();
         let mut fields = vec![

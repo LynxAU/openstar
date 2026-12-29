@@ -213,7 +213,7 @@ fn documents_keep_their_lines_formatting() {
     assert_eq!(
         s,
         "<P TextColor=\"ff00ff00\" Font=\"CRB_InterfaceSmall\" Align=\"Right\">A <T TextColor=\"red\">b</T>\
-         <T TextColor=\"FFFF0000\"> &lt; c</T></P><P TextColor=\"FFFFFFFF\" Font=\"Default\" Align=\"Left\">d</P>"
+         <Text TextColor=\"FFFF0000\"> &lt; c</Text></P><P TextColor=\"FFFFFFFF\" Font=\"Default\" Align=\"Left\">d</P>"
     );
     assert_eq!(openstar_ui::aml::plain_text(&s), "A b < c\nd");
 }

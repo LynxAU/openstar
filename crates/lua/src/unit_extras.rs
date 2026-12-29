@@ -98,6 +98,8 @@ pub(crate) struct UnitExtras {
     /// The items of the units inspected last, by guid, and which are whose ([`crate::inspect`]).
     pub inspected_items: RefCell<HashMap<u64, ItemInstance>>,
     pub inspected_units: RefCell<HashMap<u32, Vec<u64>>>,
+    /// The items the chat's lines linked, by guid, as they came last, and the character that made each ([`crate::chat`]).
+    pub linked_items: RefCell<HashMap<u64, (ItemInstance, u64)>>,
     /// The `Spell4Base` ids `Spell:SetNewFlag` marked (`ability item + 0x48`).
     pub new_abilities: RefCell<HashSet<u32>>,
     /// The quest selected in the log (quest manager `+0x90`).

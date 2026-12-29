@@ -11,17 +11,22 @@
 //! `SkipZeroes` and `AllowEditing`, which every stock form sets, are not among the class's strings: every denomination is
 //! always shown and typed in.
 //!
-//! **PROVISIONAL**: the class's own methods are not read, so these are not confirmed:
-//! - the place of the row: along the window's `DT_*` side, as a `CashWindow`'s coins, each form at its own top and size,
-//!   but as wide as its count needs (a form has room for two digits, and the stock limits allow four of platinum);
-//! - a count held to the most its denomination takes (`FUN_140503600`), the amount to the limit, and the `Alert` window,
-//!   whose use is not known, hidden;
+//! From the class's own functions:
+//! - the row (`FUN_1406de010`): each form as wide as `CashInput.xml` makes it, from the smallest denomination at the
+//!   window's right edge to the left, and the largest from there to the window's left edge, whatever is left; its `DT_*`
+//!   flags play no part;
+//! - the typing (`0x1406de7a0`): a count over the most its denomination takes (`FUN_140503600`) goes back to what it was,
+//!   an amount over the limit becomes the limit, and either flashes the `Alert` window's sprite over the boxes it changed.
+//!
+//! **PROVISIONAL**:
+//! - the client looks at the boxes ten times a second, and an emptied one is then a `0`; here each change is looked at, and
+//!   an emptied one becomes a `0` when it is left, so that a number can be typed anew;
+//! - the flash is not drawn: the `Alert` window, whose sprite plays once each time, is hidden;
 //! - Tab goes to the next smaller denomination, and focusing the `CashInput` itself focuses the largest;
 //! - the parts are left out of `FindChild`, as `Icon` and `Container` are names the stock forms use too.
 
 use crate::form::FormNode;
 use crate::input::Key;
-use crate::render::cash_count_width;
 use crate::resources::UiResources;
 use crate::tree::{EventArg, Parent, Window, WindowId, WindowTree};
 
@@ -42,10 +47,8 @@ pub struct CashPart {
     pub form: WindowId,
     /// The form's `Input` edit box.
     pub input: WindowId,
-    /// The form's size.
-    size: (f32, f32),
-    /// What the form leaves of its width for the count.
-    text_width: f32,
+    /// The form's width.
+    width: f32,
 }
 
 impl Window {
@@ -88,18 +91,21 @@ impl WindowTree {
             if let Some(alert) = self.find_child(form, "Alert").and_then(|a| self.get_mut(a)) {
                 alert.shown = false;
             }
-            let size = self.get(form).map_or((0.0, 0.0), |w| {
-                let o = w.anchor_offsets;
-                (o[2] - o[0], o[3] - o[1])
-            });
-            let mut text_width = size.0;
-            if let Some(w) = self.get_mut(input) {
-                text_width += w.anchor_offsets[2] - w.anchor_offsets[0];
-                if let Some(e) = w.edit.as_mut() {
-                    e.cash_owner = Some(id);
-                }
+            let width = self.get(form).map_or(0.0, |w| w.anchor_offsets[2] - w.anchor_offsets[0]);
+            if let Some(e) = self.get_mut(input).and_then(|w| w.edit.as_mut()) {
+                e.cash_owner = Some(id);
             }
-            parts.push(CashPart { denomination: d.clone(), form, input, size, text_width });
+            parts.push(CashPart { denomination: d.clone(), form, input, width });
+        }
+        // The forms are anchored to the right edge. The last of the list is there, and the first takes what is left.
+        let mut right = 0.0;
+        for (i, part) in parts.iter().enumerate().rev() {
+            let Some(w) = self.get_mut(part.form) else { continue };
+            (w.anchor_offsets[0], w.anchor_offsets[2]) = (right - part.width, right);
+            if i == 0 {
+                (w.anchor_points[0], w.anchor_offsets[0]) = (0.0, 0.0);
+            }
+            right -= part.width;
         }
         if let Some(cash) = self.get_mut(id).and_then(|w| w.cash.as_mut()) {
             cash.parts = parts;
@@ -107,35 +113,9 @@ impl WindowTree {
         gone
     }
 
-    /// Shows the amount of the `CashInput` `id` in its row and puts the row in its place.
-    pub fn show_cash_input(&mut self, id: WindowId, res: &mut UiResources) {
+    /// Shows the amount of the `CashInput` `id` in its row.
+    pub fn show_cash_input(&mut self, id: WindowId) {
         self.write_cash_counts(id, true);
-        let Some(w) = self.get(id) else { return };
-        let Some(cash) = &w.cash else { return };
-        let mut widths = Vec::new();
-        for part in &cash.parts {
-            let Some(input) = self.get(part.input) else { return };
-            let count = input.text.parse().unwrap_or(0);
-            let more = cash_count_width(res, count, &input.font) - part.text_width;
-            widths.push(part.size.0 + more.max(0.0));
-        }
-        let total: f32 = widths.iter().sum();
-        let (point, mut x) = match w.flags {
-            f if f.right => (1.0, -total),
-            f if f.center => (0.5, (-total / 2.0).round()),
-            _ => (0.0, 0.0),
-        };
-        let forms: Vec<(WindowId, f32)> = cash.parts.iter().map(|p| (p.form, p.size.1)).collect();
-        for ((form, height), width) in forms.into_iter().zip(widths) {
-            let Some(w) = self.get(form) else { continue };
-            let (points, offsets) = ([point, 0.0, point, 0.0], [x, 0.0, x + width, height]);
-            if (w.anchor_points, w.anchor_offsets) != (points, offsets) {
-                if let Some(w) = self.get_mut(form) {
-                    (w.anchor_points, w.anchor_offsets) = (points, offsets);
-                }
-            }
-            x += width;
-        }
     }
 
     /// Writes the counts of the amount of `id` into its edit boxes; with `keep_empty` not over the one the player has
@@ -171,15 +151,19 @@ impl WindowTree {
     pub(crate) fn cash_typed(&mut self, id: WindowId) {
         let Some(cash) = self.get(id).and_then(|w| w.cash.as_ref()) else { return };
         let (old, limit) = (cash.slots[0].amount, cash.slots[0].limit);
-        let mut amount = 0u64;
+        let (mut amount, mut rest) = (0u64, old);
         for part in &cash.parts {
             let text = self.get(part.input).map_or("", |w| w.text.as_str());
             let typed = text.chars().filter_map(|c| c.to_digit(10));
             let count = typed.fold(0u64, |n, d| n.saturating_mul(10).saturating_add(d.into()));
-            let count = count.min(part.denomination.cap);
+            // `0x1406de94a`: no more than the denomination takes, or what it was.
+            let was = rest / part.denomination.rate.max(1);
+            rest %= part.denomination.rate.max(1);
+            let count = if part.denomination.cap != 0 && count > part.denomination.cap { was } else { count };
             amount = amount.saturating_add(count.saturating_mul(part.denomination.rate));
         }
-        let amount = amount.min(limit).min(i64::MAX as u64);
+        // `0x1406dea9e`: a limit of 0 is none.
+        let amount = amount.min(if limit == 0 { u64::MAX } else { limit }).min(i64::MAX as u64);
         if let Some(cash) = self.get_mut(id).and_then(|w| w.cash.as_mut()) {
             cash.slots[0].amount = amount;
         }
@@ -261,19 +245,20 @@ mod tests {
     #[test]
     fn a_box_for_each_denomination() {
         let doc = FormDoc::parse(FORMS).unwrap();
-        let mut res = UiResources::empty();
+        let res = UiResources::empty();
         let mut tree = WindowTree::default();
         let form = tree.create_form(&doc.forms[0], Parent::Default, None, &res);
         let id = tree.find_child(form, "C").unwrap();
         assert!(tree.set_cash_denominations(id, &doc.forms[1], &credits(), &res).is_empty());
         tree.get_mut(id).unwrap().cash.as_mut().unwrap().slots[0].amount = 2_030_405;
-        tree.show_cash_input(id, &mut res);
+        tree.show_cash_input(id);
         assert_eq!(counts(&tree, id), ["2", "3", "4", "5"]);
         let parts = cash(&tree, id).parts.clone();
-        // Side by side, the last at the right edge.
-        let last = tree.get(parts[3].form).unwrap();
-        assert_eq!((last.anchor_points, last.anchor_offsets[2]), ([1.0, 0.0, 1.0, 0.0], 0.0));
-        assert_eq!(tree.get(parts[2].form).unwrap().anchor_offsets[2], last.anchor_offsets[0]);
+        // Side by side, each 46 wide, the last at the right edge and the first from the left edge on.
+        tree.layout(&res);
+        let left = tree.get(id).unwrap().rect.left;
+        let across = |i: usize| tree.get(parts[i].form).map(|w| (w.rect.left - left, w.rect.right - left)).unwrap();
+        assert_eq!([across(0), across(1), across(2), across(3)], [(0.0, 62.0), (62.0, 108.0), (108.0, 154.0), (154.0, 200.0)]);
         // Its parts are not found by their names.
         let icon = tree.find_child(form, "Icon").unwrap();
         assert_eq!(tree.get(icon).unwrap().parent(), Some(form));
@@ -289,14 +274,15 @@ mod tests {
         tree.key_down(Key::Tab);
         tree.text_input("7");
         assert_eq!((counts(&tree, id), cash(&tree, id).slots[0].amount), (vec!["210", "7", "4", "5"], 210_070_405));
-        // No more than the denomination takes.
-        tree.text_input("77");
-        assert_eq!(counts(&tree, id)[1], "99");
+        // No more than the denomination takes: the third 7 is not taken.
+        tree.text_input("7");
+        tree.text_input("7");
+        assert_eq!(counts(&tree, id)[1], "77");
         // An emptied box is nothing, and shows it when it is left.
         tree.take_events();
         tree.key_down(Key::Backspace);
         tree.key_down(Key::Backspace);
-        assert_eq!(changes(&mut tree), [(210_090_405, 210_990_405), (210_000_405, 210_090_405)]);
+        assert_eq!(changes(&mut tree), [(210_070_405, 210_770_405), (210_000_405, 210_070_405)]);
         assert_eq!(counts(&tree, id)[1], "");
         tree.key_down(Key::Escape);
         assert_eq!((counts(&tree, id)[1], tree.focus()), ("0", None));
@@ -309,6 +295,9 @@ mod tests {
         tree.get_mut(id).unwrap().cash.as_mut().unwrap().slots[0].limit = 5_000_000;
         tree.text_input("3");
         assert_eq!(counts(&tree, id), ["5", "0", "0", "0"]);
+        tree.get_mut(id).unwrap().cash.as_mut().unwrap().slots[0].limit = 0;
+        tree.text_input("3");
+        assert_eq!(counts(&tree, id), ["5", "3", "0", "0"]);
 
         // Another currency makes the row again.
         let one = [CashDenomination { rate: 1, cap: 500, sprite: String::new() }];

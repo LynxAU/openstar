@@ -317,7 +317,6 @@ there `[table]`.
 
 These log once and do nothing:
 
-- `SetToolEquipped(b)`.
 - `SetVisualFromItem(item)` (`0x1404f9ff0`): when the item's record names a spell (`+0x11c`, `Spell4`), the effects on the model
   end and those of the spell's visual begin (window `+0x8b8`) `[code]`. Openstar draws no effects in costume windows.
 - `SetOverlay(strSprite)` (`0x1404f89d0`), the sprite `+0x828` of §1: `FUN_1404f68e0` and the shader that puts the three textures

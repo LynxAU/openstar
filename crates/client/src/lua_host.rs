@@ -1681,6 +1681,8 @@ fn fire_resized(rt: &LuaRuntime, old: &DisplaySize, new: &DisplaySize) {
 }
 
 #[cfg(test)]
+mod chat_addons;
+#[cfg(test)]
 mod market_addons;
 #[cfg(test)]
 mod progress_addons;
@@ -1851,7 +1853,8 @@ mod tests {
         host.take_actions();
         let ok = CharacterCreateResult { character_id: 12, unknown_8: 0, result: 3 };
         answer(&host, AnyMessage::CharacterCreateResult(ok));
-        assert_eq!(host.take_actions().pop(), Some(PreGameAction::EnterWorld(12)));
+        // A new Exile who does not start on Nexus sees the faction's story intro first (`spec/rules/movies.md` section 5).
+        assert_eq!(host.take_actions().pop(), Some(PreGameAction::PlayIntro { movie: 4, character: 12 }));
         assert_eq!(errors(&host), Vec::<String>::new());
     }
 

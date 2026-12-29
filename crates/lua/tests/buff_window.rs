@@ -2,6 +2,7 @@
 //! the right click that asks for one to end; and `Apollo.ProgressBar`'s natives (`spec/rules/progress-bar.md`).
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::openstar_rules::{EffectTiming, EffectTimings, Formulas, SpellCast, SpellCasts};
@@ -19,6 +20,7 @@ const BLESSING: u32 = 101;
 const POISON: u32 = 200;
 const PLAIN: u32 = 300;
 const EFFECT: u32 = 1000;
+const BLESSED: u32 = 77;
 
 struct Files;
 
@@ -66,11 +68,13 @@ struct Setup {
 impl Setup {
     fn new() -> Setup {
         let spell = |beneficial, spell_class| SpellCast { beneficial, spell_class, ..Default::default() };
-        let spells = [(SHIELD, spell(true, 36)), (BLESSING, spell(true, 37)), (POISON, spell(false, 38)), (PLAIN, spell(true, 0))];
+        let blessing = SpellCast { icon_text_ids: [BLESSED, 0, 0], ..spell(true, 37) };
+        let spells = [(SHIELD, spell(true, 36)), (BLESSING, blessing), (POISON, spell(false, 38)), (PLAIN, spell(true, 0))];
         let timing = EffectTiming { duration_ms: 90_000, ..Default::default() };
         let units = Rc::new(
             Units::new(Formulas::from_rows([]))
                 .with_spells(SpellCasts::from_spells(spells))
+                .with_spell_texts(HashMap::from([(BLESSED, "$1c of level $c(CasterItemLevel)".to_owned())]))
                 .with_effect_timings(EffectTimings::from_effects([(EFFECT, timing)])),
         );
         units.insert(PLAYER, UnitState { kind: 20, level: 10, ..UnitState::default() });
@@ -115,6 +119,7 @@ impl Setup {
 fn cast(units: &Units, casting_id: u32, spell4_id: u32) {
     units.apply(&AnyMessage::SpellStart(SpellStart {
         casting_id,
+        unknown_14: 40 + casting_id as u16,
         spell4_id,
         caster_unit_id: PLAYER,
         target_unit_id: PLAYER,
@@ -164,6 +169,15 @@ fn a_container_shows_the_buffs_it_asks_for() {
     assert_eq!(s.icons().len(), 1);
     s.eval("W:FindChild('Buffs'):SetUnit(nil)");
     assert!(s.icons().is_empty());
+}
+
+#[test]
+fn an_icon_tells_its_buff_in_words() {
+    let s = Setup::new();
+    let tip = "return tostring(W:FindChild('Buffs'):GetChildren()[1]:GetBuffTooltip())";
+    // The first number is the buff's id.
+    assert_eq!(s.eval(tip), "1 of level 45");
+    assert_eq!(s.eval("return tostring(Bar:GetBuffTooltip())"), "nil");
 }
 
 #[test]

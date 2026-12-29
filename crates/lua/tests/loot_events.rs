@@ -460,13 +460,13 @@ fn a_binding_drop_is_asked_for_again_once_confirmed() {
     rt.dispatch_ui_events();
     let request = LootRequest { owner_unit_id: CORPSE, loot_unit_id: 10, confirmed: true };
     assert_eq!(units.drain_requests(), [ClientRequest::Loot(request)]);
-    // The channel's items are named in brackets; none is in the satchel yet.
+    // A row is linked by its id; none is in the satchel yet.
     let ask = "local i = Item.GetDataFromId(7002) \
                return i:GetChatLinkString(), i:CanTakeFromSupplySatchel() or i:GetGivenQuest() ~= nil";
     let get = || format!("{:?}", rt.eval("t", ask).unwrap());
-    assert_eq!(get(), r#"MultiValue([String("[Ore]"), Boolean(false)])"#);
+    assert_eq!(get(), r#"MultiValue([String("<i1b5a>"), Boolean(false)])"#);
     units.apply(&AnyMessage::SupplySatchelCount(SupplySatchelCount { material_id: 6, count: 1 }));
-    assert_eq!(get(), r#"MultiValue([String("[Ore]"), Boolean(true)])"#);
+    assert_eq!(get(), r#"MultiValue([String("<i1b5a>"), Boolean(true)])"#);
     let log = rt.eval("t", "return table.concat(Log, '|')").unwrap();
     assert_eq!(format!("{log:?}"), r#"MultiValue([String("10:7001x3|asked")])"#);
 }

@@ -122,6 +122,7 @@ const ARMOR_LEGS: u16 = 2;
 const ARMOR_HEAD: u16 = 3;
 /// `ItemSlot.tbl` 20 `WeaponPrimary`.
 pub const WEAPON_PRIMARY: u16 = 20;
+pub use openstar_lua::openstar_ui::costume::{TOOL, TOOL_IN_HAND};
 /// The `ItemSlot`s of a mount's parts, `Mount` to `MountRight`: a hoverboard and what is put on it.
 const MOUNT_SLOTS: std::ops::RangeInclusive<u16> = 65..=69;
 
@@ -363,7 +364,8 @@ fn assemble_visuals(
     hide_worn_over(&mut body, &pieces);
     // The weapon's object models gate their own geosets, so they join after; so do those of the hoverboard a rider has under
     // its feet, which the server dresses it in (0x0905) and not the mount.
-    for v in visuals.iter().filter(|v| v.slot == WEAPON_PRIMARY || MOUNT_SLOTS.contains(&v.slot)) {
+    let objects = |slot| matches!(slot, WEAPON_PRIMARY | TOOL_IN_HAND) || MOUNT_SLOTS.contains(&slot);
+    for v in visuals.iter().filter(|v| objects(v.slot)) {
         pieces.extend(object_pieces(fs, itd, v.slot, v.display));
     }
 
@@ -513,6 +515,7 @@ fn hold_points(slot: u16, item2_type: u32) -> [HoldPoints; 2] {
     match slot {
         WEAPON_PRIMARY => weapon_points(item2_type),
         ARMOR_HEAD => [HoldPoints::always(15); 2], // HEAD
+        TOOL_IN_HAND => [HoldPoints { sheathed: 0, drawn: 3 }, HoldPoints::always(0)], // HAND_RT
         _ => [HoldPoints::always(mount_attachment(slot, item2_type).unwrap_or(0)); 2],
     }
 }
@@ -1643,6 +1646,7 @@ mod tests {
         let at = |slot, kind| hold_points(slot, kind).map(|p| [p.at(true), p.at(false)]);
         assert_eq!(at(20, 0x2d), [[35, 3], [34, 2]]);
         assert_eq!(at(3, 1), [[15, 15]; 2]);
+        assert_eq!(at(TOOL_IN_HAND, 1), [[0, 3], [0, 0]]);
         assert_eq!(at(66, 0x174), [[188, 188]; 2]);
         // A mount's part of another slot, and a weapon in a slot of no weapon's.
         assert_eq!([at(65, 0x174), at(43, 0x33)], [[[0, 0]; 2]; 2]);

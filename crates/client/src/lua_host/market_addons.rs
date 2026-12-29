@@ -92,6 +92,17 @@ fn stock_market_addons_sell_a_commodity_and_send_a_mail() {
     run(&host, &format!("Row = C.tWndRefs.wndMain:FindChild('MainScrollContainer'):FindChild('{MATERIAL}')
         assert(Row:IsShown() and not Row:FindChild('ListSubmitBtn'):IsEnabled(), 'it waits')
         Row:FindChild('ListInputPrice'):SetFocus()"));
+    // The platinum's box is what the other three, 46 wide each, leave of the price's.
+    let widths = {
+        let tree = host.tree.borrow();
+        let shown = tree.all_windows().into_iter().filter(|&id| tree.is_visible(id)).filter_map(|id| tree.get(id));
+        let input = shown.into_iter().find(|w| w.name == "ListInputPrice").unwrap();
+        let parts = &input.cash.as_ref().unwrap().parts;
+        assert_eq!(tree.get(parts[0].form).unwrap().rect.left, input.client.left);
+        parts.iter().map(|p| tree.get(p.form).unwrap().rect.width()).collect::<Vec<_>>()
+    };
+    println!("the boxes of a price: {widths:?}");
+    assert_eq!(widths[1..], [46.0; 3]);
     host.tree.borrow_mut().text_input("2");
     frames(&mut game, &mut host, 5);
     check(&host, "typing a price");

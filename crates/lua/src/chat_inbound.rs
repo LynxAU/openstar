@@ -45,9 +45,9 @@
 //! Profanity: the word filter ([`crate::word_filter`], `spec/rules/word-filter.md`) marks a line's hits as type-7
 //! ranges when `chat.filter` or the channel's own flag is on.
 //!
-//! **PROVISIONAL / not built**: the item records of 0x01C2 that turn a
-//! pending line's item guid links (type 9) into full items (type 8) are not applied, as the segments carry no link
-//! fields yet; the report ring's size (`+0xd8`) is not known, so no slot is reused; a Society channel's number saved
+//! The item records of 0x01C2 turn a pending line's item guid links (type 9) into full items (type 8).
+//!
+//! **PROVISIONAL / not built**: the report ring's size (`+0xd8`) is not known, so no slot is reused; a Society channel's number saved
 //! in the preferences (`DAT_140c7b310`) is not read; a joined channel's commands are checked against the command map
 //! only, not the Lua slash commands (`FUN_1400ec7d0`); the support window's results on channel 19 are not routed.
 //!
@@ -372,7 +372,7 @@ impl Units {
                 start: start as u16,
                 end: (start + len) as u16,
                 value: clock,
-                nav: (0, 0.0, 0.0),
+                ..Default::default()
             })
             .collect()
     }
@@ -410,6 +410,11 @@ impl Units {
             && m.unit_id != 0
             && self.get(m.unit_id).is_some()
             && !m.is_auto_response;
+        for f in &m.text.formats {
+            if let ChatFormatBody::ItemFull(item) = &f.body {
+                self.keep_linked_item(item);
+            }
+        }
         let mut formats: Vec<_> = m.text.formats.iter().map(format_of).collect();
         formats.extend(self.profanity_ranges(&m.channel, &m.text.text.0));
         self.fire_chat_line(&ChatLine {
@@ -434,6 +439,15 @@ impl Units {
     /// `FUN_140403400` (module docs).
     fn chat_accepted(&self, m: &openstar_wire::ChatMessageAccepted) {
         let Some(p) = self.free_pending(m.message_id) else { return };
+        let with_record = |f: &Format| {
+            let mut f = crate::chat::wire_format(f);
+            if let openstar_wire::ChatFormatBody::ItemGuid(g) = &f.body {
+                if let Some(item) = m.items.iter().find(|i| i.item_guid == g.item_guid) {
+                    f.body = openstar_wire::ChatFormatBody::ItemFull(item.clone());
+                }
+            }
+            f
+        };
         let presence = self.friendships.borrow().personal.presence;
         let echo = openstar_wire::ChatMessage {
             channel: ChatChannelId { r#type: p.kind as u16, id: p.unique_id },
@@ -446,7 +460,7 @@ impl Units {
             presence_state: presence as u8,
             text: openstar_wire::ChatText {
                 text: WString(p.text),
-                formats: p.formats.iter().map(crate::chat::wire_format).collect(),
+                formats: p.formats.iter().map(with_record).collect(),
                 cross_faction: false,
                 message_id: 0,
             },

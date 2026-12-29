@@ -254,6 +254,11 @@ impl Units {
     }
 
     /// The same, only for an unlocked article (the entry's `+0x48` virtual).
+    /// Whether the tables have the article.
+    pub(crate) fn archive_article_known(&self, id: u32) -> bool {
+        self.archive_tables.articles.contains_key(&id)
+    }
+
     fn unlocked_article(&self, id: u32) -> Option<(&ArticleRow, ArchiveState)> {
         self.sent_article(id).filter(|(_, s)| s.unlocked & ARTICLE_UNLOCKED != 0)
     }

@@ -564,7 +564,7 @@ impl Units {
     }
 
     /// The item of a drop, nil for one that is not known or no item.
-    fn drop_item(&self, loot_id: u32) -> EventArg {
+    pub(crate) fn drop_item(&self, loot_id: u32) -> EventArg {
         let loot = self.loot.borrow();
         let item = loot.drops.get(&loot_id).filter(|d| d.kind == STATIC_ITEM);
         item.map_or(EventArg::Nil, |d| EventArg::ItemStack(d.static_id, d.count))

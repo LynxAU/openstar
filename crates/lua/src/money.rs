@@ -439,12 +439,15 @@ fn doc_of(v: &Value) -> Option<mlua::UserDataRef<crate::window::XmlDoc>> {
     ud.borrow().ok()
 }
 
-/// The count of each denomination there is some of, largest first, onto the document's last line. PROVISIONAL: the
-/// client follows each with its icon; a document holds no images yet (`XmlDoc:AppendImage`), so its name stands in.
+/// The count and the icon of each denomination there is some of, largest first, onto the document's last line
+/// (`FUN_140504000`).
 fn append_to_tooltip(lua: &Lua, money: &Value, doc: &Value) {
     if let (Some(money), Some(doc)) = (money_of(money), doc_of(doc)) {
-        if let Ok(text) = lua.create_string(money.money_string(&data(lua), true)) {
-            doc.append_text(lua, &[Value::String(text)]);
+        let denoms = money.denominations(&data(lua));
+        let counts = money.split(&denoms);
+        for (d, count) in denoms.iter().zip(counts).rev().filter(|(_, count)| *count > 0) {
+            doc.append(&format!(" {count}"));
+            doc.append_image(&d.sprite, "16", "16");
         }
     }
 }

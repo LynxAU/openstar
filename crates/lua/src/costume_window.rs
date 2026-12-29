@@ -5,7 +5,7 @@
 //! The bodies of `IsSheathed`, `StopTalkSequence` and `SetFallbackCamera` are not
 //! read: **PROVISIONAL**, what they do comes from their names and from how the stock addons call them.
 //!
-//! The character customization's natives are in [`crate::customize`]. Not built (logged no-ops): `SetToolEquipped`;
+//! The character customization's natives are in [`crate::customize`]. Not built (logged no-ops):
 //! `SetVisualFromItem`, which plays the effects of a spell on the model, as no costume window draws effects; and `SetOverlay`
 //! and `SetQuality`, whose use was not read (`spec/rules/costume-window.md` §7).
 
@@ -260,6 +260,7 @@ pub(crate) fn add_costume_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         with(lua, this.0, |c| c.toggle_spin(Spin::Right, held(&args)))
     });
     m.add_method("ResetSpin", |lua, this, _: Args| with(lua, this.0, CostumeData::reset_spin));
+    m.add_method("SetToolEquipped", |lua, this, args: Args| with(lua, this.0, |c| c.equip_tool(truthy(&args, 0))));
 }
 
 /// The class's `SetZoom` (0x1404f92a0), and its `ResetZoom` (0x1404f9360) without a zoom.

@@ -156,11 +156,14 @@ impl Side {
         let (data, id) = def_of(lua, v)?;
         let instance = instance_of(lua, v);
         let record = record_of(lua, v);
-        let layout = record.map_or_else(RuneLayout::default, |i| RuneLayout::unpack(i.rune_layout));
         let def = &data.items[&id];
-        let levels = data.levels(def, &layout, u.formulas());
+        let levels = data.levels_of(def, record.as_ref(), u.formulas());
         let stats = stats_of(u, &data, def, &levels);
         let runes = runes.or(record.map(|i| i.runes)).unwrap_or_default();
+        let maker = maker.or_else(|| match item_of(v)? {
+            crate::item::LuaItem::Linked(guid) => u.linked_maker(guid),
+            _ => None,
+        });
         Some(Side { id, instance, record, runes, maker, levels, stats, data })
     }
 
@@ -717,12 +720,15 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
         let known = quest != 0 && units(lua).is_some_and(|u| u.quest_known(quest));
         Ok(known.then_some(crate::quest::LuaQuest(quest)))
     });
-    // 0x14041d060, PROVISIONAL (not read): the link's name in brackets, as the chat log shows a link's segment. The
-    // client's string is a link the chat turns back into the item; ours is only text.
+    // 0x14041d060: the link the chat's input parse turns back into the item (`crate::chat_text`): `<I` and the guid of one of
+    // the player's items, else `<i` and the item's id, in hexadecimal; nil for no item. A drop's is `<l` and its loot id
+    // (item `+0x418`), which the chat finds only as long as the drop lies there. **PROVISIONAL**: ours do not know that they
+    // are drops, and have the id's.
     m.add_function("GetChatLinkString", |lua, this: Value| {
-        Ok(with_def(lua, &this, String::new(), |d, i| {
-            format!("[{}]", crate::weasel::plain_name(d.text(i.name_text)))
-        }))
+        Ok(match instance_of(lua, &this) {
+            Some(i) => Some(format!("<I{:x}>", i.guid)),
+            None => with_def(lua, &this, None, |_, i| Some(format!("<i{:x}>", i.id))),
+        })
     });
     // 0x140419480: the classes of `Item2.classRequired`, none for an item any class may use; nil for no item.
     // **PROVISIONAL**: not read. The stock Costumes addon takes the length and each entry's `idClassReq`, a class id; what

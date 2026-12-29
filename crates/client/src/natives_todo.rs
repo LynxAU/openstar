@@ -9,7 +9,8 @@
 //! The in-game globals (`_G`) are counted the same way, by their bare names. The methods of the game's object classes
 //! (`Game.Quest`, ...) are counted as `:Name(`, which does not say of which class: a name that several classes have
 //! is counted for each. A method is built when `openstar-lua`'s handle for the class has it as more than an error
-//! naming it (`openstar_lua::catalog::method_built`). The windows' classes (`Apollo.*`) are not listed.
+//! naming it (`openstar_lua::catalog::method_built`), and one of a window's class (`Apollo.*`) when it does more than log
+//! (`openstar_lua::window_catalog`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -158,6 +159,15 @@ pub(crate) fn generate(fs: Arc<FileSystem>, out: &Path) -> anyhow::Result<()> {
             rows.push(Native { name, addr, built, uses, addons });
         }
     }
+    let unbuilt = runtime.unbuilt_window_methods().map_err(|e| anyhow::anyhow!("the window classes: {e}"))?;
+    let unbuilt: HashSet<_> = unbuilt.into_iter().map(|m| (m.class, m.name)).collect();
+    for &(class, methods) in openstar_lua::window_catalog::window_classes() {
+        let rows = classes.entry(class).or_default();
+        for &(name, addr) in methods {
+            let (uses, addons) = count(&|text| count_calls(text, name));
+            rows.push(Native { name, addr, built: !unbuilt.contains(&(class, name)), uses, addons });
+        }
+    }
     std::fs::write(out, render(&by_lib, &globals, &classes)).with_context(|| format!("writing {}", out.display()))?;
     println!("wrote {}", out.display());
     Ok(())
@@ -219,7 +229,8 @@ fn render(by_lib: &Table, globals: &[Native], classes: &Table) -> String {
          > model yet (see `docs/LUA_API.md`). **Uses** counts `Lib.Name` in the stock addons' scripts (a text scan:\n\
          > names built at runtime are missed), a global by its bare name, and an object method as `:Name(`: the scan\n\
          > cannot tell whose method it is, so a name several classes have is counted for each, and may be another's.\n\
-         > The windows' classes (`Apollo.*`) are not listed. Do not edit by hand: regenerate after building natives.\n\n",
+         > A method of a window's class (`Apollo.*`) is unticked while it only logs. Do not edit by\n\
+         > hand: regenerate after building natives.\n\n",
     );
     s.push_str("**Coverage:**\n\n");
     let _ = writeln!(s, "- {}.", coverage(by_lib.values().flatten(), "library natives"));

@@ -43,8 +43,11 @@ pub enum PreviewModel {
 
 /// Moves the pieces to the points a costume window shows them at: a weapon in the hand unless it is `sheathed`.
 fn place(pieces: &mut [Piece], sheathed: bool) {
-    for hold in pieces.iter_mut().filter_map(|p| p.hold.as_mut()) {
-        *hold = hold.fixed(sheathed);
+    // With the tool in the hand, the weapon is sheathed.
+    let tool = pieces.iter().any(|p| p.slot == costume::TOOL_IN_HAND);
+    for p in pieces {
+        let sheathed = sheathed || (tool && p.slot != costume::TOOL_IN_HAND);
+        p.hold = p.hold.map(|hold| hold.fixed(sheathed));
     }
 }
 
@@ -83,6 +86,7 @@ pub fn face(face: &CostumeFace) -> FaceBones {
 /// [`CostumeSource::GuildStandard`]).
 pub fn figure(costume: &CostumeLook) -> Option<Look> {
     let visuals = costume.items.iter().filter_map(|(&slot, item)| {
+        let item = if slot == costume::TOOL_IN_HAND { costume.items.get(&costume::TOOL).copied().flatten() } else { *item };
         let CostumeItem { display, color_set, dye } = item.filter(|i| i.display != 0)?;
         Some(Visual { slot, display, color_set, dye })
     });
@@ -254,6 +258,33 @@ mod tests {
         assert_eq!(figure(&data.look), Some(Look::Banner(Vec::new())));
         data.set_item(54, Some(CostumeItem { display: 2634, color_set: 0, dye: 0 }));
         assert_eq!(figure(&data.look), Some(Look::Banner(vec![Visual { slot: 54, display: 2634, color_set: 0, dye: 0 }])));
+    }
+
+    #[test]
+    fn a_tool_in_the_hand_takes_the_weapons_place() {
+        let mut data = openstar_lua::openstar_ui::CostumeData::default();
+        data.dress(1, 0, [], CostumeFace::default());
+        let tool = CostumeItem { display: 9, color_set: 0, dye: 0 };
+        data.equip_tool(true);
+        data.set_item(costume::TOOL, Some(tool));
+        let slots = |data: &openstar_lua::openstar_ui::CostumeData| match figure(&data.look) {
+            Some(Look::Figure(a)) => a.visuals.iter().filter(|v| v.display == 9).map(|v| v.slot).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        assert_eq!(slots(&data), [costume::TOOL, costume::TOOL_IN_HAND]);
+        data.equip_tool(false);
+        assert_eq!(slots(&data), [costume::TOOL]);
+
+        let piece = |slot, hold| Piece { slot, side: 0, model: Default::default(), hold: Some(hold), object: None };
+        let sword = || piece(costume::WEAPON_PRIMARY, HoldPoints { sheathed: 36, drawn: 3 });
+        let tool = || piece(costume::TOOL_IN_HAND, HoldPoints { sheathed: 0, drawn: 3 });
+        let points = |mut pieces: Vec<Piece>, sheathed| {
+            place(&mut pieces, sheathed);
+            pieces.iter().map(|p| p.hold.unwrap().at(false)).collect::<Vec<_>>()
+        };
+        assert_eq!(points(vec![sword()], false), [3]);
+        assert_eq!(points(vec![sword(), tool()], false), [36, 3]);
+        assert_eq!(points(vec![sword(), tool()], true), [36, 0]);
     }
 
     #[test]

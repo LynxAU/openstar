@@ -15,7 +15,7 @@ use crate::color::Color;
 use crate::draw::DrawList;
 use crate::font::{Layout, TextStyle};
 use crate::geom::Rect;
-use crate::render::{draw_template, emit_layout, layout_aml, line_x};
+use crate::render::{draw_lines, draw_template, layout_aml, line_x};
 use crate::resources::UiResources;
 use crate::tree::{Window, WindowId, WindowTree};
 
@@ -72,7 +72,7 @@ impl TooltipDoc {
     /// `FUN_1400ccb50`: `<P Font TextColor>` around plain text.
     fn plain(text: &str, font: &str, color: &str) -> Self {
         let set = |s: &str| (!s.is_empty()).then(|| s.to_owned());
-        let run = Run { text: text.to_owned(), font: set(font), color: set(color), link: None };
+        let run = Run { text: text.to_owned(), font: set(font), color: set(color), ..Run::default() };
         Self { paragraphs: vec![Paragraph { runs: vec![run], ..Paragraph::default() }], width: DEFAULT_WIDTH }
     }
 }
@@ -398,12 +398,8 @@ impl WindowTree {
                 frame.client = r.inset(border[0], border[1], border[2], border[3]);
                 draw_template(&frame, res, 1.0, 0.0, &screen, out);
                 let x = (frame.client.left - left).round();
-                let mut top = frame.client.top;
-                for (layout, align) in &blocks {
-                    let line = Rect::new(x, top, x + width, top + layout.height);
-                    emit_layout(layout, line, top, *align, 1.0, &screen, out);
-                    top += layout.height;
-                }
+                let rect = Rect::new(x, frame.client.top, x + width, frame.client.bottom);
+                draw_lines(res, &blocks, rect, 1.0, self.time as f32, &screen, out);
             }
         }
     }
