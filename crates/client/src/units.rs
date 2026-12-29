@@ -171,6 +171,7 @@ const BUG_SUBCATEGORY: &str = "ClientData://DB/BugSubcategory.tbl";
 const TICKET_CATEGORY: &str = "ClientData://DB/TicketCategory.tbl";
 const TICKET_SUBCATEGORY: &str = "ClientData://DB/TicketSubCategory.tbl";
 const GUILD_PERMISSION: &str = "ClientData://DB/GuildPermission.tbl";
+const GUILD_PERK: &str = "ClientData://DB/GuildPerk.tbl";
 const GUILD_STANDARD_PART: &str = "ClientData://DB/GuildStandardPart.tbl";
 const COLOR_SHIFT: &str = "ClientData://DB/ColorShift.tbl";
 const HOUSING_MANNEQUIN_POSE: &str = "ClientData://DB/HousingMannequinPose.tbl";
@@ -178,6 +179,7 @@ const HOUSING_DECOR_INFO: &str = "ClientData://DB/HousingDecorInfo.tbl";
 const HOUSING_PLUG_ITEM: &str = "ClientData://DB/HousingPlugItem.tbl";
 const HOUSING_CONTRIBUTION_INFO: &str = "ClientData://DB/HousingContributionInfo.tbl";
 const HOUSING_WARPLOT_PLUG_INFO: &str = "ClientData://DB/HousingWarplotPlugInfo.tbl";
+const HOUSING_WARPLOT_BOSS_TOKEN: &str = "ClientData://DB/HousingWarplotBossToken.tbl";
 const TUTORIAL_LAYOUT: &str = "ClientData://DB/TutorialLayout.tbl";
 const TUTORIAL_ANCHOR: &str = "ClientData://DB/TutorialAnchor.tbl";
 const TUTORIAL: &str = "ClientData://DB/Tutorial.tbl";
@@ -1536,7 +1538,8 @@ fn bug_category_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> Vec<ope
         .collect()
 }
 
-/// `GuildPermission.tbl` and `GuildStandardPart.tbl` in row order with their texts, for `GuildLib`.
+/// `GuildPermission.tbl`, `GuildPerk.tbl` and `GuildStandardPart.tbl` in row order with their texts, and the boss tokens'
+/// spells, for `GuildLib`.
 fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::guild::GuildTables {
     let mut out = openstar_lua::guild::GuildTables::default();
     let names =
@@ -1553,6 +1556,41 @@ fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_l
                     display_index: t.u32(r, index),
                 })
                 .collect();
+        }
+    }
+    if let Some(t) = table(fs, GUILD_PERK) {
+        let names = [
+            "ID",
+            "localizedTextIdTitle",
+            "localizedTextIdDescription",
+            "luaSprite",
+            "purchaseInfluenceCost",
+            "activateInfluenceCost",
+            "achievementIdRequired",
+            "spell4IdActivate",
+        ];
+        let required = ["guildPerkIdRequired00", "guildPerkIdRequired01", "guildPerkIdRequired02"];
+        if let (Some([id, title, desc, sprite, buy, activate, achievement, activation]), Some(required)) =
+            (columns(&t, GUILD_PERK, names), columns(&t, GUILD_PERK, required))
+        {
+            out.perks = (0..t.row_count)
+                .map(|r| openstar_lua::guild::GuildPerkRow {
+                    id: t.u32(r, id),
+                    title: text(t.u32(r, title)),
+                    description: text(t.u32(r, desc)),
+                    sprite: t.str(r, sprite),
+                    purchase_cost: t.u32(r, buy),
+                    activate_cost: t.u32(r, activate),
+                    activation: t.u32(r, activation),
+                    required: required.map(|c| t.u32(r, c)),
+                    achievement: t.u32(r, achievement),
+                })
+                .collect();
+        }
+    }
+    if let Some(t) = table(fs, HOUSING_WARPLOT_BOSS_TOKEN) {
+        if let Some([id, spell]) = columns(&t, HOUSING_WARPLOT_BOSS_TOKEN, ["ID", "spell4IdSummon"]) {
+            out.boss_tokens = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, spell))).collect();
         }
     }
     if let Some(t) = table(fs, GUILD_STANDARD_PART) {
@@ -5190,6 +5228,7 @@ fn item2_rows(fs: &FileSystem) -> Vec<Item2Row> {
         "itemSourceId",
         "itemColorSetId",
         "buyFromVendorStackCount",
+        "housingWarplotBossTokenId",
     ];
     let Some(c) = columns(&t, ITEM2, names) else { return Vec::new() };
     let sources = item_display_sources(fs);
@@ -5242,6 +5281,7 @@ fn item2_rows(fs: &FileSystem) -> Vec<Item2Row> {
             tradeskill_additive: t.u32(r, c[28]),
             tradeskill_catalyst: t.u32(r, c[29]),
             housing_decor: t.u32(r, c[30]),
+            warplot_boss_token: t.u32(r, c[42]),
             stat: t.u32(r, c[31]),
             budget: t.u32(r, c[32]),
             support_power: t.f32(r, c[33]),

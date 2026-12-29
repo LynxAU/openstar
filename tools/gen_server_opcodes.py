@@ -139,7 +139,22 @@ DONE = {
     0x052E,  # RequestReturnHome (HousingLib.RequestTakeMeHome)
     0x0513,  # AnswerNeighborInvite (HousingLib.NeighborInviteAccept / NeighborInviteDecline)
     0x0515,  # EvictHousingNeighbor (HousingLib.NeighborEvict)
-    0x04B1,  # GuildOperation (HousingLib.ReserveCommunityPlot / RemoveCommunityPlotReservation)
+    0x04B1,  # GuildOperation (Game.Guild's operations, HousingLib.ReserveCommunityPlot / RemoveCommunityPlotReservation)
+    0x04B2,  # GuildActivatePerk (Guild:ActivatePerk)
+    0x04B3,  # GuildRenameBankTab (Guild:RenameBankTab)
+    0x04A6,  # GuildModifyStandard (Guild:Modify)
+    0x04CF,  # GuildSetStandard (Guild:SetStandard)
+    0x04A8,  # GuildBankTransferMoney (Guild:DepositMoney / WithdrawMoney)
+    0x0471,  # GuildBankMoveItem (Guild:EndBankItemTransfer within the bank)
+    0x0473,  # GuildBankTransferItem (Guild:EndBankItemTransfer / MoveBankItemToInventory, a right click in the bag)
+    0x0477,  # GuildBankOpenTab (Guild:OpenBankTab)
+    0x094F,  # WarPartyUseBossToken (Guild:UseBossToken)
+    0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
+    0x076F,  # GuildRecruitmentSubscribe (GuildLib.RecruitmentSubscribe / RecruitmentUnsubscribe)
+    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs)
+    0x0546,  # ICCommJoinChannelRequest (ICCommLib.JoinChannel)
+    0x0549,  # ICCommLeaveChannel (the last Game.ICComm of a channel gone, or an unknown channel)
+    0x054B,  # ICCommSendMessage (ICComm:SendMessage / SendPrivateMessage)
     0x052A,  # RequestHousingPlacedResidences (HousingLib.RequestCommunityPlacedResidencesList)
     0x0531,  # VisitHousingResidence (HousingLib.RequestVisitPlayer and the other visits)
     0x04E7,  # DepositDecorItem (HousingLib.AddItemToCrate)
@@ -170,6 +185,13 @@ DONE = {
     0x018F,  # P2PTradeCancel
     0x0191,  # P2PTradeDeclineInvite
     0x01BA,  # ChatChannelJoinRequest
+    0x01BD,  # ChatChannelKick (ChatChannel:Kick)
+    0x01BE,  # ChatChannelLeave (ChatChannel:Leave)
+    0x01CD,  # ChatChannelSetModerator (ChatChannel:SetModerator)
+    0x01CE,  # ChatChannelSetMute (ChatChannel:SetMute)
+    0x01CF,  # ChatChannelPassOwner (ChatChannel:PassOwner)
+    0x01D0,  # ChatChannelSetPassword (ChatChannel:SetPassword)
+    0x01D2,  # ChatChannelRequestMembers (ChatChannel:RequestMembers)
     0x01D4,  # ChatWhisperSend
     0x0255,  # CostumeSaveRequest
     0x0256,  # SetActiveCostumeIndex

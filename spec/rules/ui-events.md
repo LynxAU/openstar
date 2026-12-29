@@ -91,7 +91,7 @@ So a first request goes out at once and further ones within the interval make on
 | `0xe88` | 200 ms | `UpdateInventory` | 0x0111 ItemAdd, 0x0148 ItemRemove, 0x017F ItemStackCount (their specs), 0x0568 ItemSwap, 0x0569 ItemMove, 0x0199 SupplySatchelCount *(by address)* |
 | `0xf10` | 50 ms | `HazardUpdated` | not traced |
 | `0xf98` | 50 ms | `RefreshHealthShieldBar` | not traced |
-| `0x1020` | 50 ms | `PlayerCurrencyChanged` | `0x14000b6bf`, `0x1403b591c`, `FUN_1404550d0`, 0x048D GuildCurrencyAndInfluenceUpdate; the first three were not read |
+| `0x1020` | 50 ms | `PlayerCurrencyChanged` | `0x14000b6bf`, `0x1403b591c`, `FUN_1404550d0`, 0x048D GuildCurrencyAndInfluenceUpdate when the War Coins changed (`FUN_14057cce0`); the first three were not read |
 | `0x10a8` | 200 ms | `AccountCurrencyChanged` | `0x140037511`, not read |
 | `0x1130` | 50 ms | `MoneyTradeLimitChanged` | `0x14000b6bf`, 0x0919 PlayerCounterUpdate (type 30) |
 | `0x11b8` | 1000 ms | `Group_Updated` | 0x0414, 0x0462, 0x0466, 0x0467, 0x0468, for the primary group |

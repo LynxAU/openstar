@@ -651,7 +651,7 @@ impl Achievement {
     }
 
     /// An achievement object for `id`, nil when no row has it.
-    fn of(lua: &Lua, id: u32) -> Option<Achievement> {
+    pub(crate) fn of(lua: &Lua, id: u32) -> Option<Achievement> {
         units(lua).filter(|u| u.achievements.borrow().rows.contains_key(&id)).map(|_| Achievement(id))
     }
 }

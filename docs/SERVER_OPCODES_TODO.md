@@ -8,13 +8,13 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 212 implemented, 6 partial, 168 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 226 implemented, 6 partial, 154 to do (of 386 client → server opcodes; 340 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
 ---
 
-## Transport, login and session  (16/27 done)
+## Transport, login and session  (17/27 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x03EE` | GetRealmTransferDestinationsRequest | `C2S` | `derived` | [`0x03EE-GetRealmTransferDestinationsRequest.md`](../spec/protocol/0x03EE-GetRealmTransferDestinationsRequest.md) |
 | [x] | `0x058F` | SessionAuth | `C2S` | `derived` | [`0x058F-SessionAuth.md`](../spec/protocol/0x058F-SessionAuth.md) |
 | [x] | `0x0592` | LoginRequest | `C2S` | `derived` | [`0x0592-LoginRequest.md`](../spec/protocol/0x0592-LoginRequest.md) |
-| [ ] | `0x0597` | CharacterNameLookupRequest | `C2S` | `derived` | [`0x0597-CharacterNameLookupRequest.md`](../spec/protocol/0x0597-CharacterNameLookupRequest.md) |
+| [x] | `0x0597` | CharacterNameLookupRequest | `C2S` | `derived` | [`0x0597-CharacterNameLookupRequest.md`](../spec/protocol/0x0597-CharacterNameLookupRequest.md) |
 | [ ] | `0x06E7` | PTRCharacterCopy | `C2S` | `verified` | [`0x06E7-PTRCharacterCopy.md`](../spec/protocol/0x06E7-PTRCharacterCopy.md) |
 | [ ] | `0x06E8` | InitiatePTRCharacterCopyInWorld | `C2S` | `derived` | [`0x06E8-InitiatePTRCharacterCopyInWorld.md`](../spec/protocol/0x06E8-InitiatePTRCharacterCopyInWorld.md) |
 | [x] | `0x0786` | CharacterRename | `C2S` | `verified` | [`0x0786-CharacterRename.md`](../spec/protocol/0x0786-CharacterRename.md) |
@@ -66,7 +66,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x071E` | CinematicCameraSplineReport | `C2S` | `derived` | [`0x071E-CinematicCameraSplineReport.md`](../spec/protocol/0x071E-CinematicCameraSplineReport.md) |
 | [x] | `0x07EA` | SetInteraction | `C2S` | `verified` | [`0x07EA-SetInteraction.md`](../spec/protocol/0x07EA-SetInteraction.md) |
 
-## Combat, spells and abilities  (30/38 done)
+## Combat, spells and abilities  (28/37 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -74,10 +74,10 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0096` | CastIndexedAction | `C2S` | `verified` | [`0x0096-CastIndexedAction.md`](../spec/protocol/0x0096-CastIndexedAction.md) |
 | [x] | `0x0097` | ActivateTarget | `C2S` | `verified` | [`0x0097-ActivateTarget.md`](../spec/protocol/0x0097-ActivateTarget.md) |
 | [x] | `0x0098` | ActivateUnit | `C2S` | `verified` | [`0x0098-ActivateUnit.md`](../spec/protocol/0x0098-ActivateUnit.md) |
-| [x] | `0x0099` | CastTableSpell | `C2S` | `verified` | [`0x0099-CastTableSpell.md`](../spec/protocol/0x0099-CastTableSpell.md) |
+| [ ] | `0x0099` | CastTableSpell | `C2S` | `verified` | [`0x0099-CastTableSpell.md`](../spec/protocol/0x0099-CastTableSpell.md) |
 | [x] | `0x009A` | CastAbilitySlot | `C2S` | `derived` | [`0x009A-CastAbilitySlot.md`](../spec/protocol/0x009A-CastAbilitySlot.md) |
 | [ ] | `0x009B` | CastAbilitySlotAtPosition | `C2S` | `verified` | [`0x009B-CastAbilitySlotAtPosition.md`](../spec/protocol/0x009B-CastAbilitySlotAtPosition.md) |
-| [x] | `0x009D` | CastSpell | `C2S` | `verified` | [`0x009D-CastSpell.md`](../spec/protocol/0x009D-CastSpell.md) |
+| [ ] | `0x009D` | CastSpell | `C2S` | `verified` | [`0x009D-CastSpell.md`](../spec/protocol/0x009D-CastSpell.md) |
 | [x] | `0x00B1` | RequestActionSetChanges | `C2S` | `verified` | [`0x00B1-RequestActionSetChanges.md`](../spec/protocol/0x00B1-RequestActionSetChanges.md) |
 | [x] | `0x00B3` | ActivateUnitNoSpell | `C2S` | `verified` | [`0x00B3-ActivateUnitNoSpell.md`](../spec/protocol/0x00B3-ActivateUnitNoSpell.md) |
 | [x] | `0x00E3` | DefaultAttackRequest | `C2S` | `derived` | [`0x00E3-DefaultAttackRequest.md`](../spec/protocol/0x00E3-DefaultAttackRequest.md) |
@@ -107,9 +107,8 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0801` | CancelCast | `C2S` | `derived` | [`0x0801-CancelCast.md`](../spec/protocol/0x0801-CancelCast.md) |
 | [ ] | `0x0802` | CancelBuff | `C2S` | `derived` | [`0x0802-CancelBuff.md`](../spec/protocol/0x0802-CancelBuff.md) |
 | [x] | `0x0805` | SpellInteractionResult | `C2S` | `verified` | [`0x0805-SpellInteractionResult.md`](../spec/protocol/0x0805-SpellInteractionResult.md) |
-| [ ] | `0x094F` | SpellCastWithServiceToken | `C2S` | `derived` | [`0x094F-SpellCastWithServiceToken.md`](../spec/protocol/0x094F-SpellCastWithServiceToken.md) |
 
-## Items, inventory, vendors and loot  (31/52 done)
+## Items, inventory, vendors and loot  (36/52 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -143,11 +142,11 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x03F2` | GiftPendingItemGroupToCharacter | `C2S` | `derived` | [`0x03F2-GiftPendingItemGroupToCharacter.md`](../spec/protocol/0x03F2-GiftPendingItemGroupToCharacter.md) |
 | [x] | `0x0400` | ConfirmPartialUnlockRequest | `C2S` | `derived` | [`0x0400-ConfirmPartialUnlockRequest.md`](../spec/protocol/0x0400-ConfirmPartialUnlockRequest.md) |
 | [x] | `0x042E` | GroupSetLootRules | `C2S` | `derived` | [`0x042E-GroupSetLootRules.md`](../spec/protocol/0x042E-GroupSetLootRules.md) |
-| [ ] | `0x0471` | GuildBankMoveItem | `C2S` | `derived` | [`0x0471-GuildBankMoveItem.md`](../spec/protocol/0x0471-GuildBankMoveItem.md) |
-| [ ] | `0x0473` | GuildBankTransferItem | `C2S` | `derived` | [`0x0473-GuildBankTransferItem.md`](../spec/protocol/0x0473-GuildBankTransferItem.md) |
-| [ ] | `0x0477` | GuildBankOpenTab | `C2S` | `derived` | [`0x0477-GuildBankOpenTab.md`](../spec/protocol/0x0477-GuildBankOpenTab.md) |
-| [ ] | `0x04A8` | GuildBankTransferMoney | `C2S` | `derived` | [`0x04A8-GuildBankTransferMoney.md`](../spec/protocol/0x04A8-GuildBankTransferMoney.md) |
-| [ ] | `0x04B3` | GuildRenameBankTab | `C2S` | `derived` | [`0x04B3-GuildRenameBankTab.md`](../spec/protocol/0x04B3-GuildRenameBankTab.md) |
+| [x] | `0x0471` | GuildBankMoveItem | `C2S` | `derived` | [`0x0471-GuildBankMoveItem.md`](../spec/protocol/0x0471-GuildBankMoveItem.md) |
+| [x] | `0x0473` | GuildBankTransferItem | `C2S` | `derived` | [`0x0473-GuildBankTransferItem.md`](../spec/protocol/0x0473-GuildBankTransferItem.md) |
+| [x] | `0x0477` | GuildBankOpenTab | `C2S` | `derived` | [`0x0477-GuildBankOpenTab.md`](../spec/protocol/0x0477-GuildBankOpenTab.md) |
+| [x] | `0x04A8` | GuildBankTransferMoney | `C2S` | `derived` | [`0x04A8-GuildBankTransferMoney.md`](../spec/protocol/0x04A8-GuildBankTransferMoney.md) |
+| [x] | `0x04B3` | GuildRenameBankTab | `C2S` | `derived` | [`0x04B3-GuildRenameBankTab.md`](../spec/protocol/0x04B3-GuildRenameBankTab.md) |
 | [x] | `0x04E7` | DepositDecorItem | `C2S` | `verified` | [`0x04E7-DepositDecorItem.md`](../spec/protocol/0x04E7-DepositDecorItem.md) |
 | [ ] | `0x055E` | PlaceItemAuctionBid | `C2S` | `derived` | [`0x055E-PlaceItemAuctionBid.md`](../spec/protocol/0x055E-PlaceItemAuctionBid.md) |
 | [ ] | `0x059F` | EldanForgeRequest | `C2S` | `derived` | [`0x059F-EldanForgeRequest.md`](../spec/protocol/0x059F-EldanForgeRequest.md) |
@@ -166,14 +165,14 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x090F` | CostumeUnlockItemFromInventory | `C2S` | `derived` | [`0x090F-CostumeUnlockItemFromInventory.md`](../spec/protocol/0x090F-CostumeUnlockItemFromInventory.md) |
 | [~] | `0x0943` | ItemUseRequest | `C2S` | `verified` | [`0x0943-ItemUseRequest.md`](../spec/protocol/0x0943-ItemUseRequest.md) |
 
-## Quests, paths, challenges and events  (25/37 done)
+## Quests, paths, challenges and events  (19/37 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
 | [x] | `0x00C5` | ChallengeActionRequest | `C2S` | `derived` | [`0x00C5-ChallengeActionRequest.md`](../spec/protocol/0x00C5-ChallengeActionRequest.md) |
 | [x] | `0x00F0` | PathMessage00F0 | `C2S` | `verified` | [`0x00F0-PathMessage00F0.md`](../spec/protocol/0x00F0-PathMessage00F0.md) |
-| [x] | `0x00F3` | PlacePathBeacon | `C2S` | `derived` | [`0x00F3-PlacePathBeacon.md`](../spec/protocol/0x00F3-PlacePathBeacon.md) |
-| [x] | `0x00F9` | ExplorerPowerMapProgress | `C2S` | `verified` | [`0x00F9-PathMessage00F9.md`](../spec/protocol/0x00F9-PathMessage00F9.md) |
+| [ ] | `0x00F3` | PlacePathBeacon | `C2S` | `derived` | [`0x00F3-PlacePathBeacon.md`](../spec/protocol/0x00F3-PlacePathBeacon.md) |
+| [ ] | `0x00F9` | ExplorerPowerMapProgress | `C2S` | `verified` | [`0x00F9-PathMessage00F9.md`](../spec/protocol/0x00F9-PathMessage00F9.md) |
 | [x] | `0x0103` | GalacticArchiveUnlockRequest | `C2S` | `derived` | [`0x0103-GalacticArchiveUnlockRequest.md`](../spec/protocol/0x0103-GalacticArchiveUnlockRequest.md) |
 | [x] | `0x0105` | GalacticArchiveSetViewed | `C2S` | `derived` | [`0x0105-GalacticArchiveSetViewed.md`](../spec/protocol/0x0105-GalacticArchiveSetViewed.md) |
 | [x] | `0x015F` | PathMessage015F | `C2S` | `verified` | [`0x015F-PathMessage015F.md`](../spec/protocol/0x015F-PathMessage015F.md) |
@@ -190,13 +189,13 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x03D4` | FortunesSpendCoinRequest | `C2S` | `derived` | [`0x03D4-FortunesSpendCoinRequest.md`](../spec/protocol/0x03D4-FortunesSpendCoinRequest.md) |
 | [ ] | `0x045E` | QuestShareResponse | `C2S` | `verified` | [`0x045E-QuestShareResponse.md`](../spec/protocol/0x045E-QuestShareResponse.md) |
 | [ ] | `0x045F` | QuestShare | `C2S` | `verified` | [`0x045F-QuestShare.md`](../spec/protocol/0x045F-QuestShare.md) |
-| [x] | `0x066A` | AttemptScientistExperiment | `C2S` | `verified` | [`0x066A-AttemptScientistExperiment.md`](../spec/protocol/0x066A-AttemptScientistExperiment.md) |
-| [x] | `0x0670` | RequestSettlerBuildTier | `C2S` | `verified` | [`0x0670-RequestSettlerBuildTier.md`](../spec/protocol/0x0670-RequestSettlerBuildTier.md) |
-| [x] | `0x067D` | RequestHoldoutBuild | `C2S` | `verified` | [`0x067D-RequestHoldoutBuild.md`](../spec/protocol/0x067D-RequestHoldoutBuild.md) |
+| [ ] | `0x066A` | AttemptScientistExperiment | `C2S` | `verified` | [`0x066A-AttemptScientistExperiment.md`](../spec/protocol/0x066A-AttemptScientistExperiment.md) |
+| [ ] | `0x0670` | RequestSettlerBuildTier | `C2S` | `verified` | [`0x0670-RequestSettlerBuildTier.md`](../spec/protocol/0x0670-RequestSettlerBuildTier.md) |
+| [ ] | `0x067D` | RequestHoldoutBuild | `C2S` | `verified` | [`0x067D-RequestHoldoutBuild.md`](../spec/protocol/0x067D-RequestHoldoutBuild.md) |
 | [x] | `0x068C` | SetScannerName | `C2S` | `derived` | [`0x068C-SetScannerName.md`](../spec/protocol/0x068C-SetScannerName.md) |
 | [ ] | `0x06B2` | RequestPathChange | `C2S` | `verified` | [`0x06B2-RequestPathChange.md`](../spec/protocol/0x06B2-RequestPathChange.md) |
 | [ ] | `0x06BD` | RequestPathUnlock | `C2S` | `verified` | [`0x06BD-RequestPathUnlock.md`](../spec/protocol/0x06BD-RequestPathUnlock.md) |
-| [x] | `0x06FA` | PublicEventRequestScoreboard | `C2S` | `derived` | [`0x06FA-PublicEventRequestScoreboard.md`](../spec/protocol/0x06FA-PublicEventRequestScoreboard.md) |
+| [ ] | `0x06FA` | PublicEventRequestScoreboard | `C2S` | `derived` | [`0x06FA-PublicEventRequestScoreboard.md`](../spec/protocol/0x06FA-PublicEventRequestScoreboard.md) |
 | [x] | `0x071D` | CinematicCameraVectorReport | `C2S` | `derived` | [`0x071D-CinematicCameraVectorReport.md`](../spec/protocol/0x071D-CinematicCameraVectorReport.md) |
 | [x] | `0x071F` | CinematicCameraModeOneReport | `C2S` | `derived` | [`0x071F-CinematicCameraModeOneReport.md`](../spec/protocol/0x071F-CinematicCameraModeOneReport.md) |
 | [x] | `0x0720` | CinematicClientEvent | `C2S` | `derived` | [`0x0720-CinematicClientEvent.md`](../spec/protocol/0x0720-CinematicClientEvent.md) |
@@ -208,7 +207,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
-## Chat and social  (36/67 done)
+## Chat and social  (50/68 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -229,14 +228,14 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0192` | P2PTradeInitiate | `C2S` | `derived` | [`0x0192-P2PTradeInitiate.md`](../spec/protocol/0x0192-P2PTradeInitiate.md) |
 | [x] | `0x0197` | P2PTradeSetMoney | `C2S` | `derived` | [`0x0197-P2PTradeSetMoney.md`](../spec/protocol/0x0197-P2PTradeSetMoney.md) |
 | [x] | `0x01BA` | ChatChannelJoinRequest | `C2S` | `derived` | [`0x01BA-ChatChannelJoinRequest.md`](../spec/protocol/0x01BA-ChatChannelJoinRequest.md) |
-| [ ] | `0x01BD` | ChatChannelKick | `C2S` | `derived` | [`0x01BD-ChatChannelKick.md`](../spec/protocol/0x01BD-ChatChannelKick.md) |
-| [ ] | `0x01BE` | ChatChannelLeave | `C2S` | `derived` | [`0x01BE-ChatChannelLeave.md`](../spec/protocol/0x01BE-ChatChannelLeave.md) |
+| [x] | `0x01BD` | ChatChannelKick | `C2S` | `derived` | [`0x01BD-ChatChannelKick.md`](../spec/protocol/0x01BD-ChatChannelKick.md) |
+| [x] | `0x01BE` | ChatChannelLeave | `C2S` | `derived` | [`0x01BE-ChatChannelLeave.md`](../spec/protocol/0x01BE-ChatChannelLeave.md) |
 | [~] | `0x01C3` | ChatSend | `C2S` | `derived` | [`0x01C3-ChatSend.md`](../spec/protocol/0x01C3-ChatSend.md) |
-| [ ] | `0x01CD` | ChatChannelSetModerator | `C2S` | `derived` | [`0x01CD-ChatChannelSetModerator.md`](../spec/protocol/0x01CD-ChatChannelSetModerator.md) |
-| [ ] | `0x01CE` | ChatChannelSetMute | `C2S` | `derived` | [`0x01CE-ChatChannelSetMute.md`](../spec/protocol/0x01CE-ChatChannelSetMute.md) |
-| [ ] | `0x01CF` | ChatChannelPassOwner | `C2S` | `derived` | [`0x01CF-ChatChannelPassOwner.md`](../spec/protocol/0x01CF-ChatChannelPassOwner.md) |
-| [ ] | `0x01D0` | ChatChannelSetPassword | `C2S` | `derived` | [`0x01D0-ChatChannelSetPassword.md`](../spec/protocol/0x01D0-ChatChannelSetPassword.md) |
-| [ ] | `0x01D2` | ChatChannelRequestMembers | `C2S` | `derived` | [`0x01D2-ChatChannelRequestMembers.md`](../spec/protocol/0x01D2-ChatChannelRequestMembers.md) |
+| [x] | `0x01CD` | ChatChannelSetModerator | `C2S` | `derived` | [`0x01CD-ChatChannelSetModerator.md`](../spec/protocol/0x01CD-ChatChannelSetModerator.md) |
+| [x] | `0x01CE` | ChatChannelSetMute | `C2S` | `derived` | [`0x01CE-ChatChannelSetMute.md`](../spec/protocol/0x01CE-ChatChannelSetMute.md) |
+| [x] | `0x01CF` | ChatChannelPassOwner | `C2S` | `derived` | [`0x01CF-ChatChannelPassOwner.md`](../spec/protocol/0x01CF-ChatChannelPassOwner.md) |
+| [x] | `0x01D0` | ChatChannelSetPassword | `C2S` | `derived` | [`0x01D0-ChatChannelSetPassword.md`](../spec/protocol/0x01D0-ChatChannelSetPassword.md) |
+| [x] | `0x01D2` | ChatChannelRequestMembers | `C2S` | `derived` | [`0x01D2-ChatChannelRequestMembers.md`](../spec/protocol/0x01D2-ChatChannelRequestMembers.md) |
 | [x] | `0x01D4` | ChatWhisperSend | `C2S` | `derived` | [`0x01D4-ChatWhisperSend.md`](../spec/protocol/0x01D4-ChatWhisperSend.md) |
 | [ ] | `0x023D` | ClientDiagnosticReport | `C2S` | `derived` | [`0x023D-ClientDiagnosticReport.md`](../spec/protocol/0x023D-ClientDiagnosticReport.md) |
 | [ ] | `0x033F` | CustomerSurveySendResult | `C2S` | `derived` | [`0x033F-CustomerSurveySendResult.md`](../spec/protocol/0x033F-CustomerSurveySendResult.md) |
@@ -262,25 +261,26 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x03C8` | FriendshipSetNoteByName | `C2S` | `derived` | [`0x03C8-FriendshipSetNoteByName.md`](../spec/protocol/0x03C8-FriendshipSetNoteByName.md) |
 | [x] | `0x0481` | GuildCreate | `C2S` | `derived` | [`0x0481-GuildCreate.md`](../spec/protocol/0x0481-GuildCreate.md) |
 | [x] | `0x0490` | GuildInviteRespond | `C2S` | `derived` | [`0x0490-GuildInviteRespond.md`](../spec/protocol/0x0490-GuildInviteRespond.md) |
-| [ ] | `0x04A6` | GuildModifyStandard | `C2S` | `derived` | [`0x04A6-GuildModifyStandard.md`](../spec/protocol/0x04A6-GuildModifyStandard.md) |
+| [x] | `0x04A6` | GuildModifyStandard | `C2S` | `derived` | [`0x04A6-GuildModifyStandard.md`](../spec/protocol/0x04A6-GuildModifyStandard.md) |
 | [x] | `0x04B1` | GuildOperation | `C2S` | `derived` | [`0x04B1-GuildOperation.md`](../spec/protocol/0x04B1-GuildOperation.md) |
-| [ ] | `0x04B2` | GuildActivatePerk | `C2S` | `derived` | [`0x04B2-GuildActivatePerk.md`](../spec/protocol/0x04B2-GuildActivatePerk.md) |
-| [ ] | `0x04CF` | GuildSetStandard | `C2S` | `derived` | [`0x04CF-GuildSetStandard.md`](../spec/protocol/0x04CF-GuildSetStandard.md) |
-| [ ] | `0x0546` | ICCommJoinChannelRequest | `C2S` | `derived` | [`0x0546-ICCommJoinChannelRequest.md`](../spec/protocol/0x0546-ICCommJoinChannelRequest.md) |
-| [ ] | `0x0549` | ICCommLeaveChannel | `C2S` | `derived` | [`0x0549-ICCommLeaveChannel.md`](../spec/protocol/0x0549-ICCommLeaveChannel.md) |
-| [ ] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
+| [x] | `0x04B2` | GuildActivatePerk | `C2S` | `derived` | [`0x04B2-GuildActivatePerk.md`](../spec/protocol/0x04B2-GuildActivatePerk.md) |
+| [x] | `0x04CF` | GuildSetStandard | `C2S` | `derived` | [`0x04CF-GuildSetStandard.md`](../spec/protocol/0x04CF-GuildSetStandard.md) |
+| [x] | `0x0546` | ICCommJoinChannelRequest | `C2S` | `derived` | [`0x0546-ICCommJoinChannelRequest.md`](../spec/protocol/0x0546-ICCommJoinChannelRequest.md) |
+| [x] | `0x0549` | ICCommLeaveChannel | `C2S` | `derived` | [`0x0549-ICCommLeaveChannel.md`](../spec/protocol/0x0549-ICCommLeaveChannel.md) |
+| [x] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
 | [ ] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
 | [ ] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
 | [ ] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
 | [ ] | `0x06D1` | SubmitSupportTicket | `C2S` | `derived` | [`0x06D1-SubmitSupportTicket.md`](../spec/protocol/0x06D1-SubmitSupportTicket.md) |
 | [ ] | `0x071B` | RandomRollRequest | `C2S` | `derived` | [`0x071B-RandomRollRequest.md`](../spec/protocol/0x071B-RandomRollRequest.md) |
+| [x] | `0x076F` | GuildRecruitmentSubscribe | `C2S` | `derived` | [`0x076F-GuildRecruitmentSubscribe.md`](../spec/protocol/0x076F-GuildRecruitmentSubscribe.md) |
 | [x] | `0x078E` | SetCharacterTitle | `C2S` | `derived` | [`0x078E-SetCharacterTitle.md`](../spec/protocol/0x078E-SetCharacterTitle.md) |
 | [x] | `0x0830` | ReportBug | `C2S` | `derived` | [`0x0830-ReportBug.md`](../spec/protocol/0x0830-ReportBug.md) |
 | [x] | `0x0831` | SupportStuck | `C2S` | `verified` | [`0x0831-SupportStuck.md`](../spec/protocol/0x0831-SupportStuck.md) |
 | [ ] | `0x0833` | SubmitSuggestion | `C2S` | `derived` | [`0x0833-SubmitSuggestion.md`](../spec/protocol/0x0833-SubmitSuggestion.md) |
 | [ ] | `0x0959` | WhoRequest | `C2S` | `derived` | [`0x0959-WhoRequest.md`](../spec/protocol/0x0959-WhoRequest.md) |
 
-## Groups, matching and instances  (33/40 done)
+## Groups, matching and instances  (35/41 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -323,7 +323,8 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0719` | RaidInfoRequest | `C2S` | `derived` | [`0x0719-RaidInfoRequest.md`](../spec/protocol/0x0719-RaidInfoRequest.md) |
 | [ ] | `0x079A` | PveLeaderboardRequest | `C2S` | `derived` | [`0x079A-PveLeaderboardRequest.md`](../spec/protocol/0x079A-PveLeaderboardRequest.md) |
 | [ ] | `0x07B4` | ResetInstancesSlashRequest | `C2S` | `derived` | [`0x07B4-ResetInstancesSlashRequest.md`](../spec/protocol/0x07B4-ResetInstancesSlashRequest.md) |
-| [ ] | `0x0956` | WarPartyListBossTokensRequest | `C2S` | `derived` | [`0x0956-WarPartyListBossTokensRequest.md`](../spec/protocol/0x0956-WarPartyListBossTokensRequest.md) |
+| [x] | `0x094F` | WarPartyUseBossToken | `C2S` | `derived` | [`0x094F-WarPartyUseBossToken.md`](../spec/protocol/0x094F-WarPartyUseBossToken.md) |
+| [x] | `0x0956` | WarPartyListBossTokensRequest | `C2S` | `derived` | [`0x0956-WarPartyListBossTokensRequest.md`](../spec/protocol/0x0956-WarPartyListBossTokensRequest.md) |
 
 ## Housing  (10/30 done)
 
@@ -416,7 +417,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0570` | KeyBindingSetRequest | `C2S` | `derived` | [`0x0570-KeyBindingSetRequest.md`](../spec/protocol/0x0570-KeyBindingSetRequest.md) |
 | [x] | `0x0571` | SetCurrentInputKeySet | `C2S` | `derived` | [`0x0571-SetCurrentInputKeySet.md`](../spec/protocol/0x0571-SetCurrentInputKeySet.md) |
 
-## Not yet specified  (2/44 done)
+## Not yet specified  (2/43 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -455,7 +456,6 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0760` | - | `BOTH` | `unreversed` | - |
 | [ ] | `0x0762` | - | `BOTH` | `unreversed` | - |
 | [ ] | `0x076E` | - | `C2S` | `unreversed` | - |
-| [ ] | `0x076F` | - | `C2S` | `unreversed` | - |
 | [x] | `0x078F` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x0795` | - | `C2S` | `unreversed` | - |
 | [x] | `0x079E` | - | `C2S` | `unreversed` | - |

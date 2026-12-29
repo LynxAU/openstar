@@ -921,6 +921,7 @@ pub enum AnyMessage {
     StoryPanelDialogHide(StoryPanelDialogHide),
     RealmFirstAchievementAnnounce(RealmFirstAchievementAnnounce),
     RealmMessages(RealmMessages),
+    GuildRecruitmentSubscribe(GuildRecruitmentSubscribe),
     RedeemCREDD(RedeemCREDD),
     VisualEffectsEnd(VisualEffectsEnd),
     VisualEffectEnd(VisualEffectEnd),
@@ -969,7 +970,7 @@ pub enum AnyMessage {
     UnitTaggerUpdate(UnitTaggerUpdate),
     UnitHealthCeiling(UnitHealthCeiling),
     UnitHealthFloor(UnitHealthFloor),
-    SpellCastWithServiceToken(SpellCastWithServiceToken),
+    WarPartyUseBossToken(WarPartyUseBossToken),
     WarPartyBossTokensUpdate(WarPartyBossTokensUpdate),
     WarPartyMatchResults(WarPartyMatchResults),
     WarPartyListBossTokensRequest(WarPartyListBossTokensRequest),
@@ -1910,6 +1911,7 @@ impl AnyMessage {
             StoryPanelDialogHide::OPCODE => Self::StoryPanelDialogHide(StoryPanelDialogHide::decode(&mut r)?),
             RealmFirstAchievementAnnounce::OPCODE => Self::RealmFirstAchievementAnnounce(RealmFirstAchievementAnnounce::decode(&mut r)?),
             RealmMessages::OPCODE => Self::RealmMessages(RealmMessages::decode(&mut r)?),
+            GuildRecruitmentSubscribe::OPCODE => Self::GuildRecruitmentSubscribe(GuildRecruitmentSubscribe::decode(&mut r)?),
             RedeemCREDD::OPCODE => Self::RedeemCREDD(RedeemCREDD::decode(&mut r)?),
             VisualEffectsEnd::OPCODE => Self::VisualEffectsEnd(VisualEffectsEnd::decode(&mut r)?),
             VisualEffectEnd::OPCODE => Self::VisualEffectEnd(VisualEffectEnd::decode(&mut r)?),
@@ -1958,7 +1960,7 @@ impl AnyMessage {
             UnitTaggerUpdate::OPCODE => Self::UnitTaggerUpdate(UnitTaggerUpdate::decode(&mut r)?),
             UnitHealthCeiling::OPCODE => Self::UnitHealthCeiling(UnitHealthCeiling::decode(&mut r)?),
             UnitHealthFloor::OPCODE => Self::UnitHealthFloor(UnitHealthFloor::decode(&mut r)?),
-            SpellCastWithServiceToken::OPCODE => Self::SpellCastWithServiceToken(SpellCastWithServiceToken::decode(&mut r)?),
+            WarPartyUseBossToken::OPCODE => Self::WarPartyUseBossToken(WarPartyUseBossToken::decode(&mut r)?),
             WarPartyBossTokensUpdate::OPCODE => Self::WarPartyBossTokensUpdate(WarPartyBossTokensUpdate::decode(&mut r)?),
             WarPartyMatchResults::OPCODE => Self::WarPartyMatchResults(WarPartyMatchResults::decode(&mut r)?),
             WarPartyListBossTokensRequest::OPCODE => Self::WarPartyListBossTokensRequest(WarPartyListBossTokensRequest::decode(&mut r)?),
@@ -2900,6 +2902,7 @@ impl AnyMessage {
             Self::StoryPanelDialogHide(_) => StoryPanelDialogHide::OPCODE,
             Self::RealmFirstAchievementAnnounce(_) => RealmFirstAchievementAnnounce::OPCODE,
             Self::RealmMessages(_) => RealmMessages::OPCODE,
+            Self::GuildRecruitmentSubscribe(_) => GuildRecruitmentSubscribe::OPCODE,
             Self::RedeemCREDD(_) => RedeemCREDD::OPCODE,
             Self::VisualEffectsEnd(_) => VisualEffectsEnd::OPCODE,
             Self::VisualEffectEnd(_) => VisualEffectEnd::OPCODE,
@@ -2948,7 +2951,7 @@ impl AnyMessage {
             Self::UnitTaggerUpdate(_) => UnitTaggerUpdate::OPCODE,
             Self::UnitHealthCeiling(_) => UnitHealthCeiling::OPCODE,
             Self::UnitHealthFloor(_) => UnitHealthFloor::OPCODE,
-            Self::SpellCastWithServiceToken(_) => SpellCastWithServiceToken::OPCODE,
+            Self::WarPartyUseBossToken(_) => WarPartyUseBossToken::OPCODE,
             Self::WarPartyBossTokensUpdate(_) => WarPartyBossTokensUpdate::OPCODE,
             Self::WarPartyMatchResults(_) => WarPartyMatchResults::OPCODE,
             Self::WarPartyListBossTokensRequest(_) => WarPartyListBossTokensRequest::OPCODE,
@@ -3887,6 +3890,7 @@ impl AnyMessage {
             Self::StoryPanelDialogHide(_) => StoryPanelDialogHide::NAME,
             Self::RealmFirstAchievementAnnounce(_) => RealmFirstAchievementAnnounce::NAME,
             Self::RealmMessages(_) => RealmMessages::NAME,
+            Self::GuildRecruitmentSubscribe(_) => GuildRecruitmentSubscribe::NAME,
             Self::RedeemCREDD(_) => RedeemCREDD::NAME,
             Self::VisualEffectsEnd(_) => VisualEffectsEnd::NAME,
             Self::VisualEffectEnd(_) => VisualEffectEnd::NAME,
@@ -3935,7 +3939,7 @@ impl AnyMessage {
             Self::UnitTaggerUpdate(_) => UnitTaggerUpdate::NAME,
             Self::UnitHealthCeiling(_) => UnitHealthCeiling::NAME,
             Self::UnitHealthFloor(_) => UnitHealthFloor::NAME,
-            Self::SpellCastWithServiceToken(_) => SpellCastWithServiceToken::NAME,
+            Self::WarPartyUseBossToken(_) => WarPartyUseBossToken::NAME,
             Self::WarPartyBossTokensUpdate(_) => WarPartyBossTokensUpdate::NAME,
             Self::WarPartyMatchResults(_) => WarPartyMatchResults::NAME,
             Self::WarPartyListBossTokensRequest(_) => WarPartyListBossTokensRequest::NAME,
@@ -4875,6 +4879,7 @@ impl AnyMessage {
             Self::StoryPanelDialogHide(m) => m.encode(&mut w)?,
             Self::RealmFirstAchievementAnnounce(m) => m.encode(&mut w)?,
             Self::RealmMessages(m) => m.encode(&mut w)?,
+            Self::GuildRecruitmentSubscribe(m) => m.encode(&mut w)?,
             Self::RedeemCREDD(m) => m.encode(&mut w)?,
             Self::VisualEffectsEnd(m) => m.encode(&mut w)?,
             Self::VisualEffectEnd(m) => m.encode(&mut w)?,
@@ -4923,7 +4928,7 @@ impl AnyMessage {
             Self::UnitTaggerUpdate(m) => m.encode(&mut w)?,
             Self::UnitHealthCeiling(m) => m.encode(&mut w)?,
             Self::UnitHealthFloor(m) => m.encode(&mut w)?,
-            Self::SpellCastWithServiceToken(m) => m.encode(&mut w)?,
+            Self::WarPartyUseBossToken(m) => m.encode(&mut w)?,
             Self::WarPartyBossTokensUpdate(m) => m.encode(&mut w)?,
             Self::WarPartyMatchResults(m) => m.encode(&mut w)?,
             Self::WarPartyListBossTokensRequest(m) => m.encode(&mut w)?,
@@ -10416,6 +10421,12 @@ impl From<RealmMessages> for AnyMessage {
     }
 }
 
+impl From<GuildRecruitmentSubscribe> for AnyMessage {
+    fn from(m: GuildRecruitmentSubscribe) -> Self {
+        Self::GuildRecruitmentSubscribe(m)
+    }
+}
+
 impl From<RedeemCREDD> for AnyMessage {
     fn from(m: RedeemCREDD) -> Self {
         Self::RedeemCREDD(m)
@@ -10704,9 +10715,9 @@ impl From<UnitHealthFloor> for AnyMessage {
     }
 }
 
-impl From<SpellCastWithServiceToken> for AnyMessage {
-    fn from(m: SpellCastWithServiceToken) -> Self {
-        Self::SpellCastWithServiceToken(m)
+impl From<WarPartyUseBossToken> for AnyMessage {
+    fn from(m: WarPartyUseBossToken) -> Self {
+        Self::WarPartyUseBossToken(m)
     }
 }
 

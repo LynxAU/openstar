@@ -1,6 +1,6 @@
 # WildStar Client Specification Index (Build 16042)
 
-Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spec/protocol/`, `spec/rules/` and the client's message registry (`FUN_14006c290` / `FUN_1400a8190`, `WildStar64.exe` build `16042`).
+Generated 2026-12-13, updated by hand since (last recount 2026-12-29), from `spec/protocol/`, `spec/rules/` and the client's message registry (`FUN_14006c290` / `FUN_1400a8190`, `WildStar64.exe` build `16042`).
 
 > Derived only from the client binary, its `.tbl` tables, its stock UI Lua/XML and real-client captures (see [`README.md`](README.md)).
 
@@ -9,11 +9,11 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **978** | **86.2%** (`verified`: 263, `derived`: 710, `complete`: 4, `partial`: 1) |
-| Specified, by direction | | `C2S`: 339, `S2C`: 639 |
-| Specs with **0** `[unproven]` / `unknown_` fields | **880** | 90.0% of specs fully named |
+| Specified (`spec/protocol/0x*.md`) | **979** | **86.3%** (`verified`: 263, `derived`: 711, `complete`: 4, `partial`: 1) |
+| Specified, by direction | | `C2S`: 340, `S2C`: 639 |
+| Specs with **0** `[unproven]` / `unknown_` fields | **881** | 90.0% of specs fully named |
 | Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |
-| **Not yet specified** | **157** | **64** with a known world handler, sender or Lua binding; 93 other |
+| **Not yet specified** | **156** | **63** with a known world handler, sender or Lua binding; 93 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
 | Game rule specs (`spec/rules/`) | **71** | |
 
@@ -248,7 +248,7 @@ Total: **99** specified opcodes still have unproven or unknown fields.
 
 ## Unspecified Opcodes Roadmap
 
-### A. With a Known World Handler, Sender or Lua Binding (64)
+### A. With a Known World Handler, Sender or Lua Binding (63)
 
 The easiest to specify next: the client's world dispatcher case, sender call site and/or Lua API name is already known.
 
@@ -305,7 +305,6 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x076C` | `S2C` | 24 | `FUN_140086e70` | `FUN_140582850` | - | - |
 | `0x076D` | `S2C` | 16 | `FUN_140092e00` | `FUN_140582fa0` | - | - |
 | `0x076E` | `C2S` | 16 | `FUN_1400867f0` | - | `FUN_140584840` | - |
-| `0x076F` | `C2S` | 4 | `FUN_14007e610` | - | `FUN_1405847a0`, `FUN_14075dab0`, `FUN_14075db20` | `RecruitmentSubscribe(0)`, `RecruitmentUnsubscribe(0)` |
 | `0x077D` | `S2C` | 4 | `FUN_14007ab50` | `FUN_1406011c0` | - | - |
 | `0x078C` | `S2C` | 16 | `FUN_14007fef0` | `FUN_1403f42e0` | - | - |
 | `0x07B6` | `C2S` | 32 | `FUN_140080220` | - | `FUN_1403f42e0` | - |

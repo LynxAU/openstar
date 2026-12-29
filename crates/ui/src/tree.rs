@@ -127,6 +127,8 @@ pub struct EditData {
     pub history: Vec<String>,
     /// The line of `history` Up and Down have brought up, and what the box held before the first of them.
     pub(crate) recalled: Option<(usize, String)>,
+    /// The `CashInput` whose count the box holds ([`crate::cash_input`]).
+    pub(crate) cash_owner: Option<WindowId>,
 }
 
 #[derive(Debug, Clone)]
@@ -177,7 +179,7 @@ pub struct CashCoin {
     pub sprite: String,
 }
 
-/// A `CashWindow`'s amounts and display flags.
+/// A `CashWindow`'s or `CashInput`'s amounts and display flags.
 #[derive(Debug, Clone, Default)]
 pub struct CashData {
     pub slots: [CashSlot; 2],
@@ -187,6 +189,8 @@ pub struct CashData {
     /// Each amount's coins as they are drawn, left to right (largest first), filled by the host that knows the
     /// currencies (`openstar-lua`). Empty until the amount or its currency is set, and so is what is drawn.
     pub coins: [Vec<CashCoin>; 2],
+    /// The denominations a `CashInput`'s first amount is typed in, largest first ([`crate::cash_input`]).
+    pub parts: Vec<crate::cash_input::CashPart>,
 }
 
 pub use crate::grid::{GridCell, GridColumn, GridData, GridRow};
@@ -376,7 +380,7 @@ pub struct Window {
     pub progress: Option<Box<crate::progress::ProgressData>>,
     /// The buff an icon of a `BuffContainerWindow` shows ([`crate::buff`]).
     pub buff: Option<Box<crate::buff::BuffIcon>>,
-    /// CashWindow state.
+    /// CashWindow and CashInput state.
     pub cash: Option<CashData>,
     pub grid: Option<GridData>,
     pub slider: Option<SliderData>,
@@ -1139,12 +1143,14 @@ impl WindowTree {
     }
 
     pub fn set_focus(&mut self, id: Option<WindowId>) {
+        let id = id.map(|id| self.cash_focus(id));
         let old = self.focus;
         if old == id {
             return;
         }
         self.focus = id;
         if let Some(o) = old.filter(|o| self.contains(*o)) {
+            self.cash_left(o);
             self.push_event("WindowLostFocus", o, vec![]);
         }
         if let Some(n) = id {
@@ -1459,7 +1465,7 @@ impl WindowTree {
     /// Depth-first search of the descendants (not `id` itself) for `name`,
     /// like `Window:FindChild` (Login.lua finds a grandchild with it).
     pub fn find_child(&self, id: WindowId, name: &str) -> Option<WindowId> {
-        let w = self.get(id)?;
+        let w = self.get(id).filter(|w| !w.is_cash_input())?;
         for &c in &w.children {
             if self.get(c).is_some_and(|cw| cw.name == name) {
                 return Some(c);
@@ -1474,6 +1480,9 @@ impl WindowTree {
         let w = self.get(id)?;
         if w.name == name {
             return Some(id);
+        }
+        if w.is_cash_input() {
+            return None;
         }
         w.children.iter().find_map(|&c| self.find_window(c, name))
     }
@@ -2098,6 +2107,7 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 keep_history: flag("KeepStringList"),
                 history: Vec::new(),
                 recalled: None,
+                cash_owner: None,
                 cursor: w.text.chars().count(),
                 reveal_caret: false,
                 anchor: w.text.chars().count(),
@@ -2118,11 +2128,12 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
         "ProgressBar" => {
             w.progress = Some(Box::new(crate::progress::ProgressData::from_attrs(|k| a(k), color("BarColor"))));
         }
-        "CashWindow" => {
+        "CashWindow" | "CashInput" => {
             w.cash = Some(CashData {
                 slots: Default::default(),
                 skip_zeroes: flag("SkipZeroes") || flag("SkipZeros"),
                 coins: Default::default(),
+                parts: Vec::new(),
             });
         }
         "GridWindow" => {

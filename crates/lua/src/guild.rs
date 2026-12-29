@@ -30,23 +30,76 @@
 //! `self_members`, 0x0493's `self_member`; `FUN_140580d70` copies `rank_index` to `+0x304`), the player's rank and
 //! reserved community plot, for the community natives in `HousingLib`.
 //!
-//! **PROVISIONAL / not built:** the roster, the bank's tabs, perks, event log and the other guild messages (they decode
-//! but are not applied), the guild chat channels `FUN_14057b840` joins, and every method not listed in
-//! `GUILD_NOT_BUILT`'s complement.
+//! The messages about one guild each change it and fire one event with it, when it is in the list: its name (0x04AF
+//! `GuildName`), flags (0x048B `GuildFlags`), texts (0x04A5 `GuildMessageOfTheDay`, 0x048F `GuildInfoMessage`),
+//! holomark (0x04D0 `GuildStandard`), influence, credits and War Coins (0x048D), PvP record (0x04C1 `GuildPvp`), ranks
+//! (0x04C5 `GuildRankChange`), perks (0x04BD, 0x04B6, 0x04BA) and boss tokens (0x0951). The roster and the event log
+//! are in `crate::guild_roster`, the bank in `crate::guild_bank`, the `Game.Guild` object in `crate::guild_object`, the
+//! chat channels a guild brings in `crate::chat_inbound`.
+//!
+//! A guild the list already has takes what the message says (`FUN_14057b840`) and keeps its bank, its event log and its
+//! roster, which is asked for again (`+0x2fc`).
+//!
+//! 0x04C3 (`FUN_14057c970`), when it changes the queue state, fires `GuildQueueStateChanged(guild, eOld, eNew)` and
+//! writes a line to the system channel, for a War Party another one to its own channel ([`queue_texts`]).
+//!
+//! `RecruitmentSubscribe` / `RecruitmentUnsubscribe` send 0x076F; a subscription ends by itself after 120 s, with
+//! `RecruitmentUnsubscribed`.
+//!
+//! **Not built:** the recruitment data (`+0x360..+0x378`) but for the classification, as the readers of the messages that
+//! carry it (0x0767, 0x076B, 0x076D) are not read.
 
-use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
+use std::collections::BTreeMap;
+
+use mlua::{Lua, Table, Value};
 use openstar_wire::{
     AnyMessage, GuildBankWithdrawLimits, GuildCharterData, GuildCreate, GuildInfo, GuildInviteRespond, GuildMemberEntry,
-    GuildRankData, GuildStandard, GuildStandardPartGroup,
+    GuildRankData, GuildRecruitmentSubscribe, GuildStandard, GuildStandardPartGroup,
 };
 
 use crate::activation::rows;
+pub use crate::guild_object::LuaGuild;
+use crate::guild_object::guild_of;
 use crate::module::ApiModule;
 use crate::money::Money;
 use crate::ui_event::EventArg;
+use crate::ui_throttle::Throttled;
 use crate::unit::{units, ClientRequest, Units};
 
-/// One guild (`CGuild`): the fields the built getters read.
+/// A moment the server gave as days from when its message came (`FUN_1401e82f0` makes it a `FILETIME`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DayStamp {
+    days: f32,
+    /// The client clock the message came at.
+    at: u32,
+}
+
+impl DayStamp {
+    pub(crate) fn new(days: f32, clock: u32) -> DayStamp {
+        DayStamp { days, at: clock }
+    }
+
+    /// `FUN_1401e83a0`: the days from now until it, negative once it has passed.
+    pub fn days_from(&self, clock: u32) -> f32 {
+        self.days - clock.wrapping_sub(self.at) as f32 / 86_400_000.0
+    }
+}
+
+/// A `GuildPvpStats` record, or the player's part in one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PvpRecord {
+    pub wins: u32,
+    pub losses: u32,
+    pub draws: u32,
+}
+
+impl PvpRecord {
+    fn games(&self) -> u32 {
+        self.wins.wrapping_add(self.losses).wrapping_add(self.draws)
+    }
+}
+
+/// One guild (`CGuild`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Guild {
     /// `+0x00`.
@@ -57,12 +110,32 @@ pub struct Guild {
     pub kind: u32,
     /// `+0x14`.
     pub flags: u32,
+    /// `+0x1a8`: the holomark.
+    pub standard: GuildStandard,
     /// `+0x1d8`.
     pub member_count: u32,
     /// `+0x1e0`.
     pub online_member_count: u32,
+    /// `+0x1e8` / `+0x1ec`.
+    pub influence: u32,
+    pub bonus_influence: u32,
+    /// `+0x1f8`.
+    pub war_coins: u32,
+    /// `+0x1fc..+0x204`: the team's PvP record, and `+0x208` its rating.
+    pub pvp: PvpRecord,
+    pub pvp_rating: u32,
+    /// `+0x210`: a bit per unlocked `GuildPerk.tbl` id, 0 to 127.
+    pub unlocked_perks: u128,
+    /// `+0x240`: the active perks and when they end.
+    pub active_perks: BTreeMap<u32, DayStamp>,
     /// `+0x220`.
     pub message_of_the_day: String,
+    /// `+0x228`.
+    pub info_message: String,
+    /// `+0x230`: `GuildLib.GuildQueueState_*`.
+    pub queue_state: u32,
+    /// `+0x238`.
+    pub created: DayStamp,
     /// `+0x300`: shown on the player's nameplate.
     pub is_nameplate: bool,
     /// The ranks' `GuildPermission.tbl` masks (`+0x20 + rank * 0x28`).
@@ -70,8 +143,15 @@ pub struct Guild {
     /// `+0x304`: the player's 0-based rank, the own member entry's `rank_index` (`FUN_140580d70`).
     pub my_rank: u32,
     /// The own roster entry's `community_reserved_plot_index` (`member + 0x50`), `u32::MAX` for none.
-    /// **PROVISIONAL**: kept from the own member entry the list messages carry, as the roster is not built.
     pub my_reserved_plot: u32,
+    /// `+0x308..+0x310`: the player's part in the PvP record.
+    pub my_pvp: PvpRecord,
+    /// `+0x314`: the share of the team's PvP games the player was in, as of their last member entry.
+    pub participation: f32,
+    /// `+0x318` / `+0x320`: the player's character, from the own member entry.
+    pub me: (u16, u64),
+    /// `+0x37c`: the player can be contacted for recruitment (member flag 2).
+    pub my_recruitment: bool,
     /// `+0x18 + rank * 0x28`: the ten ranks (`GuildRankData`); one with no name is not in use.
     pub ranks: Vec<GuildRankData>,
     /// `+0x1f0`: the bank's credits.
@@ -79,6 +159,17 @@ pub struct Guild {
     /// `+0x260` / `+0x268`: the credits the player took from the bank and spent of it on repairs today.
     pub withdrawn_today: u64,
     pub repairs_today: u64,
+    /// `+0x270..+0x2c0`: the bank's tabs and items.
+    pub bank: crate::guild_bank::GuildBank,
+    /// `+0x288` / `+0x290`: the War Party's boss tokens, (`Item2.tbl` id, count).
+    pub boss_tokens: Vec<(u32, u32)>,
+    /// `+0x328`: the members by realm and character id, and `+0x2fc` whether they all came.
+    pub roster: Vec<crate::guild_roster::RosterMember>,
+    pub roster_loaded: bool,
+    /// `+0x338`: the event log by event id.
+    pub event_log: BTreeMap<u64, crate::guild_roster::GuildEvent>,
+    /// `+0x368`: `GuildLib.GuildClassification`.
+    pub classification: u32,
 }
 
 impl Guild {
@@ -95,43 +186,82 @@ impl Guild {
     fn set_withdrawn(&mut self, limits: &GuildBankWithdrawLimits) {
         self.withdrawn_today = limits.money_withdrawn_today;
         self.repairs_today = limits.repair_money_used_today;
+        self.bank.set_withdrawn(&limits.tab_items_withdrawn_today);
+    }
+
+    /// `FUN_140580d70` for the player's own entry.
+    pub(crate) fn set_me(&mut self, m: &GuildMemberEntry) {
+        self.my_rank = m.rank_index;
+        self.my_reserved_plot = m.community_reserved_plot_index;
+        self.my_pvp = PvpRecord { wins: m.pvp_wins, losses: m.pvp_losses, draws: m.pvp_draws };
+        self.my_recruitment = m.member_flags & 2 != 0;
+        self.participation = match self.pvp.games() {
+            0 => 0.0,
+            n => self.my_pvp.games() as f32 / n as f32,
+        };
     }
 
     /// `FUN_14069c760`: what is left today of the player's rank's repair allowance.
     pub fn repair_allowance_left(&self) -> i64 {
         let limit = self.ranks.get(self.my_rank as usize).map_or(0, |r| r.bank_repair_limit);
-        clamped(limit).saturating_sub(clamped(self.repairs_today))
+        limit.wrapping_sub(self.repairs_today) as i64
     }
 
-    fn from_info(
+    /// `FUN_14057b840`.
+    fn set_info(
+        &mut self,
         info: &GuildInfo,
         me: Option<&GuildMemberEntry>,
         limits: Option<&GuildBankWithdrawLimits>,
         is_nameplate: bool,
-    ) -> Guild {
-        Guild {
-            ranks: info.ranks.to_vec(),
-            bank_money: info.bank_money,
-            withdrawn_today: limits.map_or(0, |l| l.money_withdrawn_today),
-            repairs_today: limits.map_or(0, |l| l.repair_money_used_today),
-            rank_permissions: std::array::from_fn(|i| info.ranks[i].permissions),
-            my_rank: me.map_or(0, |m| m.rank_index),
-            my_reserved_plot: me.map_or(u32::MAX, |m| m.community_reserved_plot_index),
-            id: info.guild_id,
-            name: info.name.to_string_lossy(),
-            kind: u32::from(info.guild_type),
-            flags: info.flags,
-            member_count: info.member_count,
-            online_member_count: info.online_member_count,
-            message_of_the_day: info.message_of_the_day.to_string_lossy(),
-            is_nameplate,
+        clock: u32,
+    ) {
+        self.id = info.guild_id;
+        self.name = info.name.to_string_lossy();
+        self.kind = u32::from(info.guild_type);
+        self.flags = info.flags;
+        self.set_ranks(&info.ranks);
+        self.standard = info.standard.clone();
+        self.member_count = info.member_count;
+        self.online_member_count = info.online_member_count;
+        self.influence = info.influence;
+        self.bonus_influence = info.bonus_influence_remaining;
+        self.bank_money = info.bank_money;
+        self.war_coins = info.war_coins;
+        self.bank.set_tab_count(info.bank_tab_count);
+        self.bank.set_tab_names(&info.bank_tab_names);
+        self.unlocked_perks = u128::from_le_bytes(info.unlocked_perks_bitmap);
+        self.active_perks =
+            info.active_perks.iter().map(|p| (p.perk_id.into(), DayStamp::new(p.remaining_days, clock))).collect();
+        self.message_of_the_day = info.message_of_the_day.to_string_lossy();
+        self.info_message = info.info_message.to_string_lossy();
+        self.queue_state = info.queue_state.into();
+        let s = &info.pvp_stats;
+        self.pvp = PvpRecord { wins: s.wins, losses: s.losses, draws: s.draws };
+        self.pvp_rating = s.rating;
+        self.created = DayStamp::new(info.creation_offset_days, clock);
+        self.is_nameplate = is_nameplate;
+        match me {
+            Some(m) => {
+                self.me = (m.identity.realm_id, m.identity.character_id);
+                self.set_member(m, clock);
+            }
+            None => (self.my_rank, self.my_reserved_plot) = (0, u32::MAX),
         }
+        self.set_withdrawn(limits.unwrap_or(&GuildBankWithdrawLimits::default()));
+        self.roster_loaded = false;
     }
 }
 
-/// A bank amount as a `Game.Money`'s; the unlimited `u64::MAX` is `i64::MAX` (**PROVISIONAL**).
-fn clamped(amount: u64) -> i64 {
-    i64::try_from(amount).unwrap_or(i64::MAX)
+/// `LocalizedText` ids of the lines about a queue state (`FUN_14057c970`): the system channel's, and what a War Party's
+/// own channel gets.
+fn queue_texts(state: u32) -> (u32, Option<u32>) {
+    match state {
+        3 => (0x6a6f5, Some(0x6a6f9)),
+        4 => (0x6a6f7, Some(0x6a6f9)),
+        5 | 6 => (0x6a6fb, Some(0x6a6fa)),
+        _ => (0x6a6fc, None),
+    }
 }
 
 /// A `GuildPermission.tbl` row, as `GuildLib.GetPermissions` reads it.
@@ -160,6 +290,31 @@ pub struct GuildTables {
     pub standard_parts: std::collections::HashSet<u32>,
     /// `GuildStandardPart.tbl` in row order, for the banner icon lists.
     pub standard_part_rows: Vec<GuildStandardPartRow>,
+    /// `GuildPerk.tbl` in row order.
+    pub perks: Vec<GuildPerkRow>,
+    /// `HousingWarplotBossToken.tbl` `spell4IdSummon` by `ID` (`FUN_1402085e0`).
+    pub boss_tokens: std::collections::HashMap<u32, u32>,
+}
+
+/// A `GuildPerk.tbl` row, as `Guild:GetPerks` gives it (`FUN_140580280`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GuildPerkRow {
+    /// `ID`.
+    pub id: u32,
+    /// `localizedTextIdTitle` / `localizedTextIdDescription` as text.
+    pub title: String,
+    pub description: String,
+    /// `luaSprite`.
+    pub sprite: String,
+    /// `purchaseInfluenceCost` / `activateInfluenceCost`.
+    pub purchase_cost: u32,
+    pub activate_cost: u32,
+    /// `spell4IdActivate`, 0 for none.
+    pub activation: u32,
+    /// `guildPerkIdRequired00..02`, 0 for none.
+    pub required: [u32; 3],
+    /// `achievementIdRequired`, 0 for none.
+    pub achievement: u32,
 }
 
 /// A `GuildStandardPart.tbl` row, as `FUN_14075c660` reads it.
@@ -188,7 +343,7 @@ pub struct GuildInvite {
 pub const GUILD_FLAG_NAMES: [&str; 4] = ["bTax", "bRecruiting", "bMercenary", "bRename"];
 
 /// `FUN_1400fafe0(t, flags, names, 4)`: each name set to whether its bit is set.
-fn flags_arg(flags: u32) -> EventArg {
+pub(crate) fn flags_arg(flags: u32) -> EventArg {
     let bit = |b: usize| EventArg::Bool(flags >> b & 1 != 0);
     EventArg::Table(GUILD_FLAG_NAMES.iter().enumerate().map(|(b, &n)| (n, bit(b))).collect())
 }
@@ -199,6 +354,8 @@ pub struct Guilds {
     list: Vec<Guild>,
     tables: GuildTables,
     invite: GuildInvite,
+    /// `DAT_140c7de70`: when the recruitment subscription ends (client clock), `None` without one.
+    recruitment_ends: Option<u32>,
 }
 
 impl Guilds {
@@ -217,22 +374,34 @@ impl Guilds {
         self.search(id).ok().map(|i| &self.list[i])
     }
 
+    /// The first War Party.
+    pub fn war_party(&self) -> Option<&Guild> {
+        self.list.iter().find(|g| g.kind == TYPE_WAR_PARTY)
+    }
+
     fn search(&self, id: u64) -> Result<usize, usize> {
         self.list.binary_search_by(|g| id.cmp(&g.id))
     }
 
-    /// `FUN_1405848f0`: returns whether the guild is new.
-    fn upsert(&mut self, guild: Guild) -> bool {
-        match self.search(guild.id) {
-            Ok(i) => {
-                self.list[i] = guild;
-                false
-            }
+    pub(crate) fn get_mut(&mut self, id: u64) -> Option<&mut Guild> {
+        self.search(id).ok().map(|i| &mut self.list[i])
+    }
+
+    /// The guild tables.
+    pub(crate) fn tables(&self) -> &GuildTables {
+        &self.tables
+    }
+
+    /// `FUN_1405848f0`: the guild `id`, put in the list if it is not there, and whether it is new.
+    fn entry(&mut self, id: u64) -> (&mut Guild, bool) {
+        let (at, new) = match self.search(id) {
+            Ok(i) => (i, false),
             Err(i) => {
-                self.list.insert(i, guild);
-                true
+                self.list.insert(i, Guild { id, ..Guild::default() });
+                (i, true)
             }
-        }
+        };
+        (&mut self.list[at], new)
     }
 
     /// `FUN_140584b00`.
@@ -264,44 +433,62 @@ impl Units {
         }
     }
 
-    /// The bank's credits of a guild of the list; false if it is not in it.
-    pub(crate) fn set_guild_money(&self, id: u64, credits: u64) -> bool {
-        let mut guilds = self.guilds.borrow_mut();
-        let Ok(at) = guilds.search(id) else { return false };
-        guilds.list[at].bank_money = credits;
-        true
-    }
-
     /// Changes a guild of the list, if it is in it, and fires `event(guild)`.
-    fn guild_updated(&self, id: u64, event: &'static str, f: impl FnOnce(&mut Guild)) {
-        {
-            let mut guilds = self.guilds.borrow_mut();
-            let Ok(at) = guilds.search(id) else { return };
-            f(&mut guilds.list[at]);
+    pub(crate) fn guild_updated(&self, id: u64, event: &'static str, f: impl FnOnce(&mut Guild)) {
+        if self.with_guild_mut(id, f).is_some() {
+            self.fire(event, vec![EventArg::Guild(id)]);
         }
-        self.fire(event, vec![EventArg::Guild(id)]);
     }
 
-    /// Applies the guild list messages; returns whether `msg` was one.
+    /// Runs `f` on a guild of the list.
+    pub(crate) fn with_guild_mut<R>(&self, id: u64, f: impl FnOnce(&mut Guild) -> R) -> Option<R> {
+        self.guilds.borrow_mut().get_mut(id).map(f)
+    }
+
+    /// 0x0495 and what 0x0497 does not list (`FUN_140584b00`): the guild and its chat channels go.
+    fn remove_guild(&self, id: u64) {
+        self.leave_guild_channels(id);
+        self.guilds.borrow_mut().remove(id);
+    }
+
+    /// Adds or updates a guild (`FUN_1405848f0` -> `FUN_14057b840`) and joins its chat channels; whether it is new.
+    fn put_guild(
+        &self,
+        info: &GuildInfo,
+        me: Option<&GuildMemberEntry>,
+        limits: Option<&GuildBankWithdrawLimits>,
+        is_nameplate: bool,
+    ) -> bool {
+        let new = {
+            let mut guilds = self.guilds.borrow_mut();
+            let (guild, new) = guilds.entry(info.guild_id);
+            guild.set_info(info, me, limits, is_nameplate, self.clock());
+            new
+        };
+        self.join_guild_channels(info.guild_id);
+        new
+    }
+
+    /// Applies the guild messages; returns whether `msg` was one.
     pub(crate) fn apply_guild(&self, msg: &AnyMessage) -> bool {
         match msg {
             AnyMessage::GuildSnapshot(m) => {
                 let mut added = Vec::new();
-                {
-                    let mut g = self.guilds.borrow_mut();
-                    let stale: Vec<u64> =
-                        g.list.iter().map(|x| x.id).filter(|id| !m.guilds.iter().any(|i| i.guild_id == *id)).collect();
-                    for (i, info) in m.guilds.iter().enumerate() {
-                        let nameplate = u32::try_from(i).is_ok_and(|i| i == m.nameplate_index);
-                        let was = g.get(info.guild_id).is_some();
-                        g.upsert(Guild::from_info(info, m.self_members.get(i), m.withdraw_limits.get(i), nameplate));
-                        if !was && !added.contains(&info.guild_id) {
-                            added.push(info.guild_id);
-                        }
+                let stale: Vec<u64> = self
+                    .guilds()
+                    .list()
+                    .iter()
+                    .map(|x| x.id)
+                    .filter(|id| !m.guilds.iter().any(|i| i.guild_id == *id))
+                    .collect();
+                for (i, info) in m.guilds.iter().enumerate() {
+                    let nameplate = u32::try_from(i).is_ok_and(|i| i == m.nameplate_index);
+                    if self.put_guild(info, m.self_members.get(i), m.withdraw_limits.get(i), nameplate) {
+                        added.push(info.guild_id);
                     }
-                    for id in stale {
-                        g.remove(id);
-                    }
+                }
+                for id in stale {
+                    self.remove_guild(id);
                 }
                 self.fire("GuildChange", vec![]);
                 // FUN_140583ca0 walks the added ids in ascending order.
@@ -309,15 +496,23 @@ impl Units {
                 self.motd_events(&added);
             }
             AnyMessage::GuildJoined(m) => {
-                let id = m.info.guild_id;
-                let guild = Guild::from_info(&m.info, Some(&m.self_member), Some(&m.withdraw_limits), m.is_nameplate);
-                self.guilds.borrow_mut().upsert(guild);
+                self.put_guild(&m.info, Some(&m.self_member), Some(&m.withdraw_limits), m.is_nameplate);
                 self.fire("GuildChange", vec![]);
-                self.motd_events(&[id]);
+                self.motd_events(&[m.info.guild_id]);
             }
             AnyMessage::GuildLeft(m) => {
-                self.guilds.borrow_mut().remove(m.guild.guild_id);
+                self.remove_guild(m.guild.guild_id);
                 self.fire("GuildChange", vec![]);
+            }
+            // FUN_140582560: the guild is nil when the list does not have it.
+            AnyMessage::GuildResult(openstar_wire::GuildResult { guild, rank_or_arg, target_name, result_code })
+            | AnyMessage::GuildBankResult(openstar_wire::GuildBankResult {
+                guild,
+                rank_or_arg,
+                target_name,
+                result_code,
+            }) => {
+                self.guild_result(guild.guild_id, target_name.to_string_lossy(), *rank_or_arg, (*result_code).into());
             }
             // FUN_14057d880, FUN_14057c830: the player's bank use today, and the ranks.
             AnyMessage::GuildBankWithdrawUpdate(m) => {
@@ -325,6 +520,105 @@ impl Units {
             }
             AnyMessage::GuildRanksUpdate(m) => {
                 self.guild_updated(m.guild.guild_id, "GuildRankChange", |g| g.set_ranks(&m.ranks));
+            }
+            // FUN_14057c6e0: the chat channels take the name too.
+            AnyMessage::GuildRenamed(m) => {
+                let name = m.new_name.to_string_lossy();
+                self.name_guild_channels(m.guild.guild_id, &name);
+                self.guild_updated(m.guild.guild_id, "GuildName", |g| g.name = name);
+            }
+            // FUN_1405825e0, FUN_14057d9f0, FUN_14057dae0, FUN_140590a90, FUN_1405828a0.
+            AnyMessage::GuildFlagsUpdate(m) => {
+                self.guild_updated(m.guild.guild_id, "GuildFlags", |g| g.flags = m.flags);
+            }
+            AnyMessage::GuildMessageOfTheDayUpdate(m) => {
+                self.guild_updated(m.guild.guild_id, "GuildMessageOfTheDay", |g| {
+                    g.message_of_the_day = m.message_of_the_day.to_string_lossy();
+                });
+            }
+            AnyMessage::GuildInfoMessageUpdate(m) => {
+                self.guild_updated(m.guild.guild_id, "GuildInfoMessage", |g| {
+                    g.info_message = m.info_message.to_string_lossy();
+                });
+            }
+            AnyMessage::GuildStandardChanged(m) => {
+                self.guild_updated(m.guild.guild_id, "GuildStandard", |g| g.standard = m.standard.clone());
+            }
+            AnyMessage::GuildClassificationUpdate(m) => {
+                self.guild_updated(m.guild.guild_id, "GuildClassification", |g| {
+                    g.classification = m.classification.into();
+                });
+            }
+            AnyMessage::GuildCurrencyAndInfluenceUpdate(m) => self.guild_funds(m),
+            // FUN_1405826b0.
+            AnyMessage::GuildPvpStatsUpdate(m) => {
+                self.guild_updated(m.guild.guild_id, "GuildPvp", |g| {
+                    g.pvp = PvpRecord { wins: m.wins, losses: m.losses, draws: m.draws };
+                    g.pvp_rating = m.rating;
+                });
+            }
+            AnyMessage::GuildQueueStateChanged(m) => {
+                self.queue_state_changed(m.guild.guild_id, m.queue_state.into());
+            }
+            // Inline at 0x1403f045b: the player's own entry only, and no event.
+            AnyMessage::GuildRecruitmentAvailabilityUpdate(m) => {
+                self.with_guild_mut(m.guild.guild_id, |g| {
+                    if g.me == (m.member.realm_id, m.member.character_id) {
+                        g.my_recruitment = m.member_flags & 2 != 0;
+                    }
+                });
+            }
+            // FUN_14057d900, FUN_14057d970, FUN_140582720.
+            AnyMessage::GuildPerkUnlocked(m) => self.perk_changed(m.guild.guild_id, m.perk_id, "GuildPerkUnlocked", |g, id| {
+                g.unlocked_perks |= 1u128.checked_shl(id).unwrap_or(0);
+            }),
+            AnyMessage::GuildPerkActivated(m) => {
+                let end = DayStamp::new(m.remaining_days, self.clock());
+                self.perk_changed(m.guild.guild_id, m.perk_id, "GuildPerkActivated", |g, id| {
+                    g.active_perks.insert(id, end);
+                });
+            }
+            AnyMessage::GuildPerkDeactivated(m) => {
+                self.perk_changed(m.guild.guild_id, m.perk_id, "GuildPerkDeactivated", |g, id| {
+                    g.active_perks.remove(&id);
+                });
+            }
+            // FUN_14057d0f0.
+            AnyMessage::WarPartyBossTokensUpdate(m) => {
+                self.guild_updated(m.guild.guild_id, "WarPartyBossTokensUpdated", |g| {
+                    g.boss_tokens = m.tokens.iter().map(|t| (t.item_id, t.count)).collect();
+                });
+            }
+            // FUN_1405842c0: the event for the guild that is newly the nameplate's.
+            AnyMessage::GuildNameplateChange(m) => {
+                let mut newly = Vec::new();
+                for g in &mut self.guilds.borrow_mut().list {
+                    let was = std::mem::replace(&mut g.is_nameplate, g.id == m.guild.guild_id);
+                    if g.is_nameplate && !was {
+                        newly.push(g.id);
+                    }
+                }
+                for id in newly {
+                    self.fire("GuildNameplateChange", vec![EventArg::Guild(id)]);
+                }
+            }
+            // FUN_14042ff50.
+            AnyMessage::WarPartyMatchResults(m) => {
+                let team = |t: &openstar_wire::WarPartyTeamMatchResult| {
+                    EventArg::Table(vec![
+                        ("nRating", EventArg::Int((t.rating as i32).into())),
+                        ("nRepairCost", EventArg::Int((t.repair_cost as i32).into())),
+                        ("nDestroyedPlugs", EventArg::Int((t.destroyed_plugs as i32).into())),
+                        ("nWarCoinsEarned", EventArg::Int((t.war_coins_earned as i32).into())),
+                    ])
+                };
+                self.fire("WarPartyMatchResults", vec![EventArg::List(m.team_results.iter().map(team).collect())]);
+            }
+            // FUN_1404bbfc0: any other result fires nothing.
+            AnyMessage::CommunityRenameResult(m) => {
+                if COMMUNITY_RENAME_RESULTS.contains(&m.result_code) {
+                    self.fire("CommunityRenameResult", vec![EventArg::Int(m.result_code.into())]);
+                }
             }
             // FUN_140583a20: the event passes the string at +0x08 (the guild's name) before the one at +0x00.
             AnyMessage::GuildInviteNotify(m) => {
@@ -339,186 +633,110 @@ impl Units {
                 ];
                 self.fire("GuildInvite", args);
             }
-            other => return self.apply_housing(other),
+            other => return self.apply_guild_roster(other),
         }
         true
     }
-}
 
-/// A `Game.Guild` object: a guild id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LuaGuild(pub u64);
+    /// `GuildResult(guild, strName, nRank, eResult)` (`"ZSii"`), the guild nil when the list does not have it.
+    pub(crate) fn guild_result(&self, id: u64, name: String, rank: u32, result: i64) {
+        let guild = if self.guilds().get(id).is_some() { EventArg::Guild(id) } else { EventArg::Nil };
+        self.fire(
+            "GuildResult",
+            vec![guild, EventArg::Str(name), EventArg::Int((rank as i32).into()), EventArg::Int(result)],
+        );
+    }
 
-fn guild_of(v: &Value) -> Option<LuaGuild> {
-    let Value::UserData(ud) = v else { return None };
-    ud.borrow::<LuaGuild>().ok().map(|g| *g)
-}
+    /// 0x04C3 (`FUN_14057c970`).
+    fn queue_state_changed(&self, id: u64, state: u32) {
+        let changed = self.with_guild_mut(id, |g| {
+            (std::mem::replace(&mut g.queue_state, state), g.name.clone(), g.kind == TYPE_WAR_PARTY)
+        });
+        let Some((old, name, war_party)) = changed.filter(|c| c.0 != state) else { return };
+        let states = [old, state].map(|s| EventArg::Int(s.into()));
+        self.fire("GuildQueueStateChanged", std::iter::once(EventArg::Guild(id)).chain(states).collect());
+        let (system, own) = queue_texts(state);
+        self.system_line(SYSTEM_CHANNEL, 0, self.guild_text(system, &name), String::new());
+        if let Some((text, (kind, channel))) = own.filter(|_| war_party).zip(self.guild_channel(id)) {
+            self.system_line(kind, channel, self.guild_text(text, &name), String::new());
+        }
+    }
 
-/// The guild `this` names, if it is still in the list.
-fn with_guild<R>(lua: &Lua, this: &Value, f: impl FnOnce(&Guild) -> R) -> Option<R> {
-    let id = guild_of(this)?.0;
-    let u = units(lua)?;
-    let guilds = u.guilds();
-    guilds.get(id).map(f)
-}
+    /// `LocalizedText` `id` with a guild's name for its `$1n`.
+    pub(crate) fn guild_text(&self, id: u32, name: &str) -> Vec<u16> {
+        let name = crate::weasel::Arg { name: Some(name.to_owned()), literal: true, ..Default::default() };
+        crate::weasel::format(&self.chat_text(id), &[name], None).encode_utf16().collect()
+    }
 
-impl UserData for LuaGuild {
-    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
-        // FUN_1406959c0: the two objects' guild ids.
-        m.add_meta_function("__eq", |_, (a, b): (Value, Value)| {
-            Ok(matches!((guild_of(&a), guild_of(&b)), (Some(a), Some(b)) if a == b))
+    /// Changes a guild's perk `perk` and fires `event(guild, idPerk)`.
+    fn perk_changed(&self, id: u64, perk: u16, event: &'static str, f: impl FnOnce(&mut Guild, u32)) {
+        if self.with_guild_mut(id, |g| f(g, perk.into())).is_some() {
+            self.fire(event, vec![EventArg::Guild(id), EventArg::Int(perk.into())]);
+        }
+    }
+
+    /// 0x048D (`FUN_14057cce0`): `GuildInfluenceAndMoney(guild, nInfluence, monCash, nBonus)` with the new amounts, then,
+    /// when the War Coins changed, `PlayerCurrencyChanged` and `GuildWarCoinsChanged(guild, nDifference)`.
+    fn guild_funds(&self, m: &openstar_wire::GuildCurrencyAndInfluenceUpdate) {
+        let id = m.guild.guild_id;
+        let gained = self.with_guild_mut(id, |g| {
+            g.influence = m.influence;
+            g.bonus_influence = m.bonus_influence_remaining;
+            g.bank_money = m.bank_money;
+            m.war_coins.wrapping_sub(std::mem::replace(&mut g.war_coins, m.war_coins)) as i32
         });
-        // FUN_1406968d0.
-        m.add_function("GetType", |lua, this: Value| Ok(with_guild(lua, &this, |g| g.kind)));
-        // FUN_140696950.
-        m.add_function("GetName", |lua, this: Value| Ok(with_guild(lua, &this, |g| g.name.clone())));
-        // FUN_140698590: false for a guild that has gone.
-        m.add_function("IsNameplate", |lua, this: Value| {
-            Ok(with_guild(lua, &this, |g| g.is_nameplate).unwrap_or(false))
-        });
-        // FUN_140698650 / FUN_1406986d0.
-        m.add_function("GetMemberCount", |lua, this: Value| Ok(with_guild(lua, &this, |g| g.member_count)));
-        m.add_function("GetOnlineMemberCount", |lua, this: Value| {
-            Ok(with_guild(lua, &this, |g| g.online_member_count))
-        });
-        // FUN_1406984d0: 1-based.
-        m.add_function("GetMyRank", |lua, this: Value| Ok(with_guild(lua, &this, |g| g.my_rank + 1)));
-        m.add_function("GetRanks", |lua, this: Value| ranks(lua, &this));
-        // FUN_140698b80, FUN_140698c80, FUN_140698d80, FUN_140698e80.
-        type Amount = fn(&Guild) -> i64;
-        let mut bank = |name: &str, amount: Amount| {
-            m.add_function(name, move |lua, this: Value| {
-                Ok(with_guild(lua, &this, |g| Money::credits(amount(g))))
-            });
-        };
-        bank("GetMoney", |g| clamped(g.bank_money));
-        bank("GetBankMoneyWithdrawnToday", |g| clamped(g.withdrawn_today));
-        bank("GetBankMoneyRepairToday", |g| clamped(g.repairs_today));
-        bank("GetBankMoneyRepairRemaining", Guild::repair_allowance_left);
-        // FUN_14069c6d0 / FUN_14069c760 (`crate::vendor`).
-        let payer = |lua: &Lua, this: &Value| with_guild(lua, this, |g| (g.id, g.repair_allowance_left()));
-        m.add_function("RepairItemVendor", move |lua, (this, location): (Value, Option<f64>)| {
-            if let Some(guild) = payer(lua, &this) {
-                crate::vendor::repair(lua, Some(location.unwrap_or(0.0) as i64 as i32), Some(guild));
-            }
-            Ok(())
-        });
-        m.add_function("RepairAllItemsVendor", move |lua, this: Value| {
-            if let Some(guild) = payer(lua, &this) {
-                crate::vendor::repair(lua, None, Some(guild));
-            }
-            Ok(())
-        });
-        for &(name, addr) in GUILD_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Guild:{name} is not implemented (client FUN_{addr:x})")))
-            });
+        let Some(gained) = gained else { return };
+        self.fire(
+            "GuildInfluenceAndMoney",
+            vec![
+                EventArg::Guild(id),
+                EventArg::Int((m.influence as i32).into()),
+                EventArg::Money(Money::credits(m.bank_money as i64)),
+                EventArg::Int((m.bonus_influence_remaining as i32).into()),
+            ],
+        );
+        if gained != 0 {
+            self.request_event(Throttled::PlayerCurrencyChanged);
+            self.fire("GuildWarCoinsChanged", vec![EventArg::Guild(id), EventArg::Int(gained.into())]);
         }
     }
 }
 
-/// The `Game.Guild` methods (`FUN_140695c20`) not built here.
-const GUILD_NOT_BUILT: &[(&str, u64)] = &[
-    ("Modify", 0x140696a00),
-    ("Kick", 0x140696b70),
-    ("Invite", 0x140696c00),
-    ("Leave", 0x140696c90),
-    ("Promote", 0x140696cd0),
-    ("PromoteMaster", 0x140696d60),
-    ("Demote", 0x140696df0),
-    ("AddRank", 0x140696e80),
-    ("ModifyRank", 0x140696f30),
-    ("RenameRank", 0x140697150),
-    ("RemoveRank", 0x140697200),
-    ("Vote", 0x140697270),
-    ("Nominate", 0x140697300),
-    ("Disband", 0x140697390),
-    ("GetFlags", 0x140698310),
-    ("SetFlags", 0x14069c540),
-    ("GetChannel", 0x140698440),
-    ("RequestMembers", 0x140698610),
-    ("SetAsNameplate", 0x140698550),
-    ("GetStandard", 0x140698750),
-    ("SetStandard", 0x140698880),
-    ("GetInfluence", 0x140698a80),
-    ("GetBonusInfluenceRemaining", 0x140698b00),
-    ("BeginBankItemTransfer", 0x1406990b0),
-    ("EndBankItemTransfer", 0x140699230),
-    ("MoveBankItemToInventory", 0x1406992d0),
-    ("OpenBankTab", 0x1406993a0),
-    ("CloseBankTab", 0x140699420),
-    ("GetBankTab", 0x140699470),
-    ("RenameBankTab", 0x1406999c0),
-    ("GetBankTabName", 0x140699770),
-    ("GetBankTabCount", 0x1406998a0),
-    ("GetBankTabSlots", 0x140699920),
-    ("ListBossTokens", 0x140699aa0),
-    ("GetBossTokens", 0x140699ae0),
-    ("UseBossToken", 0x140699d40),
-    ("IsArenaTeam", 0x140699dd0),
-    ("GetBankTabItemWithdrawnToday", 0x140698f50),
-    ("DepositMoney", 0x14069a980),
-    ("WithdrawMoney", 0x14069aa30),
-    ("GetWarCoins", 0x140699030),
-    ("SetBankTabPermissions", 0x140699e60),
-    ("SetRankBankMoneyLimit", 0x14069a780),
-    ("SetRankBankMoneyLimitToAll", 0x14069a810),
-    ("SetRankBankRepairLimit", 0x14069a880),
-    ("SetRankBankRepairLimitToAll", 0x14069a910),
-    ("IsUnitMember", 0x14069aae0),
-    ("GetPvpRatings", 0x14069ac50),
-    ("GetMyPvpRatings", 0x14069ae80),
-    ("GetQueueState", 0x14069abd0),
-    ("GetPerks", 0x14069b140),
-    ("GetPerk", 0x14069b3b0),
-    ("PurchasePerk", 0x14069b520),
-    ("ActivatePerk", 0x14069b590),
-    ("GetMessageOfTheDay", 0x14069b690),
-    ("SetMessageOfTheDay", 0x14069b600),
-    ("GetInfoMessage", 0x14069b840),
-    ("SetInfoMessage", 0x14069b740),
-    ("SetMemberNoteSelf", 0x14069b8f0),
-    ("GetCreationDate", 0x14069b980),
-    ("RequestEventLogList", 0x14069ba10),
-    ("GetEventLogs", 0x14069ba90),
-    ("RequestRepairLogs", 0x14069c4f0),
-    ("RequestMoneyLogs", 0x14069c4a0),
-    ("RequestBankLogs", 0x14069c420),
-    ("Rename", 0x14069c7a0),
-    ("SetRecruitmentDescription", 0x14069c8a0),
-    ("GetRecruitmentDescription", 0x14069c9a0),
-    ("SetRecruitmentDemand", 0x14069ca50),
-    ("GetRecruitmentDemands", 0x14069cb10),
-    ("SetGuildClassification", 0x14069cf90),
-    ("GetGuildClassification", 0x14069d070),
-    ("SetRecruitmentMinLevel", 0x14069d0f0),
-    ("GetRecruitmentMinLevel", 0x14069d1d0),
-    ("SetMyRecruitmentAvailability", 0x14069d250),
-    ("GetMyRecruitmentAvailability", 0x14069d350),
-];
+/// `ChatSystemLib.ChatChannel_System`.
+const SYSTEM_CHANNEL: u32 = 2;
 
-/// `Guild:GetRanks` (`FUN_1406973d0`): the ten ranks, numbered from 1, each with whether it is in use (`bValid`), its
-/// name, its permissions under the rows' `luaVariable`s and its daily bank limits. **PROVISIONAL**: a permission's bit
-/// is its row's `ID`, as the community natives use them, and the bank tabs' permissions are not given.
-fn ranks(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
-    let Some((u, id)) = units(lua).zip(guild_of(this)) else { return Ok(None) };
-    let guilds = u.guilds();
-    let Some(guild) = guilds.get(id.0) else { return Ok(None) };
-    let out = lua.create_table()?;
-    for rank in &guild.ranks {
-        let name = rank.name.to_string_lossy();
-        let t = lua.create_table()?;
-        t.set("bValid", !name.is_empty())?;
-        t.set("strName", name)?;
-        for p in &guilds.tables.permissions {
-            t.set(p.lua_variable.as_str(), rank.permissions.checked_shr(p.id).unwrap_or(0) & 1 != 0)?;
-        }
-        t.set("monBankWithdrawLimit", Money::credits(clamped(rank.bank_money_limit)))?;
-        t.set("monBankRepairLimit", Money::credits(clamped(rank.bank_repair_limit)))?;
-        out.raw_push(t)?;
+/// How long a recruitment subscription lasts (`FUN_1405847a0`).
+const RECRUITMENT_MS: u32 = 120_000;
+
+impl Units {
+    /// 0x076F.
+    fn subscribe_recruitment(&self, subscribe: bool) {
+        self.push_request(ClientRequest::GuildRecruitmentSubscribe(GuildRecruitmentSubscribe { subscribe }));
     }
-    Ok(Some(out))
+
+    /// `FUN_140584770`: the subscription has run its time.
+    pub(crate) fn expire_recruitment(&self) {
+        let now = self.clock();
+        let over = self.guilds.borrow_mut().recruitment_ends.take_if(|at| now.wrapping_sub(*at) as i32 >= 0);
+        if over.is_some() {
+            self.subscribe_recruitment(false);
+            self.fire("RecruitmentUnsubscribed", vec![]);
+        }
+    }
 }
+
+/// `GuildLib.RecruitmentSubscribe` (`FUN_14075dab0`): nothing while a subscription runs, which `RecruitmentUnsubscribe`
+/// does not end here.
+fn recruitment_subscribe(lua: &Lua) {
+    let Some(u) = units(lua) else { return };
+    if u.guilds().recruitment_ends.is_none() {
+        u.guilds.borrow_mut().recruitment_ends = Some(u.clock().wrapping_add(RECRUITMENT_MS));
+        u.subscribe_recruitment(true);
+    }
+}
+
+/// The results 0x024D fires `CommunityRenameResult` for (`FUN_1404bbfc0`).
+const COMMUNITY_RENAME_RESULTS: [u8; 6] = [0, 1, 0xe, 0x2f, 0x38, 0x41];
 
 /// `GuildLib.GetGuilds` (`FUN_14075c0d0`): a `Game.Guild` per guild, in the list's order.
 fn get_guilds(lua: &Lua) -> mlua::Result<Table> {
@@ -667,7 +885,7 @@ fn standard_part(t: Option<&Table>, parts: &std::collections::HashSet<u32>) -> m
 }
 
 /// `FUN_14069d750`: a standard from `{ tBackgroundIcon, tForegroundIcon, tScanLines }`.
-fn standard(t: &Table, parts: &std::collections::HashSet<u32>) -> mlua::Result<GuildStandard> {
+pub(crate) fn standard(t: &Table, parts: &std::collections::HashSet<u32>) -> mlua::Result<GuildStandard> {
     let layer = |key: &str| -> mlua::Result<GuildStandardPartGroup> {
         match t.get::<Value>(key)? {
             Value::Table(l) => standard_part(Some(&l), parts),
@@ -805,6 +1023,24 @@ impl ApiModule for GuildLib {
             "GetGuildInfluenceDailyBonus",
             lua.create_function(|lua, ()| Ok(formula_int(lua, INFLUENCE_DAILY_BONUS_FORMULA)))?,
         )?;
+        t.set("GetDyes", lua.create_function(|lua, ()| dyes(lua))?)?;
+        t.set(
+            "RecruitmentSubscribe",
+            lua.create_function(|lua, ()| {
+                recruitment_subscribe(lua);
+                Ok(())
+            })?,
+        )?;
+        // FUN_14075db20.
+        t.set(
+            "RecruitmentUnsubscribe",
+            lua.create_function(|lua, ()| {
+                if let Some(u) = units(lua) {
+                    u.subscribe_recruitment(false);
+                }
+                Ok(())
+            })?,
+        )?;
         t.set("GetBankWithdrawLimits", lua.create_function(|lua, ()| bank_withdraw_limits(lua))?)?;
         t.set(
             "PrepareInfractionReportInvite",
@@ -838,6 +1074,22 @@ fn bank_withdraw_limits(lua: &Lua) -> mlua::Result<Table> {
     }
     t.raw_push(-1)?;
     Ok(t)
+}
+
+/// `GuildLib.GetDyes` (`FUN_14075c370`): `{ idDye, strName }` for each `DyeColorRamp.tbl` row with `flags` bit 0, by `ID`
+/// (the client's row order).
+fn dyes(lua: &Lua) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(list) };
+    let mut rows: Vec<_> = u.costume_tables.ramps.iter().filter(|(_, r)| r.flags & 1 != 0).collect();
+    rows.sort_by_key(|(&id, _)| id);
+    for (&id, r) in rows {
+        let e = lua.create_table()?;
+        e.set("idDye", id)?;
+        e.set("strName", r.name.as_str())?;
+        list.raw_push(e)?;
+    }
+    Ok(list)
 }
 
 /// `FUN_14075c660`: `{ idBannerPart, strName }` for each `GuildStandardPart.tbl` row of `part_type`, in row order.

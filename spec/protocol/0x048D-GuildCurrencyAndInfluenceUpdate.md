@@ -11,7 +11,7 @@ date: 2026-11-18
 
 # 0x048D GuildCurrencyAndInfluenceUpdate (S2C)
 
-Updates a guild's `influence`, `bonus_influence_remaining`, `bank_money`, and `war_coins`, firing `GuildInfluenceAndMoney(guild, nInfluenceDiff, monCashDiff, nBonusDiff)` and `GuildWarCoinsChanged(guild, nWarCoinDiff)`.
+Updates a guild's `influence`, `bonus_influence_remaining`, `bank_money`, and `war_coins`, firing `GuildInfluenceAndMoney(guild, nInfluence, monCash, nBonus)` with the new amounts and, only when the War Coins changed, the throttled `PlayerCurrencyChanged` (`ui + 0x1020`) and `GuildWarCoinsChanged(guild, nWarCoinDiff)`.
 
 **Where in the flow:** in world (Level 12+ Guilds / Warparties): server broadcast after bank cash deposit/withdrawal ([0x04A8](0x04A8-GuildBankTransferMoney.md)), influence gain/spend ([0x04B2](0x04B2-GuildActivatePerk.md)), vendor repair, or War Coin changes.
 
@@ -29,4 +29,4 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Confidence and open questions
 
-- Wire layout (`GuildIdentity`, `u32`, `u32`, `u64`, `u32` via `FUN_1400923d0`) and delta calculation + `GuildInfluenceAndMoney` (`"Zimi"`) / `GuildWarCoinsChanged` (`"Zi"`) emission in `FUN_14057cce0` are `[code][lua]`-proven.
+- Wire layout (`GuildIdentity`, `u32`, `u32`, `u64`, `u32` via `FUN_1400923d0`) and `GuildInfluenceAndMoney` (`"Zimi"`, the message's own values) / `GuildWarCoinsChanged` (`"Zi"`, the difference; the only one worked out) emission in `FUN_14057cce0` are `[code][lua]`-proven.

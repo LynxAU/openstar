@@ -7,16 +7,15 @@
 //! item onto another cell (0x0182) or part of a stack (0x017D); equipping, using and putting away by right click
 //! (0x0182, 0x0943, 0x012A, 0x00B6, 0x015E, 0x04E7).
 //!
-//! A right click with another window open does what that window does with an item: sells it, puts it in the bank,
+//! A right click with another window open does what that window does with an item: sells it, puts it in the (guild) bank,
 //! attaches it to a mail, offers it in the trade or asks to unlock it for the wardrobe ([`service_click`]). A move the
 //! client refuses says why ([`move_error`]), and no other goes out until the server answered (cooldown 0x309).
 //!
 //! **PROVISIONAL**, not built:
-//! - what a right click does with a guild bank open (0x0473, `FUN_14057f0b0`): the open tab is not kept, so it does
-//!   nothing; the quest-start and generic unlock items (`FUN_1403998e0`);
+//! - the quest-start and generic unlock items (`FUN_1403998e0`);
 //! - the click-stick for an activation spell that needs a unit when the target is not one (`DDUseItemWithTarget`);
 //!   the item is used on the current target instead, for the server to refuse;
-//! - drops from the supply satchel (0x0184) and the guild banks.
+//! - drops from the supply satchel (0x0184).
 
 use std::cell::Cell;
 
@@ -44,6 +43,9 @@ const REALM_BANK_LOCATION: u16 = 10;
 const FIRST_BAG_SLOT: u32 = 17;
 /// The type of an item to be used on another one.
 const USE_WITH_INVENTORY: &str = "DDUseItemWithInventory";
+/// The drags of a guild's and a War Party's bank item (`FUN_1406990b0`).
+pub(crate) const GUILD_BANK_ITEM: &str = "DDGuildBankItem";
+pub(crate) const WAR_PARTY_BANK_ITEM: &str = "DDWarPartyBankItem";
 /// `Spell4TargetMechanics.targetType` of a spell cast on an item.
 const TARGET_ITEM: u32 = 6;
 /// `item2 + 0x150` (`bindFlags`): bound once equipped.
@@ -416,8 +418,13 @@ fn service_click(lua: &Lua, u: &Units, def: &ItemDef, item: &ItemInstance) -> bo
                 u.fire("MailAddAttachment", vec![EventArg::Int(data)]);
             }
         }
-        // Module docs.
-        rows::GUILD_BANK | rows::WAR_PARTY_BANK => {}
+        // Into the open tab (0x0473, `crate::guild_bank`).
+        kind @ (rows::GUILD_BANK | rows::WAR_PARTY_BANK) => {
+            let guild = if kind == rows::GUILD_BANK { 1 } else { 3 };
+            if trading() {
+                u.deposit_in_open_tab(guild, realm_id(lua), item.guid);
+            }
+        }
         _ => {
             if let Some(trade) = u.trade() {
                 if trade.accepted && (u.is_tradeable(def, item) || soulbound_tradeable(def)) {
@@ -434,6 +441,11 @@ fn service_click(lua: &Lua, u: &Units, def: &ItemDef, item: &ItemInstance) -> bo
         }
     }
     true
+}
+
+/// The realm the guild messages carry.
+fn realm_id(lua: &Lua) -> u16 {
+    crate::gamelib::game_info(lua).map_or(0, |i| i.realm_id.get())
 }
 
 /// `FUN_140569a20`: an item that binds when picked up, which its owner may still trade to those who were there.
@@ -498,6 +510,7 @@ pub(crate) fn query(lua: &Lua, window: WindowId, d: &DragDrop) -> Option<DragRes
             accept_if(slot.is_some() && (on.is_none() || same))
         }
         USE_WITH_INVENTORY => accept_if(on.is_some()),
+        GUILD_BANK_ITEM | WAR_PARTY_BANK_ITEM => accept_if(slot.is_some()),
         _ => DragResult::Ignore,
     })
 }
@@ -511,6 +524,11 @@ pub(crate) fn drop_on(lua: &Lua, window: WindowId, d: &DragDrop) -> mlua::Result
     let (Some(loc), Some(u)) = (location(lua, window), units(lua)) else { return Ok(()) };
     let Some(slot) = ui(lua)?.tree.borrow().bag_cell(window).map(|c| c.slot) else { return Ok(()) };
     let to = (loc, slot);
+    // The item `Guild:BeginBankItemTransfer` picked.
+    if let Some(guild) = [(GUILD_BANK_ITEM, 1), (WAR_PARTY_BANK_ITEM, 3)].iter().find(|b| b.0 == d.kind).map(|b| b.1) {
+        u.take_picked_bank_item(guild, realm_id(lua), wire(to));
+        return Ok(());
+    }
     let from = unpacked(d.data);
     let Some(item) = u.item_at(from.0, from.1) else { return Ok(()) };
     let on = u.item_at(loc, slot);

@@ -867,7 +867,7 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x076C	1900		S2C	unreversed	0	24			FUN_140086e70	FUN_140582850					Decompile read=FUN_140086e70; inspect handler FUN_140582850
 0x076D	1901		S2C	unreversed	0	16			FUN_140092e00	FUN_140582fa0					Decompile read=FUN_140092e00; inspect handler FUN_140582fa0
 0x076E	1902		C2S	unreversed	0	16	FUN_140085160	FUN_1400867f0			FUN_140584840				Decompile write=FUN_1400867f0, size=FUN_140085160; caller FUN_140584840
-0x076F	1903		C2S	unreversed	0	4	FUN_14007e600	FUN_14007e610			FUN_1405847a0,FUN_14075dab0,FUN_14075db20	RecruitmentSubscribe(0),RecruitmentUnsubscribe(0)			Decompile write=FUN_14007e610, size=FUN_14007e600; caller FUN_1405847a0, FUN_14075dab0 (Lua: RecruitmentSubscribe(0), RecruitmentUnsubscribe(0))
+0x076F	1903	GuildRecruitmentSubscribe	C2S	derived	0	4	FUN_14007e600	FUN_14007e610			FUN_1405847a0,FUN_14075dab0,FUN_14075db20	RecruitmentSubscribe(0),RecruitmentUnsubscribe(0)	protocol/0x076F-GuildRecruitmentSubscribe.md		Verify against a real-client capture
 0x0770	1904	RedeemCREDD	C2S	derived	0	1	FUN_140001b70	FUN_140001ba0					protocol/0x0770-RedeemCREDD.md	protocol/_STORE.md	Verify against a real-client capture
 0x0775	1909		S2C	unreversed	0	8			FUN_140079f70						Decompile read=FUN_140079f70
 0x077D	1917		S2C	unreversed	0	4			FUN_14007ab50	FUN_1406011c0					Decompile read=FUN_14007ab50; inspect handler FUN_1406011c0
@@ -1069,7 +1069,7 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x0940	2368	UnitHealthFloor	S2C	derived	0	8			FUN_14007a040	FUN_1403d90d0,FUN_1400ea3e0			protocol/0x0940-UnitHealthFloor.md	protocol/_COMBAT.md	Verify against a real-client capture
 0x0942	2370		C2S	unreversed	0	4	FUN_1400a6b50	FUN_1400a6b60							Decompile write=FUN_1400a6b60, size=FUN_1400a6b50
 0x0943	2371	ItemUseRequest	C2S	verified	0	36	FUN_1400937a0	FUN_1400937b0			FUN_140398cc0		protocol/0x0943-ItemUseRequest.md	protocol/_ITEM-USE-ACTION-BARS.md,protocol/_QUESTING.md,protocol/_VEHICLES.md	
-0x094F	2383	SpellCastWithServiceToken	C2S	derived	0	24	FUN_14007d490	FUN_140091a80			FUN_1403991b0		protocol/0x094F-SpellCastWithServiceToken.md	protocol/_ITEM-USE-ACTION-BARS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
+0x094F	2383	WarPartyUseBossToken	C2S	derived	0	24	FUN_14007d490	FUN_140091a80			FUN_1403991b0	UseBossToken(1)	protocol/0x094F-WarPartyUseBossToken.md	protocol/_ITEM-USE-ACTION-BARS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x0951	2385	WarPartyBossTokensUpdate	S2C	derived	0	32			FUN_140092990	FUN_1405845f0,FUN_14057d0f0			protocol/0x0951-WarPartyBossTokensUpdate.md	protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Verify against a real-client capture
 0x0954	2388	WarPartyMatchResults	S2C	derived	0	32			FUN_140093290	FUN_14042ff50			protocol/0x0954-WarPartyMatchResults.md	protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Verify against a real-client capture
 0x0956	2390	WarPartyListBossTokensRequest	C2S	derived	0	16	FUN_140085160	FUN_1400867f0			FUN_14057ef20		protocol/0x0956-WarPartyListBossTokensRequest.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture

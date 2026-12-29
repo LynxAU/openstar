@@ -340,6 +340,7 @@ A `GCBar` button's signal reaches the built-in's own vtable `+0x40` (read from t
 | 9 loot | `0x14077ebf0` | state 0 only: `FUN_140398400`, the vacuum |
 | 17 interact | `0x14077f810` | state 0 only: `FUN_1404d9450(world, 1)`, the Interact action |
 | 18, 19, 20, 28, 29 recalls | `FUN_1405c9b90` | the ability activate, for the bound spell |
+| 23 warplot boss tokens | `0x14077fba0` | fires `WarPartyBattleOpen(guild)` with the first War Party of the guild list, nil without one; the state is not looked at (its shortcut, vtable `0x140b77670`, is stored at `0x140c89e38` by `FUN_1405b3270`) |
 | 26 mount | `0x14077fc70` | binds the mount spell (`world + 0x7f6c`), then `FUN_1405c9b90` |
 | 27 potion | `0x14077fd20` | binds the potion item, then `FUN_1405c9b90` |
 

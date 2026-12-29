@@ -131,6 +131,8 @@ pub struct Item2Row {
     pub tradeskill_catalyst: u32,
     /// `housingDecorInfoId` (record `+0x1d0`): the `HousingDecorInfo.tbl` row the item places.
     pub housing_decor: u32,
+    /// `housingWarplotBossTokenId` (record `+0x1d4`): the `HousingWarplotBossToken.tbl` row of a boss token.
+    pub warplot_boss_token: u32,
     /// `itemStatId` / `itemBudgetId`: the rows its stats come from.
     pub stat: u32,
     pub budget: u32,
@@ -241,6 +243,8 @@ pub struct ItemDef {
     pub tradeskill_catalyst: u32,
     /// `+0x1d0`: `Item2.housingDecorInfoId`.
     pub housing_decor: u32,
+    /// `+0x1d4`: `Item2.housingWarplotBossTokenId`.
+    pub warplot_boss_token: u32,
     /// `+0x16c`: `Item2.itemStatId`.
     pub stat: u32,
     /// `+0x168`: `Item2.itemBudgetId`.
@@ -320,6 +324,7 @@ impl ItemDef {
             tradeskill_additive: row.tradeskill_additive,
             tradeskill_catalyst: row.tradeskill_catalyst,
             housing_decor: row.housing_decor,
+            warplot_boss_token: row.warplot_boss_token,
             stat: row.stat,
             budget: row.budget,
             support_power: row.support_power,
@@ -825,7 +830,7 @@ fn place(inventory_id: u64) -> (u16, u32) {
 }
 
 impl ItemInstance {
-    fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
+    pub(crate) fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
         ItemInstance {
             rune_layout: r.unknown_30,
             runes: rune_list(&r.unknown_88),
@@ -918,9 +923,10 @@ impl Units {
         v
     }
 
-    /// The item `guid`.
+    /// The item `guid`: one of the local player's, or of the bank of one of their guilds (`crate::guild_bank`).
     pub fn item(&self, guid: u64) -> Option<ItemInstance> {
-        self.inventory.borrow().get(&guid).copied()
+        let own = self.inventory.borrow().get(&guid).copied();
+        own.or_else(|| self.guild_bank_item(guid))
     }
 
     /// The item at `location` / `slot`.

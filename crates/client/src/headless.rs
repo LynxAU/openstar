@@ -1333,6 +1333,10 @@ impl Session {
                 Some(ui) => click(ui, &args),
                 None => println!("no in-game UI"),
             },
+            "type" => match ui {
+                Some(ui) => type_text(ui, rest),
+                None => println!("no in-game UI"),
+            },
             "cast" | "press" => {
                 let index = args.first().and_then(|a| a.parse::<u16>().ok());
                 let target = match args.get(1) {
@@ -2473,6 +2477,31 @@ fn lay_out_for_clicks(ui: &IngameUi) {
     let mut tree = ui.tree.borrow_mut();
     tree.set_screen_size(CLICK_SCREEN.0, CLICK_SCREEN.1);
     tree.layout(&ui.res.borrow());
+}
+
+/// The `type` command: `text` for the window with the focus, `\t` in it the Tab key and `\b` the Backspace.
+fn type_text(ui: &IngameUi, text: &str) {
+    use openstar_lua::openstar_ui::Key;
+    let text = text.replace("\\t", "\t").replace("\\b", "\u{8}");
+    for c in text.chars() {
+        {
+            let mut tree = ui.tree.borrow_mut();
+            let taken = match c {
+                '\t' => tree.key_down(Key::Tab),
+                '\u{8}' => tree.key_down(Key::Backspace),
+                c => tree.text_input(c.encode_utf8(&mut [0; 4])),
+            };
+            if !taken {
+                println!("no window with the focus takes {c:?}");
+                return;
+            }
+        }
+        ui.runtime.dispatch_ui_events();
+    }
+    let tree = ui.tree.borrow();
+    if let Some(w) = tree.focus().and_then(|f| tree.get(f)) {
+        println!("typed into {}: {}", w.name, w.text);
+    }
 }
 
 /// `click bag <slot>`: a right click on that inventory slot in the open Inventory window, which sells, equips or uses

@@ -6561,7 +6561,7 @@ impl Message for GuildPvpStatsUpdate {
 pub struct GuildQueueStateChanged {
     /// target `(realm_id, guild_id)` (`+0x00..+0x0f`, matched by `FUN_1405845f0`)
     pub guild: GuildIdentity,
-    /// `GuildLib.GuildQueueState_*` (`+0x10` -> `guild + 0x230`: `0` `Normal` `0x6a6fc`, `1` queuing `0x6a6f5`, `2` `Queuing` `0x6a6f7`, `4` `CanLock` `0x6a6f9`, `5` `Locked` `0x6a6fa`, `6` `InBattle` `0x6a6fb`)
+    /// `GuildLib.GuildQueueState_*` (`+0x10` -> `guild + 0x230`)
     /// Wire: 3 bits.
     pub queue_state: u8,
 }
@@ -9630,6 +9630,37 @@ impl Message for RealmMessages {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x076F GuildRecruitmentSubscribe (C2S).
+///
+/// Spec: `spec/protocol/0x076F-GuildRecruitmentSubscribe.md` (status derived).
+///
+/// Client functions: write `FUN_14007e610`; sender `FUN_1405847a0, FUN_14075dab0 (GuildLib.RecruitmentSubscribe), FUN_14075db20 (GuildLib.RecruitmentUnsubscribe)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GuildRecruitmentSubscribe {
+    /// `1` to subscribe, `0` to end it (`+0x00`)
+    pub subscribe: bool,
+}
+
+impl Wire for GuildRecruitmentSubscribe {
+    const MIN_BITS: usize = 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_bool(self.subscribe);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_subscribe = r.read_bool()?;
+        Ok(Self { subscribe: f_subscribe })
+    }
+}
+
+impl Message for GuildRecruitmentSubscribe {
+    const OPCODE: u16 = 0x076F;
+    const NAME: &'static str = "GuildRecruitmentSubscribe";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0770 RedeemCREDD (C2S).
 ///
 /// Spec: `spec/protocol/0x0770-RedeemCREDD.md` (status derived).
@@ -11487,44 +11518,44 @@ impl Message for UnitHealthFloor {
     const DIRECTION: Direction = Direction::S2c;
 }
 
-/// 0x094F SpellCastWithServiceToken (C2S).
+/// 0x094F WarPartyUseBossToken (C2S).
 ///
-/// Spec: `spec/protocol/0x094F-SpellCastWithServiceToken.md` (status derived).
+/// Spec: `spec/protocol/0x094F-WarPartyUseBossToken.md` (status derived).
 ///
-/// Client functions: write `FUN_140091a80`; sender `FUN_1403991b0`.
+/// Client functions: write `FUN_140091a80`; sender `FUN_1403991b0 (from FUN_140399d40, Game.Guild:UseBossToken FUN_140699d40)`.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct SpellCastWithServiceToken {
-    /// 14-bit `realm_id` + 64-bit `character_id` (`+0x00..+0x0f`, `FUN_140085170`)
-    pub character: ItemCharacterIdentity,
-    /// `Spell4.tbl` ID (`+0x10`, `0x12` bits)
+pub struct WarPartyUseBossToken {
+    /// the client's realm id and the id of the first War Party (type 3) of the guild list (`+0x00..+0x0f`, `FUN_140085170`)
+    pub guild: GuildIdentity,
+    /// the token's `Item2.tbl` ID (`+0x10`, `0x12` bits)
     /// Wire: 18 bits.
-    pub spell_id: u32,
-    /// 32-bit target unit or cast parameter (`+0x14`)
+    pub item_id: u32,
+    /// the id of the cast the client has begun (`cast + 0x60`, `+0x14`), as in [0x0943](0x0943-ItemUseRequest.md)
     /// Wire: 32 bits.
-    pub target_or_context_id: u32,
+    pub client_cast_id: u32,
 }
 
-impl Wire for SpellCastWithServiceToken {
-    const MIN_BITS: usize = <ItemCharacterIdentity as Wire>::MIN_BITS + 18 + 32;
+impl Wire for WarPartyUseBossToken {
+    const MIN_BITS: usize = <GuildIdentity as Wire>::MIN_BITS + 18 + 32;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        self.character.encode(w)?;
-        w.write_uint(self.spell_id as u64, 18, "SpellCastWithServiceToken.spell_id")?;
-        w.put(self.target_or_context_id as u64, 32);
+        self.guild.encode(w)?;
+        w.write_uint(self.item_id as u64, 18, "WarPartyUseBossToken.item_id")?;
+        w.put(self.client_cast_id as u64, 32);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_character = ItemCharacterIdentity::decode(r)?;
-        let f_spell_id = r.read_bits(18)? as u32;
-        let f_target_or_context_id = r.read_bits(32)? as u32;
-        Ok(Self { character: f_character, spell_id: f_spell_id, target_or_context_id: f_target_or_context_id })
+        let f_guild = GuildIdentity::decode(r)?;
+        let f_item_id = r.read_bits(18)? as u32;
+        let f_client_cast_id = r.read_bits(32)? as u32;
+        Ok(Self { guild: f_guild, item_id: f_item_id, client_cast_id: f_client_cast_id })
     }
 }
 
-impl Message for SpellCastWithServiceToken {
+impl Message for WarPartyUseBossToken {
     const OPCODE: u16 = 0x094F;
-    const NAME: &'static str = "SpellCastWithServiceToken";
+    const NAME: &'static str = "WarPartyUseBossToken";
     const DIRECTION: Direction = Direction::C2s;
 }
 

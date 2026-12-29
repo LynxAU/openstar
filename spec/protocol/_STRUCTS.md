@@ -2599,7 +2599,7 @@ Inline in `read FUN_140080710`, fixed 64 bits (`0x40`), in-memory size 0x08. One
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | str | wstring | `name` | rank title (`+0x00`, `FUN_140336a40`, Lua `strName`; empty string marks `bValid = false`) |
-| 1 | 32 | u32 | `permissions` | `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`) |
+| 1 | 32 | u32 | `permissions` | `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`); bit 0 is set for a rank that is not in use (`Guild:GetRanks`, `FUN_1406973d0`, turns it round into `bValid`, the first name of that list, `0x1406967b4`) |
 | 2 | 64 | u64 | `bank_tab_permissions` | packed per-tab view/deposit/withdraw-limit bitfield across up to 10 tabs (`+0x10`) |
 | 3 | 64 | u64 | `bank_money_limit` | daily Credits withdrawal limit for this rank (`+0x18`; `0xFFFFFFFFFFFFFFFF` = unlimited) |
 | 4 | 64 | u64 | `bank_repair_limit` | daily vendor-repair Credits limit for this rank (`+0x20`) |
@@ -2668,7 +2668,7 @@ Inline in `read FUN_140080710`, fixed 64 bits (`0x40`), in-memory size 0x08. One
 | 4 | 32 | u32 | `class_id` | `Class.tbl` row ID (`+0x24`, Lua `eClass` and `strClass`) |
 | 5 | 32 | u32 | `path_id` | `PlayerPathLib.PlayerPathType` (`+0x28`, `0..3`, Lua `ePathType`) |
 | 6 | 32 | u32 | `level` | character level (`+0x2c`, Lua `nLevel`) |
-| 7 | 32 | f32 | `last_online_days` | `0.0` while online, else days elapsed/offset (`+0x30`, `FUN_14006c1c0`, Lua `fLastOnline`) |
+| 7 | 32 | f32 | `last_online_days` | `0.0` while online, else the days from now to when they last were, negative for the past (`+0x30`, kept as a `FILETIME` by `FUN_140580d70`; Lua `fLastOnline` is `0`, `1e-6` for a time not in the past, else the days since, `FUN_1405808c0`) |
 | 8 | 32 | u32 | `pvp_wins` | personal team PvP wins (`+0x34`, Lua `nPvPWins` and `GetMyPvpRatings().nWins`) |
 | 9 | 32 | u32 | `pvp_losses` | personal team PvP losses (`+0x38`, Lua `nPvPLosses` and `GetMyPvpRatings().nLosses`) |
 | 10 | 32 | u32 | `pvp_draws` | personal team PvP draws (`+0x3c`, stored at `member + 0x40` and `guild + 0x310`; note client bug in `FUN_1405808c0` reads `member + 0x3c` `pvp_losses` again for `nPvPDraws`) |

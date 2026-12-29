@@ -566,7 +566,7 @@ impl Units {
     }
 
     /// The name of a character, if the client has it (`FUN_1403f82f0` with no callback, so it asks for none).
-    fn character_name(&self, who: &CharacterIdentity) -> Option<String> {
+    pub(crate) fn character_name(&self, who: &CharacterIdentity) -> Option<String> {
         let who = (who.realm_id, who.character_id);
         let seen = self.unit_of_character(who).and_then(|id| self.get(id).map(|u| u.name.clone()));
         seen.filter(|n| !n.is_empty()).or_else(|| self.loot.borrow().names.get(&who).cloned())
@@ -577,6 +577,7 @@ impl Units {
         if result == 0 && who.0 != 0 && who.1 != 0 {
             self.loot.borrow_mut().names.entry(who).or_insert_with(|| String::from_utf16_lossy(name));
         }
+        self.name_answered(who);
     }
 
     /// The item of a drop, nil for one that is not known or no item.

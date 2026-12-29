@@ -38,6 +38,7 @@ use mlua::{
     UserDataMethods, Value, Variadic,
 };
 use openstar_ui::aml::{self, Paragraph, Run};
+use openstar_ui::cash_input::CashDenomination;
 use openstar_ui::render::{cash_count_width, COIN_GAP, COIN_SIZE};
 use openstar_ui::tree::{CashCoin, Pixie, ShortcutCooldown, ShortcutState, TextFlags};
 use openstar_ui::fade::Opacity;
@@ -1064,8 +1065,12 @@ pub fn load_form(
     let Some(id) = made else { return Ok(None) };
     // PROVISIONAL: WindowLoad is queued rather than called during LoadForm.
     let mut subclassed = Vec::new();
+    let mut cash_inputs = Vec::new();
     for d in tree.descendants(id) {
         let Some(w) = tree.get(d) else { continue };
+        if w.is_cash_input() {
+            cash_inputs.push(d);
+        }
         let load = w.event_function("WindowLoad").is_some();
         if let Some(name) = w.attr("Subclass").filter(|n| !n.is_empty()) {
             subclassed.push((d, name.to_owned()));
@@ -1075,6 +1080,9 @@ pub fn load_form(
         }
     }
     drop(tree);
+    for d in cash_inputs {
+        refresh_cash_coins(lua, d)?;
+    }
     // A control whose form names a registered subclass gets it as it is
     // created (FUN_1400c6ff0, called from window creation at 0x1400f7115).
     // PROVISIONAL: no form passes a subclass parameter, so strParam is nil.
@@ -1190,7 +1198,11 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
             calls += 1;
         }
         for ev in events {
-            let extra = ev.args.iter().map(|a| arg_value(lua, a)).collect::<mlua::Result<Vec<_>>>()?;
+            let extra = if ev.name == "AmountChanged" {
+                amount_changed(lua, &ev)?
+            } else {
+                ev.args.iter().map(|a| arg_value(lua, a)).collect::<mlua::Result<Vec<_>>>()?
+            };
             let (n, out) = deliver(lua, ev.target, &ev.name, extra)?;
             calls += n;
             match ev.name.as_str() {
@@ -3641,8 +3653,8 @@ fn slot_money(slot: &openstar_ui::tree::CashSlot, amount: u64) -> crate::money::
     }
 }
 
-/// Runs `f` on a CashWindow's state; `None` (and a logged no-op) for every other class, as the methods share
-/// their names with `CashInput` and others not modelled.
+/// Runs `f` on a CashWindow's or CashInput's state; `None` (and a logged no-op) for every other class, as the methods
+/// share their names with others not modelled.
 fn with_cash<R>(
     lua: &Lua,
     id: WindowId,
@@ -3690,8 +3702,11 @@ fn cash_amount_width(lua: &Lua, money: &crate::money::Money, font: &str, skip_ze
 }
 
 /// Makes a CashWindow's coins again after its amounts or currency changed: the first amount's, and the second's when
-/// it has one.
+/// it has one. A CashInput has boxes in place of the coins ([`refresh_cash_input`]).
 fn refresh_cash_coins(lua: &Lua, id: WindowId) -> mlua::Result<()> {
+    if is_cash_input(lua, id)? {
+        return refresh_cash_input(lua, id);
+    }
     let Some(cash) = read(lua, id, |w| w.cash.clone())?.flatten() else { return Ok(()) };
     let coins: [Vec<CashCoin>; 2] = std::array::from_fn(|i| {
         let slot = &cash.slots[i];
@@ -3706,6 +3721,52 @@ fn refresh_cash_coins(lua: &Lua, id: WindowId) -> mlua::Result<()> {
         }
     })?;
     Ok(())
+}
+
+fn is_cash_input(lua: &Lua, id: WindowId) -> mlua::Result<bool> {
+    Ok(read(lua, id, |w| w.is_cash_input())?.unwrap_or(false))
+}
+
+/// The form a `CashInput` has once for each denomination, and its file (`0x1406de010`..`0x1406dedb4`).
+const CASH_INPUT_FILE: &str = "UI/Controls/CashInput.xml";
+const CASH_INPUT_FORM: &str = "Denomination";
+
+/// Gives a `CashInput` the boxes of its currency's denominations, with its amount in them.
+fn refresh_cash_input(lua: &Lua, id: WindowId) -> mlua::Result<()> {
+    let Some(slot) = read(lua, id, |w| w.cash.as_ref().map(|c| c.slots[0]))?.flatten() else { return Ok(()) };
+    let denominations: Vec<CashDenomination> = slot_money(&slot, 0)
+        .denominations(&currency_data(lua))
+        .into_iter()
+        .rev()
+        .map(|d| CashDenomination { rate: d.rate.max(1) as u64, cap: d.cap, sprite: d.sprite })
+        .collect();
+    let ui = ui(lua)?;
+    let Some(doc) = ui.doc(CASH_INPUT_FILE) else {
+        ui.warn_once(CASH_INPUT_FILE);
+        return Ok(());
+    };
+    let mut tree = ui.tree.borrow_mut();
+    let gone = with_form(&doc, CASH_INPUT_FORM, |node| {
+        tree.set_cash_denominations(id, node, &denominations, &ui.res.borrow())
+    });
+    tree.show_cash_input(id, &mut ui.res.borrow_mut());
+    drop(tree);
+    ui.forget(&gone.unwrap_or_default());
+    Ok(())
+}
+
+/// The arguments of `AmountChanged(monNew, monOld)`, after the player typed in a `CashInput`: its amounts in its
+/// currency.
+fn amount_changed(lua: &Lua, ev: &openstar_ui::UiEvent) -> mlua::Result<Vec<Value>> {
+    refresh_cash_coins(lua, ev.target)?;
+    let Some(slot) = read(lua, ev.target, |w| w.cash.as_ref().map(|c| c.slots[0]))?.flatten() else {
+        return Ok(Vec::new());
+    };
+    let amounts = ev.args.iter().filter_map(|a| match a {
+        EventArg::Int(n) => Some(*n as u64),
+        _ => None,
+    });
+    amounts.map(|n| Ok(Value::UserData(lua.create_userdata(slot_money(&slot, n))?))).collect()
 }
 
 /// The `ZoneMapWindow` class (catalogue table `0x140c59f40`, built by `FUN_1405379e0`); its methods find the zone
@@ -4118,6 +4179,12 @@ pub(crate) fn zone_map_int(lua: &Lua, id: WindowId, key: &'static str, default: 
 /// The `CashWindow` class (catalogue table `0x140c59930`); each method first checks the window is one
 /// (`FUN_140506ea0`). Amounts change at once: the count-up animation (`+0x430` timer, `+0x448` shown amount) is
 /// not modelled. `GetAMLDocForAmount` / `GetAMLDocForPrice` are not built.
+///
+/// `CashInput` (`0x140c5e920`) has five of its own (`FUN_1406df230`, `FUN_1406df310`, `FUN_1406df3d0`, `FUN_1406df4a0`,
+/// `FUN_1406df560`) for its one amount (`+0x400`), limit (`+0x408`) and currency (`+0x498`): `GetAmount` and
+/// `GetAmountLimit` give a `Game.Money`, `SetAmountLimit` only keeps the limit, and `SetMoneySystem` makes the amount 0.
+/// The client's `SetAmountLimit(nil)` reads through a null pointer; here it does nothing. **PROVISIONAL**: that
+/// `SetAmount` holds the amount to the limit (`FUN_1406de650` is not read). `openstar_ui::cash_input` has the typing.
 fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     use crate::money::{currency_type, Money};
 
@@ -4157,10 +4224,15 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })?;
         refresh_cash_coins(lua, this.0)
     });
-    // FUN_1405075a0.
+    // FUN_1405075a0. A CashInput's (0x1406df310) is a Game.Money: the stock scripts ask it for its `GetAmount`.
     m.add_method("GetAmount", |lua, this, args: Variadic<Value>| {
-        let Some(i) = slot_arg(&args, 0) else { return Ok(None) };
-        with_cash(lua, this.0, "GetAmount", |c| c.slots[i].amount as f64)
+        if is_cash_input(lua, this.0)? {
+            let money = with_cash(lua, this.0, "GetAmount", |c| slot_money(&c.slots[0], c.slots[0].amount))?;
+            return money.map(|m| lua.pack(m)).transpose().map(|m| m.unwrap_or(Value::Nil));
+        }
+        let Some(i) = slot_arg(&args, 0) else { return Ok(Value::Nil) };
+        let amount = with_cash(lua, this.0, "GetAmount", |c| c.slots[i].amount as f64)?;
+        Ok(amount.map_or(Value::Nil, Value::Number))
     });
     // FUN_1405078f0: a Game.Money of the amount, in slot 0's currency (whichever amount is asked for).
     m.add_method("GetCurrency", |lua, this, args: Variadic<Value>| {
@@ -4175,6 +4247,7 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("SetAmountLimit", |lua, this, args: Variadic<Value>| {
         let Some(i) = slot_arg(&args, 1) else { return Ok(()) };
         let limit = match args.first() {
+            None | Some(Value::Nil) if is_cash_input(lua, this.0)? => return Ok(()),
             None | Some(Value::Nil) => u64::MAX,
             Some(v) => match number_arg(v) {
                 Some(n) => to_amount(n),
@@ -4184,6 +4257,10 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 },
             },
         };
+        if is_cash_input(lua, this.0)? {
+            with_cash(lua, this.0, "SetAmountLimit", |c| c.slots[0].limit = limit)?;
+            return Ok(());
+        }
         with_cash(lua, this.0, "SetAmountLimit", |c| {
             c.slots[i].limit = limit;
             if limit != 0 {
@@ -4198,8 +4275,15 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // FUN_140507850.
     m.add_method("GetAmountLimit", |lua, this, args: Variadic<Value>| {
-        let Some(i) = slot_arg(&args, 0) else { return Ok(None) };
-        with_cash(lua, this.0, "GetAmountLimit", |c| c.slots[i].limit as f64)
+        if is_cash_input(lua, this.0)? {
+            let money = with_cash(lua, this.0, "GetAmountLimit", |c| {
+                slot_money(&c.slots[0], c.slots[0].limit.min(i64::MAX as u64))
+            })?;
+            return money.map(|m| lua.pack(m)).transpose().map(|m| m.unwrap_or(Value::Nil));
+        }
+        let Some(i) = slot_arg(&args, 0) else { return Ok(Value::Nil) };
+        let limit = with_cash(lua, this.0, "GetAmountLimit", |c| c.slots[i].limit as f64)?;
+        Ok(limit.map_or(Value::Nil, Value::Number))
     });
     // FUN_140506f50: SetMoneySystem(eType, [eAltType], [itemExchange], [eAccountCurrency]) sets slot 0's
     // currency and clears the second amount.
@@ -4212,8 +4296,12 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             exchange_item: given(2).and_then(|v| crate::item::data_id(lua, v)).unwrap_or(0),
             account_currency: int_arg(given(3)),
         };
+        let input = is_cash_input(lua, this.0)?;
         with_cash(lua, this.0, "SetMoneySystem", |c| {
             set_currency(&mut c.slots[0], &m);
+            if input {
+                c.slots[0].amount = 0;
+            }
             c.slots[1].amount = 0;
         })?;
         refresh_cash_coins(lua, this.0)

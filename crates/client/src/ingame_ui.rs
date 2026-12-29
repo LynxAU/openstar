@@ -211,6 +211,12 @@ pub(crate) fn register_ingame_libs(
     if let Err(e) = runtime.register(GuildTypeLib) {
         log::warn!("GuildTypeLib unavailable: {e}");
     }
+    if let Err(e) = runtime.register(openstar_lua::iccomm::ICCommLib) {
+        log::warn!("ICCommLib unavailable: {e}");
+    }
+    if let Err(e) = runtime.register(openstar_lua::iccomm::ICCommTypeLib) {
+        log::warn!("ICComm unavailable: {e}");
+    }
     if let Err(e) = runtime.register(RewardTrackLib) {
         log::warn!("RewardTrackLib unavailable: {e}");
     }
@@ -480,6 +486,28 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::SetCommunityPrivacy(m) => net.send(&m),
         ClientRequest::GuildOperation(m) => net.send(&m),
         ClientRequest::GuildCreate(m) => net.send(&m),
+        ClientRequest::GuildModifyStandard(m) => net.send(&m),
+        ClientRequest::GuildSetStandard(m) => net.send(&m),
+        ClientRequest::GuildActivatePerk(m) => net.send(&m),
+        ClientRequest::GuildRenameBankTab(m) => net.send(&m),
+        ClientRequest::GuildBankTransferMoney(m) => net.send(&m),
+        ClientRequest::GuildBankOpenTab(m) => net.send(&m),
+        ClientRequest::GuildBankMoveItem(m) => net.send(&m),
+        ClientRequest::GuildBankTransferItem(m) => net.send(&m),
+        ClientRequest::WarPartyListBossTokens(m) => net.send(&m),
+        ClientRequest::WarPartyUseBossToken(m) => net.send(&m),
+        ClientRequest::GuildRecruitmentSubscribe(m) => net.send(&m),
+        ClientRequest::CharacterInfo(m) => net.send(&m),
+        ClientRequest::ICCommJoin(m) => net.send(&m),
+        ClientRequest::ICCommLeave(m) => net.send(&m),
+        ClientRequest::ICCommSend(m) => net.send(&m),
+        ClientRequest::ChatChannelRequestMembers(m) => net.send(&m),
+        ClientRequest::ChatChannelLeave(m) => net.send(&m),
+        ClientRequest::ChatChannelKick(m) => net.send(&m),
+        ClientRequest::ChatChannelPassOwner(m) => net.send(&m),
+        ClientRequest::ChatChannelSetModerator(m) => net.send(&m),
+        ClientRequest::ChatChannelSetMute(m) => net.send(&m),
+        ClientRequest::ChatChannelSetPassword(m) => net.send(&m),
         ClientRequest::ChallengeAction(m) => net.send(&m),
         ClientRequest::RuneInstall(m) => net.send(&m),
         ClientRequest::RespecAmps(m) => net.send(&m),

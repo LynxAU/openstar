@@ -923,9 +923,18 @@ impl WindowTree {
         let text: String = chars.into_iter().collect();
         if text != w.text {
             w.text = text.clone();
-            self.push_event("EditBoxChanged", id, vec![EventArg::Str(text)]);
+            self.edit_event("EditBoxChanged", id, vec![EventArg::Str(text)]);
         }
         true
+    }
+
+    /// Tells of an edit box's event: its form's handlers, or the `CashInput` it is a part of ([`crate::cash_input`]).
+    fn edit_event(&mut self, name: &str, id: WindowId, args: Vec<EventArg>) {
+        match self.cash_owner(id) {
+            Some(owner) if name == "EditBoxChanged" => self.cash_typed(owner),
+            Some(_) => {}
+            None => self.push_event(name, id, args),
+        }
     }
 
     /// Select all of the focused edit box's text; false without one.
@@ -963,6 +972,9 @@ impl WindowTree {
             }
             return false;
         };
+        if self.cash_key(id, key) {
+            return true;
+        }
         let w = self.get_mut(id).unwrap();
         let text = w.text.clone();
         let e = w.edit.as_mut().unwrap();
@@ -1041,10 +1053,10 @@ impl WindowTree {
         }
         if let Some(t) = changed {
             w.text = t.clone();
-            self.push_event("EditBoxChanged", id, vec![EventArg::Str(t)]);
+            self.edit_event("EditBoxChanged", id, vec![EventArg::Str(t)]);
         }
         if let Some((name, args)) = event {
-            self.push_event(name, id, args);
+            self.edit_event(name, id, args);
             match key {
                 Key::Escape => self.push_event("WindowKeyEscape", id, vec![]),
                 Key::Enter => self.push_event("WindowKeyReturn", id, vec![]),

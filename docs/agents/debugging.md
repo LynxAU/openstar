@@ -212,7 +212,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `click <x> <y> [<x2> <y2>]` presses and releases the left mouse button on the in-game UI (laid out at 1920x1080
   only for this command), through the same window tree as the window client; `click` alone lists the ActionBarButtons
   showing, where each is and whether the mouse reaches it. `click bag <slot>` right-clicks an inventory slot, with the
-  Inventory window open.
+  Inventory window open. `type <text>` types into the window with the focus (after a `click` on it, or a script's `SetFocus`);
+  `\t` in the text is the Tab key and `\b` the Backspace.
 - `OPENSTAR_WORLD=<world> <x> <y> <z> [<yaw>]` enters that world with no
   server (loading screen, then the world); `OPENSTAR_WORLD_CAMERA=<distance>
   <pitch> [<yaw>]` sets its starting camera orbit (radians; the yaw turns it

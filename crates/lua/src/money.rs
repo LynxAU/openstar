@@ -393,13 +393,6 @@ impl Units {
                 self.wallet.borrow_mut().weekly_omnibits = m.earned;
                 self.request_event(Throttled::AccountCurrencyChanged);
             }
-            // 0x048D (`FUN_14057cce0`) requests it for a guild the client knows. PROVISIONAL: of what it carries
-            // only the bank's credits are kept, and `GuildInfluenceAndMoney` and `GuildWarCoinsChanged` are not fired.
-            AnyMessage::GuildCurrencyAndInfluenceUpdate(m) => {
-                if self.set_guild_money(m.guild.guild_id, m.bank_money) {
-                    self.request_event(Throttled::PlayerCurrencyChanged);
-                }
-            }
             other => return self.apply_items(other),
         }
         true

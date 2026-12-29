@@ -13,7 +13,7 @@
 //!
 //! The manager's setup (`FUN_140404ee0`) builds one channel with unique id 0 for each `ChatChannel.tbl` row with
 //! flag 0x8 and without flag 0x80. Joinable channels (flag 0x80) come from 0x01BC (`FUN_1404039f0`, `crate::chat_inbound`),
-//! and the guild, society and war party ones from `FUN_140403e90`, which is not built here yet.
+//! and the guild, society and war party ones with their guild (`FUN_140403e90`, `crate::chat_inbound`).
 //!
 //! `GetChannels` (`FUN_140730890`) lists them in that order, without those whose row has flag 0x100 (`Support`),
 //! as `Game.ChatChannel` handles (`FUN_140433380`) that hold (type, unique id) and look the channel up on each
@@ -94,6 +94,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
+use openstar_wire::ChatChannelId;
 
 use crate::chat_text::{fold, parse_input, segments, split_first, Parsed, COMMAND_CHANNEL, REALM_DELIMITERS, WHITESPACE};
 use crate::module::ApiModule;
@@ -132,8 +133,9 @@ const SENDABLE: u32 = 0x4;
 const PARTY: u32 = 7;
 pub(crate) const CUSTOM: u32 = 0x12;
 const INSTANCE: u32 = 0x20;
-/// The guild, society and war party types, whose `CanSend` asks the guild's rank permissions (`FUN_1405845f0`).
-const GUILD_TYPES: [u32; 6] = [0xf, 0x10, 0x11, 0x1d, 0x1e, 0x2f];
+/// The guild, society, war party and community types, whose `CanSend` asks the guild's rank permissions
+/// (`FUN_1405845f0`), with the `GuildPermission.tbl` bit: 11 `bMemberChat`, 12 `bCouncilChat`.
+const GUILD_TYPES: [(u32, u32); 6] = [(0xf, 11), (0x10, 12), (0x11, 11), (0x1d, 11), (0x1e, 12), (0x2f, 11)];
 
 /// One channel (`FUN_140401690`): the row's texts are copied onto it, and a joinable channel's commands are the row's
 /// with its number filled in (`FUN_140407600`).
@@ -219,6 +221,8 @@ pub struct Pending {
 pub struct ChatChannels {
     pub(crate) rows: Vec<ChatChannelRow>,
     pub(crate) channels: Vec<Channel>,
+    /// Channels that went, which the getters still read until their `ChatLeave` has fired ([`Units::chat_leaves_told`]).
+    pub(crate) left: Vec<Channel>,
     /// Each `Emotes.tbl` row's `universalCommand00/01`, in row order.
     emote_universal: Vec<[String; 2]>,
     /// Text 0x65, the command a line without `/` runs (`FUN_14011b780`).
@@ -254,6 +258,12 @@ impl std::fmt::Debug for ChatChannels {
 impl ChatChannels {
     pub(crate) fn row(&self, c: &Channel) -> &ChatChannelRow {
         &self.rows[c.row]
+    }
+
+    /// Takes channel `at` out of the list; what `ChatLeave`'s handlers ask of it they still get.
+    pub(crate) fn take_out(&mut self, at: usize) {
+        let channel = self.channels.remove(at);
+        self.left.push(channel);
     }
 
     pub(crate) fn find(&self, kind: u32, unique_id: u64) -> Option<usize> {
@@ -345,11 +355,12 @@ impl Units {
                 None => false,
                 Some(g) => g.flags & crate::group::FLAG_OPEN_WORLD != 0 || groups.secondary.is_some(),
             },
-            // No guilds yet, so no rank to send with.
-            t if GUILD_TYPES.contains(&t) => false,
             CUSTOM => c.member_flags & 0xc == 0,
             INSTANCE => groups.primary.as_ref().is_some_and(|g| g.flags & crate::group::FLAG_OPEN_WORLD == 0),
-            _ => true,
+            t => match GUILD_TYPES.iter().find(|&&(kind, _)| kind == t) {
+                Some(&(_, bit)) => self.guilds().get(c.unique_id).is_some_and(|g| g.my_rank_has(bit)),
+                None => true,
+            },
         }
     }
 }
@@ -374,8 +385,9 @@ fn with_channel<R>(
 ) -> mlua::Result<Option<R>> {
     let (Some(h), Some(u)) = (handle(this), units(lua)) else { return Ok(None) };
     let cc = u.chat.borrow();
-    match cc.find(h.kind, h.unique_id) {
-        Some(i) => f(&u, &cc, &cc.channels[i]).map(Some),
+    let left = || cc.left.iter().find(|c| cc.row(c).id == h.kind && c.unique_id == h.unique_id);
+    match cc.find(h.kind, h.unique_id).map(|i| &cc.channels[i]).or_else(left) {
+        Some(c) => f(&u, &cc, c).map(Some),
         None => Ok(None),
     }
 }
@@ -481,27 +493,131 @@ impl UserData for LuaChatChannel {
             }
             Ok(())
         });
-        for &(name, addr) in CHANNEL_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("ChatChannel:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        add_member_methods(m);
     }
 }
 
-/// The `Game.ChatChannel` methods (`0x140c5ceb0`) not built here.
-const CHANNEL_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetMembers", 0x140692610),
-    ("GetBans", 0x140692760),
-    ("RequestMembers", 0x1406928b0),
-    ("SetModerator", 0x1406921c0),
-    ("SetMute", 0x140692930),
-    ("PassOwner", 0x140692a60),
-    ("Leave", 0x140692bc0),
-    ("CanLeave", 0x140692b40),
-    ("Kick", 0x140692c40),
-    ("SetPassword", 0x140692d20),
-];
+/// `CodeEnumUserText.CharacterName`, what `Kick`, `PassOwner`, `SetModerator` and `SetMute` check their name as.
+const CHARACTER_NAME: i64 = crate::user_text::CHARACTER_NAME;
+
+/// The channel's members and the requests about them. A request goes out whatever the player may do there.
+fn add_member_methods<M: UserDataMethods<LuaChatChannel>>(m: &mut M) {
+    // FUN_140692610 / FUN_140692760 -> FUN_1406922f0: the lists at `+0x120` and `+0x128`. PROVISIONAL: no message with a
+    // spec fills the banned one, so it is empty.
+    m.add_function("GetMembers", |lua, this: Value| {
+        let Some(members) = with_channel(lua, &this, |_, _, c| Ok(c.members.clone()))? else { return Ok(None) };
+        let out = lua.create_table()?;
+        for (name, flags) in members {
+            let t = lua.create_table()?;
+            t.set("strMemberName", name)?;
+            t.set("bIsChannelOwner", flags & 1 != 0)?;
+            t.set("bIsModerator", flags & 2 != 0)?;
+            t.set("bIsMuted", flags & 4 != 0)?;
+            out.raw_push(t)?;
+        }
+        Ok(Some(out))
+    });
+    m.add_function("GetBans", |lua, this: Value| with_channel(lua, &this, |_, _, _| lua.create_table()));
+    // FUN_140692b40: the row's flag 0x80; false for a channel that is gone.
+    m.add_function("CanLeave", |lua, this: Value| {
+        Ok(with_channel(lua, &this, |_, cc, c| Ok(cc.row(c).flags & JOINABLE != 0))?.unwrap_or(false))
+    });
+    type Plain = fn(ChatChannelId) -> ClientRequest;
+    // FUN_1406928b0 (0x01D2) / FUN_140692bc0 (0x01BE).
+    let plain: [(&str, Plain); 2] = [
+        ("RequestMembers", |channel| {
+            ClientRequest::ChatChannelRequestMembers(openstar_wire::ChatChannelRequestMembers { channel })
+        }),
+        ("Leave", |channel| ClientRequest::ChatChannelLeave(openstar_wire::ChatChannelLeave { channel })),
+    ];
+    for (name, request) in plain {
+        m.add_function(name, move |lua, this: Value| {
+            if let Some(channel) = channel_id(lua, &this)? {
+                push(lua, request(channel));
+            }
+            Ok(())
+        });
+    }
+    // FUN_140692c40 (0x01BD) / FUN_140692a60 (0x01CF): nothing for a text that is no character name.
+    type Named = fn(ChatChannelId, openstar_wire::WString) -> ClientRequest;
+    let named: [(&str, Named); 2] = [
+        ("Kick", |channel, target_name| {
+            ClientRequest::ChatChannelKick(openstar_wire::ChatChannelKick { channel, target_name })
+        }),
+        ("PassOwner", |channel, target_name| {
+            ClientRequest::ChatChannelPassOwner(openstar_wire::ChatChannelPassOwner { channel, target_name })
+        }),
+    ];
+    for (name, request) in named {
+        m.add_function(name, move |lua, (this, target): (Value, Value)| {
+            if let Some(channel) = channel_id(lua, &this)? {
+                let target = check_string(lua, target, 2, name)?;
+                if crate::user_text::is_valid_text(lua, &target, CHARACTER_NAME) {
+                    push(lua, request(channel, target.as_str().into()));
+                }
+            }
+            Ok(())
+        });
+    }
+    // FUN_1406921c0 (0x01CD) / FUN_140692930 (0x01CE): argument 3 is a number, 0 when left out.
+    type Flagged = fn(ChatChannelId, openstar_wire::WString, bool) -> ClientRequest;
+    let flagged: [(&str, Flagged); 2] = [
+        ("SetModerator", |channel, target_name, moderator| {
+            ClientRequest::ChatChannelSetModerator(openstar_wire::ChatChannelSetModerator {
+                channel,
+                target_name,
+                moderator,
+            })
+        }),
+        ("SetMute", |channel, target_name, mute| {
+            ClientRequest::ChatChannelSetMute(openstar_wire::ChatChannelSetMute { channel, target_name, mute })
+        }),
+    ];
+    for (name, request) in flagged {
+        m.add_function(name, move |lua, (this, target, on): (Value, Value, Value)| {
+            if let Some(channel) = channel_id(lua, &this)? {
+                let target = check_string(lua, target, 2, name)?;
+                let on = match on {
+                    Value::Nil => 0,
+                    v => check_integer(&v, 3, name)?,
+                };
+                if crate::user_text::is_valid_text(lua, &target, CHARACTER_NAME) {
+                    push(lua, request(channel, target.as_str().into(), on != 0));
+                }
+            }
+            Ok(())
+        });
+    }
+    // FUN_140692d20 (0x01D0).
+    m.add_function("SetPassword", |lua, (this, password): (Value, Value)| {
+        if let Some(channel) = channel_id(lua, &this)? {
+            let password = check_string(lua, password, 2, "SetPassword")?;
+            push(
+                lua,
+                ClientRequest::ChatChannelSetPassword(openstar_wire::ChatChannelSetPassword {
+                    channel,
+                    password: password.as_str().into(),
+                }),
+            );
+        }
+        Ok(())
+    });
+}
+
+/// The channel `this` names as a message carries it, when the manager has it.
+fn channel_id(lua: &Lua, this: &Value) -> mlua::Result<Option<ChatChannelId>> {
+    let id = with_channel(lua, this, |_, cc, c| {
+        let kind = cc.row(c).id;
+        Ok(cc.find(kind, c.unique_id).map(|_| ChatChannelId { r#type: kind as u16, id: c.unique_id }))
+    })?;
+    Ok(id.flatten())
+}
+
+fn push(lua: &Lua, request: ClientRequest) {
+    if let Some(u) = units(lua) {
+        u.push_request(request);
+    }
+}
 
 fn channels(lua: &Lua) -> mlua::Result<Table> {
     let out = lua.create_table()?;
@@ -671,6 +787,11 @@ impl Units {
         let wide: Vec<u16> = text.encode_utf16().collect();
         let (pos, zone) = self.world_state().nav_point;
         parse_input(kind, &wide, (zone, pos[0], pos[2]), || self.next_seed())
+    }
+
+    /// The queued events have fired: the channels that went are gone for the scripts too.
+    pub(crate) fn chat_leaves_told(&self) {
+        self.chat.borrow_mut().left.clear();
     }
 
     fn has_channel(&self, kind: u32, unique_id: u64) -> bool {

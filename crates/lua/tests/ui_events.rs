@@ -22,7 +22,7 @@ use openstar_lua::openstar_wire::{
 use openstar_lua::quest_log::{QuestData, QuestObjectiveRow, QuestRow};
 use openstar_lua::tradeskill::TradeskillTables;
 use openstar_lua::unit::{ClientRequest, UnitState};
-use openstar_lua::{EventArg, Item2Row, ItemData, ItemLib, LuaRuntime, MountData, Units};
+use openstar_lua::{EventArg, Item2Row, ItemData, ItemLib, LuaRuntime, Money, MountData, Units};
 
 const PLAYER: u32 = 0x10;
 const SWORD: u32 = 1001;
@@ -227,18 +227,38 @@ fn money_changes_are_throttled() {
 }
 
 #[test]
-fn a_known_guilds_money_is_a_currency_change() {
+fn a_known_guilds_war_coins_are_a_currency_change() {
     let units = store();
-    let guild = |guild_id| {
+    let update = |guild_id, bank_money, war_coins| {
         let guild = GuildIdentity { guild_id, ..Default::default() };
-        AnyMessage::GuildCurrencyAndInfluenceUpdate(GuildCurrencyAndInfluenceUpdate { guild, ..Default::default() })
+        AnyMessage::GuildCurrencyAndInfluenceUpdate(GuildCurrencyAndInfluenceUpdate {
+            guild,
+            influence: 70,
+            bonus_influence_remaining: 5,
+            bank_money,
+            war_coins,
+        })
     };
-    assert_eq!(fired(&units, guild(4)), []);
+    assert_eq!(fired(&units, update(4, 9, 9)), []);
     assert_eq!(throttled(&units), Vec::<&str>::new());
     let info = GuildInfo { guild_id: 4, ..Default::default() };
     units.apply(&AnyMessage::GuildJoined(GuildJoined { info, ..Default::default() }));
     drain(&units);
-    assert_eq!(fired(&units, guild(4)), [("PlayerCurrencyChanged", vec![])]);
+    let money = |credits| {
+        let args = vec![EventArg::Guild(4), EventArg::Int(70), EventArg::Money(Money::credits(credits)), EventArg::Int(5)];
+        ("GuildInfluenceAndMoney", args)
+    };
+    // The bank's money alone is not the player's currency.
+    assert_eq!(fired(&units, update(4, 900, 0)), [money(900)]);
+    assert_eq!(throttled(&units), Vec::<&str>::new());
+    let coins = ("GuildWarCoinsChanged", vec![EventArg::Guild(4), EventArg::Int(-3)]);
+    units.apply(&update(4, 900, 10));
+    drain(&units);
+    throttled(&units);
+    units.set_clock(5000);
+    let events = fired(&units, update(4, 900, 7));
+    assert_eq!(events.iter().filter(|e| e.0 != "PlayerCurrencyChanged").cloned().collect::<Vec<_>>(), [money(900), coins]);
+    assert!(events.iter().any(|e| e.0 == "PlayerCurrencyChanged"));
 }
 
 #[test]
