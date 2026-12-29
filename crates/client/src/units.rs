@@ -117,6 +117,7 @@ const MAP_ZONE_POI: &str = "ClientData://DB/MapZonePOI.tbl";
 const MAP_ZONE_SPRITE: &str = "ClientData://DB/MapZoneSprite.tbl";
 const MAP_ZONE_HEX_GROUP: &str = "ClientData://DB/MapZoneHexGroup.tbl";
 const MAP_ZONE_HEX_GROUP_ENTRY: &str = "ClientData://DB/MapZoneHexGroupEntry.tbl";
+const SPELL4_TAG: &str = "ClientData://DB/Spell4Tag.tbl";
 const STORY_PANEL: &str = "ClientData://DB/StoryPanel.tbl";
 const PREREQUISITE_TYPE: &str = "ClientData://DB/PrerequisiteType.tbl";
 const TRACKING_SLOT: &str = "ClientData://DB/TrackingSlot.tbl";
@@ -334,6 +335,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut account_items = openstar_lua::AccountItemTables::default();
     let mut key_bindings = openstar_lua::keybinding::KeyBindings::default();
     let mut map_zones = openstar_lua::map_zone::MapZones::default();
+    let mut spell_tags = HashMap::new();
     let mut speech = openstar_lua::speech::SpeechTables::default();
     let mut map_overlays = openstar_lua::map_overlay::MapOverlayTables::default();
     let mut path_data = openstar_lua::path_episode::PathData::default();
@@ -418,6 +420,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 map_zones = map_zone_tables(fs, &text);
                 map_overlays = map_overlay_tables(fs, &text);
                 speech = speech_tables(fs, &text);
+                spell_tags = spell_tag_names(fs, &text);
                 path_data = path_tables(fs, &text, &dialog.vo);
                 pet_flairs = pet_flair_rows(fs, &text);
                 bug_categories = bug_category_tables(fs, &text);
@@ -657,6 +660,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_map_zones(map_zones)
             .with_map_overlays(map_overlays)
             .with_speech_tables(speech)
+            .with_spell_tag_names(spell_tags)
             .with_path_levels(fs.map(path_levels).unwrap_or_default())
             .with_scanbot_profiles(fs.map(scanbot_profiles).unwrap_or_default())
             .with_path_rewards(fs.map(path_rewards).unwrap_or_default())
@@ -777,6 +781,13 @@ fn loot_tables(fs: &FileSystem, formulas: &Formulas) -> Option<openstar_lua::ope
 /// Run one stage of [`load`]'s builder chain in a frame of its own.
 fn stage(units: Units, f: impl FnOnce(Units) -> Units) -> Units {
     f(units)
+}
+
+/// `Spell4Tag.tbl`'s names (`AbilityBook.GetTagsForSpell`).
+fn spell_tag_names(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> HashMap<u32, String> {
+    let Some(t) = table(fs, SPELL4_TAG) else { return HashMap::new() };
+    let Some([id, name]) = columns(&t, SPELL4_TAG, ["ID", "localizedTextIdName"]) else { return HashMap::new() };
+    (0..t.row_count).map(|r| (t.u32(r, id), text(t.u32(r, name)))).collect()
 }
 
 /// `StoryPanel.tbl` and `PrerequisiteType.tbl`'s texts (`openstar_lua::speech`).

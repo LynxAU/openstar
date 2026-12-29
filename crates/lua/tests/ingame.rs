@@ -114,3 +114,17 @@ fn a_communicator_message_goes_to_the_datachron_channel_in_the_creatures_name() 
     assert_eq!(lines[0].args[0], EventArg::ChatChannel(0x17, 0));
     assert_eq!(lines[0].args[1].get("strSender"), Some(&EventArg::Str("Dorian Walker".into())));
 }
+
+#[test]
+fn the_globals_that_only_answer() {
+    let rt = runtime();
+    assert_eq!(
+        eval(
+            &rt,
+            "Opened = 0 E = {} function E:On() Opened = Opened + 1 end Apollo.RegisterEventHandler('ToggleErrorDialog', 'On', E) \
+             ReportError() RechargeItemVendor(3) Interaction_Result(1) \
+             return Opened, IsRechargeVendor(), IsInVehicle(), GetResolutionCount(), String_GetString(5)"
+        ),
+        ["Integer(1)", "Boolean(false)", "Boolean(false)", "Integer(3)", "String(\"\")"]
+    );
+}

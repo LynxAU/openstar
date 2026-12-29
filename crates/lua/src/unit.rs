@@ -576,6 +576,10 @@ pub struct Units {
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
     /// The characters and realms the server was asked for (`name_lookup`).
     pub(crate) name_lookups: RefCell<crate::name_lookup::NameLookups>,
+    /// `InitiatePTRCharacterCopy`'s send limit, once set up (`DAT_140dc4c80`).
+    pub(crate) ptr_copy_limit: RefCell<Option<crate::reward_rotation::SendLimit>>,
+    /// `Spell4Tag.tbl`'s names by id (`ability_book`).
+    pub(crate) spell_tag_names: HashMap<u32, String>,
     /// The last `/who` (`who`).
     pub(crate) who_search: RefCell<crate::who::WhoSearch>,
     /// The speech bubbles, the countdown and the story panels' table (`speech`).
@@ -1124,6 +1128,10 @@ pub enum ClientRequest {
     /// 0x0959 and 0x0693, from `/who` and `/played` (`FUN_140409b60`, `FUN_14063d010`; `who`).
     Who(openstar_wire::WhoRequest),
     PlayedTime(openstar_wire::PlayedTimeRequest),
+    /// 0x068E, from `Pet_SetStance` (`FUN_14050a270`; `pet`).
+    PetSetStance(openstar_wire::PetSetStance),
+    /// 0x06E8, from `GameLib.InitiatePTRCharacterCopy` (`FUN_140707d80`).
+    PtrCharacterCopy(openstar_wire::InitiatePTRCharacterCopyInWorld),
     /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
     MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
@@ -1288,6 +1296,8 @@ impl Units {
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
             name_lookups: RefCell::default(),
+            ptr_copy_limit: RefCell::default(),
+            spell_tag_names: HashMap::new(),
             who_search: RefCell::default(),
             speech: RefCell::default(),
             map_overlays: RefCell::default(),
@@ -1658,6 +1668,13 @@ impl Units {
 
     pub fn get(&self, id: u32) -> Option<Ref<'_, UnitState>> {
         Ref::filter_map(self.units.borrow(), |m| m.get(&id)).ok()
+    }
+
+    /// `FUN_1403d9200`: the player's unit of that name.
+    pub(crate) fn player_named(&self, name: &str) -> Option<u32> {
+        let name = name.to_lowercase();
+        let of = |u: &UnitState| u.kind == 0x14 && u.name.to_lowercase() == name;
+        self.units.borrow().iter().filter(|(_, u)| of(u)).map(|(&id, _)| id).min()
     }
 
     /// The unit of the player with character `who` (`FUN_1403d9500`, the world's player-unit map).

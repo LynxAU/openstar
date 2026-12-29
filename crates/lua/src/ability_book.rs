@@ -176,6 +176,25 @@ impl ApiModule for AbilityBookLib {
                 Ok(Value::Table(eldan_augmentation_data(lua, &u, (spec - 1) as u8)?))
             })?,
         )?;
+        // FUN_1407489d0: the character level each of the tiers 1 to 10 needs (`Spell4TierRequirements.tbl`).
+        t.set(
+            "GetSpellTierLevelRequirements",
+            lua.create_function(|lua, ()| {
+                let u = units(lua);
+                lua.create_sequence_from((1..=10).map(|tier| u.as_ref().map_or(0, |u| u.spells.tier_level(tier))))
+            })?,
+        )?;
+        // FUN_1407486e0: the names of a spell's tags (`Spell4.spell4TagId00..04`) that `Spell4Tag.tbl` has; nil without a
+        // player or for an unknown spell.
+        t.set(
+            "GetTagsForSpell",
+            lua.create_function(|lua, id: Value| {
+                let Some(u) = units(lua).filter(|u| u.player().is_some()) else { return Ok(None) };
+                let Some(spell) = u.spells.get(crate::window::int_arg(Some(&id)) as u32) else { return Ok(None) };
+                let names = spell.tags.iter().filter_map(|t| u.spell_tag_names.get(t).cloned());
+                lua.create_sequence_from(names).map(Some)
+            })?,
+        )?;
         // `0x140748e60`: the current spec (`world + 0x6DEC`, from 0x025E and 0x0175) plus one.
         t.set("GetCurrentSpec", lua.create_function(|lua, ()| Ok(units(lua).map_or(1, |u| u32::from(u.spec()) + 1)))?)?;
         // `0x140748f00`: world `+0x6E60` (i16).
@@ -487,6 +506,14 @@ fn eldan_augmentation_data(lua: &Lua, u: &Units, spec: u8) -> mlua::Result<Table
 /// unit (`+0x6490`) out of combat, and `FUN_1403bb8d0` false (**PROVISIONAL**, see the module docs).
 fn las_guard(u: &Units) -> bool {
     u.player().is_some() && !controlled_in_combat(u)
+}
+
+impl Units {
+    /// Sets `Spell4Tag.tbl`'s names (`localizedTextIdName`) by id.
+    pub fn with_spell_tag_names(mut self, names: std::collections::HashMap<u32, String>) -> Units {
+        self.spell_tag_names = names;
+        self
+    }
 }
 
 /// `GameLib.GetAbilityPoints` (`0x1406feb50`) and `GetTotalAbilityPoints` (`0x1406feb90`), from 0x0169.

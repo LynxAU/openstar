@@ -14,7 +14,9 @@ use mlua::{Lua, MultiValue, Table, Value};
 use crate::death::{rez_type, DeathState, SERVICE_TOKENS};
 use crate::money::{currency_type, Money, WAR_COINS};
 use crate::module::ApiModule;
-use crate::unit::{units, LuaUnit, Units};
+use crate::item::INVENTORY_LOCATION;
+use crate::reward_rotation::SendLimit;
+use crate::unit::{units, ClientRequest, LuaUnit, Units};
 
 /// The entitlement that lifts the credit and type-2 caps of `CurrencyCap` (`FUN_1403b59f0`).
 /// GameFormula 0x942: `dataint0` / `dataint01` are the two salvage key item ids (`FUN_140708ea0`).
@@ -25,6 +27,14 @@ const CURRENCY_CAP_ENTITLEMENT: u32 = 14;
 /// `GameFormula` rows of the credit and type-2 caps without it.
 const CREDIT_CAP_FORMULA: u32 = 1115;
 const TYPE2_CAP_FORMULA: u32 = 1116;
+
+/// Between two of `InitiatePTRCharacterCopy`'s requests.
+const PTR_COPY_MS: u32 = 3000;
+
+/// An argument read as an integer, 0 for anything that is no number.
+fn int(v: &Value) -> i32 {
+    crate::window::int_arg(Some(v))
+}
 
 /// What the host knows of the session, which `GameLib` reports.
 #[derive(Debug, Default)]
@@ -417,6 +427,68 @@ impl ApiModule for GameLib {
             "GetEmptyInventorySlots",
             lua.create_function(|lua, wnd: Value| {
                 Ok(crate::item::empty_slots(lua, crate::bag_window::location_arg(lua, &wnd)))
+            })?,
+        )?;
+        // FUN_140705c70: the item in the inventory's slot `n`, counted from 1; nil for an empty one or one past the active ones.
+        t.set(
+            "GetBagItem",
+            lua.create_function(|lua, n: Value| {
+                let slot = int(&n).wrapping_sub(1) as u32;
+                let item = units(lua)
+                    .filter(|_| slot < crate::item::active_slots(lua, INVENTORY_LOCATION))
+                    .and_then(|u| u.item_at(INVENTORY_LOCATION, slot));
+                item.map_or(Ok(Value::Nil), |i| crate::ui_event::EventArg::ItemInstance(i.guid).into_value(lua))
+            })?,
+        )?;
+        // FUN_140705e30: the items of two of the inventory's slots change places (`FUN_1403c17d0`, from the first slot unless it
+        // is empty); true when it was asked for and for two empty slots, false for a slot past the active ones.
+        t.set(
+            "SwapBagItems",
+            lua.create_function(|lua, (a, b): (Value, Value)| {
+                let [a, b] = [a, b].map(|n| int(&n).wrapping_sub(1) as u32);
+                let Some(u) = units(lua) else { return Ok(false) };
+                let slots = crate::item::active_slots(lua, INVENTORY_LOCATION);
+                if a >= slots || b >= slots {
+                    return Ok(false);
+                }
+                let [from, to] = [(INVENTORY_LOCATION, a), (INVENTORY_LOCATION, b)];
+                let held = |place: (u16, u32)| u.item_at(place.0, place.1).is_some();
+                Ok(match (held(from), held(to)) {
+                    (true, _) => crate::bag_window::move_item(lua, &u, from, to, false),
+                    (false, true) => crate::bag_window::move_item(lua, &u, to, from, false),
+                    (false, false) => true,
+                })
+            })?,
+        )?;
+        // FUN_1406f7480 -> FUN_1403d9200, which is not read: a player's unit of that name, nothing without one.
+        // **PROVISIONAL**: names are compared without case.
+        t.set(
+            "GetPlayerUnitByName",
+            lua.create_function(|lua, name: String| {
+                let unit = units(lua).and_then(|u| u.player_named(&name));
+                Ok(match unit {
+                    Some(id) => MultiValue::from_vec(vec![unit_value(lua, Some(id))?]),
+                    None => MultiValue::new(),
+                })
+            })?,
+        )?;
+        // FUN_140707830: nil but in the Chinese game mode (`GetGameMode` 1).
+        t.set("GetHealthyGamingStatus", lua.create_function(|_, ()| Ok(Value::Nil))?)?;
+        // FUN_140707c60: the list at `world + 0x7fe8`. **PROVISIONAL**: what fills it is not known (0x0640 sets a mask
+        // elsewhere, `world + 0x7f68`), so it is empty.
+        t.set("GetDisabledGameplaySystems", lua.create_function(|lua, ()| lua.create_table())?)?;
+        // FUN_140707d80: 0x06E8, once in 3000 ms; whether it was sent.
+        t.set(
+            "InitiatePTRCharacterCopy",
+            lua.create_function(|lua, ()| {
+                let Some(u) = units(lua) else { return Ok(false) };
+                let now = u.clock();
+                let mut limit = u.ptr_copy_limit.borrow_mut();
+                let sent = limit.get_or_insert_with(|| SendLimit::with(now, PTR_COPY_MS, 1, PTR_COPY_MS)).allow(now);
+                if sent {
+                    u.push_request(ClientRequest::PtrCharacterCopy(openstar_wire::InitiatePTRCharacterCopyInWorld {}));
+                }
+                Ok(sent)
             })?,
         )?;
         // FUN_1406d6f10 -> FUN_1406d2cb0: the same window argument as `GetTotalInventorySlots`.

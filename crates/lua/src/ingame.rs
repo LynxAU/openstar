@@ -94,6 +94,32 @@ fn native(lua: &Lua, name: &str) -> mlua::Result<Option<Function>> {
             let id = crate::costume::int_arg(lua, v, 0, "Pet_GetStance")? as u32;
             Ok(some_or_nothing(units(lua).and_then(|u| u.pet_stance(id))))
         })?,
+        // FUN_14050a270, which returns its last argument: a result it never pushed.
+        "Pet_SetStance" => lua.create_function(|lua, (pet, stance): (Value, Value)| {
+            let int = |v: &Value| crate::costume::int_arg(lua, v.clone(), 0, "Pet_SetStance");
+            if let Some(u) = units(lua) {
+                u.set_pet_stance(int(&pet)? as u32, int(&stance)? as u32);
+            }
+            Ok(stance)
+        })?,
+        // FUN_14050a350: reads its argument and does nothing with it. NCCB, the interaction bar no event opens any more,
+        // calls it.
+        "Interaction_Result" => lua.create_function(|_, _: MultiValue| Ok(()))?,
+        "IsInVehicle" => {
+            lua.create_function(|lua, _: MultiValue| Ok(units(lua).is_some_and(|u| crate::vehicle::in_vehicle(&u))))?
+        }
+        // FUN_14050c4b0.
+        "ReportError" => fire_global(lua, "ToggleErrorDialog", None)?,
+        // FUN_14050d220: `LocalizedText` by id, "" for one without a text.
+        "String_GetString" => lua.create_function(|lua, id: Value| {
+            let id = crate::chat::check_integer(&id, 1, "String_GetString")? as u32;
+            Ok(units(lua).map_or_else(String::new, |u| u.chat_text(id)))
+        })?,
+        // 0x14050d090, 0x14001d310: always false, and nothing at all.
+        "IsRechargeVendor" => lua.create_function(|_, _: MultiValue| Ok(false))?,
+        "RechargeItemVendor" => lua.create_function(|_, _: MultiValue| Ok(()))?,
+        // 0x14050bb80: always 3 (`GetNthResolution`'s names are not read).
+        "GetResolutionCount" => lua.create_function(|_, _: MultiValue| Ok(3))?,
         // FUN_140511c80 ([`crate::map_overlay`]).
         "GetMapTrackedUnitData" => lua.create_function(|lua, id: Value| {
             let id = crate::chat::check_integer(&id, 1, "GetMapTrackedUnitData")? as u32;

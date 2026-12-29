@@ -111,3 +111,24 @@ fn salvage_keys_are_counted_in_the_bags_and_the_bank() {
     }
     assert_eq!(eval(&rt, "return GameLib.SalvageKeyCount()"), ["Integer(10)"]);
 }
+
+#[test]
+fn the_values_nothing_of_the_server_changes() {
+    let units = Rc::new(Units::new(Formulas::from_rows([])));
+    units.insert(4, openstar_lua::UnitState { kind: 0x14, name: "Ana".into(), ..Default::default() });
+    units.insert(5, openstar_lua::UnitState { name: "Bob".into(), ..Default::default() });
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
+    rt.eval("t", "GameLib = require 'GameLib'").unwrap();
+    let ask = |e: &str| format!("{:?}", rt.eval("t", &format!("return {e}")).unwrap());
+    // A creature of that name is no player.
+    assert_eq!(
+        ask("GameLib.GetPlayerUnitByName('ana') == GameLib.GetUnitById(4), select('#', GameLib.GetPlayerUnitByName('Bob')), \
+             GameLib.GetHealthyGamingStatus(), #GameLib.GetDisabledGameplaySystems()"),
+        "MultiValue([Boolean(true), Integer(0), Nil, Integer(0)])"
+    );
+    // One copy in three seconds.
+    assert_eq!(ask("GameLib.InitiatePTRCharacterCopy(), GameLib.InitiatePTRCharacterCopy()"), "MultiValue([Boolean(true), Boolean(false)])");
+    assert_eq!(units.drain_requests().len(), 1);
+}

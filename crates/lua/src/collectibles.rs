@@ -53,12 +53,13 @@
 //!
 //! `Game.PetFlair` (a `PetFlair.tbl` row): `GetId` (`FUN_1406b6560`), `GetName` (`FUN_1406b65e0`, the `spell4Id`
 //! spell's name; **PROVISIONAL**: the decompiler hides which spell text is read, taken as the base name),
+//! `GetDescription` (`FUN_1406b66c0`) and `GetIconPath` (`FUN_1406b67a0`), the same spell's description and icon,
 //! `GetFlairType` (`FUN_1406b6870`, 8 with no row), `GetTooltip` (`FUN_1406b6900`), `GetItemDisplay`
 //! (`FUN_1406b69b0`), `GetUnlockCount` (`FUN_1406b6ac0`) and `__eq` (`FUN_1406b7b50`, same row id).
 //! `Game.PetCustomization`: `GetPetType`, `GetObjectId`, `GetNumSlots`, `GetSlotFlair`, `CanSetFlairInSlot`,
-//! `SetFlairInSlot` / `ClearFlairInSlot` (0x07ED, `FUN_1403a9940`), `GetPreviewAttachSlot` and `__eq`
-//! (`FUN_1406b78e0`). **PROVISIONAL**: a scanbot's (type 0) flair rules are not modelled, so `CanSetFlairInSlot`
-//! is false for it.
+//! `SetFlairInSlot` / `ClearFlairInSlot` (0x07ED, `FUN_1403a9940`), `GetSlotsByFlairType` (`FUN_1406b7200`),
+//! `GetPreviewAttachSlot` and `__eq` (`FUN_1406b78e0`). **PROVISIONAL**: a scanbot's (type 0) flair rules
+//! (`Units::flair_slots`).
 //!
 //! `PetCustomizationLib.CanCustomize(ePetType, nSpellId)` gives nothing without a first argument or for type 3;
 //! otherwise the pet customization manager's (`DAT_140c65a18`, vtable `0x140b68f98`) `+0x28`, `FUN_1404ce430`:
@@ -116,9 +117,6 @@ pub struct LuaPetCustomization {
     pub pet_type: u32,
     pub pet_id: u32,
 }
-
-/// `Game.PetCustomization` methods not built here.
-const CUSTOMIZATION_NOT_BUILT: &[(&str, u64)] = &[("GetSlotsByFlairType", 0x1406b7200)];
 
 /// A slot argument: the integer, or `None` when it is missing or not a number.
 fn slot_arg(v: &Value) -> Option<i64> {
@@ -181,11 +179,24 @@ impl UserData for LuaPetCustomization {
                 _ => 0,
             })
         });
-        for &(name, addr) in CUSTOMIZATION_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("PetCustomization:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        // 0x1406b7200: `{ { nSlot, pcFlair }, ... }`, the slots a type of flair goes in (`FUN_1403a9ab0`) and the flair in each,
+        // `pcFlair` left out for an empty one; nil without a type or for one past 7.
+        m.add_method("GetSlotsByFlairType", |lua, this, kind: Value| {
+            let Some(kind) = slot_arg(&kind).filter(|&k| k < 8) else { return Ok(None) };
+            let Some(u) = units(lua) else { return Ok(None) };
+            let record = u.pet_customization(this.pet_type, this.pet_id);
+            let list = lua.create_table()?;
+            for slot in u.flair_slots(this.pet_type, this.pet_id, kind as u32) {
+                let e = lua.create_table()?;
+                e.set("nSlot", slot)?;
+                let id = u32::from(record.flair[slot as usize]);
+                if u.pet_flairs.rows.contains_key(&id) {
+                    e.set("pcFlair", LuaPetFlair(id))?;
+                }
+                list.raw_push(e)?;
+            }
+            Ok(Some(list))
+        });
         m.add_meta_function(MetaMethod::Eq, |_, (a, b): (Value, Value)| {
             let get = |v: &Value| match v {
                 Value::UserData(ud) => ud.borrow::<LuaPetCustomization>().ok().map(|c| *c),
@@ -262,9 +273,6 @@ impl PetFlairUnlocks {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LuaPetFlair(pub u32);
 
-/// `Game.PetFlair` methods not built here.
-const FLAIR_NOT_BUILT: &[(&str, u64)] = &[("GetDescription", 0x1406b66c0), ("GetIconPath", 0x1406b67a0)];
-
 impl UserData for LuaPetFlair {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         fn row<R>(lua: &Lua, id: u32, f: impl FnOnce(&Units, &PetFlairRow) -> R) -> Option<R> {
@@ -299,11 +307,17 @@ impl UserData for LuaPetFlair {
             Ok(row(lua, this.0, |u, _| u.pet_flair_unlocks.borrow().counts.get(&this.0).copied().unwrap_or(0))
                 .unwrap_or(0))
         });
-        for &(name, addr) in FLAIR_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("PetFlair:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        // FUN_1406b66c0: the flair spell's description, "" without one. **PROVISIONAL**: the decompiler hides which text of the
+        // spell it is; taken as the one the mount list calls `strDescription`.
+        m.add_method("GetDescription", |lua, this, ()| {
+            Ok(row(lua, this.0, |u, r| u.spells.get(r.spell4_id).map(|s| u.spell_text(s.description_text_id).to_string()))
+                .flatten()
+                .unwrap_or_default())
+        });
+        // FUN_1406b67a0: the flair spell's icon (the spell object's `Spell4Base` row, `icon`), "" without one.
+        m.add_method("GetIconPath", |lua, this, ()| {
+            Ok(row(lua, this.0, |u, r| u.spells.icon(r.spell4_id).to_string()).unwrap_or_default())
+        });
         // FUN_1406b7b50: the same row; false when either has none.
         m.add_meta_function(MetaMethod::Eq, |lua, (a, b): (Value, Value)| {
             let ok = match (flair_arg(&a), flair_arg(&b)) {
@@ -395,11 +409,13 @@ impl Units {
             1 | 2 => self.mount_customizable(pet_id),
             _ => false,
         };
-        // A scanbot's rules are not modelled (PROVISIONAL); other types take no flair.
-        if !customizable || !matches!(pet_type, 1 | 2) {
+        if !customizable {
             return false;
         }
         let Some(row) = self.pet_flairs.rows.get(&flair) else { return flair == 0 };
+        if pet_type == 0 {
+            return self.flair_slots(pet_type, pet_id, row.kind).contains(&(slot as u32));
+        }
         match row.kind {
             2 | 5 => slot == 0,
             3 | 6 => slot == 1,
@@ -409,6 +425,20 @@ impl Units {
                 other != flair || self.pet_flair_unlocks.borrow().counts.get(&flair).copied().unwrap_or(0) > 1
             }
             _ => false,
+        }
+    }
+
+    /// `FUN_1403a9ab0`: the slots a type of flair goes in. A mount's or hoverboard's are those of `FUN_1403a9770`.
+    /// **PROVISIONAL**: neither function is read for a scanbot. Its vanity flair (type 1) is taken to go in slot 0, the only
+    /// one with a preview (`GetPreviewAttachSlot`, `GetItemDisplay`), and a ROM (type 0) in the sockets after it, as many as the
+    /// profile has (`socketCount`, at most 3: the record has four slots).
+    fn flair_slots(&self, pet_type: u32, pet_id: u32, kind: u32) -> Vec<u32> {
+        match (pet_type, kind) {
+            (0, 0) => (1..=self.scanbot_profiles.get(&pet_id).map_or(0, |p| p.socket_count).min(3)).collect(),
+            (0, 1) | (1 | 2, 2 | 5) => vec![0],
+            (1 | 2, 3 | 6) => vec![1],
+            (1 | 2, 4 | 7) => vec![2, 3],
+            _ => Vec::new(),
         }
     }
 

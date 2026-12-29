@@ -96,3 +96,23 @@ fn the_empty_slots_are_the_active_slots_without_an_item() {
     add(&units, 4, BAG, 0, 17);
     assert_eq!(empty(&rt), "MultiValue([Integer(20)])");
 }
+
+#[test]
+fn bag_items_are_read_and_swapped_by_slot() {
+    let (rt, units) = runtime();
+    let me = 1;
+    units.insert(me, openstar_lua::UnitState::default());
+    units.set_player(Some(me));
+    add(&units, 11, POTION, 1, 0);
+    let ask = |e: &str| format!("{:?}", rt.eval("t", &format!("return {e}")).unwrap());
+    assert_eq!(
+        ask("GameLib.GetBagItem(1):GetItemId(), GameLib.GetBagItem(2), GameLib.GetBagItem(0), GameLib.GetBagItem(17)"),
+        "MultiValue([Integer(2002), Nil, Nil, Nil])"
+    );
+    // From the slot that has something, whichever was named first; nothing to do for two empty ones.
+    assert_eq!(ask("GameLib.SwapBagItems(3, 1), GameLib.SwapBagItems(4, 5), GameLib.SwapBagItems(1, 99)"),
+        "MultiValue([Boolean(true), Boolean(true), Boolean(false)])");
+    let sent = units.drain_requests();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(matches!(&sent[0], openstar_lua::ClientRequest::ItemMove(_)));
+}
