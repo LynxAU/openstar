@@ -275,7 +275,7 @@ mod tests {
         let lua = LuaRuntime::new().unwrap();
         let built = |class, name, addr| openstar_lua::catalog::method_built(lua.lua(), class, name, addr).unwrap();
         assert_eq!(built("Game.Quest", "Share", 0x140668520), Some(true));
-        assert_eq!(built("Game.Quest", "GetGroup", 0x1406633a0), Some(false));
+        assert_eq!(built("Game.Guild", "GetRecruitmentMinLevel", 0x14069d1d0), Some(false));
         assert_eq!(built("Game.Quest", "NoSuchMethod", 1), Some(false));
         assert_eq!(built("Game.NoSuchClass", "GetId", 1), None);
     }

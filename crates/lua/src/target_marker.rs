@@ -49,17 +49,19 @@ impl Units {
         self.get(unit).is_none_or(|s| s.dead)
     }
 
+    /// Whether the player may mark in the primary group: its own member row has flag 0x2000.
+    pub(crate) fn can_mark_targets(&self) -> bool {
+        let groups = self.groups();
+        groups
+            .primary
+            .as_ref()
+            .and_then(|g| member_at(g, groups.me, 0))
+            .is_some_and(|(_, m, _)| m.flags & MEMBER_CAN_MARK != 0)
+    }
+
     /// `FUN_140701950`: a 0x0432 clearing each marker, when the player may mark in the primary group.
     pub fn clear_all_target_markers(&self) {
-        let can_mark = {
-            let groups = self.groups();
-            groups
-                .primary
-                .as_ref()
-                .and_then(|g| member_at(g, groups.me, 0))
-                .is_some_and(|(_, m, _)| m.flags & MEMBER_CAN_MARK != 0)
-        };
-        if !can_mark {
+        if !self.can_mark_targets() {
             return;
         }
         for row in &self.target_markers {

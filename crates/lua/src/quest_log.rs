@@ -429,6 +429,8 @@ const SOUND_COMPLETED_TIMED: u32 = 0x7a;
 const OBJECTIVE_OPTIONAL: u32 = 0x20;
 /// `QuestObjective.type` 31: the slot a dynamic objective replaces (`FUN_14054f290`).
 const OBJECTIVE_DYNAMIC: u32 = 31;
+/// The tutorial a quest's first spell button raises.
+const TUTORIAL_QUEST_SPELL: u32 = 0x7e;
 /// `QuestObjective.type` 38: a work order, whose `data` is an item.
 const OBJECTIVE_WORK_ORDER: u32 = 38;
 /// `Episode.flags` 0x10: a task-only episode.
@@ -463,6 +465,8 @@ pub struct ActiveQuest {
     pub objective_started: [u32; 6],
     /// Where each objective is now (its object's `+0x38`, from 0x012C), 0 for where its row has it.
     pub objective_locations: [u32; 6],
+    /// `entry + 0x70`: the clock its tracker blinks until (`FUN_14054f560`), 0 while it never did.
+    pub blink_until: u32,
 }
 
 /// What is left at `clock` of a time limit of `max` ms that started at `started` (`FUN_140553630`, `FUN_1405536c0`).
@@ -1041,6 +1045,22 @@ impl Units {
         Some((o.needed(), self.objective_progress(&o, counter)))
     }
 
+    /// `FUN_14054f560`: has the quest's tracker blink for `ms`; nothing for a quest without an active entry.
+    pub(crate) fn blink_quest(&self, quest: u32, ms: u32) {
+        let until = self.clock().wrapping_add(ms);
+        if let Some(e) = self.quest_log.borrow_mut().active.get_mut(&quest) {
+            e.blink_until = until;
+        }
+    }
+
+    /// How far the quest's objective in slot `idx` is in percent ([`Units::objective_percent`]).
+    pub(crate) fn quest_objective_percent(&self, quest: u32, idx: u32) -> u32 {
+        let Some((_, o)) = self.quest_objective(quest, idx) else { return 0 };
+        let entry = self.quest_log.borrow().active.get(&quest).copied();
+        let counter = entry.and_then(|e| e.objective_counts.get(idx as usize).copied());
+        counter.map_or(0, |c| self.objective_percent(&o, c))
+    }
+
     /// `Quest:GetQuestTimeRemaining` (`FUN_140553630`): the ms left of the quest's time limit; 0 without one, once it
     /// has run out and for a quest that is not active.
     pub fn quest_time_left(&self, quest: u32) -> u32 {
@@ -1522,23 +1542,39 @@ impl Units {
         self.documents_at.set(crate::ui_event::DocumentsAt::Last);
     }
 
-    /// 0x0176 ContextSpellShortcut (`FUN_1403b9fb0`): adds the shortcut unless the same one is there, or removes it.
-    /// Then the owner is refreshed: `QuestStateChanged` for a quest, `QuestObjectiveUpdated` for an objective.
-    /// PROVISIONAL: `AddSpellShortcut` / `RemoveSpellShortcut` and a path mission's `PlayerPathMissionUpdate` are not
-    /// fired.
+    /// 0x0176 ContextSpellShortcut (`FUN_1403b9fb0`): adds the shortcut or removes it; one that is there already, or is
+    /// not there to be removed, changes nothing. Then `AddSpellShortcut` or `RemoveSpellShortcut` `(splShortcut,
+    /// eOwnerType, idOwner)`, for a quest's or an objective's new one the tutorial 0x7e, and the owner is refreshed:
+    /// `PlayerPathMissionUpdate` for a path mission, `QuestStateChanged` for a quest, `QuestObjectiveUpdated` for an
+    /// objective. Nothing without a player.
     pub(crate) fn context_spell_shortcut(&self, m: &ContextSpellShortcut) {
+        if self.player().is_none() {
+            return;
+        }
         let entry = ContextSpell { spell: m.spell4_id, owner_type: m.owner_type, owner_id: m.owner_id };
         {
             let spells = &mut self.quest_log.borrow_mut().context_spells;
+            if spells.contains(&entry) == m.add {
+                return;
+            }
             if m.add {
-                if !spells.contains(&entry) {
-                    spells.push(entry);
-                }
+                spells.push(entry);
             } else {
                 spells.retain(|s| *s != entry);
             }
         }
+        let spell = self.spell_arg(m.spell4_id);
+        if spell != EventArg::Nil {
+            let name = if m.add { "AddSpellShortcut" } else { "RemoveSpellShortcut" };
+            self.fire(name, vec![spell, EventArg::Int(m.owner_type.into()), EventArg::Int(m.owner_id.into())]);
+        }
+        if m.add && matches!(m.owner_type, 1 | 2) {
+            self.show_tutorial(TUTORIAL_QUEST_SPELL);
+        }
         match m.owner_type {
+            0 if self.path_data.mission(m.owner_id).is_some() => {
+                self.fire("PlayerPathMissionUpdate", vec![EventArg::PathMission(m.owner_id)]);
+            }
             1 => self.fire_quest_state(m.owner_id, self.quest_state(m.owner_id)),
             2 => {
                 if let Some((quest, index)) = self.active_objective(m.owner_id) {

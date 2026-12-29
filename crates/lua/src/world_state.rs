@@ -182,6 +182,8 @@ pub enum NavArrow {
     Explorer,
     /// [`DESTINATION_ARROW_MODEL`], attached to the controlled unit (`FUN_140486f10`, its `+0x11b0`).
     Destination,
+    /// [`DESTINATION_ARROW_MODEL`], pointing the way to a unit nearby (`FUN_14047ea60`).
+    NearUnit,
 }
 
 impl NavArrow {
@@ -189,7 +191,7 @@ impl NavArrow {
     pub fn model(self) -> &'static str {
         match self {
             NavArrow::Explorer => EXPLORER_ARROW_MODEL,
-            NavArrow::Destination => DESTINATION_ARROW_MODEL,
+            NavArrow::Destination | NavArrow::NearUnit => DESTINATION_ARROW_MODEL,
         }
     }
 }
@@ -397,8 +399,8 @@ impl Units {
     }
 
     /// Shows the hint arrow of the object `SetInteractHintArrowObject` keeps (`FUN_1404d9450`): a quest's (with the extra
-    /// data as the objective), a path mission's (`FUN_14056f370`), a public event's or its objective's, a challenge's or
-    /// the nav point's. **PROVISIONAL**: a unit's (`FUN_14047ea60`) is not built.
+    /// data as the objective), a unit's, a path mission's (`FUN_14056f370`), a public event's or its objective's, a
+    /// challenge's or the nav point's.
     pub(crate) fn show_interact_hint_arrow(&self) {
         let (kind, id, extra) = self.world.borrow().hint_arrow;
         match kind {
@@ -406,6 +408,7 @@ impl Units {
             HINT_PATH_MISSION => _ = self.show_place_arrow(PlaceOf::Mission(id)),
             HINT_PUBLIC_EVENT => _ = self.show_place_arrow(PlaceOf::Event(id)),
             HINT_OBJECTIVE if self.event_objective_active(id) => _ = self.show_place_arrow(PlaceOf::Objective(id)),
+            HINT_UNIT if self.get(id).is_some() => self.show_unit_hint_arrow(id),
             HINT_CHALLENGE => self.show_challenge_hint_arrow(id),
             HINT_NAV_POINT => self.show_nav_point_hint_arrow(),
             _ => {}

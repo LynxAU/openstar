@@ -23,8 +23,9 @@
 //!
 //! A tab torn out of its group moves in the same way ([`crate::tab`]).
 //!
-//! **PROVISIONAL**: `MaintainAspectRatio` (`+0x3a8`) and the manager's `TopLevelWindowMove` (`FUN_1400eaa10`) are not
-//! built. The cursor the handles set (`FUN_1400d1710`, the template's `Resize*Cursor`) is [`crate::cursor`]'s.
+//! **PROVISIONAL**: `MaintainAspectRatio` (`+0x3a8`) was not read. The manager's `TopLevelWindowMove`
+//! (`FUN_1400eaa10`) is the script host's (`openstar_lua::window`). The cursor the handles set (`FUN_1400d1710`, the
+//! template's `Resize*Cursor`) is [`crate::cursor`]'s.
 //!
 //! The chat (`CRB_ChatWindow`) has an adornment for handle 5, a 15 px square in its bottom-right corner, which
 //! moves the bottom edge alone, but the default square of handle 4 in the corner is tested first and moves both:

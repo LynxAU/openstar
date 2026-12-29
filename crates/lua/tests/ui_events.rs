@@ -338,7 +338,8 @@ fn a_level_up_waits_two_seconds() {
     units.set_clock(5000);
     drain(&units);
     units.drain_requests();
-    assert_eq!(fired(&units, stat_int(PLAYER, 10, 10)), []);
+    let told = |level| [("UnitLevelChanged", vec![EventArg::Unit(PLAYER)]), ("UI_LevelChanged", vec![int(level)])];
+    assert_eq!(fired(&units, stat_int(PLAYER, 10, 10)), told(10));
     units.set_clock(6999);
     assert_eq!(drain(&units), []);
     units.set_clock(7000);
@@ -348,10 +349,11 @@ fn a_level_up_waits_two_seconds() {
     units.set_clock(20_000);
     assert_eq!(drain(&units), []);
     // A decrease does not wait; the same level is no change.
-    assert_eq!(fired(&units, stat_int(PLAYER, 10, 9)), [("PlayerLevelChange", vec![int(9), int(0), int(2)])]);
-    assert_eq!(fired(&units, stat_int(PLAYER, 10, 9)), []);
+    let down = [told(9).to_vec(), vec![("PlayerLevelChange", vec![int(9), int(0), int(2)])]].concat();
+    assert_eq!(fired(&units, stat_int(PLAYER, 10, 9)), down);
+    assert_eq!(fired(&units, stat_int(PLAYER, 10, 9)), told(9));
     // Another unit's level is not the player's.
-    assert_eq!(fired(&units, stat_int(0x11, 10, 3)), []);
+    assert_eq!(fired(&units, stat_int(0x11, 10, 3)), [("UnitLevelChanged", vec![EventArg::Unit(0x11)])]);
 }
 
 #[test]
@@ -361,7 +363,8 @@ fn the_effective_level_and_the_energies_are_the_players() {
         u.props.set(prop::RESOURCE_MAX[0], 500.0);
         u.props.set(prop::RESOURCE_MAX[7], 200.0);
     });
-    assert_eq!(fired(&units, stat_int(PLAYER, 11, 12)), [("UI_EffectiveLevelChanged", vec![int(12)])]);
+    let told = [("UnitLevelChanged", vec![EventArg::Unit(PLAYER)]), ("UI_EffectiveLevelChanged", vec![int(12)])];
+    assert_eq!(fired(&units, stat_int(PLAYER, 11, 12)), told);
     let energy = |unit_id, stat, value| AnyMessage::UnitStatFloat(UnitStatFloat { unit_id, stat, value });
     assert_eq!(fired(&units, energy(PLAYER, 2, 450.0)), [("SprintEnergyUpdated", vec![int(450), int(500)])]);
     // Breath is the server's to say, out of the client's own 100.
@@ -369,7 +372,7 @@ fn the_effective_level_and_the_energies_are_the_players() {
     assert_eq!(fired(&units, energy(PLAYER, 9, 100.0)), [("DashEnergyUpdated", vec![int(100), int(200)])]);
     assert_eq!(fired(&units, energy(PLAYER, 3, 1.0)), []);
     assert_eq!(fired(&units, energy(0x11, 2, 1.0)), []);
-    assert_eq!(fired(&units, stat_int(0x11, 11, 3)), []);
+    assert_eq!(fired(&units, stat_int(0x11, 11, 3)), [("UnitLevelChanged", vec![EventArg::Unit(0x11)])]);
 }
 
 /// `GameFormula` 415 names 70 (on foot), 71 (hoverboard) and 73 (mount), 1227 names 80 and 83.

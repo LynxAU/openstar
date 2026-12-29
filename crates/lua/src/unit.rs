@@ -158,6 +158,10 @@ pub struct UnitState {
     pub forced_hidden: bool,
     /// In stealth (`unit + 0x54` above 1, 0x08F5, [`crate::unit_presence`]), or `unit_flags_80 & 0x10` of 0x0262.
     pub stealthed: bool,
+    /// Breath (`unit + 0x44`, stat 19), `None` until the server says.
+    pub breath: Option<f32>,
+    /// `unit + 0x24` from 0x0889 UnitDisplayFlags, `None` while it is the creature's `Creature2.flags`.
+    pub flags: Option<u32>,
 }
 
 /// One cause of a crowd-control state on a unit (the entry `FUN_14045d440` builds).
@@ -207,6 +211,11 @@ impl UnitState {
     pub(crate) fn told_sheathed(&mut self, sheathed: bool) {
         self.sheathed = Some(sheathed);
         self.sheathed_told = self.sheathed_told.wrapping_add(1);
+    }
+
+    /// The breath a unit can have (`CUnit` vtable `+0x60`).
+    pub fn max_breath(&self) -> f32 {
+        100.0
     }
 
     /// The `{ base, value }` pair of stat-maximum slot `stat`.
@@ -766,6 +775,8 @@ pub struct Units {
     /// `ClientSideInteraction.tbl` and the world's interaction (`world + 0x7188`, `crate::csi`).
     pub(crate) csi_tables: crate::csi::CsiTables,
     pub(crate) csi: RefCell<crate::csi::CsiState>,
+    /// What [`crate::unit_extras`] has the tables and state of.
+    pub(crate) extras: crate::unit_extras::UnitExtras,
 }
 
 /// A message a Lua call asks the client to send to the server.
@@ -1307,6 +1318,12 @@ pub enum ClientRequest {
     MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
     SpellInteraction(openstar_wire::SpellInteractionResult),
+    /// 0x00C3, tapping out of a stun ([`crate::stun_breakout`]).
+    StunBreakoutInput(openstar_wire::StunBreakoutInput),
+    /// 0x0552, from `Unit:Inspect` ([`crate::inspect`]).
+    InspectUnit(openstar_wire::InspectUnitRequest),
+    /// 0x0184, a material out of the supply satchel ([`crate::item_methods`]).
+    ItemFromSupplySatchel(openstar_wire::ItemFromSupplySatchel),
 }
 
 impl Units {
@@ -1565,6 +1582,7 @@ impl Units {
             camera: Cell::default(),
             csi_tables: Default::default(),
             csi: RefCell::default(),
+            extras: Default::default(),
         }
     }
 
@@ -1720,6 +1738,8 @@ impl Units {
         self.update_vacuum();
         self.update_walk_over();
         self.update_exit();
+        self.step_breakout();
+        self.show_worn_effects();
     }
 
     /// The messages Lua calls asked to send since the last call, in order.
@@ -1817,6 +1837,7 @@ impl Units {
         self.alternate_target.set(0);
         self.mouse_over.set(0);
         self.clear_residences();
+        self.clear_unit_extras();
         self.world_changed();
     }
 
@@ -2252,6 +2273,7 @@ impl UserData for LuaUnit {
             Ok(t)
         });
         crate::minimap_markers::add_marker_methods(m);
+        crate::unit_methods::add_methods(m);
         // FUN_140661c40: for any unit the client knows (the unit itself is not read), the `player.moveSpeed`
         // console variable's current slot; nil otherwise.
         m.add_method("GetPlayerMovementSpeed", |lua, this, ()| {

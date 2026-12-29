@@ -50,6 +50,8 @@ pub enum EventArg {
     ItemStack(u32, u32),
     /// A `Game.ItemData` over one of the local player's items (its guid).
     ItemInstance(u64),
+    /// A `Game.ItemData` over an item of the unit inspected last (its guid, [`crate::inspect`]).
+    ItemInspected(u64),
     /// The durability in points of an `Item2` row's item with this fraction of it left (`crate::item::durability`).
     ItemDurability(u32, f32),
     /// A `Game.Decor` (its handle), 0 for one that is in no residence.
@@ -148,6 +150,7 @@ impl EventArg {
             EventArg::ItemStack(id, count) => Value::UserData(lua.create_userdata(LuaItem::Stack(id, count))?),
             EventArg::Item(id) => Value::UserData(lua.create_userdata(LuaItem::Data(id))?),
             EventArg::ItemInstance(guid) => Value::UserData(lua.create_userdata(LuaItem::Instance(guid))?),
+            EventArg::ItemInspected(guid) => Value::UserData(lua.create_userdata(LuaItem::Inspected(guid))?),
             EventArg::ItemDurability(id, fraction) => {
                 let d = crate::item::data(lua);
                 let points = d.items.get(&id).map_or(0, |i| {
@@ -433,6 +436,7 @@ impl Units {
                     // 0x07F6 goes through FUN_14053f3f0, which gives the clone effect type 8 and makes no
                     // combat-log entry (0x0247 kind 5 logs a reflect).
                     let involved = self.number_shows(*caster, *target);
+                    self.note_gib(*caster, *target, damage);
                     if *reflected {
                         if involved {
                             self.damage_or_healing(*spell4_id, 8, *caster, *target, damage);
@@ -471,11 +475,13 @@ impl Units {
                     }
                 }
                 // "iU" (0x14045d5ab / 0x14045dcbb).
-                CombatEvent::CcApplied { unit, state } => {
+                CombatEvent::CcApplied { unit, state, time_ms } => {
                     self.fire("ApplyCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
+                    self.note_stun(*unit, *state, *time_ms);
                 }
                 CombatEvent::CcRemoved { unit, state } => {
                     self.fire("RemoveCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
+                    self.note_stun_end(*unit, *state);
                 }
                 CombatEvent::ThreatList { .. } => self.fire("TargetThreatListUpdated", Vec::new()),
                 // The combat-log records 0x16 / 0x17 the client makes itself (FUN_14045ec90).

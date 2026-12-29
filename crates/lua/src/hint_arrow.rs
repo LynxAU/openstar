@@ -15,6 +15,12 @@
 //! more, ends it; a place that is another now gets an arrow of its own; and a player who arrived gets the destination's
 //! arrow in its place, which asks nothing. An arrow that is ended before its time plays its death (165).
 //!
+//! **A unit's** (`FUN_14047ea60`, [`Units::show_unit_hint_arrow`]) points to the unit as the explorer's does: with that model
+//! from more than 8 m away, else with the destination's. Each unit has one of its own (`unit + 0x3798`), which another for
+//! the same unit replaces and the unit's death or end takes away. **PROVISIONAL**: the arrow is always the first model for
+//! a unit `FUN_14047ee80` says something of, which was not read, nor what each asks its owner per frame
+//! (`FUN_14047ebd0`, `FUN_14047ee40`): here they follow the unit until they have played.
+//!
 //! The nav point's (`FUN_1403aa1e0`) ends with the nav point and gives way to the destination's the same way.
 //!
 //! **The places' arrows** ([`PlaceArrow`]) are those of a path mission (`FUN_14056f370`), its slot (`FUN_140571400`), a
@@ -77,6 +83,8 @@ struct PlaceArrow {
     location: u32,
     model: NavArrow,
 }
+/// How far from the player (squared, on the ground) a unit's arrow changes its model.
+const UNIT_ARROW_NEAR: f32 = 64.0;
 
 /// The arrows' numbers.
 #[derive(Debug, Clone, Default)]
@@ -85,6 +93,8 @@ pub struct HintArrows {
     quest: u64,
     nav_point: u64,
     places: Vec<PlaceArrow>,
+    /// Each unit's: the unit, its number and its model.
+    units: Vec<(u32, u64, NavArrow)>,
     /// The ones the host was told of last.
     told: Vec<u64>,
 }
@@ -116,6 +126,7 @@ impl Units {
         let (quest, nav_point) = {
             let mut a = self.hint_arrows.borrow_mut();
             a.places.retain(|p| p.key != key);
+            a.units.retain(|u| u.1 != key);
             (a.quest, a.nav_point)
         };
         if key == quest {
@@ -150,6 +161,12 @@ impl Units {
         if let Some(model) = world.nav_arrow {
             views.push((HintArrowView { key: nav_key, model, target: world.nav_point.0 }, 0.0));
         }
+        let alive = |unit: u32| self.get(unit).filter(|u| !u.dead).and_then(|_| self.unit_position(unit));
+        self.hint_arrows.borrow_mut().units.retain(|&(unit, key, model)| {
+            let at = alive(unit);
+            views.extend(at.map(|target| (HintArrowView { key, model, target }, 0.0)));
+            at.is_some()
+        });
         let keys: Vec<u64> = views.iter().map(|(v, _)| v.key).collect();
         let told = std::mem::replace(&mut self.hint_arrows.borrow_mut().told, keys.clone());
         if told.iter().any(|k| !keys.contains(k)) {
@@ -157,13 +174,29 @@ impl Units {
         }
         if self.hint_arrow_distance.get() {
             let [px, py, pz] = self.player_position.get();
-            for (v, radius) in views.iter().filter(|(v, _)| v.model == NavArrow::Explorer) {
+            for (v, radius) in views.iter().filter(|(v, _)| v.model != NavArrow::Destination) {
                 let [dx, dy, dz] = [v.target[0] - px, v.target[1] - py - ARROW_HEIGHT, v.target[2] - pz];
                 let left = ((dx * dx + dy * dy + dz * dz).sqrt() - radius).max(0.0);
                 self.fire("HintArrowDistanceUpdate", vec![EventArg::Float(left.into())]);
             }
         }
         views.into_iter().map(|(v, _)| v).collect()
+    }
+
+    /// `Unit:ShowHintArrow` (`FUN_14047ea60`, module docs); nothing without a player.
+    pub(crate) fn show_unit_hint_arrow(&self, unit: u32) {
+        let Some(at) = self.player().and_then(|_| self.unit_position(unit)) else { return };
+        let here = self.player_position.get();
+        let far = (at[0] - here[0]).powi(2) + (at[2] - here[2]).powi(2) > UNIT_ARROW_NEAR;
+        let mut a = self.hint_arrows.borrow_mut();
+        a.last += 1;
+        let key = a.last;
+        a.units.retain(|u| u.0 != unit);
+        a.units.push((unit, key, if far { NavArrow::Explorer } else { NavArrow::NearUnit }));
+    }
+
+    pub(crate) fn clear_unit_hint_arrows(&self) {
+        self.hint_arrows.borrow_mut().units.clear();
     }
 
     /// `FUN_140553da0`, `FUN_140553fd0`.

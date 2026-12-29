@@ -19,7 +19,7 @@
     "unreversed_with_world_or_lua_leads": 51,
     "unreversed_other": 91,
     "topic_docs_count": 20,
-    "rules_docs_count": 94,
+    "rules_docs_count": 95,
     "lua_bindings": {
       "total_bindings": 3492,
       "distinct_names": 2898,

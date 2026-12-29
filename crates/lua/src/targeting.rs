@@ -23,6 +23,7 @@ use openstar_rules::cast::method;
 
 use crate::activation::{FLAG_CHAIR, NONE, UI_FLAG_UNTARGETABLE};
 use crate::keybinding::*;
+use crate::ui_event::EventArg;
 use crate::unit::{ClientRequest, Units};
 
 /// `InputAction.tbl` ids of the targeting actions.
@@ -432,9 +433,9 @@ impl Units {
 
     /// Select (`FUN_1404d8db0`). With no unit under the mouse the target is cleared unless `player.stickyTargeting`
     /// is set; over a unit it becomes the target unless a held button turns the camera
-    /// ([`TargetingSettings::mouse_turning`]); in automatic mouse mode it always does. **PROVISIONAL**: the world click
-    /// that follows a click on nothing (`GameClickSky` or the world listeners at `world + 0x7520` with the point
-    /// hit) is not made.
+    /// ([`TargetingSettings::mouse_turning`]); in automatic mouse mode it always does. The world's listeners (`world +
+    /// 0x7520`) are told either way, with `GameClickUnit(unit)`, nil for none. A click on nothing then goes to the world
+    /// ([`Units::world_clicked`]).
     pub fn select(&self, sticky_targeting: bool, mouse_turning: bool, automatic_mouse_mode: bool) {
         let over = self.mouse_over();
         if over == 0 {
@@ -444,6 +445,20 @@ impl Units {
         } else if !mouse_turning || automatic_mouse_mode {
             self.target_unit(over);
         }
+        self.fire("GameClickUnit", vec![self.unit_arg(over)]);
+    }
+
+    /// Whether a click is the world's: there is no unit under the mouse and no trade open.
+    pub fn clicks_world(&self) -> bool {
+        self.mouse_over() == 0 && self.trade.borrow().is_none()
+    }
+
+    /// A click on nothing met the world at `at`: `GameClickWorld(vPosition)`, or `GameClickSky()` for none.
+    /// **PROVISIONAL**: `GameClickProp(idProp)` (`0x140511f2f`), for a prop, is not fired, as props are not picked.
+    pub fn world_clicked(&self, at: Option<[f32; 3]>) {
+        let Some([x, y, z]) = at else { return self.fire("GameClickSky", Vec::new()) };
+        let place = [("x", x), ("y", y), ("z", z)].map(|(k, v)| (k, EventArg::Float(v.into())));
+        self.fire("GameClickWorld", vec![EventArg::Table(place.to_vec())]);
     }
 
     /// Whether the player is there and alive (`unit + 0x250` 0). **PROVISIONAL**: `world + 0x6748`, which the clicks

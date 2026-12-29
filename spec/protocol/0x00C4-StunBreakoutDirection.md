@@ -18,7 +18,7 @@ Resets `world + 0x6388..0x63ab` and stores the required stun-breakout direction 
 |---|---|---|---|---|
 | 0 | 8 | u8 | `direction_mask` | Required breakout direction bitmask: `1` Forward, `2` Backward, `4` Left, `8` Right (`0` disables the sender) |
 
-Read from the code: the dispatcher resets and stores the mask at `0x1403f0fbf–0x1403f0fe8`. The controller at `0x1403a8329` passes it through as the Lua event argument. `Unit.CodeEnumCCStateStunVictimGameplay` is registered at `0x1406485f0–0x140648710`; `CrowdControlGameplay.lua` checks for equality with one direction and dismisses its prompt for an unrecognized value. A zero mask leaves the sender inactive.
+Read from the code: the dispatcher resets and stores the mask at `0x1403f0fbf–0x1403f0fe8`. The controller at `0x1403a8329` passes it through as the Lua event argument. `Unit.CodeEnumCCStateStunVictimGameplay` is registered at `0x1406485f0–0x140648710`; `CrowdControlGameplay.lua` checks for equality with one direction and dismisses its prompt for an unrecognized value. A zero mask leaves the sender inactive. How the taps are counted is in [../rules/stun-breakout.md](../rules/stun-breakout.md).
 
 ## Second-reading verification
 

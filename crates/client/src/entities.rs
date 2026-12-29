@@ -1631,6 +1631,11 @@ impl Entities {
         self.units.iter().filter_map(|(&unit, e)| Some((unit, e.position?, e.creature_id)))
     }
 
+    /// The way each of them faces.
+    pub fn yaws(&self) -> impl Iterator<Item = (u32, f32)> + '_ {
+        self.units.iter().map(|(&unit, e)| (unit, e.yaw))
+    }
+
     /// Take `unit` for the player, wearing `gear`, in a world with no server to register it.
     pub fn stand_in(&mut self, unit: u32, gear: impl IntoIterator<Item = Visual>) {
         self.player = Some(unit);

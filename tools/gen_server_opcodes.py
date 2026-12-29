@@ -46,6 +46,9 @@ DONE = {
     0x063B,  # ClientOptionValue: player.moveSpeed after each 0x00F1 and on a change
     0x00DE,  # Dash (the dash keys and a double-tapped move key / headless `dash`)
     0x015C,  # KnockdownBreak (the same keys, knocked down)
+    0x00C3,  # StunBreakoutInput (the Stun Breakout keys while stunned)
+    0x0552,  # InspectUnitRequest (Unit:Inspect)
+    0x0184,  # ItemFromSupplySatchel (Item:TakeFromSupplySatchel)
     0x017E,  # Sprint (the sprint key in combat / headless `sprint`)
     0x009A,  # CastAbilitySlot (headless `cast`)
     0x04DB,  # AbilityButton (headless `press`)

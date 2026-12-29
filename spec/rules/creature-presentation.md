@@ -410,7 +410,7 @@ Three distinct scale layers combine in `FUN_14047a940` and `FUN_1405b5070`:
 
 - **`Unit:GetRank()` (`FUN_1406569f0` / `FUN_14045ba60`)**: for `1 <= difficultyId <= 24`, returns `(difficultyId - 1) % 6` (or `5` if `> 24`):
   - `0 = Fodder`, `1 = Minion`, `2 = Standard`, `3 = Champion`, `4 = Superior`, `5 = Elite` (`Unit.CodeEnumRank`) `[code][lua]`.
-- **`Unit:GetEliteness()` (`FUN_140656960`)**: returns `clamp(floor((difficultyId - 1) / 6), 0, 3)`:
+- **`Unit:GetEliteness()` (`FUN_140656960`)**: returns the record's `+0x2c`, which `FUN_1404852b0` sets to `clamp(floor((difficultyId - 1) / 6), 0, 3)` for a row with a `creature2DifficultyId` and leaves at 0 for one without:
   - `0 = Solo` (`ID 1..6`, `groupValue = 0`), `1 = Group` (`ID 7..12`, `groupValue = 5`), `2 = SmallRaid` (`ID 13..18`, `groupValue = 20`), `3 = LargeRaid` (`ID 19..24`, `groupValue = 40`) `[code][table][lua]`.
 - **`Unit:GetGroupValue()` (`FUN_140656a80`)**: returns `Creature2Difficulty.groupValue` (`+0x14`: `0`, `5`, `20`, or `40`), displayed as the `"5+"` / `"20+"` / `"40+"` badge on `TargetFrame.lua` and `Nameplates.lua` `[code][table][lua]`.
 - **`Unit:GetCreatureRisk()` (`FUN_140654ff0`)**: maps `Rank` `0..1 -> 1` (Low), `2..3 -> 2` (Medium), `4..5 -> 3` (High) `[code]`.
@@ -423,7 +423,8 @@ Three distinct scale layers combine in `FUN_14047a940` and `FUN_1405b5070`:
 1. **Con Differential & Color (`FUN_1404ccce0`, `FUN_1404cd230`) `[code][table]`**:
    - For dynamic units (`(unit.displayFlags & 0x08) == 0`), computes:
      $$\Delta L = \text{clamp}\big((L_{\text{target,eff}} - L_{\text{viewer,eff}}) + (\text{includeRank} \;?\; \text{Rank}(u) : 0),\; \text{GF 780 } (-7),\; \text{GF 781 } (+7)\big)$$
-   - If `(target.displayFlags & 0x08) != 0` (Static Con), uses `GF 717` (`0` vs players) or `GF 719` (`0` vs NPCs) `[code][table]`.
+   - The flag is `unit + 0x24` (0x0889 `flags_24`) `& 0x08`. With it on the target alone the result is `GF 717` (`0x2cd`, when either is a player) or `GF 719` (`0x2cf`); on the viewer alone the same negated; on both 0 `[code][table]`.
+   - 0 when either unit is unknown or both are players or ghosts. `Unit:GetConValue(other)` (`FUN_140654b50`) asks from the unit to `other` with the rank counted in, `nil` unless both are known `[code]`.
    - **`Unit:GetLevelDifferential(other)` (`FUN_140654a90`) does not return a band**: it calls the level-differential table's (`DAT_140c65a10`, vtable `0x140b68f28`: `+0x08` the loader `FUN_1404ccce0`, `+0x10` the band lookup `0x1404cd1b0`, `+0x18` `0x1404cd220`) slot `+0x18` with the two effective levels, which returns `other - self`; `nil` unless both are known units `[code]`.
    - `LevelDifferentialAttribute.tbl` maps $\Delta L$ to 9 Con bands (`0x1404cd1b0`: $\Delta L$ clamped to the table's range, then the row keyed by its `+0x08` column; 1 when none):
      - `<= -4`: `1` Grey (`ff7d7d7d`, trivial)
@@ -460,6 +461,7 @@ Three distinct scale layers combine in `FUN_14047a940` and `FUN_1405b5070`:
   - **Hostile (`0`)**: `DispositionHostile` (red, `(1.0, 0.0, 0.0, 1.0)` at `0x140c46b90`) — or **tapped / unclaimed grey** (`kcrDefaultTaggedColor` in `Nameplates.lua:653`, `spr_TargetFrame_FrameTapped` in `TargetFrame.lua:613`, `(0.66, 0.66, 0.66, 1.0)` at `0x140c47010` in `FUN_14045bac0`) when `IsTagged() && !IsTaggedByMe() && !IsSoftKill()` (equivalently `FUN_14045bd30(unit) != 0 && FUN_140482450(unit) != 0`) `[code][lua]`.
   - **Neutral (`1`)**: `DispositionNeutral` (yellow, `(1.0, 1.0, 0.0, 1.0)` at `0x140c46a10`) `[code][lua]`.
   - **Friendly (`2`)**: `DispositionParty` (`(0.50, 0.80, 1.0, 1.0)` at `0x140c47190`), `DispositionGuildmate`, `DispositionFriendly` (PvP-flagged player), or `DispositionFriendlyUnflagged` (`(0.0, 1.0, 0.0, 1.0)` at `0x140c46ad0`); dead units use `(0.33, 0.33, 0.33, 1.0)` (`0x140c46c50`) `[code][lua]`.
+  - `FUN_14045bac0` in order `[code]`: of `unit_kind` 0, a dead unit's grey, hostile when tagged by the player or the group, tapped grey; then by `FUN_14045a950(player, unit)`: 0 hostile; 1 hostile when `unit + 0x108` is the player, else neutral; 2 party when the group manager has the unit's identity (`FUN_140605340`), else friendly; anything else, or no player, neutral. Each colour is the entry of an array for the preset in use (`DAT_140c63750`); those above are the first entries.
   - **3D Ground Selection / Mouseover Ring (`FUN_1403a2060`)**: plays `ModelSequence` **`1225`** (`UI_Select_Aggressive_Birth`), **`1227`** (`UI_Select_Neutral_Birth`), or **`1226`** (`UI_Select_Friendly_Birth`) scaled to $R_{\text{hit}}(u)$ `[code][table]`.
 - **Tagging, `CUnit::IsHardKill` (`FUN_14045bd30`), and Lua `Unit:IsSoftKill` (`FUN_140661420`) `[code][table][lua]`**:
   - **`CUnit` Tag State Fields & All S2C Writers (`FUN_14045bcd0`, `FUN_1403df570`, `FUN_1403dffa0`) `[code]`**:

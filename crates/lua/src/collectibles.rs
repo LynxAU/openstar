@@ -70,12 +70,18 @@
 use std::collections::{BTreeMap, HashMap};
 
 use mlua::{IntoLuaMulti, Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
-use openstar_wire::{PetCustomizationSnapshot, PetCustomizationUpdate};
+use openstar_wire::{PetCustomizationFailed, PetCustomizationSnapshot, PetCustomizationUpdate};
 
 use crate::buff::LuaSpell;
 use crate::module::ApiModule;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
+use crate::weasel::Arg;
+
+/// Texts "You added $1n to your Collectibles." and "Server", and the channel 0x0129's line goes to.
+pub const MOUNT_ADDED_TEXT: u32 = 0xb78d1;
+pub const SERVER_TEXT: u32 = 0x12dd;
+const SYSTEM_CHANNEL: u32 = 2;
 
 /// `Spell.CodeEnumSpellTag`: a rental mount.
 const TAG_RENTAL: u32 = 9;
@@ -486,6 +492,30 @@ impl Units {
     pub fn with_mounts(mut self, mounts: MountData) -> Units {
         self.mounts = mounts;
         self
+    }
+
+    /// 0x068B (`FUN_14042a1a0`): `PetCustomizationFailed(eReason, { ePetType, idPet, nFlairSlotIndex, [pcFlair] })`.
+    pub(crate) fn pet_customization_failed(&self, m: &PetCustomizationFailed) {
+        let mut info = vec![
+            ("ePetType", EventArg::Int(m.pet_type.into())),
+            ("idPet", EventArg::Int(m.pet_id.into())),
+            ("nFlairSlotIndex", EventArg::Int(m.flair_slot_index.into())),
+        ];
+        let flair = u32::from(m.flair_id);
+        if self.pet_flairs.rows.contains_key(&flair) {
+            info.push(("pcFlair", EventArg::PetFlair(flair)));
+        }
+        self.fire("PetCustomizationFailed", vec![EventArg::Int(m.result.into()), EventArg::Table(info)]);
+    }
+
+    /// 0x0129 (`FUN_1403a9340`): a system line that says what was added, from "Server", and `MountUnlocked(nSpellId)`, at
+    /// which the Mount Customization addon lists the mounts anew.
+    pub(crate) fn mount_unlocked(&self, spell4_id: u32) {
+        let text = |id: u32| self.ui_texts.get(&id).cloned().unwrap_or_default();
+        let name = Arg { keys: vec!["name".into()], ..Arg::text(self.spell_name(spell4_id)) };
+        let line = crate::weasel::format(&text(MOUNT_ADDED_TEXT), &[name], None);
+        self.system_line(SYSTEM_CHANNEL, 0, line.encode_utf16().collect(), text(SERVER_TEXT));
+        self.fire("MountUnlocked", vec![EventArg::Int(spell4_id.into())]);
     }
 
     /// Sets `PetFlair.tbl`.

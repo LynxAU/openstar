@@ -236,6 +236,8 @@ pub struct CatalystRow {
     pub tier: u32,
     /// `tradeskillCatalystEnum00..04` (`+0x0c`).
     pub kinds: [u32; 5],
+    /// `value00..04` (`+0x20`), one to each of those.
+    pub values: [f32; 5],
 }
 
 impl TradeskillTables {

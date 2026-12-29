@@ -579,8 +579,6 @@ fn row_and_inactive_getters() {
         eval(&rt, "return Q[103]:CanAbandon(), Q[106]:IsMentioned(), Q[106]:IsInactive(), Q[106]:IsIgnored(), Q[103]:IsInactive()"),
         ["Boolean(false)", "Boolean(true)", "Boolean(true)", "Boolean(false)", "Boolean(false)"]
     );
-    let err = rt.eval("t", "return Q[103]:GetGroup()").unwrap_err().to_string();
-    assert!(err.contains("Quest:GetGroup is not implemented"), "{err}");
 }
 
 /// `Quest:GetRewardData` as `"choices | fixed"`, each entry `idReward:eType:...`.
@@ -703,6 +701,9 @@ fn context_spells_answer_get_spell_and_a_group_lets_a_quest_be_shared() {
     let (rt, units) = runtime_with(d);
     // 100 Accepted, 101 Accepted, 102 Achieved.
     init(&units, &[], &[], vec![active(100, 1, 0), active(101, 1, 0), active(102, 2, 0)]);
+    // 0x0176 does nothing without a player.
+    units.insert(1, openstar_lua::UnitState::default());
+    units.set_player(Some(1));
     let shortcut = |spell4_id, owner_type, owner_id, add| {
         units.apply(&AnyMessage::ContextSpellShortcut(ContextSpellShortcut { spell4_id, owner_type, owner_id, add }));
     };

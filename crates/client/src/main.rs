@@ -78,6 +78,7 @@ mod unit_sound;
 mod unit_track;
 mod unit_effects;
 mod unit_marks;
+mod unit_tables;
 mod units;
 mod user_data;
 mod video;
@@ -1082,6 +1083,10 @@ impl App {
                 if let Some(game) = &self.game {
                     // The frame's mouse clicks on the action bar act at this time.
                     game.units.set_action_bar_time(self.world_input.now_ms());
+                    // The attachment points the addons asked for, before they ask again.
+                    if let Some(stage) = &stage {
+                        game.units.place_points(|unit, id| stage.point(unit, id));
+                    }
                 }
                 self.lua.frame(screen.0, screen.1, view, stage.as_ref().map(|s| s as &dyn FloaterStage));
                 for request in self.lua.take_sounds() {
@@ -2440,6 +2445,7 @@ fn world_action(
         openstar_lua::loot::ACTION_VACUUM_LOOT if ev.down => {
             game.units.vacuum_loot();
         }
+        200..=203 => game.units.stun_breakout_key(ev.action, ev.down),
         play::ACTION_TOGGLE_WALK => play::toggle_walk(lua.cvars()),
         play::ACTION_TOGGLE_WEAPONS => session.toggle_weapon(&game.units),
         openstar_lua::input_dispatch::ACTION_ESCAPE => lua.escape(ev.down),
@@ -2462,6 +2468,9 @@ fn target_action(
     let outcome = match action {
         TargetAction::Select => {
             units.select(settings.sticky_targeting, settings.mouse_turning(input), session.auto_looking());
+            if units.clicks_world() {
+                units.world_clicked(session.world_under_cursor());
+            }
             ClickOutcome::Done
         }
         TargetAction::MouseInteract => units.mouse_interact(),

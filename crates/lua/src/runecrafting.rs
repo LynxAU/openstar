@@ -680,6 +680,8 @@ fn rune_target(u: &Units, d: &ItemData, v: &Value) -> Option<RuneTarget> {
             (Some(i), i.item_id)
         }
         LuaItem::Data(id) | LuaItem::Stack(id, _) => (None, id),
+        // Another's item: its row alone.
+        LuaItem::Inspected(guid) => (None, u.inspected_item(guid)?.item_id),
     };
     let def = d.items.get(&id)?.clone();
     let layout = RuneLayout::unpack(instance.map_or(0, |i| i.rune_layout));

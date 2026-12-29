@@ -81,6 +81,11 @@ impl ClassInnate {
 }
 
 impl Units {
+    /// The mechanic of the player's class, `None` without a class record.
+    pub(crate) fn player_mechanic(&self) -> Option<u32> {
+        self.player_innate().map(|i| i.mechanic)
+    }
+
     /// The local player's innate record, when there is one (a player whose class has innates).
     fn player_innate(&self) -> Option<&ClassInnate> {
         let class = self.get(self.player()?)?.class_id;

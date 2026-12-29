@@ -95,7 +95,10 @@ impl Units {
             }
             // FUN_1403dede0.
             AnyMessage::UnitDisplayFlags(m) => {
-                self.update(m.unit_id, |u| set_ui_flags(u, m.flags_28));
+                self.update(m.unit_id, |u| {
+                    set_ui_flags(u, m.flags_28);
+                    u.flags = Some(m.flags_24);
+                });
                 if m.flags_28 & UI_FLAG_UNTARGETABLE != 0 && m.unit_id != 0 && self.player_target() == m.unit_id {
                     self.target_unit(0);
                 }
@@ -190,6 +193,11 @@ impl Units {
                     self.generic_error(m.error.into());
                 }
             }
+            AnyMessage::StunBreakoutDirection(m) => self.stun_breakout_direction(m.required_mask),
+            AnyMessage::InspectUnitResponse(m) => self.unit_inspected(m),
+            AnyMessage::UnitEvaded(m) => self.unit_evaded(m),
+            AnyMessage::MountUnlocked(m) => self.mount_unlocked(m.spell_id),
+            AnyMessage::ElderPointsLimitReached(_) => self.elder_points_limit_reached(),
             AnyMessage::TutorialPopup(m) => self.show_tutorial(m.tutorial_page_id),
             AnyMessage::DialogStart(m) => self.dialog_start(m),
             AnyMessage::DialogEnd(_) => self.dialog_ended(),
@@ -210,6 +218,7 @@ impl Units {
             AnyMessage::ScanBotState(m) => self.scan_bot_state(m),
             AnyMessage::PetCustomizationSnapshot(m) => self.pet_customization_snapshot(m),
             AnyMessage::PetCustomizationUpdate(m) => self.pet_customization_update(m),
+            AnyMessage::PetCustomizationFailed(m) => self.pet_customization_failed(m),
             AnyMessage::PetFlairUnlocked(m) => self.pet_flair_unlocked(u32::from(m.flair_id)),
             AnyMessage::PetFlairCleared(_) => self.pet_flairs_cleared(),
             AnyMessage::P2PTradeInvite(m) => self.trade_invite(m.initiator_unit_id),
@@ -440,7 +449,13 @@ impl Units {
             other if self.apply_entitlement(other, true) => {}
             other if self.apply_unlocks(other) => {}
             other if self.apply_spell_threshold(other) => {}
-            other => return self.apply_spell(other),
+            other => {
+                let taken = self.apply_spell(other);
+                if taken {
+                    self.note_worn_effects();
+                }
+                return taken;
+            }
         }
         true
     }
@@ -517,16 +532,30 @@ impl Units {
 impl Units {
     /// `FUN_1403d9a60`: sets a stat of 0x0938 / 0x0935 and fires what the client fires for its own player:
     /// `SprintEnergyUpdated` (stat 2) and `DashEnergyUpdated` (stat 9) with the amount and its maximum, and
-    /// `UI_EffectiveLevelChanged` with the scaled level (all in `FUN_140429cb0`), and `PlayerLevelChange`
-    /// ([`Units::level_changed`]).
+    /// `UI_LevelChanged` or `UI_EffectiveLevelChanged` with the level or the scaled one (all in `FUN_140429cb0`), and
+    /// `PlayerLevelChange` ([`Units::level_changed`]). Either level tells `UnitLevelChanged(unit)` of any unit
+    /// (`FUN_14045ffd0`, `FUN_140460070`), the player's own after a `StanceChanged`.
     fn stat_changed(&self, id: u32, s: u8, int: u32, float: f32) {
         let mut old_level = 0;
         let known = self.update(id, |u| {
             old_level = u.level;
             set_stat(u, s, int, float);
         });
-        if !known || Some(id) != self.player() {
+        if !known {
             return;
+        }
+        let is_level = matches!(s, stat::LEVEL | stat::SCALED_LEVEL);
+        if Some(id) != self.player() {
+            if is_level {
+                self.fire("UnitLevelChanged", vec![EventArg::Unit(id)]);
+            }
+            return;
+        }
+        if s == stat::LEVEL && self.player_mechanic().is_some() {
+            self.fire("StanceChanged", Vec::new());
+        }
+        if is_level {
+            self.fire("UnitLevelChanged", vec![EventArg::Unit(id)]);
         }
         let energy = |i: usize| {
             let (now, max) =
@@ -537,7 +566,10 @@ impl Units {
             2 => self.fire("SprintEnergyUpdated", energy(0)),
             9 => self.fire("DashEnergyUpdated", energy(7)),
             stat::SCALED_LEVEL => self.fire("UI_EffectiveLevelChanged", vec![EventArg::Int(int.into())]),
-            stat::LEVEL => self.level_changed(old_level, int),
+            stat::LEVEL => {
+                self.fire("UI_LevelChanged", vec![EventArg::Int(int.into())]);
+                self.level_changed(old_level, int);
+            }
             // `FUN_140466490`: the server says how much is left, and the client's own most is 100 (vtable `+0x60`).
             stat::BREATH => self.fire("BreathChanged", vec![EventArg::Int(float as i64), EventArg::Float(100.0)]),
             _ => {}
@@ -659,8 +691,9 @@ fn register_stats(u: &mut UnitState, m: &RegisterWorldUnit) {
             stat::ABSORPTION => u.absorption = int,
             s @ 23..=25 => u.resources[usize::from(s - 15)] = float,
             stat::SHEATHED => u.told_sheathed(int != 0),
-            // 13 (current posture only), 14 (a timer), 19 (`unit + 0x44`): not kept.
-            13 | 14 | 19 => {}
+            stat::BREATH => u.breath = Some(float),
+            // 13 (current posture only), 14 (a timer): not kept.
+            13 | 14 => {}
             s => log::debug!("RegisterWorldUnit {}: stat {s} not handled by the client", m.unit_id),
         }
     }
@@ -690,7 +723,9 @@ fn set_stat(u: &mut UnitState, s: u8, int: u32, float: f32) {
         stat::HEALING_ABSORPTION => u.healing_absorption = int,
         // FUN_140470650(unit, value, 0).
         stat::SHEATHED => u.told_sheathed(int != 0),
-        // 17 (`unit + 0x138`), 19 (breath, vtable + 0x68) and the rest: not kept.
+        // vtable + 0x68 (`unit + 0x44`).
+        stat::BREATH => u.breath = Some(float),
+        // 17 (`unit + 0x138`) and the rest: not kept.
         _ => {}
     }
 }

@@ -357,7 +357,7 @@ impl UnitMarks {
                 None => (false, Run { once: true, ..self.start(v.model.model(), 0) }),
             };
             let world = match v.model {
-                NavArrow::Explorer => {
+                NavArrow::Explorer | NavArrow::NearUnit => {
                     let at = player + Vec3::Y * ARROW_HEIGHT;
                     arrow_world(at, Vec3::from_array(v.target))
                 }

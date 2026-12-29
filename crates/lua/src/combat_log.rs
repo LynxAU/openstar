@@ -309,6 +309,21 @@ impl Units {
         self.log_unit(24, "CombatLogStealth", unit, vec![("bExiting", EventArg::Bool(exiting))]);
     }
 
+    /// A kill streak the client logs itself (`FUN_1403c7ac0`), as 0x0247's kind 20 does.
+    pub(crate) fn log_kill_streak(&self, stat_type: u8, streak: i32) {
+        let Some(player) = self.player() else { return };
+        self.log_unit(20, "CombatLogKillStreak", player, vec![
+            ("eStatType", int(stat_type)),
+            ("nStreakAmount", EventArg::Int(streak.into())),
+        ]);
+    }
+
+    /// Kind 34, which only 0x00EE makes (`FUN_140610530`): `{ unitCaster, [unitCasterOwner] }` of the local player.
+    pub(crate) fn log_elder_points_limit(&self) {
+        let Some(player) = self.player() else { return };
+        self.log_unit(34, "CombatLogElderPointsLimitReached", player, Vec::new());
+    }
+
     /// `FUN_1403c2ee0`: whether the options let a kind through for `unit`.
     fn log_gate(&self, kind: u8, unit: u32) -> bool {
         let Some(player) = self.player() else { return false };

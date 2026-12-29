@@ -67,7 +67,7 @@ fn tables() -> CraftingTables {
     ]);
     let additive = |tier, vector| AdditiveRow { tradeskill: TECHNOLOGIST, tier, vector, radius: 0.4 };
     t.additives = HashMap::from([(5, additive(1, (0.0, 1.0))), (6, additive(1, (-1.0, 0.0)))]);
-    let catalyst = |kind| CatalystRow { tradeskill: 0, tier: 1, kinds: [kind, 0, 0, 0, 0] };
+    let catalyst = |kind| CatalystRow { tradeskill: 0, tier: 1, kinds: [kind, 0, 0, 0, 0], ..Default::default() };
     t.catalysts = HashMap::from([(5, catalyst(12)), (6, catalyst(4))]);
     let mut out = CraftingTables { tradeskill: t, ..CraftingTables::default() };
     let property = |id, group_mask| RuneProperty { id, flags: 0x254, group_mask, ..RuneProperty::default() };
