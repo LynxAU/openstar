@@ -16,9 +16,6 @@ use crate::unit::{units, LuaUnit, Units};
 
 /// `Class.tbl`'s resource columns (`vitalEnumResource00`..`07`).
 pub const CLASS_RESOURCES: usize = 8;
-/// The text ids a Warrior (class 1, vtable `0x140b6e570`, `FUN_1405e7cd0`) and an Engineer (class 2, `0x140b6e3d0`,
-/// `FUN_1405e7cf0`) name their resources 0 and 1 with, in place of their `Class.tbl` columns.
-const FIXED_RESOURCE_TEXTS: [(u32, [u32; 2]); 2] = [(1, [0x109c, 0x80f2]), (2, [0x109c, 0x80f3])];
 
 /// The class resource a vital is (`FUN_1406621f0`). Vitals 27 to 29 are resources 8 to 10, past the columns: the
 /// client reads the `localizedTextIdResourceAlert` ids there, which are no vital, so they keep their own names.
@@ -31,23 +28,19 @@ pub(crate) fn vital_resource(vital: u32) -> Option<usize> {
     }
 }
 
-/// The vitals each class names itself, by class and vital: `resources` are the `Class.tbl` rows' resource columns,
-/// `names` the vitals' own names and `text` the language file. A class resource object (`world + 0x6d90`, vtable
-/// `+0x48`) gives the name of the `Vital.tbl` row its class's column holds (`FUN_1405e7770`).
+/// The vitals each class names itself, by class and vital: `resources` are the `Class.tbl` rows' resource columns and
+/// `names` the vitals' own names. A class resource object (`world + 0x6d90`, vtable
+/// `+0x48`) gives the name of the `Vital.tbl` row its class's column holds (`FUN_1405e7770`); a Warrior and an Engineer
+/// too, whose objects have a function of their own there (checked against the real client on 2026-12-29).
 pub fn class_vital_names(
     resources: &HashMap<u32, [u32; CLASS_RESOURCES]>,
     names: &BTreeMap<u32, String>,
-    text: &dyn Fn(u32) -> String,
 ) -> HashMap<u32, BTreeMap<u32, String>> {
-    let class_names = |class: u32, row: &[u32; CLASS_RESOURCES]| {
-        let fixed = FIXED_RESOURCE_TEXTS.iter().find(|(c, _)| *c == class);
-        let name = |resource: usize| match fixed {
-            Some((_, texts)) => texts.get(resource).map(|&id| text(id)),
-            None => names.get(row.get(resource)?).cloned(),
-        };
+    let class_names = |row: &[u32; CLASS_RESOURCES]| {
+        let name = |resource: usize| names.get(row.get(resource)?).cloned();
         names.keys().filter_map(|&vital| Some((vital, name(vital_resource(vital)?)?))).collect()
     };
-    resources.iter().map(|(&class, row)| (class, class_names(class, row))).collect()
+    resources.iter().map(|(&class, row)| (class, class_names(row))).collect()
 }
 
 impl Units {

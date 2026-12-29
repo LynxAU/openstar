@@ -425,7 +425,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 cast_results = cast_result_rows(fs, &text);
                 resource_alerts = class_resource_alerts(fs, &text);
                 vitals = vital_names(fs, &text);
-                class_vitals = openstar_lua::class_vital_names(&class_columns, &vitals, &text);
+                class_vitals = openstar_lua::class_vital_names(&class_columns, &vitals);
                 level_up_unlocks = level_up_unlock_rows(fs, &text, &spells);
                 level_up_unlock_types = level_up_unlock_type_rows(fs, &text);
                 world_zones = world_zone_rows(fs, &text);
