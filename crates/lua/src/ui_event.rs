@@ -446,14 +446,21 @@ impl Units {
 
     /// `FUN_1403a12a0` for 0x07FC: nothing for reasons 0, 2, 3 and 317, without a local player or for a spell the
     /// tables lack; else `SpellCastFailed("iiUUSS")` = message type, reason, the player twice, the row's text and
-    /// the spell's name, when the text is not empty. **PROVISIONAL**: the `SpellCastWithServiceToken` branch
-    /// (reasons 15 / 16 on a service-token spell) and the extra test of reasons 0x43 / 0x45 on the player's state
-    /// (`FUN_14047bfd0`) are not modelled.
+    /// the spell's name, when the text is not empty. A spell on cooldown (reasons 15 and 16) that Service Tokens can pay
+    /// for (`Spell4ServiceTokenCost.tbl`, `FUN_1405a4d90`) fires `SpellCastWithServiceToken(nSpellId)` instead.
+    ///
+    /// **PROVISIONAL**: the client asks for a flag of the spell too (`[0x42] & 0x20000000` of the row at the spell's `+0x70`),
+    /// whose column is not known, and tests the player's state (`FUN_14047bfd0`) for reasons 0x43 and 0x45; neither is
+    /// modelled.
     fn cast_failed(&self, spell4_id: u32, reason: u16) {
         if matches!(reason, 0 | 2 | 3 | 0x13d) {
             return;
         }
         let (Some(player), Some(_)) = (self.player(), self.spells.get(spell4_id)) else { return };
+        if matches!(reason, 15 | 16) && self.spells.service_token_cost(spell4_id) != 0 {
+            self.fire("SpellCastWithServiceToken", vec![EventArg::Int(spell4_id.into())]);
+            return;
+        }
         let Some(row) = self.cast_results.get(&u32::from(reason)) else { return };
         // A cost the caster cannot pay in one of their class's resources (reasons 50..56 and 177, the eighth) is
         // told in the class's own words where it has them (`Class.localizedTextIdResourceAlert00..07`,
