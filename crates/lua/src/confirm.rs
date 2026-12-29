@@ -17,6 +17,8 @@
 //!   `SalvageItemRequested(iData)` or `EquipItemRequested(iData)` on the button.
 //! - `LootItem` (6): a drop's id. The click (`FUN_140516ae0`) sends 0x014F with `confirmed` ([`crate::loot`]) and fires
 //!   `LootItemRequested(nLootId)` on the button.
+//! - `CraftingAbandon` (10), no data: the click (`FUN_14051ba60`) sends 0x084D for the current craft and fires
+//!   `CraftingBotched` on the button.
 //! - `UnlockCostumeItem` (28): the item's place. The click (`FUN_14051f440`) sends 0x090F and fires the event
 //!   `CostumeUnlockResult` ([`crate::costume::unlock_confirmed`]).
 //! - `ForgetCostumeItem` (29): the `Item2` id. The click (`FUN_14051fa40`) sends 0x038B and fires the event
@@ -55,6 +57,8 @@ const CONFIRM_SALVAGE_ITEM: i64 = 4;
 const CONFIRM_EQUIP_ITEM: i64 = 5;
 /// `CodeEnumConfirmButtonType.LootItem`.
 const CONFIRM_LOOT_ITEM: i64 = 6;
+/// `CodeEnumConfirmButtonType.CraftingAbandon`.
+const CONFIRM_CRAFTING_ABANDON: i64 = 10;
 /// `CodeEnumConfirmButtonType.UnlockCostumeItem`.
 const CONFIRM_UNLOCK_COSTUME_ITEM: i64 = 28;
 /// `CodeEnumConfirmButtonType.ForgetCostumeItem`.
@@ -79,6 +83,7 @@ pub(crate) enum ActionData {
     EquipItem(i64, i64),
     /// The drop.
     LootItem(i64),
+    CraftingAbandon,
     /// The item's place.
     UnlockCostumeItem(i64),
     /// The `Item2` id.
@@ -115,6 +120,7 @@ pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, args: MultiVal
         CONFIRM_SALVAGE_ITEM => ActionData::SalvageItem(place(&data)),
         CONFIRM_EQUIP_ITEM => ActionData::EquipItem(place(&data), place(&more)),
         CONFIRM_LOOT_ITEM => ActionData::LootItem(place(&data)),
+        CONFIRM_CRAFTING_ABANDON => ActionData::CraftingAbandon,
         CONFIRM_UNLOCK_COSTUME_ITEM => ActionData::UnlockCostumeItem(place(&data)),
         CONFIRM_FORGET_COSTUME_ITEM => ActionData::ForgetCostumeItem(place(&data)),
         CONFIRM_SAVE_COSTUME_CHANGES => {
@@ -194,6 +200,11 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
         ActionData::LootItem(drop) => {
             if units(lua).is_some_and(|u| u.request_loot(drop as u32, true)) {
                 ui.tree.borrow_mut().push_event("LootItemRequested", id, vec![EventArg::Int(drop)]);
+            }
+        }
+        ActionData::CraftingAbandon => {
+            if units(lua).is_some_and(|u| u.abandon_craft()) {
+                ui.tree.borrow_mut().push_event("CraftingBotched", id, Vec::new());
             }
         }
         ActionData::UnlockCostumeItem(item) => crate::costume::unlock_confirmed(lua, item),

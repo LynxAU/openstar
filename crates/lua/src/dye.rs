@@ -24,7 +24,7 @@ use crate::item::ItemDef;
 use crate::unit::{units, Units};
 
 /// The generic unlock type whose objects are dyes.
-const DYE_UNLOCK_TYPE: i32 = 1;
+pub(crate) const DYE_UNLOCK_TYPE: i32 = 1;
 /// `DyeColorRamp.flags` bit the known list needs.
 const LISTED_FLAG: u32 = 2;
 /// The most items `GetDyeCost` prices.

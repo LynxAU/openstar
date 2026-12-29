@@ -294,6 +294,23 @@ on is `unit + 0x1908`; the rows above it stay as they are. With none it is row 1
 with `unit + 0x1e4` set gets row 0 `Busy` on and in its place. So a dead or hostile NPC offers no quest, a hostile one can still
 be a `QuestKill`, and an NPC in combat offers nothing.
 
+### 1.4 The stations in range (`world + 0x66c8`) `[code]`
+
+`FUN_1405a4850(key)` tells whether a station of a kind is in range, off a map that `FUN_1404824c0` keeps from each unit's
+frame update (`FUN_14045a640`). It reads five of the unit's rows (row `n` at `unit + 0x1910 + 0x48 * n`): the byte `+0x04`
+says that the row is on, `+0x10` is its range, 5 when not positive, and `FUN_1403ad690` compares that with the player's
+distance. The keys are the rows' ids:
+
+| Key | Row | On | Asked by |
+|-----|-----|----|----------|
+| `0x2c` | 44 `CraftingStation` | `unit + 0x2574` | `CraftingLib.IsAtCraftingStation`, crafting |
+| `0x43` | 67 `SharedRealmBank` | `unit + 0x2bec` | not read |
+| `0x4f` | 79 `EngravingStation` | `unit + 0x2f4c` | `CraftingLib.IsAtEngravingStation`, Runecrafting |
+| `0x55` | 85 `ContractBoard` | `unit + 0x30fc` | `ContractsLib.IsAtContractBoard`, `Contract:Accept`, `Contract:Complete` |
+| `0x57` | 87 `MasterCraftsman` | `unit + 0x318c` | `CraftingLib.IsAtMasterCraftsman`, universal schematics |
+
+In Openstar: `Units::at_station` (`crates/lua/src/interaction.rs`), which asks the units instead of keeping the map.
+
 ## 2. The interact target (`world + 0x6720`)
 
 `FUN_140396a00` runs each frame for a living player and ends in `FUN_1403971c0`. A unit qualifies when its row is

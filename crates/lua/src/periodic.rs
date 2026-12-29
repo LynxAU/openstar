@@ -6,7 +6,6 @@
 //! instead of being moved about on every state change; only the completed ones are remembered.
 //!
 //! **PROVISIONAL:** the quests of a group are rolled in `Quest2` ID order, taken to be its table order.
-//! `ContractGoodQualityChanged` is not fired (there is no contract object).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +18,8 @@ use crate::unit::Units;
 const CONTRACT_LIMIT_PROPERTY: u32 = 37;
 /// `contractQualityEnum` 1: only the one 0x0252 names can be taken, and completing it leaves it available.
 const QUALITY_GOOD: u32 = 1;
+/// The qualities the contract board lists from their groups, in this order.
+const LISTED_QUALITIES: [u32; 2] = [2, 3];
 /// `contractQualityEnum` 4: one at a time, and it does not count against the type's limit.
 const QUALITY_SINGLE: u32 = 4;
 /// The contract types the client keeps a slot for.
@@ -295,9 +296,49 @@ impl Units {
         self.fire("QuestPeriodicReset", args);
     }
 
-    /// 0x0252 (`FUN_14048a460`): the good contract of each type.
+    /// The periodic group of a contract, by its own column whether it was rolled or not (`FUN_140489580`).
+    pub(crate) fn contract_group(&self, quest: u32) -> Option<PeriodicGroupRow> {
+        self.quest_data.periodic.group(self.quest_data.quests.get(&quest)?.periodic_group).copied()
+    }
+
+    /// Whether the quest is in its group's completed set (`+0x48`).
+    pub(crate) fn periodic_done(&self, quest: u32) -> bool {
+        self.quest_log.borrow().periodic.done.contains(&quest)
+    }
+
+    /// The contracts of `kind` the board lists (`FUN_140762620`), whatever the player has done with them: the good one
+    /// 0x0252 named for the type, rolled or not, then for the qualities 2 and 3 the draw of their group, in the order
+    /// drawn (`FUN_14048ae40` draws it again). Quality 4 is never listed.
+    pub fn periodic_contracts(&self, kind: u32) -> Vec<u32> {
+        let (stamp, good) = {
+            let log = self.quest_log.borrow();
+            (log.periodic.stamp, log.periodic.good.get(kind as usize).copied())
+        };
+        let data = &self.quest_data;
+        let mut out: Vec<u32> = good.into_iter().collect();
+        for quality in LISTED_QUALITIES {
+            // The table holds one group per type and quality, the last row's.
+            let group = data.periodic.offerable().filter(|g| g.contract_type == kind && g.quality == quality).last();
+            let Some(group) = group else { continue };
+            let mut members: Vec<(u32, u32)> = data
+                .quests
+                .iter()
+                .filter(|(_, r)| r.repeat_period != 0 && r.periodic_group == group.id)
+                .map(|(&id, r)| (id, r.periodic_weight))
+                .collect();
+            members.sort_unstable();
+            out.extend(draw(group.id, stamp, group.offered, &members));
+        }
+        out.retain(|&q| self.quest_known(q));
+        out
+    }
+
+    /// 0x0252 (`FUN_14048a460`): the good contract of each type, then `ContractGoodQualityChanged(contractPvp,
+    /// contractPve)` (`"BB"`). **PROVISIONAL**: nil for a type without one.
     pub(crate) fn contract_good_quality_changed(&self, m: &ContractGoodQualityChanged) {
         self.quest_log.borrow_mut().periodic.good = [m.none_contract_id, m.pvp_contract_id, m.pve_contract_id];
+        let contract = |id: u32| if self.quest_known(id) { EventArg::Contract(id) } else { EventArg::Nil };
+        self.fire("ContractGoodQualityChanged", vec![contract(m.pvp_contract_id), contract(m.pve_contract_id)]);
     }
 }
 

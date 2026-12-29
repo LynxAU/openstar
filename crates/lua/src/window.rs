@@ -1703,7 +1703,9 @@ pub(crate) fn install_apollo(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set(
         "LoadForm",
         lua.create_function(
-            |lua, (source, form, parent, handler): (Value, String, Value, Option<Table>)| {
+            |lua, (source, form, parent, handler): (Value, String, Value, Value)| {
+                // The stock Crafting addon hands `Tooltip.GetItemTooltipForm` its window for itself: that handles nothing.
+                let handler = handler.as_table().cloned();
                 match load_form(lua, source, &form, parent, handler)? {
                     Some(id) => wnd_value(lua, id),
                     None => Ok(Value::Nil),
@@ -2788,7 +2790,9 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     }
     // FUN_1400d80e0: a top-level form in the default stratum, set as the tooltip form.
     for (name, secondary) in [("LoadTooltipForm", false), ("LoadTooltipFormSecondary", true)] {
-        m.add_method(name, move |lua, this, (source, form, handler): (Value, String, Option<Table>)| {
+        m.add_method(name, move |lua, this, (source, form, handler): (Value, String, Value)| {
+            // As `Apollo.LoadForm`'s.
+            let handler = handler.as_table().cloned();
             let Some(id) = load_form(lua, source, &form, Value::Nil, handler)? else {
                 return Ok(Value::Nil);
             };

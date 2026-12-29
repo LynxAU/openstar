@@ -38,16 +38,21 @@
 //! 0xBA77C); 3 would fire `ConfirmPartialUnlock(itemData)`; 4 does nothing. 0x0985 GenericUnlockResult goes
 //! through the same function with no item.
 //!
+//! A dye (type 1) that 0x0982 or 0x0983 unlocks joins a set on the UI manager (`+0x1790`), which a timer empties into
+//! `DyeLearned(idFirst, { idDye, ... })` (`FUN_140426910`, `"iT"`), the dyes in id order. **PROVISIONAL**: that those two
+//! messages, and not the lists at login, fill the set, and only with dyes that were locked.
+//!
 //! **PROVISIONAL**: the item's record is taken to be its own `Item2` row's (`FUN_1404445d0` reads a template
 //! item's, `flags & 0x4000`, from another row); the item instance's record pointer (`item + 0x40`) is taken to be
 //! the one `FUN_1404445d0` builds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::collections::HashMap;
 
 use mlua::{Lua, Table, Value};
 use openstar_wire::{AnyMessage, ConfirmPartialUnlockRequest, ItemLocation};
 
+use crate::dye::DYE_UNLOCK_TYPE;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 
@@ -105,6 +110,8 @@ pub struct GenericUnlocks {
     pub item_sets: HashMap<u32, u32>,
     /// The manager: type -> object -> value.
     pub map: BTreeMap<i32, BTreeMap<u32, UnlockFlags>>,
+    /// The dyes unlocked that `DyeLearned` has yet to tell of.
+    pub learned_dyes: BTreeSet<u32>,
 }
 
 impl GenericUnlocks {
@@ -134,6 +141,7 @@ impl GenericUnlocks {
             sets: sets.into_iter().map(|s| (s.id, s)).collect(),
             item_sets,
             map,
+            learned_dyes: BTreeSet::new(),
         }
     }
 
@@ -224,8 +232,14 @@ impl Units {
         };
         match msg {
             AnyMessage::CharacterGenericUnlockList(m) => set(&m.entry_ids, false),
-            AnyMessage::CharacterGenericUnlockAdded(m) => set(&[u32::from(m.entry_id)], false),
-            AnyMessage::AccountGenericUnlockAdded(m) => set(&m.entry_ids, true),
+            AnyMessage::CharacterGenericUnlockAdded(m) => {
+                self.note_learned_dyes(&[u32::from(m.entry_id)]);
+                set(&[u32::from(m.entry_id)], false);
+            }
+            AnyMessage::AccountGenericUnlockAdded(m) => {
+                self.note_learned_dyes(&m.entry_ids);
+                set(&m.entry_ids, true);
+            }
             AnyMessage::AccountGenericUnlockSnapshot(m) => {
                 for f in self.generic_unlocks.borrow_mut().map.values_mut().flat_map(|m| m.values_mut()) {
                     f.flag4 = false;
@@ -240,6 +254,30 @@ impl Units {
             _ => return false,
         }
         true
+    }
+
+    /// Files the dyes among `ids` that are still locked for `DyeLearned`, and asks for it (module docs).
+    fn note_learned_dyes(&self, ids: &[u32]) {
+        let found = {
+            let mut g = self.generic_unlocks.borrow_mut();
+            let new: Vec<u32> = ids
+                .iter()
+                .filter(|&&id| g.flags_of(id).is_none_or(|f| !f.flag4 && !f.flag8))
+                .filter_map(|id| g.entries.get(id).filter(|e| e.unlock_type == DYE_UNLOCK_TYPE).map(|e| e.unlock_object))
+                .collect();
+            g.learned_dyes.extend(&new);
+            !new.is_empty()
+        };
+        if found {
+            self.request_event(crate::ui_throttle::Throttled::DyeLearned);
+        }
+    }
+
+    /// `DyeLearned`'s arguments, and empties the set (`FUN_140426910`).
+    pub(crate) fn learned_dyes(&self) -> Vec<EventArg> {
+        let dyes = std::mem::take(&mut self.generic_unlocks.borrow_mut().learned_dyes);
+        let ids: Vec<EventArg> = dyes.into_iter().map(|id| EventArg::Int(id.into())).collect();
+        vec![ids.first().cloned().unwrap_or(EventArg::Int(0)), EventArg::List(ids)]
     }
 
     /// `FUN_140452a30(result)` without an item: the floater for results 0..2 (module docs).

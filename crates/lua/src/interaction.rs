@@ -463,6 +463,25 @@ impl Units {
         self.edge_distance(unit).is_some_and(|d| (min <= 0.0 || d >= min) && d <= max)
     }
 
+    /// `FUN_1405a4850`: whether a station of the kind `row` is in range. The client keeps them in a map
+    /// (`world + 0x66c8`), which a unit's frame update (`FUN_14045a640` -> `FUN_1404824c0`) fills from five of the unit's
+    /// activation rows that are on: 44 `CraftingStation`, 67 `SharedRealmBank`, 79 `EngravingStation`, 85
+    /// `ContractBoard` and 87 `MasterCraftsman` (their bytes `+0x2574`, `+0x2bec`, `+0x2f4c`, `+0x30fc` and `+0x318c` are
+    /// `+0x04` of those rows at `unit + 0x1910`), each by its own range (`+0x10`), 5 m without one. Here the units are
+    /// asked instead. **PROVISIONAL**: that a unit out of range leaves the map at once.
+    pub fn at_station(&self, row: u32) -> bool {
+        self.station_unit(row).is_some()
+    }
+
+    /// `FUN_1403a0d20`: the unit that is the station of the kind `row` in range, which the map holds
+    /// ([`Units::at_station`]). **PROVISIONAL**: of several the one with the lowest id; the client has the last one that
+    /// told of itself.
+    pub fn station_unit(&self, row: u32) -> Option<u32> {
+        let kind = crate::activation::ACTIVATION_TABLE.get(row as usize)?;
+        let units: Vec<u32> = self.units.borrow().keys().copied().collect();
+        units.into_iter().filter(|&u| self.activation_on(u, row) && self.in_reach(u, (0.0, kind.reach()))).min()
+    }
+
     /// The cursor's name for the unit under the mouse, `None` for the world's own: its row's, with `Inactive` after it out
     /// of the row's reach (the table's second name, `+0x28`), else the player's class's attack cursor over a unit
     /// they would attack.

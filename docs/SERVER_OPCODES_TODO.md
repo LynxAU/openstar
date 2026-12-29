@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 272 implemented, 7 partial, 107 to do (of 386 client → server opcodes; 343 have a spec file).
+**Coverage:** 279 implemented, 7 partial, 100 to do (of 386 client → server opcodes; 343 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -109,7 +109,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0802` | CancelBuff | `C2S` | `derived` | [`0x0802-CancelBuff.md`](../spec/protocol/0x0802-CancelBuff.md) |
 | [x] | `0x0805` | SpellInteractionResult | `C2S` | `verified` | [`0x0805-SpellInteractionResult.md`](../spec/protocol/0x0805-SpellInteractionResult.md) |
 
-## Items, inventory, vendors and loot  (43/52 done)
+## Items, inventory, vendors and loot  (45/52 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -157,8 +157,8 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x07ED` | PetSetFlairInSlot | `C2S` | `derived` | [`0x07ED-PetSetFlairInSlot.md`](../spec/protocol/0x07ED-PetSetFlairInSlot.md) |
 | [x] | `0x082F` | SummonVanityPet | `C2S` | `derived` | [`0x082F-SummonVanityPet.md`](../spec/protocol/0x082F-SummonVanityPet.md) |
 | [x] | `0x0839` | TakeAccountItem | `C2S` | `derived` | [`0x0839-TakeAccountItem.md`](../spec/protocol/0x0839-TakeAccountItem.md) |
-| [ ] | `0x0851` | CraftItemExtendedRequest | `C2S` | `verified` | [`0x0851-CraftItemExtendedRequest.md`](../spec/protocol/0x0851-CraftItemExtendedRequest.md) |
-| [ ] | `0x0852` | CraftItemRequest | `C2S` | `verified` | [`0x0852-CraftItemRequest.md`](../spec/protocol/0x0852-CraftItemRequest.md) |
+| [x] | `0x0851` | CraftItemExtendedRequest | `C2S` | `verified` | [`0x0851-CraftItemExtendedRequest.md`](../spec/protocol/0x0851-CraftItemExtendedRequest.md) |
+| [x] | `0x0852` | CraftItemRequest | `C2S` | `verified` | [`0x0852-CraftItemRequest.md`](../spec/protocol/0x0852-CraftItemRequest.md) |
 | [ ] | `0x0859` | RuneSlotAddRequest | `C2S` | `derived` | [`0x0859-RuneSlotAddRequest.md`](../spec/protocol/0x0859-RuneSlotAddRequest.md) |
 | [ ] | `0x085A` | RuneSlotClearRequest | `C2S` | `derived` | [`0x085A-RuneSlotClearRequest.md`](../spec/protocol/0x085A-RuneSlotClearRequest.md) |
 | [x] | `0x085B` | InstallRuneIntoSlotRequest | `C2S` | `derived` | [`0x085B-InstallRuneIntoSlotRequest.md`](../spec/protocol/0x085B-InstallRuneIntoSlotRequest.md) |
@@ -166,7 +166,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x090F` | CostumeUnlockItemFromInventory | `C2S` | `derived` | [`0x090F-CostumeUnlockItemFromInventory.md`](../spec/protocol/0x090F-CostumeUnlockItemFromInventory.md) |
 | [~] | `0x0943` | ItemUseRequest | `C2S` | `verified` | [`0x0943-ItemUseRequest.md`](../spec/protocol/0x0943-ItemUseRequest.md) |
 
-## Quests, paths, challenges and events  (25/37 done)
+## Quests, paths, challenges and events  (26/37 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -205,7 +205,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0793` | OpenFortunesWorldNotify | `C2S` | `derived` | [`0x0793-OpenFortunesWorldNotify.md`](../spec/protocol/0x0793-OpenFortunesWorldNotify.md) |
 | [x] | `0x07A5` | PlayerLevelUpBroadcastRequest | `C2S` | `derived` | [`0x07A5-PlayerLevelUpBroadcastRequest.md`](../spec/protocol/0x07A5-PlayerLevelUpBroadcastRequest.md) |
 | [x] | `0x07CC` | RequestRewardRotationUpdate | `C2S` | `derived` | [`0x07CC-RequestRewardRotationUpdate.md`](../spec/protocol/0x07CC-RequestRewardRotationUpdate.md) |
-| [ ] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
+| [x] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
 ## Chat and social  (57/68 done)
@@ -362,15 +362,15 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x053C` | SetResidenceEditMode | `C2S` | `verified` | [`0x053C-SetResidenceEditMode.md`](../spec/protocol/0x053C-SetResidenceEditMode.md) |
 | [ ] | `0x0788` | RenameCommunity | `C2S` | `verified` | [`0x0788-RenameCommunity.md`](../spec/protocol/0x0788-RenameCommunity.md) |
 
-## Tradeskills and crafting  (3/7 done)
+## Tradeskills and crafting  (7/7 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
-| [ ] | `0x084A` | AddCraftingAdditive | `C2S` | `verified` | [`0x084A-AddCraftingAdditive.md`](../spec/protocol/0x084A-AddCraftingAdditive.md) |
-| [ ] | `0x084D` | CraftRequest084D | `C2S` | `verified` | [`0x084D-CraftRequest084D.md`](../spec/protocol/0x084D-CraftRequest084D.md) |
+| [x] | `0x084A` | AddCraftingAdditive | `C2S` | `verified` | [`0x084A-AddCraftingAdditive.md`](../spec/protocol/0x084A-AddCraftingAdditive.md) |
+| [x] | `0x084D` | CraftRequest084D | `C2S` | `verified` | [`0x084D-CraftRequest084D.md`](../spec/protocol/0x084D-CraftRequest084D.md) |
 | [x] | `0x084E` | PickTradeskillTalent | `C2S` | `verified` | [`0x084E-PickTradeskillTalent.md`](../spec/protocol/0x084E-PickTradeskillTalent.md) |
-| [ ] | `0x084F` | CompleteCraftExtendedRequest | `C2S` | `verified` | [`0x084F-CompleteCraftExtendedRequest.md`](../spec/protocol/0x084F-CompleteCraftExtendedRequest.md) |
-| [ ] | `0x0850` | CompleteCraftRequest | `C2S` | `derived` | [`0x0850-CompleteCraftRequest.md`](../spec/protocol/0x0850-CompleteCraftRequest.md) |
+| [x] | `0x084F` | CompleteCraftExtendedRequest | `C2S` | `verified` | [`0x084F-CompleteCraftExtendedRequest.md`](../spec/protocol/0x084F-CompleteCraftExtendedRequest.md) |
+| [x] | `0x0850` | CompleteCraftRequest | `C2S` | `derived` | [`0x0850-CompleteCraftRequest.md`](../spec/protocol/0x0850-CompleteCraftRequest.md) |
 | [x] | `0x0857` | LearnTradeskillRequest | `C2S` | `verified` | [`0x0857-LearnTradeskillRequest.md`](../spec/protocol/0x0857-LearnTradeskillRequest.md) |
 | [x] | `0x0858` | ResetTradeskillTalents | `C2S` | `verified` | [`0x0858-ResetTradeskillTalents.md`](../spec/protocol/0x0858-ResetTradeskillTalents.md) |
 

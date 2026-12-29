@@ -31,6 +31,8 @@ pub(crate) enum Throttled {
     WarplotBattleStateChanged,
     /// `+0x13d8`.
     MatchingEligibilityChanged,
+    /// `FUN_140426910` ([`Units::learned_dyes`]). **PROVISIONAL**: its timer's interval was not read.
+    DyeLearned,
 }
 
 impl Throttled {
@@ -45,6 +47,7 @@ impl Throttled {
             Throttled::UpdateRewardProperties => "UpdateRewardProperties",
             Throttled::WarplotBattleStateChanged => "WarplotBattleStateChanged",
             Throttled::MatchingEligibilityChanged => "MatchingEligibilityChanged",
+            Throttled::DyeLearned => "DyeLearned",
         }
     }
 
@@ -54,7 +57,10 @@ impl Throttled {
             Throttled::PlayerCurrencyChanged
             | Throttled::MoneyTradeLimitChanged
             | Throttled::PersonaUpdateCharacterStats => 50,
-            Throttled::UpdateInventory | Throttled::AccountCurrencyChanged | Throttled::UpdateRewardProperties => 200,
+            Throttled::UpdateInventory
+            | Throttled::AccountCurrencyChanged
+            | Throttled::UpdateRewardProperties
+            | Throttled::DyeLearned => 200,
             Throttled::GroupUpdated
             | Throttled::WarplotBattleStateChanged
             | Throttled::MatchingEligibilityChanged => 1000,
@@ -129,6 +135,7 @@ impl Units {
     fn fire_timer(&self, event: Throttled) {
         let args = match event {
             Throttled::UpdateRewardProperties => vec![EventArg::List(self.changed_reward_properties())],
+            Throttled::DyeLearned => self.learned_dyes(),
             _ => Vec::new(),
         };
         self.fire(event.name(), args);

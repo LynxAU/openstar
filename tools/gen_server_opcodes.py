@@ -54,6 +54,7 @@ DONE = {
     0x0185,  # TargetUnitChanged (GameLib.SetTargetUnit / headless `target`)
     0x057C,  # LeavePendingRemovalInstance (GameLib.LeavePendingRemovalInstance)
     0x07CC,  # RequestRewardRotationUpdate (GameLib.RequestRewardUpdate)
+    0x07CE,  # ClaimRewardTrackPoint (RewardTrack:ClaimRewardPoint)
     0x0170,  # SetIgnoreDuelRequests (GameLib.SetIgnoreDuelRequests)
     0x0174,  # SetSpec (AbilityBook.SetCurrentSpec / NextSpec / PrevSpec)
     0x017A,  # ActivateToggledSpell (AbilityBook.ActivateSpell)
@@ -281,7 +282,13 @@ DONE = {
     0x082D,  # StorefrontCatalogRequest
     0x082E,  # StorefrontHistoryRequest
     0x0831,  # SupportStuck
+    0x084A,  # CraftingAdditive
+    0x084D,  # CraftingAbandon
     0x084E,  # TradeskillPickTalent
+    0x084F,  # CraftingCompleteCircuit
+    0x0850,  # CraftingComplete
+    0x0851,  # CraftingCraftItemCatalyst
+    0x0852,  # CraftingCraftItem
     0x0857,  # TradeskillLearn
     0x0858,  # TradeskillResetTalents
     0x085B,  # RuneInstall

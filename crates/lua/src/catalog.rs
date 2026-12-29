@@ -91,6 +91,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.ChatChannel": crate::chat::LuaChatChannel,
         "Game.CommDialog": crate::dialog::LuaCommDialog,
         "Game.CommodityOrder": crate::commodity_order::LuaCommodityOrder,
+        "Game.Contract": crate::contracts::LuaContract,
         "Game.Costume": crate::costume::Costume,
         "Game.CustomerSurvey": crate::customer_survey::LuaCustomerSurvey,
         "Game.Decor": crate::decor::LuaDecor,
@@ -330,7 +331,9 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "HousingPlot" => Some(|ud: &AnyUserData| ud.is::<crate::residence::LuaPlot>()),
         "Residence" => Some(|ud: &AnyUserData| ud.is::<crate::residence::LuaResidence>()),
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
-        "Achievement" | "ApolloCursor" | "Contract"
+        "Achievement" => Some(|ud: &AnyUserData| ud.is::<crate::achievement::Achievement>()),
+        "Contract" => Some(|ud: &AnyUserData| ud.is::<crate::contracts::LuaContract>()),
+        "ApolloCursor"
         | "GenericMapNode" | "HexGroups" | "ICComm" => None,
         _ => return None,
     })

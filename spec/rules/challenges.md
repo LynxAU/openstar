@@ -296,7 +296,7 @@ When `ShouldDisplayPercentProgress()` is `true` and `!IsTimeTiered()`:
 | `action` | Lua Caller | Behavior |
 |---|---|---|
 | `1` | `ChallengesLib.ActivateChallenge(nId)` (`FUN_140710c10` -> `FUN_14048d9b0`) | Requests activation of unlocked `nId` (blocked locally if player is dead/incapacitated). |
-| `2` | `ChallengesLib.AbandonChallenge(nId)` (`FUN_140710d60` -> `FUN_14048daf0`) | Abandons active `nId` (`ShowAbandonChallenge` `FUN_140710ce0` fires `ChallengeAbandonConfirm` first). |
+| `2` | `ChallengesLib.AbandonChallenge(nId)` (`FUN_140710d60` -> `FUN_14048daf0`) | Abandons active `nId` (`ShowAbandonChallenge` `FUN_140710ce0` -> `FUN_14048db10` fires `ChallengeAbandon(idChallenge, strDescription)` first, text `0x238d8` with the name, for a challenge with an entry and a definition). |
 | `14` (`0x0e`) | `ChallengesLib.AcceptSharedChallenge(nId)` (`FUN_140711ea0` -> `FUN_14048dbc0`) | Accepts a party-shared challenge ([0x00A9](../protocol/0x00A9-ChallengeSharedPrompt.md)). |
 | `15` (`0x0f`) | `ChallengesLib.RejectSharedChallenge(nId)` (`FUN_140711f10` -> `FUN_14048dbc0`) | Declines a party-shared challenge ([0x00A9](../protocol/0x00A9-ChallengeSharedPrompt.md)). |
 
@@ -361,6 +361,8 @@ Every handled `0x00C6` case (except `13` without a definition; `16` does too, `0
 - **Progress Gain & Claiming Milestones (`0x07D5 RewardTrackProgressUpdate` S2C, `0x07CE ClaimRewardTrackPoint` C2S):**
   - Earning a medal adds points to the zone's `RewardTrack` (`Challenge.rewardTrackId`) via `0x07D5` (`FUN_1404d13a0` emits `ChannelUpdate_Progress` chat/floater notification and `RewardTrackUpdated`).
   - Player clicks Claim in `ChallengeDisplay.lua` / `ChallengeLog.lua`, calling `rt:ClaimRewardPoint(nMilestoneIdx, nChoiceIdx)` (`FUN_1406bb960` -> `FUN_1404d1490`), which sends [0x07CE ClaimRewardTrackPoint](../protocol/0x07CE-ClaimRewardTrackPoint.md) with the resolved `14`-bit `RewardTrackRewards.tbl` `reward_id` (from `reward_ids[]`) and 0-based `choice_index` (`0..2`, or `0xffffffff` when no choice).
+  - `FUN_1404d1490` first wants the milestone reached and not claimed (`FUN_1404d2240`), else generic error `0x8b`. The choice sent is `0xffffffff` for a reward without choices and `0` for one with a single choice, whatever was asked; past the last of several it is generic error `0x8c` and nothing is sent.
+  - `RewardTrack:IsUnlocked` (`FUN_1404d1d50`) needs the template, its `prerequisiteId` 0 or passed, and, only for a track with `flags & 1` and a parent, the parent's entry with a `completion_count` other than 0.
   - Server grants the `Item2` / `AccountItem` + `moneyAmount`, sets the bit in `claimed_reward_mask` (or resets `progress_points = overflow`, `claimed_reward_mask = 0`, `aux_state = completion_count + 1` and re-rolls `reward_ids[]` via `0x07CD` when all milestones are claimed `[candidate]`).
 
 ---

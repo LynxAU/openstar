@@ -18,18 +18,22 @@
 //! `RewardTrackUpdated` and `RewardTrackActive` reach the store's environment too, while it is open
 //! ([`crate::store_ui`]).
 //!
+//! `RewardTrack:ClaimRewardPoint(nRewardIdx, nChoiceIdx)` (`FUN_1406bb960` -> `FUN_1404d1490`) sends 0x07CE with the
+//! entry's reward at that milestone and the choice: 0 for a reward with one choice, whatever was asked. Generic error 0x8b
+//! for a milestone the track does not have, that is claimed or not reached, and for a track without an entry; 0x8c for a
+//! choice the reward does not have.
+//!
 //! **PROVISIONAL / not built:** the points-gained notice `FUN_1404d13a0` raises through `FUN_1404283d0`,
-//! `GetAllRewardTracks`, `ChooseRewardTrack`, and the `Game.RewardTrack`
-//! methods in `REWARD_TRACK_NOT_BUILT`.
+//! `GetAllRewardTracks`, `ChooseRewardTrack`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
-use openstar_wire::{AnyMessage, RewardTrackEntry};
+use mlua::{Lua, Table, UserData, UserDataMethods, Value};
+use openstar_wire::{AnyMessage, ClaimRewardTrackPoint, RewardTrackEntry};
 
 use crate::module::ApiModule;
 use crate::ui_event::EventArg;
-use crate::unit::{units, Units};
+use crate::unit::{units, ClientRequest, Units};
 
 /// Slots `GetActiveRewardTracks` and `GetActiveRewardTrackByType` read (`mgr + 0xb8`, five pointers).
 const LISTED_SLOTS: usize = 5;
@@ -53,7 +57,17 @@ pub struct RewardTrackTables {
     pub parents: BTreeMap<u32, u32>,
     /// Each template's children (`+0x28`, count `+0x30`).
     pub children: BTreeMap<u32, Vec<u32>>,
+    /// `RewardTrack.tbl` `ID` -> `flags` (`+0x54`).
+    pub flags: BTreeMap<u32, u32>,
+    /// `RewardTrack.tbl` `ID` -> `prerequisiteId` (`+0x08`), of the rows with one.
+    pub prerequisites: BTreeMap<u32, u32>,
 }
+
+/// `RewardTrack.flags` 0x1: one child at most (`RewardTrack:IsLinear`).
+const TRACK_LINEAR: u32 = 1;
+/// The generic error of a claim that cannot be (`FUN_1406bb960`, `FUN_1404d1490`), and of one for a choice there is not.
+const ERROR_CLAIM: u32 = 0x8b;
+const ERROR_CLAIM_CHOICE: u32 = 0x8c;
 
 /// The texts and sprites of a `RewardTrack.tbl` row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -119,6 +133,7 @@ impl RewardTrackTables {
     /// `flags & 1` (one child only) and a child already, loses its template (`FUN_1404d2f60`).
     pub fn link_parents(&mut self, rows: &[(u32, u32, u32)]) {
         let flags: BTreeMap<u32, u32> = rows.iter().map(|&(id, _, flags)| (id, flags)).collect();
+        self.flags = flags.clone();
         let parents: BTreeMap<u32, u32> = rows.iter().map(|&(id, parent, _)| (id, parent)).collect();
         for (&id, &parent) in parents.iter().filter(|&(_, &parent)| parent != 0) {
             if !self.costs.contains_key(&id) {
@@ -242,6 +257,44 @@ impl Units {
         }
     }
 
+    /// `FUN_1404d1d50`: whether a track is open to the player: it has a template, its `prerequisiteId` is 0 or passes and,
+    /// for a track with [`TRACK_LINEAR`] and a parent, they completed the parent (`completion_count` not 0).
+    pub fn reward_track_unlocked(&self, id: u32) -> bool {
+        let tables = &self.reward_track_tables;
+        if !tables.costs.contains_key(&id) {
+            return false;
+        }
+        if let Some(&preq) = tables.prerequisites.get(&id) {
+            if self.check_prerequisite(self.player().unwrap_or(0), preq) != Some(true) {
+                return false;
+            }
+        }
+        let linear = tables.flags.get(&id).is_some_and(|f| f & TRACK_LINEAR != 0);
+        let Some(parent) = tables.parents.get(&id).filter(|_| linear) else { return true };
+        self.reward_tracks().get(*parent).is_some_and(|e| e.completion_count > 0)
+    }
+
+    /// `FUN_1406bb960` -> `FUN_1404d1490` (module docs).
+    pub fn claim_reward_point(&self, id: u32, milestone: i32, choice: i32) {
+        let cost = usize::try_from(milestone).ok().and_then(|i| self.reward_track_tables.costs.get(&id)?.get(i).copied());
+        let entry = self.reward_tracks().get(id).cloned();
+        let (Some(cost), Some(entry)) = (cost, entry) else { return self.generic_error(ERROR_CLAIM) };
+        let claimed = entry.claimed_mask >> (milestone as u32 & 31) & 1 != 0;
+        // The client reads the reward of a reached milestone without asking whether the entry has one.
+        let Some(&reward) = entry.rewards.get(milestone as usize).filter(|_| !claimed && cost <= entry.points) else {
+            return self.generic_error(ERROR_CLAIM);
+        };
+        let choices = self.reward_track_tables.reward_rows.get(&reward).map_or(0, |r| r.choices.len());
+        let choice_index = match choices {
+            0 => u32::MAX,
+            1 => 0,
+            n if choice as u32 as usize >= n => return self.generic_error(ERROR_CLAIM_CHOICE),
+            _ => choice as u32,
+        };
+        let m = ClaimRewardTrackPoint { reward_id: (reward & 0x3fff) as u16, choice_index };
+        self.push_request(ClientRequest::ClaimRewardTrackPoint(m));
+    }
+
     /// `RewardTrackActive(type, track, previous)` (`FUN_1404318f0`).
     fn fire_reward_track_active(&self, kind: usize, id: u32, previous: Option<u32>) {
         let previous = previous.map_or(EventArg::Nil, EventArg::RewardTrack);
@@ -291,6 +344,16 @@ pub struct LuaRewardTrack(pub u32);
 fn track_of(v: &Value) -> Option<LuaRewardTrack> {
     let Value::UserData(ud) = v else { return None };
     ud.borrow::<LuaRewardTrack>().ok().map(|t| *t)
+}
+
+/// An index argument (`lua_tointeger`): -1 when it is absent or nil.
+fn index_arg(v: &Value) -> i32 {
+    if v.is_nil() { -1 } else { crate::quest_log::number_arg(v) as i32 }
+}
+
+/// The milestone costs of the track `this` names.
+fn costs_of(lua: &Lua, this: &Value) -> Option<Vec<u32>> {
+    units(lua)?.reward_track_tables.costs.get(&track_of(this)?.0).cloned()
 }
 
 /// The track `this` names and its type, if `RewardTrack.tbl` has it.
@@ -358,11 +421,29 @@ impl UserData for LuaRewardTrack {
                 .and_then(|u| u.reward_track_tables.children.get(&t.0).cloned())
                 .map(|c| c.into_iter().map(LuaRewardTrack).collect::<Vec<_>>()))
         });
-        for &(name, addr) in REWARD_TRACK_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("RewardTrack:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        // FUN_1406ba020 / FUN_1406ba0b0: the template's milestones, and the cost of the one at argument 2 (from 0; nil
+        // past them); both nil without a template.
+        m.add_function("GetNumRewards", |lua, this: Value| Ok(costs_of(lua, &this).map(|c| c.len())));
+        m.add_function("GetRewardCost", |lua, (this, milestone): (Value, Value)| {
+            let i = index_arg(&milestone);
+            Ok(costs_of(lua, &this).and_then(|c| c.get(usize::try_from(i).ok()?).copied()))
+        });
+        // FUN_1406ba240 / FUN_1406ba2d0.
+        m.add_function("IsUnlocked", |lua, this: Value| {
+            Ok(kind_of(lua, &this).is_some_and(|(id, _)| units(lua).is_some_and(|u| u.reward_track_unlocked(id))))
+        });
+        m.add_function("IsLinear", |lua, this: Value| {
+            let Some((id, _)) = kind_of(lua, &this) else { return Ok(false) };
+            Ok(units(lua).and_then(|u| u.reward_track_tables.flags.get(&id).copied()).unwrap_or(0) & TRACK_LINEAR != 0)
+        });
+        // FUN_1406bb960: no results.
+        m.add_function("ClaimRewardPoint", |lua, (this, milestone, choice): (Value, Value, Value)| {
+            if let Some(u) = units(lua) {
+                let id = track_of(&this).map_or(0, |t| t.0);
+                u.claim_reward_point(id, index_arg(&milestone), index_arg(&choice));
+            }
+            Ok(())
+        });
     }
 }
 
@@ -376,12 +457,13 @@ impl UserData for LuaRewardTrack {
 /// `nNumRewardChoices` 0, `bIsCasque` / `bIsClaimed` / `bCanClaim` / `bIsAutoSoulbind` / `bIsAutoClaim` false and
 /// the milestone's `nCost`. A resolved one (field names in instruction order, `0x1406ba92e`..`0x1406bad7f`):
 /// `idReward`, `bIsValid` true, `bIsStatic`, `monReward` (`currencyTypeId` / `currencyAmount`, `FUN_140501210`),
-/// `nNumRewardChoices`, `tRewardChoices` (`{eRewardType, nRewardCount, itemReward | accountItemReward}` per
-/// choice; an item choice whose item is unknown is left out), `bIsCasque`, `bIsClaimed` (the entry's claimed bit),
+/// `nNumRewardChoices`, `tRewardChoices` (`{eRewardType, nChoiceIdx, nRewardCount, itemReward | accountItemReward}` per
+/// choice, `nChoiceIdx` from 0 for `ClaimRewardPoint`; an item choice whose item is unknown is left out), `bIsCasque`, `bIsClaimed` (the entry's claimed bit),
 /// `bCanClaim` (`FUN_1404d2240`: unclaimed and the milestone's cost reached), `nCost`, `bIsAutoSoulbind`,
 /// `bIsAutoClaim`. **PROVISIONAL**: `bIsStatic` is false on the entry path; `bIsCasque` is `flags & 4` and
-/// `bIsAutoSoulbind` `flags & 2` (the bit the item choice's soulbind reads), `bIsAutoClaim` is false, and each
-/// choice's middle integer (its name is not recovered) is left out.
+/// `bIsAutoSoulbind` `flags & 2` (the bit the item choice's soulbind reads) and `bIsAutoClaim` is false. The name of a
+/// choice's middle integer is not recovered from the code; `Contracts.lua`, `ChallengeLog.lua` and `ZoneMap.lua` read
+/// `nChoiceIdx` off a choice and hand it to `ClaimRewardPoint`.
 fn all_rewards(lua: &Lua, u: &Units, id: u32) -> mlua::Result<Table> {
     let tables = &u.reward_track_tables;
     let costs = tables.costs.get(&id).cloned().unwrap_or_default();
@@ -419,9 +501,10 @@ fn all_rewards(lua: &Lua, u: &Units, id: u32) -> mlua::Result<Table> {
         e.set("nNumRewardChoices", row.choices.len())?;
         let choices = lua.create_table()?;
         let items = crate::item::data(lua);
-        for &(kind, choice, count) in &row.choices {
+        for (i, &(kind, choice, count)) in row.choices.iter().enumerate() {
             let c = lua.create_table()?;
             c.set("eRewardType", kind)?;
+            c.set("nChoiceIdx", i)?;
             c.set("nRewardCount", count)?;
             if kind == 0 {
                 if !items.items.contains_key(&choice) {
@@ -449,15 +532,6 @@ fn all_rewards(lua: &Lua, u: &Units, id: u32) -> mlua::Result<Table> {
     }
     Ok(out)
 }
-
-/// The `Game.RewardTrack` methods not built here.
-const REWARD_TRACK_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetNumRewards", 0x1406ba020),
-    ("GetRewardCost", 0x1406ba0b0),
-    ("IsUnlocked", 0x1406ba240),
-    ("IsLinear", 0x1406ba2d0),
-    ("ClaimRewardPoint", 0x1406bb960),
-];
 
 /// `RewardTrackLib` (preloaded, `FUN_1406f30a0`).
 pub struct RewardTrackLib;

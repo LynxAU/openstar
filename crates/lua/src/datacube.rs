@@ -27,8 +27,7 @@
 //!
 //! **PROVISIONAL / not built:** the article text is the plain concatenation of the texts, without the markup
 //! pass the client runs it through (`FUN_1404db7e0`); `CombatLogDatacube` goes out without the caster fields
-//! and the log filter; `GetTotalCollectionSize` is not built. `PlayDatacubeSound` takes any datacube with a row, whether
-//! the player has it or not.
+//! and the log filter. `PlayDatacubeSound` takes any datacube with a row, whether the player has it or not.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -533,6 +532,17 @@ impl ApiModule for DatacubeLib {
                     u.datacube_sound(None);
                 }
                 Ok(())
+            })?,
+        )?;
+        // FUN_1407572c0 -> FUN_1404a8510: how many the faction can find of `DatacubeLib.DatacubeType` argument 1: the
+        // datacubes, the tales or the volumes. PROVISIONAL: 0 for any other type.
+        t.set(
+            "GetTotalCollectionSize",
+            lua.create_function(|lua, kind: Value| {
+                Ok(units(lua).map(|u| match to_u32(&kind) {
+                    TYPE_JOURNAL => u.faction_volumes().count(),
+                    kind => u.faction_datacubes(kind).count(),
+                }))
             })?,
         )?;
         Ok(t)

@@ -646,7 +646,7 @@ impl Units {
 
     /// `FUN_14056d0d0`: how much of the mission is done, by its type. The mission's vtable `+0x40` (`0x140575a80`)
     /// is the record's progress (`+0x1c`) and `+0x48` (`0x140575a90`) the number of its set bits.
-    fn mission_num_completed(&self, mission: u32) -> u32 {
+    pub(crate) fn mission_num_completed(&self, mission: u32) -> u32 {
         let (Some(row), Some(r)) = (self.path_data.mission(mission), self.mission_record(mission)) else { return 0 };
         let bits = r.progress.count_ones();
         let data = &self.path_data;
@@ -682,7 +682,7 @@ impl Units {
 
     /// `FUN_14056d330`: how much the mission needs, by its type, from its `PathMission.tbl` row and objective
     /// table ([`PathData::needed`]); 0 for a type without one.
-    fn mission_num_needed(&self, mission: u32) -> u32 {
+    pub(crate) fn mission_num_needed(&self, mission: u32) -> u32 {
         let Some(row) = self.path_data.mission(mission) else { return 0 };
         match row.mission_type {
             2 | 0xe | 0x10 => 100,

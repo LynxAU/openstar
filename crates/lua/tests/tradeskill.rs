@@ -28,6 +28,7 @@ fn tables() -> TradeskillTables {
         craft_xp: 10,
         fail_xp: 2,
         max_additives: 0,
+        achievement_category: required_xp + 1,
         relearn_cost,
     };
     let mut t = TradeskillTables::default();
@@ -39,6 +40,7 @@ fn tables() -> TradeskillTables {
             flags: 9,
             achievement_category: 0,
             max_additives: 3,
+            tutorial: 0,
             axis_names: ["N".into(), "E".into(), "S".into(), "W".into()],
             tiers: vec![tier(0, 0), tier(270, 10000), tier(1710, 50000)],
             talent_tiers: vec![16],
@@ -551,11 +553,11 @@ fn complete_craft_needs_a_craft_and_a_station() {
 }
 
 #[test]
-fn the_preview_is_the_output_item_short_of_a_circuit_board() {
+fn the_preview_is_the_output_item() {
     let (_units, rt) = power_core_setup();
     assert_eq!(eval(&rt, &format!("return CraftingLib.GetPreviewInfo({ROOT}):GetName()")), "MultiValue([String(\"Soup\")])");
-    // A circuit board's stat simulation is not built: nil, as when it fails.
-    assert_eq!(eval(&rt, &format!("return CraftingLib.GetPreviewInfo({BOARD})")), "MultiValue([Nil])");
+    // A circuit board's too, without the choices' stats.
+    assert_eq!(eval(&rt, &format!("return CraftingLib.GetPreviewInfo({BOARD}):GetItemId()")), format!("MultiValue([Integer({OUTPUT})])"));
     assert_eq!(eval(&rt, "return CraftingLib.GetPreviewInfo(999)"), "MultiValue([Nil])");
 }
 
@@ -763,4 +765,17 @@ fn the_supply_satchel_lists_materials_by_category() {
     );
     assert_eq!(list("U:GetSupplySatchelItems('3')"), "MultiValue([String(\"Metals: 601/3/250/198151\")])");
     assert_eq!(list("Other:GetSupplySatchelItems(0)"), "MultiValue([String(\"\")])");
+}
+
+#[test]
+fn a_tier_has_an_achievement_category() {
+    let (_units, rt) = setup();
+    let get = "return CraftingLib.GetAchievementCategoryForTier";
+    assert_eq!(eval(&rt, &format!("{get}({COOKING}, 2), {}", &format!("{get}({COOKING}, 4)")[7..])), "MultiValue([Integer(271), Nil])");
+    // The highest tier's category is never found.
+    let find = "CraftingLib.GetTierForAchievementCategory";
+    assert_eq!(
+        eval(&rt, &format!("return {find}({COOKING}, 271), {find}({COOKING}, 1711)")),
+        "MultiValue([Integer(2), Nil])"
+    );
 }

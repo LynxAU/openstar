@@ -47,9 +47,28 @@
 //!   parents those of `achievementIdParent00..04` that are non-zero and have a layout row themselves, in that order;
 //!   nil without a layout row.
 //!
-//! Not yet: the other `Game.Achievement` methods (the counts, the checklists, the date, the rewards), the rest of
-//! `AchievementsLib`, and the events `FUN_140643f00` fires
-//! (`AlertAchievement`, `AchievementGranted`, `TradeskillAchievementUpdate`, `TradeskillAchievementComplete`).
+//! **The events** (0x00AF alone; the snapshot is silent). `FUN_140643f00` fires, for a record that is not revoked:
+//! - for a row without `flags` bit 1 and with a title: while it is not completed and lies under the root 5 without a
+//!   tradeskill checklist (kind 5), `TradeskillAchievementUpdate(achUpdated, nCompleted, nNeeded)` (`"aii"`); once it is
+//!   completed `AlertAchievement(strText)` with tutorial 0x48, and `TradeskillAchievementComplete(idAchievement)` under
+//!   the root 5;
+//! - `AchievementGranted(achComplete)` for any completed one.
+//!
+//! Then `FUN_140611f20` fires `AchievementUpdated(ach)` for a row without `flags` bit 1, `ProfessionAchievementUpdated`
+//! instead under the roots 5 and 46, revoked or not. A record without a row ends the message there.
+//!
+//! **The checklists** (`AchievementChecklist.tbl`): an entry's text is the name of what its `objectId` is, by the
+//! achievement's type ([`Units::checklist_text`]). A row whose `objectId` names nothing is no entry: the counts skip it too
+//! ([`Units::achievement_completed`], [`Units::achievement_needed`]), and a checklist's `value` is never read.
+//!
+//! **PROVISIONAL**:
+//! - that the count of a record without a checklist is its `value_b` (`FUN_140642b30` was not read);
+//! - the alert's text (its id is lost to the decompiler) and that the manager's send limit (`FUN_1400a7fd0`), whose window
+//!   `FUN_140642d10` sets, never holds one back;
+//! - the date's format: `FUN_14048bf80` gives the time in UTC to `FUN_14034bfc0`, which was not read;
+//! - the item prerequisites of [`Units::achievement_schematics`] (`FUN_14049c010`);
+//! - which achievements the categories of a zone come from ([`categories_for_zone`]);
+//! - the order of `GetTradeskillAchievements`: its comparator (`0x14074e100`) was not read.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,7 +77,9 @@ use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value}
 use openstar_wire::{AchievementRecord, AnyMessage};
 
 use crate::module::ApiModule;
+use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
+use crate::weasel::Arg;
 
 /// What `FUN_140643f00` reads of an `Achievement.tbl` row.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -77,11 +98,69 @@ pub struct AchievementRow {
     pub type_id: u32,
     /// `objectId` (`+0x24`).
     pub object_id: u32,
+    /// `objectIdAlt` (`+0x28`).
+    pub object_alt: u32,
+    /// `prerequisiteIdObjective` (`+0x3c`): what the item to craft has to pass.
+    pub prerequisite_objective: u32,
     /// `achievementIdParentTier` (`+0x44`).
     pub parent_tier: u32,
     /// `localizedTextIdTitle` (`+0x14`), `localizedTextIdDesc` (`+0x18`) and `localizedTextIdProgress` (`+0x1c`).
     pub texts: [u32; 3],
+    /// `worldZoneId` (`+0x10`).
+    pub zone: u32,
+    /// `value`: how many it needs.
+    pub value: u32,
+    /// `characterTitleId` (`+0x30`): the title it gives.
+    pub character_title: u32,
+    /// `achievementGroupId` (`+0x4c`).
+    pub group: u32,
+    /// `achievementSubGroupId` (`+0x50`).
+    pub sub_group: u32,
 }
+
+/// An `AchievementChecklist.tbl` row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChecklistRow {
+    /// `bit`: its place in the progress mask.
+    pub bit: u32,
+    /// `objectId` (`+0x0c`): what it asks for, by the achievement's type.
+    pub object: u32,
+    /// `prerequisiteId` (`+0x14`).
+    pub prerequisite: u32,
+}
+
+/// The tables behind an achievement's details.
+#[derive(Debug, Clone, Default)]
+pub struct AchievementDetails {
+    /// `AchievementChecklist.tbl`, by `achievementId`.
+    pub checklists: HashMap<u32, Vec<ChecklistRow>>,
+    /// `AchievementText.tbl`'s texts: the checklist entries that are nothing else.
+    pub checklist_texts: HashMap<u32, String>,
+    /// `AchievementGroup.tbl`'s texts.
+    pub groups: HashMap<u32, String>,
+    /// `AchievementSubGroup.tbl`'s texts.
+    pub sub_groups: HashMap<u32, String>,
+}
+
+/// A checklist of a tradeskill's (`progress_kind` 5): `TradeskillAchievementUpdate` is not fired for it.
+const KIND_TRADESKILL_CHECKLIST: u32 = 5;
+/// The root category of the tradeskill achievements.
+const ROOT_TRADESKILL: u32 = 5;
+/// The root category of the other tradeskill achievements.
+const ROOT_HOBBY: u32 = 0x2e;
+/// "Achievement Granted: $1n". **PROVISIONAL** (module docs).
+const TEXT_GRANTED: u32 = 0x83ee;
+/// The achievement types whose progress is crafting an item: the row's own, and any of its checklist's.
+const TYPE_CRAFT_ITEM: u32 = 0x23;
+const TYPE_CRAFT_ANY: u32 = 0x4c;
+/// The other types [`Units::achievement_schematics`] answers for.
+const TYPES_CRAFT_OTHER: [u32; 3] = [0x21, 0x26, 0x4d];
+/// The type that asks for a standing (`objectIdAlt`) with a faction (`objectId`), and the one that asks for a level.
+const TYPE_REPUTATION: u32 = 0x2a;
+const TYPE_LEVEL: u32 = 0x36;
+/// The checklist types that ask for tradeskill items (`FUN_140694a00`): crafting an item, learning a schematic.
+const TYPE_CRAFT_EACH: u32 = 0x28;
+const TYPE_LEARN_EACH: u32 = 0x2c;
 
 /// `FUN_1406428d0`: the kind of progress an `achievementTypeId` keeps; 1, 3 and 5 are checklists.
 pub fn progress_kind(type_id: u32) -> u32 {
@@ -168,6 +247,8 @@ pub struct AchievementState {
     pub recent: Vec<u32>,
     /// `mgr + 0xc0`: the tradeskill trees' layout rows, by achievement id.
     pub tradeskill_layouts: HashMap<u32, TradeskillLayout>,
+    /// The checklists, groups and sub groups.
+    pub details: AchievementDetails,
 }
 
 /// `FUN_140644c60`: the node of `id` in `roots`, made (with its parents) if missing; `None` when a row is missing.
@@ -239,6 +320,19 @@ impl AchievementState {
         }
     }
 
+    /// Whether `category` lies under one of the tradeskills' roots.
+    fn is_tradeskill(&self, category: u32) -> bool {
+        matches!(self.root_category(category), ROOT_TRADESKILL | ROOT_HOBBY)
+    }
+
+    /// The checklist of `id`, by bit; a row past the 32 bits is no entry.
+    fn checklist(&self, id: u32) -> Vec<ChecklistRow> {
+        let mut rows = self.details.checklists.get(&id).cloned().unwrap_or_default();
+        rows.retain(|r| r.bit < 32);
+        rows.sort_by_key(|r| r.bit);
+        rows
+    }
+
     /// The text of the row's `slot`th text id (title, description, progress).
     fn text(&self, id: u32, slot: usize) -> String {
         let Some(row) = self.rows.get(&id) else { return String::new() };
@@ -274,6 +368,87 @@ impl Units {
             a.rows = rows;
         }
         self
+    }
+
+    /// The checklists, groups and sub groups.
+    pub fn with_achievement_details(self, details: AchievementDetails) -> Units {
+        self.achievements.borrow_mut().details = details;
+        self
+    }
+
+    /// `FUN_14048c100`: the text of a checklist entry of an achievement of `type_id`: the name of the creature, quest,
+    /// achievement, zone, item, schematic, taxi node, challenge or housing plug its `objectId` is, or a text of
+    /// `AchievementText.tbl`. `None` when there is no such row, and then there is no entry; a row without a text gives "".
+    /// The client also asks the item database about an item (`FUN_140444550`), taken to be whether it has the item.
+    pub(crate) fn checklist_text(&self, lua: &Lua, type_id: u32, object: u32) -> Option<String> {
+        let items = crate::item::data(lua);
+        let item = |id: u32| items.items.get(&id).map(|r| crate::weasel::plain_name(items.text(r.name_text)));
+        match type_id {
+            5 | 16 | 104 => self.creature_names.get(&object).cloned(),
+            6 => self.quest_data.texts.get(&object).map(|t| t.title.clone()),
+            7 => self.achievement_title(object),
+            8 => self.world_zones.get(&object).map(|z| z.name.clone()),
+            9 | 38 | TYPE_CRAFT_EACH | 80 | 141 => item(object),
+            13 => self.achievements.borrow().details.checklist_texts.get(&object).cloned(),
+            TYPE_LEARN_EACH => {
+                let t = self.tradeskill_tables();
+                t.schematics.get(&object).map(|_| t.schematic_names.get(&object).cloned().unwrap_or_default())
+            }
+            101 => self.taxi_nodes.get(&object).map(|n| n.name.clone()),
+            121 => self.challenge_tables.defs.get(&object).map(|c| c.name.clone()),
+            140 => self.housing_tables.plug_items.get(&object).map(|p| p.name.clone()),
+            _ => None,
+        }
+    }
+
+    /// The entries of `id`'s checklist, by bit; `None` for a type that keeps none.
+    fn checklist_entries(&self, lua: &Lua, id: u32) -> Option<Vec<(ChecklistRow, String)>> {
+        let (type_id, rows) = {
+            let a = self.achievements.borrow();
+            let type_id = a.rows.get(&id).map(|r| r.type_id).filter(|&t| matches!(progress_kind(t), 1 | 3 | 5))?;
+            (type_id, a.checklist(id))
+        };
+        Some(rows.into_iter().filter_map(|c| Some((c, self.checklist_text(lua, type_id, c.object)?))).collect())
+    }
+
+    /// `FUN_14048c3d0`: how far achievement `id` is, 0 without a progress entry: the checked entries of a checklist, the
+    /// player's reputation with the faction or level, else the record's count. At 0 a tier tells how far the one before
+    /// it is.
+    pub fn achievement_completed(&self, lua: &Lua, id: u32) -> u32 {
+        let mut id = id;
+        // The client recurses; the bound is for a cycle in the data.
+        for _ in 0..32 {
+            let (row, mask, count) = {
+                let a = self.achievements.borrow();
+                let (Some(row), Some(r)) = (a.rows.get(&id), a.progress.get(&id)) else { return 0 };
+                (*row, r.value_a, r.value_b)
+            };
+            let done = match self.checklist_entries(lua, id) {
+                Some(entries) => entries.iter().filter(|(c, _)| mask >> c.bit & 1 != 0).count() as u32,
+                None if row.type_id == TYPE_REPUTATION => self.reputation(row.object_id).unwrap_or(0.0).max(0.0) as u32,
+                None if row.type_id == TYPE_LEVEL => self.player().and_then(|p| self.get(p)).map_or(0, |p| p.level),
+                None => count,
+            };
+            if done != 0 || row.parent_tier == 0 {
+                return done;
+            }
+            id = row.parent_tier;
+        }
+        0
+    }
+
+    /// `FUN_14048c320`: what achievement `id` needs: a checklist's entries, the reputation the standing starts at, else
+    /// the row's `value`. **PROVISIONAL**: that the standing is `objectIdAlt` (the argument is lost to the decompiler; it
+    /// is 10, Beloved, in every row, as their texts ask).
+    pub fn achievement_needed(&self, lua: &Lua, id: u32) -> u32 {
+        let Some(row) = self.achievements.borrow().rows.get(&id).copied() else { return 0 };
+        match self.checklist_entries(lua, id) {
+            Some(entries) => entries.len() as u32,
+            None if row.type_id == TYPE_REPUTATION => {
+                openstar_rules::faction::level_threshold(row.object_alt).max(0.0) as u32
+            }
+            None => row.value,
+        }
     }
 
     /// An achievement's `localizedTextIdTitle` as text, `None` without its row.
@@ -399,16 +574,130 @@ impl Units {
 
     /// Applies `msg` if it is 0x00AE or 0x00AF; returns whether it was.
     pub(crate) fn apply_achievement(&self, msg: &AnyMessage) -> bool {
-        let (records, revoke) = match msg {
-            AnyMessage::AchievementList(m) => (&m.achievements, false),
-            AnyMessage::AchievementUpdate(m) => (&m.achievements, m.flag),
+        match msg {
+            AnyMessage::AchievementList(m) => {
+                let mut a = self.achievements.borrow_mut();
+                for r in &m.achievements {
+                    a.apply(r, false);
+                }
+            }
+            // FUN_140611f20.
+            AnyMessage::AchievementUpdate(m) => {
+                for r in &m.achievements {
+                    let id = u32::from(r.achievement_id);
+                    let Some(row) = self.achievements.borrow().rows.get(&id).copied() else { break };
+                    self.achievements.borrow_mut().apply(r, m.flag);
+                    if !m.flag {
+                        self.announce_achievement(id, &row, r.value_c != 0);
+                    }
+                    if row.flags & 2 == 0 {
+                        let profession = self.achievements.borrow().is_tradeskill(row.category);
+                        let name = if profession { "ProfessionAchievementUpdated" } else { "AchievementUpdated" };
+                        self.fire(name, vec![EventArg::Achievement(id)]);
+                    }
+                }
+            }
             other => return self.apply_character_title(other),
-        };
-        let mut a = self.achievements.borrow_mut();
-        for r in records {
-            a.apply(r, revoke);
         }
         true
+    }
+
+    /// What `FUN_140643f00` says of a record that is not silent (module docs).
+    fn announce_achievement(&self, id: u32, row: &AchievementRow, complete: bool) {
+        let (root, title) = {
+            let a = self.achievements.borrow();
+            (a.root_category(row.category), a.text(id, 0))
+        };
+        if row.flags & 2 == 0 && row.texts[0] != 0 {
+            if !complete {
+                if root == ROOT_TRADESKILL && progress_kind(row.type_id) != KIND_TRADESKILL_CHECKLIST {
+                    let count = |needed| EventArg::AchievementCount { id, needed };
+                    let args = vec![EventArg::Achievement(id), count(false), count(true)];
+                    self.fire("TradeskillAchievementUpdate", args);
+                }
+            } else {
+                // The title is formatted with the player's sex, and is the argument `achievement` of the text.
+                let title = self.format_args(&title, &self.player_arg().into_iter().collect::<Vec<_>>());
+                let arg = Arg { keys: vec!["achievement".into()], ..Arg::text(&title) };
+                self.fire("AlertAchievement", vec![EventArg::Str(self.format_args(&self.dialog_text(TEXT_GRANTED), &[arg]))]);
+                self.show_tutorial(crate::tutorial::raised::ACHIEVEMENT);
+                if root == ROOT_TRADESKILL {
+                    self.fire("TradeskillAchievementComplete", vec![EventArg::Int(id.into())]);
+                }
+            }
+        }
+        if complete {
+            self.fire("AchievementGranted", vec![EventArg::Achievement(id)]);
+        }
+    }
+
+    /// Every listed achievement of the kind, in id order (`FUN_1406444c0`).
+    pub fn all_achievements(&self, guild: bool) -> Vec<u32> {
+        let a = self.achievements.borrow();
+        let mut ids: Vec<u32> = a.progress.keys().copied().collect();
+        ids.retain(|id| a.rows.get(id).is_some_and(|r| self.achievement_listed(&a, r, guild)));
+        ids.sort_unstable();
+        ids
+    }
+
+    /// `FUN_14074e150`: a tradeskill's achievements, those in its category (`Tradeskill.tbl` `achievementCategoryId`) or
+    /// in one right under it; `None` for a tradeskill without a row or a category. The client sorts them by the first
+    /// schematic each rewards; here they are in id order.
+    pub fn tradeskill_achievements(&self, tradeskill: u32) -> Option<Vec<u32>> {
+        let tables = self.tradeskill_tables();
+        let category = tables.tradeskills.get(&tradeskill).map(|d| d.achievement_category).filter(|&c| c != 0)?;
+        let a = self.achievements.borrow();
+        let mut ids: Vec<u32> = a.progress.keys().copied().collect();
+        ids.retain(|id| {
+            a.rows.get(id).is_some_and(|r| {
+                r.flags & 6 == 0
+                    && (r.category == category || a.categories.get(&r.category).is_some_and(|c| c.parent == category))
+            })
+        });
+        ids.sort_unstable();
+        Some(ids)
+    }
+
+    /// The schematics an achievement that asks for crafting is met by (`FUN_1405e6ad0`), in table order (by id). Its
+    /// category has to lie right under the category of a tradeskill the player has a profession of. Of that tradeskill's
+    /// schematics with a tier, those are kept whose output is the row's `objectId` (any for 0) and passes its
+    /// `prerequisiteIdObjective`, and, but for [`TYPE_CRAFT_ITEM`], also is the object of a checklist row or passes its
+    /// `prerequisiteId`.
+    ///
+    /// **PROVISIONAL**: a prerequisite about the item (`FUN_14049c010`: types 133 to 137 and 146, which nothing here
+    /// knows) is taken as not passed. That leaves the 24 rows of [`TYPE_CRAFT_ITEM`] that have one without schematics.
+    pub fn achievement_schematics(&self, id: u32) -> Vec<u32> {
+        let a = self.achievements.borrow();
+        let Some(row) = a.rows.get(&id) else { return Vec::new() };
+        if !matches!(row.type_id, TYPE_CRAFT_ITEM | TYPE_CRAFT_ANY | TYPE_CRAFT_EACH) && !TYPES_CRAFT_OTHER.contains(&row.type_id) {
+            return Vec::new();
+        }
+        let tables = self.tradeskill_tables();
+        let Some(parent) = a.categories.get(&row.category).map(|c| c.parent) else { return Vec::new() };
+        let tradeskill = tables.tradeskills.iter().filter(|(_, d)| d.achievement_category == parent).map(|(&id, _)| id).min();
+        let Some(tradeskill) = tradeskill.filter(|&t| t != 0 && self.profession(t).is_some()) else { return Vec::new() };
+        let passes = |preq: u32| self.check_prerequisite(self.player().unwrap_or(0), preq) == Some(true);
+        let checklist = a.checklist(id);
+        let made = tables.schematics.iter().filter(|(_, s)| {
+            s.tradeskill == tradeskill
+                && s.tier != 0
+                && (row.object_id == 0 || row.object_id == s.output)
+                && (row.prerequisite_objective == 0 || passes(row.prerequisite_objective))
+                && (row.type_id == TYPE_CRAFT_ITEM
+                    || checklist.iter().any(|c| c.object == s.output || (c.prerequisite != 0 && passes(c.prerequisite))))
+        });
+        let mut ids: Vec<u32> = made.map(|(&id, _)| id).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The schematics whose output is one of `items`, in id order.
+    fn schematics_making(&self, items: &[u32]) -> Vec<u32> {
+        let tables = self.tradeskill_tables();
+        let made = tables.schematics.iter().filter(|(_, s)| s.output != 0 && items.contains(&s.output));
+        let mut ids: Vec<u32> = made.map(|(&id, _)| id).collect();
+        ids.sort_unstable();
+        ids
     }
 }
 
@@ -473,9 +762,69 @@ impl ApiModule for AchievementsLib {
                 Ok(out)
             })?,
         )?;
+        // FUN_14074ce20.
+        t.set(
+            "GetAchievements",
+            lua.create_function(|lua, guild: Value| {
+                let ids = units(lua).map(|u| u.all_achievements(truthy(&guild))).unwrap_or_default();
+                lua.create_sequence_from(ids.into_iter().map(Achievement))
+            })?,
+        )?;
+        // FUN_14074e150: nothing for a tradeskill without achievements.
+        t.set(
+            "GetTradeskillAchievements",
+            lua.create_function(|lua, tradeskill: Value| {
+                let id = crate::quest_log::number_arg(&tradeskill);
+                let Some(ids) = units(lua).and_then(|u| u.tradeskill_achievements(id)) else {
+                    return Ok(MultiValue::new());
+                };
+                let list = lua.create_sequence_from(ids.into_iter().map(Achievement))?;
+                Ok(MultiValue::from_vec(vec![Value::Table(list)]))
+            })?,
+        )?;
+        t.set("GetAchievementZones", lua.create_function(achievement_zones)?)?;
+        t.set("GetCategoriesForZone", lua.create_function(categories_for_zone)?)?;
         crate::catalog::set_library_constants(lua, &t, "AchievementsLib")?;
         Ok(t)
     }
+}
+
+/// `AchievementsLib.GetAchievementZones()` (`FUN_14074d6e0`): `{ nId, strName }` for each zone with a row that an
+/// `Achievement.tbl` row names, listed or not, by zone id (`FUN_140644800`).
+fn achievement_zones(lua: &Lua, _: MultiValue) -> mlua::Result<Table> {
+    let out = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(out) };
+    let a = u.achievements.borrow();
+    let zones: std::collections::BTreeSet<u32> = a.rows.values().map(|r| r.zone).collect();
+    for (id, zone) in zones.iter().filter_map(|id| Some((*id, u.world_zones.get(id)?))) {
+        let t = lua.create_table()?;
+        t.set("nId", id)?;
+        t.set("strName", zone.name.as_str())?;
+        out.raw_push(t)?;
+    }
+    Ok(out)
+}
+
+/// `AchievementsLib.GetCategoriesForZone(idZone)` (`FUN_14074d930`): `{ nCategoryId, strCategoryName }` for each category
+/// with a row of the achievements of the zone and of the zones it lies in (`FUN_140644ee0`). The decompilation loses the
+/// second key; it is the category tree's. **PROVISIONAL**: that the zone's node (`FUN_14043ed60`) goes on to its parent
+/// (`+0x10`), that the lists by zone (`mgr + 0x118`, filled by `FUN_1406431b0`) hold the listed achievements' categories,
+/// and that `FUN_1403d2b70` sorts them and drops the repeated ones.
+fn categories_for_zone(lua: &Lua, zone: Value) -> mlua::Result<Table> {
+    let out = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(out) };
+    let zone = crate::quest_log::number_arg(&zone);
+    let ids = u.all_achievements(false);
+    let a = u.achievements.borrow();
+    let in_zone = ids.iter().filter_map(|id| a.rows.get(id)).filter(|r| r.zone != 0 && u.is_zone_in_zone(zone, r.zone));
+    let categories: std::collections::BTreeSet<u32> = in_zone.map(|r| r.category).collect();
+    for row in categories.iter().filter_map(|c| a.categories.get(c)) {
+        let t = lua.create_table()?;
+        t.set("nCategoryId", row.id)?;
+        t.set("strCategoryName", row.name.as_str())?;
+        out.raw_push(t)?;
+    }
+    Ok(out)
 }
 
 fn truthy(v: &Value) -> bool {
@@ -619,30 +968,108 @@ fn recent_completed(lua: &Lua, (max, guild): (Option<i64>, Value)) -> mlua::Resu
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Achievement(pub u32);
 
-/// The `Game.Achievement` methods not built here.
-const NOT_BUILT: &[(&str, u64)] = &[
-    ("GetCategory", 0x140693b00),
-    ("GetCategoryFullName", 0x140693c00),
-    ("GetGroup", 0x140693d70),
-    ("GetSubGroupId", 0x140693e70),
-    ("GetSubGroup", 0x140693ef0),
-    ("GetDateCompleted", 0x140694400),
-    ("GetWorldZoneId", 0x140694700),
-    ("GetNumCompleted", 0x140694800),
-    ("GetNumNeeded", 0x1406948a0),
-    ("GetChecklistItems", 0x140694a00),
-    ("GetRewards", 0x140694ee0),
-    ("GetTradeskillRewards", 0x140694fe0),
-    ("GetTradeskillSchematicsRequired", 0x140695720),
-];
+/// The id and the row of the achievement a Lua value holds.
+fn row_of(lua: &Lua, v: &Value) -> Option<(u32, AchievementRow)> {
+    let a = Achievement::held(v)?;
+    Some((a.0, a.row(lua)?))
+}
+
+/// A name out of the manager's tables for the value's achievement, "" without one.
+fn named(
+    lua: &Lua,
+    v: &Value,
+    pick: impl for<'a> Fn(&'a AchievementState, &AchievementRow) -> Option<&'a String>,
+) -> String {
+    let (Some((_, row)), Some(u)) = (row_of(lua, v), units(lua)) else { return String::new() };
+    let a = u.achievements.borrow();
+    pick(&a, &row).cloned().unwrap_or_default()
+}
+
+/// A count of the value's achievement, 0 without a progress entry (`FUN_140643ea0`).
+fn count(lua: &Lua, v: &Value, of: impl Fn(&Units, &Lua, u32) -> u32) -> u32 {
+    let (Some(Achievement(id)), Some(u)) = (Achievement::held(v), units(lua)) else { return 0 };
+    let tracked = u.achievements.borrow().progress.contains_key(&id);
+    if tracked { of(&u, lua, id) } else { 0 }
+}
+
+/// `Achievement:GetChecklistItems()` (`FUN_140694a00`): `{ strChecklistEntry, bIsComplete, idSchematic }` for each bit
+/// with a text; nil without a progress entry or for a type without a checklist. `idSchematic` is there for the types
+/// that want an item crafted (the item's schematic, `+0x1cc` of its record, when it has one) and a schematic learned.
+fn checklist_items(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
+    let (Some((id, row)), Some(u)) = (row_of(lua, this), units(lua)) else { return Ok(None) };
+    let Some(mask) = u.achievements.borrow().progress.get(&id).map(|r| r.value_a) else { return Ok(None) };
+    let Some(entries) = u.checklist_entries(lua, id) else { return Ok(None) };
+    let out = lua.create_table()?;
+    for (c, text) in entries {
+        let t = lua.create_table()?;
+        t.set("strChecklistEntry", text)?;
+        t.set("bIsComplete", mask >> c.bit & 1 != 0)?;
+        let schematic = match row.type_id {
+            TYPE_CRAFT_EACH => u.schematics_making(&[c.object]).first().copied(),
+            TYPE_LEARN_EACH => Some(c.object),
+            _ => None,
+        };
+        t.set("idSchematic", schematic)?;
+        out.raw_push(t)?;
+    }
+    Ok(Some(out))
+}
+
+/// `Achievement:GetTradeskillRewards()` (`FUN_140694fe0`): nil without a `TradeskillAchievementReward.tbl` row; else
+/// `{ idFaction, nFactionAmount, nTalentPoints, arSchematics = {{ idSchematic, itemCrafted }}, arBonuses = {{ strIcon,
+/// strName, strTooltip }} }`, the first two only with a faction. A schematic without its row or its output item is left
+/// out. The bonuses are the `TradeskillBonus.tbl` rows naming the achievement (`DAT_140c65b90 + 0x50`).
+fn tradeskill_rewards(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
+    let (Some((id, _)), Some(u)) = (row_of(lua, this), units(lua)) else { return Ok(None) };
+    let tables = u.tradeskill_tables();
+    let Some(reward) = tables.rewards_of_achievement.get(&id) else { return Ok(None) };
+    let t = lua.create_table()?;
+    if reward.faction != 0 {
+        t.set("idFaction", reward.faction)?;
+        t.set("nFactionAmount", reward.faction_amount)?;
+    }
+    t.set("nTalentPoints", reward.talent_points)?;
+    let items = crate::item::data(lua);
+    let schematics = lua.create_table()?;
+    for &s in reward.schematics.iter().filter(|&&s| s != 0) {
+        let Some(output) = tables.schematics.get(&s).map(|s| s.output).filter(|o| items.items.contains_key(o)) else {
+            continue;
+        };
+        let st = lua.create_table()?;
+        st.set("idSchematic", s)?;
+        st.set("itemCrafted", crate::item::LuaItem::Data(output))?;
+        schematics.raw_push(st)?;
+    }
+    t.set("arSchematics", schematics)?;
+    let bonuses = lua.create_table()?;
+    for b in tables.bonuses_of_achievement.get(&id).into_iter().flatten().filter_map(|b| tables.bonuses.get(b)) {
+        let bt = lua.create_table()?;
+        bt.set("strIcon", b.icon.as_str())?;
+        bt.set("strName", b.name.as_str())?;
+        bt.set("strTooltip", b.tooltip.as_str())?;
+        bonuses.raw_push(bt)?;
+    }
+    t.set("arBonuses", bonuses)?;
+    Ok(Some(t))
+}
 
 impl Achievement {
+    /// The achievement a Lua value holds.
+    fn held(v: &Value) -> Option<Achievement> {
+        v.as_userdata().and_then(|u| u.borrow::<Achievement>().ok()).map(|a| *a)
+    }
+
     fn row(&self, lua: &Lua) -> Option<AchievementRow> {
         units(lua).and_then(|u| u.achievements.borrow().rows.get(&self.0).copied())
     }
 
     fn text(&self, lua: &Lua, slot: usize) -> String {
-        units(lua).map_or_else(String::new, |u| u.achievements.borrow().text(self.0, slot))
+        let Some(u) = units(lua) else { return String::new() };
+        let text = u.achievements.borrow().text(self.0, slot);
+        if !text.contains('$') {
+            return text;
+        }
+        crate::spell_tokens::format(lua, &text, &u.player_arg().into_iter().collect::<Vec<_>>())
     }
 
     /// `FUN_140643ea0`: the progress entry, if the map has one.
@@ -660,8 +1087,9 @@ impl UserData for Achievement {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         // FUN_1406934a0.
         m.add_method("GetId", |lua, a, ()| Ok(a.row(lua).map_or(0, |_| a.0)));
-        // FUN_140693520 / FUN_140693740 / FUN_140693920: the title, description and progress texts. PROVISIONAL: the
-        // title is formatted with the player as its unit argument, which these plain texts do not substitute.
+        // FUN_140693520 / FUN_140693740 / FUN_140693920: the title, description and progress texts, with the player as
+        // their unit argument. PROVISIONAL: the title is known to have it, the others are taken to; their
+        // `$m(item=...)` and `$m(schematic=...)` are written out.
         m.add_method("GetName", |lua, a, ()| Ok(a.text(lua, 0)));
         m.add_method("GetDescription", |lua, a, ()| Ok(a.text(lua, 1)));
         m.add_method("GetProgressText", |lua, a, ()| Ok(a.text(lua, 2)));
@@ -706,11 +1134,48 @@ impl UserData for Achievement {
         // FUN_1406958a0 / FUN_140695940: type 0x4B shows a currency, its `objectId` the system.
         m.add_method("IsCurrencyShown", |lua, a, ()| Ok(a.row(lua).map(|r| r.type_id == 0x4b)));
         m.add_method("GetCurrencySystem", |lua, a, ()| Ok(a.row(lua).filter(|r| r.type_id == 0x4b).map(|r| r.object_id)));
-        for &(name, addr) in NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Game.Achievement:{name} is not implemented (client FUN_{addr:x})")))
+        // FUN_140693b00 / FUN_140693c00: the category's text, the same column for both ("" without its row).
+        // PROVISIONAL: the "full name" is no other column in build 16042's table.
+        for name in ["GetCategory", "GetCategoryFullName"] {
+            m.add_function(name, |lua, this: Value| {
+                Ok(named(lua, &this, |a, r| a.categories.get(&r.category).map(|c| &c.name)))
             });
         }
+        // FUN_140693d70 / FUN_140693ef0.
+        m.add_function("GetGroup", |lua, this: Value| Ok(named(lua, &this, |a, r| a.details.groups.get(&r.group))));
+        m.add_function("GetSubGroup", |lua, this: Value| {
+            Ok(named(lua, &this, |a, r| a.details.sub_groups.get(&r.sub_group)))
+        });
+        // FUN_140693e70 / FUN_140694700.
+        m.add_function("GetSubGroupId", |lua, this: Value| Ok(row_of(lua, &this).map_or(0, |(_, r)| r.sub_group)));
+        m.add_function("GetWorldZoneId", |lua, this: Value| Ok(row_of(lua, &this).map_or(0, |(_, r)| r.zone)));
+        // FUN_140694400 -> FUN_14048bf80: "" without a progress entry or a completion time, else the UTC date.
+        // PROVISIONAL: its format (module docs).
+        m.add_function("GetDateCompleted", |lua, this: Value| {
+            let time = Achievement::held(&this).and_then(|a| a.completion(lua));
+            let date = time.filter(|&t| t != 0).and_then(crate::wall_clock::civil_from_filetime);
+            Ok(date.map_or_else(String::new, |t| format!("{}/{}/{}", t.month, t.day, t.year)))
+        });
+        // FUN_140694800 / FUN_1406948a0: 0 without a progress entry.
+        m.add_function("GetNumCompleted", |lua, this: Value| Ok(count(lua, &this, Units::achievement_completed)));
+        m.add_function("GetNumNeeded", |lua, this: Value| Ok(count(lua, &this, Units::achievement_needed)));
+        m.add_function("GetChecklistItems", |lua, this: Value| checklist_items(lua, &this));
+        // FUN_140694ee0: `{ strTitle }`, a `Game.CharacterTitle`, empty for one that gives no title.
+        m.add_function("GetRewards", |lua, this: Value| {
+            let Some((_, row)) = row_of(lua, &this) else { return Ok(None) };
+            let t = lua.create_table()?;
+            if row.character_title != 0 {
+                t.set("strTitle", crate::character_title::CharacterTitle(row.character_title))?;
+            }
+            Ok(Some(t))
+        });
+        m.add_function("GetTradeskillRewards", |lua, this: Value| tradeskill_rewards(lua, &this));
+        // FUN_140695720.
+        m.add_function("GetTradeskillSchematicsRequired", |lua, this: Value| {
+            let Some((id, _)) = row_of(lua, &this) else { return Ok(None) };
+            let ids = units(lua).map(|u| u.achievement_schematics(id)).unwrap_or_default();
+            lua.create_sequence_from(ids).map(Some)
+        });
         // FUN_140693090: false unless both are achievements with the same id.
         m.add_meta_function(MetaMethod::Eq, |_, (a, b): (Value, Value)| {
             let id = |v: &Value| match v {

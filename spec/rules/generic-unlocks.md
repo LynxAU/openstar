@@ -101,7 +101,13 @@ its location (vtable `+0x20`) and calls `FUN_1404528b0(mgr, location, 1)`:
 been acquired.")` (`0xBA77B`), 1 `"Unlock Granted!"` (`0xBA787`), 2 `"This unlock is invalid."` (`0xBA77C`), 3 the
 event `ConfirmPartialUnlock(itemData)`, anything else nothing `[code]`.
 
-## 6. In Openstar
+## 6. Dyes learned
+
+The UI manager keeps a set of dyes (`+0x1790`, size at `+0x17a0`), which `FUN_140426910` empties into
+`DyeLearned(idFirst, { idDye, ... })` (`"iT"`), in id order, when it is not empty `[code]`. What fills it was not read; in
+Openstar a dye that 0x0982 or 0x0983 unlocks does `[unproven]`.
+
+## 7. In Openstar
 
 - `GenericUnlocks` holds the tables and the manager; the client loads them in `crates/client/src/units.rs`
   (`generic_unlock_tables`). `Units::apply_generic_unlock` takes the messages before the world (through

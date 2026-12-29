@@ -939,6 +939,16 @@ pub enum ClientRequest {
     CostumeForget(openstar_wire::CostumeForgetUnlockedItem),
     /// 0x0857, from `CraftingLib.LearnTradeskill` (`FUN_140593db0`).
     TradeskillLearn(openstar_wire::TradeskillLearn),
+    /// 0x0852, from `CraftingLib.CraftItem` (`FUN_1405a1970`), and 0x0851 for a coordinate profession.
+    CraftingCraftItem(openstar_wire::CraftingCraftItem),
+    CraftingCraftItemCatalyst(openstar_wire::CraftingCraftItemCatalyst),
+    /// 0x084A, from `CraftingLib.AddAdditive` (`FUN_14059b7c0`).
+    CraftingAdditive(openstar_wire::CraftingAdditive),
+    /// 0x0850, from `CraftingLib.CompleteCraft` (`FUN_1405a1df0`), and 0x084F for a circuit board (`FUN_1405a1ee0`).
+    CraftingComplete(openstar_wire::CraftingComplete),
+    CraftingCompleteCircuit(openstar_wire::CraftingCompleteCircuit),
+    /// 0x084D, from the resume prompt's Abandon button (`FUN_14051ba60`).
+    CraftingAbandon(openstar_wire::CraftingAbandon),
     /// 0x084E, from `CraftingLib.PickTradeskillTalent` (`FUN_14059a900`).
     TradeskillPickTalent(openstar_wire::TradeskillPickTalent),
     /// 0x0858, from `CraftingLib.ResetTradeskillTalents` (`FUN_14059acb0`).
@@ -1227,6 +1237,8 @@ pub enum ClientRequest {
     DialogOpened(openstar_wire::DialogOpened),
     /// 0x035B, from `DialogResponse:Select` on a QuestAccept response (`FUN_140556b20`).
     QuestAccept(openstar_wire::QuestAccept),
+    /// 0x07CE, from `RewardTrack:ClaimRewardPoint` (`FUN_1404d1490`).
+    ClaimRewardTrackPoint(openstar_wire::ClaimRewardTrackPoint),
     /// 0x0365, the same for a Botched quest (`FUN_140556b20`).
     QuestRetry(openstar_wire::QuestRetry),
     /// 0x035D, from `DialogResponse:Select` on a QuestComplete response (`FUN_140557000`).

@@ -347,6 +347,8 @@ pub struct QuestData {
     pub episodes: BTreeSet<u32>,
     /// `Episode.tbl` `flags` (`+0x10`) by ID.
     pub episode_flags: HashMap<u32, u32>,
+    /// `Episode.tbl` `worldZoneId` (`+0x14`) by ID.
+    pub episode_zones: HashMap<u32, u32>,
     /// `Episode.tbl` `questHubIdExile` / `questHubIdDominion` (`+0x1c` / `+0x20`) by ID.
     pub episode_hubs: HashMap<u32, (u32, u32)>,
     /// `QuestHub.tbl` rows by ID (`FUN_14022bfc0`).
@@ -1540,7 +1542,7 @@ impl Units {
             1 => self.fire_quest_state(m.owner_id, self.quest_state(m.owner_id)),
             2 => {
                 if let Some((quest, index)) = self.active_objective(m.owner_id) {
-                    self.fire_quest_event("QuestObjectiveUpdated", quest, index);
+                    self.fire_objective_updated(quest, index);
                 }
             }
             _ => {}
@@ -1622,23 +1624,36 @@ impl Units {
     }
 
     /// `QuestStateChanged(queQuest, eState, bFromPath)` (`FUN_1404261e0`, `"Qib"`), the last whether `subMissionPathType` is
-    /// below 4. **PROVISIONAL**: a contract's `ContractStateChanged` is not fired, as there is no contract object.
+    /// below 4. For a contract `ContractStateChanged(contract, eState)` (`0x1405fb788`, `"Bi"`).
     fn fire_quest_state(&self, quest: u32, state: u32) {
-        self.fire_quest_event("QuestStateChanged", quest, state);
+        self.fire_quest_event(["QuestStateChanged", "ContractStateChanged"], quest, state);
     }
 
-    fn fire_quest_event(&self, name: &'static str, quest: u32, value: u32) {
+    /// `QuestObjectiveUpdated(queQuest, nObjective, bFromPath)` (`FUN_140426240`, `"Qib"`), for a contract
+    /// `ContractObjectiveUpdated(contract, nObjective)` (`0x1405fb8a0`, `"Bi"`).
+    fn fire_objective_updated(&self, quest: u32, index: u32) {
+        self.fire_quest_event(["QuestObjectiveUpdated", "ContractObjectiveUpdated"], quest, index);
+    }
+
+    /// The first event for a quest, the second for a contract.
+    fn fire_quest_event(&self, [name, contract]: [&'static str; 2], quest: u32, value: u32) {
         let Some(row) = self.quest_data.quests.get(&quest) else { return };
+        let value = EventArg::Int(value.into());
         if row.flags & QUEST_CONTRACT == 0 {
-            let args = vec![EventArg::Quest(quest), EventArg::Int(value.into()), EventArg::Bool(row.gates.path < 4)];
-            self.fire(name, args);
+            self.fire(name, vec![EventArg::Quest(quest), value, EventArg::Bool(row.gates.path < 4)]);
+        } else {
+            self.fire(contract, vec![EventArg::Contract(quest), value]);
         }
     }
 
+    /// Whether the quest is a contract (`Quest2.flags` 0x80000).
+    pub(crate) fn is_contract(&self, quest: u32) -> bool {
+        self.quest_data.quests.get(&quest).is_some_and(|r| r.flags & QUEST_CONTRACT != 0)
+    }
+
     /// 0x0361 (`FUN_1405fb830` -> `FUN_1406115a0`): an active quest's objective counter and its completion bit, the
-    /// timers of the ones that a completed objective opened, then
-    /// `QuestObjectiveUpdated(queQuest, nObjective, bFromPath)` (`FUN_140426240`, `"Qib"`; the last argument and the
-    /// contracts as [`Units::fire_quest_state`]). **PROVISIONAL**: an index past the quest's objectives is ignored.
+    /// timers of the ones that a completed objective opened, then [`Units::fire_objective_updated`]. **PROVISIONAL**: an
+    /// index past the quest's objectives is ignored.
     pub(crate) fn quest_objective_progress(&self, m: &QuestObjectiveProgress) {
         let quest = u32::from(m.quest_id);
         let index = m.objective_index as usize;
@@ -1661,7 +1676,7 @@ impl Units {
         if self.quest_state(quest) == 2 {
             self.show_achieved_tutorials(quest);
         }
-        self.fire_quest_event("QuestObjectiveUpdated", quest, m.objective_index);
+        self.fire_objective_updated(quest, m.objective_index);
     }
 
     /// `FUN_140551170`: the floater of a quest that failed (4) or was abandoned (6), its title in the text.
@@ -2091,6 +2106,23 @@ impl Units {
         Some((zone, self.world_zones.get(&zone)?))
     }
 
+    /// `Episode.tbl` `worldZoneId`, 0 without a row.
+    fn episode_zone(&self, episode: u32) -> u32 {
+        self.quest_data.episode_zones.get(&episode).copied().unwrap_or(0)
+    }
+
+    /// The categories of an episode's quests that `QuestCategory.tbl` has, each once.
+    pub fn episode_categories(&self, episode: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        for quest in self.quests_of_episode(episode) {
+            let category = category_of(&self.quest_data, quest);
+            if self.quest_data.categories.contains_key(&category) && !out.contains(&category) {
+                out.push(category);
+            }
+        }
+        out
+    }
+
     /// The root of a hub's zone chain (`FUN_140741940` / `FUN_140741800`): `parentZoneId` followed to a zone with
     /// none; `None` when the hub, its location or a zone on the way is missing.
     fn hub_root_zone(&self, hub: u32) -> Option<(u32, &crate::zone::ZoneRow)> {
@@ -2222,14 +2254,6 @@ fn episode_of(v: &Value) -> Option<u32> {
     ud.borrow::<LuaEpisode>().ok().map(|e| e.0)
 }
 
-/// The `Game.Episode` methods the client registers (`0x140c5ecd0`) that are not built here.
-const EPISODE_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetZoneId", 0x14072db70),
-    ("GetZoneName", 0x14072dbd0),
-    ("GetQuest", 0x14072e480),
-    ("GetCategories", 0x14072e930),
-];
-
 impl UserData for LuaEpisode {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         // FUN_14072d0a0: both episodes with the same ID (vtable `+0x08`).
@@ -2299,6 +2323,28 @@ impl UserData for LuaEpisode {
             let Some(id) = episode_of(&this) else { return Ok(None) };
             Ok(units(lua).and_then(|u| u.colored_difficulty(u.episode_con_level(id))))
         });
+        // FUN_14072db70 / FUN_14072dbd0: the zone (vtable `+0x10`) and its name, nil for a zone without a row.
+        // PROVISIONAL: the row's `worldZoneId`.
+        m.add_function("GetZoneId", |lua, this: Value| {
+            let Some(id) = episode_of(&this) else { return Ok(None) };
+            Ok(Some(units(lua).map_or(0, |u| u.episode_zone(id))))
+        });
+        m.add_function("GetZoneName", |lua, this: Value| {
+            let Some(id) = episode_of(&this) else { return Ok(None) };
+            Ok(units(lua).and_then(|u| u.world_zones.get(&u.episode_zone(id)).map(|z| z.name.clone())))
+        });
+        // FUN_14072e480: the quest with the ID in argument 2, when it is the episode's (vtable `+0x88`); else nothing.
+        m.add_function("GetQuest", |lua, (this, quest): (Value, Value)| {
+            let (Some(id), quest) = (episode_of(&this), number_arg(&quest)) else { return Ok(None) };
+            let own = units(lua).is_some_and(|u| u.quests_of_episode(id).contains(&quest));
+            Ok(own.then_some(crate::quest::LuaQuest(quest)))
+        });
+        // FUN_14072e930: the categories of its quests (vtable `+0xd0`). PROVISIONAL: in the quests' order.
+        m.add_function("GetCategories", |lua, this: Value| {
+            let Some(id) = episode_of(&this) else { return Ok(None) };
+            let list = units(lua).map(|u| u.episode_categories(id)).unwrap_or_default();
+            lua.create_sequence_from(list.into_iter().map(LuaQuestCategory)).map(Some)
+        });
         // FUN_14072ed60: the hub for the player's faction (vtable `+0x80`) when `QuestHub.tbl` has it, else nil.
         m.add_function("GetHub", |lua, this: Value| {
             let Some(id) = episode_of(&this) else { return Ok(None) };
@@ -2338,11 +2384,6 @@ impl UserData for LuaEpisode {
                 Ok(Some(t))
             },
         );
-        for &(name, addr) in EPISODE_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Episode:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
     }
 }
 

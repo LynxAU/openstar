@@ -205,7 +205,10 @@ impl Units {
             }
             // FUN_1403a12a0 / FUN_140561ad0: the pending cast is dropped.
             AnyMessage::SpellCastResult(m) => {
-                self.pending.borrow_mut().remove(&m.client_cast_id);
+                let pending = self.pending.borrow_mut().remove(&m.client_cast_id);
+                if let Some(p) = pending {
+                    self.craft_cast_stopped(p.spell4_id);
+                }
                 self.push(CombatEvent::CastRefused {
                     client_cast_id: m.client_cast_id,
                     spell4_id: m.spell4_id,
@@ -494,6 +497,7 @@ impl Units {
         self.end_csi(casting_id);
         if self.player() == Some(caster) {
             self.note_cast_end(spell4_id, reason);
+            self.craft_cast_stopped(spell4_id);
         }
         self.push(CombatEvent::CastStopped { casting_id, spell4_id, caster, reason });
         self.detach_nodes(casting_id, gone);

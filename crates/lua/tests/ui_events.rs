@@ -4,23 +4,28 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use openstar_lua::chat::ChatChannelRow;
 use openstar_lua::crafting::CraftingTables;
 use openstar_lua::openstar_rules::formula::FormulaRow;
 use openstar_lua::openstar_rules::unit::prop;
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
     AbilityBook, AbilityPoints, AbilityUpdate, AccountCurrencyUpdate, ActionSetCacheClear, AnyMessage, BuybackItemAdded,
-    BuybackItemList, BuybackItemRemoved, CharacterIdentity, CharacterInitialize, ContextSpellShortcut,
+    BuybackItemList, BuybackItemRemoved, CharacterGenericUnlockAdded, CharacterGenericUnlockList, CharacterIdentity,
+    CharacterInitialize, ContextSpellShortcut, CraftingCurrentCraft, CraftingFinish,
     GroupInfo, GroupInstanceDifficultyChanged, GroupJoined, GroupMaxSizeChanged, GroupMember, GroupMemberPlace,
     GroupMemberPrimeLevels, GroupMemberStats, GuildCurrencyAndInfluenceUpdate, GuildIdentity, GuildInfo, GuildJoined,
-    ItemAdd, ItemDurability, ItemLocation, ItemMove, ItemRecord, ItemRemove, ItemStackCount, ItemSwap, LeaveWorld,
-    PathInitialization, PlayerCounterUpdate, PlayerLevelUpBroadcastRequest, QuestObjectiveProgress, QuestState,
+    HousingHarvestItemsSent, ItemAdd, ItemDurability, ItemLocation, ItemMove, ItemRecord, ItemRemove, ItemStackCount, ItemSwap, LeaveWorld,
+    PathInitialization, PlayerCounterUpdate, PlayerLevelUpBroadcastRequest, ProfessionUpdate, QuestObjectiveProgress,
+    QuestShareOffer, QuestShareResult, QuestState, TradeskillRecord, TradeskillSigilResult,
     RegisterWorldUnit, RewardProperties, RewardPropertyEntry, SpellFinish, SpellStart, SpellTargetsRemoved,
     SupplySatchelCount,
     UnitMountLink, UnitProperties, UnitPropertyValue, UnitStatFloat, UnitStatInteger, VendorBuybackItem,
 };
 use openstar_lua::quest_log::{QuestData, QuestObjectiveRow, QuestRow};
-use openstar_lua::tradeskill::TradeskillTables;
+use openstar_lua::dialog::DialogData;
+use openstar_lua::generic_unlock::{GenericUnlockEntryRow, GenericUnlocks};
+use openstar_lua::tradeskill::{SchematicRow, TierRow, TradeskillDef, TradeskillTables};
 use openstar_lua::unit::{ClientRequest, UnitState};
 use openstar_lua::{EventArg, Item2Row, ItemData, ItemLib, LuaRuntime, Money, MountData, Units};
 
@@ -498,7 +503,10 @@ fn a_quest_says_its_new_state() {
     assert_eq!(events[0].0, "QuestFloater");
     assert_eq!(events[1..], changed("QuestStateChanged", 101, 4, true));
     // A contract has events of its own, and an unknown quest none.
-    assert_eq!(quest_fired(&units, quest_state(104, 1)), []);
+    assert_eq!(
+        quest_fired(&units, quest_state(104, 1)),
+        [("ContractStateChanged", vec![EventArg::Contract(104), int(1)])]
+    );
     assert_eq!(quest_fired(&units, quest_state(999, 1)), []);
 }
 
@@ -522,9 +530,10 @@ fn objectives_count_and_complete() {
         assert_eq!(units.quest_state(100), state, "objective {index} at {count}");
     }
     assert_eq!(quest_fired(&units, progress(100, 3, 1)), []);
-    // A contract's has a floater of its own and no event.
+    // A contract has a floater and an event of its own.
     let events = quest_fired(&units, progress(104, 0, 1));
-    assert_eq!(events.iter().map(|e| e.0).collect::<Vec<_>>(), ["ContractFloater"]);
+    assert_eq!(events.iter().map(|e| e.0).collect::<Vec<_>>(), ["ContractFloater", "ContractObjectiveUpdated"]);
+    assert_eq!(events[1].1, [EventArg::Contract(104), EventArg::Int(0)]);
 }
 
 #[test]
@@ -591,4 +600,107 @@ fn the_move_speed_and_the_path() {
     assert_eq!(drain(&units), [("PlayerMovementSpeedUpdate", vec![int(1)])]);
     let events = fired(&units, AnyMessage::PathInitialization(PathInitialization::default()));
     assert_eq!(events, [("PlayerPathRefresh", vec![]), ("SetPlayerPath", vec![])]);
+}
+
+/// A store that knows the texts by their id, `texts`.
+fn told(texts: &'static [(u32, &'static str)], f: impl FnOnce(Units) -> Units) -> Units {
+    let text = |id| texts.iter().find(|t| t.0 == id).map(|t| t.1.to_string());
+    let data = DialogData { text: Some(std::sync::Arc::new(text)), ..Default::default() };
+    with_player(f(Units::new(Formulas::from_rows([])).with_dialog_data(data)))
+}
+
+/// The events of `m` without the chat line and the tutorial that go with them.
+fn announced(units: &Units, m: AnyMessage) -> Vec<(&'static str, Vec<EventArg>)> {
+    let mut events = fired(units, m);
+    events.retain(|(name, _)| !name.contains("Chat") && !name.contains("Tutorial"));
+    events
+}
+
+#[test]
+fn a_profession_tells_what_changed() {
+    const TEXTS: &[(u32, &str)] = &[
+        (0xeacc, "Learned: %s"),
+        (0x34baa, "Dropped: %s"),
+        (0x2fd72, "Gained %d %s XP"),
+        (0x2fd73, "Reached %s tier %d"),
+    ];
+    let mut tradeskill = TradeskillTables::default();
+    let tiers = vec![TierRow::default(), TierRow { required_xp: 100, ..Default::default() }];
+    let def = |name: &str| TradeskillDef { name: name.into(), tiers: tiers.clone(), ..Default::default() };
+    tradeskill.tradeskills.insert(1, def("Smith"));
+    tradeskill.tradeskills.insert(22, def("Runes"));
+    let units = told(TEXTS, |u| u.with_crafting_tables(CraftingTables { tradeskill, ..Default::default() }));
+    let update = |tradeskill_id, xp, flags| {
+        let record = TradeskillRecord { tradeskill_id, xp, flags, ..Default::default() };
+        announced(&units, AnyMessage::ProfessionUpdate(ProfessionUpdate { record }))
+    };
+    let floater = |text: &str| ("TradeSkillFloater", vec![EventArg::Unit(PLAYER), EventArg::Str(text.into())]);
+    let updated = || ("ProfessionUpdated", vec![]);
+    // A new profession starts at tier 0, which 0 XP already leaves.
+    assert_eq!(
+        update(1, 0, 1),
+        [floater("Learned: Smith"), ("TradeSkills_Learned", vec![int(1)]), floater("Reached Smith tier 1"), updated()]
+    );
+    assert_eq!(update(1, 120, 1), [floater("Gained 120 Smith XP"), floater("Reached Smith tier 2"), updated()]);
+    assert_eq!(update(1, 120, 0), [floater("Dropped: Smith"), updated()]);
+    // Runecrafting has the floaters alone, a tradeskill without a row nothing.
+    assert_eq!(update(22, 0, 1), [floater("Learned: Runes"), floater("Reached Runes tier 1")]);
+    assert_eq!(update(77, 5, 1), []);
+}
+
+#[test]
+fn a_craft_without_a_discovery_says_how_near_it_was() {
+    let mut tradeskill = TradeskillTables::default();
+    tradeskill.schematics.insert(9, SchematicRow { tradeskill: 1, ..Default::default() });
+    let units = told(&[], |u| u.with_crafting_tables(CraftingTables { tradeskill, ..Default::default() }));
+    let finish = |passed, hot_cold| {
+        units.apply(&AnyMessage::CraftingCurrentCraft(CraftingCurrentCraft { schematic_id: 9, ..Default::default() }));
+        units.drain_ui_events();
+        let m = CraftingFinish { passed, hot_cold, direction: 4, ..Default::default() };
+        announced(&units, AnyMessage::CraftingFinish(m)).into_iter().map(|e| (e.0, e.1[..2.min(e.1.len())].to_vec())).collect::<Vec<_>>()
+    };
+    let complete = |passed| ("CraftingSchematicComplete", vec![int(9), EventArg::Bool(passed)]);
+    assert_eq!(finish(true, 2), [("CraftingDiscoveryHotCold", vec![int(2), int(4)]), complete(true)]);
+    assert_eq!(finish(true, 3), [complete(true)]);
+    assert_eq!(finish(false, 2), [complete(false)]);
+}
+
+#[test]
+fn shared_quests_sigils_and_harvests_are_told() {
+    let quests = QuestData { quests: [(100, QuestRow::default())].into(), ..Default::default() };
+    let system = ChatChannelRow { id: 2, flags: 0x8, name: "System".into(), ..Default::default() };
+    let units = told(&[(0x18640, "$1n is waiting")], |u| u.with_quest_data(quests).with_chat_channels(vec![system]));
+    let offer = |quest_id| AnyMessage::QuestShareOffer(QuestShareOffer { unit_id: 0x11, quest_id });
+    assert_eq!(fired(&units, offer(100)), [("Dialog_QuestShare", vec![EventArg::Quest(100), EventArg::Unit(0x11)])]);
+    assert_eq!(fired(&units, offer(101)), []);
+    let result = |kind, code| {
+        let m = QuestShareResult { quest_id: 100, kind, code, unit_id: 0x11 };
+        fired(&units, AnyMessage::QuestShareResult(m)).iter().map(|e| e.0).collect::<Vec<_>>()
+    };
+    assert_eq!(result(1, 19), ["ChatMessage"]);
+    assert!(result(2, 19).is_empty());
+    assert_eq!(
+        fired(&units, AnyMessage::TradeskillSigilResult(TradeskillSigilResult { result: 7 })),
+        [("TradeSkillSigilResult", vec![int(7)])]
+    );
+    let sent = HousingHarvestItemsSent { item_ids: vec![SWORD, POTION], counts: vec![1, 5] };
+    let entry = |item, count| EventArg::Table(vec![("item", EventArg::Item(item)), ("nCount", int(count))]);
+    assert_eq!(
+        fired(&units, AnyMessage::HousingHarvestItemsSent(sent)),
+        [("HarvestItemsSentToOwner", vec![EventArg::List(vec![entry(SWORD, 1), entry(POTION, 5)])])]
+    );
+}
+
+#[test]
+fn a_dye_unlocked_is_told_of_once() {
+    let entry = |id, unlock_type, unlock_object| GenericUnlockEntryRow { id, unlock_type, unlock_object, ..Default::default() };
+    let unlocks = GenericUnlocks::new(vec![entry(1, 1, 70), entry(2, 1, 60), entry(3, 2, 5)], vec![], HashMap::new());
+    let units = with_player(Units::new(Formulas::from_rows([])).with_generic_unlocks(unlocks));
+    let added = |entry_id| AnyMessage::CharacterGenericUnlockAdded(CharacterGenericUnlockAdded { entry_id });
+    // What the login lists has been known.
+    let list = CharacterGenericUnlockList { entry_ids: vec![1] };
+    assert_eq!(fired(&units, AnyMessage::CharacterGenericUnlockList(list)), []);
+    assert_eq!(fired(&units, added(1)), []);
+    assert_eq!(fired(&units, added(3)), []);
+    assert_eq!(fired(&units, added(2)), [("DyeLearned", vec![int(60), EventArg::List(vec![int(60)])])]);
 }
