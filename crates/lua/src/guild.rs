@@ -37,17 +37,24 @@
 //! are in `crate::guild_roster`, the bank in `crate::guild_bank`, the `Game.Guild` object in `crate::guild_object`, the
 //! chat channels a guild brings in `crate::chat_inbound`.
 //!
-//! **PROVISIONAL / not built:** a message about a guild the list already has keeps its roster, bank and logs
-//! (`FUN_14057b840` is not read for what it clears); `GuildQueueStateChanged` of 0x04C3 is not fired, as its arguments
-//! (`"Zii"`) and the chat lines `FUN_14057c970` posts are not read (no stock addon listens); the recruitment data
-//! (`+0x360..+0x378`) but for the classification, as the messages that carry it have no spec.
+//! A guild the list already has takes what the message says (`FUN_14057b840`) and keeps its bank, its event log and its
+//! roster, which is asked for again (`+0x2fc`).
+//!
+//! 0x04C3 (`FUN_14057c970`), when it changes the queue state, fires `GuildQueueStateChanged(guild, eOld, eNew)` and
+//! writes a line to the system channel, for a War Party another one to its own channel ([`queue_texts`]).
+//!
+//! `RecruitmentSubscribe` / `RecruitmentUnsubscribe` send 0x076F; a subscription ends by itself after 120 s, with
+//! `RecruitmentUnsubscribed`.
+//!
+//! **Not built:** the recruitment data (`+0x360..+0x378`) but for the classification, as the readers of the messages that
+//! carry it (0x0767, 0x076B, 0x076D) are not read.
 
 use std::collections::BTreeMap;
 
 use mlua::{Lua, Table, Value};
 use openstar_wire::{
     AnyMessage, GuildBankWithdrawLimits, GuildCharterData, GuildCreate, GuildInfo, GuildInviteRespond, GuildMemberEntry,
-    GuildRankData, GuildStandard, GuildStandardPartGroup,
+    GuildRankData, GuildRecruitmentSubscribe, GuildStandard, GuildStandardPartGroup,
 };
 
 use crate::activation::rows;
@@ -139,6 +146,8 @@ pub struct Guild {
     pub my_reserved_plot: u32,
     /// `+0x308..+0x310`: the player's part in the PvP record.
     pub my_pvp: PvpRecord,
+    /// `+0x314`: the share of the team's PvP games the player was in, as of their last member entry.
+    pub participation: f32,
     /// `+0x318` / `+0x320`: the player's character, from the own member entry.
     pub me: (u16, u64),
     /// `+0x37c`: the player can be contacted for recruitment (member flag 2).
@@ -154,8 +163,8 @@ pub struct Guild {
     pub bank: crate::guild_bank::GuildBank,
     /// `+0x288` / `+0x290`: the War Party's boss tokens, (`Item2.tbl` id, count).
     pub boss_tokens: Vec<(u32, u32)>,
-    /// `+0x2d0..+0x338`: the members, and `+0x2fc` whether they all came.
-    pub roster: Vec<GuildMemberEntry>,
+    /// `+0x328`: the members by realm and character id, and `+0x2fc` whether they all came.
+    pub roster: Vec<crate::guild_roster::RosterMember>,
     pub roster_loaded: bool,
     /// `+0x338`: the event log by event id.
     pub event_log: BTreeMap<u64, crate::guild_roster::GuildEvent>,
@@ -186,21 +195,16 @@ impl Guild {
         self.my_reserved_plot = m.community_reserved_plot_index;
         self.my_pvp = PvpRecord { wins: m.pvp_wins, losses: m.pvp_losses, draws: m.pvp_draws };
         self.my_recruitment = m.member_flags & 2 != 0;
-    }
-
-    /// `+0x314`: the share of the team's PvP games the player was in. **PROVISIONAL**: how `FUN_140580d70` works it out
-    /// is not read; the games of both records give what the match window shows, a percentage.
-    pub fn participation(&self) -> f32 {
-        match self.pvp.games() {
+        self.participation = match self.pvp.games() {
             0 => 0.0,
             n => self.my_pvp.games() as f32 / n as f32,
-        }
+        };
     }
 
     /// `FUN_14069c760`: what is left today of the player's rank's repair allowance.
     pub fn repair_allowance_left(&self) -> i64 {
         let limit = self.ranks.get(self.my_rank as usize).map_or(0, |r| r.bank_repair_limit);
-        clamped(limit).saturating_sub(clamped(self.repairs_today))
+        limit.wrapping_sub(self.repairs_today) as i64
     }
 
     /// `FUN_14057b840`.
@@ -240,17 +244,24 @@ impl Guild {
         match me {
             Some(m) => {
                 self.me = (m.identity.realm_id, m.identity.character_id);
-                self.set_me(m);
+                self.set_member(m, clock);
             }
             None => (self.my_rank, self.my_reserved_plot) = (0, u32::MAX),
         }
         self.set_withdrawn(limits.unwrap_or(&GuildBankWithdrawLimits::default()));
+        self.roster_loaded = false;
     }
 }
 
-/// A bank amount as a `Game.Money`'s; the unlimited `u64::MAX` is `i64::MAX` (**PROVISIONAL**).
-pub(crate) fn clamped(amount: u64) -> i64 {
-    i64::try_from(amount).unwrap_or(i64::MAX)
+/// `LocalizedText` ids of the lines about a queue state (`FUN_14057c970`): the system channel's, and what a War Party's
+/// own channel gets.
+fn queue_texts(state: u32) -> (u32, Option<u32>) {
+    match state {
+        3 => (0x6a6f5, Some(0x6a6f9)),
+        4 => (0x6a6f7, Some(0x6a6f9)),
+        5 | 6 => (0x6a6fb, Some(0x6a6fa)),
+        _ => (0x6a6fc, None),
+    }
 }
 
 /// A `GuildPermission.tbl` row, as `GuildLib.GetPermissions` reads it.
@@ -281,6 +292,8 @@ pub struct GuildTables {
     pub standard_part_rows: Vec<GuildStandardPartRow>,
     /// `GuildPerk.tbl` in row order.
     pub perks: Vec<GuildPerkRow>,
+    /// `HousingWarplotBossToken.tbl` `spell4IdSummon` by `ID` (`FUN_1402085e0`).
+    pub boss_tokens: std::collections::HashMap<u32, u32>,
 }
 
 /// A `GuildPerk.tbl` row, as `Guild:GetPerks` gives it (`FUN_140580280`).
@@ -296,6 +309,8 @@ pub struct GuildPerkRow {
     /// `purchaseInfluenceCost` / `activateInfluenceCost`.
     pub purchase_cost: u32,
     pub activate_cost: u32,
+    /// `spell4IdActivate`, 0 for none.
+    pub activation: u32,
     /// `guildPerkIdRequired00..02`, 0 for none.
     pub required: [u32; 3],
     /// `achievementIdRequired`, 0 for none.
@@ -339,6 +354,8 @@ pub struct Guilds {
     list: Vec<Guild>,
     tables: GuildTables,
     invite: GuildInvite,
+    /// `DAT_140c7de70`: when the recruitment subscription ends (client clock), `None` without one.
+    recruitment_ends: Option<u32>,
 }
 
 impl Guilds {
@@ -355,6 +372,11 @@ impl Guilds {
     /// `FUN_1405845f0`.
     pub fn get(&self, id: u64) -> Option<&Guild> {
         self.search(id).ok().map(|i| &self.list[i])
+    }
+
+    /// The first War Party.
+    pub fn war_party(&self) -> Option<&Guild> {
+        self.list.iter().find(|g| g.kind == TYPE_WAR_PARTY)
     }
 
     fn search(&self, id: u64) -> Result<usize, usize> {
@@ -536,7 +558,7 @@ impl Units {
                 });
             }
             AnyMessage::GuildQueueStateChanged(m) => {
-                self.with_guild_mut(m.guild.guild_id, |g| g.queue_state = m.queue_state.into());
+                self.queue_state_changed(m.guild.guild_id, m.queue_state.into());
             }
             // Inline at 0x1403f045b: the player's own entry only, and no event.
             AnyMessage::GuildRecruitmentAvailabilityUpdate(m) => {
@@ -625,6 +647,27 @@ impl Units {
         );
     }
 
+    /// 0x04C3 (`FUN_14057c970`).
+    fn queue_state_changed(&self, id: u64, state: u32) {
+        let changed = self.with_guild_mut(id, |g| {
+            (std::mem::replace(&mut g.queue_state, state), g.name.clone(), g.kind == TYPE_WAR_PARTY)
+        });
+        let Some((old, name, war_party)) = changed.filter(|c| c.0 != state) else { return };
+        let states = [old, state].map(|s| EventArg::Int(s.into()));
+        self.fire("GuildQueueStateChanged", std::iter::once(EventArg::Guild(id)).chain(states).collect());
+        let (system, own) = queue_texts(state);
+        self.system_line(SYSTEM_CHANNEL, 0, self.guild_text(system, &name), String::new());
+        if let Some((text, (kind, channel))) = own.filter(|_| war_party).zip(self.guild_channel(id)) {
+            self.system_line(kind, channel, self.guild_text(text, &name), String::new());
+        }
+    }
+
+    /// `LocalizedText` `id` with a guild's name for its `$1n`.
+    pub(crate) fn guild_text(&self, id: u32, name: &str) -> Vec<u16> {
+        let name = crate::weasel::Arg { name: Some(name.to_owned()), literal: true, ..Default::default() };
+        crate::weasel::format(&self.chat_text(id), &[name], None).encode_utf16().collect()
+    }
+
     /// Changes a guild's perk `perk` and fires `event(guild, idPerk)`.
     fn perk_changed(&self, id: u64, perk: u16, event: &'static str, f: impl FnOnce(&mut Guild, u32)) {
         if self.with_guild_mut(id, |g| f(g, perk.into())).is_some() {
@@ -656,6 +699,39 @@ impl Units {
             self.request_event(Throttled::PlayerCurrencyChanged);
             self.fire("GuildWarCoinsChanged", vec![EventArg::Guild(id), EventArg::Int(gained.into())]);
         }
+    }
+}
+
+/// `ChatSystemLib.ChatChannel_System`.
+const SYSTEM_CHANNEL: u32 = 2;
+
+/// How long a recruitment subscription lasts (`FUN_1405847a0`).
+const RECRUITMENT_MS: u32 = 120_000;
+
+impl Units {
+    /// 0x076F.
+    fn subscribe_recruitment(&self, subscribe: bool) {
+        self.push_request(ClientRequest::GuildRecruitmentSubscribe(GuildRecruitmentSubscribe { subscribe }));
+    }
+
+    /// `FUN_140584770`: the subscription has run its time.
+    pub(crate) fn expire_recruitment(&self) {
+        let now = self.clock();
+        let over = self.guilds.borrow_mut().recruitment_ends.take_if(|at| now.wrapping_sub(*at) as i32 >= 0);
+        if over.is_some() {
+            self.subscribe_recruitment(false);
+            self.fire("RecruitmentUnsubscribed", vec![]);
+        }
+    }
+}
+
+/// `GuildLib.RecruitmentSubscribe` (`FUN_14075dab0`): nothing while a subscription runs, which `RecruitmentUnsubscribe`
+/// does not end here.
+fn recruitment_subscribe(lua: &Lua) {
+    let Some(u) = units(lua) else { return };
+    if u.guilds().recruitment_ends.is_none() {
+        u.guilds.borrow_mut().recruitment_ends = Some(u.clock().wrapping_add(RECRUITMENT_MS));
+        u.subscribe_recruitment(true);
     }
 }
 
@@ -948,6 +1024,23 @@ impl ApiModule for GuildLib {
             lua.create_function(|lua, ()| Ok(formula_int(lua, INFLUENCE_DAILY_BONUS_FORMULA)))?,
         )?;
         t.set("GetDyes", lua.create_function(|lua, ()| dyes(lua))?)?;
+        t.set(
+            "RecruitmentSubscribe",
+            lua.create_function(|lua, ()| {
+                recruitment_subscribe(lua);
+                Ok(())
+            })?,
+        )?;
+        // FUN_14075db20.
+        t.set(
+            "RecruitmentUnsubscribe",
+            lua.create_function(|lua, ()| {
+                if let Some(u) = units(lua) {
+                    u.subscribe_recruitment(false);
+                }
+                Ok(())
+            })?,
+        )?;
         t.set("GetBankWithdrawLimits", lua.create_function(|lua, ()| bank_withdraw_limits(lua))?)?;
         t.set(
             "PrepareInfractionReportInvite",

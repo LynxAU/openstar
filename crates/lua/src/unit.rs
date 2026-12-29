@@ -1040,6 +1040,10 @@ pub enum ClientRequest {
     GuildBankTransferItem(openstar_wire::GuildBankTransferItem),
     /// 0x0956, from `Guild:ListBossTokens` (`FUN_14057ef20`).
     WarPartyListBossTokens(openstar_wire::WarPartyListBossTokensRequest),
+    /// 0x076F, from `GuildLib.RecruitmentSubscribe` / `RecruitmentUnsubscribe` and the subscription's end.
+    GuildRecruitmentSubscribe(openstar_wire::GuildRecruitmentSubscribe),
+    /// 0x094F, from `Guild:UseBossToken` (`FUN_1403991b0`).
+    WarPartyUseBossToken(openstar_wire::WarPartyUseBossToken),
     /// 0x0597, for a name in a guild's log the client does not have (`FUN_1403f82f0`; `guild_roster`).
     CharacterInfo(openstar_wire::CharacterInfoRequest),
     /// 0x0546, from `ICCommLib.JoinChannel` (`FUN_140631010`; `iccomm`).
@@ -1544,6 +1548,7 @@ impl Units {
         self.expire_costume_cooldown();
         self.expire_spell_thresholds();
         self.expire_friendship_timers();
+        self.expire_recruitment();
         self.expire_level_change();
         self.fire_throttled();
         self.communicator_tick();

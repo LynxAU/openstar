@@ -16,24 +16,24 @@
 //! - `GetEventLogs` gives each event's `eType`, `fCreationTime` (days from now, negative) and by type `achEarned`,
 //!   `tGuildPerk`, or `strMemberName` with `nOldRank` / `nNewRank`.
 //!
-//! **PROVISIONAL**: a permission's bit is its row's `ID`, as the community natives use them; `bBankWithdrawLimitAll` and
-//! `bBankRepairLimitAll` are a limit of at least `i64::MAX`, which `SetRankBankMoneyLimitToAll` sends; which of an event's
-//! arguments is the old rank and which the new (the second and the third); a perk's `arRequiredIds` leaves out the empty
-//! columns, and its `fDurationInDays` is there only while it is active; `GetEventLogs`' event of an achievement flagged 2
-//! is left out as in the client, and the time of day it also formats is not given, as the field's name is not read.
+//! A rank's permissions are bits by the `GuildPermission.tbl` `ID`, but for bit 0, which is set for a rank that is not in
+//! use (`GetRanks` gives it turned round as `bValid`, the first name of the list `FUN_140695c20` makes).
 //!
-//! **Not built**: `UseBossToken` (`FUN_140399d40` is not read) and the recruitment getters no message with a spec
-//! fills ([`GUILD_NOT_BUILT`]). No stock addon calls them.
+//! **PROVISIONAL**: which of an event's arguments is the old rank and which the new (the second and the third);
+//! `ModifyRank` never sets bit 0, whatever `bValid` says (`FUN_14057eb50` is not read).
+//!
+//! **Not built**: the recruitment getters no message with a spec fills ([`GUILD_NOT_BUILT`]). No stock addon calls them.
 
 use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{
     GuildActivatePerk, GuildBankTransferMoney, GuildIdentity, GuildModifyStandard, GuildOperation, GuildRenameBankTab,
     GuildSetStandard, GuildStandard, GuildStandardPartGroup, ItemLocation, WarPartyListBossTokensRequest,
+    WarPartyUseBossToken,
 };
 
 use crate::chat::{check_integer, check_string, LuaChatChannel};
-use crate::guild::{clamped, flags_arg, Guild, GuildPerkRow, GUILD_FLAG_NAMES};
-use crate::guild_bank::{TabRights, NO_TAB};
+use crate::guild::{flags_arg, Guild, GuildPerkRow, GUILD_FLAG_NAMES};
+use crate::guild_bank::{Picked, TabRights, NO_TAB};
 use crate::item::LuaItem;
 use crate::money::{currency_type, money_of, Money};
 use crate::ui_event::EventArg;
@@ -204,17 +204,23 @@ fn standard_table(lua: &Lua, s: &GuildStandard) -> mlua::Result<Table> {
     Ok(t)
 }
 
-/// `FUN_140580280`: a perk as `GetPerks`, `GetPerk` and `GetEventLogs` give it; empty without a row.
+/// `FUN_140580280`: a perk as `GetPerks`, `GetPerk` and `GetEventLogs` give it; empty without a row, and for any
+/// organization but a guild.
 fn perk_table(lua: &Lua, guild: &Guild, row: Option<&GuildPerkRow>, clock: u32) -> mlua::Result<Table> {
     let t = lua.create_table()?;
-    let Some(row) = row else { return Ok(t) };
+    let Some(row) = row.filter(|_| guild.kind == TYPE_GUILD) else { return Ok(t) };
     t.set("idPerk", row.id)?;
     t.set("strTitle", row.title.as_str())?;
-    t.set("strDescription", row.description.as_str())?;
+    let u = units(lua);
+    let description = u.as_ref().map_or_else(|| row.description.clone(), |u| u.format_text(&row.description, &[]));
+    t.set("strDescription", description)?;
     t.set("strSprite", row.sprite.as_str())?;
     t.set("nPurchaseInfluenceCost", row.purchase_cost)?;
     t.set("nActivateInfluenceCost", row.activate_cost)?;
-    t.set("arRequiredIds", lua.create_sequence_from(row.required.into_iter().filter(|&id| id != 0))?)?;
+    if u.is_some_and(|u| u.spells().get(row.activation).is_some()) {
+        t.set("splActivation", crate::buff::LuaSpell(row.activation))?;
+    }
+    t.set("arRequiredIds", lua.create_sequence_from(row.required)?)?;
     t.set("achRequired", crate::Achievement::of(lua, row.achievement))?;
     t.set("bIsUnlocked", guild.unlocked_perks.checked_shr(row.id).unwrap_or(0) & 1 != 0)?;
     if let Some(end) = guild.active_perks.get(&row.id) {
@@ -321,7 +327,7 @@ fn add_getters<M: UserDataMethods<LuaGuild>>(m: &mut M) {
         Ok(Some(t))
     });
     m.add_function("GetMyPvpRatings", move |lua, this: Value| {
-        let mine = with_guild(lua, &this, |g| rated(g).then_some((g.my_pvp, g.participation()))).flatten();
+        let mine = with_guild(lua, &this, |g| rated(g).then_some((g.my_pvp, g.participation))).flatten();
         let Some((r, participation)) = mine else { return Ok(None) };
         let t = pvp_table(lua, &r)?;
         t.set("fParticipation", participation)?;
@@ -469,6 +475,16 @@ fn add_requests<M: UserDataMethods<LuaGuild>>(m: &mut M) {
         }
         Ok(())
     });
+    // FUN_140699d40: a token the guild has.
+    m.add_function("UseBossToken", |lua, (this, item): (Value, Value)| {
+        if let Some(c) = Call::on(lua, &this) {
+            let item = check_integer(&item, 2, "UseBossToken")? as u32;
+            if with_guild(lua, &this, |g| g.boss_tokens.iter().any(|t| t.0 == item)) == Some(true) {
+                use_boss_token(lua, &c, item);
+            }
+        }
+        Ok(())
+    });
     // FUN_140696a00 (0x04A6) / FUN_140698880 (0x04CF): only with a table.
     m.add_function("Modify", |lua, (this, standard): (Value, Value)| {
         if let (Some(c), Value::Table(t)) = (Call::on(lua, &this), standard) {
@@ -543,9 +559,9 @@ fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     // FUN_140698b80, FUN_140698c80, FUN_140698d80, FUN_140698e80.
     type Amount = fn(&Guild) -> i64;
     let amounts: [(&str, Amount); 4] = [
-        ("GetMoney", |g| clamped(g.bank_money)),
-        ("GetBankMoneyWithdrawnToday", |g| clamped(g.withdrawn_today)),
-        ("GetBankMoneyRepairToday", |g| clamped(g.repairs_today)),
+        ("GetMoney", |g| g.bank_money as i64),
+        ("GetBankMoneyWithdrawnToday", |g| g.withdrawn_today as i64),
+        ("GetBankMoneyRepairToday", |g| g.repairs_today as i64),
         ("GetBankMoneyRepairRemaining", Guild::repair_allowance_left),
     ];
     for (name, amount) in amounts {
@@ -673,7 +689,8 @@ fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
             TYPE_WAR_PARTY => crate::bag_window::WAR_PARTY_BANK_ITEM,
             _ => return Ok(None),
         };
-        c.units.with_guild_mut(c.guild.guild_id, |g| g.bank.picked = Some((item.guid, count)));
+        let picked = Picked { item: item.guid, at: (item.location, item.slot), count };
+        c.units.with_guild_mut(c.guild.guild_id, |g| g.bank.picked = Some(picked));
         Ok(Some(drag))
     });
     // FUN_140699230.
@@ -765,28 +782,55 @@ fn set_tab_permissions(lua: &Lua, this: &Value, rank: &Value, rights: Value) -> 
     Ok(())
 }
 
+/// `FUN_140399d40`: the player summons the boss of token `item`, with 0x094F for their first War Party, whatever guild was
+/// asked (`FUN_1403991b0`), when they could cast its spell on themselves.
+///
+/// **PROVISIONAL**: the stand-up queue the client puts the cast in while the player gets up (`player + 0x1cc`) is not
+/// modelled.
+fn use_boss_token(lua: &Lua, c: &Call, item: u32) {
+    let token = crate::item::data(lua).items.get(&item).map_or(0, |d| d.warplot_boss_token);
+    let spell = c.units.guilds().tables().boss_tokens.get(&token).copied();
+    let party = c.units.guilds().war_party().map(|g| g.id);
+    let (Some(player), Some(spell), Some(guild_id)) = (c.units.player(), spell, party) else { return };
+    if c.units.spells().get(spell).is_none() {
+        return;
+    }
+    let settings = c.units.action_bar.borrow().settings;
+    if c.units.may_cast(spell, settings).is_none() {
+        return;
+    }
+    let client_cast_id = c.units.next_cast_id.get().wrapping_add(1);
+    c.units.next_cast_id.set(client_cast_id);
+    c.units.begin_own_cast(client_cast_id, spell, player);
+    let guild = GuildIdentity { realm_id: c.guild.realm_id, guild_id };
+    c.units.push_request(ClientRequest::WarPartyUseBossToken(WarPartyUseBossToken { guild, item_id: item, client_cast_id }));
+}
+
 /// `Guild:GetRanks` (`FUN_1406973d0`): the ten ranks, numbered from 1, each with whether it is in use (`bValid`), its
-/// name, its permissions under the rows' `luaVariable`s, its daily bank limits and its rights to each bank tab
-/// (`arBankTab`, as `SetBankTabPermissions` takes them).
+/// name, its permissions under the rows' `luaVariable`s, its daily bank limits (with `bBank*LimitAll` for no limit) and its
+/// rights to each tab the bank has (`arBankTab`, as `SetBankTabPermissions` takes them).
 fn ranks(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     let Some((u, id)) = units(lua).zip(guild_of(this)) else { return Ok(None) };
     let guilds = u.guilds();
     let Some(guild) = guilds.get(id.0) else { return Ok(None) };
     let out = lua.create_table()?;
     for rank in &guild.ranks {
-        let name = rank.name.to_string_lossy();
         let t = lua.create_table()?;
-        t.set("bValid", !name.is_empty())?;
-        t.set("strName", name)?;
+        t.set("bValid", rank.permissions & 1 == 0)?;
+        t.set("strName", rank.name.to_string_lossy())?;
         for p in &guilds.tables().permissions {
             t.set(p.lua_variable.as_str(), rank.permissions.checked_shr(p.id).unwrap_or(0) & 1 != 0)?;
         }
-        t.set("monBankWithdrawLimit", Money::credits(clamped(rank.bank_money_limit)))?;
-        t.set("bBankWithdrawLimitAll", rank.bank_money_limit >= NO_LIMIT)?;
-        t.set("monBankRepairLimit", Money::credits(clamped(rank.bank_repair_limit)))?;
-        t.set("bBankRepairLimitAll", rank.bank_repair_limit >= NO_LIMIT)?;
+        t.set("monBankWithdrawLimit", Money::credits(rank.bank_money_limit as i64))?;
+        if rank.bank_money_limit == NO_LIMIT {
+            t.set("bBankWithdrawLimitAll", true)?;
+        }
+        t.set("monBankRepairLimit", Money::credits(rank.bank_repair_limit as i64))?;
+        if rank.bank_repair_limit == NO_LIMIT {
+            t.set("bBankRepairLimitAll", true)?;
+        }
         let tabs = lua.create_table()?;
-        for tab in 0..10 {
+        for tab in 0..guild.bank.tabs.len() as u32 {
             let rights = TabRights::of(rank.bank_tab_permissions, tab);
             let r = lua.create_table()?;
             r.set("bVisible", rights.visible)?;
@@ -800,6 +844,9 @@ fn ranks(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     }
     Ok(Some(out))
 }
+
+/// A day in a `FILETIME`'s 100 ns.
+const TICKS_PER_DAY: f64 = 864e9;
 
 /// `GuildLib.CodeEnumGuildEventType`.
 mod event {
@@ -825,7 +872,13 @@ fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
         }
         let t = lua.create_table()?;
         t.set("eType", e.kind)?;
-        t.set("fCreationTime", e.when.days_from(u.clock()))?;
+        let days = e.when.days_from(u.clock());
+        t.set("fCreationTime", days)?;
+        if let Some(clock) = &*u.wall_clock.borrow() {
+            // GetTimeFormatW of the event's UTC time: its hour, not its date.
+            let at = clock.utc_now().saturating_add_signed((f64::from(days) * TICKS_PER_DAY) as i64);
+            t.set("strCreationDate", crate::wall_clock::civil_from_filetime(at).and_then(|t| clock.format_time(&t)))?;
+        }
         match e.kind {
             event::ACHIEVEMENT => t.set("achEarned", crate::Achievement::of(lua, subject as u32))?,
             event::PERK_UNLOCK | event::PERK_ACTIVATE => {
@@ -849,7 +902,6 @@ fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
 
 /// The `Game.Guild` methods (`FUN_140695c20`) not built here (module docs).
 const GUILD_NOT_BUILT: &[(&str, u64)] = &[
-    ("UseBossToken", 0x140699d40),
     ("GetRecruitmentDescription", 0x14069c9a0),
     ("GetRecruitmentDemands", 0x14069cb10),
     ("GetRecruitmentMinLevel", 0x14069d1d0),

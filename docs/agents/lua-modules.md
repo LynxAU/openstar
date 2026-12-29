@@ -115,7 +115,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `generic_error`: The `GenericError` event of 0x0106, 0x0110 and 0x056A and of the client's own refusals, with the two code-to-text tables (`Units::generic_error`, `Units::item_error`).
 - `generic_unlock`: The generic unlocks from 0x0981..0x0985, `GameLib.GetUnlocksForType` and `GameLib.ConfirmPartialUnlock` with its 0x0400 request.
 - `group`: The primary and secondary groups and `GroupLib`'s getters and member tables.
-- `guild`: The guild list from 0x0497 / 0x0493 / 0x0495, the pending guild invite from 0x0491, `GuildLib.GetGuilds`, `GetPermissions`, `GetCreateCost`, the `Create` / `Accept` / `Decline` requests, and the messages that change one guild (name, flags, texts, holomark, funds, perks, ranks, PvP record, boss tokens) with their events.
+- `guild`: The guild list from 0x0497 / 0x0493 / 0x0495, the pending guild invite from 0x0491, `GuildLib.GetGuilds`, `GetPermissions`, `GetCreateCost`, the `Create` / `Accept` / `Decline` requests, the recruitment subscription (0x076F), and the messages that change one guild (name, flags, texts, holomark, funds, perks, ranks, PvP record, queue state, boss tokens) with their events.
 - `guild_object`: The `Game.Guild` object: its getters, 0x04B1's operations and the other requests.
 - `guild_roster`: A guild's roster (0x04A0 / 0x04A2 / 0x04A3) and event log (0x0487 / 0x0489 / 0x048A), a unit's guilds (0x04D4) and the character names the logs ask for (0x0597).
 - `guild_bank`: The guild and War Party banks: tabs and items (0x046F..0x047A), item transfers (0x0471 / 0x0473), a rank's rights to a tab, the bank log.

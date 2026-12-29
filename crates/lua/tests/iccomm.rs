@@ -104,6 +104,10 @@ fn a_channel_nobody_holds_is_left() {
     rt.eval("t", "D = nil collectgarbage() collectgarbage()").unwrap();
     let leave = |channel_id| ClientRequest::ICCommLeave(ICCommLeaveChannel { channel_id });
     assert_eq!(units.drain_requests(), [leave(77)]);
+    // Another guild's channel of the same name is the channel, asked for again.
+    let guild = "C = ICCommLib.JoinChannel('Addon', 3) return ICCommLib.JoinChannel('Addon', 3)";
+    rt.eval("t", guild).unwrap();
+    assert_eq!(units.drain_requests().len(), 1);
     // And so is one a message names that the client does not have.
     units.apply(&AnyMessage::ICCommChannelMessage(ICCommChannelMessage { channel_id: 5, ..Default::default() }));
     assert_eq!(units.drain_requests(), [leave(5)]);

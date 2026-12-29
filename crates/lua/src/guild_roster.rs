@@ -15,10 +15,11 @@
 //! 0x0597 (`FUN_1403f82f0`): the event log shows "Unknown" until they come and is announced again then, a bank log's
 //! event waits for all of them.
 //!
-//! **PROVISIONAL**: that a loaded roster answers `RequestMembers` at once with `GuildRoster`, as the event log and the
-//! boss tokens do (`FUN_14057efa0`'s and `FUN_14057ef20`'s callers); a member's `fLastOnline` is the days as they came,
-//! without their sign or what passed since; `GuildEventLogChange` when the names came (`0x140581253`, a fire site
-//! outside a known function); a name the server does not know counts as answered.
+//! The roster is kept by realm and character id (`FUN_140580d70`). A member's `fLastOnline` is 0 while they are online,
+//! else the days since they were.
+//!
+//! **PROVISIONAL**: a name the server does not know counts as answered, and there is no end to the wait (the client's
+//! ends after 60 s, `FUN_14057acf0`; what `FUN_14057add0` and `FUN_14057ae00` then do is not read).
 
 use std::collections::HashSet;
 
@@ -33,11 +34,41 @@ use crate::unit::{ClientRequest, Units};
 /// A character: realm and character id.
 pub(crate) type CharacterKey = (u16, u64);
 
-/// The kind the guild logs look names up with (`FUN_1403f82f0(world, 5, ...)`).
-const LOOKUP_KIND: u8 = 5;
+/// The kind the guild logs look names up with (`FUN_14057acf0`, `FUN_1403f82f0(world, 8, ...)`).
+const LOOKUP_KIND: u8 = 8;
+/// `fLastOnline` of a member whose last time online is not in the past.
+const JUST_NOW: f32 = 1e-6;
 
 /// `GuildLib.CodeEnumGuildEventType` of the events about a member, whose names are asked for.
 const MEMBER_EVENTS: std::ops::RangeInclusive<u32> = 3..=5;
+
+/// A member of a roster (0x58 bytes).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RosterMember {
+    pub entry: GuildMemberEntry,
+    /// `+0x30`: when they were last online, `None` while they are.
+    last_online: Option<DayStamp>,
+}
+
+impl RosterMember {
+    fn new(m: &GuildMemberEntry, clock: u32) -> RosterMember {
+        let days = m.last_online_days;
+        RosterMember { entry: m.clone(), last_online: (days != 0.0).then(|| DayStamp::new(days, clock)) }
+    }
+
+    /// `fLastOnline` (`FUN_1405808c0`).
+    fn days_offline(&self, clock: u32) -> f32 {
+        match self.last_online.map(|t| t.days_from(clock)) {
+            None => 0.0,
+            Some(days) if days >= 0.0 => JUST_NOW,
+            Some(days) => -days,
+        }
+    }
+
+    fn key(&self) -> CharacterKey {
+        (self.entry.identity.realm_id, self.entry.identity.character_id)
+    }
+}
 
 /// One entry of a guild's event log (`GuildEventLogEntry`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,10 +173,10 @@ impl Units {
     pub(crate) fn apply_guild_roster(&self, msg: &AnyMessage) -> bool {
         match msg {
             AnyMessage::GuildRosterBatch(m) => {
-                let id = m.guild.guild_id;
+                let (id, clock) = (m.guild.guild_id, self.clock());
                 let known = self.with_guild_mut(id, |g| {
                     for e in &m.members {
-                        g.set_member(e);
+                        g.set_member(e, clock);
                     }
                     g.roster_loaded |= m.is_final_batch;
                 });
@@ -154,20 +185,20 @@ impl Units {
                 }
             }
             AnyMessage::GuildMemberUpdated(m) => {
-                let id = m.guild.guild_id;
+                let (id, clock) = (m.guild.guild_id, self.clock());
                 let known = self.with_guild_mut(id, |g| {
-                    g.set_member(&m.member);
+                    g.set_member(&m.member, clock);
                     g.member_count = m.member_count.into();
                     g.online_member_count = m.online_member_count.into();
                 });
                 if known.is_some() {
-                    let member = EventArg::Table(self.member_fields(&m.member));
+                    let member = EventArg::Table(self.member_fields(&RosterMember::new(&m.member, clock)));
                     self.fire("GuildMemberChange", vec![EventArg::Guild(id), member]);
                 }
             }
             AnyMessage::GuildMemberRemoved(m) => {
                 self.guild_updated(m.guild.guild_id, "GuildMemberChange", |g| {
-                    g.roster.retain(|e| e.identity != m.member);
+                    g.roster.retain(|e| e.entry.identity != m.member);
                     g.member_count = m.member_count.into();
                     g.online_member_count = m.online_member_count.into();
                 });
@@ -223,7 +254,8 @@ impl Units {
     }
 
     /// `FUN_1405808c0`: one member as the events give it. The client reads the losses for `nPvPDraws` too.
-    fn member_fields(&self, m: &GuildMemberEntry) -> Vec<(&'static str, EventArg)> {
+    fn member_fields(&self, member: &RosterMember) -> Vec<(&'static str, EventArg)> {
+        let m = &member.entry;
         let int = |v: u32| EventArg::Int((v as i32).into());
         let class = self.class_name(m.class_id, m.gender.into()).unwrap_or_default();
         vec![
@@ -233,7 +265,7 @@ impl Units {
             ("strClass", EventArg::Str(class)),
             ("ePathType", int(m.path_id)),
             ("nLevel", int(m.level)),
-            ("fLastOnline", EventArg::Float(m.last_online_days.abs().into())),
+            ("fLastOnline", EventArg::Float(member.days_offline(self.clock()).into())),
             ("nPvPWins", int(m.pvp_wins)),
             ("nPvPLosses", int(m.pvp_losses)),
             ("nPvPDraws", int(m.pvp_losses)),
@@ -245,10 +277,11 @@ impl Units {
 
 impl Guild {
     /// `FUN_140580d70`: a member of the roster, in place of the entry it has; the player's own fields too for theirs.
-    fn set_member(&mut self, m: &GuildMemberEntry) {
-        match self.roster.iter_mut().find(|e| e.identity == m.identity) {
-            Some(e) => *e = m.clone(),
-            None => self.roster.push(m.clone()),
+    pub(crate) fn set_member(&mut self, m: &GuildMemberEntry, clock: u32) {
+        let member = RosterMember::new(m, clock);
+        match self.roster.binary_search_by_key(&member.key(), RosterMember::key) {
+            Ok(at) => self.roster[at] = member,
+            Err(at) => self.roster.insert(at, member),
         }
         if self.me == (m.identity.realm_id, m.identity.character_id) {
             self.set_me(m);

@@ -134,8 +134,7 @@ const PARTY: u32 = 7;
 pub(crate) const CUSTOM: u32 = 0x12;
 const INSTANCE: u32 = 0x20;
 /// The guild, society, war party and community types, whose `CanSend` asks the guild's rank permissions
-/// (`FUN_1405845f0`), with the `GuildPermission.tbl` bit: 11 `bMemberChat`, 12 `bCouncilChat`. **PROVISIONAL**: which
-/// bit each asks is taken from the rows' names.
+/// (`FUN_1405845f0`), with the `GuildPermission.tbl` bit: 11 `bMemberChat`, 12 `bCouncilChat`.
 const GUILD_TYPES: [(u32, u32); 6] = [(0xf, 11), (0x10, 12), (0x11, 11), (0x1d, 11), (0x1e, 12), (0x2f, 11)];
 
 /// One channel (`FUN_140401690`): the row's texts are copied onto it, and a joinable channel's commands are the row's

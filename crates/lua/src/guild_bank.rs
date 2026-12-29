@@ -14,9 +14,9 @@
 //! - 0x0489 with its bank flag: `GuildBankLog(guild, arLogs)` once the names of all who are in it are known.
 //!
 //! **PROVISIONAL**: a removed item's event carries the item as its data and stack, as the instance is gone by the time
-//! the handlers run; an item that comes with a guid the bank has moves without an event for the slot it left; the
-//! `GuildResult`s `FUN_14057f0b0` raises itself for a move it refuses are not read, so such a move goes to the server;
-//! the integer an item line of the log has besides `nStack` (`FUN_14057dbd0`) is not given, as its name is not read.
+//! the handlers run; an item that comes with a guid the bank has moves without an event for the slot it left; an item
+//! line of the log counts its `nTab` from 1, as the other events do (`FUN_14057dbd0`; the decompilation leaves out
+//! whether it adds one).
 
 use std::collections::HashMap;
 
@@ -40,10 +40,14 @@ const MAX_TABS: u32 = 10;
 pub(crate) const NO_TAB: u32 = 300;
 /// The item location of the inventory.
 const INVENTORY: u16 = 1;
-/// `GuildLib.GuildResult_NoBankItemSelected`.
-const RESULT_NO_ITEM: i64 = 68;
-/// What 0x047A for a tab the guild does not have raises.
+/// `GuildLib.GuildResult_*` 0x44, for a move of nothing or with a tab of another kind of organization.
+const RESULT_NO_ITEM: i64 = 0x44;
+/// `EndBankItemTransfer` when the picked item is not where it was picked.
+const RESULT_ITEM_MOVED: i64 = 0x45;
+/// What a tab the guild does not have raises.
 const RESULT_INVALID_TAB: i64 = 0x40;
+/// `GuildLib.GuildType_WarParty`, whose tabs start at location 200.
+const TYPE_WAR_PARTY: u32 = 3;
 
 /// One bank tab (0x28 bytes).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,8 +69,15 @@ pub struct GuildBank {
     pub(crate) items: HashMap<u64, ItemInstance>,
     /// `+0x280`: the open tab's location, [`NO_TAB`] for none.
     pub open: u32,
-    /// The item `BeginBankItemTransfer` picked and how many of it, 0 for all.
-    pub(crate) picked: Option<(u64, u32)>,
+    pub(crate) picked: Option<Picked>,
+}
+
+/// The item `BeginBankItemTransfer` picked (`FUN_14057f6a0`), where it was, and how many of it, 0 for all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Picked {
+    pub item: u64,
+    pub at: (u16, u32),
+    pub count: u32,
 }
 
 impl Default for GuildBank {
@@ -278,17 +289,26 @@ impl Units {
 
     /// `FUN_14057f730`: `EndBankItemTransfer`, the picked item to `to`.
     pub(crate) fn end_bank_transfer(&self, guild: GuildIdentity, to: ItemLocation) {
-        match self.with_guild_mut(guild.guild_id, |g| g.bank.picked.take()).flatten() {
-            Some((item, count)) => self.transfer(guild, item, count, to, false),
-            None => self.guild_result(guild.guild_id, String::new(), 0, RESULT_NO_ITEM),
+        let picked = self.with_guild_mut(guild.guild_id, |g| g.bank.picked.take()).flatten();
+        match picked.filter(|p| self.item(p.item).is_some_and(|i| (i.location, i.slot) == p.at)) {
+            Some(p) => self.transfer(guild, p.item, p.count, to, false),
+            None => self.guild_result(guild.guild_id, String::new(), 0, RESULT_ITEM_MOVED),
         }
     }
 
-    /// `FUN_14057f0b0`: moves `count` of an item (0 for all of it) to `to`; with `auto` the server finds the slot.
+    /// `FUN_14057f0b0`: moves `count` of an item (0 for all of it) to `to`; with `auto` the server finds the slot. A move
+    /// that is not from or to a bank tab is `GuildResult` 0x40, one of no item or with a tab of another kind of
+    /// organization than the guild (only a guild and a War Party have a bank) 0x44.
     pub(crate) fn transfer(&self, guild: GuildIdentity, item: u64, count: u32, to: ItemLocation, auto: bool) {
-        let Some(base) = self.guilds().get(guild.guild_id).map(|g| g.bank_base() as u16) else { return };
-        let Some(item) = self.item(item) else { return };
-        let of_bank = |l: u16| (base..base + 100).contains(&l);
+        let Some(kind) = self.guilds().get(guild.guild_id).map(|g| g.kind) else { return };
+        let refuse = |result| self.guild_result(guild.guild_id, String::new(), 0, result);
+        let Some(item) = self.item(item) else { return refuse(RESULT_NO_ITEM) };
+        let of_bank = |l: u16| (100..300).contains(&l);
+        let of_this_bank = |l: u16| match kind {
+            TYPE_GUILD => (100..200).contains(&l),
+            TYPE_WAR_PARTY => (200..300).contains(&l),
+            _ => false,
+        };
         let from = ItemLocation { location: item.location, slot: item.slot };
         let there = |to: &ItemLocation| {
             if auto {
@@ -300,6 +320,11 @@ impl Units {
                 self.item_at(to.location, to.slot)
             }
         };
+        if [from.location, to.location].into_iter().any(|l| of_bank(l) && !of_this_bank(l)) {
+            // A tab's items that go neither to a bag nor to a tab, or come from neither, are refused for that first.
+            let others = [from.location, to.location].into_iter().filter(|&l| !of_bank(l));
+            return refuse(if others.clone().all(|l| l == INVENTORY) { RESULT_NO_ITEM } else { RESULT_INVALID_TAB });
+        }
         let other = there(&to);
         let other_guid = other.map_or(0, |i| i.guid);
         let request = match (of_bank(from.location), of_bank(to.location)) {
@@ -331,7 +356,7 @@ impl Units {
                 auto_place: auto,
                 stack_count: count,
             }),
-            _ => return,
+            _ => return refuse(RESULT_INVALID_TAB),
         };
         self.push_request(request);
     }
@@ -379,6 +404,7 @@ fn log_line(e: &GuildEventLogEntry, name: String) -> Vec<(&'static str, EventArg
     let money = || EventArg::Money(Money::credits(amount as i64));
     let mut stack = |key| {
         t.push((key, EventArg::Item(item as u32)));
+        t.push(("nTab", EventArg::Int(i64::from((e.event_type - 100_000) / 1000) + 1)));
         t.push(("nStack", EventArg::Int((amount as i32).into())));
     };
     match e.event_type {

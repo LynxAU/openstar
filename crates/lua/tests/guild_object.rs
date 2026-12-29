@@ -6,16 +6,18 @@ use std::sync::Arc;
 
 use openstar_lua::chat::ChatChannelRow;
 use openstar_lua::guild::{GuildPermission, GuildPerkRow, GuildTables};
-use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::*;
 use openstar_lua::{
-    AchievementRow, ChatSystemLib, ClientRequest, GameInfo, GameLib, GuildLib, ItemLib, LuaRuntime, MoneyLib, UnitLib,
+    AchievementRow, ChatSystemLib, ClientRequest, GameInfo, GameLib, GuildLib, ItemData, ItemDef, ItemLib, LuaRuntime, MoneyLib, UnitLib,
     Units,
 };
 
 const REALM: u16 = 3;
 const GUILD: u64 = 40;
 const PARTY: u64 = 41;
+/// The spell a boss token casts.
+const SUMMON: u32 = 40743;
 const ME: ItemCharacterIdentity = ItemCharacterIdentity { realm_id: REALM, character_id: 7 };
 
 fn ident(guild_id: u64) -> GuildIdentity {
@@ -33,6 +35,7 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
         purchase_cost: 100 * id,
         required,
         achievement,
+        activation: if id == 36 { SUMMON } else { 99 },
         ..Default::default()
     };
     let permission =
@@ -41,13 +44,27 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
         permissions: vec![permission(3, "bChangeRankPermissions"), permission(8, "bInvite"), permission(11, "bMemberChat")],
         standard_parts: [4, 9].into_iter().collect(),
         perks: vec![perk(3, [36, 0, 0], 0), perk(36, [0; 3], 70)],
+        boss_tokens: [(2, SUMMON)].into(),
         ..Default::default()
     };
-    let texts: openstar_lua::communicator::TextLookup = Arc::new(|id| (id == 0x6c).then(|| "Unknown".to_string()));
+    let texts: openstar_lua::communicator::TextLookup = Arc::new(|id| {
+        let text = match id {
+            0x6c => "Unknown",
+            0x9cb88 => "$1n Officer",
+            0x6a6f7 => "$1n is queued.",
+            0x6a6f9 => "$1n locks soon.",
+            0x6a6fc => "$1n left the queue.",
+            _ => return None,
+        };
+        Some(text.to_string())
+    });
+    let spells = SpellCasts::from_spells([(SUMMON, SpellCast::default())]);
     let units = Rc::new(
         Units::new(Formulas::from_rows([]))
+            .with_spells(spells)
             .with_guild_tables(tables)
             .with_chat_channels(vec![
+                chat_row(2, 8, "System", "system"),
                 chat_row(4, 0x1d, "Say", "say"),
                 chat_row(15, 4, "Guild", "guild"),
                 chat_row(16, 4, "Guild Officer", "gofficer"),
@@ -111,7 +128,7 @@ fn member(id: u64, name: &str, rank: u32) -> GuildMemberEntry {
         name: name.into(),
         rank_index: rank,
         level: 50,
-        last_online_days: if id == ME.character_id { 0.0 } else { 2.0 },
+        last_online_days: if id == ME.character_id { 0.0 } else { -2.0 },
         community_reserved_plot_index: u32::MAX,
         ..Default::default()
     }
@@ -120,13 +137,15 @@ fn member(id: u64, name: &str, rank: u32) -> GuildMemberEntry {
 /// A guild (`G`) with two bank tabs and a War Party (`W`), the player of the second rank in both.
 fn join(rt: &LuaRuntime, units: &Units) {
     let mut ranks: [GuildRankData; 10] = Default::default();
-    ranks[0] = GuildRankData { name: "Boss".into(), permissions: u32::MAX, bank_money_limit: u64::MAX, ..Default::default() };
+    ranks[0] = GuildRankData { name: "Boss".into(), permissions: u32::MAX - 1, bank_money_limit: i64::MAX as u64, ..Default::default() };
     ranks[1] = GuildRankData {
         name: "Hand".into(),
         permissions: 1 << 11,
         bank_tab_permissions: 0b01_1010 << 6,
         ..Default::default()
     };
+    // A rank that is not in use has bit 0.
+    ranks[2].permissions = 1;
     let info = |guild_id, name: &str, guild_type| GuildInfo {
         guild_id,
         name: name.into(),
@@ -226,13 +245,15 @@ fn getters_read_the_guild() {
     assert_eq!(text(&rt, "return Show(W:GetPvpRatings())"), "{nDraws=1,nLosses=3,nRating=1500,nWins=6}");
     assert_eq!(text(&rt, "return Show(W:GetMyPvpRatings())"), "{fParticipation=0.5,nDraws=0,nLosses=2,nWins=3}");
     let rank = "local r = G:GetRanks() \
-        return Show(r[2].arBankTab[2]) .. Show(r[1].bBankWithdrawLimitAll) .. Show(r[2].bBankWithdrawLimitAll)";
-    assert_eq!(text(&rt, rank), "{bAuthenticator=false,bDeposit=true,bVisible=true,idWithdrawLimit=3}truefalse");
-    let perks = "return Show(G:GetPerks()[1]) .. Show(G:GetPerk(36).achRequired:GetId()) .. Show(G:GetPerk(9))";
+        return Show(r[2].arBankTab[2]) .. #r[2].arBankTab .. Show(r[1].bBankWithdrawLimitAll) \
+        .. Show(r[2].bBankWithdrawLimitAll) .. Show(r[2].bValid) .. Show(r[3].bValid)";
+    assert_eq!(text(&rt, rank), "{bAuthenticator=false,bDeposit=true,bVisible=true,idWithdrawLimit=3}2trueniltruefalse");
+    let perks = "local p = G:GetPerk(36) \
+        return Show(G:GetPerks()[1]) .. p.achRequired:GetId() .. p.splActivation:GetId() .. Show(G:GetPerk(9)) .. Show(W:GetPerk(3))";
     assert_eq!(
         text(&rt, perks),
-        "{arRequiredIds={1=36},bIsUnlocked=false,idPerk=3,nActivateInfluenceCost=0,nPurchaseInfluenceCost=300,\
-         strDescription=,strSprite=,strTitle=Perk 3}70{}"
+        "{arRequiredIds={1=36,2=0,3=0},bIsUnlocked=false,idPerk=3,nActivateInfluenceCost=0,nPurchaseInfluenceCost=300,\
+         strDescription=,strSprite=,strTitle=Perk 3}7040743{}{}"
     );
     rt.eval("t", "assert(G:GetPerk(0) == nil)").unwrap();
 }
@@ -356,11 +377,32 @@ fn the_roster_is_asked_for_once() {
     };
     units.apply(&batch(vec![member(7, "Me", 1)], false));
     assert_eq!(log(&rt), "");
-    units.apply(&batch(vec![member(8, "Ann", 0)], true));
-    assert_eq!(log(&rt), "Keepers2");
+    units.apply(&batch(vec![member(9, "Cat", 0), member(8, "Ann", 0)], true));
+    assert_eq!(log(&rt), "Keepers3");
+    // By character id; the days go on.
+    units.set_clock(86_400_000);
+    let online = "local s = '' for _, m in ipairs(Roster) do s = s .. m.strName .. m.fLastOnline .. ' ' end return s";
+    rt.eval("t", "G:RequestMembers()").unwrap();
+    assert_eq!(log(&rt), "Keepers3");
+    assert_eq!(text(&rt, online), "Me0 Ann3 Cat3 ");
+    let mut future = member(9, "Cat", 0);
+    future.last_online_days = 5.0;
+    units.apply(&batch(vec![future], true));
+    assert_eq!(log(&rt), "Keepers3");
+    rt.eval("t", "local t = Roster[3].fLastOnline assert(t > 0 and t < 0.001)").unwrap();
+    let removed = |id, member_count| {
+        AnyMessage::GuildMemberRemoved(GuildMemberRemoved {
+            guild: ident(GUILD),
+            member: member(id, "", 0).identity,
+            member_count,
+            online_member_count: 3,
+        })
+    };
+    units.apply(&removed(9, 2));
+    assert_eq!(log(&rt), "GuildMemberChange Keepers");
     assert_eq!(
         text(&rt, "return Show(Roster[2])"),
-        "{ePathType=0,eClass=0,fLastOnline=2,nCommunityReservedPlotIndex=-1,nLevel=50,nPvPDraws=0,nPvPLosses=0,\
+        "{ePathType=0,eClass=0,fLastOnline=3,nCommunityReservedPlotIndex=-1,nLevel=50,nPvPDraws=0,nPvPLosses=0,\
          nPvPWins=0,nRank=1,strClass=,strName=Ann,strNote=}"
             .replace("{ePathType=0,eClass=0,", "{eClass=0,ePathType=0,")
     );
@@ -376,15 +418,58 @@ fn the_roster_is_asked_for_once() {
         online_member_count: 4,
     }));
     assert!(log(&rt).starts_with("GuildMemberChange Keepers {"));
-    units.apply(&AnyMessage::GuildMemberRemoved(GuildMemberRemoved {
-        guild: ident(GUILD),
-        member: member(8, "", 0).identity,
-        member_count: 4,
-        online_member_count: 3,
-    }));
+    units.apply(&removed(8, 4));
     assert_eq!(log(&rt), "GuildMemberChange Keepers");
     rt.eval("t", "G:RequestMembers() assert(G:GetMyRank() == 1 and G:GetMemberCount() == 4)").unwrap();
     assert_eq!(log(&rt), "Keepers1");
+
+    // The guild sent again: its roster has to be asked for again.
+    units.drain_requests();
+    join(&rt, &units);
+    rt.eval("t", "G:RequestMembers()").unwrap();
+    assert_eq!(units.drain_requests(), [operation(0xb, 0, 0, "")]);
+}
+
+#[test]
+fn a_queue_state_is_told_once() {
+    let (rt, units) = runtime();
+    join(&rt, &units);
+    rt.eval(
+        "t",
+        "Watch('GuildQueueStateChanged') Obj.C = function(_, c, t) \
+             Log[#Log + 1] = c:GetType() .. ' ' .. t.arMessageSegments[1].strText end \
+         Apollo.RegisterEventHandler('ChatMessage', 'C', Obj)",
+    )
+    .unwrap();
+    let state = |guild_id, queue_state| {
+        AnyMessage::GuildQueueStateChanged(GuildQueueStateChanged { guild: ident(guild_id), queue_state })
+    };
+    units.apply(&state(PARTY, 4));
+    units.apply(&state(PARTY, 4));
+    assert_eq!(log(&rt), "GuildQueueStateChanged Raiders 0 4; 2 Raiders is queued.; 29 Raiders locks soon.");
+    units.apply(&state(PARTY, 0));
+    units.apply(&state(GUILD, 4));
+    assert_eq!(
+        log(&rt),
+        "GuildQueueStateChanged Raiders 4 0; 2 Raiders left the queue.; GuildQueueStateChanged Keepers 0 4; \
+         2 Keepers is queued."
+    );
+}
+
+#[test]
+fn a_recruitment_subscription_ends_by_itself() {
+    let (rt, units) = runtime();
+    rt.eval("t", "Watch('RecruitmentUnsubscribed') GuildLib.RecruitmentSubscribe() GuildLib.RecruitmentSubscribe()").unwrap();
+    let ask = |subscribe| ClientRequest::GuildRecruitmentSubscribe(GuildRecruitmentSubscribe { subscribe });
+    assert_eq!(units.drain_requests(), [ask(true)]);
+    rt.eval("t", "GuildLib.RecruitmentUnsubscribe()").unwrap();
+    units.set_clock(119_999);
+    assert_eq!(units.drain_requests(), [ask(false)]);
+    units.set_clock(120_000);
+    assert_eq!(units.drain_requests(), [ask(false)]);
+    assert_eq!(log(&rt), "RecruitmentUnsubscribed");
+    rt.eval("t", "GuildLib.RecruitmentSubscribe()").unwrap();
+    assert_eq!(units.drain_requests(), [ask(true)]);
 }
 
 fn args(values: [u64; 4]) -> [u8; 32] {
@@ -510,7 +595,17 @@ fn the_bank_opens_tabs_and_moves_items() {
             transfer(90, 0, 400, at(1, 0), at(101, 0), true),
         ]
     );
-    assert_eq!(log(&rt), "GuildResult Keepers  0 68");
+    assert_eq!(log(&rt), "GuildResult Keepers  0 69");
+    // An item that has moved since it was picked, and one of the guild's into the War Party's bank.
+    rt.eval("t", "G:BeginBankItemTransfer(G:GetBankTab(2)[1].itemInSlot)").unwrap();
+    units.apply(&AnyMessage::GuildBankItemAdded(GuildBankItemAdded { guild: ident(GUILD), item: item(90, 400, 101, 1, 1) }));
+    rt.eval("t", "G:EndBankItemTransfer(2, 3) W:BeginBankItemTransfer(G:GetBankTab(2)[1].itemInSlot) W:EndBankItemTransfer(1, 1)")
+        .unwrap();
+    assert_eq!(units.drain_requests(), []);
+    assert_eq!(
+        log(&rt),
+        "GuildBankItem Keepers 2 2 item400x1 false; GuildResult Keepers  0 69; GuildResult Raiders  0 68"
+    );
 
     // An item of the bag onto a slot with an item.
     units.apply(&AnyMessage::ItemAdd(ItemAdd { item: item(5, 600, 1, 3, 1), ..Default::default() }));
@@ -569,14 +664,14 @@ fn bank_rights_money_and_logs() {
     assert_eq!(
         log(&rt),
         "GuildBankLog Keepers {1={fOccuredAgoDays=2,strName=Ann,uMoneyDeposit=25c},\
-         2={fOccuredAgoDays=2,nStack=4,strName=Unknown,uItemWithdraw=item500x0}}"
+         2={fOccuredAgoDays=2,nStack=4,nTab=2,strName=Unknown,uItemWithdraw=item500x0}}"
     );
     assert_eq!(units.drain_requests(), []);
 }
 
 #[test]
 fn boss_tokens_and_unit_members() {
-    let (rt, units) = runtime();
+    let (mut rt, units) = runtime();
     join(&rt, &units);
     rt.eval("t", "Watch('WarPartyBossTokensUpdated', 'UnitMemberOfGuildChange') G:ListBossTokens() W:ListBossTokens()").unwrap();
     let request = WarPartyListBossTokensRequest { guild: ident(PARTY) };
@@ -588,6 +683,18 @@ fn boss_tokens_and_unit_members() {
     rt.eval("t", "W:ListBossTokens()").unwrap();
     assert_eq!(log(&rt), "WarPartyBossTokensUpdated Raiders; WarPartyBossTokensUpdated Raiders");
     assert_eq!(text(&rt, "return Show(W:GetBossTokens())"), "{1={nCount=2,nItemId=8}}");
+
+    // A token the party has casts its spell.
+    rt.attach_items(Rc::new(ItemData {
+        items: [8, 10].map(|id| (id, ItemDef { id, warplot_boss_token: 2, ..Default::default() })).into(),
+        ..Default::default()
+    }));
+    units.set_player(Some(20));
+    units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: 20, ..Default::default() }));
+    units.drain_requests();
+    rt.eval("t", "W:UseBossToken(10) W:UseBossToken(8)").unwrap();
+    let token = WarPartyUseBossToken { guild: ident(PARTY), item_id: 8, client_cast_id: 1 };
+    assert_eq!(units.drain_requests(), [ClientRequest::WarPartyUseBossToken(token)]);
 
     units.apply(&AnyMessage::RegisterWorldUnit(RegisterWorldUnit { unit_id: 20, ..Default::default() }));
     let members = |guild_id| {
@@ -615,7 +722,7 @@ fn a_guild_brings_its_chat_channels() {
     // The second rank may speak to the members (bit 11), not to the officers.
     assert_eq!(
         text(&rt, channels),
-        "4Saytrue 15Keeperstrue 16Keepersfalse 29Raiderstrue 30Raidersfalse "
+        "2Systemfalse 4Saytrue 15Keeperstrue 16Keepers Officerfalse 29Raiderstrue 30Raiders Officerfalse "
     );
     assert_eq!(text(&rt, "return G:GetChannel():GetCommand() .. W:GetChannel():GetCommand()"), "guildwarparty");
     rt.eval("t", "G:GetChannel():Send('hi')").unwrap();
@@ -624,5 +731,5 @@ fn a_guild_brings_its_chat_channels() {
     assert_eq!(text(&rt, "return G:GetChannel():GetName()"), "Kept");
     units.apply(&AnyMessage::GuildLeft(GuildLeft { guild: ident(GUILD) }));
     assert_eq!(log(&rt).matches("ChatLeave").count(), 2);
-    assert_eq!(text(&rt, channels), "4Saytrue 29Raiderstrue 30Raidersfalse ");
+    assert_eq!(text(&rt, channels), "2Systemfalse 4Saytrue 29Raiderstrue 30Raiders Officerfalse ");
 }

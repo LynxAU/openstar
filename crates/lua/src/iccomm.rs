@@ -2,8 +2,9 @@
 //! and the `Game.ICComm` object (`FUN_1406a4500`). No stock addon uses them.
 //!
 //! - `ICCommLib.JoinChannel(strName, eType[, guild])` (`FUN_140764050` -> `FUN_140631010`) gives a `Game.ICComm`, nothing
-//!   for a name of less than five characters. A guild channel (type 3) names its guild. A channel nobody here holds is
-//!   asked for with 0x0546; the server's answer (0x0548, which gives the channel its id, or 0x0547) makes it ready and
+//!   for a name of less than five characters. A guild channel (type 3) names its guild. A channel is its type and name: a
+//!   second object shares it and asks for nothing, unless it names another guild, which the channel then has. A channel
+//!   nobody here holds, or with a new guild, is asked for with 0x0546; the server's answer (0x0548, which gives the channel its id, or 0x0547) makes it ready and
 //!   calls the object's join function `(iccomm, eResult)`, 0x054A (left) with result 6.
 //! - `SendMessage(strMessage)` (`FUN_1406a47d0`) and `SendPrivateMessage(strTarget, strMessage)` (`FUN_1406a48d0`) answer
 //!   the message's number (0x054B), 0 for a text that is no valid one (user text type 27) or a channel that is not ready.
@@ -16,10 +17,10 @@
 //! The functions are called as the document callbacks are: a method of the table given with the name, or a global function
 //! without one.
 //!
-//! **PROVISIONAL**: a missing `eType` is `Global`; a second object on a channel shares it and asks for nothing (its
-//! join function hears only what comes later); a message goes out at once, without the queue the client sends them
-//! through (`FUN_140630580`). `GetUploadCapacityByType` and `GetDownloadCapacityByType` are not built: their amounts
-//! (`FUN_1406304a0`, `FUN_140630510`) are not read.
+//! **PROVISIONAL**: a missing `eType` is `Global`; a message goes out at once, without the queue the client sends them
+//! through (`FUN_140630580`), which a rate limit for each type empties (`FUN_1407a00f0`, not read).
+//! `GetUploadCapacityByType` and `GetDownloadCapacityByType` are not built: they give what is left of those limits
+//! (`FUN_1406304a0`, `FUN_140630510`), whose sizes the manager's constructor sets (`DAT_140c65c18`, not read).
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -271,18 +272,20 @@ fn join_channel(lua: &Lua, (name, kind, guild): (Value, Value, Value)) -> mlua::
     };
     let guild = if kind == TYPE_GUILD { crate::guild_object::guild_of(&guild).map_or(0, |g| g.0) } else { 0 };
     let known = u.iccomm_channel(
-        |c| c.kind == kind && c.guild == guild && c.name == name,
+        |c| c.kind == kind && c.name == name,
         |c| {
             c.objects += 1;
-            c.key
+            (c.key, std::mem::replace(&mut c.guild, guild) == guild)
         },
     );
-    let channel = known.unwrap_or_else(|| {
+    if !known.is_some_and(|(_, same_guild)| same_guild) {
         u.push_request(ClientRequest::ICCommJoin(ICCommJoinChannelRequest {
             channel_type: kind as u8 & 7,
             guild_id: guild,
             channel_name: name.as_str().into(),
         }));
+    }
+    let channel = known.map(|(key, _)| key).unwrap_or_else(|| {
         let mut comms = u.iccomm.borrow_mut();
         comms.last_key += 1;
         let key = comms.last_key;

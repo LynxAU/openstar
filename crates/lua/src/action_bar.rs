@@ -58,6 +58,7 @@ use openstar_ui::ShortcutSignal;
 use openstar_wire::AbilityButton;
 
 use crate::cast::{Cast, CombatEvent};
+use crate::ui_event::EventArg;
 use crate::unit::{ClientRequest, Units};
 
 /// `InputAction.tbl` 49..=96: the action bar slots 0..=47.
@@ -272,7 +273,9 @@ impl Units {
     ///   activate for the spell they are bound to;
     /// - 9 loot (`FUN_14077ebf0`) vacuums the loot on state 0 (`FUN_140398400`);
     /// - 17 interact (`FUN_14077f810`) does the Interact key's press on state 0 (`FUN_1404d9450(world, 1)`);
-    /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`).
+    /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`);
+    /// - 23 the warplot boss tokens (`FUN_14077fba0`) fires `WarPartyBattleOpen(guild)` with the player's War Party, nil
+    ///   without one, whatever the state.
     ///
     /// The others (gadget, sprint, walk, the potion, the dashes, ...) are not built.
     fn activate_builtin(&self, id: i32, state: u8, settings: ActionBarSettings, now: u64) {
@@ -287,6 +290,10 @@ impl Units {
                 self.disembark();
             }
             8 | 9 | 17 => {}
+            23 => {
+                let party = self.guilds().war_party().map(|g| g.id);
+                self.fire("WarPartyBattleOpen", vec![party.map_or(EventArg::Nil, EventArg::Guild)]);
+            }
             _ => log::debug!(target: "action_bar", "built-in {id}: its activate is not built"),
         }
     }
@@ -419,7 +426,7 @@ impl Units {
     /// (`FUN_1403a12a0`) with the first failure, which is where the client's check stops when it casts.
     ///
     /// The 0x04DB press asks [`Units::press_failure`] instead.
-    fn may_cast(&self, spell4_id: u32, settings: ActionBarSettings) -> Option<bool> {
+    pub(crate) fn may_cast(&self, spell4_id: u32, settings: ActionBarSettings) -> Option<bool> {
         let check = self.cast_check(spell4_id, settings.queue_max_ms);
         let Some(&reason) = check.failures.first() else {
             if check.queued {

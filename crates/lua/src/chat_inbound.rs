@@ -50,9 +50,9 @@
 //! fields yet; the report ring's size (`+0xd8`) is not known, so no slot is reused; a Society channel's number saved
 //! in the preferences (`DAT_140c7b310`) is not read; a joined channel's commands are checked against the command map
 //! only, not the Lua slash commands (`FUN_1400ec7d0`); the support window's results on channel 19 are not routed.
-//! Of `FUN_140403e90` only its callers and its event are read: that both of a guild's channels come whatever the
-//! player's rank may do, that the name is the guild's from the start, and that a channel the manager has already is not
-//! announced again. The events are queued with the other UI events: a channel that went answers its getters until
+//!
+//! A guild brings both its channels whatever the player's rank may do, the officers' as "$1n Officer" (`0x9cb88`), and one
+//! the manager has already is not announced again (`FUN_140403e90`). The events are queued with the other UI events: a channel that went answers its getters until
 //! its `ChatLeave` has fired, as the client fires it before it lets the channel go.
 
 use openstar_wire::{AnyMessage, ChatChannelId, ChatFormatBody, WString};
@@ -95,6 +95,9 @@ pub(crate) fn format_of(f: &openstar_wire::ChatFormat) -> Format {
     };
     Format { kind: f.body.tag(), start: f.start, end: f.end, value, nav }
 }
+
+/// "$1n Officer", the name of a guild's second channel.
+const OFFICER_TEXT: u32 = 0x9cb88;
 
 /// The chat channels a guild of `kind` (`GuildLib.GuildType_*`) brings, that of all its members first.
 fn guild_channel_types(kind: u32) -> &'static [u32] {
@@ -258,11 +261,14 @@ impl Units {
         let Some((kinds, name)) = self.guilds().get(guild).map(|g| (guild_channel_types(g.kind), g.name.clone())) else {
             return;
         };
-        for &kind in kinds {
+        for (i, &kind) in kinds.iter().enumerate() {
+            // Until the guild is renamed the officers' channel is "<guild> Officer".
+            let name =
+                if i == 0 { name.clone() } else { String::from_utf16_lossy(&self.guild_text(OFFICER_TEXT, &name)) };
             let mut channel = {
                 let cc = self.chat.borrow();
                 let Some(row) = cc.row_index(kind).filter(|_| cc.find(kind, guild).is_none()) else { continue };
-                Channel { name: name.clone(), ..Channel::new(row, &cc.rows[row], guild) }
+                Channel { name, ..Channel::new(row, &cc.rows[row], guild) }
             };
             self.number_channel(&mut channel, 0);
             self.add_channel(channel);
@@ -312,7 +318,7 @@ impl Units {
     }
 
     /// `LocalizedText` `id`, empty for 0 or an id with no text (`FUN_14034bdd0`).
-    fn chat_text(&self, id: u32) -> String {
+    pub(crate) fn chat_text(&self, id: u32) -> String {
         if id == 0 {
             return String::new();
         }

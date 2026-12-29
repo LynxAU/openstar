@@ -495,6 +495,8 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::GuildBankMoveItem(m) => net.send(&m),
         ClientRequest::GuildBankTransferItem(m) => net.send(&m),
         ClientRequest::WarPartyListBossTokens(m) => net.send(&m),
+        ClientRequest::WarPartyUseBossToken(m) => net.send(&m),
+        ClientRequest::GuildRecruitmentSubscribe(m) => net.send(&m),
         ClientRequest::CharacterInfo(m) => net.send(&m),
         ClientRequest::ICCommJoin(m) => net.send(&m),
         ClientRequest::ICCommLeave(m) => net.send(&m),
