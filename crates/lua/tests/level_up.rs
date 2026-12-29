@@ -263,6 +263,90 @@ fn a_levels_unlocks_are_what_it_grants_the_players_class() {
     assert_eq!(SpellUnlock { level: 100, ..Default::default() }.unlock(""), None);
 }
 
+/// The unlocks a path's levels give: `GameLib.GetUnlocksForLevel(10, 1)` of a Scientist as the real client gave it on
+/// 2026-12-29 (`PathReward.tbl` 99 and 308), a reward of another faction and one of another path left out.
+#[test]
+fn a_path_levels_rewards_are_unlocks() {
+    use openstar_lua::path::{PathRewardRow, ScanBotProfileRow};
+    use openstar_lua::{Item2Row, ItemData, TitleRow};
+    let reward = |id, path, level| PathRewardRow { id, object_id: 75, level: Some((path, level)), ..Default::default() };
+    let rewards = vec![
+        PathRewardRow { item: 30690, ..reward(39, 0, 10) },
+        PathRewardRow { item: 30690, spell: 58860, title: 34, ..reward(99, 2, 10) },
+        PathRewardRow { scanbot_profile: 3, ..reward(308, 2, 10) },
+        PathRewardRow { title: 32, prerequisite: 19, ..reward(396, 2, 10) },
+        PathRewardRow { title: 211, ..reward(397, 2, 2) },
+        // A mission's reward, and a row without its level.
+        PathRewardRow { item: 30690, reward_type: 1, ..reward(400, 2, 10) },
+        PathRewardRow { item: 30690, level: None, ..reward(406, 2, 10) },
+    ];
+    let title = |t: &str| TitleRow { title: t.into(), ..Default::default() };
+    let types = [(36, "New Item!"), (37, "New Ability!"), (38, "New Title!"), (40, "New ScanBot!")];
+    let units = Units::new(Formulas::from_rows([]))
+        .with_path_rewards(rewards)
+        .with_level_up_unlock_types(Some(types.map(|(id, t)| (id, t.to_string())).to_vec()))
+        .with_prerequisites(prerequisites())
+        .with_scanbot_profiles(HashMap::from([(3, ScanBotProfileRow::default())]))
+        .with_titles(HashMap::from([(34, title("The Scholar")), (211, title("Bookworm"))]), HashMap::new());
+    units.insert(1, UnitState { path: 2, initial_faction: DOMINION, ..UnitState::default() });
+    units.set_player(Some(1));
+    let units = Rc::new(units);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    let item = Item2Row { id: 30690, name_text: 5, icon: "Icon_Book".into(), ..Default::default() };
+    let mut items = ItemData::from_rows(&[item], HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+    items.texts.insert(5, "Book Stack (Medium)".into());
+    rt.attach_items(Rc::new(items));
+    rt.register(GameLib::new(Rc::new(GameInfo::default()))).unwrap();
+    let list = |call: &str| {
+        let code = format!(
+            "require 'GameLib' local s = {{}} for _, u in ipairs(GameLib.{call}) do s[#s + 1] = table.concat({{ u.nId, u.nSystem, \
+             u.nLevel, u.nType, u.nExtraData, u.strHeader, u.strDescription, u.strIcon }}, ',') end return table.concat(s, '|')"
+        );
+        rt.eval("t", &code).unwrap()[0].to_string().unwrap()
+    };
+    let letter = "ClientSprites:Icon_ItemMisc_letter_0001";
+    let ten = [
+        "1073741923,1,10,36,30690,New Item!,Book Stack (Medium),Icon_Book".to_string(),
+        "536871011,1,10,37,58860,New Ability!,,".to_string(),
+        format!("268435555,1,10,38,34,New Title!,The Scholar,{letter}"),
+        format!("67109172,1,10,40,3,New ScanBot!,,{letter}"),
+    ];
+    assert_eq!(list("GetUnlocksForLevel(10, 1, true)"), ten.join("|"));
+    assert_eq!(list("GetUnlocksForLevel(10, 0, true)"), "");
+    // The pending list goes by level, then id.
+    list("GetUnlocksForLevel(10, 1)");
+    list("GetUnlocksForLevel(2, 1)");
+    let ids = "local s = '' for _, u in ipairs(GameLib.GetPendingLevelUpUnlocks()) do s = s .. u.nId .. ' ' end return s";
+    assert_eq!(rt.eval("t", ids).unwrap()[0].to_string().unwrap(), "268435853 67109172 268435555 536871011 1073741923 ");
+    // Another path's player has none of them.
+    units.update(1, |u| u.path = 0);
+    assert_eq!(list("GetUnlocksForLevel(10, 1, true)"), "1073741863,1,10,36,30690,New Item!,Book Stack (Medium),Icon_Book");
+}
+
+/// `LevelUpUnlocks.xml`: every change asks for it to be written, and it brings back each character's set.
+#[test]
+fn the_sets_go_through_the_file() {
+    let (rt, units) = runtime_with(Some(EXILE));
+    units.set_own_character(1, 7);
+    assert!(!units.take_level_up_changed());
+    rt.eval("t", "require 'GameLib' GameLib.GetUnlocksForLevel(50, 0, true)").unwrap();
+    assert!(!units.take_level_up_changed(), "a look changes nothing");
+    rt.eval("t", "GameLib.GetUnlocksForLevel(50, 0) GameLib.MarkLevelUpUnlockViewed(11, true)").unwrap();
+    assert!(units.take_level_up_changed() && !units.take_level_up_changed());
+    let xml = units.level_up_xml();
+    assert!(xml.contains("<Character ID=\"7\">\n        <LevelUpUnlock ID=\"190\"/>"), "{xml}");
+    rt.eval("t", "GameLib.ResetLevelUpUnlocks()").unwrap();
+    assert!(units.take_level_up_changed());
+    units.load_level_up_xml(&xml);
+    let state = units.level_up_state();
+    assert_eq!((state.viewed, state.pending), ([11].into(), Some([190].into())));
+    // Another character of the account has seen the same and has nothing pending.
+    units.set_own_character(1, 8);
+    let state = units.level_up_state();
+    assert_eq!((state.viewed, state.pending), ([11].into(), None));
+}
+
 #[test]
 fn marking_and_resetting_viewed_unlocks() {
     use openstar_lua::level_up::LevelUpState;

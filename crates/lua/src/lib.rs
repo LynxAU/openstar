@@ -163,6 +163,7 @@ pub mod ingame;
 pub mod options;
 mod module;
 pub mod level_up;
+pub mod seen_sets;
 pub mod reward_rotation;
 pub mod wall_clock;
 pub mod zone;

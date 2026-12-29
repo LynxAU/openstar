@@ -421,8 +421,11 @@ pub struct Units {
     pub(crate) level_up_unlocks: HashMap<u32, crate::level_up::LevelUpUnlockRow>,
     /// `LevelUpUnlockType.tbl` in row order (`level_up`), `None` when it is not loaded.
     pub(crate) level_up_unlock_types: Option<Vec<(u32, String)>>,
-    /// The level-up unlocks' viewed set (`DAT_140c659d8 + 0x60`) and this character's pending set (`+0x88`).
-    pub(crate) level_up_state: RefCell<crate::level_up::LevelUpState>,
+    /// The level-up unlocks' viewed set (`DAT_140c659d8 + 0x60`) and the pending sets by character (`+0x88`).
+    pub(crate) level_up_sets: RefCell<crate::seen_sets::SeenSets>,
+    /// Whether they changed since the host last saved them, and whether it has loaded them.
+    pub(crate) level_up_changed: Cell<bool>,
+    pub(crate) level_up_loaded: Cell<bool>,
     /// `GameLib.ReplayLevelUp`'s send limit (statics at `DAT_140dc4c28..`), made on its first use.
     pub(crate) level_up_replay_limit: Cell<Option<crate::reward_rotation::SendLimit>>,
     /// The C.R.E.D.D. exchange manager's send limit (`+0x16c`), shared by `GetCREDDHistory` and `CancelOrder`.
@@ -476,8 +479,6 @@ pub struct Units {
     pub(crate) duel: Cell<crate::duel::DuelState>,
     /// The local player's pets (`world + 0x6fa0`) and the pet bars' shortcuts (`pet`).
     pub(crate) pets: RefCell<crate::pet::PetState>,
-    /// The pending tutorials by character id (`tutorial`), a character without a popup so far left out.
-    pub(crate) pending_tutorials: RefCell<std::collections::BTreeMap<u64, std::collections::BTreeSet<u32>>>,
     /// `tutorial.visibilityFlags` as the console variables last had it ([`Units::sync_console_variables`]).
     pub(crate) tutorial_visibility: Cell<u32>,
     /// Whether the tutorials' sets changed since the host last saved them.
@@ -493,8 +494,9 @@ pub struct Units {
     pub(crate) context_sounds: RefCell<Vec<crate::sound::SoundRequest>>,
     /// Whether the host plays voices and tells when one is over ([`Units::set_voices`]).
     pub(crate) voices: Cell<bool>,
-    /// The tutorial manager's viewed set (`DAT_140c658d8 + 0x20`, `tutorial`).
-    pub(crate) viewed_tutorials: RefCell<std::collections::BTreeSet<u32>>,
+    /// The tutorial manager's viewed set (`DAT_140c658d8 + 0x20`, `tutorial`) and the pending tutorials by character id, a
+    /// character without a popup so far left out.
+    pub(crate) tutorial_sets: RefCell<crate::seen_sets::SeenSets>,
     /// The loot manager (`world + 0x7d90`): drops and the roll set (`loot`).
     pub(crate) loot: RefCell<crate::loot::LootManager>,
     /// `world + 0x66e0`: there is loot to vacuum (`loot`).
@@ -1403,7 +1405,9 @@ impl Units {
             property_rows: HashMap::new(),
             level_up_unlocks: HashMap::new(),
             level_up_unlock_types: None,
-            level_up_state: RefCell::default(),
+            level_up_sets: RefCell::default(),
+            level_up_changed: Cell::new(false),
+            level_up_loaded: Cell::new(false),
             level_up_replay_limit: Cell::new(None),
             credd_send_limit: Cell::new(None),
             frame_rate: Cell::new(0.0),
@@ -1462,7 +1466,6 @@ impl Units {
             daily_login_rewards: Vec::new(),
             content_finder: Default::default(),
             rand_state: Cell::new(crate::content_finder::RAND_SEED),
-            pending_tutorials: RefCell::default(),
             tutorial_visibility: Cell::new(u32::MAX),
             tutorials_changed: Cell::new(false),
             tutorials_loaded: Cell::new(false),
@@ -1471,7 +1474,7 @@ impl Units {
             hint_arrows: RefCell::default(),
             context_sounds: RefCell::default(),
             voices: Cell::default(),
-            viewed_tutorials: RefCell::default(),
+            tutorial_sets: RefCell::default(),
             world: RefCell::default(),
             prime_levels: RefCell::default(),
             key_bindings: Default::default(),

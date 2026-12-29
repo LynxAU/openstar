@@ -921,6 +921,7 @@ impl Session {
                 Some(ui) => {
                     ui.runtime.fire_unit_events();
                     crate::user_data::save_tutorials(&self.units);
+                    crate::user_data::save_level_up_unlocks(&self.units);
                     crate::user_data::save_macros(&self.units);
                     for r in ui.sound.drain().into_iter().chain(self.units.drain_context_sounds()) {
                         log::debug!("sound {r:?}");
@@ -2580,6 +2581,7 @@ fn load_ingame_ui(
     runtime.attach_ui(Rc::clone(&tree), Rc::clone(&res), files);
     let items = Rc::new(crate::units::items(Some(fs)));
     crate::user_data::load_tutorials(&units);
+    crate::user_data::load_level_up_unlocks(&units);
     crate::user_data::load_macros(&units);
     let libs = crate::ingame_ui::register_ingame_libs(&mut runtime, fs, Rc::clone(&units), Rc::clone(&info), Rc::clone(&items));
     let count = crate::ingame_ui::add_ingame_addons(&runtime, fs, &info);

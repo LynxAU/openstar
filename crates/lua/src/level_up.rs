@@ -4,8 +4,8 @@
 //! The manager (built by `FUN_1404af8c0`) keeps every unlock by id (`+0x48`) and by level in one map per system
 //! (`+0x08` system 0, keyed by character level; `+0x28` system 1, keyed by path level). Its `LevelUpUnlock.tbl`
 //! entries (`FUN_1404b36e0`) apply to any path (`+0x24` = 4) and class (`+0x28` = 0x17). After them it builds entries
-//! of its own (`spec/rules/prerequisites.md` §4): one per `SpellLevel.tbl` row ([`SpellUnlock`], `FUN_1404b38e0`), and
-//! one per path level reward (system 1, ids `1 << (30 - kind) | rewardId`, `FUN_1404b37e0`), which are not built here.
+//! of its own (`spec/rules/prerequisites.md` §4): one per object of a path level reward ([`PathUnlock`], system 1,
+//! `FUN_1404b37e0`) and one per `SpellLevel.tbl` row ([`SpellUnlock`], `FUN_1404b38e0`).
 //!
 //! `GetLevelUpUnlock(nId)` (`FUN_1407032b0`) looks the id up in the map (`FUN_1404b0e10`), checks that the unlock
 //! applies to the player (`FUN_1404af7d0`: its prerequisite through the prerequisite checker `FUN_1404a1ca0`, then
@@ -25,10 +25,10 @@
 //! above. Without `bPeek` it also makes this character's pending set if it has none and adds each listed unlock to
 //! it, and adds each level -1 unlock to the viewed set.
 //!
-//! The pending sets and the viewed set are client-local: `FUN_1404b1bb0` loads them from `LevelUpUnlocks.xml` when the
-//! manager is built and `FUN_1404b2680` saves them (after each `GetUnlocksForLevel`); a character's set is otherwise
-//! first made by `GetUnlocksForLevel` without `bPeek`. The file is not read or written here, so the sets start empty
-//! and there is no pending set, as on a fresh client.
+//! The pending sets and the viewed set are the user's: `FUN_1404b1bb0` loads them from `LevelUpUnlocks.xml` in the user
+//! folder when the manager is built and `FUN_1404b2680` saves them (after each `GetUnlocksForLevel`), in the shape
+//! `Tutorials.xml` has too ([`crate::seen_sets`], checked against a file the real client wrote); a character's set is
+//! otherwise first made by `GetUnlocksForLevel` without `bPeek`.
 //!
 //! **PROVISIONAL**: the sort (`FUN_1404b3f40` with `LAB_1404af890`) is taken as stable; `strDescription` is the
 //! description text as it stands (the client runs it through its markup builder, and for type 0x26 passes the
@@ -42,7 +42,7 @@
 //! `bViewed` adds the id to the viewed set and takes it out of this character's pending set, otherwise the id leaves
 //! the viewed set. The native returns one value without pushing one, so Lua gets its last argument back.
 //! `ResetLevelUpUnlocks()` (`FUN_140703b10` -> `FUN_1404b11b0`) empties the viewed set and drops every character's
-//! pending set. Both then save (`FUN_1404b2680`), which is not done here.
+//! pending set. Both then save (`FUN_1404b2680`).
 //!
 //! `ReplayLevelUp(nLevel)` (`FUN_140703b30`) does nothing for a level above the player's (`unit + 0x38`, 0 without a
 //! player). Otherwise it checks a send limit of its own (statics made on the first call: the window begun 1000 ms
@@ -62,7 +62,9 @@ use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
 
 use openstar_wire::PlayerLevelUpBroadcastRequest;
 
+use crate::path::PathRewardRow;
 use crate::reward_rotation::SendLimit;
+use crate::seen_sets::SeenSets;
 use crate::unit::{units, ClientRequest, Units};
 
 /// One `LevelUpUnlock.tbl` row, with its texts.
@@ -88,6 +90,81 @@ pub struct LevelUpUnlockRow {
     pub value: u32,
     /// The class it is for (`+0x28`), `None` for any (0x17).
     pub class: Option<u32>,
+    /// The path it is for (`+0x24`), `None` for any (4).
+    pub path: Option<u32>,
+    /// What a path level reward gives; its text and icon are the object's and are read when asked for.
+    pub reward: Option<PathUnlock>,
+    /// Its place among the unlocks of one level when that is not the id's: a path reward's, in the order the manager
+    /// adds them.
+    pub order: u32,
+}
+
+/// The object a path level reward gives, with the kind that is part of its unlock's id and its
+/// `GameLib.LevelUpUnlockType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathUnlock {
+    Item = 0,
+    Spell = 1,
+    Title = 2,
+    Quest = 3,
+    ScanBotProfile = 4,
+}
+
+/// The icon of a title's and a scanbot profile's unlock.
+const LETTER_ICON: &str = "ClientSprites:Icon_ItemMisc_letter_0001";
+
+impl PathUnlock {
+    /// `FUN_1404b37e0` for each object `reward` gives: the level rewards of `PathReward.tbl` as unlocks, `index` being the
+    /// row's place in the table. Nothing for another type's reward or one whose `PathLevel.tbl` row is not there. The order
+    /// of a row's objects and that of a level's rows were checked against the real client on 2026-12-29 (item, spell,
+    /// title, then the next row's scanbot profile); no level reward gives a quest.
+    pub(crate) fn unlocks(index: usize, reward: &PathRewardRow) -> Vec<LevelUpUnlockRow> {
+        let Some((path, level)) = reward.level.filter(|_| reward.reward_type == 0) else { return Vec::new() };
+        [
+            (PathUnlock::Item, reward.item),
+            (PathUnlock::Spell, reward.spell),
+            (PathUnlock::Title, reward.title),
+            (PathUnlock::Quest, reward.quest),
+            (PathUnlock::ScanBotProfile, reward.scanbot_profile),
+        ]
+        .into_iter()
+        .filter(|&(_, value)| value != 0)
+        .map(|(kind, value)| LevelUpUnlockRow {
+            id: 1 << (30 - kind as u32) | reward.id,
+            system: 1,
+            level,
+            type_id: 36 + kind as u32,
+            prerequisite: reward.prerequisite,
+            value,
+            path: Some(path),
+            reward: Some(kind),
+            order: index as u32 * 5 + kind as u32,
+            ..Default::default()
+        })
+        .collect()
+    }
+
+    /// The object's name and icon.
+    fn text_and_icon(self, lua: &Lua, u: &Units, value: u32) -> (String, String) {
+        match self {
+            PathUnlock::Item => {
+                let data = crate::item::data(lua);
+                let item = data.items.get(&value);
+                item.map(|i| (crate::weasel::plain_name(data.text(i.name_text)), i.icon.clone())).unwrap_or_default()
+            }
+            PathUnlock::Spell => {
+                let name = u.spells.get(value).map(|s| u.spell_text(s.name_text_id).to_string()).unwrap_or_default();
+                (name, u.spells.icon(value).to_string())
+            }
+            PathUnlock::Title => (crate::character_title::title_text(lua, value), LETTER_ICON.to_string()),
+            // Not known: no shipped level reward gives a quest.
+            PathUnlock::Quest => Default::default(),
+            PathUnlock::ScanBotProfile => {
+                let name = u.scanbot_profiles.get(&value).map(|p| u.chat_text(p.name_text)).unwrap_or_default();
+                (name, LETTER_ICON.to_string())
+            }
+        }
+    }
 }
 
 /// `LevelUpUnlockType.tbl` "New Class Ability!", the type of the `SpellLevel.tbl` unlocks (`GameLib.LevelUpUnlockType.
@@ -122,11 +199,12 @@ impl SpellUnlock {
             prerequisite: self.prerequisite,
             value: self.spell4,
             class: Some(self.class),
+            ..Default::default()
         })
     }
 }
 
-/// The manager's client-local sets.
+/// The manager's sets as the local character has them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LevelUpState {
     /// `+0x60`: the viewed unlocks.
@@ -138,7 +216,7 @@ pub struct LevelUpState {
 impl Units {
     /// The level-up unlocks, by `LevelUpUnlock.tbl` id.
     pub fn with_level_up_unlocks(mut self, rows: HashMap<u32, LevelUpUnlockRow>) -> Units {
-        self.level_up_unlocks = rows;
+        self.level_up_unlocks.extend(rows);
         self
     }
 
@@ -148,21 +226,51 @@ impl Units {
         self
     }
 
-    /// The manager's viewed set and this character's pending set (as `LevelUpUnlocks.xml` would load them).
+    /// Replaces the manager's viewed set and this character's pending set.
     pub fn set_level_up_state(&self, state: LevelUpState) {
-        *self.level_up_state.borrow_mut() = state;
+        let character = self.pending_key();
+        let mut sets = self.level_up_sets.borrow_mut();
+        sets.viewed = state.viewed;
+        match state.pending {
+            Some(set) => sets.pending.insert(character, set),
+            None => sets.pending.remove(&character),
+        };
     }
 
     /// The manager's viewed set and this character's pending set.
     pub fn level_up_state(&self) -> LevelUpState {
-        self.level_up_state.borrow().clone()
+        let sets = self.level_up_sets.borrow();
+        LevelUpState { viewed: sets.viewed.clone(), pending: sets.pending.get(&self.pending_key()).cloned() }
+    }
+
+    /// The sets as `FUN_1404b2680` writes them to `LevelUpUnlocks.xml`.
+    pub fn level_up_xml(&self) -> String {
+        self.level_up_sets.borrow().to_xml("LevelUpUnlock")
+    }
+
+    /// Takes the sets from a `LevelUpUnlocks.xml` (`FUN_1404b1bb0`), in place of those there are.
+    pub fn load_level_up_xml(&self, xml: &str) {
+        *self.level_up_sets.borrow_mut() = SeenSets::from_xml("LevelUpUnlock", xml);
+        self.level_up_changed.set(false);
+        self.level_up_loaded.set(true);
+    }
+
+    /// Whether [`load_level_up_xml`](Self::load_level_up_xml) was called.
+    pub fn level_up_loaded(&self) -> bool {
+        self.level_up_loaded.get()
+    }
+
+    /// Whether the sets changed since the last call, for the host to save them.
+    pub fn take_level_up_changed(&self) -> bool {
+        self.level_up_changed.take()
     }
 
     /// `FUN_1404b0e70`: this character's pending set, first adding each applicable, unviewed unlock at a level from
     /// 1 up to the player's; `None` without a player or a set.
     fn pending_level_up_unlocks(&self) -> mlua::Result<Option<BTreeSet<u32>>> {
         let Some(player) = self.player() else { return Ok(None) };
-        if self.level_up_state.borrow().pending.is_none() {
+        let character = self.pending_key();
+        if !self.level_up_sets.borrow().pending.contains_key(&character) {
             return Ok(None);
         }
         let level = self.get(player).map_or(0, |u| u.level);
@@ -172,7 +280,7 @@ impl Units {
             .filter(|p| p.pending == crate::path::NO_PENDING_PATH)
             .and_then(|p| p.level.get(p.active as usize).copied())
             .unwrap_or(0);
-        let mut state = self.level_up_state.borrow_mut();
+        let mut sets = self.level_up_sets.borrow_mut();
         let mut add = Vec::new();
         for row in self.level_up_unlocks.values() {
             let cap = match row.system {
@@ -180,14 +288,14 @@ impl Units {
                 1 => path_level,
                 _ => continue,
             };
-            if row.level == 0 || row.level > cap || (row.id != 0 && state.viewed.contains(&row.id)) {
+            if row.level == 0 || row.level > cap || (row.id != 0 && sets.viewed.contains(&row.id)) {
                 continue;
             }
             if self.unlock_applies(row, row.level)? {
                 add.push(row.id);
             }
         }
-        let pending = state.pending.as_mut().expect("checked above");
+        let pending = sets.pending.entry(character).or_default();
         pending.extend(add);
         Ok(Some(pending.clone()))
     }
@@ -202,7 +310,7 @@ impl Units {
             return Ok(None);
         }
         let mut rows: Vec<&LevelUpUnlockRow> = self.level_up_unlocks.values().filter(|r| r.system == system).collect();
-        rows.sort_by_key(|r| r.id);
+        rows.sort_by_key(|r| (r.order, r.id));
         let mut listed = Vec::new();
         for at in [level, u32::MAX] {
             for row in rows.iter().filter(|r| r.level == at) {
@@ -210,30 +318,34 @@ impl Units {
                     continue;
                 }
                 if !peek {
-                    let mut state = self.level_up_state.borrow_mut();
-                    state.pending.get_or_insert_with(BTreeSet::new).insert(row.id);
+                    let mut sets = self.level_up_sets.borrow_mut();
+                    sets.pending.entry(self.pending_key()).or_default().insert(row.id);
                     if at == u32::MAX {
-                        state.viewed.insert(row.id);
+                        sets.viewed.insert(row.id);
                     }
                 }
                 listed.push(*row);
             }
         }
+        if !peek {
+            self.level_up_changed.set(true);
+        }
         listed.sort_by_key(|r| r.level);
         Ok(Some(listed.into_iter().map(|r| r.id).collect()))
     }
 
-    /// `FUN_1404af7d0` for an unlock of any path, asked about `level`: with a prerequisite, false without a player,
-    /// else the prerequisite checker (`FUN_1404a1ca0`, `DAT_140c659a0`) on the player and `level`; then the player's
-    /// class (0x17 without one) must be the unlock's, unless it is for any. A prerequisite that needs a condition not
-    /// built here raises.
+    /// `FUN_1404af7d0` for `level`: with a prerequisite, false without a player, else the prerequisite checker
+    /// (`FUN_1404a1ca0`, `DAT_140c659a0`) on the player and `level`; then the player's path (`unit + 0x3700`) must be the
+    /// unlock's, unless it is for any, and its class (0x17 without one) likewise. A prerequisite that needs a condition
+    /// not built here raises.
     fn unlock_applies(&self, row: &LevelUpUnlockRow, level: u32) -> mlua::Result<bool> {
         let player = self.player();
         if row.prerequisite != 0 && !self.unlock_prerequisite(row, player, level)? {
             return Ok(false);
         }
-        let class = || player.and_then(|p| self.get(p)).map(|u| u.class_id);
-        Ok(row.class.is_none_or(|c| class() == Some(c)))
+        let of = player.and_then(|p| self.get(p)).map(|u| (u.path, u.class_id));
+        let path = row.path.is_none_or(|p| of.map(|o| o.0) == Some(p));
+        Ok(path && row.class.is_none_or(|c| of.map(|o| o.1) == Some(c)))
     }
 
     fn unlock_prerequisite(&self, row: &LevelUpUnlockRow, player: Option<u32>, level: u32) -> mlua::Result<bool> {
@@ -255,11 +367,22 @@ fn unlock_table(lua: &Lua, units: &Units, r: &LevelUpUnlockRow) -> mlua::Result<
     t.set("nSystem", r.system as i32)?;
     t.set("nLevel", r.level as i32)?;
     t.set("nType", r.type_id as i32)?;
-    t.set("strHeader", r.header.as_str())?;
-    t.set("strDescription", r.description.as_str())?;
-    t.set("strIcon", r.icon.as_str())?;
+    match r.reward {
+        Some(kind) => {
+            let header = units.level_up_unlock_types.iter().flatten().find(|h| h.0 == r.type_id).map_or("", |h| &h.1);
+            let (text, icon) = kind.text_and_icon(lua, units, r.value);
+            t.set("strHeader", header)?;
+            t.set("strDescription", text)?;
+            t.set("strIcon", icon)?;
+        }
+        None => {
+            t.set("strHeader", r.header.as_str())?;
+            t.set("strDescription", r.description.as_str())?;
+            t.set("strIcon", r.icon.as_str())?;
+        }
+    }
     t.set("nExtraData", r.value as i32)?;
-    t.set("bViewed", units.level_up_state.borrow().viewed.contains(&r.id))?;
+    t.set("bViewed", units.level_up_sets.borrow().viewed.contains(&r.id))?;
     Ok(t)
 }
 
@@ -309,7 +432,7 @@ pub(crate) fn add_level_up_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "IsLevelUpUnlockViewed",
         lua.create_function(|lua, id: Option<f64>| {
             let id = id.unwrap_or(0.0) as i64 as u32;
-            Ok(id != 0 && units(lua).is_some_and(|u| u.level_up_state.borrow().viewed.contains(&id)))
+            Ok(id != 0 && units(lua).is_some_and(|u| u.level_up_sets.borrow().viewed.contains(&id)))
         })?,
     )?;
     t.set(
@@ -322,15 +445,16 @@ pub(crate) fn add_level_up_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             };
             let viewed = !matches!(args.get(1), None | Some(mlua::Value::Nil) | Some(mlua::Value::Boolean(false)));
             if let Some(u) = units(lua).filter(|u| u.player().is_some()) {
-                let mut state = u.level_up_state.borrow_mut();
+                let mut sets = u.level_up_sets.borrow_mut();
                 if viewed {
-                    state.viewed.insert(id);
-                    if let Some(pending) = state.pending.as_mut() {
+                    sets.viewed.insert(id);
+                    if let Some(pending) = sets.pending.get_mut(&u.pending_key()) {
                         pending.remove(&id);
                     }
                 } else {
-                    state.viewed.remove(&id);
+                    sets.viewed.remove(&id);
                 }
+                u.level_up_changed.set(true);
             }
             Ok(args.into_iter().last())
         })?,
@@ -354,7 +478,8 @@ pub(crate) fn add_level_up_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "ResetLevelUpUnlocks",
         lua.create_function(|lua, ()| {
             if let Some(u) = units(lua) {
-                *u.level_up_state.borrow_mut() = LevelUpState::default();
+                *u.level_up_sets.borrow_mut() = SeenSets::default();
+                u.level_up_changed.set(true);
             }
             Ok(())
         })?,

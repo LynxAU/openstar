@@ -110,4 +110,9 @@ character ID (`"%I64d"`):
 </PendingTutorials>
 ```
 
-So a player who has seen a tutorial does not see it again with a new character.
+A character with nothing pending is `<Character ID="77"/>`. So a player who has seen a tutorial does not see it again with a new
+character.
+
+`GetAllTutorials` and `GetTutorialsForCategory` (`FUN_140438080`) leave out tutorial 306 ("C.R.E.D.D.", category 0) in the real
+client (2026-12-29), so the C.R.E.D.D. window's Tutorial menu has none there. Its `Tutorial.tbl` row is like that of 307, which is
+listed, but for the level, and what leaves it out is not found `[unproven]`; Openstar still lists it.

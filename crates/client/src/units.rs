@@ -3952,7 +3952,7 @@ fn level_up_unlock_rows(
                 icon: t.str(r, icon),
                 prerequisite: t.u32(r, prereq),
                 value: t.u32(r, value),
-                class: None,
+                ..Default::default()
             };
             (row.id, row)
         })

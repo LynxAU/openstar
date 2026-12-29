@@ -209,6 +209,8 @@ impl Units {
 
     /// The same store with these `PathReward.tbl` rows.
     pub fn with_path_rewards(mut self, rewards: PathRewards) -> Units {
+        let unlocks = rewards.iter().enumerate().flat_map(|(i, r)| crate::level_up::PathUnlock::unlocks(i, r));
+        self.level_up_unlocks.extend(unlocks.map(|u| (u.id, u)));
         self.path_rewards = rewards;
         self
     }

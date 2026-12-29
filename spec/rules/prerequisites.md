@@ -23,6 +23,8 @@ client_functions:
   - FUN_1404a18f0
   - FUN_1404af7d0
   - FUN_1404af8c0
+  - FUN_1404b1bb0
+  - FUN_1404b2680
   - FUN_1404b36e0
   - FUN_1404b37e0
   - FUN_1404b38e0
@@ -235,7 +237,18 @@ level -1 unlock such as "+1 AMP Power" is listed at the levels that grant it.
 
 The path rewards' kinds: 0 item (type 0x24, the item's icon), 1 spell (0x25, its base spell's icon), 2 title (0x26) and
 4 scanbot profile (0x28), both with `ClientSprites:Icon_ItemMisc_letter_0001`, and 3 quest (0x27). Each keeps the
-reward's `prerequisiteId` and path. Openstar does not build these.
+reward's `prerequisiteId` and path. Only a row of type 0 with a `PathLevel.tbl` row counts. A level's unlocks come out in the
+order they were added: by row, and a row's item, spell, title and scanbot profile in turn. A Dominion Scientist's 30 levels
+gave these ids, texts, icons and order in the real client on 2026-12-29 (level 10: `0x40000063`, `0x20000063`, `0x10000063`,
+`0x04000134`). No shipped level reward gives a quest, so where one would stand and what its text is are not known.
+
+### 4.1 What is remembered `[code][data]`
+
+`LevelUpUnlocks.xml` in the user folder, read as the manager is made (`FUN_1404b1bb0`) and written (`FUN_1404b2680`) after
+`GetUnlocksForLevel`, `MarkLevelUpUnlockViewed` and `ResetLevelUpUnlocks`. It is `Tutorials.xml` ([tutorials.md](tutorials.md) §4)
+with other names: `ViewedLevelUpUnlocks` for every account together, then `PendingLevelUpUnlocks` by character ID, each unlock a
+`<LevelUpUnlock ID="2147484813"/>` with its id unsigned. A character whose pending set is empty is `<Character ID="1"/>`; it
+has a set all the same, where one that is not there has none and `GetPendingLevelUpUnlocks` gives nothing.
 
 ## 5. What the shipped unlocks ask `[table]`
 

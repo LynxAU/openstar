@@ -20,7 +20,9 @@
 //! - `Tutorials.xml`: which tutorials were viewed, and the ones each character still has pending
 //!   ([`openstar_lua::tutorial`]). Read before the in-game addons load ([`load_tutorials`]) and written as it changes.
 //! - `LocalMacros.xml`: the macros ([`openstar_lua::macros`]), read and written with the tutorials ([`load_macros`]).
-//! - `LevelUpUnlocks.xml` and `Tools.ini` are left alone for now.
+//! - `LevelUpUnlocks.xml`: the same of the level-up unlocks ([`openstar_lua::level_up`]), read and written with the
+//!   tutorials ([`load_level_up_unlocks`]).
+//! - `Tools.ini` is left alone for now.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -146,6 +148,29 @@ pub(crate) fn save_tutorials(units: &openstar_lua::Units) {
     }
     let Some(path) = user_dir().map(|d| d.join(TUTORIALS_XML)) else { return };
     if let Err(e) = std::fs::write(&path, units.tutorials_xml()) {
+        log::warn!("writing {}: {e}", path.display());
+    }
+}
+
+/// The level-up unlocks' file in the user folder (`"LevelUpUnlocks.xml"`, `FUN_1404b2680`).
+const LEVEL_UP_UNLOCKS_XML: &str = "LevelUpUnlocks.xml";
+
+/// Hands the units the level-up unlocks the user has seen, once a session.
+pub(crate) fn load_level_up_unlocks(units: &openstar_lua::Units) {
+    if units.level_up_loaded() {
+        return;
+    }
+    let text = user_dir().and_then(|d| std::fs::read_to_string(d.join(LEVEL_UP_UNLOCKS_XML)).ok()).unwrap_or_default();
+    units.load_level_up_xml(&text);
+}
+
+/// Writes them when they changed. `OPENSTAR_NO_ADDON_SAVE=1` leaves the file as it is.
+pub(crate) fn save_level_up_unlocks(units: &openstar_lua::Units) {
+    if !units.take_level_up_changed() || saving_off() {
+        return;
+    }
+    let Some(path) = user_dir().map(|d| d.join(LEVEL_UP_UNLOCKS_XML)) else { return };
+    if let Err(e) = std::fs::write(&path, units.level_up_xml()) {
         log::warn!("writing {}: {e}", path.display());
     }
 }

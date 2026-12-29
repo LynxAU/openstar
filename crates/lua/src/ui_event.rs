@@ -279,7 +279,7 @@ pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     // first raises it. Events are queued here, so the set is asked again when each fires.
     if name == "ShowTutorial" {
         if let Some(&EventArg::Int(id)) = event.args.first() {
-            if units.viewed_tutorials.borrow().contains(&(id as u32)) {
+            if units.tutorial_sets.borrow().viewed.contains(&(id as u32)) {
                 return false;
             }
         }

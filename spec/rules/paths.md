@@ -308,6 +308,7 @@ This document specifies the **client-side rules, mission state machines, distanc
 - **Path XP Updates & LAS Ability Slot (`FUN_14056e610`, `PathReward.tbl`, `PathFrame.lua`):**
   - `UnitProperty2` row **`181`** (`PathXpMultiplier`, default `1.0`) scales Path XP gains on the server (e.g., `+10%` from Settler `Path Skill Guide` `Spell4 #27372`) `[table]`.
   - When Path XP changes (`FUN_14056e610`), the client fires `UpdatePathXp()` and, on any level increase, fires `PathLevelUp(newLevel)` `[code][lua]`. If the newly reached `PathLevel.tbl` row grants a `PathReward.tbl` row (`pathRewardTypeEnum == 0` for level rewards, `1` for mission rewards, `2` for episode completion bags) containing a non-zero `spell4Id`, the client triggers tutorial `0x181` `[code][table]`.
+  - The level-up unlock manager also makes an unlock of each object a level reward gives, for `GameLib.GetUnlocksForLevel(nLevel, LevelUpUnlockSystem.Path)` and the `LevelUpUnlocks` addon ([prerequisites.md](prerequisites.md) §4) `[code][table]`.
   - Each path's tiered active abilities (`SpellTag.Path`: e.g. Soldier `Bail Out` / `Back into the Fray`, Settler `Summon: Vendbot` / `Campfire` / `Crafting Station`, Scientist `Holographic Distraction` / `Summon Group` / `Create Portal - Capital`, Explorer `Explorer's Safe Fall` / `Jetpack Jump` / `Translocate Beacon`) equip exclusively into **LAS action bar slot `10`** (1-based Lua index in `PathFrame.lua:24,226`, 0-based C++ slot `9`) `[table][lua]`.
 
 ### 1.2 Drop-6 Multi-Path Unlock & Swap Rules (`GF 2365`, `GF 2366`) `[code][table][lua]`

@@ -88,6 +88,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mlua::{Lua, MultiValue, Table, Value};
 
+use crate::seen_sets::SeenSets;
 use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
 
@@ -206,7 +207,7 @@ fn set_visibility_flags(lua: &Lua, flags: u32) {
 fn tutorial_list(lua: &Lua, category: u32) -> mlua::Result<Value> {
     let Some(u) = units(lua) else { return Ok(Value::Nil) };
     let out = lua.create_table()?;
-    let viewed = u.viewed_tutorials.borrow();
+    let viewed = &u.tutorial_sets.borrow().viewed;
     let listed = u.tutorials.iter().filter(|(_, t)| category == 31 || t.category == category);
     for (id, t) in listed.filter(|(_, t)| t.flags & 8 == 0) {
         let Some(first) = t.pages.first() else { continue };
@@ -227,7 +228,7 @@ fn get_tutorial(lua: &Lua, id: u32) -> mlua::Result<Value> {
     let out = lua.create_table()?;
     out.set("nTutorialId", id)?;
     out.set("eTutorialCategory", t.category)?;
-    out.set("bIsViewed", id != 0 && u.viewed_tutorials.borrow().contains(&id))?;
+    out.set("bIsViewed", id != 0 && u.tutorial_sets.borrow().viewed.contains(&id))?;
     for p in &t.pages {
         let page = lua.create_table()?;
         page.set("strTitle", p.title.as_deref())?;
@@ -297,35 +298,35 @@ impl Units {
         self
     }
 
-    /// The key of the local character's pending set (`unit + 0x1a8`), 0 without one.
-    fn tutorial_character(&self) -> u64 {
-        self.player().and_then(|p| self.get(p)).and_then(|u| u.character).map_or(0, |(_, id)| id)
+    /// The key of the local character's pending sets here and in `level_up`, 0 without one.
+    pub(crate) fn pending_key(&self) -> u64 {
+        self.own_character_id().unwrap_or(0)
     }
 
     /// Replaces the local character's pending tutorial set (`None`: the character has none yet).
     pub fn set_pending_tutorials(&self, pending: Option<BTreeSet<u32>>) {
-        let character = self.tutorial_character();
-        let mut sets = self.pending_tutorials.borrow_mut();
+        let character = self.pending_key();
+        let pendings = &mut self.tutorial_sets.borrow_mut().pending;
         match pending {
-            Some(set) => sets.insert(character, set),
-            None => sets.remove(&character),
+            Some(set) => pendings.insert(character, set),
+            None => pendings.remove(&character),
         };
     }
 
     /// The local character's pending tutorials (`FUN_140437990`), `None` before its first.
     pub fn pending_tutorials(&self) -> Option<BTreeSet<u32>> {
-        self.pending_tutorials.borrow().get(&self.tutorial_character()).cloned()
+        self.tutorial_sets.borrow().pending.get(&self.pending_key()).cloned()
     }
 
     /// `FUN_140437dd0`.
     fn mark_tutorial_viewed(&self, id: u32, viewed: bool) {
         if viewed {
-            self.viewed_tutorials.borrow_mut().insert(id);
-            if let Some(set) = self.pending_tutorials.borrow_mut().get_mut(&self.tutorial_character()) {
+            self.tutorial_sets.borrow_mut().viewed.insert(id);
+            if let Some(set) = self.tutorial_sets.borrow_mut().pending.get_mut(&self.pending_key()) {
                 set.remove(&id);
             }
         } else {
-            self.viewed_tutorials.borrow_mut().remove(&id);
+            self.tutorial_sets.borrow_mut().viewed.remove(&id);
         }
         self.tutorials_changed.set(true);
     }
@@ -335,9 +336,9 @@ impl Units {
     pub(crate) fn raise_tutorial(&self, id: u32, instant: bool) -> Option<Vec<EventArg>> {
         let player = self.player()?;
         let level = self.get(player)?.level;
-        let character = self.tutorial_character();
-        let pending = self.pending_tutorials.borrow().get(&character).is_some_and(|s| s.contains(&id));
-        if pending || self.viewed_tutorials.borrow().contains(&id) {
+        let character = self.pending_key();
+        let pending = self.tutorial_sets.borrow().pending.get(&character).is_some_and(|s| s.contains(&id));
+        if pending || self.tutorial_sets.borrow().viewed.contains(&id) {
             return None;
         }
         let t = self.tutorials.get(&id)?;
@@ -351,7 +352,7 @@ impl Units {
         }
         let instant = instant || t.flags & FLAG_INSTANT != 0;
         if !instant {
-            self.pending_tutorials.borrow_mut().entry(character).or_default().insert(id);
+            self.tutorial_sets.borrow_mut().pending.entry(character).or_default().insert(id);
             self.tutorials_changed.set(true);
         }
         Some(vec![
@@ -381,46 +382,12 @@ impl Units {
 
     /// The viewed and pending sets as `FUN_140438f60` writes them to `Tutorials.xml`.
     pub fn tutorials_xml(&self) -> String {
-        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ViewedTutorials>\n");
-        for id in self.viewed_tutorials.borrow().iter() {
-            out.push_str(&format!("    <Tutorial ID=\"{id}\"/>\n"));
-        }
-        out.push_str("</ViewedTutorials>\n\n<PendingTutorials>\n");
-        for (character, set) in self.pending_tutorials.borrow().iter() {
-            out.push_str(&format!("    <Character ID=\"{character}\">\n"));
-            for id in set {
-                out.push_str(&format!("        <Tutorial ID=\"{id}\"/>\n"));
-            }
-            out.push_str("    </Character>\n");
-        }
-        out.push_str("</PendingTutorials>\n");
-        out
+        self.tutorial_sets.borrow().to_xml("Tutorial")
     }
 
     /// Takes the sets from a `Tutorials.xml` (`FUN_140438480`), in place of those there are.
     pub fn load_tutorials_xml(&self, xml: &str) {
-        let (mut viewed, mut pending) = (BTreeSet::new(), BTreeMap::<u64, BTreeSet<u32>>::new());
-        let mut character = None;
-        for tag in xml.split('<').skip(1) {
-            let id = || tag.split_once("ID=\"").and_then(|(_, r)| r.split_once('"')).map(|(v, _)| v.trim());
-            match tag.split([' ', '>', '/']).next() {
-                Some("Character") => {
-                    // The id is written signed (`%I64d`).
-                    character = id().and_then(|v| v.parse::<i64>().ok()).map(|v| v as u64);
-                    if let Some(c) = character {
-                        pending.entry(c).or_default();
-                    }
-                }
-                Some("Tutorial") => match (id().and_then(|v| v.parse().ok()), character) {
-                    (Some(id), None) => drop(viewed.insert(id)),
-                    (Some(id), Some(c)) => drop(pending.entry(c).or_default().insert(id)),
-                    (None, _) => {}
-                },
-                _ => {}
-            }
-        }
-        *self.viewed_tutorials.borrow_mut() = viewed;
-        *self.pending_tutorials.borrow_mut() = pending;
+        *self.tutorial_sets.borrow_mut() = SeenSets::from_xml("Tutorial", xml);
         self.tutorials_changed.set(false);
         self.tutorials_loaded.set(true);
     }
@@ -546,8 +513,11 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         lua.create_function(|lua, ()| {
             let Some(u) = units(lua) else { return Ok(()) };
             set_visibility_flags(lua, u32::MAX);
-            u.viewed_tutorials.borrow_mut().clear();
-            u.pending_tutorials.borrow_mut().values_mut().for_each(BTreeSet::clear);
+            {
+                let mut sets = u.tutorial_sets.borrow_mut();
+                sets.viewed.clear();
+                sets.pending.values_mut().for_each(BTreeSet::clear);
+            }
             u.tutorials_changed.set(true);
             Ok(())
         })?,
@@ -601,7 +571,7 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "IsTutorialViewed",
         lua.create_function(|lua, id: Option<u32>| {
             let id = id.unwrap_or(0);
-            Ok(id != 0 && units(lua).is_some_and(|u| u.viewed_tutorials.borrow().contains(&id)))
+            Ok(id != 0 && units(lua).is_some_and(|u| u.tutorial_sets.borrow().viewed.contains(&id)))
         })?,
     )?;
     t.set(
