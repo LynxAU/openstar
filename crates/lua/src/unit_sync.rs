@@ -217,7 +217,11 @@ impl Units {
             AnyMessage::P2PTradeItemAdded(m) => self.trade_item_added(m),
             AnyMessage::P2PTradeItemRemoved(m) => self.trade_item_removed(m.item_unique_id),
             AnyMessage::P2PTradeMoneyChange(m) => self.trade_money_change(m.unit_id, m.amount),
-            AnyMessage::MailList(_) | AnyMessage::MailRemoved(_) => {
+            AnyMessage::MailList(_)
+            | AnyMessage::MailRemoved(_)
+            | AnyMessage::MailActionResult(_)
+            | AnyMessage::MailAttachmentTaken(_)
+            | AnyMessage::MailItemDeprecationAlert(_) => {
                 self.apply_mail(msg);
             }
             AnyMessage::PvpLeaderboardData(_) => {
@@ -372,6 +376,27 @@ impl Units {
             AnyMessage::PendingWorldRemovalWarning(m) => self.pending_world_removal(m),
             AnyMessage::InstanceSettingsDialog(m) => self.instance_settings_dialog(m),
             AnyMessage::OwnedCommodityOrders(m) => self.owned_commodity_orders(&m.orders),
+            // FUN_140402ec0: with the System channel.
+            AnyMessage::AccountSupportTicketResult(m) => {
+                self.fire("AccountSupportTicketResult", vec![EventArg::ChatChannel(2, 0), EventArg::Bool(m.success)]);
+            }
+            AnyMessage::CREDDExchangeInfoResults(m) => self.credd_info(m),
+            AnyMessage::CREDDOperationHistoryResults(m) => self.credd_history(m),
+            AnyMessage::CommodityInfoResults(m) => self.commodity_info(m),
+            AnyMessage::PostCommodityOrderResult(m) => self.commodity_order_posted(m),
+            AnyMessage::CommodityOrderFilledPartial(m) => self.commodity_order_filled(m),
+            AnyMessage::CommodityOrderRemoved(m) => self.commodity_order_removed(m),
+            AnyMessage::OwnedItemAuctions(_)
+            | AnyMessage::ItemAuctionSearchResults(_)
+            | AnyMessage::ItemAuctionBidPosted(_)
+            | AnyMessage::ItemAuctionExpired(_)
+            | AnyMessage::ItemAuctionOutbid(_)
+            | AnyMessage::ItemAuctionWon(_)
+            | AnyMessage::ItemAuctionBidResult(_)
+            | AnyMessage::ItemAuctionCancelResult(_)
+            | AnyMessage::PostItemAuctionResult(_) => {
+                self.apply_item_auction(msg);
+            }
             AnyMessage::ReputationChange(m) => self.reputation_change(m),
             AnyMessage::InstanceResetSingleResult(m) => self.instance_reset_result(m.succeeded),
             AnyMessage::InstanceResetError(_) => self.instance_reset_result(false),

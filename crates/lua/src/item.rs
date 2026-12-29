@@ -949,15 +949,28 @@ impl Units {
     }
 
     /// `FUN_14056b030`: whether `i` can go to another player: the vtable `+0x68` test (`FUN_14056a2b0`) for nobody in
-    /// particular. The account needs the `Trading` property, and `TradeskillMatTrading` for a crafting material
-    /// (`FUN_1403a69b0`).
+    /// particular.
     pub(crate) fn is_tradeable(&self, def: &ItemDef, i: &ItemInstance) -> bool {
+        self.is_tradeable_to(def, i, false)
+    }
+
+    /// `FUN_14056a2b0` for a character who is not told, `own` when it is one of the account's. The account needs the
+    /// `Trading` property, and `TradeskillMatTrading` for a crafting material (`FUN_1403a69b0`); what is bound goes to
+    /// nobody but the account's own characters, and to them only with `Item2.flags` 0x40000 or the instance's 0x40.
+    ///
+    /// Told who (`Item:IsTradeableTo`, a trade), the client also lets a bound item of [`crate::bag_window`]'s
+    /// `soulbound_tradeable` go to those its record lists (`+0x128`) while its trade window runs (`FUN_14056b0a0`), and
+    /// keeps an unbound one to the player's realm; neither is asked here.
+    pub(crate) fn is_tradeable_to(&self, def: &ItemDef, i: &ItemInstance, own: bool) -> bool {
         use crate::reward_property::{TRADESKILL_MAT_TRADING, TRADING};
         let equipped_bag = i.location == EQUIPPED_LOCATION && (17..=20).contains(&i.slot);
-        self.reward_property_int(TRADING, 0) != 0
-            && !equipped_bag
-            && i.flags & 0x80 == 0
-            && !i.is_bound(def)
+        if self.reward_property_int(TRADING, 0) == 0 || equipped_bag || i.flags & 0x80 != 0 {
+            return false;
+        }
+        if own && (def.flags & 0x4_0000 != 0 || i.flags & 0x40 != 0) {
+            return true;
+        }
+        !i.is_bound(def)
             && (self.material_of(i.item_id) == 0 || self.reward_property_int(TRADESKILL_MAT_TRADING, 0) != 0)
     }
 
@@ -1258,6 +1271,13 @@ impl UserData for LuaItem {
             })
         });
 
+        // FUN_1404175f0.
+        m.add_function("isInstance", |_, this: Value| Ok(matches!(item_of(&this), Some(LuaItem::Instance(_)))));
+        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
+        m.add_function("isData", |_, this: Value| Ok(item_of(&this).is_some()));
+        m.add_function("isModdableData", |_, this: Value| Ok(item_of(&this).is_some()));
+        // FUN_140417570: rune data is not modelled.
+        m.add_function("isRuneData", |_, _: Value| Ok(false));
         // FUN_14041a190.
         m.add_function("GetItemId", |lua, this: Value| Ok(item_id_of(lua, &this)));
         // FUN_14041c7a0: "$1n" of an argument named by the item's name, so without its `{p:...}` plural.
@@ -1413,17 +1433,7 @@ impl ApiModule for ItemLib {
                 t.set(k, v)?;
             }
         }
-        // FUN_1404175f0.
-        t.set(
-            "isInstance",
-            lua.create_function(|_, v: Value| Ok(matches!(item_of(&v), Some(LuaItem::Instance(_)))))?,
-        )?;
-        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
-        t.set("isData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
         t.set("GetVirtualItems", lua.create_function(get_virtual_items)?)?;
-        t.set("isModdableData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
-        // FUN_140417570: rune data is not modelled.
-        t.set("isRuneData", lua.create_function(|_, _: Value| Ok(false))?)?;
         // FUN_140416000: nil for an unknown id.
         t.set(
             "GetDataFromId",

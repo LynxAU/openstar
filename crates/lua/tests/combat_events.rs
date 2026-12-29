@@ -25,10 +25,11 @@ const PLAYER_KIND: u32 = 20;
 const IN_COMBAT: u32 = 903;
 
 fn store() -> Rc<Units> {
-    let spells = SpellCasts::from_spells([
+    let mut spells = SpellCasts::from_spells([
         (BOLT, SpellCast { name_text_id: BOLT_NAME, caster_prerequisite: IN_COMBAT, ..Default::default() }),
         (MEND, SpellCast::default()),
     ]);
+    spells.set_service_token_cost(MEND, 10);
     let timings = EffectTimings::from_effects([
         (BOLT_EFFECT, EffectTiming { effect_type: 8, ..Default::default() }),
         (MEND_EFFECT, EffectTiming { effect_type: 10, ..Default::default() }),
@@ -321,6 +322,22 @@ fn a_refused_cast_fires_spell_cast_failed_unless_the_reason_is_quiet() {
     );
     units.apply(&refuse(2));
     assert!(units.drain_ui_events().is_empty(), "MovingToCast is quiet");
+}
+
+#[test]
+fn a_spell_service_tokens_can_pay_for_is_offered_instead() {
+    let units = store();
+    let refuse = |spell4_id, reason| {
+        units.apply(&AnyMessage::SpellCastResult(SpellCastResult { client_cast_id: 1, spell4_id, reason }));
+        units.drain_ui_events()
+    };
+    for on_cooldown in [15, 16] {
+        let ev = refuse(MEND, on_cooldown);
+        assert_eq!(names(&ev), ["SpellCastWithServiceToken"]);
+        assert_eq!(ev[0].args, [EventArg::Int(MEND.into())]);
+    }
+    assert_eq!(names(&refuse(MEND, 20)), ["SpellCastFailed"]);
+    assert!(names(&refuse(BOLT, 15)).iter().all(|n| *n != "SpellCastWithServiceToken"));
 }
 
 #[test]

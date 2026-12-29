@@ -67,6 +67,17 @@ impl Arb for VisualEffectInstance {
     }
 }
 
+impl Arb for CREDDExchangeOrderRecord {
+    fn arb(g: &mut Gen) -> Self {
+        let f_order_id = g.uint(64);
+        let f_price = g.uint(64);
+        let f_is_buy = g.bool();
+        let f_list_time_filetime = g.uint(64);
+        let f_expiration_filetime = g.uint(64);
+        Self { order_id: f_order_id, price: f_price, is_buy: f_is_buy, list_time_filetime: f_list_time_filetime, expiration_filetime: f_expiration_filetime }
+    }
+}
+
 impl Arb for AccountFriendCharacter {
     fn arb(g: &mut Gen) -> Self {
         let f_character_name = g.wstring();
@@ -675,6 +686,19 @@ impl Arb for AccountItemCooldown {
     }
 }
 
+impl Arb for CREDDHistoryEntry {
+    fn arb(g: &mut Gen) -> Self {
+        let f_operation = g.uint(32) as u32;
+        let f_is_initiator = g.bool();
+        let f_age_minutes = g.uint(32) as u32;
+        let f_unknown_10 = ItemCharacterIdentity::arb(g);
+        let f_unknown_20 = ItemCharacterIdentity::arb(g);
+        let f_account_uuid = g.uint(64);
+        let f_amount = g.uint(64);
+        Self { operation: f_operation, is_initiator: f_is_initiator, age_minutes: f_age_minutes, unknown_10: f_unknown_10, unknown_20: f_unknown_20, account_uuid: f_account_uuid, amount: f_amount }
+    }
+}
+
 impl Arb for MovementSendIntervalUpdate {
     fn arb(g: &mut Gen) -> Self {
         let f_interval_ms = g.uint(32) as u32;
@@ -720,6 +744,14 @@ impl Arb for LootMasterAssign {
         let f_loot_id = g.uint(32) as u32;
         let f_target = ItemCharacterIdentity::arb(g);
         Self { owner_unit_id: f_owner_unit_id, loot_id: f_loot_id, target: f_target }
+    }
+}
+
+impl Arb for CastServiceTokenSpell {
+    fn arb(g: &mut Gen) -> Self {
+        let f_spell_id = g.uint(18) as u32;
+        let f_client_cast_id = g.uint(32) as u32;
+        Self { spell_id: f_spell_id, client_cast_id: f_client_cast_id }
     }
 }
 
@@ -1240,6 +1272,14 @@ impl Arb for UnitVisualGroup {
     }
 }
 
+impl Arb for PostCREDDBuyOrder {
+    fn arb(g: &mut Gen) -> Self {
+        let f_price = g.uint(64);
+        let f_immediate = g.bool();
+        Self { price: f_price, immediate: f_immediate }
+    }
+}
+
 impl Arb for CancelCREDDOrder {
     fn arb(g: &mut Gen) -> Self {
         let f_unknown_0 = g.uint(14) as u16;
@@ -1253,6 +1293,28 @@ impl Arb for RequestCREDDExchangeInfo {
     fn arb(g: &mut Gen) -> Self {
         let _ = g;
         Self {  }
+    }
+}
+
+impl Arb for CREDDExchangeInfoResults {
+    fn arb(g: &mut Gen) -> Self {
+        let f_buy_order_count = g.uint(32) as u32;
+        let f_top_buy_prices_raw = g.byte_array::<24>();
+        let f_sell_order_count = g.uint(32) as u32;
+        let f_top_sell_prices_raw = g.byte_array::<24>();
+        let n_order_count = g.len(32);
+        let f_orders = (0..n_order_count).map(|_| CREDDExchangeOrderRecord::arb(g)).collect();
+        Self { buy_order_count: f_buy_order_count, top_buy_prices_raw: f_top_buy_prices_raw, sell_order_count: f_sell_order_count, top_sell_prices_raw: f_top_sell_prices_raw, orders: f_orders }
+    }
+}
+
+impl Arb for PostCREDDSellOrder {
+    fn arb(g: &mut Gen) -> Self {
+        let f_unknown_0 = g.uint(14) as u16;
+        let f_unknown_8 = g.uint(64);
+        let f_price = g.uint(64);
+        let f_immediate = g.bool();
+        Self { unknown_0: f_unknown_0, unknown_8: f_unknown_8, price: f_price, immediate: f_immediate }
     }
 }
 
@@ -3304,6 +3366,14 @@ impl Arb for AccountItemCooldownUpdate {
         let f_cooldown_group_id = g.uint(32) as u32;
         let f_remaining_seconds = g.uint(32) as u32;
         Self { cooldown_group_id: f_cooldown_group_id, remaining_seconds: f_remaining_seconds }
+    }
+}
+
+impl Arb for CREDDOperationHistoryResults {
+    fn arb(g: &mut Gen) -> Self {
+        let n_count = g.len(32);
+        let f_entries = (0..n_count).map(|_| CREDDHistoryEntry::arb(g)).collect();
+        Self { entries: f_entries }
     }
 }
 

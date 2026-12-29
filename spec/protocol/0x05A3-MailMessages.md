@@ -61,6 +61,8 @@ Each `MailHeaderRecord` (`FUN_1400a9900`) contains in wire order:
 - **Lua events (`FUN_140430650`):**
   - Fires **`"AvailableMail"(arNewMailIdStrings, is_new_mail != 0)`** (`Mail.lua:394`: plays `PlayUINewMailReceivedSFX` when `bNewMail` is true and updates the unread badge or repopulates `MailWindow`).
   - If `is_new_mail != 0` and `*(world + 0x6bf8)` resolves in `world + 0x6bc8`, builds `tMessageInfo` (`FUN_1406b33f0`) and fires **`"AlertMailInfo"(tMessageInfo)`**.
+  - The ids are those that were not in the inbox yet; with none, nothing fires (`FUN_140629c20`).
+- **Template bodies (`FUN_1406b1300`):** see [_MAIL.md](_MAIL.md#33-mailheaderrecord-fields-emailtype-flags--expiration_days-fun_1406b33f0).
 - **Sender name resolution (`FUN_1406b33f0` + `FUN_14062a080`):**
   - When `sender_identity` (`realm_id`, `character_id`) are both nonzero, `FUN_1406b33f0` queries `FUN_1403f82f0` with async callback `FUN_14062a080` (`world + 0x6bc8`): if the character's name is not cached yet, `strSenderName` temporarily falls back to `Creature2` / `"Unknown"` (`LocalizedText` `108`) and automatically fires `"RefreshMail"(strMailId)` as soon as the server answers the name lookup!
 
@@ -69,7 +71,6 @@ Each `MailHeaderRecord` (`FUN_1400a9900`) contains in wire order:
 - **High confidence (derived directly from `WildStar64.exe` and `Mail.lua`):** opcode `0x05A3` registration in `FUN_1400a8190` (`0x1400a82dc`), exact bit-level layouts of `0x05A3`, `MailHeaderRecord`, and `MailAttachmentRecord`, IEEE `f32` `expiration_days` -> `FILETIME` conversion (`FUN_1401e82f0` / `FUN_1401e83a0`), all `flags` bits (including inverted `0x08` `NotReturnable`), `EmailType_*` values (`0, 1, 2, 4, 5`), insert-only duplicate skip in `FUN_140629c20`, and `"AvailableMail"` / `"AlertMailInfo"` events.
 - **Unproven from client binary alone:**
   1. Meaning of `MailAttachmentRecord.unknown_08` (`32`-bit `i32`, never read by `FUN_1406b33f0`; `0` is safe).
-  2. Exact delimiter character at `0x1409f69e4` for auction/store `template_type` body strings (not needed for player or plain `LocalizedText` NPC mail, where `template_type = 0`).
 
 ## Evidence
 

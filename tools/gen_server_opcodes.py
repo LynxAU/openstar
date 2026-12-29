@@ -151,7 +151,7 @@ DONE = {
     0x094F,  # WarPartyUseBossToken (Guild:UseBossToken)
     0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
     0x076F,  # GuildRecruitmentSubscribe (GuildLib.RecruitmentSubscribe / RecruitmentUnsubscribe)
-    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs)
+    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs and of a mail's sender)
     0x0546,  # ICCommJoinChannelRequest (ICCommLib.JoinChannel)
     0x0549,  # ICCommLeaveChannel (the last Game.ICComm of a channel gone, or an unknown channel)
     0x054B,  # ICCommSendMessage (ICComm:SendMessage / SendPrivateMessage)
@@ -171,6 +171,27 @@ DONE = {
     0x00F0,  # ScanBotDismiss
     0x0122,  # MailMarkRead
     0x0125,  # MailTakeAll
+    0x0123,  # MailPayCod
+    0x0124,  # MailReturn
+    0x0126,  # MailTakeAttachment
+    0x0127,  # MailTakeMoney
+    0x0168,  # MailSend
+    0x0094,  # CancelItemAuction
+    0x055E,  # PlaceItemAuctionBid
+    0x06DA,  # PostCommodityOrder
+    0x0265,  # PostCREDDBuyOrder
+    0x026B,  # PostCREDDSellOrder
+    0x00C2,  # CastServiceTokenSpell
+    0x06DC,  # PostItemAuction
+    0x033F,  # CustomerSurveySendResult
+    0x06D1,  # SubmitSupportTicket
+    0x0828,  # StorefrontGiftOffer
+    0x082A,  # StorefrontPurchaseOffer
+    0x0839,  # TakeAccountItem
+    0x0233,  # ClaimPendingItemGroup
+    0x03F1,  # GiftPendingItemGroupToAccount
+    0x03F2,  # GiftPendingItemGroupToCharacter
+    0x0770,  # RedeemCREDD
     0x0151,  # RespecAmps
     0x015F,  # ScanBotAction
     0x0099,  # CastTableSpell (PlayerPathLib.PathAction, digging for a scavenger clue)

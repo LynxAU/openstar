@@ -15,7 +15,7 @@ date: 2026-11-18
 
 Zero-bit request to consume 1 bound C.R.E.D.D. (`AccountCurrencyType` `1` balance at `mgr+0xd8 > 0`, counted from bound `AccountItem`s in `mgr+0x68`) in exchange for 30 days of Signature membership. Wrapped inside C2S `0x038C` selector `0x13` (`19`) via `FUN_1400161d0`.
 
-**Where in the flow:** pregame (`AccountServices.lua`) or in world (`AccountInventory.lua`, `CREDDExchange.lua`): sent by `AccountItemLib.RedeemCREDD()` (`FUN_1404e5770` -> `FUN_140006f80`). Answered by S2C [0x097C AccountItemRemove](0x097C-AccountItemRemove.md) + S2C `0x097B` (`6-bit` `"CREDDRedeemResult"`) + S2C [0x0970 AccountOperationResults](0x0970-AccountOperationResults.md) `{operation_type = 9 (RedeemCREDD), result_code = 0}` + live Signature activation ([0x092C](0x092C-RewardProperties.md) + [0x097F](0x097F-AccountTier.md) `{1}` + [0x0973](0x0973-AccountEntitlementUpdate.md) `{22, 1}`). See [_STORE.md](_STORE.md).
+**Where in the flow:** pregame (`AccountServices.lua`) or in world (`AccountInventory.lua`, `CREDDExchange.lua`): sent by `AccountItemLib.RedeemCREDD()` (`FUN_1404e5770` -> `FUN_140006f80`). Answered by S2C [0x097C AccountItemRemove](0x097C-AccountItemRemove.md) + S2C `0x097B` (`6-bit` `"CREDDRedeemResult"`) + S2C [0x0970 AccountOperationResults](0x0970-AccountOperationResults.md) `{operation_type = 15 (CREDDRedeem), result_code = 0}` + live Signature activation ([0x092C](0x092C-RewardProperties.md) + [0x097F](0x097F-AccountTier.md) `{1}` + [0x0973](0x0973-AccountEntitlementUpdate.md) `{22, 1}`). See [_STORE.md](_STORE.md).
 
 ## Fields in wire order
 

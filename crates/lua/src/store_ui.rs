@@ -9,10 +9,10 @@
 //!
 //! Besides the in-game libraries the state has a longer `StorefrontLib` (42 natives, `0x140b69c60`), a longer
 //! `AccountItemLib` (`0x140b69660`) and seven globals of its own ([`install_globals`]). [`mark`] tells the libraries
-//! which state they are built for.
+//! which state they are built for. The offers and purchases are in [`crate::store_offers`].
 //!
-//! **PROVISIONAL**: the state here has every in-game library and global, more than the client registers. Purchases,
-//! gifts, claims and the web links are not built: their natives raise errors naming them.
+//! **PROVISIONAL**: the state here has every in-game library and global, more than the client registers. Paying with real
+//! money and the web links are not built: their natives raise errors naming them.
 
 use std::cell::{Cell, RefCell};
 
@@ -57,6 +57,10 @@ pub enum StoreRequest {
     OpenAccountInventory,
     /// `StorefrontLib.OpenLink(Signature)` (`FUN_1403fa610`): `OpenStore`, then `OpenSignature`.
     OpenSignature,
+    /// `StorefrontLib.OpenLink` of a link to a category (`FUN_1403fa580`): `OpenStore`, then `OpenStoreLinkCategory`.
+    OpenCategory(u32),
+    /// The same of a link to an offer, its group and variant (from 1): `OpenStore`, then `OpenStoreLinkSingle`.
+    OpenOffer(u32, u32),
     /// `GameLib.OpenFortunes` (`FUN_1403fa280`), which leaves an open store.
     Close,
 }
@@ -88,7 +92,14 @@ enum Route {
 
 fn route(event: &str) -> Route {
     match event {
-        "StoreCatalogReady" | "StoreCatalogUpdated" | "StoreError" => Route::Store,
+        "StoreCatalogReady"
+        | "StoreCatalogUpdated"
+        | "StoreError"
+        | "StorePurchaseOfferResult"
+        | "StorePurchaseHistoryReady"
+        | "StorePurchaseVirtualCurrencyPackageResult"
+        | "StoreCompleteOrderVirtualCurrencyPackageResult" => Route::Store,
+        "AccountOperationResults" => Route::Both("AccountOperationResults"),
         "AccountPendingItemsUpdate" => Route::Both("AccountPendingItemsUpdate"),
         "AccountItemUpdate" => Route::Both("AccountItemUpdate"),
         "AccountInventoryUpdate" => Route::Both("AccountInventoryUpdate"),
@@ -197,13 +208,15 @@ pub fn carry_out(rt: &LuaRuntime, request: StoreRequest) {
     let then = match request {
         StoreRequest::Close => return close(lua, &u),
         StoreRequest::Open => None,
-        StoreRequest::OpenAccountInventory => Some("AccountInventoryWindowShow"),
-        StoreRequest::OpenSignature => Some("OpenSignature"),
+        StoreRequest::OpenAccountInventory => Some(("AccountInventoryWindowShow", vec![])),
+        StoreRequest::OpenSignature => Some(("OpenSignature", vec![])),
+        StoreRequest::OpenCategory(id) => Some(("OpenStoreLinkCategory", vec![id])),
+        StoreRequest::OpenOffer(group, variant) => Some(("OpenStoreLinkSingle", vec![group, variant])),
     };
     u.store_ui.open.set(true);
     fire(lua, "OpenStore");
-    if let Some(event) = then {
-        fire(lua, event);
+    if let Some((event, args)) = then {
+        host(lua).fire(lua, event, &args.into_iter().map(|a| Value::Integer(a.into())).collect());
     }
 }
 
@@ -360,13 +373,11 @@ const CONSTANTS: &[(&str, Const)] = &[
 
 /// The store's `StorefrontLib` natives not built, with their client addresses.
 const UNBUILT: &[(&str, u64)] = &[
-    ("PurchaseOffer", 0x1404f1150),
     ("PurchaseVirtualCurrencyPackage", 0x1404f1470),
     ("CompleteOrderVirtualCurrencyPackage", 0x1404f1550),
     ("RedirectToAccountSettings", 0x1404f18f0),
     ("RedirectToSignatureOffer", 0x1404f1900),
     ("RedirectToLegalLink", 0x1404f1930),
-    ("GetLinkInfo", 0x1404f1730),
 ];
 
 /// The children of `parent` by priority (`FUN_1404f44e0` with `LAB_140450ab0`, unsigned and ascending), out of the
@@ -377,19 +388,18 @@ fn children(catalog: &StoreCatalogHeader, parent: u32) -> Vec<&StoreCategoryEntr
     out
 }
 
-/// A category's table (`FUN_1404eae60`). No offer is kept, so `nOfferCount` is 0.
-fn category_table(lua: &Lua, c: &StoreCategoryEntry) -> mlua::Result<Table> {
+/// A category's table (`FUN_1404eae60`).
+fn category_table(lua: &Lua, u: &Units, c: &StoreCategoryEntry) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set("nId", c.category_id)?;
     t.set("strName", c.name.to_string_lossy())?;
     t.set("strDescription", c.description.to_string_lossy())?;
     t.set("bDisplayable", c.displayable)?;
-    t.set("nOfferCount", 0)?;
+    t.set("nOfferCount", crate::store_offers::category_count(u, c.category_id))?;
     Ok(t)
 }
 
-/// Adds what the store's `StorefrontLib` has over the in-game one (`FUN_1404f2860`). The offers (0x098B) are not
-/// kept, so every category is empty and every offer unknown.
+/// Adds what the store's `StorefrontLib` has over the in-game one (`FUN_1404f2860`).
 pub(crate) fn add_storefront_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     set_constants(lua, t, CONSTANTS)?;
     // 0x1404ead80: the realm's test flag (client `+0x16e8`, `+0x04` & 1). PROVISIONAL: not modelled.
@@ -414,10 +424,10 @@ pub(crate) fn add_storefront_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             let Some(u) = units(lua) else { return Ok(out) };
             let catalog = u.store_catalog.borrow();
             for c in children(&catalog, ROOT_CATEGORY) {
-                let row = category_table(lua, c)?;
+                let row = category_table(lua, &u, c)?;
                 let groups = lua.create_table()?;
                 for g in children(&catalog, c.category_id) {
-                    groups.push(category_table(lua, g)?)?;
+                    groups.push(category_table(lua, &u, g)?)?;
                 }
                 row.set("tGroups", groups)?;
                 out.push(row)?;
@@ -425,20 +435,47 @@ pub(crate) fn add_storefront_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             Ok(out)
         })?,
     )?;
-    // 0x1404ebe50: nil for a category the catalog does not have.
+    // 0x1404ebe50 to 0x1404efb10: the offers and the purchases.
     t.set(
         "GetOfferGroupsForCategory",
-        lua.create_function(|lua, (id, _sort, _filter): (Option<i64>, Value, Value)| {
-            let known = units(lua).is_some_and(|u| {
-                u.store_catalog.borrow().categories.iter().any(|c| Some(i64::from(c.category_id)) == id)
-            });
-            known.then(|| lua.create_table()).transpose()
+        lua.create_function(|lua, (id, sort, flags): (u32, Value, Value)| {
+            crate::store_offers::category_groups(lua, id, &sort, &flags)
         })?,
     )?;
-    // 0x1404ec560 and 0x1404efb10 (0x098E is not kept).
-    for name in ["GetOfferGroupsForSearchStr", "GetPurchaseHistory"] {
-        t.set(name, lua.create_function(|lua, _: MultiValue| lua.create_table())?)?;
-    }
+    t.set(
+        "GetOfferGroupsForSearchStr",
+        lua.create_function(|lua, (text, sort, flags): (Option<mlua::LuaString>, Value, Value)| {
+            let text = text.map(|t| t.to_string_lossy()).unwrap_or_default();
+            crate::store_offers::search_groups(lua, &text, &sort, &flags)
+        })?,
+    )?;
+    t.set("GetOfferGroupInfo", lua.create_function(|lua, id: u32| crate::store_offers::group_info(lua, id))?)?;
+    t.set(
+        "GetOfferInfo",
+        lua.create_function(|lua, (id, variant): (u32, Option<usize>)| {
+            crate::store_offers::offer_info(lua, id, variant.unwrap_or(1))
+        })?,
+    )?;
+    t.set(
+        "GetStoreDisplayInfo",
+        lua.create_function(|lua, id: Option<u32>| crate::store_offers::display_info(lua, id.unwrap_or(0)))?,
+    )?;
+    t.set("GetPurchaseHistory", lua.create_function(|lua, ()| crate::store_offers::purchase_history(lua))?)?;
+    // 0x1404f1150: the price's account currency is what the offer is paid with; the price itself is the offer's.
+    t.set(
+        "PurchaseOffer",
+        lua.create_function(
+            |lua, (offer, price, category, count, friend, name): (u32, Value, Value, Value, Value, Option<mlua::LuaString>)| {
+                let int = |v: &Value| crate::costume::to_integer(lua, v);
+                let (Some(u), Some(money)) = (units(lua), crate::money::money_of(&price)) else { return Ok(()) };
+                let count = if count.is_nil() { 1 } else { int(&count) as u32 };
+                let name = name.map(|n| n.to_string_lossy()).unwrap_or_default();
+                let currency = money.account_currency as u32;
+                u.purchase_offer(offer, currency, int(&category) as u32, count, int(&friend) as u32, &name);
+                Ok(())
+            },
+        )?,
+    )?;
     // 0x1404f04f0: 0x0988's packages.
     t.set(
         "GetVirtualCurrencyPackages",
@@ -458,20 +495,16 @@ pub(crate) fn add_storefront_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             Ok(out)
         })?,
     )?;
-    // Nil for an offer, group, link, flair or banner the store does not know: 0x1404ecf40, 0x1404ed920, 0x1404ee970,
-    // 0x1404eeec0, 0x1404ef570, 0x1404f1ba0 and 0x1404f1e50 (no category 216). PROVISIONAL: `StoreDisplayInfo.tbl`
-    // and the flair an item unlocks are not read, which only the offers' previews ask for.
-    for name in [
-        "GetOfferGroupInfo",
-        "GetOfferInfo",
-        "GetStoreTutorialOffer",
-        "GetStoreDisplayInfo",
+    // 0x1404f1730, 0x1404ee970, 0x1404f1e50 and 0x1404ef570.
+    t.set("GetLinkInfo", lua.create_function(|lua, link: Option<i32>| crate::store_offers::link_info(lua, link.unwrap_or(0)))?)?;
+    t.set("GetStoreTutorialOffer", lua.create_function(|lua, ()| crate::store_offers::tutorial_offer(lua))?)?;
+    t.set("GetProtobucksOffers", lua.create_function(|lua, ()| crate::store_offers::protobucks_offers(lua))?)?;
+    t.set(
         "GetPetFlairUnlockedFromItem",
-        "GetBannerById",
-        "GetProtobucksOffers",
-    ] {
-        t.set(name, lua.create_function(|_, _: MultiValue| Ok(Value::Nil))?)?;
-    }
+        lua.create_function(|lua, item: Value| Ok(crate::store_offers::item_flair(lua, &item)))?,
+    )?;
+    // 0x1404f1ba0: there are no banners.
+    t.set("GetBannerById", lua.create_function(|_, _: MultiValue| Ok(Value::Nil))?)?;
     // Nothing to do: the banners' HTTP `data.json` (0x1404f1d30, 0x1404f1050), Steam (0x1404f1db0) and the
     // telemetry (0x1404f2300, 0x1404f2330, 0x1404f2360, 0x1404f2420, 0x1404f24b0).
     for name in [
@@ -555,16 +588,50 @@ const EXTERNAL_CURRENCY: u32 = 19;
 /// Adds what the store's `AccountItemLib` has over the in-game one (`0x140b69660`).
 pub(crate) fn add_account_item_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set("GetExternalCurrency", lua.create_function(|_, ()| Ok(EXTERNAL_CURRENCY))?)?;
-    // 0x1404e5460: a C.R.E.D.D. among the operations sent and not answered. None is sent here.
-    t.set("IsRedeemCREDDInProgress", lua.create_function(|_, ()| Ok(false))?)?;
-    for (name, addr) in [
-        ("RedeemCREDD", 0x1404e5410),
-        ("ClaimPendingItemGroup", 0x1404e5050),
-        ("TakeAccountItem", 0x1404e50f0),
-        ("GiftPendingItemGroupToCharacter", 0x1404e5190),
-        ("GiftPendingItemGroupToAccount", 0x1404e52d0),
+    // 0x1404e5460: a C.R.E.D.D. among the operations sent and not answered.
+    t.set(
+        "IsRedeemCREDDInProgress",
+        lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.credd_redeeming.get())))?,
+    )?;
+    // 0x1404e5410.
+    t.set(
+        "RedeemCREDD",
+        lua.create_function(|lua, ()| {
+            if let Some(u) = units(lua) {
+                u.redeem_credd();
+            }
+            Ok(())
+        })?,
+    )?;
+    // 0x1404e50f0 and 0x1404e5050, by the item's or the group's `index`.
+    for (name, f) in [
+        ("TakeAccountItem", Units::take_account_item as fn(&Units, usize)),
+        ("ClaimPendingItemGroup", Units::claim_pending_group),
     ] {
-        t.set(name, unimplemented(lua, "AccountItemLib", name, addr)?)?;
+        t.set(
+            name,
+            lua.create_function(move |lua, index: usize| {
+                if let Some(u) = units(lua) {
+                    f(&u, index);
+                }
+                Ok(())
+            })?,
+        )?;
+    }
+    // 0x1404e5190 and 0x1404e52d0: the group's `index` and the friend's `nId`.
+    for (name, f) in [
+        ("GiftPendingItemGroupToCharacter", Units::gift_pending_to_character as fn(&Units, usize, u32)),
+        ("GiftPendingItemGroupToAccount", Units::gift_pending_to_account),
+    ] {
+        t.set(
+            name,
+            lua.create_function(move |lua, (index, friend): (usize, u32)| {
+                if let Some(u) = units(lua) {
+                    f(&u, index, friend);
+                }
+                Ok(())
+            })?,
+        )?;
     }
     Ok(())
 }

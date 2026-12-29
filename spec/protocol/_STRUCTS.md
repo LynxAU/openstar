@@ -2721,6 +2721,32 @@ Inline in `read FUN_1400930d0`, fixed 64 bits (`0x40`), in-memory size 0x08. One
 | 7 | 64 | u64 | `list_time_filetime` | UTC Windows `FILETIME` when listed (`+0x28`; `0` on C2S submit, read by `CommodityOrder:GetListTime`) |
 | 8 | 64 | u64 | `expiration_filetime` | UTC Windows `FILETIME` when order expires (`+0x30`; `0` on C2S submit, read by `CommodityOrder:GetExpirationTime`) |
 
+## CREDDExchangeOrderRecord
+
+`read FUN_14009ff00`, fixed 257 bits, in-memory size 0x28. An order on the C.R.E.D.D. exchange, in [0x026A CREDDExchangeInfoResults](0x026A-CREDDExchangeInfoResults.md); wrapped as `Game.CREDDExchangeOrder` (`FUN_1404341e0`). Added 2026-12-29.
+
+| # | bits | type | name | meaning |
+|---|---|---|---|---|
+| 0 | 64 | u64 | `order_id` | `+0x00`: the order's id, which [0x0267](0x0267-CancelCREDDOrder.md) names |
+| 1 | 64 | u64 | `price` | `+0x08`: credits (`GetPrice`) |
+| 2 | 1 | bool | `is_buy` | `+0x10` (`IsBuy`) |
+| 3 | 64 | u64 | `list_time_filetime` | `+0x18`: `FILETIME` (`GetListTime`) |
+| 4 | 64 | u64 | `expiration_filetime` | `+0x20`: `FILETIME` (`GetExpirationTime`) |
+
+## CREDDHistoryEntry
+
+`read FUN_1400a00b0`, fixed 349 bits, in-memory size 0x40. One line of [0x0978 CREDDOperationHistoryResults](0x0978-CREDDOperationHistoryResults.md). Added 2026-12-29.
+
+| # | bits | type | name | meaning |
+|---|---|---|---|---|
+| 0 | 32 | u32 | `operation` | `+0x00`: `AccountItemLib.CodeEnumAccountOperation` (`eOperation`) |
+| 1 | 1 | bool | `is_initiator` | `+0x04` (`bInitiator`) |
+| 2 | 32 | u32 | `age_minutes` | `+0x08`: minutes between the operation and now (`FUN_140005350` adds them to the clock) |
+| 3 | struct | ItemCharacterIdentity | `unknown_10` | `+0x10` (`FUN_1400852f0`): kept, not shown `[unproven]` |
+| 4 | struct | ItemCharacterIdentity | `unknown_20` | `+0x20` (`FUN_1400852f0`): kept, not shown `[unproven]` |
+| 5 | 64 | u64 | `account_uuid` | `+0x30`: looked up among the account friends by `friend_uuid` (`FUN_1405e2120`) |
+| 6 | 64 | u64 | `amount` | `+0x38`: credits (`monAmount`) |
+
 ## ItemAuctionRecord
 
 `read FUN_140099c90`, in-memory size 0x70. Item Auction House listing carried in [0x055F](0x055F-ItemAuctionBidPosted.md), [0x0560](0x0560-ItemAuctionBidResult.md), [0x0561](0x0561-ItemAuctionExpired.md), [0x0562](0x0562-ItemAuctionOutbid.md), [0x0563](0x0563-ItemAuctionSearchResults.md), [0x0564](0x0564-ItemAuctionWon.md), [0x0565](0x0565-ItemAuctionCancelResult.md), [0x064D](0x064D-OwnedItemAuctions.md), and [0x06DD](0x06DD-PostItemAuctionResult.md); wrapped as `Game.ItemAuction` Lua userdata (`FUN_1406a0620`, `ItemAuction:GetItem` `FUN_1406a1530`). Added 2026-11-18.

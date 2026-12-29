@@ -92,6 +92,14 @@ pub enum EventArg {
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
     /// A `Game.IncidentReport`.
     IncidentReport(Box<crate::incident_report::IncidentReport>),
+    /// A `Game.CREDDExchangeOrder` over its own copy of the record.
+    CreddOrder(crate::credd::CreddOrder),
+    /// A `Game.ItemAuction` over its own copy of the record.
+    ItemAuction(Box<crate::item_auction::LuaItemAuction>),
+    /// A `Game.MailSystem` (mail id).
+    Mail(u64),
+    /// The table `Game.MailSystem:GetMessageInfo` gives for a mail, nil once the mail is gone.
+    MailInfo(u64),
     /// A `Game.Money`.
     Money(crate::money::Money),
     /// `"<objective> (<progress>)"`: the short text of the quest's objective in slot `index` with how far it is
@@ -155,7 +163,11 @@ impl EventArg {
                 Value::UserData(lua.create_userdata(crate::settler_hub::LuaSettlerImprovement(id))?)
             }
             EventArg::DeathState(d) => Value::Table(crate::gamelib::death_state_table(lua, &d)?),
+            EventArg::ItemAuction(a) => Value::UserData(lua.create_userdata(*a)?),
+            EventArg::Mail(id) => Value::UserData(lua.create_userdata(crate::mail::LuaMail(id))?),
+            EventArg::MailInfo(id) => crate::mail::message_info(lua, id)?.map_or(Value::Nil, Value::Table),
             EventArg::CommodityOrder(o) => crate::commodity_order::order_value(lua, *o)?,
+            EventArg::CreddOrder(o) => Value::UserData(lua.create_userdata(crate::credd::LuaCreddOrder::new(o))?),
             EventArg::Table(fields) => {
                 let t = lua.create_table()?;
                 for (k, v) in fields {
@@ -443,14 +455,22 @@ impl Units {
     /// `FUN_1403a12a0` for 0x07FC: nothing for reasons 0, 2, 3 and 317, without a local player or for a spell the
     /// tables lack; else `SpellCastFailed("iiUUSS")` = message type, reason, the player twice, the row's text and
     /// the spell's name, when the text is not empty. Spell 0 is none, which `FUN_14039b930` tells of the same way.
-    /// **PROVISIONAL**: the `SpellCastWithServiceToken` branch
-    /// (reasons 15 / 16 on a service-token spell) and the extra test of reasons 0x43 / 0x45 on the player's state
-    /// (`FUN_14047bfd0`) are not modelled.
+    /// A spell on cooldown (reasons 15 and 16) that Service Tokens can pay for (`Spell4ServiceTokenCost.tbl`,
+    /// `FUN_1405a4d90`) fires `SpellCastWithServiceToken(nSpellId)` instead. The client asks for a flag of the spell too
+    /// (its descriptor's `+0x108` bit 29, `Spell4.propertyFlags` bit 31): the 6 spells with a cost have it and no other
+    /// does.
+    ///
+    /// **PROVISIONAL**: for reasons 0x43 and 0x45 the client says nothing while the player rides (`FUN_14047bfd0`); that
+    /// is not modelled.
     pub(crate) fn cast_failed(&self, spell4_id: u32, reason: u16) {
         if matches!(reason, 0 | 2 | 3 | 0x13d) {
             return;
         }
         let Some(player) = self.player().filter(|_| spell4_id == 0 || self.spells.get(spell4_id).is_some()) else { return };
+        if matches!(reason, 15 | 16) && self.spells.service_token_cost(spell4_id) != 0 {
+            self.fire("SpellCastWithServiceToken", vec![EventArg::Int(spell4_id.into())]);
+            return;
+        }
         let Some(row) = self.cast_results.get(&u32::from(reason)) else { return };
         // A cost the caster cannot pay in one of their class's resources (reasons 50..56 and 177, the eighth) is
         // told in the class's own words where it has them (`Class.localizedTextIdResourceAlert00..07`,

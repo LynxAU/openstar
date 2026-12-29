@@ -15,7 +15,7 @@ date: 2026-11-18
 
 Returns an unclaimed gifted escrow group (`mgr+0x38`, where `can_return_flag != 0`) back to the original gifter. Wrapped inside C2S `0x038C` selector `0x13` (`19`) via `FUN_1400161d0`.
 
-**Where in the flow:** pregame or in world (`AccountInventory.lua`): sent by `AccountItemLib.ReturnPendingItemGroup(identifier)` (`FUN_1404e5000` -> `FUN_140006c50`). Answered by S2C [0x097D AccountPendingItemGroupRemove](0x097D-AccountPendingItemGroupRemove.md) + S2C [0x0970 AccountOperationResults](0x0970-AccountOperationResults.md) `{operation_type = 3 (ReturnPendingItemGroup), result_code = 0 (Ok)}`. See [_STORE.md](_STORE.md).
+**Where in the flow:** pregame or in world (`AccountInventory.lua`): sent by `AccountItemLib.ReturnPendingItemGroup(identifier)` (`FUN_1404e5000` -> `FUN_140006c50`). Answered by S2C [0x097D AccountPendingItemGroupRemove](0x097D-AccountPendingItemGroupRemove.md) + S2C [0x0970 AccountOperationResults](0x0970-AccountOperationResults.md) `{operation_type = 2 (ReturnPending), result_code = 0 (Ok)}`. See [_STORE.md](_STORE.md).
 
 ## Fields in wire order
 

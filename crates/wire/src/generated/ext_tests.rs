@@ -31,6 +31,11 @@ fn roundtrip_struct_visual_effect_instance() {
 }
 
 #[test]
+fn roundtrip_struct_c_r_e_d_d_exchange_order_record() {
+    roundtrip_value(CREDDExchangeOrderRecord::arb, None, |_: &CREDDExchangeOrderRecord| 0, 0);
+}
+
+#[test]
 fn roundtrip_struct_account_friend_character() {
     roundtrip_value(AccountFriendCharacter::arb, None, |_: &AccountFriendCharacter| 0, 0);
 }
@@ -296,6 +301,11 @@ fn roundtrip_struct_account_item_cooldown() {
 }
 
 #[test]
+fn roundtrip_struct_c_r_e_d_d_history_entry() {
+    roundtrip_value(CREDDHistoryEntry::arb, None, |_: &CREDDHistoryEntry| 0, 0);
+}
+
+#[test]
 fn roundtrip_0070_movement_send_interval_update() {
     roundtrip::<MovementSendIntervalUpdate>();
 }
@@ -323,6 +333,11 @@ fn roundtrip_00aa_challenge_share_timed_out() {
 #[test]
 fn roundtrip_00b5_loot_master_assign() {
     roundtrip::<LootMasterAssign>();
+}
+
+#[test]
+fn roundtrip_00c2_cast_service_token_spell() {
+    roundtrip::<CastServiceTokenSpell>();
 }
 
 #[test]
@@ -631,6 +646,11 @@ fn roundtrip_0264_unit_visual_group() {
 }
 
 #[test]
+fn roundtrip_0265_post_c_r_e_d_d_buy_order() {
+    roundtrip::<PostCREDDBuyOrder>();
+}
+
+#[test]
 fn roundtrip_0267_cancel_c_r_e_d_d_order() {
     roundtrip::<CancelCREDDOrder>();
 }
@@ -638,6 +658,16 @@ fn roundtrip_0267_cancel_c_r_e_d_d_order() {
 #[test]
 fn roundtrip_0269_request_c_r_e_d_d_exchange_info() {
     roundtrip::<RequestCREDDExchangeInfo>();
+}
+
+#[test]
+fn roundtrip_026a_c_r_e_d_d_exchange_info_results() {
+    roundtrip::<CREDDExchangeInfoResults>();
+}
+
+#[test]
+fn roundtrip_026b_post_c_r_e_d_d_sell_order() {
+    roundtrip::<PostCREDDSellOrder>();
 }
 
 #[test]
@@ -1853,6 +1883,11 @@ fn roundtrip_0972_account_support_ticket_result() {
 #[test]
 fn roundtrip_0974_account_item_cooldown_update() {
     roundtrip::<AccountItemCooldownUpdate>();
+}
+
+#[test]
+fn roundtrip_0978_c_r_e_d_d_operation_history_results() {
+    roundtrip::<CREDDOperationHistoryResults>();
 }
 
 #[test]

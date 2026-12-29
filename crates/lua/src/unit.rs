@@ -530,6 +530,11 @@ pub struct Units {
     pub(crate) store: crate::storefront::StoreCell,
     /// The store's catalog header, from 0x0988 (`storefront`).
     pub(crate) store_catalog: RefCell<openstar_wire::StoreCatalogHeader>,
+    /// The store's offers and purchase history, from 0x098B and 0x098E, and its tables (`store_offers`).
+    pub(crate) store_offers: RefCell<crate::store_offers::Offers>,
+    pub(crate) store_tables: crate::store_offers::StoreTables,
+    /// 0x0770 was sent and 0x0970 has not answered it.
+    pub(crate) credd_redeeming: Cell<bool>,
     /// The store's window, its requests and the events its environment gets (`store_ui`).
     pub(crate) store_ui: crate::store_ui::StoreUi,
     /// The daily login counters (`daily_login`) and `DailyLoginReward.tbl`.
@@ -775,6 +780,20 @@ pub enum ClientRequest {
     PlayerPreference(openstar_wire::SetPlayerPreferenceOption),
     /// 0x082D, as the store's environment is built and from its `StorefrontLib.RequestCatalog` (`FUN_1404eae10`).
     StorefrontCatalog(openstar_wire::StorefrontCatalogRequest),
+    /// 0x082A, from the store's `StorefrontLib.PurchaseOffer` (`FUN_140450720`).
+    StorefrontPurchase(openstar_wire::StorefrontPurchaseOffer),
+    /// 0x0828, from the same for somebody else (`FUN_1404507e0`).
+    StorefrontGift(Box<openstar_wire::StorefrontGiftOffer>),
+    /// 0x0839, from the store's `AccountItemLib.TakeAccountItem` (`FUN_140006d00`).
+    TakeAccountItem(openstar_wire::TakeAccountItem),
+    /// 0x0233, from the store's `AccountItemLib.ClaimPendingItemGroup` (`FUN_140006ba0`).
+    ClaimPendingItemGroup(openstar_wire::ClaimPendingItemGroup),
+    /// 0x03F1, from the store's `AccountItemLib.GiftPendingItemGroupToAccount` (`FUN_140006e50`).
+    GiftPendingToAccount(openstar_wire::GiftPendingItemGroupToAccount),
+    /// 0x03F2, from the store's `AccountItemLib.GiftPendingItemGroupToCharacter` (`FUN_140006d60`).
+    GiftPendingToCharacter(openstar_wire::GiftPendingItemGroupToCharacter),
+    /// 0x0770, from the store's `AccountItemLib.RedeemCREDD` (`FUN_140006f80`).
+    RedeemCredd(openstar_wire::RedeemCREDD),
     /// 0x082E, from the store's `StorefrontLib.RequestHistory` (`FUN_1404f1d50`).
     StorefrontHistory(openstar_wire::StorefrontHistoryRequest),
     /// 0x0170, from `GameLib.SetIgnoreDuelRequests` (`FUN_140701290`).
@@ -816,6 +835,23 @@ pub enum ClientRequest {
     SetTradeMoney(openstar_wire::P2PTradeSetMoney),
     /// 0x0190, from `P2PTrading.UnCommit` (`FUN_14074b160`) and the trade window's commit (`FUN_1403a6e00`).
     CommitTrade(openstar_wire::P2PTradeCommitToggle),
+    /// 0x033F, from `Game.CustomerSurvey:SendResult` (`FUN_14073d730` -> `FUN_1404b41c0`).
+    CustomerSurveySendResult(openstar_wire::CustomerSurveySendResult),
+    /// 0x06D1, from the `SubmitSupportTicket` confirm button (`FUN_14051d2e0`).
+    SubmitSupportTicket(Box<openstar_wire::SubmitSupportTicket>),
+    /// 0x0094, from `Game.ItemAuction:Cancel` (`FUN_1406a20c0`).
+    CancelItemAuction(openstar_wire::CancelItemAuction),
+    /// 0x055E, from the `MarketplaceAuctionBuySubmit` confirm button (`FUN_1406a0740`).
+    PlaceItemAuctionBid(openstar_wire::PlaceItemAuctionBid),
+    /// 0x06DC, from the `MarketplaceAuctionSellSubmit` confirm button (`FUN_140519a00`).
+    PostItemAuction(openstar_wire::PostItemAuction),
+    /// 0x06DA, from the `MarketplaceCommoditiesSubmit` confirm button (`FUN_1406a0570`).
+    PostCommodityOrder(openstar_wire::PostCommodityOrder),
+    /// 0x0265 and 0x026B, from the `CREDDExchangeSubmit` confirm button (`FUN_1405194b0`).
+    PostCreddBuyOrder(openstar_wire::PostCREDDBuyOrder),
+    PostCreddSellOrder(openstar_wire::PostCREDDSellOrder),
+    /// 0x00C2, from the `CastSpellService` confirm button (`FUN_140520c10` -> `FUN_1403994f0`).
+    CastServiceTokenSpell(openstar_wire::CastServiceTokenSpell),
     /// 0x03E6, from `MarketplaceLib.RequestCommodityInfo` (`FUN_14075f0d0`).
     RequestCommodityInfo(openstar_wire::RequestCommodityInfo),
     /// 0x07DC, from `MarketplaceLib.RequestItemAuctionsByItems` (`FUN_140760460` -> `FUN_14075fd90`).
@@ -826,6 +862,16 @@ pub enum ClientRequest {
     MailTakeAll(openstar_wire::MailTakeAll),
     /// 0x011E, from `MailSystemLib.DeleteMultipleMessages` (`FUN_1406b53a0` -> `FUN_14062ad80`).
     MailDelete(openstar_wire::MailDelete),
+    /// 0x0126, from `Game.MailSystem:TakeAttachment` (`FUN_1406b4ad0` -> `FUN_14062a8c0`).
+    MailTakeAttachment(openstar_wire::MailTakeAttachment),
+    /// 0x0127, from `Game.MailSystem:TakeMoney` (`FUN_1406b4b60` -> `FUN_14062af50`).
+    MailTakeMoney(openstar_wire::MailTakeMoney),
+    /// 0x0123, from `Game.MailSystem:PayCoD` (`FUN_1406b4ba0` -> `FUN_14062b000`).
+    MailPayCod(openstar_wire::MailPayCod),
+    /// 0x0124, from `Game.MailSystem:ReturnToSender` (`FUN_1406b4810` -> `FUN_14062acc0`).
+    MailReturn(openstar_wire::MailReturn),
+    /// 0x0168, from the `SendMail` confirm button (`FUN_14062a4c0` / `FUN_14062a5f0`; [`crate::mail`]).
+    MailSend(Box<openstar_wire::MailSend>),
     /// 0x01C3, from `ChatChannel:Send` and the channel slash commands (`FUN_140401e40`; `chat`).
     ChatSend(openstar_wire::ChatSend),
     /// 0x01D4, the same on the Whisper channel (`FUN_140401e40`; `chat`).
@@ -1049,7 +1095,7 @@ pub enum ClientRequest {
     GuildRecruitmentSubscribe(openstar_wire::GuildRecruitmentSubscribe),
     /// 0x094F, from `Guild:UseBossToken` (`FUN_1403991b0`).
     WarPartyUseBossToken(openstar_wire::WarPartyUseBossToken),
-    /// 0x0597, for a name in a guild's log the client does not have (`FUN_1403f82f0`; `guild_roster`).
+    /// 0x0597, for a character whose name the client does not have (`FUN_1403f82f0`).
     CharacterInfo(openstar_wire::CharacterInfoRequest),
     /// 0x0546, from `ICCommLib.JoinChannel` (`FUN_140631010`; `iccomm`).
     ICCommJoin(openstar_wire::ICCommJoinChannelRequest),
@@ -1308,6 +1354,9 @@ impl Units {
             store: Default::default(),
             store_ui: Default::default(),
             store_catalog: Default::default(),
+            store_offers: Default::default(),
+            store_tables: Default::default(),
+            credd_redeeming: Cell::new(false),
             daily_login: Cell::default(),
             daily_login_rewards: Vec::new(),
             content_finder: Default::default(),

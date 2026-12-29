@@ -567,7 +567,11 @@ impl Units {
 
     /// The name of a character, if the client has it (`FUN_1403f82f0` with no callback, so it asks for none).
     pub(crate) fn character_name(&self, who: &CharacterIdentity) -> Option<String> {
-        let who = (who.realm_id, who.character_id);
+        self.known_name((who.realm_id, who.character_id))
+    }
+
+    /// The name of a character by realm and id: of the unit in sight, else as the server last gave it (`world + 0x67e8`).
+    pub(crate) fn known_name(&self, who: Looter) -> Option<String> {
         let seen = self.unit_of_character(who).and_then(|id| self.get(id).map(|u| u.name.clone()));
         seen.filter(|n| !n.is_empty()).or_else(|| self.loot.borrow().names.get(&who).cloned())
     }
@@ -575,7 +579,9 @@ impl Units {
     /// The name a lookup answered with (`FUN_1403f8590`): kept unless one is.
     fn learn_name(&self, result: u8, who: Looter, name: &[u16]) {
         if result == 0 && who.0 != 0 && who.1 != 0 {
-            self.loot.borrow_mut().names.entry(who).or_insert_with(|| String::from_utf16_lossy(name));
+            // The field is 32 units long with a terminator.
+            let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            self.loot.borrow_mut().names.entry(who).or_insert_with(|| String::from_utf16_lossy(&name[..end]));
         }
         self.name_answered(who);
     }
@@ -715,9 +721,11 @@ impl Units {
             AnyMessage::LootRollResult(m) => self.roll_result(m),
             AnyMessage::CharacterNameReply(m) => {
                 self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
+                self.mail_sender_named((m.character.realm_id, m.character.character_id));
             }
             AnyMessage::CharacterInfoReply(m) => {
                 self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
+                self.mail_sender_named((m.character.realm_id, m.character.character_id));
             }
             // FUN_1403db4a0.
             AnyMessage::LootItemLootable(m) => {

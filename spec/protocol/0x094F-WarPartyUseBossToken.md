@@ -14,7 +14,7 @@ date: 2026-11-18
 
 Uses a Warplot Boss Token of the player's War Party: casts the spell that summons its boss (`HousingWarplotBossToken.tbl` `spell4IdSummon` of the item's `Item2.housingWarplotBossTokenId`) and spends one token of the War Party's ([0x0951](0x0951-WarPartyBossTokensUpdate.md)). Sent through `FUN_1403f4900`: `0x0244{0x038C{frame}}` with `0x038C` selector `3`.
 
-**Where in the flow:** in world (Level 50 Warplots): sent by `FUN_1403991b0` for `Game.Guild:UseBossToken(idItem)` (`FUN_140699d40`, which wants the token in the guild's list) and for a click on a `BTBar` button (`FUN_1405c9b90`), both through `FUN_140399d40`. It goes out when the player could cast the spell on themselves (`FUN_1403986f0`, `FUN_1403988d0`; else `SpellCastFailed`), while they are not getting up first (`player + 0x1cc`).
+**Where in the flow:** in world (Level 50 Warplots): sent by `FUN_1403991b0` for `Game.Guild:UseBossToken(idItem)` (`FUN_140699d40`, which wants the token in the guild's list) and for a click on a `BTBar` button (`FUN_1405c9b90`, [_ITEM-USE-ACTION-BARS.md](_ITEM-USE-ACTION-BARS.md)), both through `FUN_140399d40`. It goes out when the player could cast the spell on themselves (`FUN_1403986f0`, `FUN_1403988d0`; else `SpellCastFailed`), while they are not getting up first (`player + 0x1cc`).
 
 ## Fields in wire order
 
@@ -28,5 +28,5 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Confidence and open questions
 
-- Wire layout (14 + 64 + 18 + 32 = `128` bits `0x80`), the sender's three values and the table rows are `[code][table]`-proven. An earlier version of this spec took the message for a service token's cast.
+- Wire layout (14 + 64 + 18 + 32 = `128` bits `0x80`), the sender's three values and the table rows are `[code][table]`-proven. An earlier version of this spec took the message for a service token's cast, which is [0x00C2 CastServiceTokenSpell](0x00C2-CastServiceTokenSpell.md).
 - That the server spends the token is taken from the count 0x0951 carries `[unproven]`.

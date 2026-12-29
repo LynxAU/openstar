@@ -186,7 +186,7 @@ fn inventory_follows_the_server() {
         eval(
             &rt,
             "local s = Item.GetItemFromInventoryLoc(0) local p = Item.GetItemFromInventoryLoc(0x103) \
-             return Item.isInstance(s), Item.isData(s), s:GetName(), s:GetStackCount(), s:GetDurability(), \
+             return Item.isInstance(s) and s:isInstance(), Item.isData(s) and s:isData(), s:GetName(), s:GetStackCount(), s:GetDurability(), \
                 p:GetStackCount(), p:GetInventoryId(), Item.GetItemFromInventoryLoc(0x104), \
                 Item.isInstance(Item.GetDataFromId(1001)), Item.GetDataFromId(1001):GetStackCount()"
         ),

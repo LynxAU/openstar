@@ -38,8 +38,8 @@
 //! - `GetItemProperties` (`FUN_140760970`): the `UnitProperty2` rows with a `tooltipDisplayOrder`, flags 4 and 0x10
 //!   and not 8, and a name, in table order, as `{ nId, strDisplayName, nSortOrder }`.
 //!
-//! Not yet: the replies (0x064D OwnedItemAuctions, 0x024C CommodityInfoResults, 0x0563 ItemAuctionSearchResults
-//! and the commodity order list) and the order, bid and auction requests.
+//! The replies are in [`crate::item_auction`] and [`crate::commodity_order`], the orders, bids and sales the addons'
+//! confirm buttons submit in [`crate::market_confirm`].
 
 use std::collections::HashMap;
 use std::rc::Rc;

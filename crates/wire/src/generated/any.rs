@@ -678,6 +678,7 @@ pub enum AnyMessage {
     ChallengeSharedPrompt(ChallengeSharedPrompt),
     ChallengeShareTimedOut(ChallengeShareTimedOut),
     LootMasterAssign(LootMasterAssign),
+    CastServiceTokenSpell(CastServiceTokenSpell),
     ItemCharges(ItemCharges),
     HideInstanceGameModeDialog(HideInstanceGameModeDialog),
     ElderPointsLimitReached(ElderPointsLimitReached),
@@ -739,8 +740,11 @@ pub enum AnyMessage {
     UnitVisualEffects(UnitVisualEffects),
     UnitVisualEffect(UnitVisualEffect),
     UnitVisualGroup(UnitVisualGroup),
+    PostCREDDBuyOrder(PostCREDDBuyOrder),
     CancelCREDDOrder(CancelCREDDOrder),
     RequestCREDDExchangeInfo(RequestCREDDExchangeInfo),
+    CREDDExchangeInfoResults(CREDDExchangeInfoResults),
+    PostCREDDSellOrder(PostCREDDSellOrder),
     CustomerSurveyRequest(CustomerSurveyRequest),
     CustomerSurveySendResult(CustomerSurveySendResult),
     FriendshipAccountAddByEmail(FriendshipAccountAddByEmail),
@@ -984,6 +988,7 @@ pub enum AnyMessage {
     AccountPrivilegeRestrictionUpdate(AccountPrivilegeRestrictionUpdate),
     AccountSupportTicketResult(AccountSupportTicketResult),
     AccountItemCooldownUpdate(AccountItemCooldownUpdate),
+    CREDDOperationHistoryResults(CREDDOperationHistoryResults),
     AccountPendingItemRemove(AccountPendingItemRemove),
     AccountWalletUpdate(AccountWalletUpdate),
     CharacterGenericUnlockList(CharacterGenericUnlockList),
@@ -1668,6 +1673,7 @@ impl AnyMessage {
             ChallengeSharedPrompt::OPCODE => Self::ChallengeSharedPrompt(ChallengeSharedPrompt::decode(&mut r)?),
             ChallengeShareTimedOut::OPCODE => Self::ChallengeShareTimedOut(ChallengeShareTimedOut::decode(&mut r)?),
             LootMasterAssign::OPCODE => Self::LootMasterAssign(LootMasterAssign::decode(&mut r)?),
+            CastServiceTokenSpell::OPCODE => Self::CastServiceTokenSpell(CastServiceTokenSpell::decode(&mut r)?),
             ItemCharges::OPCODE => Self::ItemCharges(ItemCharges::decode(&mut r)?),
             HideInstanceGameModeDialog::OPCODE => Self::HideInstanceGameModeDialog(HideInstanceGameModeDialog::decode(&mut r)?),
             ElderPointsLimitReached::OPCODE => Self::ElderPointsLimitReached(ElderPointsLimitReached::decode(&mut r)?),
@@ -1729,8 +1735,11 @@ impl AnyMessage {
             UnitVisualEffects::OPCODE => Self::UnitVisualEffects(UnitVisualEffects::decode(&mut r)?),
             UnitVisualEffect::OPCODE => Self::UnitVisualEffect(UnitVisualEffect::decode(&mut r)?),
             UnitVisualGroup::OPCODE => Self::UnitVisualGroup(UnitVisualGroup::decode(&mut r)?),
+            PostCREDDBuyOrder::OPCODE => Self::PostCREDDBuyOrder(PostCREDDBuyOrder::decode(&mut r)?),
             CancelCREDDOrder::OPCODE => Self::CancelCREDDOrder(CancelCREDDOrder::decode(&mut r)?),
             RequestCREDDExchangeInfo::OPCODE => Self::RequestCREDDExchangeInfo(RequestCREDDExchangeInfo::decode(&mut r)?),
+            CREDDExchangeInfoResults::OPCODE => Self::CREDDExchangeInfoResults(CREDDExchangeInfoResults::decode(&mut r)?),
+            PostCREDDSellOrder::OPCODE => Self::PostCREDDSellOrder(PostCREDDSellOrder::decode(&mut r)?),
             CustomerSurveyRequest::OPCODE => Self::CustomerSurveyRequest(CustomerSurveyRequest::decode(&mut r)?),
             CustomerSurveySendResult::OPCODE => Self::CustomerSurveySendResult(CustomerSurveySendResult::decode(&mut r)?),
             FriendshipAccountAddByEmail::OPCODE => Self::FriendshipAccountAddByEmail(FriendshipAccountAddByEmail::decode(&mut r)?),
@@ -1974,6 +1983,7 @@ impl AnyMessage {
             AccountPrivilegeRestrictionUpdate::OPCODE => Self::AccountPrivilegeRestrictionUpdate(AccountPrivilegeRestrictionUpdate::decode(&mut r)?),
             AccountSupportTicketResult::OPCODE => Self::AccountSupportTicketResult(AccountSupportTicketResult::decode(&mut r)?),
             AccountItemCooldownUpdate::OPCODE => Self::AccountItemCooldownUpdate(AccountItemCooldownUpdate::decode(&mut r)?),
+            CREDDOperationHistoryResults::OPCODE => Self::CREDDOperationHistoryResults(CREDDOperationHistoryResults::decode(&mut r)?),
             AccountPendingItemRemove::OPCODE => Self::AccountPendingItemRemove(AccountPendingItemRemove::decode(&mut r)?),
             AccountWalletUpdate::OPCODE => Self::AccountWalletUpdate(AccountWalletUpdate::decode(&mut r)?),
             CharacterGenericUnlockList::OPCODE => Self::CharacterGenericUnlockList(CharacterGenericUnlockList::decode(&mut r)?),
@@ -2659,6 +2669,7 @@ impl AnyMessage {
             Self::ChallengeSharedPrompt(_) => ChallengeSharedPrompt::OPCODE,
             Self::ChallengeShareTimedOut(_) => ChallengeShareTimedOut::OPCODE,
             Self::LootMasterAssign(_) => LootMasterAssign::OPCODE,
+            Self::CastServiceTokenSpell(_) => CastServiceTokenSpell::OPCODE,
             Self::ItemCharges(_) => ItemCharges::OPCODE,
             Self::HideInstanceGameModeDialog(_) => HideInstanceGameModeDialog::OPCODE,
             Self::ElderPointsLimitReached(_) => ElderPointsLimitReached::OPCODE,
@@ -2720,8 +2731,11 @@ impl AnyMessage {
             Self::UnitVisualEffects(_) => UnitVisualEffects::OPCODE,
             Self::UnitVisualEffect(_) => UnitVisualEffect::OPCODE,
             Self::UnitVisualGroup(_) => UnitVisualGroup::OPCODE,
+            Self::PostCREDDBuyOrder(_) => PostCREDDBuyOrder::OPCODE,
             Self::CancelCREDDOrder(_) => CancelCREDDOrder::OPCODE,
             Self::RequestCREDDExchangeInfo(_) => RequestCREDDExchangeInfo::OPCODE,
+            Self::CREDDExchangeInfoResults(_) => CREDDExchangeInfoResults::OPCODE,
+            Self::PostCREDDSellOrder(_) => PostCREDDSellOrder::OPCODE,
             Self::CustomerSurveyRequest(_) => CustomerSurveyRequest::OPCODE,
             Self::CustomerSurveySendResult(_) => CustomerSurveySendResult::OPCODE,
             Self::FriendshipAccountAddByEmail(_) => FriendshipAccountAddByEmail::OPCODE,
@@ -2965,6 +2979,7 @@ impl AnyMessage {
             Self::AccountPrivilegeRestrictionUpdate(_) => AccountPrivilegeRestrictionUpdate::OPCODE,
             Self::AccountSupportTicketResult(_) => AccountSupportTicketResult::OPCODE,
             Self::AccountItemCooldownUpdate(_) => AccountItemCooldownUpdate::OPCODE,
+            Self::CREDDOperationHistoryResults(_) => CREDDOperationHistoryResults::OPCODE,
             Self::AccountPendingItemRemove(_) => AccountPendingItemRemove::OPCODE,
             Self::AccountWalletUpdate(_) => AccountWalletUpdate::OPCODE,
             Self::CharacterGenericUnlockList(_) => CharacterGenericUnlockList::OPCODE,
@@ -3647,6 +3662,7 @@ impl AnyMessage {
             Self::ChallengeSharedPrompt(_) => ChallengeSharedPrompt::NAME,
             Self::ChallengeShareTimedOut(_) => ChallengeShareTimedOut::NAME,
             Self::LootMasterAssign(_) => LootMasterAssign::NAME,
+            Self::CastServiceTokenSpell(_) => CastServiceTokenSpell::NAME,
             Self::ItemCharges(_) => ItemCharges::NAME,
             Self::HideInstanceGameModeDialog(_) => HideInstanceGameModeDialog::NAME,
             Self::ElderPointsLimitReached(_) => ElderPointsLimitReached::NAME,
@@ -3708,8 +3724,11 @@ impl AnyMessage {
             Self::UnitVisualEffects(_) => UnitVisualEffects::NAME,
             Self::UnitVisualEffect(_) => UnitVisualEffect::NAME,
             Self::UnitVisualGroup(_) => UnitVisualGroup::NAME,
+            Self::PostCREDDBuyOrder(_) => PostCREDDBuyOrder::NAME,
             Self::CancelCREDDOrder(_) => CancelCREDDOrder::NAME,
             Self::RequestCREDDExchangeInfo(_) => RequestCREDDExchangeInfo::NAME,
+            Self::CREDDExchangeInfoResults(_) => CREDDExchangeInfoResults::NAME,
+            Self::PostCREDDSellOrder(_) => PostCREDDSellOrder::NAME,
             Self::CustomerSurveyRequest(_) => CustomerSurveyRequest::NAME,
             Self::CustomerSurveySendResult(_) => CustomerSurveySendResult::NAME,
             Self::FriendshipAccountAddByEmail(_) => FriendshipAccountAddByEmail::NAME,
@@ -3953,6 +3972,7 @@ impl AnyMessage {
             Self::AccountPrivilegeRestrictionUpdate(_) => AccountPrivilegeRestrictionUpdate::NAME,
             Self::AccountSupportTicketResult(_) => AccountSupportTicketResult::NAME,
             Self::AccountItemCooldownUpdate(_) => AccountItemCooldownUpdate::NAME,
+            Self::CREDDOperationHistoryResults(_) => CREDDOperationHistoryResults::NAME,
             Self::AccountPendingItemRemove(_) => AccountPendingItemRemove::NAME,
             Self::AccountWalletUpdate(_) => AccountWalletUpdate::NAME,
             Self::CharacterGenericUnlockList(_) => CharacterGenericUnlockList::NAME,
@@ -4636,6 +4656,7 @@ impl AnyMessage {
             Self::ChallengeSharedPrompt(m) => m.encode(&mut w)?,
             Self::ChallengeShareTimedOut(m) => m.encode(&mut w)?,
             Self::LootMasterAssign(m) => m.encode(&mut w)?,
+            Self::CastServiceTokenSpell(m) => m.encode(&mut w)?,
             Self::ItemCharges(m) => m.encode(&mut w)?,
             Self::HideInstanceGameModeDialog(m) => m.encode(&mut w)?,
             Self::ElderPointsLimitReached(m) => m.encode(&mut w)?,
@@ -4697,8 +4718,11 @@ impl AnyMessage {
             Self::UnitVisualEffects(m) => m.encode(&mut w)?,
             Self::UnitVisualEffect(m) => m.encode(&mut w)?,
             Self::UnitVisualGroup(m) => m.encode(&mut w)?,
+            Self::PostCREDDBuyOrder(m) => m.encode(&mut w)?,
             Self::CancelCREDDOrder(m) => m.encode(&mut w)?,
             Self::RequestCREDDExchangeInfo(m) => m.encode(&mut w)?,
+            Self::CREDDExchangeInfoResults(m) => m.encode(&mut w)?,
+            Self::PostCREDDSellOrder(m) => m.encode(&mut w)?,
             Self::CustomerSurveyRequest(m) => m.encode(&mut w)?,
             Self::CustomerSurveySendResult(m) => m.encode(&mut w)?,
             Self::FriendshipAccountAddByEmail(m) => m.encode(&mut w)?,
@@ -4942,6 +4966,7 @@ impl AnyMessage {
             Self::AccountPrivilegeRestrictionUpdate(m) => m.encode(&mut w)?,
             Self::AccountSupportTicketResult(m) => m.encode(&mut w)?,
             Self::AccountItemCooldownUpdate(m) => m.encode(&mut w)?,
+            Self::CREDDOperationHistoryResults(m) => m.encode(&mut w)?,
             Self::AccountPendingItemRemove(m) => m.encode(&mut w)?,
             Self::AccountWalletUpdate(m) => m.encode(&mut w)?,
             Self::CharacterGenericUnlockList(m) => m.encode(&mut w)?,
@@ -8963,6 +8988,12 @@ impl From<LootMasterAssign> for AnyMessage {
     }
 }
 
+impl From<CastServiceTokenSpell> for AnyMessage {
+    fn from(m: CastServiceTokenSpell) -> Self {
+        Self::CastServiceTokenSpell(m)
+    }
+}
+
 impl From<ItemCharges> for AnyMessage {
     fn from(m: ItemCharges) -> Self {
         Self::ItemCharges(m)
@@ -9329,6 +9360,12 @@ impl From<UnitVisualGroup> for AnyMessage {
     }
 }
 
+impl From<PostCREDDBuyOrder> for AnyMessage {
+    fn from(m: PostCREDDBuyOrder) -> Self {
+        Self::PostCREDDBuyOrder(m)
+    }
+}
+
 impl From<CancelCREDDOrder> for AnyMessage {
     fn from(m: CancelCREDDOrder) -> Self {
         Self::CancelCREDDOrder(m)
@@ -9338,6 +9375,18 @@ impl From<CancelCREDDOrder> for AnyMessage {
 impl From<RequestCREDDExchangeInfo> for AnyMessage {
     fn from(m: RequestCREDDExchangeInfo) -> Self {
         Self::RequestCREDDExchangeInfo(m)
+    }
+}
+
+impl From<CREDDExchangeInfoResults> for AnyMessage {
+    fn from(m: CREDDExchangeInfoResults) -> Self {
+        Self::CREDDExchangeInfoResults(m)
+    }
+}
+
+impl From<PostCREDDSellOrder> for AnyMessage {
+    fn from(m: PostCREDDSellOrder) -> Self {
+        Self::PostCREDDSellOrder(m)
     }
 }
 
@@ -10796,6 +10845,12 @@ impl From<AccountSupportTicketResult> for AnyMessage {
 impl From<AccountItemCooldownUpdate> for AnyMessage {
     fn from(m: AccountItemCooldownUpdate) -> Self {
         Self::AccountItemCooldownUpdate(m)
+    }
+}
+
+impl From<CREDDOperationHistoryResults> for AnyMessage {
+    fn from(m: CREDDOperationHistoryResults) -> Self {
+        Self::CREDDOperationHistoryResults(m)
     }
 }
 

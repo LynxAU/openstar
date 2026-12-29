@@ -232,6 +232,43 @@ impl Message for LootMasterAssign {
     const DIRECTION: Direction = Direction::C2s;
 }
 
+/// 0x00C2 CastServiceTokenSpell (C2S).
+///
+/// Spec: `spec/protocol/0x00C2-CastServiceTokenSpell.md` (status derived).
+///
+/// Client functions: write `FUN_140089570`; sender `FUN_1403994f0 (ActionConfirmButton CastSpellService)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CastServiceTokenSpell {
+    /// `+0x00`: `Spell4.tbl` ID
+    /// Wire: 18 bits.
+    pub spell_id: u32,
+    /// `+0x04`: the client's counter of the pending cast (`cast + 0x60`)
+    /// Wire: 32 bits.
+    pub client_cast_id: u32,
+}
+
+impl Wire for CastServiceTokenSpell {
+    const MIN_BITS: usize = 18 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.spell_id as u64, 18, "CastServiceTokenSpell.spell_id")?;
+        w.put(self.client_cast_id as u64, 32);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_spell_id = r.read_bits(18)? as u32;
+        let f_client_cast_id = r.read_bits(32)? as u32;
+        Ok(Self { spell_id: f_spell_id, client_cast_id: f_client_cast_id })
+    }
+}
+
+impl Message for CastServiceTokenSpell {
+    const OPCODE: u16 = 0x00C2;
+    const NAME: &'static str = "CastServiceTokenSpell";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x00CA ItemCharges (S2C).
 ///
 /// Spec: `spec/protocol/0x00CA-ItemCharges.md` (status derived).
@@ -2601,6 +2638,42 @@ impl Message for UnitVisualGroup {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0265 PostCREDDBuyOrder (C2S).
+///
+/// Spec: `spec/protocol/0x0265-PostCREDDBuyOrder.md` (status derived).
+///
+/// Client functions: write `FUN_140082c10`; sender `FUN_1405194b0 (ActionConfirmButton CREDDExchangeSubmit)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PostCREDDBuyOrder {
+    /// `+0x00`: the price in credits, without the exchange's tax ``
+    /// Wire: 64 bits.
+    pub price: u64,
+    /// `+0x08`: buy at once from what is on offer (`bNow`), not an order that waits ``
+    pub immediate: bool,
+}
+
+impl Wire for PostCREDDBuyOrder {
+    const MIN_BITS: usize = 64 + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.price, 64);
+        w.write_bool(self.immediate);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_price = r.read_bits(64)?;
+        let f_immediate = r.read_bool()?;
+        Ok(Self { price: f_price, immediate: f_immediate })
+    }
+}
+
+impl Message for PostCREDDBuyOrder {
+    const OPCODE: u16 = 0x0265;
+    const NAME: &'static str = "PostCREDDBuyOrder";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0267 CancelCREDDOrder (C2S).
 ///
 /// Spec: `spec/protocol/0x0267-CancelCREDDOrder.md` (status derived).
@@ -2669,6 +2742,111 @@ impl Wire for RequestCREDDExchangeInfo {
 impl Message for RequestCREDDExchangeInfo {
     const OPCODE: u16 = 0x0269;
     const NAME: &'static str = "RequestCREDDExchangeInfo";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x026A CREDDExchangeInfoResults (S2C).
+///
+/// Spec: `spec/protocol/0x026A-CREDDExchangeInfoResults.md` (status derived).
+///
+/// Client functions: read `FUN_14009ff80`; handler `FUN_14042b9a0`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CREDDExchangeInfoResults {
+    /// `+0x00`: `tStats.nBuyOrderCount`
+    /// Wire: 32 bits.
+    pub buy_order_count: u32,
+    /// `+0x08..+0x1f` (`FUN_140337160`): `u64[3]` prices in credits, `tStats.arBuyOrderPrices[1..3].monPrice`, for the counts `{1, 10, 50}` (`0x140afc8c0`, `nCount`)
+    /// Wire: 24 raw bytes, unaligned.
+    pub top_buy_prices_raw: [u8; 24],
+    /// `+0x20`: `tStats.nSellOrderCount` (the key is dropped by the decompiler and taken from [0x024C](0x024C-CommodityInfoResults.md))
+    /// Wire: 32 bits.
+    pub sell_order_count: u32,
+    /// `+0x28..+0x3f`: `tStats.arSellOrderPrices`, as the buying ones
+    /// Wire: 24 raw bytes, unaligned.
+    pub top_sell_prices_raw: [u8; 24],
+    /// `*(+0x48)`, 0x28 bytes each (`FUN_14009ff00`): each becomes a `Game.CREDDExchangeOrder` over its own copy (`FUN_1404341e0`)
+    /// Wire: a 32-bit count (`order_count`), then the elements.
+    pub orders: Vec<CREDDExchangeOrderRecord>,
+}
+
+impl Wire for CREDDExchangeInfoResults {
+    const MIN_BITS: usize = 32 + 192 + 32 + 192 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.buy_order_count as u64, 32);
+        w.write_bytes(&self.top_buy_prices_raw);
+        w.put(self.sell_order_count as u64, 32);
+        w.write_bytes(&self.top_sell_prices_raw);
+        w.write_count(self.orders.len(), 32, "CREDDExchangeInfoResults.order_count")?;
+        for e in self.orders.iter() {
+            (*e).encode(w)?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_buy_order_count = r.read_bits(32)? as u32;
+        let mut f_top_buy_prices_raw = [0u8; 24];
+        r.read_bytes_into(&mut f_top_buy_prices_raw)?;
+        let f_sell_order_count = r.read_bits(32)? as u32;
+        let mut f_top_sell_prices_raw = [0u8; 24];
+        r.read_bytes_into(&mut f_top_sell_prices_raw)?;
+        let n_order_count = r.read_count(32, <CREDDExchangeOrderRecord as Wire>::MIN_BITS, "CREDDExchangeInfoResults.order_count")?;
+        let mut f_orders = Vec::with_capacity(n_order_count);
+        for _ in 0..n_order_count { f_orders.push(CREDDExchangeOrderRecord::decode(r)?); }
+        Ok(Self { buy_order_count: f_buy_order_count, top_buy_prices_raw: f_top_buy_prices_raw, sell_order_count: f_sell_order_count, top_sell_prices_raw: f_top_sell_prices_raw, orders: f_orders })
+    }
+}
+
+impl Message for CREDDExchangeInfoResults {
+    const OPCODE: u16 = 0x026A;
+    const NAME: &'static str = "CREDDExchangeInfoResults";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x026B PostCREDDSellOrder (C2S).
+///
+/// Spec: `spec/protocol/0x026B-PostCREDDSellOrder.md` (status derived).
+///
+/// Client functions: write `FUN_14009fb50`; sender `FUN_1405194b0 (ActionConfirmButton CREDDExchangeSubmit)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PostCREDDSellOrder {
+    /// `+0x00`, written by `FUN_140085170` with the next field; the only sender leaves 0 `[unproven]`
+    /// Wire: 14 bits.
+    pub unknown_0: u16,
+    /// `+0x08`; the only sender leaves 0 `[unproven]`
+    /// Wire: 64 bits.
+    pub unknown_8: u64,
+    /// `+0x10`: the price in credits ``
+    /// Wire: 64 bits.
+    pub price: u64,
+    /// `+0x18`: sell at once to the best order (`bNow`), not an order that waits ``
+    pub immediate: bool,
+}
+
+impl Wire for PostCREDDSellOrder {
+    const MIN_BITS: usize = 14 + 64 + 64 + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.unknown_0 as u64, 14, "PostCREDDSellOrder.unknown_0")?;
+        w.put(self.unknown_8, 64);
+        w.put(self.price, 64);
+        w.write_bool(self.immediate);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_unknown_0 = r.read_bits(14)? as u16;
+        let f_unknown_8 = r.read_bits(64)?;
+        let f_price = r.read_bits(64)?;
+        let f_immediate = r.read_bool()?;
+        Ok(Self { unknown_0: f_unknown_0, unknown_8: f_unknown_8, price: f_price, immediate: f_immediate })
+    }
+}
+
+impl Message for PostCREDDSellOrder {
+    const OPCODE: u16 = 0x026B;
+    const NAME: &'static str = "PostCREDDSellOrder";
     const DIRECTION: Direction = Direction::C2s;
 }
 
@@ -12060,6 +12238,43 @@ impl Wire for AccountItemCooldownUpdate {
 impl Message for AccountItemCooldownUpdate {
     const OPCODE: u16 = 0x0974;
     const NAME: &'static str = "AccountItemCooldownUpdate";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x0978 CREDDOperationHistoryResults (S2C).
+///
+/// Spec: `spec/protocol/0x0978-CREDDOperationHistoryResults.md` (status derived).
+///
+/// Client functions: read `FUN_1400a0160`; handler `FUN_140005350 -> FUN_14042c760`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CREDDOperationHistoryResults {
+    /// `*(+0x08)`, 0x40 bytes each (`FUN_1400a00b0`)
+    /// Wire: a 32-bit count (`count`), then the elements.
+    pub entries: Vec<CREDDHistoryEntry>,
+}
+
+impl Wire for CREDDOperationHistoryResults {
+    const MIN_BITS: usize = 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_count(self.entries.len(), 32, "CREDDOperationHistoryResults.count")?;
+        for e in self.entries.iter() {
+            (*e).encode(w)?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let n_count = r.read_count(32, <CREDDHistoryEntry as Wire>::MIN_BITS, "CREDDOperationHistoryResults.count")?;
+        let mut f_entries = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_entries.push(CREDDHistoryEntry::decode(r)?); }
+        Ok(Self { entries: f_entries })
+    }
+}
+
+impl Message for CREDDOperationHistoryResults {
+    const OPCODE: u16 = 0x0978;
+    const NAME: &'static str = "CREDDOperationHistoryResults";
     const DIRECTION: Direction = Direction::S2c;
 }
 

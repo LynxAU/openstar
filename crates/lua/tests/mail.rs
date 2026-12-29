@@ -170,6 +170,7 @@ mod mark_read {
             .map(|(mail_id, flags)| MailEntry { mail_id, flags, ..Default::default() })
             .to_vec();
         units.apply(&AnyMessage::MailList(MailList { is_new: false, mails }));
+        let _ = units.drain_ui_events();
         (rt, units)
     }
 
@@ -365,6 +366,7 @@ mod delete {
         // The inbox is 7, 6, 5. Each listed once, in list order; a mail no longer in the inbox is left out.
         rt.eval("t", "Gone = MailSystemLib.GetInbox()[1]").unwrap();
         units.apply(&AnyMessage::MailRemoved(MailRemoved { mail_id: 7 }));
+        let _ = units.drain_ui_events();
         rt.eval("t", "local m = MailSystemLib.GetInbox() \
             MailSystemLib.DeleteMultipleMessages({ m[2], Gone, m[1], m[2] })")
             .unwrap();
@@ -452,5 +454,329 @@ mod inventory_item {
         assert_eq!(get(&rt, "nil"), r#"MultiValue([Integer(0), String("nil")])"#);
         assert_eq!(get(&rt, "-1"), r#"MultiValue([Integer(0), String("nil")])"#);
         assert_eq!(get(&rt, "0x1f"), r#"MultiValue([Integer(0), String("nil")])"#);
+    }
+}
+
+/// `Game.MailSystem`'s methods, the messages that change the inbox and the events they fire.
+mod messages {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use super::*;
+    use openstar_lua::dialog::DialogData;
+    use openstar_lua::openstar_wire::{
+        CharacterNameReply, ChatCharacterIdentity, MailActionResult, MailAttachment,
+        MailAttachmentTaken, MailItemDeprecationAlert,
+    };
+    use openstar_lua::ui_event::EventArg;
+    use openstar_lua::wall_clock::{CivilTime, WallClock};
+    use openstar_lua::{
+        AccountItemRow, AccountItemTables, ClientRequest, EntitlementRow, Item2Row, ItemData, MoneyLib, UnitState,
+    };
+
+    const NOW: u64 = 134_419_842_050_000_000;
+
+    #[derive(Debug)]
+    struct FixedClock;
+
+    impl WallClock for FixedClock {
+        fn local_now(&self) -> CivilTime {
+            CivilTime::default()
+        }
+        fn utc_now(&self) -> u64 {
+            NOW
+        }
+        fn format_time(&self, _: &CivilTime) -> Option<String> {
+            None
+        }
+    }
+
+    fn setup() -> (LuaRuntime, Rc<Units>) {
+        let text = |id: u32| {
+            let text = match id {
+                0x6c => "Unknown",
+                500 => "Your reward",
+                501 => "Well done",
+                502 => "Sold $+(item): $(price), $(rake), $(total)",
+                503 => "$(gifter) sent $(purchase)",
+                504 => "Exchanged $(items)",
+                0xb399a => "$1n, $2n",
+                0xb8d6e => "$(existing), $(new)",
+                0x986c6 => "Subject: $1n Body: $2n",
+                _ => return None,
+            };
+            Some(text.to_owned())
+        };
+        let units = Units::new(Formulas::from_rows([]))
+            .with_dialog_data(DialogData { text: Some(Arc::new(text)), ..DialogData::default() })
+            .with_account_item_tables(AccountItemTables {
+                items: HashMap::from([
+                    (30, AccountItemRow { item_id: 7, ..Default::default() }),
+                    (31, AccountItemRow { entitlement_id: 3, entitlement_count: 2, ..Default::default() }),
+                ]),
+                entitlements: HashMap::from([(3, EntitlementRow { name: "Slots".into(), ..Default::default() })]),
+            })
+            .with_creature_names(HashMap::from([(77, "Quartermaster".to_owned())]));
+        units.set_wall_clock(Arc::new(FixedClock));
+        units.insert(1, UnitState { kind: 20, level: 10, ..Default::default() });
+        units.set_player(Some(1));
+        let units = Rc::new(units);
+        let mut rt = LuaRuntime::new().unwrap();
+        rt.attach_units(Rc::clone(&units));
+        let rows: Vec<Item2Row> = [7, 8].into_iter().map(|id| Item2Row { id, name_text: id, ..Item2Row::default() }).collect();
+        let mut items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+        items.texts = HashMap::from([(7, "Hat{p:Hats}".to_owned()), (8, "Coat".to_owned())]);
+        rt.attach_items(Rc::new(items));
+        rt.register(MailSystemLib).unwrap();
+        rt.register(MoneyLib).unwrap();
+        rt.eval("t", "MailSystemLib = require 'MailSystemLib' function M(i) return MailSystemLib.GetInbox()[i] end").unwrap();
+        (rt, units)
+    }
+
+    fn fired(units: &Units) -> Vec<(&'static str, Vec<EventArg>)> {
+        units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect()
+    }
+
+    fn eval(rt: &LuaRuntime, code: &str) -> String {
+        rt.eval("t", code).unwrap().iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(" ")
+    }
+
+    fn ids(ids: &[&str]) -> EventArg {
+        EventArg::List(ids.iter().map(|s| EventArg::Str((*s).into())).collect())
+    }
+
+    fn attachment(item_id: u32, stack_count: u32) -> MailAttachment {
+        MailAttachment { item_id, stack_count, ..Default::default() }
+    }
+
+    fn deliver(units: &Units, is_new: bool, mails: Vec<MailEntry>) {
+        assert!(units.apply(&AnyMessage::MailList(MailList { is_new, mails })));
+    }
+
+    #[test]
+    fn a_mail_as_the_addon_reads_it() {
+        let (rt, units) = setup();
+        deliver(&units, false, vec![MailEntry {
+            mail_id: 5,
+            sender_type: 1,
+            subject_text_id: 500,
+            body_text_id: 501,
+            sender_creature_id: 77,
+            gift_currency_type: 3,
+            gift_amount: 250,
+            cod_amount: 40,
+            expiry_days: 12.5,
+            flags: 0x02 | 0x08 | 0x40,
+            // 999 is no item: its slot is left out, and the next keeps its own index.
+            attachments: vec![attachment(7, 3), attachment(999, 1), attachment(8, 1)],
+            ..Default::default()
+        }]);
+        let code = "local t = M(1):GetMessageInfo() return t.eSenderType, t.strSenderName, t.strSubject, t.strBody, \
+            t.strBodyAML, t.monGift:GetAmount(), t.monGift:GetMoneyType(), t.monCod:GetAmount(), t.fExpirationTime, \
+            t.bIsRead, t.bIsSaved, t.bIsReturnable, t.bNoExpiry, t.bIsGift";
+        assert_eq!(
+            eval(&rt, code),
+            "Integer(1) String(\"Quartermaster\") String(\"Your reward\") String(\"Well done\") String(\"Well done\") \
+             Integer(250) Integer(3) Integer(40) Number(12.5) Boolean(true) Boolean(false) Boolean(false) \
+             Boolean(false) Boolean(true)"
+        );
+        let code = "local a = M(1):GetMessageInfo().arAttachments return #a, a[1].itemAttached:GetItemId(), \
+            a[1].nStackCount, a[1].nServerIndex, a[2].itemAttached:GetItemId(), a[2].nServerIndex";
+        assert_eq!(eval(&rt, code), "Integer(2) Integer(7) Integer(3) Integer(1) Integer(8) Integer(3)");
+        assert_eq!(eval(&rt, "return M(1):GetExpirationTime(), M(1):GetSenderType()"), "Number(12.5) Integer(1)");
+
+        // Gone: the info and the time are nothing at all, the type nil.
+        rt.eval("t", "Gone = M(1)").unwrap();
+        units.apply(&AnyMessage::MailRemoved(MailRemoved { mail_id: 5 }));
+        let code = "return select('#', Gone:GetMessageInfo()), select('#', Gone:GetExpirationTime()), Gone:GetSenderType()";
+        assert_eq!(eval(&rt, code), "Integer(0) Integer(0) Nil");
+    }
+
+    #[test]
+    fn a_bodys_text_takes_its_numbers() {
+        let (rt, units) = setup();
+        let of = |mail_id, body_template, body_text_id, body: &str| MailEntry {
+            mail_id,
+            body_template,
+            body_text_id,
+            body: body.into(),
+            ..Default::default()
+        };
+        deliver(&units, false, vec![
+            of(5, 27, 502, "1:7:3:20:10"),
+            // Too few numbers: no arguments.
+            of(4, 27, 502, "1:7"),
+            of(3, 70, 504, "7:0:8"),
+            of(2, 95, 503, "42:1:30:31"),
+            of(1, 0, 0, "By hand"),
+        ]);
+        let body = |i: u32| eval(&rt, &format!("local t = M({i}):GetMessageInfo() return t.strBody, t.strBodyAML"));
+        let coins = |n: u32| eval(&rt, &format!("local m = require('Money').new() m:SetAmount({n}) return m:GetMoneyString()"));
+        let coins = |n: u32| coins(n).trim_start_matches("String(\"").trim_end_matches("\")").to_owned();
+        // The formatter keeps a count and its noun on one line.
+        let sold = format!("Sold 3\\u{{a0}}Hats: {}, {}, {}", coins(20), coins(10), coins(50));
+        assert_eq!(body(1), format!("String(\"{sold}\") String(\"<Doc><P>{sold}</P></Doc>\")"));
+        assert_eq!(body(2), "String(\"Sold : , , \") String(\"<Doc><P>Sold : , , </P></Doc>\")");
+        assert!(body(3).starts_with("String(\"Exchanged Hat, Coat\")"), "{}", body(3));
+        assert!(body(4).starts_with("String(\"Unknown sent Hat, Slots\")"), "{}", body(4));
+        assert_eq!(body(5), "String(\"By hand\") Nil");
+    }
+
+    #[test]
+    fn a_senders_name_is_asked_for_once() {
+        let (rt, units) = setup();
+        let sender = ChatCharacterIdentity { realm_id: 1, character_id: 42 };
+        let from = |mail_id| MailEntry { mail_id, sender: sender.clone(), subject: "Hi".into(), ..Default::default() };
+        deliver(&units, false, vec![from(5), from(6)]);
+        let _ = units.drain_ui_events();
+        let names = "return M(1):GetMessageInfo().strSenderName, M(2):GetMessageInfo().strSenderName, \
+            M(1):GetMessageInfo().strSubject";
+        assert_eq!(eval(&rt, names), "String(\"Unknown\") String(\"Unknown\") String(\"Hi\")");
+        match units.drain_requests().as_slice() {
+            [ClientRequest::CharacterInfo(r)] => assert_eq!((r.kind, &r.character), (0, &sender)),
+            other => panic!("{other:?}"),
+        }
+        let reply = CharacterNameReply { result: 0, character: sender, name: "Tess\0".encode_utf16().collect(), ..Default::default() };
+        assert!(units.apply(&AnyMessage::CharacterNameReply(reply)));
+        assert_eq!(fired(&units), [
+            ("RefreshMail", vec![EventArg::Str("6".into())]),
+            ("RefreshMail", vec![EventArg::Str("5".into())]),
+        ]);
+        assert_eq!(eval(&rt, names), "String(\"Tess\") String(\"Tess\") String(\"Hi\")");
+        assert!(units.drain_requests().is_empty());
+    }
+
+    #[test]
+    fn arrivals_and_removals_fire_the_ids() {
+        let (_rt, units) = setup();
+        deliver(&units, false, vec![mail(5, 0x02), mail(9, 0)]);
+        assert_eq!(fired(&units), [("AvailableMail", vec![ids(&["5", "9"]), EventArg::Bool(false)])]);
+        // A new one is also told of, as the unread mail that came last.
+        deliver(&units, true, vec![mail(12, 0)]);
+        assert_eq!(fired(&units), [
+            ("AvailableMail", vec![ids(&["12"]), EventArg::Bool(true)]),
+            ("AlertMailInfo", vec![EventArg::MailInfo(12)]),
+        ]);
+        // Neither nothing nor a mail that is here already.
+        deliver(&units, true, Vec::new());
+        deliver(&units, true, vec![mail(12, 0)]);
+        assert!(fired(&units).is_empty());
+        deliver(&units, false, vec![mail(5, 0), mail(3, 0x02)]);
+        assert_eq!(fired(&units), [("AvailableMail", vec![ids(&["3"]), EventArg::Bool(false)])]);
+        units.apply(&AnyMessage::MailRemoved(MailRemoved { mail_id: 12 }));
+        assert_eq!(fired(&units), [("UnavailableMail", vec![ids(&["12"])])]);
+    }
+
+    #[test]
+    fn a_deprecation_waits_for_its_mail() {
+        let (_rt, units) = setup();
+        let alert = |id| ("ItemDeprecationAlert", vec![EventArg::Table(vec![("mailAlert", EventArg::Mail(id))])]);
+        deliver(&units, false, vec![mail(5, 0)]);
+        let _ = units.drain_ui_events();
+        units.apply(&AnyMessage::MailItemDeprecationAlert(MailItemDeprecationAlert { mail_ids: vec![5, 6] }));
+        assert_eq!(fired(&units), [alert(5)]);
+        deliver(&units, false, vec![mail(6, 0)]);
+        assert_eq!(fired(&units)[0], alert(6));
+    }
+
+    #[test]
+    fn what_is_taken_leaves_the_mail() {
+        let (rt, units) = setup();
+        let mut entry = MailEntry { mail_id: 5, gift_amount: 100, ..Default::default() };
+        entry.attachments = vec![attachment(7, 1), attachment(8, 2)];
+        deliver(&units, false, vec![entry]);
+        let _ = units.drain_ui_events();
+        let refresh = || ("RefreshMail", vec![EventArg::Str("5".into())]);
+        let result = |action, result| AnyMessage::MailActionResult(MailActionResult { action, mail_id: 5, result });
+        let taken = |i, result| {
+            AnyMessage::MailAttachmentTaken(MailAttachmentTaken { mail_id: 5, result, attachment_index: i })
+        };
+
+        units.apply(&result(2, 65));
+        units.apply(&taken(0, 27));
+        assert_eq!(fired(&units), [
+            ("MailResult", vec![EventArg::Int(65)]),
+            ("MailResult", vec![EventArg::Int(27)]),
+        ]);
+        // Another action that went well changes nothing.
+        units.apply(&result(1, 0));
+        assert!(fired(&units).is_empty());
+
+        units.apply(&taken(0, 0));
+        assert_eq!(fired(&units), [refresh()]);
+        let code = "local t = M(1):GetMessageInfo() return #t.arAttachments, t.arAttachments[1].itemAttached:GetItemId(), \
+            t.arAttachments[1].nServerIndex, t.monGift:GetAmount(), t.bIsRead, t.bIsReturnable";
+        assert_eq!(eval(&rt, code), "Integer(1) Integer(8) Integer(1) Integer(100) Boolean(true) Boolean(false)");
+        units.apply(&result(3, 0));
+        assert_eq!(fired(&units), [refresh()]);
+        assert_eq!(eval(&rt, "return M(1):GetMessageInfo().monGift:GetAmount()"), "Integer(0)");
+    }
+
+    #[test]
+    fn the_methods_send_their_requests() {
+        let (rt, units) = setup();
+        deliver(&units, false, vec![mail(5, 0), mail(6, 0x08)]);
+        units.insert(50, UnitState { kind: 12, ..Default::default() });
+        units.set_unit_positions([(50, [3.0, 0.0, 0.0])].into_iter());
+        let _ = units.drain_ui_events();
+        rt.eval("t", "Mine, Kept = M(2), M(1) Mine:TakeAttachment(2) Mine:TakeAttachment() Mine:TakeMoney() \
+            Mine:PayCoD() Mine:ReturnToSender() Mine:TakeAllAttachments() Mine:DeleteMessage() Mine:MarkAsRead()")
+            .unwrap();
+        let sent = units.drain_requests();
+        match sent.as_slice() {
+            [
+                ClientRequest::MailTakeAttachment(a),
+                ClientRequest::MailTakeAttachment(b),
+                ClientRequest::MailTakeMoney(c),
+                ClientRequest::MailPayCod(d),
+                ClientRequest::MailReturn(e),
+                ClientRequest::MailTakeAll(f),
+                ClientRequest::MailDelete(g),
+                ClientRequest::MailMarkRead(h),
+            ] => {
+                assert_eq!((a.mail_id, a.attachment_index, a.mailbox_unit_id), (5, 1, 50));
+                assert_eq!(b.attachment_index, 0);
+                assert_eq!((c.mail_id, c.mailbox_unit_id, d.mail_id, d.mailbox_unit_id, e.mail_id), (5, 50, 5, 50, 5));
+                assert_eq!((f.mail_ids.as_slice(), g.mail_ids.as_slice(), h.mail_ids.as_slice()), (&[5][..], &[5][..], &[5][..]));
+            }
+            other => panic!("{other:?}"),
+        }
+        let _ = units.drain_ui_events();
+        // One that cannot go back, and one that is not there.
+        rt.eval("t", "Kept:ReturnToSender()").unwrap();
+        units.apply(&AnyMessage::MailRemoved(MailRemoved { mail_id: 5 }));
+        rt.eval("t", "Mine:ReturnToSender()").unwrap();
+        let results: Vec<_> = fired(&units).into_iter().filter(|(n, _)| *n == "MailResult").collect();
+        assert_eq!(results, [("MailResult", vec![EventArg::Int(119)]), ("MailResult", vec![EventArg::Int(71)])]);
+        assert!(units.drain_requests().is_empty());
+    }
+
+    #[test]
+    fn the_nearest_mailbox_is_the_closest_friendly_one() {
+        let (rt, units) = setup();
+        assert_eq!(eval(&rt, "return MailSystemLib.AtMailbox()"), "Boolean(false)");
+        for id in [50, 51, 52] {
+            units.insert(id, UnitState { kind: 12, ..Default::default() });
+        }
+        units.insert(53, UnitState { kind: 10, ..Default::default() });
+        units.set_unit_positions([(50, [30.0, 0.0, 0.0]), (51, [10.0, 0.0, 0.0]), (52, [90.0, 0.0, 0.0]), (53, [1.0, 0.0, 0.0])].into_iter());
+        assert_eq!(units.nearest_mailbox(), Some((51, 10.0)));
+        assert_eq!(eval(&rt, "return MailSystemLib.AtMailbox()"), "Boolean(true)");
+        // Beyond the range (50 m without the formula) there is none.
+        units.set_unit_positions([(52, [90.0, 0.0, 0.0])].into_iter());
+        assert_eq!(units.nearest_mailbox(), None);
+    }
+
+    #[test]
+    fn only_a_characters_mail_can_be_reported() {
+        let (rt, units) = setup();
+        let sender = ChatCharacterIdentity { realm_id: 1, character_id: 42 };
+        deliver(&units, false, vec![
+            MailEntry { mail_id: 5, sender, subject: "Gold".into(), body: "Buy $1n".into(), ..Default::default() },
+            mail(6, 0),
+        ]);
+        assert_eq!(eval(&rt, "return M(1):PrepareInfractionReport()"), "Nil");
+        assert_eq!(eval(&rt, "return M(2):PrepareInfractionReport():GetSource()"), "Integer(1)");
+        assert!(units.drain_requests().is_empty());
     }
 }

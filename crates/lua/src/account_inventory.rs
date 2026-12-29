@@ -17,7 +17,12 @@ use mlua::{Lua, Table};
 use openstar_wire::{AccountItemRecord, AccountPendingItemRecord, AnyMessage};
 
 use crate::store_ui::StoreRequest;
-use crate::unit::Units;
+use crate::ui_event::EventArg;
+use crate::unit::{ClientRequest, Units};
+
+/// `AccountItemLib.CodeEnumAccountCurrency.CREDD` and `CodeEnumAccountOperation.CREDDRedeem`.
+const CREDD: i32 = 1;
+const REDEEM_CREDD: u32 = 15;
 
 /// An `AccountItem.tbl` row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,6 +49,12 @@ pub struct AccountItemRow {
     pub prerequisite_id: u32,
     /// `accountItemCooldownGroupId` (`+0x34`).
     pub cooldown_group: u32,
+    /// `storeDisplayInfoId` (`+0x38`), 0 for an item the store does not sell.
+    pub store_display: u32,
+    /// `entitlementIdPurchase` (`+0x4c`): what the account must hold to buy it, 0 for nothing.
+    pub purchase_entitlement: u32,
+    /// `genericUnlockSetId` (`+0x50`): what it unlocks for good, 0 for nothing.
+    pub unlock_set: u32,
 }
 
 /// An `Entitlement.tbl` row, its texts resolved.
@@ -126,6 +137,79 @@ impl AccountInventory {
 }
 
 impl Units {
+    /// `FUN_140006d00`: 0x0839 for the bound item at `index` (from 1), if there is one.
+    pub fn take_account_item(&self, index: usize) {
+        let guid = index.checked_sub(1).and_then(|i| self.account_inventory.borrow().bound.get(i).map(|b| b.guid));
+        if let Some(guid) = guid {
+            self.push_request(ClientRequest::TakeAccountItem(openstar_wire::TakeAccountItem { guid }));
+        }
+    }
+
+    /// The id of the pending group at `index` (from 1), as it is sent.
+    fn pending_group_id(&self, index: usize) -> Option<openstar_wire::WString> {
+        let inv = self.account_inventory.borrow();
+        Some(inv.groups.get(index.checked_sub(1)?)?.id.as_str().into())
+    }
+
+    /// `FUN_140006ba0`: 0x0233 for a pending group.
+    pub fn claim_pending_group(&self, index: usize) {
+        if let Some(group_id) = self.pending_group_id(index) {
+            self.push_request(ClientRequest::ClaimPendingItemGroup(openstar_wire::ClaimPendingItemGroup { group_id }));
+        }
+    }
+
+    /// `FUN_140006d60`: 0x03F2, a pending group to the character friend with that `nId`.
+    pub fn gift_pending_to_character(&self, index: usize, friend: u32) {
+        let character = self.friendships.borrow().friend(friend).map(|f| f.character.clone());
+        if let (Some(group_id), Some(friend_character)) = (self.pending_group_id(index), character) {
+            let request = openstar_wire::GiftPendingItemGroupToCharacter { group_id, friend_character };
+            self.push_request(ClientRequest::GiftPendingToCharacter(request));
+        }
+    }
+
+    /// `FUN_140006e50`: 0x03F1, a pending group to the account friend with that `nId`, when it may be given on: not a
+    /// gift itself, not bought for OmniBits and with nothing in it that cannot be given.
+    pub fn gift_pending_to_account(&self, index: usize, friend: u32) {
+        let friend_account_id = self.friendships.borrow().account(friend).map(|f| f.uuid);
+        let giftable = {
+            let inv = self.account_inventory.borrow();
+            let group = index.checked_sub(1).and_then(|i| inv.groups.get(i));
+            group.is_some_and(|g| {
+                g.items.iter().all(|p| {
+                    let row = self.account_item_tables.items.get(&p.account_item_id);
+                    p.gifter.character_id == 0
+                        && p.purchase_currency_type != 6
+                        && row.is_none_or(|r| r.flags & 1 == 0)
+                })
+            })
+        };
+        if let (Some(group_id), Some(friend_account_id), true) = (self.pending_group_id(index), friend_account_id, giftable) {
+            self.push_request(ClientRequest::GiftPendingToAccount(openstar_wire::GiftPendingItemGroupToAccount {
+                group_id,
+                friend_account_id,
+                reserved_zero: 0,
+                sender: self.store_buyer(),
+            }));
+        }
+    }
+
+    /// `FUN_140006f80`: 0x0770, when the account has a C.R.E.D.D.
+    pub fn redeem_credd(&self) {
+        if self.wallet().account_currency(CREDD) != 0 {
+            self.push_request(ClientRequest::RedeemCredd(openstar_wire::RedeemCREDD {}));
+            self.credd_redeeming.set(true);
+        }
+    }
+
+    /// 0x0970 AccountOperationResults (`FUN_140003fb0`): `AccountOperationResults(eOperation, eResult)`, in both
+    /// environments.
+    pub(crate) fn account_operation_results(&self, operation: u32, result: u32) {
+        if operation == REDEEM_CREDD {
+            self.credd_redeeming.set(false);
+        }
+        self.fire("AccountOperationResults", vec![EventArg::Int(operation as i32 as i64), EventArg::Int(result as i32 as i64)]);
+    }
+
     /// Sets the `AccountItem.tbl` and `Entitlement.tbl` rows.
     pub fn with_account_item_tables(mut self, tables: AccountItemTables) -> Units {
         self.account_item_tables = tables;
