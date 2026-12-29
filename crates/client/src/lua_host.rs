@@ -1667,6 +1667,9 @@ fn fire_resized(rt: &LuaRuntime, old: &DisplaySize, new: &DisplaySize) {
 }
 
 #[cfg(test)]
+mod progress_addons;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -65,7 +65,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `ability_book`: `AbilityBook.GetAbilitiesList` over the Ability Book, `ActivateSpell`'s 0x017A request and `CheckSpellActivateRequirements` over `SpellLevel.tbl`, 0x0169's ability points, the AMP power from 0x01A1 / 0x01A3 and `GetEldanAugmentationData`'s AMP and category tables.
 - `account_inventory`: The account's pending and bound items, `AccountItemLib.GetPendingAccountItemGroups` and `GetAccountItems`.
 - `account_item`: The premium system, tier and account currencies in `AccountItemLib`.
-- `achievement`: The achievements from 0x00AE / 0x00AF, their points, the category tree and parents, the recent completions, `Game.Achievement`, the tradeskill achievement trees from `TradeskillAchievementLayout.tbl` and `GetCategoryForMatchingGame`.
+- `achievement`: The achievements from 0x00AE / 0x00AF, their points, the category tree and parents, the recent completions, `Game.Achievement` with its counts, checklists and rewards, 0x00AF's events, the tradeskill achievement trees from `TradeskillAchievementLayout.tbl` and `GetCategoryForMatchingGame`.
 - `cast_check`: What an action bar button shows of its spell: the failures of the caster's states, crowd control, vitals and target, the prompt of a proc, the charges (0x0914), and the flashes.
 - `action_bar`: The action bar keys and the ActionBarButtons' mouse clicks: a slot's or built-in's shortcut pressed and released, the cast check before it with the ability queue, its debounce and the 0x04DB / 0x009A requests, and the input action whose key an ActionBarButton shows.
 - `action_set`: 0x019D's action sets, `ActionSetLib.GetCurrentActionSet` and `IsSlotUnlocked` over `ActionSlotPrereq.tbl`; the shortcut bars' visibility from 0x016C / 0x016B is kept in `ability`.
@@ -73,7 +73,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `bag_window`: The `BagWindow` class over the player's items: its cells each frame, natives, sorting, tooltips, clicks, drags and drops, what a right click does with a vendor, bank, mail, trade or wardrobe window open, the refusals of a move, and the item move, split, use, salvage, delete, satchel and bank requests (0x0182, 0x017D, 0x0943, 0x015E, 0x0149, 0x012A, 0x00B6).
 - `bug_report`: The bug report categories, `GameLib.GetErrorCategories` and `GameLib.ReportBug`'s 0x0830, and the support ticket categories of `PlayerTicket_GetErrorTypeList` / `PlayerTicket_GetSubtype`.
 - `callouts`: The quest and settler callout toggles.
-- `challenge`: The challenges from 0x00C7 and what 0x00C6 says of them, the running one per type, `ChallengesLib.GetActiveChallengeList`, their timers, the activate, abandon and shared-challenge requests, the reward track points, the zones' and challenges' reward tracks and the `Game.Challenges` object.
+- `challenge`: The challenges from 0x00C7 and what 0x00C6 says of them, the running one per type, `ChallengesLib.GetActiveChallengeList`, their timers, the activate, abandon and shared-challenge requests, the reward track points, the zones' and challenges' reward tracks, the shared-challenge offers (0x00A9 / 0x00AA) and the `Game.Challenges` object.
 - `character_flags`: 0x00FE's character flags, the duel-request and guild holomark natives.
 - `character_title`: The player's titles from 0x018B / 0x018A / 0x0189, `CharacterTitle` and the `Game.CharacterTitle` object.
 - `chat`: The chat manager's channels from `ChatChannel.tbl`, the `Game.ChatChannel` class, `ChatSystemLib.GetChannels` / `GetEmotes` and the slash-command routine behind `ChatSystemLib.Command` and `Apollo.ParseInput`.
@@ -91,7 +91,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `communicator`: The communicator's messages from 0x0757 and `CommunicatorLib`, with the triggers that offer them by zone, level, reputation and quests.
 - `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types.
 - `content_finder`: `ContentFinderLib.GetSuggestedContent`'s PvE and PvP suggestions over `MatchingGameMap.tbl` / `MatchingGameType.tbl` and its suggested quest from the episodes, the `Game.MatchMakingEntry` object with `GetInfo`, and `MatchMakingEntry.is`.
-- `contracts`: `ContractsLib`'s contract limit from reward property 37, its per-type contract lists and the contract-board check.
+- `contracts`: `ContractsLib`'s contract limit from reward property 37, its per-type contract lists (`periodic`'s roll) and the contract-board check, and the `Game.Contract` object with its accept and turn-in (0x035B / 0x035D).
 - `costume`: `CostumesLib`'s active slot, slot count and maximum, `SetCostumeIndex` with its 0x0256 request and cooldown, and the Holo-Wardrobe's unlocked items from 0x025A / 0x0259 / 0x0258.
 - `costume_window`: The `CostumeWindow` methods over `openstar_ui`'s `CostumeData`: which model a window shows, its own items, dyes and attachments, camera, mask, sequence, spin and zoom (`spec/rules/costume-window.md`).
 - `movie_window`: The `BinkWindow` methods over `openstar_ui`'s `MovieData`: the movie a window plays, its audio tracks, overlay, mask, looping and holding, and `Play`, `Pause`, `Resume`, `IsPlaying`, `Finish` (`spec/rules/movies.md`).
@@ -108,7 +108,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `dye`: `GameLib.GetKnownDyes` over the type-1 generic unlocks and `GetDyeCost`.
 - `entitlement`: The account's and the character's entitlements from 0x0968 / 0x0973 / 0x0918 and `AccountItemLib.GetEntitlementCount`.
 - `friendship`: The character friends, ignores, rivals and friend invites from 0x03BE / 0x03B5 / 0x03C3 / 0x03CB / 0x03CA / 0x03BA / 0x03BB, `FriendshipLib.GetList` / `GetById` / `GetInviteList` / `GetInviteById` / `IsLoaded` / `IsLocked`, the account friends and invites from 0x03A3 / 0x03B0 / 0x039F / 0x03A0 with `GetAccountById` / `GetAccountInviteById`, the `AddByName` / `Remove` / `RespondToInvite` requests, and the note, type, lock, account-invite, display-name, private-note and residence setters.
-- `galactic_archive`: The Galactic Archive's articles from 0x0104 / 0x0102, `GalacticArchiveArticle.GetArticles` and the article and entry objects.
+- `galactic_archive`: The Galactic Archive's articles from 0x0104 / 0x0102, `GalacticArchiveArticle.GetArticles` and the article and entry objects with their links and looks.
 - `game_command`: The game commands of `GameLib.GetGameCommand`.
 - `game_exit`: The exit manager's logout countdown from 0x0092 and its end, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp` and `ExitNow` with 0x00BF / 0x00C0.
 - `gc_bar`: The world's 36 built-in shortcuts (`GCBar`) an `ActionBarButton` can show.
@@ -150,6 +150,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `quest_direction`: The quest direction manager: where a quest direction points the map and the hint arrow (`spec/rules/quests.md` §11).
 - `quest_target`: The units that quests and public events are after: the `TargetGroup.tbl` test, and the activation rows that mark them or let the player talk to them (`spec/rules/quests.md` §2.4, `public-events.md` §5.1).
 - `quest_log`: The local player's quest log from 0x035F / 0x035C / 0x0361 / 0x012C with its timers and where each quest leads (`Units::quest_location`), the episodes derived from it, `QuestLib.GetTrackedEpisodes`, `QuestLib.IsInitialized`, the PvP quest count and `QuestLib.AbandonAllPvPQuests` and `Quest:Abandon` with their 0x035A requests, the communicator's callbacks (`Units::quest_callbacks`) with 0x035E, the quest hint arrow, the known quest categories (`QuestLib.GetKnownCategories`, `Game.QuestCategory`) the `Game.Episode` object and its `Game.QuestHub`.
+- `quest_share`: The quests others share: 0x0363's `Dialog_QuestShare` and the line 0x0461 prints of a share's outcome.
 - `quest`: The `Quest` library and its constants, and the `Game.Quest` methods, sharing (0x045F / 0x045E) among them.
 - `recall`: The default recall command and the bind point.
 - `relationship`: `GameLib.SearchRelationshipStatusByCharacterName` over the friends, neighbors and group.
@@ -158,7 +159,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `resource_conversion`: The resource conversions of `ResourceConversion.tbl` / `ResourceConversionGroup.tbl` and `MatrixWindow:GetResourceConversions`.
 - `reward_property`: 0x092C's reward properties and their modifiers, the static per-tier ones from `RewardPropertyPremiumModifier.tbl`, `GameLib.GetOmnibitsBonusInfo`, `HasXPBonus` and `GetXpBonusData`.
 - `reward_rotation`: The reward rotations from 0x07CA and their grants from 0x07C7 / 0x07C8 / 0x07C9 / 0x07CB, `GameLib.GetRewardRotation` / `GetRewardRotations`, and `GameLib.RequestRewardUpdate` with its per-type send limit.
-- `reward_track`: The reward tracks from 0x07D3 / 0x07CD / 0x07D5, the active track per type, the track and reward templates, `RewardTrackLib.GetActiveRewardTracks` / `GetActiveRewardTrackByType` and the `Game.RewardTrack` object with `GetAllRewards`, its texts, sprites, parent and children.
+- `reward_track`: The reward tracks from 0x07D3 / 0x07CD / 0x07D5, the active track per type, the track and reward templates, `RewardTrackLib.GetActiveRewardTracks` / `GetActiveRewardTrackByType` and the `Game.RewardTrack` object with `GetAllRewards`, its texts, sprites, parent and children and the claim of a milestone (0x07CE).
 - `runecrafting`: The rune schematics, levels, sets and element masks with the runecrafting lists, filters and property ids, and the items' rune slots (layout and socketed runes from 0x056B / 0x056D, kept in `item`) with `GetItemsWithRuneSlots`, `GetValidRuneItems`, `GetEngravingInfo` and `InstallRuneIntoSlot`'s 0x085B.
 - `shortcut`: The mount and potion shortcuts.
 - `soldier_event`: The Soldier holdouts' statuses from 0x067B / 0x0679 / 0x067C / 0x0678 / 0x067A / 0x0680 / 0x0681, the active set behind a holdout mission's state and the `Game.SoldierEvent` object.
