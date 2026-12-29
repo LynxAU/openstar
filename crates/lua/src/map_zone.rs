@@ -159,7 +159,8 @@ impl MapContinentRow {
 
     /// `FUN_140528300`: the part of `drawn`, the rect its art goes in, that its hexes cover. **PROVISIONAL**: their size
     /// on the art (`FUN_140528400`) is not read; taken as leaving the offset free on the right too, and as high as the
-    /// hexes' aspect then makes it, which leaves it free below on four of the five continents with a map.
+    /// hexes' aspect then makes it, which leaves it free below on four of the five continents with a map. Olyssia's width
+    /// and top are the real client's (its `GetWorldLocAtPoint` was compared on 2026-12-29).
     pub(crate) fn projected(&self, [l, t, r, b]: [i32; 4]) -> [i32; 4] {
         let (w, h) = self.image_size;
         let (sx, sy) = ((r - l) as f32 / w as f32, (b - t) as f32 / h as f32);

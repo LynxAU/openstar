@@ -198,15 +198,18 @@ highlights them: what they look like is the overlay type's border and interior c
   the Continent mode the map's size is the continent's image (`+0x40`, `+0x44`: `imageWidth`, `imageHeight`).
 - `FUN_14052ab00`, a world position's pixel: `(int)((x - west) / s + 0.5) + left`, the same for z. `s` is `scale`,
   halved in SuperPanning; in the Scaled mode it is multiplied by 2048 over the drawn rect's longer side. The callers take
-  the pan off in the panning modes, truncated.
-
+  the pan off in the panning modes, truncated. The way back in the Continent mode (`FUN_14052af60`, not read) is
+  `west + (px - left) * s`, the same for z, without a rounding: the real client's `GetWorldLocAtPoint` over Olyssia fits that
+  to a hundredth of a unit, 26.76 units from where the middle of the rect would put it (checked against the real client on
+  2026-12-29).
 - `FUN_140528300`, a continent: its art fills the drawn rect, and its hexes (`MapContinent.tbl` `hexMinX`.., the edges as
   for a zone) the part of it from `imageOffsetX`, `imageOffsetY` on, scaled with the art. `s` is that part's world width
   over its pixel width, for both axes. **PROVISIONAL**: the part's size. `FUN_140528400` takes the
   hexes' extents over the longer one's quotient by the object's `+0x40` (wide) or `+0x44` (`FUN_140528590`), and what fills those two
   was not read: as the image's own size the part would run past the art of the continents with an offset. In Openstar the width is
   taken as the image's less the offset on both sides, the height from it by the hexes' aspect. On four of the five
-  continents with a map that also leaves `imageOffsetY` free below, to a percent; Arcterra (92) has an offset of its own
+  continents with a map that also leaves `imageOffsetY` free below, to a percent. The check above has the same width and top for
+  Olyssia (offset 0 by 100); Arcterra (92) has an offset of its own
   kind, -60 by 160 `[data]`.
 
 `[capture]` The hexes of `MapZoneHex.tbl` projected this way fall on the shot's hexes to the pixel.
@@ -380,6 +383,10 @@ A region of several parts has one marker, at the part's indicator nearest to the
 (the first such). The bounds go from the least column and row to one past the greatest, a first hex that is the greatest
 counting without the one.
 
+The real client shows quest 3160's six places in Deradune as two markers and 5606's two as one, the ones this gives, and
+5501's place in the catacombs, whose `nWorldZoneId` has a map zone of its own, only on the continent's map (checked against
+the real client on 2026-12-29).
+
 ### 6.2 Lines `[code]`
 
 A line (0xf0 bytes) belongs to the zone loaded when it was put on, in the store's map by id at `+0x330`. No stock addon has
@@ -415,6 +422,10 @@ arguments' truth, in this order.
 Built from their names and the stock addons' calls: `RemoveObject`, `RemoveUnit`, `RemoveAllObjects`,
 `RemoveAllRegions`, the `Remove`, `Show`, `Hide`, `Highlight` and `Unhighlight` natives `...ByType` and `...ByUserData`,
 `Get` / `SetObjectRadius`, `AddObjectByWorldLocId`, `GetObjectsAt` and `GetRegionsAt`.
+
+`GetObjectsAt` finds the objects of the loaded zone alone, also over a continent, which draws those of all its zones: with
+Deradune loaded the real client finds 3 of the 7 portals it draws on Olyssia, those of Deradune (checked against it on
+2026-12-29). **PROVISIONAL**: Openstar's `GetRegionsAt` looks through all the zones shown.
 
 ## 7. Points of interest `[code]`
 
