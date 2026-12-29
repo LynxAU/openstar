@@ -6,6 +6,9 @@ client_functions:
   - FUN_140131880
   - FUN_140131e90
   - FUN_14013f0d0
+  - FUN_14013f3c0
+  - FUN_140116940
+  - FUN_140116d40
   - FUN_140160a20
   - FUN_1401610d0
 ---
@@ -75,6 +78,23 @@ An EditBox's prompt has its `PromptColor`. Without one it is opaque `ff808080`, 
 - Markup from `SetAML` has the colour its elements name, and **white** where none does, not the window's `TextColor`
   `[capture]`: the Quest Log's `EpisodeSummaryProgText`, "(0/2)", is `ffffff` in a window whose `TextColor` is
   `31fcf6`. `FUN_14013f0d0` starts each element's style from the document's `[code]`.
+
+- An element's `Image` puts that sprite in the line before what the element holds, whatever the element's name
+  (`FUN_14013f3c0`). It is as big as `Width` and `Height` say when both are numbers, else as the sprite's largest frame
+  (`FUN_140101470`). It stands at the top of its line, whose height is that of the highest thing in it
+  (`FUN_140140390`), is drawn in white, and is as wide as its box; a sprite lower than the box is drawn at its own height
+  in the middle of it (`0x14013dfd0`) `[code]`.
+- **Writing out.** `BeginDoogie(nRate)` starts the text from nothing and `nRate` pixels are added a second, 50 without
+  one (`FUN_140117cc0`, `FUN_140116940`), along the lines one after the other: a run of text and an image each last as
+  long as they are wide, and an image shows once the whole of its width is passed. At the end, or with `StopDoogie`, the
+  whole text shows. `PauseDoogie` sets a flag (`+0x761`) that nothing reads `[code]`.
+- **Clicks.** A mouse button let go over a run of text or an image (`FUN_140116d40`) first follows the `Link` attribute
+  of the element it is directly in, unless the window has `IgnoreLinks`, then raises `MLNodeClick(strNode, tAttributes,
+  eMouseButton)` with that element's name and its own attributes, all strings. When the handler returns true the window
+  gets no `MouseButtonUp` `[code]`. The chat log names the elements it appends `Source` and `Link` and finds the speaker
+  or the linked item by their attributes (`XmlDoc:AppendText`'s fourth and fifth arguments, `FUN_14012b670`) `[lua]`.
+  An element with a `BrowserLink` opens one of twelve fixed pages in the system's browser instead `[code]`; Openstar does
+  not follow it.
 
 **PROVISIONAL:** only that one window shows it; `SetDoc` is taken to be the same. Markup passed to `SetText` or written
 in the form is not measured, and keeps the window's `TextColor` in Openstar.

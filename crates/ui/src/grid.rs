@@ -18,7 +18,7 @@
 use crate::color::Color;
 use crate::geom::Rect;
 use crate::sprite::ButtonState;
-use crate::tree::TextFlags;
+use crate::tree::{TextFlags, WindowId, WindowTree};
 
 /// One `<Column>` of a grid's form, or one `AddCol` made.
 #[derive(Debug, Clone)]
@@ -397,6 +397,33 @@ pub fn fit_image(rect: Rect, size: (f32, f32), spacing: f32) -> Option<Rect> {
     Some(r)
 }
 
+impl WindowTree {
+    /// `EnsureCellVisible`: scrolls the grid `id` as little as shows the row `row` whole, its top before its bottom
+    /// (`FUN_140160280`), and the column `col` (`FUN_1401603f0`); `None` leaves that direction be. The column past the last
+    /// is where the columns end. The windows must be laid out.
+    pub fn ensure_cell_visible(&mut self, id: WindowId, row: Option<usize>, col: Option<usize>) {
+        let Some((w, g)) = self.get(id).and_then(|w| Some((w, w.grid.as_ref()?))) else { return };
+        let client = w.client;
+        let scrolled = |start: f32, size: f32, view: (f32, f32), pos: f32| {
+            let pos = if start - pos <= view.0 { start - view.0 } else { pos };
+            if view.1 < start + size - pos { start + size - view.1 } else { pos }
+        };
+        let row = row.filter(|&r| r < g.rows.len()).map(|r| {
+            let view = (client.top + g.header(), client.bottom);
+            scrolled(g.row_top(r, client, 0.0), g.row_h(r), view, w.vscroll)
+        });
+        let col = col.filter(|&c| c <= g.columns.len()).map(|c| {
+            let size = if c < g.columns.len() { g.col_w(c, client) } else { 0.0 };
+            scrolled(g.col_left(c, client, 0.0), size, (client.left, client.right), w.hscroll)
+        });
+        for (vertical, pos) in [(true, row), (false, col)] {
+            if let Some(pos) = pos {
+                self.scroll_to(id, vertical, pos as i32);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,6 +452,33 @@ mod tests {
             g.rows.push(GridRow::new(vec![GridCell::default(); 2], 40.0));
         }
         g
+    }
+
+    #[test]
+    fn a_cell_is_scrolled_into_view_only_as_far_as_needed() {
+        let doc = crate::form::FormDoc::parse(
+            r#"<Forms><Form Class="Grid" Name="G" RAnchorOffset="100" BAnchorOffset="100" RowHeight="20" HeaderRow="1"
+                HeaderHeight="20" VScroll="1" MultiColumn="1"><Column Name="A" Width="90"/><Column Name="B" Width="90"/></Form></Forms>"#,
+        )
+        .unwrap();
+        let res = crate::resources::UiResources::empty();
+        let mut tree = WindowTree::default();
+        let id = tree.create_form(&doc.forms[0], crate::tree::Parent::Default, None, &res);
+        let g = tree.get_mut(id).unwrap().grid.as_mut().unwrap();
+        g.rows = vec![GridRow::new(vec![GridCell::default(); 2], 20.0); 20];
+        tree.layout(&res);
+        let mut show = |row, col| {
+            tree.ensure_cell_visible(id, row, col);
+            tree.get(id).unwrap().vscroll
+        };
+        // Four rows fit below the header.
+        assert_eq!(show(Some(3), None), 0.0);
+        assert_eq!(show(Some(5), Some(0)), 40.0);
+        assert_eq!(show(Some(4), None), 40.0);
+        assert_eq!(show(Some(1), None), 20.0);
+        assert_eq!(show(None, Some(1)), 20.0);
+        assert_eq!(show(Some(99), None), 20.0);
+        assert_eq!(show(Some(19), None), 320.0);
     }
 
     #[test]

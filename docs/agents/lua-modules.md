@@ -23,12 +23,13 @@ The crate does no I/O. `docs/LUA_API.md` has the reverse-engineered API and the 
 - `profiler`: per-addon time/memory/watchdog, mirrors `GetAddonInfo`.
 - `saved_data`: the addons' saved data files: `OnSave` / `OnRestore` levels, the `AddonSaveData` paths and the XML format.
 - `stdlib`: the client's library set: no io/coroutine, trimmed os, bit32.
-- `window`: the window bindings: `Apollo.LoadForm`, `XmlDoc`, `Apollo.BeginDragDrop` / `BeginClickStick` and the drag-drop events, the `Window` classes over `openstar-ui`, with the `CashWindow` and `CashInput` amounts, their coins and display width and the Lua window subclasses forms name; the zone map's display modes, pan and projection.
+- `window`: the window bindings: `Apollo.LoadForm`, `XmlDoc`, `Apollo.BeginDragDrop` / `BeginClickStick` and the drag-drop events, the `Window` classes over `openstar-ui`, with the `CashWindow` and `CashInput` amounts, their coins, display width and markup, the links of an `EditBox`, the clicks on an `MLWindow`'s text (`MLNodeClick`) and the Lua window subclasses forms name; the zone map's display modes, pan and projection.
 - `zone_map`: What a `ZoneMapWindow` shows each frame (`spec/rules/zone-map-window.md`): the zone's picture, points of interest and player, or the continent's art, following the player; its label, arrow and points-of-interest setters, `GetZoneInfo`, `GetContinentInfo`, `GetAllSubZoneInfo`, `CanZoomZone` and `IsShowPlayerOn`.
 - `zone_map_marks`: What scripts put on a `ZoneMapWindow` or a `MiniMapWindow`: overlay types, objects, units and regions, and the natives that remove, show, hide, highlight and find them.
 - `mini_map`: What a `MiniMapWindow` shows each frame (`spec/rules/minimap-window.md`): the player, the way up, the objects and the sky's tint (`Units::set_map_scene`, from the host); its zoom, orientation and point natives, `AddQuestIndicator` and `AddPathIndicator`. The right button on it pings a place (`map_overlay`).
 - `map_overlay`: What the server puts on the maps besides the units: tracked things (0x0849 / 0x0848, `GetMapTrackedUnitData`), hex groups (0x0965, `Game.HexGroups`), generic map nodes (0x0737, `Game.GenericMapNode`) and the pings (0x0459 / 0x045A, `ZoneMapPing`).
 - `minimap_markers`: `Unit:GetMiniMapMarkers` and `IsVisibleOnCurrentZoneMinimap` (`spec/rules/minimap-markers.md`), and `UnitMiniMapMarkerChanged` from 0x088A and 0x08AC.
+- `icon_button`: the `IconButton` class: the item, money or spell its icon stands for, its counts and its tooltip.
 - `window_class`: the enum globals of the window classes such as `ZoneMapWindow`.
 - `window_methods`: every method name of the window classes (generated): those not built are logged no-ops.
 - `apollo`: the `Apollo` library (with `SetNavTextAnchor`'s anchor) and the `ApolloTimer` class.
@@ -85,7 +86,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `character_title`: The player's titles from 0x018B / 0x018A / 0x0189, `CharacterTitle` and the `Game.CharacterTitle` object.
 - `chat`: The chat manager's channels from `ChatChannel.tbl`, the `Game.ChatChannel` class, `ChatSystemLib.GetChannels` / `GetEmotes` and the slash-command routine behind `ChatSystemLib.Command` and `Apollo.ParseInput`.
 - `chat_inbound`: The chat manager's server messages: received lines (0x01C8) with the ignore check and report ids, the echo of the player's own lines (0x01C2), `ChatResult` / `ChatTellFailed` (0x01D3 / 0x01D9), system lines (0x01CA / 0x01C6), and the joinable channels: joined, numbered, left, renamed by zone, flags, actions and member lists (0x01BC / 0x01BF / 0x01DA / 0x01B7 / 0x01B5 / 0x01BB / 0x01C0); the channels a guild brings.
-- `chat_text`: Chat text as the chat manager reads it: the input parse into text and format records, the `arMessageSegments` of `ChatMessage`, and the whitespace split slash commands use.
+- `chat_text`: Chat text as the chat manager reads it: the input parse into text and format records, the `arMessageSegments` of `ChatMessage` with the links over them, and the whitespace split slash commands use.
 - `who`: `/who` (0x0959, 0x095A `WhoResponse`) and `/played` (0x0693, 0x0694 `PlayedTime`).
 - `cinematic`: The scripted cinematics' `CinematicsNotify` and `StoryPanelDialog_Hide` events, the globals `Cinematics_Play` and `Cinematics_Cancel`, and `GameLib.UIStartCinematics`, `UIExitCinematics`, `WhiteOutFadeIn` and `WhiteOutFadeOut` (`spec/rules/cinematics.md` §8).
 - `cluster`: The unit clusters from 0x0262 and `Unit:GetClusterUnits`.

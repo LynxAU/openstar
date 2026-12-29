@@ -211,6 +211,7 @@ pub mod ui_event;
 mod ui_throttle;
 mod vector;
 pub mod window;
+mod icon_button;
 mod window_methods;
 mod world_window;
 pub mod bug_report;

@@ -31,7 +31,7 @@
 //! `Opacity` multiplies down the tree; `BGOpacity` applies to 2–4 and
 //! `NCOpacity` to the border and the scroll bars.
 
-use crate::aml::Align;
+use crate::aml::{Align, Run};
 use crate::buff::draw_buff;
 use crate::color::Color;
 use crate::draw::{DrawList, Pass, Quad, TexRef, Transform};
@@ -124,7 +124,9 @@ impl WindowTree {
         let client_clip = own_clip.intersect(&w.client);
         // 3. Button skin. An ActionBarButton's own paint (`FUN_1406c7400`) draws no `Base` art and leaves its text to
         // the window's colour; only with `UseBaseButtonArt` is it the plain button's (`FUN_140130420`).
-        let button = w.button.as_ref().filter(|_| w.class != "ActionBarButton" || uses_base_button_art(w));
+        // Nor does an IconButton's (`crate::icon_button`).
+        let own_paint = w.icon_button.is_some() || (w.class == "ActionBarButton" && !uses_base_button_art(w));
+        let button = w.button.as_ref().filter(|_| !own_paint);
         let state = button.and_then(|_| self.button_state(id, w));
         let mut text_rect = w.client;
         if let Some(b) = button {
@@ -140,6 +142,10 @@ impl WindowTree {
                 draw_sprite(res, &b.base, skin_rect, w.bg_color, bg_alpha, t, state, &own_clip, out);
             }
             text_rect = text_rect.inset(b.text_margin.0, b.text_margin.1, b.text_margin.0, b.text_margin.1);
+        }
+        if let Some(b) = &w.icon_button {
+            let state = self.button_state(id, w).unwrap_or(ButtonState::Normal);
+            crate::icon_button::draw_icon_button(w, b, state, res, opacity, t, &own_clip, out);
         }
         if w.class == "ActionBarButton" && !w.shortcut_icon.is_empty() {
             let held = self.hover == Some(id) && self.shortcut_pressed.iter().any(|p| p.id == id);
@@ -247,7 +253,12 @@ impl WindowTree {
         if let Some(e) = &w.edit {
             self.draw_edit(id, w, e, res, scrolled, text_color, text_flags, opacity, &client_clip, out);
         } else if let Some(doc) = &w.ml {
-            draw_aml(res, doc, &w.font, text_color, scrolled, opacity, &client_clip, out);
+            let rect = whole(scrolled);
+            let mut layouts = layout_aml(res, doc, &w.font, text_color, rect.width());
+            if let Some(d) = &w.doogie {
+                typed_so_far(&mut layouts, (self.time - d.start) as f32 * d.rate);
+            }
+            draw_lines(res, &layouts, rect, opacity, t, &client_clip, out);
         } else if !text.is_empty()
             && w.tabs.is_none()
             && w.zone_map.is_none()
@@ -1129,11 +1140,8 @@ fn cell_doc(
     let rect = whole(rect);
     let layouts = layout_aml(res, doc, font, color, rect.width());
     let height: f32 = layouts.iter().map(|(l, _)| l.height).sum();
-    let mut top = rect.top + ((rect.height() - height) / 2.0).floor();
-    for (layout, align) in &layouts {
-        emit_layout(layout, rect, top, *align, opacity, &clip, out);
-        top += layout.height;
-    }
+    let rect = rect.translate(0.0, ((rect.height() - height) / 2.0).floor());
+    draw_lines(res, &layouts, rect, opacity, 0.0, &clip, out);
 }
 
 /// Lay out runs in `rect` with `flags` and draw them. Returns the top-left of
@@ -1275,22 +1283,48 @@ const AML_LINE_SPACING: f32 = 1.0;
 /// Draw AML paragraphs from the rect's top down, each with its own alignment. The client places the document at the
 /// client rect's corner (`FUN_140116a00`), whatever `DT_VCENTER` or `DT_BOTTOM` say.
 #[allow(clippy::too_many_arguments)]
-fn draw_aml(
-    res: &mut UiResources,
-    doc: &[crate::aml::Paragraph],
-    default_font: &str,
-    default_color: Color,
+pub(crate) fn draw_lines(
+    res: &UiResources,
+    layouts: &[(Layout, Align)],
     rect: Rect,
     opacity: f32,
+    t: f32,
     clip: &Rect,
     out: &mut DrawList,
 ) {
-    let rect = whole(rect);
-    let layouts = layout_aml(res, doc, default_font, default_color, rect.width());
     let mut top = rect.top;
-    for (layout, align) in &layouts {
+    for (layout, align) in layouts {
         emit_layout(layout, rect, top, *align, opacity, clip, out);
+        for image in &layout.images {
+            // `0x14013dfd0`: from the top of the line, a sprite lower than its box in the middle of it.
+            let (width, height) = image.size;
+            let lower = res.sprites.largest_cell(&image.sprite).map_or(0.0, |(_, h)| ((height - h) * 0.5).max(0.0));
+            let (x, y) = (line_x(layout, image.line, rect, *align) + image.x, top + image.top);
+            let r = Rect::new(x, y + lower, x + width, y + height);
+            draw_sprite(res, &image.sprite, r, Color::WHITE, opacity, t, None, clip, out);
+        }
         top += layout.height;
+    }
+}
+
+/// Leaves out of an MLWindow's lines what `BeginDoogie` has not got to when it is `width` pixels along them, one line
+/// after the other (`FUN_140141820`; a run of text or an image is as long as it is wide, `0x14013d860`, `0x14013dfc0`).
+/// **PROVISIONAL**: a character shows once its whole width is passed, as an image does (`0x14013dfde`); the function that
+/// counts the characters up to a place in the text is not read.
+fn typed_so_far(layouts: &mut [(Layout, Align)], mut width: f32) {
+    for (layout, _) in layouts {
+        let left: Vec<f32> = layout
+            .line_widths
+            .iter()
+            .map(|w| {
+                let left = width;
+                width -= w;
+                left
+            })
+            .collect();
+        let shown = |line: usize, end: f32| left.get(line).is_some_and(|&left| end <= left);
+        layout.glyphs.retain(|g| shown(g.line, g.x + g.glyph.advance));
+        layout.images.retain(|i| shown(i.line, i.x + i.size.0));
     }
 }
 
@@ -1307,9 +1341,9 @@ pub fn layout_aml(
     })
 }
 
-/// The link of `w`'s document (`<text Link="Location:19398">`) under the point `(x, y)` of the screen.
-pub fn link_at(res: &mut UiResources, w: &Window, x: f32, y: f32) -> Option<String> {
-    let doc = w.ml.as_ref().filter(|d| d.iter().any(|p| p.runs.iter().any(|r| r.link.is_some())))?;
+/// The text or image of `w`'s document under the point `(x, y)` of the screen (`FUN_140141b00`).
+pub fn run_at(res: &mut UiResources, w: &Window, x: f32, y: f32) -> Option<Run> {
+    let doc = w.ml.as_ref()?;
     if !w.client.contains(x, y) {
         return None;
     }
@@ -1318,7 +1352,14 @@ pub fn link_at(res: &mut UiResources, w: &Window, x: f32, y: f32) -> Option<Stri
     let layouts = layout_paragraphs(res, doc, &w.font, rect.width(), |_, run, _| Color::rgba(run as f32, 0.0, 0.0, 1.0));
     let mut top = rect.top;
     for (p, (layout, align)) in doc.iter().zip(&layouts) {
-        for (run, r) in p.runs.iter().enumerate().filter(|(_, r)| r.link.is_some()) {
+        let of_image = |i: &crate::font::PlacedImage| {
+            let (left, up) = (line_x(layout, i.line, rect, *align) + i.x, top + i.top);
+            Rect::new(left, up, left + i.size.0, up + i.size.1).contains(x, y)
+        };
+        if let Some(i) = layout.images.iter().find(|i| of_image(i)) {
+            return p.runs.get(i.run).cloned();
+        }
+        for (run, r) in p.runs.iter().enumerate().filter(|(_, r)| r.image.is_none()) {
             let font = res.fonts.table.resolve(r.font.as_deref().unwrap_or(&w.font));
             let (ascent, _, height) = res.fonts.line_metrics(&font);
             let on_line = |line: usize| {
@@ -1330,7 +1371,7 @@ pub fn link_at(res: &mut UiResources, w: &Window, x: f32, y: f32) -> Option<Stri
                 Some(Rect::new(left + first.x, up, left + last.x + last.glyph.advance, up + height))
             };
             if (0..layout.line_widths.len()).filter_map(on_line).any(|r| r.contains(x, y)) {
-                return r.link.clone();
+                return Some(r.clone());
             }
         }
         top += layout.height;
@@ -1363,7 +1404,17 @@ fn layout_paragraphs(
                 .zip(&styles)
                 .map(|(r, s)| (r.text.as_str(), s))
                 .collect();
-            let mut layout = res.fonts.layout_spaced(&runs, Some((width - AML_LINE_SPACING).max(1.0)), AML_LINE_SPACING);
+            let images: Vec<Option<(&str, (f32, f32))>> = p
+                .runs
+                .iter()
+                .map(|r| {
+                    let image = r.image.as_ref()?;
+                    let size = image.size.or_else(|| res.sprites.largest_cell(&image.sprite));
+                    Some((image.sprite.as_str(), size.unwrap_or_default()))
+                })
+                .collect();
+            let width = Some((width - AML_LINE_SPACING).max(1.0));
+            let mut layout = res.fonts.layout_spaced(&runs, &images, width, AML_LINE_SPACING);
             // An empty line (`<BR/>`) is as high as one of the document's font, and what a `</P>` ends is at least as high as
             // one of the font there.
             let end = p.end.as_ref().map(|f| f.as_deref().unwrap_or(default_font));
@@ -1517,7 +1568,7 @@ mod tests {
         tree.get_mut(m).unwrap().ml = Some(crate::aml::parse(text));
         tree.draw(&mut res, &mut DrawList::default());
         // Cells of 9 by 16: the second line's second and third, from 17 down.
-        let mut at = |x, y| link_at(&mut res, tree.get(m).unwrap(), x, y);
+        let mut at = |x, y| run_at(&mut res, tree.get(m).unwrap(), x, y).and_then(|r| r.link);
         assert_eq!(at(20.0, 25.0).as_deref(), Some("Location:7"));
         assert_eq!(at(36.0, 25.0).as_deref(), Some("Location:7"));
         assert_eq!([at(15.0, 25.0), at(40.0, 25.0), at(20.0, 5.0), at(20.0, 60.0)], [None, None, None, None]);
@@ -2140,5 +2191,19 @@ mod tests {
         let (tree, p, list) = templated(r#"Template="Single" Border="1" Picture="1" Sprite="S:Box""#);
         assert_eq!(tree.get(p).unwrap().client, Rect::new(4.0, 4.0, 96.0, 96.0));
         assert_eq!(list.quads.last().unwrap().dst, Rect::new(4.0, 4.0, 96.0, 96.0));
+    }
+
+    #[test]
+    fn a_text_is_written_out_along_its_lines() {
+        let mut res = UiResources::empty();
+        let image = |w: u32| format!(r#"<IMG Image="S" Width="{w}" Height="10"/>"#);
+        let doc = crate::aml::parse(&format!("<P>{}{}</P><P>{}</P>", image(30), image(20), image(10)));
+        let layouts = layout_aml(&mut res, &doc, "C", Color::WHITE, 500.0);
+        let shown = |width: f32| {
+            let mut layouts = layouts.clone();
+            typed_so_far(&mut layouts, width);
+            layouts.iter().map(|(l, _)| l.images.len()).collect::<Vec<_>>()
+        };
+        assert_eq!([shown(29.0), shown(30.0), shown(50.0), shown(60.0)], [[0, 0], [1, 0], [2, 0], [2, 1]]);
     }
 }

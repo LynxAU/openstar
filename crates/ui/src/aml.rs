@@ -16,7 +16,12 @@
 //! parser itself is not read. Closing tags in the wrong order are still taken.
 //! Text that is nothing but blanks between two tags is no text (the parser's `FUN_1401a5420` passes over blanks before it looks
 //! what comes): `<T>0% </T> <T>Jump</T>` has the one space inside the first element.
-//! **PROVISIONAL**: inline images (`<T Image="..."/>`) are dropped.
+//!
+//! Any element's `Image` (`<T Image="..."/>`, `<IMG Image=".." Width="16" Height="16"/>`) puts that sprite in the line, before
+//! what the element holds (`FUN_14013f3c0`): as big as its `Width` and `Height` say when both are there, else as the
+//! sprite is.
+
+use std::sync::Arc;
 
 /// The colour of an element with a `Link` (the string at `0x140c2c940`).
 pub const LINK_COLOR: &str = "ff8080f0";
@@ -37,6 +42,25 @@ pub struct Run {
     pub color: Option<String>,
     /// The `Link` of the element around it, such as `Location:19398`.
     pub link: Option<String>,
+    /// A sprite in the line, in place of text.
+    pub image: Option<Image>,
+    /// The element it is in, which a click on it names (`MLNodeClick`).
+    pub node: Option<Arc<Node>>,
+}
+
+/// An element of the document, with its own attributes.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Node {
+    pub name: String,
+    pub attributes: Vec<(String, String)>,
+}
+
+/// An element's `Image`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Image {
+    pub sprite: String,
+    /// `Width` and `Height`, when both are numbers.
+    pub size: Option<(f32, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -54,6 +78,7 @@ struct Style {
     color: Option<String>,
     link: Option<String>,
     align: Align,
+    node: Option<Arc<Node>>,
 }
 
 /// Parse AML into paragraphs. Text outside any `<P>` forms its own paragraphs; an element left open gives none.
@@ -71,6 +96,8 @@ pub fn parse(src: &str) -> Vec<Paragraph> {
                 font: style.font.clone(),
                 color: style.color.clone(),
                 link: style.link.clone(),
+                image: None,
+                node: style.node.clone(),
             });
         }
         text.clear();
@@ -109,6 +136,11 @@ pub fn parse(src: &str) -> Vec<Paragraph> {
                     _ => {
                         let mut s = style.clone();
                         let attributes = attributes(body);
+                        let image = image(&attributes);
+                        s.node = Some(Arc::new(Node {
+                            name: body.split_whitespace().next().unwrap_or("").to_owned(),
+                            attributes: attributes.iter().map(|(k, v)| (k.clone(), decode_entities(v))).collect(),
+                        }));
                         // The link's colour first, whatever the order: the element's `TextColor` wins.
                         if let Some((_, link)) = attributes.iter().find(|(k, _)| k.eq_ignore_ascii_case("link")) {
                             s.link = Some(link.clone());
@@ -132,6 +164,10 @@ pub fn parse(src: &str) -> Vec<Paragraph> {
                         // inside another goes on in the outer one's line.
                         if name == "P" {
                             out.last_mut().unwrap().align = s.align;
+                        }
+                        if image.is_some() {
+                            let (font, color, link, node) = (s.font.clone(), s.color.clone(), s.link.clone(), s.node.clone());
+                            out.last_mut().unwrap().runs.push(Run { text: String::new(), font, color, link, image, node });
                         }
                         if !self_closing {
                             stack.push((name, s));
@@ -157,6 +193,14 @@ pub fn parse(src: &str) -> Vec<Paragraph> {
         out.pop();
     }
     out
+}
+
+/// The sprite an element's attributes put in the line.
+fn image(attributes: &[(String, String)]) -> Option<Image> {
+    let attribute = |name: &str| attributes.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
+    let pixels = |name: &str| attribute(name)?.trim().parse::<i32>().ok().map(|n| n as f32);
+    let sprite = attribute("Image").filter(|s| !s.is_empty())?.to_owned();
+    Some(Image { sprite, size: pixels("Width").zip(pixels("Height")) })
 }
 
 /// `Name="v" Other='w'` pairs of a tag body (after the tag name).
@@ -283,6 +327,26 @@ mod tests {
         assert_eq!(p[2].runs[0].text, "E");
         assert_eq!(p[3].runs[0].text, "tail");
         assert_eq!(plain_text("<P>x</P><P>y</P>"), "x\ny");
+    }
+
+    #[test]
+    fn an_image_stands_in_the_line_before_what_its_element_holds() {
+        let doc = parse(r#"<P Align="Right"TextColor="ff112233" >12<IMG Image="Gold" Width="16" Height="16"/>3<T Image="Star">x</T></P>"#);
+        assert_eq!((doc.len(), doc[0].align), (1, Align::Right));
+        let runs: Vec<_> = doc[0].runs.iter().map(|r| (r.text.as_str(), r.image.as_ref().map(|i| (i.sprite.as_str(), i.size)))).collect();
+        assert_eq!(runs, [("12", None), ("", Some(("Gold", Some((16.0, 16.0))))), ("3", None), ("", Some(("Star", None))), ("x", None)]);
+        assert_eq!(doc[0].runs[0].color.as_deref(), Some("ff112233"));
+    }
+
+    #[test]
+    fn a_run_knows_its_element() {
+        let doc = parse(r#"<P>a<Link TextColor="ff112233" strIndex="3" strName="Q &amp; A">[b]</Link></P>"#);
+        let node = |i: usize| doc[0].runs[i].node.as_deref().unwrap();
+        assert_eq!((node(0).name.as_str(), node(0).attributes.len()), ("P", 0));
+        assert_eq!(node(1).name, "Link");
+        let of = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        assert_eq!(node(1).attributes, [of("TextColor", "ff112233"), of("strIndex", "3"), of("strName", "Q & A")]);
+        assert_eq!(parse("x")[0].runs[0].node, None);
     }
 
     #[test]
