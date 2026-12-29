@@ -110,7 +110,7 @@ mod tests {
             assert!(!built(&format!("Apollo.{class}"), name), "{class}:{name}");
         }
         // Registered by no module, and only for other classes.
-        assert!(!built("Apollo.CostumeWindow", "SetFrame"));
+        assert!(!built("Apollo.CostumeWindow", "SetQuality"));
         assert!(!built("Apollo.CostumeWindow", "SetOverlay"));
         assert!(!built("Apollo.BuffWindow", "SetUnit") && built("Apollo.BuffContainerWindow", "SetUnit"));
         assert!(!built("Apollo.TreeControl", "DeleteAll"));
