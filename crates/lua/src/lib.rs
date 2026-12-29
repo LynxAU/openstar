@@ -182,6 +182,7 @@ pub mod window;
 mod window_methods;
 mod world_window;
 pub mod bug_report;
+pub mod residence;
 pub mod reward_property;
 pub mod loot;
 pub mod game_exit;

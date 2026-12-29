@@ -223,6 +223,7 @@ mod decor {
                 currency_type: 1,
                 prerequisite_unlock: 0,
                 interior_buff: 900,
+                ..Default::default()
             },
             decor(11, 63, "Hidden Roof", 1),
             decor(12, 63, "Warplot Roof", 8),
@@ -247,14 +248,14 @@ mod decor {
         };
         let contributions = HashMap::from([
             // Credits: 1000 / 4 with upkeep type 5.
-            (40, ContributionInfoRow { kind: 1, point_requirement: 1000, item: 0, point_value: 4 }),
+            (40, ContributionInfoRow { kind: 1, point_requirement: 1000, item: 0, point_value: 4, ..Default::default() }),
             // An item the player holds 3 of; needs 6 / 2 = 3.
-            (41, ContributionInfoRow { kind: 2, point_requirement: 6, item: 700, point_value: 2 }),
+            (41, ContributionInfoRow { kind: 2, point_requirement: 6, item: 700, point_value: 2, ..Default::default() }),
             // An item that does not exist: left out.
-            (42, ContributionInfoRow { kind: 2, point_requirement: 1, item: 999, point_value: 0 }),
+            (42, ContributionInfoRow { kind: 2, point_requirement: 1, item: 999, point_value: 0, ..Default::default() }),
             // Currency type 2; no point value, so the cost is unchanged.
-            (43, ContributionInfoRow { kind: 3, point_requirement: 50, item: 0, point_value: 0 }),
-            (44, ContributionInfoRow { kind: 1, point_requirement: 7, item: 0, point_value: 0 }),
+            (43, ContributionInfoRow { kind: 3, point_requirement: 50, item: 0, point_value: 0, ..Default::default() }),
+            (44, ContributionInfoRow { kind: 1, point_requirement: 7, item: 0, point_value: 0, ..Default::default() }),
         ]);
         let warplot_plugs = vec![
             WarplotPlugInfoRow { plug_item: 8, maintenance_cost: 1, ..Default::default() },

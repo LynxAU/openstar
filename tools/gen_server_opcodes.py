@@ -229,6 +229,18 @@ DONE = {
     0x0857,  # TradeskillLearn
     0x0858,  # TradeskillResetTalents
     0x085B,  # RuneInstall
+    0x00C9,  # SetResidencePrivacy (the property settings)
+    0x04EA,  # RequestCommunityRemoveResidence
+    0x04EC,  # CrateAllDecor
+    0x04F5,  # DonateCommunityDecor (one decor at a time, as the client)
+    0x050A,  # ModifyResidenceDecor
+    0x050B,  # UpdateHousingDecor
+    0x050D,  # UpdateInteriorWallpaper
+    0x050E,  # SetResidenceOptions
+    0x0510,  # UpdateHousingPlug
+    0x0529,  # RenameResidence
+    0x052B,  # RequestCommunityPlacement
+    0x053C,  # SetResidenceEditMode
 }
 PARTIAL = {
     0x0000,  # Ping: sent as an in-world keepalive
@@ -237,6 +249,7 @@ PARTIAL = {
     0x0943,  # ItemUseRequest: from a bag, without the ground reticle and world-target modes
     0x07EA,  # SetInteraction: only {0, 0x65} from GameLib.OnClosedInstanceSettings
     0x03BF,  # FriendshipGetLocationsRequest: character friends only, no account friends
+    0x0525,  # RequestPlugCatalog: the vendor list (kind 0), not a warplot's upkeep (kind 1)
 }
 
 # Topic groups, first match wins: (title, regex on the spec name).

@@ -207,7 +207,7 @@ opcodes:
 
 Derived from read-only inspection of `WildStar64.exe` (Build 16042), client `DB\*.tbl` data tables, stock Carbine UI addons (`HousingDecorate.lua`, `HousingLandscape.lua`, `HousingRemodel.lua`, `HousingDatachron.lua`, `HousingList.lua`, `HousingAlerts.lua`, `NeighborsList.lua`, `CommunityRegistration.lua`, `ToolTips.lua`, `XPBar.lua`). Wire layouts are in `../protocol/`.
 
-**In Openstar**: `openstar-lua`'s `housing` has what `HousingLib` answers without a residence: the edit and control modes, the lists and visits, the neighbours' and community requests, the decor catalog, the plug vendor list and the crate request. Residences, plots and decor (`0x04DF`, `0x04E1`, `0x04DE`) are not kept or drawn.
+**In Openstar**: `openstar-lua`'s `residence` keeps the residences, plots and decor (`0x04DF`, `0x04E1`, `0x053B`, `0x04DE`, `0x051F`, `0x053A`, `0x0533`) behind `Game.Residence` and `Game.HousingPlot`, `decor` has `Game.Decor` with its edits and previews, and `housing` has `HousingLib` with the lists, the visits and the neighbours' and community requests. Nothing of it is drawn: no plugs, decor, remodels or placement cursor, so the decor events of the mouse have no trigger yet.
 
 ---
 

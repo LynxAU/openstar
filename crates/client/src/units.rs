@@ -175,6 +175,12 @@ const GUILD_STANDARD_PART: &str = "ClientData://DB/GuildStandardPart.tbl";
 const COLOR_SHIFT: &str = "ClientData://DB/ColorShift.tbl";
 const HOUSING_MANNEQUIN_POSE: &str = "ClientData://DB/HousingMannequinPose.tbl";
 const HOUSING_DECOR_INFO: &str = "ClientData://DB/HousingDecorInfo.tbl";
+const HOUSING_WALLPAPER_INFO: &str = "ClientData://DB/HousingWallpaperInfo.tbl";
+const HOUSING_PROPERTY_INFO: &str = "ClientData://DB/HousingPropertyInfo.tbl";
+const HOUSING_PLOT_INFO: &str = "ClientData://DB/HousingPlotInfo.tbl";
+const HOUSING_RESIDENCE_INFO: &str = "ClientData://DB/HousingResidenceInfo.tbl";
+const HOUSING_DECOR_TYPE: &str = "ClientData://DB/HousingDecorType.tbl";
+const HOUSING_DECOR_LIMIT_CATEGORY: &str = "ClientData://DB/HousingDecorLimitCategory.tbl";
 const HOUSING_PLUG_ITEM: &str = "ClientData://DB/HousingPlugItem.tbl";
 const HOUSING_CONTRIBUTION_INFO: &str = "ClientData://DB/HousingContributionInfo.tbl";
 const HOUSING_WARPLOT_PLUG_INFO: &str = "ClientData://DB/HousingWarplotPlugInfo.tbl";
@@ -500,6 +506,9 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                     ui_texts.insert(id, text(id));
                 }
                 for id in openstar_lua::generic_error::error_text_ids() {
+                    ui_texts.insert(id, text(id));
+                }
+                for (_, id) in openstar_lua::residence::RESULT_TEXTS {
                     ui_texts.insert(id, text(id));
                 }
                 let guild_texts = openstar_lua::guild::CREATE_RANK_TEXTS.iter().flat_map(|(_, t)| *t);
@@ -1636,9 +1645,10 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
     if let Some(t) = table(fs, HOUSING_DECOR_INFO) {
         let names = [
             "ID", "housingDecorTypeId", "hookTypeId", "localizedTextIdName", "flags", "hookAssetId", "cost",
-            "costCurrencyTypeId", "prerequisiteIdUnlock", "spell4IdInteriorBuff",
+            "costCurrencyTypeId", "prerequisiteIdUnlock", "spell4IdInteriorBuff", "housingDecorLimitCategoryId",
+            "minScale", "maxScale",
         ];
-        if let Some([id, kind, hook, name, flags, asset, cost, currency, prereq, buff]) =
+        if let Some([id, kind, hook, name, flags, asset, cost, currency, prereq, buff, limit, min, max]) =
             columns(&t, HOUSING_DECOR_INFO, names)
         {
             out.decor = (0..t.row_count)
@@ -1653,6 +1663,9 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
                     currency_type: t.u32(r, currency),
                     prerequisite_unlock: t.u32(r, prereq),
                     interior_buff: t.u32(r, buff),
+                    limit_category: t.u32(r, limit),
+                    min_scale: t.f32(r, min),
+                    max_scale: t.f32(r, max),
                 })
                 .collect();
         }
@@ -1660,7 +1673,7 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
     if let Some(t) = table(fs, HOUSING_PLUG_ITEM) {
         let names = [
             "ID", "housingPlotTypeId", "localizedTextIdName", "localizedTextIdTooltip", "flags",
-            "housingUpkeepTypeEnum", "prerequisiteIdUnlock", "accountItemIdUpsell",
+            "housingUpkeepTypeEnum", "prerequisiteIdUnlock", "accountItemIdUpsell", "housingPlugItemIdNextUpgrade",
         ];
         let p = HOUSING_PLUG_ITEM;
         let shots = numbered_columns::<5>(&t, p, "screenshotSprite");
@@ -1669,8 +1682,13 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
         let prereqs = numbered_columns::<3>(&t, p, "prerequisiteId");
         let tips = numbered_columns::<3>(&t, p, "localizedTextIdPrereqTooltip");
         let numbered = shots.zip(contrib).zip(upkeep).zip(prereqs).zip(tips);
-        if let (Some([id, plot, name, tip, flags, upkeep_type, unlock, upsell]), Some(((((shots, contrib), upkeep), prereqs), tips))) =
-            (columns(&t, p, names), numbered)
+        let provided = numbered_columns::<5>(&t, p, "housingResourceIdProvided");
+        let needed = numbered_columns::<3>(&t, p, "housingResourceIdPrerequisite");
+        if let (
+            Some([id, plot, name, tip, flags, upkeep_type, unlock, upsell, next]),
+            Some(((((shots, contrib), upkeep), prereqs), tips)),
+            Some((provided, needed)),
+        ) = (columns(&t, p, names), numbered, provided.zip(needed))
         {
             out.plug_items = (0..t.row_count)
                 .map(|r| {
@@ -1687,6 +1705,9 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
                         prerequisite_tooltips: tips.map(|c| text(t.u32(r, c))),
                         prerequisite_unlock: t.u32(r, unlock),
                         upsell: t.u32(r, upsell),
+                        next_upgrade: t.u32(r, next),
+                        resources_provided: provided.map(|c| t.u32(r, c)),
+                        resources_needed: needed.map(|c| t.u32(r, c)),
                     };
                     (t.u32(r, id), row)
                 })
@@ -1698,7 +1719,8 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
             "ID", "housingContributionTypeId", "contributionPointRequirement", "item2IdTier00",
             "contributionPointValueTier00",
         ];
-        if let Some([id, kind, points, item, value]) = columns(&t, HOUSING_CONTRIBUTION_INFO, names) {
+        let items = numbered_columns::<5>(&t, HOUSING_CONTRIBUTION_INFO, "item2IdTier");
+        if let (Some([id, kind, points, item, value]), Some(items)) = (columns(&t, HOUSING_CONTRIBUTION_INFO, names), items) {
             out.contributions = (0..t.row_count)
                 .map(|r| {
                     let row = ContributionInfoRow {
@@ -1706,6 +1728,7 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
                         point_requirement: t.u32(r, points),
                         item: t.u32(r, item),
                         point_value: t.u32(r, value),
+                        items: items.map(|c| t.u32(r, c)),
                     };
                     (t.u32(r, id), row)
                 })
@@ -1736,6 +1759,7 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
                 (0..t.row_count).map(|r| (t.u32(r, id), text(t.u32(r, name)), t.u32(r, sequence))).collect();
         }
     }
+    residence_table_rows(fs, text, &mut out);
     log::info!(
         "housing: {} colour shifts, {} decor rows, {} plug items, {} contributions, {} warplot plugs",
         out.color_shifts.len(),
@@ -1745,6 +1769,79 @@ fn housing_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
         out.warplot_plugs.len()
     );
     out
+}
+
+/// The tables the residences read: the wallpapers, the properties with their plots, the houses' default remodels, and the
+/// decor's types and limits.
+fn residence_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut openstar_lua::housing::HousingTables) {
+    use openstar_lua::housing::{HouseRow, PropertyRow, WallpaperRow};
+    if let Some(t) = table(fs, HOUSING_WALLPAPER_INFO) {
+        let names = [
+            "ID", "localizedTextId", "cost", "costCurrencyTypeId", "flags", "prerequisiteIdUnlock", "prerequisiteIdUse",
+            "unlockIndex", "accountItemIdUpsell",
+        ];
+        if let Some([id, name, cost, currency, flags, unlock, usage, index, upsell]) =
+            columns(&t, HOUSING_WALLPAPER_INFO, names)
+        {
+            out.wallpapers = (0..t.row_count)
+                .map(|r| WallpaperRow {
+                    id: t.u32(r, id),
+                    name: text(t.u32(r, name)),
+                    cost: t.u32(r, cost),
+                    currency_type: t.u32(r, currency),
+                    flags: t.u32(r, flags),
+                    prerequisite_unlock: t.u32(r, unlock),
+                    prerequisite_use: t.u32(r, usage),
+                    unlock_index: t.u32(r, index),
+                    upsell: t.u32(r, upsell),
+                })
+                .collect();
+        }
+    }
+    let mut main_sockets = HashMap::new();
+    if let Some(t) = table(fs, HOUSING_PLOT_INFO) {
+        let names = ["ID", "worldSocketId", "plotType", "housingPropertyInfoId", "housingPropertyPlotIndex"];
+        if let Some([id, socket, kind, property, index]) = columns(&t, HOUSING_PLOT_INFO, names) {
+            out.plots = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, kind))).collect();
+            let mains = (0..t.row_count).filter(|&r| t.u32(r, index) == 0);
+            main_sockets = mains.map(|r| (t.u32(r, property), t.u32(r, socket))).collect();
+        }
+    }
+    if let Some(t) = table(fs, HOUSING_PROPERTY_INFO) {
+        if let Some([id, zone, location]) = columns(&t, HOUSING_PROPERTY_INFO, ["ID", "worldZoneId", "worldLocation2Id"]) {
+            out.properties = (0..t.row_count)
+                .map(|r| {
+                    let main_socket = main_sockets.get(&t.u32(r, id)).copied().unwrap_or(0);
+                    (t.u32(r, id), PropertyRow { zone: t.u32(r, zone), location: t.u32(r, location), main_socket })
+                })
+                .collect();
+        }
+    }
+    if let Some(t) = table(fs, HOUSING_RESIDENCE_INFO) {
+        let names = [
+            "ID", "housingDecorInfoIdDefaultRoof", "housingDecorInfoIdDefaultEntryway", "housingDecorInfoIdDefaultDoor",
+            "housingWallpaperInfoIdDefault",
+        ];
+        if let Some([id, roof, entryway, door, wallpaper]) = columns(&t, HOUSING_RESIDENCE_INFO, names) {
+            let row = |r| HouseRow {
+                roof: t.u32(r, roof),
+                entryway: t.u32(r, entryway),
+                door: t.u32(r, door),
+                wallpaper: t.u32(r, wallpaper),
+            };
+            out.houses = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
+    if let Some(t) = table(fs, HOUSING_DECOR_TYPE) {
+        if let Some([id, name, key]) = columns(&t, HOUSING_DECOR_TYPE, ["ID", "localizedTextId", "luaString"]) {
+            out.decor_types = (0..t.row_count).map(|r| (t.u32(r, id), text(t.u32(r, name)), t.str(r, key))).collect();
+        }
+    }
+    if let Some(t) = table(fs, HOUSING_DECOR_LIMIT_CATEGORY) {
+        if let Some([id, limit]) = columns(&t, HOUSING_DECOR_LIMIT_CATEGORY, ["ID", "decorLimit"]) {
+            out.decor_limits = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, limit))).collect();
+        }
+    }
 }
 
 /// `TicketCategory.tbl` and `TicketSubCategory.tbl` with their texts, for the `PlayerTicket_*` globals.

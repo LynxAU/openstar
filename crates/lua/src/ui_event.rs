@@ -52,6 +52,8 @@ pub enum EventArg {
     ItemInstance(u64),
     /// The durability in points of an `Item2` row's item with this fraction of it left (`crate::item::durability`).
     ItemDurability(u32, f32),
+    /// A `Game.Decor` (its handle), 0 for one that is in no residence.
+    Decor(u32),
     /// A `Game.Guild` (guild id).
     Guild(u64),
     /// A `Game.RewardTrack` (`RewardTrack.tbl` id).
@@ -125,6 +127,7 @@ impl EventArg {
                 });
                 points.into_lua(lua)?
             }
+            EventArg::Decor(handle) => crate::decor::decor_value(lua, handle)?,
             EventArg::Guild(id) => Value::UserData(lua.create_userdata(crate::guild::LuaGuild(id))?),
             EventArg::RewardTrack(id) => Value::UserData(lua.create_userdata(crate::reward_track::LuaRewardTrack(id))?),
             EventArg::ArchiveArticle(id) => {

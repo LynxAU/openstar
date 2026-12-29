@@ -272,7 +272,8 @@ impl Units {
     ///   activate for the spell they are bound to;
     /// - 9 loot (`FUN_14077ebf0`) vacuums the loot on state 0 (`FUN_140398400`);
     /// - 17 interact (`FUN_14077f810`) does the Interact key's press on state 0 (`FUN_1404d9450(world, 1)`);
-    /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`).
+    /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`);
+    /// - 30 to 35, the housing windows and the edit mode, on state 0 ([`Units::housing_command`]).
     ///
     /// The others (gadget, sprint, walk, the potion, the dashes, ...) are not built.
     fn activate_builtin(&self, id: i32, state: u8, settings: ActionBarSettings, now: u64) {
@@ -286,7 +287,8 @@ impl Units {
             8 if state == 0 => {
                 self.disembark();
             }
-            8 | 9 | 17 => {}
+            30..=35 if state == 0 => self.housing_command(id),
+            8 | 9 | 17 | 30..=35 => {}
             _ => log::debug!(target: "action_bar", "built-in {id}: its activate is not built"),
         }
     }

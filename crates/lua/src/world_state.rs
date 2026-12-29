@@ -476,6 +476,7 @@ impl Units {
             self.fire("ZoneCompletionUpdated", vec![EventArg::Int(id)]);
         }
         self.fire("PlayerEnteredWorld", Vec::new());
+        self.housing_world_entered();
     }
 
     /// 0x0594 LeaveWorld (`FUN_1403b6a80`): back to the character screen, `LogOut`. The reasons that are a lost
