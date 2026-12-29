@@ -92,7 +92,7 @@ impl Retiring {
 
 /// Free `thing` on another thread: a figure's animator has its body's every track, some 17 ms to free, and a town left
 /// behind has sixty of them.
-fn drop_elsewhere<T: Send + 'static>(thing: T) {
+pub(crate) fn drop_elsewhere<T: Send + 'static>(thing: T) {
     use std::sync::mpsc::{channel, Sender};
     static TO: std::sync::LazyLock<Option<Sender<Box<dyn Send>>>> = std::sync::LazyLock::new(|| {
         let (tx, rx) = channel::<Box<dyn Send>>();

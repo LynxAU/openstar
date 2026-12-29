@@ -74,7 +74,8 @@ pub use telegraphs::{TelegraphDraw, TelegraphStyle};
 pub use water_pass::SceneTargets;
 use prop_play::PropPlay;
 pub(crate) use world_view::{leaning, WORLD_NEAR};
-pub use world_view::{terrain_vertices, EffectMeshDraw, PickShape, TerrainVertices, UnitDraw, UnitGlow};
+pub(crate) use world_view::evict::drop_elsewhere;
+pub use world_view::{terrain_vertices, tile_placed, EffectMeshDraw, PickShape, TerrainVertices, TilePlaced, UnitDraw, UnitGlow};
 pub(crate) use upload::{shutdown as shutdown_uploads, submit as submit_uploads, wait_idle as wait_uploads};
 
 /// The scene's shader, its fog included (`scene/fog.rs`).
