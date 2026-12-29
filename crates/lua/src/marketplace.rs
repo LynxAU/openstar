@@ -14,7 +14,7 @@
 //!
 //! Two trees of the `Item2` rows, the commodities (`DAT_140c65bb8`, filter `0x1406197b0`) and the auctionable
 //! items (`DAT_140c65bc0`, filter `0x1406198c0`, the same test as `FUN_14041fb40`), built by `FUN_1404cd630`
-//! ([`BrowseTree::build`]). Both filters need `bindFlags & 8` clear, `flags & 0xc0` clear, no
+//! ([`BrowseTree::build`]). Both filters need `bindFlags & 8` clear, `flags & 0x40c0` clear, no
 //! `expirationTimeMinutes` and the kinds' flag 0x80; a commodity has kind flag 0x8000, an auctionable item has
 //! neither 0x8000 nor 0x10000.
 //!
@@ -258,9 +258,10 @@ fn request_by_kind(lua: &Lua, args: mlua::MultiValue, set: fn(&mut RequestItemAu
 }
 
 /// What both tree filters need (`0x1406197b0`, `0x1406198c0`): not bound on pickup (`bindFlags & 8`), neither of
-/// `flags & 0xc0`, no expiry, and kind flag 0x80.
+/// `flags & 0x40c0`, no expiry, and kind flag 0x80. Checked against the real client on 2026-12-29: the items of its two
+/// trees (1257 and 26985) are the rows these filters take, no more and no fewer.
 fn tradeable(d: &ItemDef) -> bool {
-    d.bind_flags & 8 == 0 && d.flags & 0xc0 == 0 && d.expiration_minutes == 0 && d.kind_flags & 0x80 != 0
+    d.bind_flags & 8 == 0 && d.flags & 0x40c0 == 0 && d.expiration_minutes == 0 && d.kind_flags & 0x80 != 0
 }
 
 /// The commodity tree's filter (`0x1406197b0`): kind flag 0x8000.
@@ -291,7 +292,8 @@ pub struct BrowseTree {
 
 impl BrowseTree {
     /// Every `Item2` row with a name that passes `filter`, under its type; each type with a name under its
-    /// category, each category with a name under its family, and each family with a name.
+    /// category, each category under its family, and each family with a name. A category needs no name: the client lists the
+    /// shields and support systems under one without (7; checked against the real client on 2026-12-29).
     pub fn build(d: &ItemData, filter: fn(&ItemDef) -> bool) -> BrowseTree {
         let named = |text: u32| !d.text(text).is_empty();
         let sort = |ids: &mut Vec<u32>, name: &dyn Fn(u32) -> u32| {
@@ -309,10 +311,10 @@ impl BrowseTree {
         for list in tree.type_items.values_mut() {
             sort(list, &item_name);
         }
-        let group = |keys: Vec<u32>, rows: &HashMap<u32, crate::item::ItemKindRow>| {
+        let group = |keys: Vec<u32>, rows: &HashMap<u32, crate::item::ItemKindRow>, unnamed: bool| {
             let mut out: HashMap<u32, Vec<u32>> = HashMap::new();
             for id in keys {
-                if let Some(row) = rows.get(&id).filter(|r| named(r.text_id)) {
+                if let Some(row) = rows.get(&id).filter(|r| unnamed || named(r.text_id)) {
                     out.entry(row.parent).or_default().push(id);
                 }
             }
@@ -321,8 +323,8 @@ impl BrowseTree {
             }
             out
         };
-        tree.category_types = group(tree.type_items.keys().copied().collect(), &d.types);
-        tree.family_categories = group(tree.category_types.keys().copied().collect(), &d.categories);
+        tree.category_types = group(tree.type_items.keys().copied().collect(), &d.types, false);
+        tree.family_categories = group(tree.category_types.keys().copied().collect(), &d.categories, true);
         tree.families =
             tree.family_categories.keys().copied().filter(|id| d.families.get(id).is_some_and(|r| named(r.text_id))).collect();
         sort(&mut tree.families, &|id| d.families[&id].text_id);

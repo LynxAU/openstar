@@ -232,7 +232,7 @@ mod browse {
 
     /// Family 1 > category 10 > types 100 (commodities) and 101 (auctionable), and family 2 > category 20 > type
     /// 200 (auctionable). Items: 1..3 commodities, 4 and 5 auctionable, 6 soulbound on pickup, 7 expiring, 8
-    /// unnamed, 9 of the unnamed type 102.
+    /// unnamed, 9 of the unnamed type 102, 10 kept off the market, 11 under the unnamed category 11.
     fn data() -> ItemData {
         let item = |id, family, category, item_type, name_text| Item2Row {
             id,
@@ -252,6 +252,9 @@ mod browse {
             Item2Row { expiration_minutes: 60, ..item(7, 1, 10, 101, 507) },
             item(8, 1, 10, 101, 0),
             item(9, 1, 10, 102, 509),
+            // A bit of `flags` that keeps an item off both, as the class AMPs have.
+            Item2Row { flags: 0x4000, ..item(10, 1, 10, 101, 504) },
+            item(11, 1, 11, 103, 511),
         ];
         let kind = |text_id, flags, parent| ItemKindRow { text_id, flags, parent, ..ItemKindRow::default() };
         let types = HashMap::from([
@@ -259,8 +262,9 @@ mod browse {
             (101, kind(601, 0x80, 10)),
             (102, kind(0, 0x80, 10)),
             (200, kind(602, 0x80, 20)),
+            (103, kind(603, 0x80, 11)),
         ]);
-        let categories = HashMap::from([(10, kind(610, 0, 1)), (20, kind(620, 0, 2))]);
+        let categories = HashMap::from([(10, kind(610, 0, 1)), (11, kind(0, 0, 1)), (20, kind(620, 0, 2))]);
         let families = HashMap::from([(1, kind(630, 0, 0)), (2, kind(631, 0, 0))]);
         let mut d = ItemData::from_rows(&rows, types, categories, families, HashMap::new());
         for (id, s) in [
@@ -272,9 +276,11 @@ mod browse {
             (506, "Bound"),
             (507, "Expiring"),
             (509, "Hidden"),
+            (511, "Zapper"),
             (600, "Ores"),
             (601, "Swords"),
             (602, "Shields"),
+            (603, "Attachments"),
             (610, "Weapons"),
             (620, "Armour"),
             (630, "Gear"),
@@ -312,11 +318,12 @@ mod browse {
             v
         };
         assert_eq!(pick(commodity), [1, 2, 3]);
-        assert_eq!(pick(auctionable), [4, 5, 8, 9]);
+        assert_eq!(pick(auctionable), [4, 5, 8, 9, 11]);
         let tree = BrowseTree::build(&d, auctionable);
         // 8 has no name; 9's type has none, so it is listed but under no category.
-        assert_eq!(tree.items, [9, 5, 4]);
+        assert_eq!(tree.items, [9, 5, 4, 11]);
         assert_eq!(tree.category_types[&10], [101]);
+        assert_eq!(tree.family_categories[&1], [11, 10]);
         assert_eq!(tree.families, [2, 1]);
     }
 
