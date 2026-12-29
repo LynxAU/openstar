@@ -13,7 +13,7 @@ date: 2026-11-19
 
 # 0x0362 QuestPeriodicReset (S2C)
 
-Advances the periodic quest reset stamp (`DAT_140c65938`) and clears completed periodic quests for the reset cadences in `periods` `[code]`.
+Advances the periodic quest reset stamp (`DAT_140c65938`), which seeds the periodic quest pools, and re-rolls them for the reset cadences in `periods` (`rules/quests.md` §1.3.4) `[code]`.
 
 **Where in the flow:** in world — when a daily/weekly/periodic quest reset occurs while the player is online `[code]`.
 
@@ -30,7 +30,7 @@ the field's offset in the client's in-memory struct, which is how the codec addr
 
 ## Behaviour
 
-- Updates `DAT_140c65938`, resets periodic quest completion counters in `FUN_140489aa0`, and fires Apollo event `QuestPeriodicReset(b1, b2, b4, b8)` (`"bbbb"`) `[code]`.
+- Updates `DAT_140c65938`, re-rolls the periodic quest pools in `FUN_140489aa0`, and fires Apollo event `QuestPeriodicReset(b1, b2, b4, b8)` (`"bbbb"`) `[code]`.
 
 ## Evidence
 
