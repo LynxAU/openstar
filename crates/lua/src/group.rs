@@ -381,6 +381,15 @@ impl Units {
         self.groups.borrow()
     }
 
+    /// What `$?p` in a text asks: 0 in a group, 1 in an instance group (`InInstance`), 2 in none.
+    pub(crate) fn group_choice(&self) -> usize {
+        match &self.groups().primary {
+            Some(g) if g.flags & FLAG_OPEN_WORLD != 0 => 0,
+            Some(_) => 1,
+            None => 2,
+        }
+    }
+
     /// 0x0427 (`FUN_140602320`): the new group (module docs). `Group_Join` fires when it became the primary.
     pub(crate) fn group_joined(&self, m: &GroupJoined) {
         let info = &m.group;
@@ -1008,13 +1017,13 @@ fn invite_row(lua: &Lua, u: &Units, inv: &Invite, n: usize) -> mlua::Result<Opti
 }
 
 /// `FUN_1406019a0` (accept, with the role mask) / `FUN_140601a50` (decline): false without an invite (group id 0);
-/// else 0x041A, `HideInstanceGameModeDialog` and `Group_AcceptInvite`, or `Group_DeclineInvite`, and the invite is
+/// else 0x041A, `HideInstanceGameModeDialog(true)` and `Group_AcceptInvite`, or `Group_DeclineInvite`, and the invite is
 /// forgotten (`FUN_1406070a0`).
 fn answer_invite(u: &Units, accept: bool, roles: u32) -> bool {
     let Some(group_id) = u.groups().invite.as_ref().map(|i| i.group_id).filter(|&id| id != 0) else { return false };
     u.push_request(ClientRequest::GroupInviteResponse(GroupInviteResponse { group_id, accept, roles }));
     if accept {
-        u.fire("HideInstanceGameModeDialog", Vec::new());
+        u.fire("HideInstanceGameModeDialog", vec![EventArg::Bool(true)]);
         u.fire("Group_AcceptInvite", Vec::new());
     } else {
         u.fire("Group_DeclineInvite", Vec::new());
