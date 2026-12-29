@@ -245,7 +245,7 @@ mod tests {
             .into(),
             RealmNameLookupResponse { realm_id: 1, realm_name: "Entity".into() }.into(),
             FriendshipLocationsResponse { friendship_uuids: vec![7], world_zone_ids: vec![16] }.into(),
-            UnitSay { message: said(41909), unit_id: 1000, as_emote: false, bubble_only: false, bubble_seconds: 0.0 }.into(),
+            UnitSay { message: said(41909), unit_id: 1000, as_emote: false, bubble_only: false, bubble_range: 0.0 }.into(),
             StoryPanelById { message: said(1) }.into(),
             StoryPanelText { message: said(41912), sound_event_id: 0, window_type: 6, duration_ms: 3000, style: 0 }.into(),
             CountdownTimer { active: true, reason_or_value: 0 }.into(),

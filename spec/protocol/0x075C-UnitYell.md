@@ -23,7 +23,7 @@ Makes a unit (or fallback `Creature2.tbl` speaker when `unit_id` is not locally 
 | 0 | struct | LocalizedMessage | `message` | speech line and arguments (`+0x00..+0x17`, `FUN_140080f80`; see [LocalizedMessage](_STRUCTS.md#localizedmessage)) `[code]` |
 | 1 | 32 | u32 | `unit_id` | yelling world unit ID (`+0x18`) `[code]` |
 | 2 | 18 | bits | `creature_id` | fallback `Creature2.tbl` row ID (`+0x1C`, `FUN_1404835c0` on `DAT_140c65918`) supplying the sender name when `unit_id` is not locally spawned `[code][table]` |
-| 3 | 32 | f32 | `bubble_seconds` | how far the bubble is seen from (`+0x20`, `FUN_14006c1c0`), not a time ([0x0753](0x0753-UnitSay.md)) `[code]` |
+| 3 | 32 | f32 | `bubble_range` | how far the bubble is seen from (`+0x20`, `FUN_14006c1c0`), not a time ([0x0753](0x0753-UnitSay.md)) `[code]` |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32 bits read with the
 32-bit primitive and used as an IEEE float; nested `struct`s are in `_STRUCTS.md`. Offsets in the `unknown_<hex>` names are

@@ -18,9 +18,17 @@
 //! by its text alone. It holds for 5000 ms at 20 characters and fewer up to 6000 ms at 120 and more, fades in and out for
 //! 500 ms each, and then the next one starts; with the list empty `UnitTextBubblesDestroyed(unit)` fires.
 //!
-//! **PROVISIONAL**: the bubbles are not drawn; `unit.npcTextBubbleEnabled` and `unit.playerTextBubbleEnabled` are not asked
-//! (where the client does is not read); `Unit:AddTextBubble` is taken to replace the bubbles there are, with the range left to
-//! the setting.
+//! `Unit:AddTextBubble` (`FUN_140658ec0`) leaves the range to the setting: a document replaces the bubbles there are
+//! (`FUN_1404760f0`, whose event has an empty text), a string goes to the end of the list. How long a document's bubble holds
+//! goes by the document (`FUN_140474d20`, not read); here it is that of an empty text.
+//!
+//! The client draws the bubbles itself; no stock window does. `FUN_140474bc0` makes a bubble a document of its own, one line of
+//! the text in the font of `world + 0x7b60` and a colour of the settings (`DAT_140c47680`), and the unit's model calls
+//! `FUN_140476a20` each frame it shows its attachment point 25 (`TEXT`). That function, which has the frame, the size and the
+//! place, is not read, so the bubbles are **not drawn yet**. The stock Nameplates hides a unit's nameplate for as long as its
+//! bubble is up, and PathExplorerContent its range finder, so until they are drawn ([`BUBBLES_DRAWN`]) a bubble is kept and
+//! timed ([`Units::text_bubble`]) but neither event fires and `HasTextBubble` is false: an NPC that talks keeps its name.
+//! `unit.npcTextBubbleEnabled` and `unit.playerTextBubbleEnabled` are not asked, as where the client does is not read either.
 //!
 //! ## Story panels
 //!
@@ -34,9 +42,9 @@
 //!
 //! 0x0100 CountdownTimer (`FUN_1403c0fd0`) starts a countdown of `GameFormula` 183's `dataint0` (10000 ms) or ends the one
 //! running. `CountdownTick(strMessage)` fires at the start (`FUN_1406077d0`) and each second after (`FUN_1406078a0`) until
-//! nothing is left, the last time at the end. **PROVISIONAL**: the two texts the timer can be given (`+0x04` while it runs,
-//! `+0x08` at its end) are taken to be unset, as the constructor leaves them, so that every tick is the number `FUN_140607990`
-//! prints, and that number (its argument and format `DAT_140b24364` are not read) to be the seconds left.
+//! nothing is left, the last time at the end. A tick is the text `+0x04`, or at the end `+0x08`; the constructor leaves both 0,
+//! and without a text it is the number `FUN_140607990` prints (`"%d"`, `DAT_140b24364`). **PROVISIONAL**: that nothing sets the
+//! two texts later (the message's handler is not read), and that the number is the seconds left.
 //!
 //! ## Prerequisites
 //!
@@ -92,20 +100,25 @@ pub struct SpeechTables {
     pub prerequisite_errors: HashMap<u32, String>,
 }
 
+/// Whether the speech bubbles are drawn, and so told of (module docs).
+const BUBBLES_DRAWN: bool = false;
+
 /// A speech bubble.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Bubble {
     /// `+0x00`: the clock it started at.
     started: u32,
-    /// `+0x08`: how many characters its text has.
-    length: usize,
+    /// `+0x04`: how far it is seen from, 0 for the setting's.
+    range: f32,
+    /// Its text (the client's document at `+0x20`), whose length is at `+0x08`.
+    text: String,
 }
 
 impl Bubble {
     /// How long it is up.
     fn lasts(&self) -> u32 {
         let [(few, short), (many, long)] = HOLD;
-        let t = ((self.length as f32 - few) / (many - few)).clamp(0.0, 1.0);
+        let t = ((self.text.encode_utf16().count() as f32 - few) / (many - few)).clamp(0.0, 1.0);
         (short + (long - short) * t) as u32 + 2 * FADE_MS
     }
 }
@@ -178,7 +191,7 @@ impl Units {
             if !m.bubble_only {
                 self.unit_line(NPC_SAY, m.unit_id, name, &text);
             }
-            self.add_text_bubble(m.unit_id, &text, true, m.bubble_seconds);
+            self.add_text_bubble(m.unit_id, &text, true, m.bubble_range);
         }
         self.speak(Speaker::Unit(m.unit_id), self.message_voice(&m.message));
     }
@@ -189,7 +202,7 @@ impl Units {
         match self.get(m.unit_id).map(|u| u.name.clone()) {
             Some(name) => {
                 self.unit_line(NPC_YELL, m.unit_id, name, &text);
-                self.add_text_bubble(m.unit_id, &text, true, m.bubble_seconds);
+                self.add_text_bubble(m.unit_id, &text, true, m.bubble_range);
                 self.speak(Speaker::Unit(m.unit_id), voice);
             }
             None => {
@@ -223,7 +236,10 @@ impl Units {
             if immediate {
                 list.clear();
             }
-            list.push_back(Bubble { started: self.clock(), length: text.encode_utf16().count() });
+            list.push_back(Bubble { started: self.clock(), range, text: text.to_string() });
+        }
+        if !BUBBLES_DRAWN {
+            return;
         }
         self.fire(
             "UnitTextBubbleCreate",
@@ -231,9 +247,14 @@ impl Units {
         );
     }
 
-    /// Whether a speech bubble is up over the unit (`unit + 0x1828`, `Unit:HasTextBubble`).
+    /// Whether a speech bubble is up over the unit (`unit + 0x1828`, `Unit:HasTextBubble`): false while none are drawn.
     pub fn has_text_bubble(&self, unit: u32) -> bool {
-        self.speech.borrow().bubbles.contains_key(&unit)
+        BUBBLES_DRAWN && self.speech.borrow().bubbles.contains_key(&unit)
+    }
+
+    /// The text of the bubble a unit is under, with how far it is seen from (0: the setting's 50 m).
+    pub fn text_bubble(&self, unit: u32) -> Option<(String, f32)> {
+        self.speech.borrow().bubbles.get(&unit)?.front().map(|b| (b.text.clone(), b.range))
     }
 
     /// The clock's step for the bubbles (`FUN_1404762c0`) and the countdown.
@@ -255,6 +276,9 @@ impl Units {
             }
             !list.is_empty()
         });
+        if !BUBBLES_DRAWN {
+            gone.clear();
+        }
         gone.sort_unstable();
         for unit in gone {
             self.fire("UnitTextBubblesDestroyed", vec![EventArg::Unit(unit)]);

@@ -2088,7 +2088,8 @@ impl UserData for LuaUnit {
             let is_doc = matches!(&bubble, Value::UserData(ud) if ud.is::<crate::window::XmlDoc>());
             let text = if is_doc { String::new() } else { crate::chat::check_string(lua, bubble, 2, "AddTextBubble")? };
             if let Some(u) = units(lua) {
-                u.add_text_bubble(this.0, &text, true, 0.0);
+                // A document replaces the bubbles there are, a text waits for its turn.
+                u.add_text_bubble(this.0, &text, is_doc, 0.0);
             }
             Ok(())
         });

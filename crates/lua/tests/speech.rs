@@ -77,23 +77,26 @@ fn events(units: &Units) -> Vec<String> {
 
 #[test]
 fn a_unit_says_its_line_under_a_bubble() {
+    // The bubbles are not drawn, so nothing tells the addons of one: Nameplates would hide the unit's name for it.
     let units = units();
     units.set_clock(1000);
     let say = |unit_id, as_emote, bubble_only| {
-        AnyMessage::UnitSay(UnitSay { message: message(1), unit_id, as_emote, bubble_only, bubble_seconds: 0.0 })
+        AnyMessage::UnitSay(UnitSay { message: message(1), unit_id, as_emote, bubble_only, bubble_range: 0.0 })
     };
     assert!(units.apply(&say(50, false, false)));
-    assert_eq!(events(&units), ["ChatMessage channel20,Bob: Hello there", "UnitTextBubbleCreate unit50,Hello there,true,0.0"]);
-    assert!(units.has_text_bubble(50));
+    assert_eq!(events(&units), ["ChatMessage channel20,Bob: Hello there"]);
+    assert_eq!(units.text_bubble(50), Some(("Hello there".to_string(), 0.0)));
+    assert!(!units.has_text_bubble(50));
     // Eleven characters: 5000 ms and the two fades.
     units.set_clock(6999);
-    assert_eq!(events(&units), Vec::<String>::new());
+    assert!(units.text_bubble(50).is_some());
     units.set_clock(7000);
-    assert_eq!(events(&units), ["UnitTextBubblesDestroyed unit50"]);
-    assert!(!units.has_text_bubble(50));
+    assert_eq!(units.text_bubble(50), None);
+    assert_eq!(events(&units), Vec::<String>::new());
 
     units.apply(&say(50, false, true));
-    assert_eq!(events(&units), ["UnitTextBubbleCreate unit50,Hello there,true,0.0"]);
+    assert_eq!(events(&units), Vec::<String>::new());
+    assert!(units.text_bubble(50).is_some());
     units.apply(&say(50, true, false));
     assert_eq!(events(&units), ["ChatMessage channel8,Bob: Hello there"]);
     // A unit the client does not have says nothing.
@@ -104,11 +107,13 @@ fn a_unit_says_its_line_under_a_bubble() {
 #[test]
 fn a_yell_from_out_of_sight_has_no_bubble() {
     let units = units();
-    let yell = |unit_id| AnyMessage::UnitYell(UnitYell { message: message(1), unit_id, creature_id: 0, bubble_seconds: 30.0 });
+    let yell = |unit_id| AnyMessage::UnitYell(UnitYell { message: message(1), unit_id, creature_id: 0, bubble_range: 30.0 });
     units.apply(&yell(50));
-    assert_eq!(events(&units), ["ChatMessage channel21,Bob: Hello there", "UnitTextBubbleCreate unit50,Hello there,true,30.0"]);
+    assert_eq!(events(&units), ["ChatMessage channel21,Bob: Hello there"]);
+    assert_eq!(units.text_bubble(50), Some(("Hello there".to_string(), 30.0)));
     units.apply(&yell(99));
     assert_eq!(events(&units), ["ChatMessage channel21,: Hello there"]);
+    assert_eq!(units.text_bubble(99), None);
 }
 
 #[test]
