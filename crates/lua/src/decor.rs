@@ -49,6 +49,8 @@
 //!   the world's origin, far from the plot, before there is one (`spec/rules/housing.md` section 4.2). There is no such cursor
 //!   here, and from the origin no small move leads to a place that is allowed. With the player off the residence it stands at
 //!   the residence's own origin and is not valid until it is moved.
+//!   **To undo**: this stands only until the housing cursor is built (mouse placement of decor); start the preview at the
+//!   cursor then, as the client does, and take this deviation out here and in `docs/LUA_API.md`.
 //! - A place below `GameFormula` 1099 `datafloat01` is not good. The zone of the ground under a decor, the box about the arrival point and the plugs that allow no
 //!   decor (`FUN_1404c3730`) are not checked.
 //! - `Translate` and `Rotate` go along the decor's own axes in the `Local` control mode, else the residence's; a scale is
