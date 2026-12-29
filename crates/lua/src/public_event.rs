@@ -298,7 +298,8 @@ impl Units {
         self.public_events().get(&id).is_some_and(|e| e.result.is_none())
     }
 
-    /// 0x0112 (`FUN_1405f2ae0`): joins the event, unless the player is in it already; `PublicEventStart`, and
+    /// 0x0112 (`FUN_1405f2ae0`): joins the event, unless the player is in it already; `PublicEventLocationAdded` for each of
+    /// its locations (seen before the start in the real client on 2026-12-29), `PublicEventStart`, and
     /// `PublicEventObjectiveJoinedMessage` for an active objective with a banner.
     pub(crate) fn public_event_join(&self, m: &PublicEventJoin) {
         let id = u32::from(m.public_event_id);
@@ -319,6 +320,9 @@ impl Units {
         self.public_events.borrow_mut().insert(id, state);
         for o in &m.objectives {
             self.set_public_event_objective(o);
+        }
+        for _ in &m.location_ids {
+            self.fire("PublicEventLocationAdded", vec![EventArg::PublicEvent(id)]);
         }
         self.fire("PublicEventStart", vec![EventArg::PublicEvent(id)]);
         for o in &m.objectives {
@@ -737,6 +741,8 @@ impl Units {
             e.stats = stats.clone();
             e.team
         };
+        // `FUN_1405f3b60`, as for 0x0137.
+        self.fire("PublicEventStatsUpdate", vec![EventArg::PublicEvent(id)]);
         if team == 0 {
             return;
         }
@@ -749,7 +755,7 @@ impl Units {
         });
         let thresholds = m.reward_thresholds.iter().map(|&t| EventArg::Int(t.into()));
         let t = EventArg::Table(vec![
-            ("arPersonalStats", self.my_stats_table(id, &stats)),
+            ("arPersonalStats", self.my_stats_table(id, &stats, "strName")),
             teams,
             participants,
             ("arObjectives", EventArg::List(objectives.collect())),
