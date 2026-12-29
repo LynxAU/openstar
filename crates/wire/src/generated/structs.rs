@@ -6496,7 +6496,7 @@ pub struct SpellPositionA {
     pub yaw: f32,
     /// passed as the last argument of FUN_140543630 (visual start)
     /// Wire: 32 bits.
-    pub unknown_18: u32,
+    pub platform_unit_id: u32,
 }
 
 impl Wire for SpellPositionA {
@@ -6507,7 +6507,7 @@ impl Wire for SpellPositionA {
         w.put(self.flags as u64, 8);
         self.position.encode(w)?;
         w.write_f32(self.yaw);
-        w.put(self.unknown_18 as u64, 32);
+        w.put(self.platform_unit_id as u64, 32);
         Ok(())
     }
 
@@ -6516,8 +6516,8 @@ impl Wire for SpellPositionA {
         let f_flags = r.read_bits(8)? as u8;
         let f_position = Vector3::decode(r)?;
         let f_yaw = r.read_f32()?;
-        let f_unknown_18 = r.read_bits(32)? as u32;
-        Ok(Self { unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, unknown_18: f_unknown_18 })
+        let f_platform_unit_id = r.read_bits(32)? as u32;
+        Ok(Self { unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, platform_unit_id: f_platform_unit_id })
     }
 }
 
@@ -6537,7 +6537,7 @@ pub struct SpellPositionB {
     pub position: Vector3,
     pub yaw: f32,
     /// Wire: 32 bits.
-    pub unknown_1c: u32,
+    pub platform_unit_id: u32,
 }
 
 impl Wire for SpellPositionB {
@@ -6549,7 +6549,7 @@ impl Wire for SpellPositionB {
         w.put(self.flags as u64, 8);
         self.position.encode(w)?;
         w.write_f32(self.yaw);
-        w.put(self.unknown_1c as u64, 32);
+        w.put(self.platform_unit_id as u64, 32);
         Ok(())
     }
 
@@ -6559,8 +6559,8 @@ impl Wire for SpellPositionB {
         let f_flags = r.read_bits(8)? as u8;
         let f_position = Vector3::decode(r)?;
         let f_yaw = r.read_f32()?;
-        let f_unknown_1c = r.read_bits(32)? as u32;
-        Ok(Self { key: f_key, unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, unknown_1c: f_unknown_1c })
+        let f_platform_unit_id = r.read_bits(32)? as u32;
+        Ok(Self { key: f_key, unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, platform_unit_id: f_platform_unit_id })
     }
 }
 

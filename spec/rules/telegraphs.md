@@ -227,7 +227,7 @@ In Stormtalon's Lair, **Blade-Wind the Invoker** casts *Thunder Cross* (`Spell4 
 
 **Server-only `telegraphDamageFlags` bits (`[unproven]`):** Beyond the client-tested bits (`0x40` & `0x100` server-only/hide in `FUN_140542d90`, `0x1000` `SpellPositionA`, `0x2000` phase-relative clock, `0x4000` `SpellPositionB`, `0x20000` freeze rotation on unit-attached telegraph, `0x40000` omit unit-list attachment, `0x80000`/`0x100000`/`0x200000`/`0x400000`/`0x1000000` interruptible/color styling in `FUN_140549e10`/`FUN_14054ae10`), remaining bits (such as `0x20` on `TD[1853]`) govern server-side hit evaluation or rendering shaders not branched on in `FUN_140546e60`.
 
-The trailing `SpellPositionA.unknown_18` (`+0x18`) and `SpellPositionB.unknown_1c` (`+0x1c`) are the unit the position is relative to, a platform, or 0 for a place in the world: the effect models put there move with it ([spell-animation.md](spell-animation.md) §6.1) `[code]`. A telegraph keeps it at `tel + 0x7c`.
+The trailing `SpellPositionA.platform_unit_id` (`+0x18`) and `SpellPositionB.platform_unit_id` (`+0x1c`) are the unit the position is relative to, a platform, or 0 for a place in the world: the effect models put there move with it ([spell-animation.md](spell-animation.md) §6.1) `[code]`. A telegraph keeps it at `tel + 0x7c`.
 
 ---
 

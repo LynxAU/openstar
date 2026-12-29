@@ -200,7 +200,7 @@ fn placed_by(all: &TelegraphPlaces, cast: u32) -> Vec<TelegraphPlace> {
 
 impl From<&SpellPositionA> for Recorded {
     fn from(p: &SpellPositionA) -> Recorded {
-        Recorded { at: Vec3::new(p.position.x, p.position.y, p.position.z), yaw: p.yaw, platform: p.unknown_18 }
+        Recorded { at: Vec3::new(p.position.x, p.position.y, p.position.z), yaw: p.yaw, platform: p.platform_unit_id }
     }
 }
 
