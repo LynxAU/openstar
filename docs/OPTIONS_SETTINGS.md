@@ -111,9 +111,8 @@ What the binary showed, and where it is built:
   how the texture is read outside 0..1 (`spec/rules/spell-animation.md` §5.1). A change
   rewrites those bindings once the frames in flight finish.
 - **Largest texture mip.** `lod.textureLodMin` is how many of the largest mips the world's textures are made without
-  (`spec/rules/textures.md` §4). The client picks it by the machine when it first starts, which is not ported
-  (`lod.defaults` below): while nobody has set it, it counts as 0 and not as its default 1. A change holds for textures
-  read after it, where the client reads its textures again.
+  (`spec/rules/textures.md` §4). The first start picks it by the machine (the quality preset below). A change holds
+  for textures read after it, where the client reads its textures again.
 - **Render scale.** `lod.renderTargetScale` (the Render Scale list: 1, 0.75, 0.5) sizes the scene target, its depth
   buffer and the post chain against the window. A last copy stretches the graded and smoothed frame over the window, and
   the UI stays at full size.
@@ -142,8 +141,26 @@ What the binary showed, and where it is built:
   - `lod.fogMapSize` is the side, 32 to 128 texels, of the picture of the fog's colours the client draws each frame
     (`spec/rules/fog.md` §2). We work the colour out at each pixel instead, which no eye tells apart (§7 there has the
     measured differences), so the option has no visible effect.
-  - `lod.defaults`, the quality preset, is chosen by `FUN_140017250` from the machine's cores, memory and GPU, which
-    then sets the LOD variables. It is not ported ([#660](https://github.com/TheResinger/openstar/issues/660)).
+
+**The quality preset (`crates/client/src/graphics_preset.rs`).** As the window opens, `lod.defaults` and the variables
+of its preset are set where nobody has set them, so a settings file's values stand and the next save writes the rest to
+`User.ini`. The level, 0 to 2, comes from the Windows version, the processors, the memory, the address space and the
+card's memory (`spec/rules/textures.md` §4):
+
+| Variable | 0 | 1 | 2 |
+|----------|---|---|---|
+| `lod.viewDistance` | 256 | 640 | 1024 |
+| `lod.farFogDistance` | 1024 | 1536 | 2048 |
+| `lod.clutterDistance` | 32 | 64 | 64 |
+| `lod.textureLodMin` | 2 | 1 | 0 |
+| `lod.shadowMapSize` | 1024 | 2048 | 4096 |
+
+A run that compares pictures or times should set these in its settings folder, or it gets the machine's. The headless
+mode has no graphics card to ask and picks none.
+
+- **PROVISIONAL.** Setting each unset variable is our reading of "first start": what the client takes for one is not
+  read. The card's memory is the Vulkan device's largest device-local heap. The Windows assessment is not asked for,
+  and the variables the client sets beyond these are not read.
 
 **Others.**
 - **Telegraphs.** `spell.*TelegraphDisplay`, `spell.telegraphColorSet`, the fill and outline opacities of each set

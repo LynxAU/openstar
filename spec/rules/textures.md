@@ -103,10 +103,36 @@ the picture's edge.
 world is had from. The scene hands it on with `lod.texLodBias` (`+0xA4`) as the first two of three numbers, the third being how
 many metres a pixel covers (§5): to models, to the land's layers (`FUN_14037d540`) and to figures (§6).
 
-When it first starts the client picks it with the other `lod` variables by the machine (`FUN_140017250`): 0 at the highest
-of the three presets, 1 at the middle and 2 at the lowest. The highest needs more than 4 processors, more than 8 GiB of memory
-with more than 4 free, more than 1 GiB on the graphics card, and 7 or more of the system's own score for graphics where it has
-one.
+When it first starts the client picks it with other `lod` variables by the machine (`FUN_140017250`), by a level of 0
+(lowest) to 2 that indexes three presets (`0x140c3b108`, `0x140c3b078`, `0x140c3af68`):
+
+| Level | `lod.viewDistance` | `lod.farFogDistance` | `lod.clutterDistance` | `lod.textureLodMin` | `lod.shadowMapSize` |
+|-------|--------------------|----------------------|-----------------------|---------------------|---------------------|
+| 0 | 256 | 1024 | 32 | 2 | 1024 |
+| 1 | 640 | 1536 | 64 | 1 | 2048 |
+| 2 | 1024 | 2048 | 64 | 0 | 4096 |
+
+The level starts from the Windows version, and each later test can only lower it (`0x140017285`..`0x1400174ab`). The
+comparisons are unsigned.
+
+1. **Windows version** (`FUN_140193b70`, `VerifyVersionInfoW` on major, minor and service pack, `>=`;
+   `0x140017285`..`0x1400172ff`): below 6.0 is 0, 6.0 below 6.1 is 1, from 6.1 on 2.
+2. **Processors** (`GetSystemInfo`, `dwNumberOfProcessors`; `0x14001730c`..`0x140017323`): 2 or fewer caps it at 0, 4 or
+   fewer at 1.
+3. **Memory** (`GlobalMemoryStatusEx`; `0x140017340`..`0x140017388`): `ullTotalPhys <= 4 GiB` or
+   `ullTotalVirtual <= 2 GiB` caps it at 0. Else it is capped at 1 unless `ullTotalPhys > 8 GiB` and
+   `ullTotalVirtual > 4 GiB`. The second value is the address space (the struct's `+0x28`), not the free memory.
+4. **Video memory** (the renderer at `0x140c65670`, vtable `+0x2c8`, the returned struct's 64 bits at `+0x48`;
+   `0x14001738b`..`0x1400173c4`): 512 MiB or less caps it at 0, 1 GiB or less at 1. That this is the card's dedicated
+   memory is a reading.
+5. **The system assessment**, only while the level is above 0 (`0x1400173c8`..`0x140017482`): through COM
+   (`CoCreateInstance`, then vtable `+0x40`, `+0x40`, `+0x50` on what each returns; by the WinSAT interfaces' layout
+   `get_Info`, `get_AssessmentState` and `get_SystemRating`, names read from those offsets). If every call succeeds and
+   the state is 1 or 2, a rating below 4.0 (`0x140b79fe8`) caps it at 0 and below 7.0 (`0x140b7a01c`) at 1. It is the
+   overall system rating, not a graphics score. A failed call or another state changes nothing.
+
+The level is also written to a console variable, `lod.defaults` (from `0x1400174ab`). The function sets further variables
+there, which were not read.
 
 ## 5. The mip had at a distance
 
@@ -157,8 +183,11 @@ and the metres a pixel covers, `near.rs` §7.
 
 - A texture has all its mips from `lod.textureLodMin` on, whatever its distance: §5 is not done. `openstar --texture-memory`
   says what it would save.
-- `lod.textureLodMin` counts as 0 while nobody has set it, as the choice of §4 is not ported. A change holds for textures read
-  after it.
+- A change of `lod.textureLodMin` holds for textures read after it.
+- `graphics_preset.rs` ports the choice of §4. It sets each of the variables nobody has set; **PROVISIONAL**, as what the
+  client takes for a first start was not read. **PROVISIONAL**: the card's memory is the Vulkan device's largest
+  device-local heap. **PROVISIONAL**: the system assessment is not asked for (deprecated, and absent on current Windows,
+  where the client's call would fail and change nothing). The Windows version is taken as 10, which Rust needs.
 - `lod.texLodBias` is the samplers' bias, not the loader's.
 - **PROVISIONAL**: 16-bit and L8 textures go up as RGBA8; an L8 one is grey, where the client's reads `(l, 0, 0, 1)`.
 - **PROVISIONAL**: the skies' models follow `lod.textureLodMin` too. Whether the client's do was not read.

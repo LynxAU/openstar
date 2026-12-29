@@ -29,6 +29,7 @@ mod forced_move;
 mod frame_profile;
 mod gpu_memory;
 mod graphics;
+mod graphics_preset;
 mod headless;
 mod headless_emotes;
 mod highlight;
@@ -1611,7 +1612,15 @@ impl ApplicationHandler for App {
         video.restore_window(&window);
         self.lua.set_display_modes(video::display_modes(window.current_monitor().or(monitor).as_ref()));
 
-        let mut gfx = match GfxContext::new(&window, video.settings.vsync, graphics::GraphicsSettings::read(self.lua.cvars())) {
+        // The graphics settings need the card's memory, for the preset of a first start.
+        let cvars = self.lua.cvars();
+        let graphics = |video_memory| {
+            if let Some(machine) = graphics_preset::Machine::here(video_memory) {
+                graphics_preset::apply(cvars, graphics_preset::level(&machine));
+            }
+            graphics::GraphicsSettings::read(cvars)
+        };
+        let mut gfx = match GfxContext::new(&window, video.settings.vsync, graphics) {
             Ok(g) => g,
             Err(e) => {
                 log::error!("Vulkan init failed: {e:#}");

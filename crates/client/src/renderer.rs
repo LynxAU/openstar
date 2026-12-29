@@ -155,7 +155,7 @@ impl Memory {
 }
 
 impl GfxContext {
-    pub fn new(window: &Window, vsync: bool, graphics: GraphicsSettings) -> Result<Self> {
+    pub fn new(window: &Window, vsync: bool, graphics: impl FnOnce(u64) -> GraphicsSettings) -> Result<Self> {
         let entry = unsafe { ash::Entry::load().context("load Vulkan loader")? };
 
         // ---- Instance -------------------------------------------------
@@ -187,6 +187,9 @@ impl GfxContext {
         // ---- Physical device + queue family ---------------------------
         let (physical_device, queue_family_index) =
             pick_physical_device(&instance, &surface_loader, surface)?;
+        // **PROVISIONAL**: the card's memory is taken as the device's largest heap of its own, which on a GPU that
+        // shares the machine's memory is a part of that.
+        let graphics = graphics(Memory::of(&instance, physical_device, false).size);
 
         // ---- Logical device (enable dynamic rendering) ----------------
         let queue_priorities = [1.0f32];
