@@ -15,7 +15,7 @@ use openstar_lua::openstar_wire::{
 };
 use openstar_lua::wall_clock::{CivilTime, WallClock};
 use openstar_lua::{
-    ClientRequest, EventArg, GameInfo, GameLib, Item2Row, ItemData, LuaRuntime, MailSystemLib, MoneyLib, UnitState, Units,
+    ClientRequest, EventArg, GameInfo, GameLib, Item2Row, ItemData, ItemKindRow, LuaRuntime, MailSystemLib, MoneyLib, UnitState, Units,
 };
 
 const NOW: u64 = 134_419_842_050_000_000;
@@ -101,7 +101,9 @@ impl Setup {
         rt.attach_ui(Rc::clone(&tree), Rc::clone(&res), Rc::new(Files));
         rt.attach_units(Rc::clone(&units));
         let rows: Vec<Item2Row> = [7, 8].into_iter().map(|id| Item2Row { id, ..Item2Row::default() }).collect();
-        rt.attach_items(Rc::new(ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())));
+        // Of a kind that does not bind by itself.
+        let kinds = HashMap::from([(0, ItemKindRow { flags: 0x80, ..Default::default() })]);
+        rt.attach_items(Rc::new(ItemData::from_rows(&rows, kinds, HashMap::new(), HashMap::new(), HashMap::new())));
         let info = GameInfo::default();
         *info.character_names.borrow_mut() = vec!["Tess".into(), "Durek".into()];
         rt.register(GameLib::new(Rc::new(info))).unwrap();
@@ -180,6 +182,10 @@ fn a_mail_with_items() {
     refused(158);
     let entry = RewardPropertyEntry { property_id: 14, value_type: 1, value: 1, ..Default::default() };
     s.units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![entry] }));
+    // What the addon asks before it attaches one: neither bound nor kept from trade.
+    s.add(902, 5, 1);
+    let of = |place: &str| s.eval(&format!("return MailSystemLib.GetItemFromInventoryId({place}):IsAlwaysTradeable()"));
+    assert_eq!([of("0x103"), of("0x104"), of("0x105")], ["Boolean(true)", "Boolean(false)", "Boolean(false)"]);
     // No mailbox near.
     assert!(to("Someone", "0x103").0.is_empty());
     refused(65);

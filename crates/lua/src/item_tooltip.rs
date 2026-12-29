@@ -718,10 +718,10 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
         }
         Ok(Some(list))
     });
-    // 0x14041cad0: nil for anything but one of the player's items. PROVISIONAL: the trade checks it makes were not
-    // traced; an item is taken to be tradeable while it is neither bound nor marked as not for trade.
+    // 0x14041cad0 -> FUN_14056a2b0: nil for anything but one of the player's items.
     m.add_function("IsAlwaysTradeable", |lua, this: Value| {
-        Ok(instance_of(lua, &this).map(|i| i.flags & 0x81 == 0))
+        let Some((u, i)) = units(lua).zip(instance_of(lua, &this)) else { return Ok(None) };
+        Ok(data(lua).items.get(&i.item_id).map(|def| u.is_tradeable(def, &i)))
     });
     // 0x140419cb0.
     m.add_function("IsAccountTradeable", |lua, this: Value| {

@@ -1491,7 +1491,7 @@ fn account_item_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opensta
     use openstar_lua::{AccountItemRow, AccountItemTables, EntitlementRow};
     let mut out = AccountItemTables::default();
     if let Some(t) = table(fs, ACCOUNT_ITEM) {
-        if let Some([id, flags, item, ent, count, scope, event, currency, amount, icon, prereq, cooldown, display, needs]) = columns(
+        if let Some([id, flags, item, ent, count, scope, event, currency, amount, icon, prereq, cooldown, display, needs, unlocks]) = columns(
             &t,
             ACCOUNT_ITEM,
             [
@@ -1509,6 +1509,7 @@ fn account_item_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opensta
                 "accountItemCooldownGroupId",
                 "storeDisplayInfoId",
                 "entitlementIdPurchase",
+                "genericUnlockSetId",
             ],
         ) {
             out.items = (0..t.row_count)
@@ -1527,6 +1528,7 @@ fn account_item_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opensta
                         cooldown_group: t.u32(r, cooldown),
                         store_display: t.u32(r, display),
                         purchase_entitlement: t.u32(r, needs),
+                        unlock_set: t.u32(r, unlocks),
                     };
                     (t.u32(r, id), row)
                 })

@@ -53,6 +53,8 @@ pub struct AccountItemRow {
     pub store_display: u32,
     /// `entitlementIdPurchase` (`+0x4c`): what the account must hold to buy it, 0 for nothing.
     pub purchase_entitlement: u32,
+    /// `genericUnlockSetId` (`+0x50`): what it unlocks for good, 0 for nothing.
+    pub unlock_set: u32,
 }
 
 /// An `Entitlement.tbl` row, its texts resolved.

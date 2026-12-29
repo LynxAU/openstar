@@ -59,6 +59,8 @@ const NOT_RETURNABLE: u32 = 0x08;
 const NO_EXPIRY: u32 = 0x20;
 const GIFT: u32 = 0x40;
 
+/// The most attachments a mail shows (`FUN_1406b33f0`).
+const MOST_ATTACHMENTS: usize = 10;
 /// `FILETIME` ticks in a day (`FUN_1401e82f0`).
 const DAY_TICKS: f64 = 864_000_000_000.0;
 /// `Money.CodeEnumCurrencyType`s a gift may be in; any other is credits (`FUN_1406b33f0`).
@@ -133,10 +135,8 @@ impl Default for Inbox {
 
 /// The mail system's rate limit as `CWorld::CWorld` (`FUN_1403e1400`, `0x1403e1c2a..0x1403e1c84`) sets it up at
 /// `clock` (`spec/protocol/_MAIL.md` §3.1): the window starts 51000 ms back (`+0x08`), no requests in it (`+0x0c`),
-/// a new window after 51000 ms (`+0x10`), at most 51 requests (`+0x14`) per 1000 ms window (`+0x18`).
-///
-/// **PROVISIONAL:** the check is taken to be the one the reward rotation manager's limit of the same five-field layout
-/// runs ([`SendLimit::allow`], `FUN_140636ba0`); `FUN_14062b0b0`'s own check is not traced separately.
+/// a new window after 51000 ms (`+0x10`), at most 51 requests (`+0x14`) per 1000 ms window (`+0x18`). The check in
+/// `FUN_14062a5f0` is [`SendLimit::allow`]'s.
 pub fn mail_limit(clock: u32) -> SendLimit {
     SendLimit { start: clock.wrapping_sub(51_000), count: 0, reset_ms: 51_000, max: 51, window_ms: 1_000 }
 }
@@ -416,16 +416,11 @@ impl Units {
     }
 
     /// `FUN_14062a340` -> `FUN_140629c20`, `FUN_140430650`: puts the mails with a new id in the inbox. `AvailableMail`
-    /// fires with every id of the message, and for a new mail `AlertMailInfo` with the unread mail that came last.
-    ///
-    /// **PROVISIONAL:** the ids are those of the message, a mail already here among them; whether `FUN_14062a340` leaves
-    /// those out is not read.
+    /// fires with those ids when there are any, and for a new mail `AlertMailInfo` with the unread mail that came last.
     fn mails_arrived(&self, mails: &[MailEntry], is_new: bool) {
-        if mails.is_empty() {
-            return;
-        }
         let now = self.utc_now();
         let mut alerts = Vec::new();
+        let mut added = Vec::new();
         let last_unread = {
             let mut inbox = self.mail.borrow_mut();
             for mail in mails {
@@ -433,6 +428,7 @@ impl Units {
                 // FUN_1401e82f0.
                 let deadline = now.map(|now| now.wrapping_add_signed((f64::from(mail.expiry_days) * DAY_TICKS) as i64));
                 inbox.mails.insert(at, Mail { entry: mail.clone(), deadline });
+                added.push(EventArg::Str(mail.mail_id.to_string()));
                 if mail.flags & READ == 0 {
                     inbox.last_unread = mail.mail_id;
                 }
@@ -446,8 +442,10 @@ impl Units {
         for id in alerts {
             self.item_deprecation_alert(id);
         }
-        let ids = mails.iter().map(|m| EventArg::Str(m.mail_id.to_string())).collect();
-        self.fire("AvailableMail", vec![EventArg::List(ids), EventArg::Bool(is_new)]);
+        if added.is_empty() {
+            return;
+        }
+        self.fire("AvailableMail", vec![EventArg::List(added), EventArg::Bool(is_new)]);
         if is_new && self.mail.borrow().mail(last_unread).is_some() {
             self.fire("AlertMailInfo", vec![EventArg::MailInfo(last_unread)]);
         }
@@ -467,7 +465,7 @@ impl Units {
 
     /// The name of a mail's sender (`FUN_1403f82f0` with the callback `FUN_14062a080`): a character the client does not
     /// know is asked for with 0x0597, once, and the mail is remembered for the answer.
-    fn sender_name(&self, mail_id: u64, who: &openstar_wire::ChatCharacterIdentity) -> Option<String> {
+    pub(crate) fn sender_name(&self, mail_id: u64, who: &openstar_wire::ChatCharacterIdentity) -> Option<String> {
         let key = (who.realm_id, who.character_id);
         if let Some(name) = self.known_name(key) {
             return Some(name);
@@ -572,11 +570,11 @@ impl UserData for LuaMail {
 /// `FUN_1406b33f0`: a mail as the addons read it, `None` for one that is gone (`spec/protocol/_MAIL.md` §3.3).
 ///
 /// The sender is the character's name, else the creature's, else "Unknown"; the subject and the body are the mail's own
-/// or the texts it names. A mail with no body text of its own has the same string as `strBodyAML`.
+/// or the texts it names. Only a mail whose body is a text has `strBodyAML`: the same string, in a `Doc` when the text took
+/// arguments out of the mail's own body ([`crate::mail_text`]). `fDeliveryTime` is always 0.
 ///
-/// **PROVISIONAL:** the arguments a text's `body` gives (`FUN_1406b1300`, by `body_template`: the auction house's and
-/// the store's mails) are left out of the text; an attachment's item is its `Item2` row, without what this one was
-/// given (its random stats, runes, dyes and schematic).
+/// **PROVISIONAL:** an attachment's item is its `Item2` row, without what this one was given (its random stats, runes, dyes
+/// and schematic), which our item data has no room for.
 pub(crate) fn message_info(lua: &Lua, id: u64) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua) else { return Ok(None) };
     let Some(mail) = u.inbox().mail(id).cloned() else { return Ok(None) };
@@ -589,21 +587,27 @@ pub(crate) fn message_info(lua: &Lua, id: u64) -> mlua::Result<Option<Table>> {
         0 => mail.subject.to_string_lossy(),
         text => u.dialog_text(text),
     };
-    let body = match mail.body_text_id {
-        0 => mail.body.to_string_lossy(),
+    let own = mail.body.to_string_lossy();
+    let (body, aml) = match mail.body_text_id {
+        0 => (own, None),
+        text if own.is_empty() => {
+            let body = u.format_text(&u.dialog_text(text), &[]);
+            (body.clone(), Some(body))
+        }
         text => {
-            if !mail.body.to_string_lossy().is_empty() {
-                log::debug!("mail {id}: the arguments of text {text} (template {}) are not read", mail.body_template);
-            }
-            u.format_text(&u.dialog_text(text), &[])
+            let body = crate::mail_text::template_body(lua, &u, id, mail.body_template, text, &own);
+            let aml = format!("<Doc><P>{body}</P></Doc>");
+            (body, Some(aml))
         }
     };
     let t = lua.create_table()?;
+    t.set("strId", id.to_string())?;
     t.set("eSenderType", mail.sender_type as i32)?;
     t.set("strSenderName", sender)?;
     t.set("strSubject", subject)?;
-    t.set("strBody", body.as_str())?;
-    t.set("strBodyAML", body.as_str())?;
+    t.set("strBody", body)?;
+    t.set("strBodyAML", aml)?;
+    t.set("fDeliveryTime", 0)?;
     let currency = if GIFT_CURRENCIES.contains(&mail.gift_currency_type) { mail.gift_currency_type } else { 1 };
     t.set("monGift", Money { amount: mail.gift_amount as i64, ..Money::new(currency.into()) })?;
     t.set("monCod", Money::credits(mail.cod_amount as i64))?;
@@ -615,7 +619,7 @@ pub(crate) fn message_info(lua: &Lua, id: u64) -> mlua::Result<Option<Table>> {
     t.set("bIsGift", mail.flags & GIFT != 0)?;
     let items = crate::item::data(lua);
     let attachments = lua.create_table()?;
-    for (slot, a) in mail.attachments.iter().enumerate().filter(|(_, a)| items.items.contains_key(&a.item_id)) {
+    for (slot, a) in mail.attachments.iter().take(MOST_ATTACHMENTS).enumerate().filter(|(_, a)| items.items.contains_key(&a.item_id)) {
         let row = lua.create_table()?;
         row.set("itemAttached", LuaItem::Data(a.item_id))?;
         row.set("nStackCount", a.stack_count)?;

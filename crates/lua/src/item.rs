@@ -943,15 +943,28 @@ impl Units {
     }
 
     /// `FUN_14056b030`: whether `i` can go to another player: the vtable `+0x68` test (`FUN_14056a2b0`) for nobody in
-    /// particular. The account needs the `Trading` property, and `TradeskillMatTrading` for a crafting material
-    /// (`FUN_1403a69b0`).
+    /// particular.
     pub(crate) fn is_tradeable(&self, def: &ItemDef, i: &ItemInstance) -> bool {
+        self.is_tradeable_to(def, i, false)
+    }
+
+    /// `FUN_14056a2b0` for a character who is not told, `own` when it is one of the account's. The account needs the
+    /// `Trading` property, and `TradeskillMatTrading` for a crafting material (`FUN_1403a69b0`); what is bound goes to
+    /// nobody but the account's own characters, and to them only with `Item2.flags` 0x40000 or the instance's 0x40.
+    ///
+    /// Told who (`Item:IsTradeableTo`, a trade), the client also lets a bound item of [`crate::bag_window`]'s
+    /// `soulbound_tradeable` go to those its record lists (`+0x128`) while its trade window runs (`FUN_14056b0a0`), and
+    /// keeps an unbound one to the player's realm; neither is asked here.
+    pub(crate) fn is_tradeable_to(&self, def: &ItemDef, i: &ItemInstance, own: bool) -> bool {
         use crate::reward_property::{TRADESKILL_MAT_TRADING, TRADING};
         let equipped_bag = i.location == EQUIPPED_LOCATION && (17..=20).contains(&i.slot);
-        self.reward_property_int(TRADING, 0) != 0
-            && !equipped_bag
-            && i.flags & 0x80 == 0
-            && !i.is_bound(def)
+        if self.reward_property_int(TRADING, 0) == 0 || equipped_bag || i.flags & 0x80 != 0 {
+            return false;
+        }
+        if own && (def.flags & 0x4_0000 != 0 || i.flags & 0x40 != 0) {
+            return true;
+        }
+        !i.is_bound(def)
             && (self.material_of(i.item_id) == 0 || self.reward_property_int(TRADESKILL_MAT_TRADING, 0) != 0)
     }
 

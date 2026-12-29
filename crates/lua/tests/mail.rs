@@ -470,7 +470,9 @@ mod messages {
     };
     use openstar_lua::ui_event::EventArg;
     use openstar_lua::wall_clock::{CivilTime, WallClock};
-    use openstar_lua::{ClientRequest, Item2Row, ItemData, MoneyLib, UnitState};
+    use openstar_lua::{
+        AccountItemRow, AccountItemTables, ClientRequest, EntitlementRow, Item2Row, ItemData, MoneyLib, UnitState,
+    };
 
     const NOW: u64 = 134_419_842_050_000_000;
 
@@ -495,6 +497,11 @@ mod messages {
                 0x6c => "Unknown",
                 500 => "Your reward",
                 501 => "Well done",
+                502 => "Sold $+(item): $(price), $(rake), $(total)",
+                503 => "$(gifter) sent $(purchase)",
+                504 => "Exchanged $(items)",
+                0xb399a => "$1n, $2n",
+                0xb8d6e => "$(existing), $(new)",
                 0x986c6 => "Subject: $1n Body: $2n",
                 _ => return None,
             };
@@ -502,6 +509,13 @@ mod messages {
         };
         let units = Units::new(Formulas::from_rows([]))
             .with_dialog_data(DialogData { text: Some(Arc::new(text)), ..DialogData::default() })
+            .with_account_item_tables(AccountItemTables {
+                items: HashMap::from([
+                    (30, AccountItemRow { item_id: 7, ..Default::default() }),
+                    (31, AccountItemRow { entitlement_id: 3, entitlement_count: 2, ..Default::default() }),
+                ]),
+                entitlements: HashMap::from([(3, EntitlementRow { name: "Slots".into(), ..Default::default() })]),
+            })
             .with_creature_names(HashMap::from([(77, "Quartermaster".to_owned())]));
         units.set_wall_clock(Arc::new(FixedClock));
         units.insert(1, UnitState { kind: 20, level: 10, ..Default::default() });
@@ -509,8 +523,10 @@ mod messages {
         let units = Rc::new(units);
         let mut rt = LuaRuntime::new().unwrap();
         rt.attach_units(Rc::clone(&units));
-        let rows: Vec<Item2Row> = [7, 8].into_iter().map(|id| Item2Row { id, ..Item2Row::default() }).collect();
-        rt.attach_items(Rc::new(ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())));
+        let rows: Vec<Item2Row> = [7, 8].into_iter().map(|id| Item2Row { id, name_text: id, ..Item2Row::default() }).collect();
+        let mut items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+        items.texts = HashMap::from([(7, "Hat{p:Hats}".to_owned()), (8, "Coat".to_owned())]);
+        rt.attach_items(Rc::new(items));
         rt.register(MailSystemLib).unwrap();
         rt.register(MoneyLib).unwrap();
         rt.eval("t", "MailSystemLib = require 'MailSystemLib' function M(i) return MailSystemLib.GetInbox()[i] end").unwrap();
@@ -577,6 +593,36 @@ mod messages {
     }
 
     #[test]
+    fn a_bodys_text_takes_its_numbers() {
+        let (rt, units) = setup();
+        let of = |mail_id, body_template, body_text_id, body: &str| MailEntry {
+            mail_id,
+            body_template,
+            body_text_id,
+            body: body.into(),
+            ..Default::default()
+        };
+        deliver(&units, false, vec![
+            of(5, 27, 502, "1:7:3:20:10"),
+            // Too few numbers: no arguments.
+            of(4, 27, 502, "1:7"),
+            of(3, 70, 504, "7:0:8"),
+            of(2, 95, 503, "42:1:30:31"),
+            of(1, 0, 0, "By hand"),
+        ]);
+        let body = |i: u32| eval(&rt, &format!("local t = M({i}):GetMessageInfo() return t.strBody, t.strBodyAML"));
+        let coins = |n: u32| eval(&rt, &format!("local m = require('Money').new() m:SetAmount({n}) return m:GetMoneyString()"));
+        let coins = |n: u32| coins(n).trim_start_matches("String(\"").trim_end_matches("\")").to_owned();
+        // The formatter keeps a count and its noun on one line.
+        let sold = format!("Sold 3\\u{{a0}}Hats: {}, {}, {}", coins(20), coins(10), coins(50));
+        assert_eq!(body(1), format!("String(\"{sold}\") String(\"<Doc><P>{sold}</P></Doc>\")"));
+        assert_eq!(body(2), "String(\"Sold : , , \") String(\"<Doc><P>Sold : , , </P></Doc>\")");
+        assert!(body(3).starts_with("String(\"Exchanged Hat, Coat\")"), "{}", body(3));
+        assert!(body(4).starts_with("String(\"Unknown sent Hat, Slots\")"), "{}", body(4));
+        assert_eq!(body(5), "String(\"By hand\") Nil");
+    }
+
+    #[test]
     fn a_senders_name_is_asked_for_once() {
         let (rt, units) = setup();
         let sender = ChatCharacterIdentity { realm_id: 1, character_id: 42 };
@@ -611,8 +657,12 @@ mod messages {
             ("AvailableMail", vec![ids(&["12"]), EventArg::Bool(true)]),
             ("AlertMailInfo", vec![EventArg::MailInfo(12)]),
         ]);
+        // Neither nothing nor a mail that is here already.
         deliver(&units, true, Vec::new());
+        deliver(&units, true, vec![mail(12, 0)]);
         assert!(fired(&units).is_empty());
+        deliver(&units, false, vec![mail(5, 0), mail(3, 0x02)]);
+        assert_eq!(fired(&units), [("AvailableMail", vec![ids(&["3"]), EventArg::Bool(false)])]);
         units.apply(&AnyMessage::MailRemoved(MailRemoved { mail_id: 12 }));
         assert_eq!(fired(&units), [("UnavailableMail", vec![ids(&["12"])])]);
     }

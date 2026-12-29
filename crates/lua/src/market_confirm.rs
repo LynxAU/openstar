@@ -32,7 +32,6 @@ use openstar_wire::{
 };
 
 use crate::commodity_order::{can_post, max_count, CommodityOrder};
-use crate::item::ItemInstance;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 use crate::user_text::CHARACTER_NAME;
@@ -221,24 +220,14 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId, action: MarketAction) -> mlua::Re
     Ok(())
 }
 
-/// Whether an item goes only to the account's own characters: `None` when it cannot be mailed at all. (`item vtable +
-/// 0x68`, which is not read; these are `Item:IsAlwaysTradeable` and `IsAccountTradeable`.)
-fn account_bound(lua: &Lua, item: &ItemInstance) -> Option<bool> {
-    if item.flags & 0x81 == 0 {
-        return Some(false);
-    }
-    crate::item_tooltip::account_tradeable(lua, item).then_some(true)
-}
-
 /// `FUN_14062a4c0`, a mail with no items, and `FUN_14062a5f0`, one with up to ten; returns whether 0x0168 was sent.
 ///
 /// Both pass the mail system's rate limit. Without items the name must be a valid one (`MailResult(53)`), and neither
 /// the mailbox nor a cash on delivery is sent, though money is. With items the account must be allowed to trade
 /// (`MailResult(158)`), a mailbox in range (`MailResult(65)`), and each item one that may go to the recipient
-/// (`MailResult(158)`), who may be another character of the account.
+/// (`MailResult(158)`), who may be another character of the account; one that is not there is left out.
 ///
-/// **PROVISIONAL**: the button's own look for a mailbox before `FUN_14062a5f0` answers as that does; an attachment that is
-/// not there is left out.
+/// **PROVISIONAL**: the button's own look for a mailbox before `FUN_14062a5f0` answers as that does.
 fn send_mail(lua: &Lua, u: &Units, draft: &Draft) -> bool {
     let refuse = |code: i64| {
         u.fire("MailResult", vec![EventArg::Int(code)]);
@@ -271,10 +260,11 @@ fn send_mail(lua: &Lua, u: &Units, draft: &Draft) -> bool {
         let items = draft.attachments.iter().filter_map(|&place| {
             u.item_at((place >> 8 & 0xff) as u16, (place & 0xff) as u32)
         });
+        let items_data = crate::item::data(lua);
         for (slot, item) in mail.attachment_item_ids.iter_mut().zip(items) {
-            match account_bound(lua, &item) {
-                Some(bound) if to_own || !bound => *slot = item.guid,
-                _ => return refuse(CANNOT_SEND_ATTACHMENTS),
+            let def = items_data.items.get(&item.item_id);
+            if !def.is_some_and(|def| u.is_tradeable_to(def, &item, to_own)) {
+                return refuse(CANNOT_SEND_ATTACHMENTS);
             }
             *slot = item.guid;
         }
