@@ -262,6 +262,6 @@ fn a_bag_item_is_equipped_by_its_slot() {
     let sent = s.units.drain_requests();
     let to = ItemLocation { location: 0, slot: 2 };
     assert!(matches!(&sent[..], [ClientRequest::ItemMove(ItemMoveRequest { destination, .. })] if *destination == to), "{sent:?}");
-    // No gadget worn.
-    assert_eq!(ask(&s, "select('#', G.GetGadgetAbility())"), "MultiValue([Integer(0)])");
+    // No gadget worn: a spell all the same, of no spell.
+    assert_eq!(ask(&s, "type(G.GetGadgetAbility()), G.GetGadgetAbility():GetName()"), "MultiValue([String(\"userdata\"), Nil])");
 }
