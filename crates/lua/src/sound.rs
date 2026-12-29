@@ -35,6 +35,9 @@ pub enum SoundRequest {
     /// The tutorial manager's one sound channel (`+0x60`, `crate::tutorial`): the `SoundEvent` to play on it, `None`
     /// to stop it.
     Tutorial(Option<u32>),
+    /// A datacube's sound (`DatacubeLib.PlayDatacubeSound`), one at a time: the `SoundEvent` to play, `None` to stop it.
+    /// Its end is told by [`Units::datacube_sound_ended`].
+    Datacube(Option<u32>),
 }
 
 /// Who speaks a line.
@@ -64,6 +67,17 @@ impl Units {
         if event != 0 {
             self.context_sounds.borrow_mut().push(SoundRequest::Voice { speaker, event });
         }
+    }
+
+    /// Plays `SoundEvent` `event` as a datacube's sound, or stops the one that plays (`FUN_1407573d0`, `FUN_140757420`).
+    pub(crate) fn datacube_sound(&self, event: Option<u32>) {
+        self.context_sounds.borrow_mut().push(SoundRequest::Datacube(event));
+    }
+
+    /// The host is through with a datacube's sound (`0x1404a8a06`). **PROVISIONAL**: also when it was stopped, as the engine
+    /// tells of every event's end.
+    pub fn datacube_sound_ended(&self) {
+        self.fire("DatacubePlaybackEnded", Vec::new());
     }
 
     /// Whether the host plays the voices. Without that a call on the communicator goes by its text's time.

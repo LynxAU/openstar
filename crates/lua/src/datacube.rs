@@ -27,8 +27,8 @@
 //!
 //! **PROVISIONAL / not built:** the article text is the plain concatenation of the texts, without the markup
 //! pass the client runs it through (`FUN_1404db7e0`); `CombatLogDatacube` goes out without the caster fields
-//! and the log filter; the sounds are not played (`PlayDatacubeSound` / `StopDatacubeSound` do nothing and no
-//! `DatacubePlaybackEnded` follows); `GetTotalCollectionSize` is not built.
+//! and the log filter; `GetTotalCollectionSize` is not built. `PlayDatacubeSound` takes any datacube with a row, whether
+//! the player has it or not.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -513,9 +513,28 @@ impl ApiModule for DatacubeLib {
         }
         // FUN_140757330: the faction's volumes.
         t.set("GetTotalVolumeCount", lua.create_function(|lua, ()| Ok(units(lua).map_or(0, |u| u.faction_volumes().count())))?)?;
-        // FUN_1407573d0 / FUN_140757420: local audio only, not played here.
-        t.set("PlayDatacubeSound", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
-        t.set("StopDatacubeSound", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
+        // FUN_1407573d0 / FUN_140757420: the datacube's `soundEventId`, local audio only; `DatacubePlaybackEnded` when it is
+        // over ([`crate::sound`]).
+        t.set(
+            "PlayDatacubeSound",
+            lua.create_function(|lua, id: Value| {
+                let Some(u) = units(lua) else { return Ok(()) };
+                let sound = u.datacube_tables.datacubes.get(&to_u32(&id)).map_or(0, |d| d.sound);
+                if sound != 0 {
+                    u.datacube_sound(Some(sound));
+                }
+                Ok(())
+            })?,
+        )?;
+        t.set(
+            "StopDatacubeSound",
+            lua.create_function(|lua, _: MultiValue| {
+                if let Some(u) = units(lua) {
+                    u.datacube_sound(None);
+                }
+                Ok(())
+            })?,
+        )?;
         Ok(t)
     }
 }
