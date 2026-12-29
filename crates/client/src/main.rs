@@ -2453,6 +2453,9 @@ fn target_action(
     let outcome = match action {
         TargetAction::Select => {
             units.select(settings.sticky_targeting, settings.mouse_turning(input), session.auto_looking());
+            if units.clicks_world() {
+                units.world_clicked(session.world_under_cursor());
+            }
             ClickOutcome::Done
         }
         TargetAction::MouseInteract => units.mouse_interact(),

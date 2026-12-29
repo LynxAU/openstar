@@ -1191,8 +1191,12 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
         }
         for ev in events {
             let extra = ev.args.iter().map(|a| arg_value(lua, a)).collect::<mlua::Result<Vec<_>>>()?;
+            let moved = (ev.name == "WindowMove").then(|| extra.clone());
             let (n, out) = deliver(lua, ev.target, &ev.name, extra)?;
             calls += n;
+            if let Some(rect) = moved {
+                top_level_moved(lua, ev.target, rect)?;
+            }
             match ev.name.as_str() {
                 "SliderBarChanging" => slider_changing_done(lua, &ev, out)?,
                 "MouseButtonDown" if !returned_true(&out) => ui.tree.borrow_mut().press_through(ev.target),
@@ -1219,6 +1223,19 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
     calls += world_tooltip_update(lua)?;
     tooltip_settings(lua)?;
     Ok(calls)
+}
+
+/// `FUN_1400eaa10`: the Apollo event `TopLevelWindowMove(wndControl, nLeft, nTop, nRight, nBottom)` when a window without
+/// a parent moved, which the Options addon keeps the windows' places by and the FriendsList addon lays its buttons out
+/// anew at. **PROVISIONAL**: the function was not read; it is fired with each `WindowMove`, after it and with its rect.
+fn top_level_moved(lua: &Lua, id: WindowId, rect: Vec<Value>) -> mlua::Result<()> {
+    if ui(lua)?.tree.borrow().get(id).is_none_or(|w| w.parent().is_some()) {
+        return Ok(());
+    }
+    let mut args = vec![wnd_value(lua, id)?];
+    args.extend(rect);
+    host(lua).fire(lua, "TopLevelWindowMove", &MultiValue::from_vec(args));
+    Ok(())
 }
 
 /// After a mouse move: each window under the mouse, topmost first, makes its tooltip and is offered as the one to

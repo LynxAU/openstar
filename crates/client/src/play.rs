@@ -102,6 +102,8 @@ const MOVE_SPEED_WALK: u32 = 0;
 const MOVE_SPEED_RUN: u32 = 2;
 /// The camera's distance and pitch as a world starts (`FUN_1405cfed0`, `0x1405cfcb0`).
 const CAMERA_DISTANCE: f32 = 10.0;
+/// How far a click looks for the world.
+const CLICK_REACH: f32 = 500.0;
 const CAMERA_PITCH: f32 = -std::f32::consts::FRAC_PI_6;
 /// How far the cursor strays, in pixels, before it is put back where a mouse look took hold of it.
 const CURSOR_LEASH: f64 = 40.0;
@@ -487,6 +489,8 @@ pub struct WorldSession {
     /// `OPENSTAR_DRIVEN`: a script has the keys, whoever has the focus.
     driven: bool,
     cursor: Option<(f64, f64)>,
+    /// The ray under it as of the last [`WorldSession::unit_under_cursor`]: from the camera's near plane to its far one.
+    cursor_ray: std::cell::Cell<Option<(Vec3, Vec3)>>,
     /// Where this tick put each unit it draws, with its model's key, for the cursor's ray
     /// ([`unit_under_cursor`](Self::unit_under_cursor)); `None` when it drew none.
     placed: Option<Vec<(u32, glam::Mat4, Arc<str>)>>,
@@ -957,6 +961,7 @@ impl WorldSession {
             focused: true,
             driven: std::env::var_os("OPENSTAR_DRIVEN").is_some(),
             cursor: None,
+            cursor_ray: Default::default(),
             placed: None,
             cursor_track: Default::default(),
             cursor_hold: None,
@@ -1200,6 +1205,7 @@ impl WorldSession {
         let ndc = (2.0 * cx as f32 / size.0 as f32 - 1.0, 1.0 - 2.0 * cy as f32 / size.1 as f32);
         let near = inv.project_point3(Vec3::new(ndc.0, ndc.1, 0.0));
         let far = inv.project_point3(Vec3::new(ndc.0, ndc.1, 1.0));
+        self.cursor_ray.set(Some((near, far)));
         // Where the tick put them; made anew when it drew none (`OPENSTAR_HIDE_UNITS`).
         let made;
         let placements = match &self.placed {
@@ -1242,6 +1248,15 @@ impl WorldSession {
             }
         }
         best.map_or((0, String::new()), |(_, id, key)| (id, key.to_string()))
+    }
+
+    /// Where a click under the mouse meets the world (`FUN_1404d8db0` casts into `world + 0x7248`), `None` for the sky.
+    /// **PROVISIONAL**: along the ray of the last [`WorldSession::unit_under_cursor`], as far as [`CLICK_REACH`].
+    pub fn world_under_cursor(&self) -> Option<[f32; 3]> {
+        let (near, far) = self.cursor_ray.get()?;
+        let to = near + (far - near).normalize_or_zero() * CLICK_REACH;
+        let world = ViewTriangles { areas: &self.areas, props: &self.collision };
+        crate::collision::sweep_sphere(&world, 0.02, near, to).map(|t| near.lerp(to, t).to_array())
     }
 
     /// Outline the unit `units` marks this frame (`spec/rules/unit-highlight.md`), once its mouse-over unit is set; none
