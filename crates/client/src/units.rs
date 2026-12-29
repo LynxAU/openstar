@@ -3373,10 +3373,12 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
     }
     if let Some(t) = table(fs, TRADESKILL_TIER) {
         let cols = [
-            "tradeSkillId", "tier", "requiredXp", "learnXp", "craftXp", "failXp", "maxAdditives", "relearnCost",
+            "ID", "tradeSkillId", "tier", "requiredXp", "learnXp", "craftXp", "failXp", "maxAdditives", "relearnCost",
             "achievementCategoryId",
         ];
-        if let Some([skill, tier, required, learn, craft, fail, additives, relearn, category]) = columns(&t, TRADESKILL_TIER, cols) {
+        if let Some([id, skill, tier, required, learn, craft, fail, additives, relearn, category]) =
+            columns(&t, TRADESKILL_TIER, cols)
+        {
             for r in 0..t.row_count {
                 let tier = t.u32(r, tier) as usize;
                 let Some(def) = out.tradeskills.get_mut(&t.u32(r, skill)) else { continue };
@@ -3389,6 +3391,7 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
                 def.tiers[tier - 1] = TierRow {
                     required_xp: t.u32(r, required),
                     learn_xp: t.u32(r, learn),
+                    id: t.u32(r, id),
                     craft_xp: t.u32(r, craft),
                     fail_xp: t.u32(r, fail),
                     max_additives: t.u32(r, additives),

@@ -46,7 +46,7 @@
 //!   §5.1a) up to or at the schematic's tier.
 //! - The runecrafting natives are in [`crate::runecrafting`].
 //!
-//! **PROVISIONAL / not built:** `GetSchematicInfo`'s `achTier`; the other natives.
+//! **PROVISIONAL / not built:** the other natives.
 
 use std::collections::BTreeSet;
 
@@ -65,6 +65,9 @@ use crate::unit::{units, ClientRequest, Units};
 
 /// Location 2, the character bank (world `+0xd0`, `spec/protocol/_BANK.md` §3.1).
 const BANK_LOCATION: u16 = 2;
+
+/// `Achievement.achievementTypeId` of reaching a tradeskill's tier.
+const ACHIEVEMENT_TRADESKILL_TIER: u32 = 37;
 
 /// Location 10, the shared realm bank (world `+0xe8`).
 const REALM_BANK_LOCATION: u16 = 10;
@@ -252,7 +255,7 @@ impl ApiModule for CraftingLib {
         t.set("CompleteCraft", lua.create_function(crate::craft::complete_craft)?)?;
         t.set(
             "GetPreviewInfo",
-            lua.create_function(|lua, args: MultiValue| preview_info(lua, schematic_arg(lua, args.front())?))?,
+            lua.create_function(|lua, args: MultiValue| preview_info(lua, schematic_arg(lua, args.front())?, args.get(1)))?,
         )?;
         t.set(
             "CraftItem",
@@ -731,8 +734,12 @@ fn schematic_info(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> {
     t.set("nParentSchematicId", row.parent)?;
     t.set("itemOutput", LuaItem::Data(row.output))?;
     if let Some(&ach) = tables.achievement_rewards.get(&id) {
-        if u.achievements.borrow().rows.contains_key(&ach) {
+        if let Some(row) = u.achievements.borrow().rows.get(&ach) {
             t.set("achSource", Achievement(ach))?;
+            // The tier's own achievement (211 schematics checked against the real client on 2026-12-29).
+            if row.type_id == ACHIEVEMENT_TRADESKILL_TIER {
+                t.set("achTier", Achievement(ach))?;
+            }
         }
     }
     // The XP of the profession's current tier, while it is active.
@@ -929,14 +936,22 @@ pub(crate) fn station_for(row: &SchematicRow) -> u32 {
 /// output item exists; for a tradeskill without `flags & 4` (or without a `Tradeskill.tbl` row) a `Game.ItemData` of
 /// the output item (`FUN_140415bb0` over a copy of its record). A circuit board's preview applies the socket choices
 /// (`FUN_14059d660`, argument 2) and the current craft's state through the stat budget (`FUN_1405918a0`,
-/// `FUN_140412570`), nil when that fails. **PROVISIONAL**: here it is the output as it is in the tables, without the
-/// choices' stats, which a `Game.ItemData` cannot hold yet.
-fn preview_info(lua: &Lua, id: u32) -> mlua::Result<Option<LuaItem>> {
+/// `FUN_140412570`), nil when that fails, as with choices that leave a socket empty (checked against the real client on
+/// 2026-12-29). **PROVISIONAL**: here it is the output as it is in the tables, without the choices' stats, which a
+/// `Game.ItemData` cannot hold yet.
+fn preview_info(lua: &Lua, id: u32, made: Option<&Value>) -> mlua::Result<Option<LuaItem>> {
     let Some(u) = units(lua) else { return Ok(None) };
     let tables = u.tradeskill_tables();
     let Some(row) = tables.schematics.get(&id) else { return Ok(None) };
     if !item_exists(lua, row.output) {
         return Ok(None);
+    }
+    if tables.tradeskills.get(&row.tradeskill).is_some_and(|d| d.flags & TRADESKILL_CIRCUIT != 0) {
+        let craft = crate::tradeskill::CurrentCraft { schematic: id, ..u.current_craft() };
+        let made = crate::craft::Choices::read(lua, made)?;
+        if crate::craft::Circuit::of(&u, &crate::item::data(lua), &craft, &made).is_some_and(|c| !c.complete) {
+            return Ok(None);
+        }
     }
     Ok(Some(LuaItem::Data(row.output)))
 }

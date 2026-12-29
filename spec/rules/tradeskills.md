@@ -609,16 +609,26 @@ Let $f_{\text{CraftedBudget}} = \sum_{i=0}^{4} B_{\text{used},i} \cdot \left(1 +
 #### D. The Tables' Keys `[code]`
 
 The keys of `GetCurrentCraft(tSocketInfo)` are strings of the client (`0x140b202d0` .. `0x140b207e0`, a byte search) that
-these formulas fill, by their names: `arStats` `{ eProperty, eCraftingGroup, fBudget, nUsedBudget, nCraftingBudget, fValue }`;
+these formulas fill, by their names: `arStats` `{ eProperty, eCraftingGroup, fBudget, nUsedBudget, nCraftingBudget, fValue }`
+(`fValue` is `nCraftingBudget` times the property's value per point; a socket without a property has only the group and the
+budget);
 `tSettings` `{ fApSpSplitCap, fApSpSplitIncrement, nApSpSplitMaxDelta, nChargeIncrement, nChargeCap, nChargeMaxDelta,
 fMismatchPenalty }`; `tResult` `{ nBudget, fCraftedBudget, nFailChance, nUnbuffedFailChance, nFailCap, nUnbuffedFailCap,
 nFailChanceBuff, monCraftingCost, bIsValidCraft }`. `GetSchematicInfo`'s `arStats` has `{ eItemStatType, nRatio, eProperty,
 arCraftingGroups }`, beside `nPowerCoreMaximumLevel` and `monMaxCraftingCost`.
 
-**In Openstar**: `openstar_rules::circuit` and `openstar-lua`'s `craft`. Not settled, and marked there: the level the output
-is made at (taken as the core's `powerLevel`), what a socket without a property counts for (nothing) and whether it can be
-crafted (no), and when the split slider moves (`|supportPowerPercentage|` between 0 and 1) (`FUN_1405918a0`, `FUN_1405917b0`,
-`FUN_140592380`) `[unproven]`.
+What the choices come to, checked against the real client on 2026-12-29 (schematics 5599 and 5650, cores of the levels 10 to
+50 and the qualities 2 to 4):
+
+- the output is made at the core's `powerLevel`, its own without a core;
+- without a core `nFailChance` is 100 and the craft is not valid, but the budgets and `monCraftingCost` are there;
+- once choices are given and one socket has no property, or one that is not in `GetAvailableProperties`, every budget is 0,
+  `nFailChance` is 100, `monCraftingCost` is nil and `GetPreviewInfo` returns nil. Without choices (`nil`) the budgets stay;
+- `nApSpSplitDelta` is valid from 0 to `nApSpSplitMaxDelta`: -1 is not.
+
+**In Openstar**: `openstar_rules::circuit` and `openstar-lua`'s `craft`. Not settled, and marked there: a Master Craftsman's
+board without a core (no risk), and when the split slider moves (`|supportPowerPercentage|` between 0 and 1)
+(`FUN_1405918a0`, `FUN_1405917b0`, `FUN_140592380`) `[unproven]`.
 
 #### E. Circuit Completion (`0x084F` -> `0x0853`), Session Resume & Abandon (`0x084D`) `[code]`
 - Clicking **Craft** (`FUN_14059bb60` -> `FUN_1405a1ee0`) parses `tCraftInfo` (`FUN_14059d660`), casts `2,500 ms` spell `70386` via `FUN_140399780`, and sends **C2S [0x084F CompleteCraftExtendedRequest](../protocol/0x084F-CompleteCraftExtendedRequest.md)** `{ header: {cast_token, station_unit_id, schematic_id}, power_core_item_id, packed_socket_properties, ap_sp_split_delta, charge_deltas[5] }`.

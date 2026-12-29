@@ -20,8 +20,8 @@
 //!   profession learned or dropped, the XP gained and the tier reached. Learning one also shows the tradeskill's tutorial
 //!   and, unless it is a harvesting one or Runecrafting, fires `TradeSkills_Learned(idTradeskill)`. `ProfessionUpdated`
 //!   comes last, except for Runecrafting. A tradeskill without a `Tradeskill.tbl` row tells nothing.
-//! - 0x085F SchematicAddLearned stores the coordinate and learns the schematic (`CraftingSchematicLearned(idTradeskill,
-//!   idSchematic)`); 0x085E SchematicRemoveLearned drops it (`ProfessionUpdated` on a match).
+//! - 0x085F SchematicAddLearned stores the coordinate and learns the schematic (a System line, then
+//!   `CraftingSchematicLearned(idTradeskill, idSchematic)`); 0x085E SchematicRemoveLearned drops it (`ProfessionUpdated` on a match).
 //! - 0x0861 TradeskillRelearnCooldown restarts or clears the cooldown and fires `ProfessionUpdated`.
 //! - 0x0854 CraftingCurrentCraft installs the current craft (world `+0x1ad0..`) and fires `CraftingUpdateCurrent`;
 //!   0x0853 CraftingFinish fires `CraftingSchematicComplete(idSchematic, bPass, nEarnedXP, arMaterialReturnedIds,
@@ -49,6 +49,7 @@ use crate::unit::Units;
 /// A `TradeskillTier.tbl` row (`entry + 0x20 + (tier - 1) * 0x30`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TierRow {
+    pub id: u32,
     /// `requiredXp` (`+0x00`).
     pub required_xp: u32,
     /// `learnXp` (`+0x04`).
@@ -264,6 +265,8 @@ const CHANNEL_SYSTEM: u32 = 2;
 const TEXT_LEARNED: u32 = 0xeacc;
 const TEXT_DROPPED: u32 = 0x34baa;
 const TEXT_XP: u32 = 0x2fd72;
+/// "Learned schematic: %s", as the real client told a schematic on 2026-12-29 before `CraftingSchematicLearned`.
+const TEXT_SCHEMATIC_LEARNED: u32 = 0xb424;
 /// "You have reached %s tier %d!". The decompilation loses this id; it is the one text that takes the two in that order.
 const TEXT_TIER: u32 = 0x2fd73;
 /// `Tradeskill.flags` 0x2: a harvesting one.
@@ -544,6 +547,10 @@ impl Units {
                             p.known.push(m.schematic_id);
                         }
                     }
+                }
+                if let Some(name) = tables.schematic_names.get(&m.schematic_id).filter(|_| self.player().is_some()) {
+                    let text = self.dialog_text(TEXT_SCHEMATIC_LEARNED).replacen("%s", name, 1);
+                    self.system_line(CHANNEL_SYSTEM, 0, text.encode_utf16().collect(), String::new());
                 }
                 self.fire(
                     "CraftingSchematicLearned",
