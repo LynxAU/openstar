@@ -104,6 +104,19 @@ fn layout(lua: &Lua, u: &Units, id: WindowId) -> mlua::Result<Option<MapLayout>>
     Ok(made.flatten())
 }
 
+/// The right button's presses on the minimaps (`FUN_1406bfa00`): each pings the place under it. The place is taken with north
+/// up, whatever way the map is turned, as the client takes it.
+pub(crate) fn run_presses(lua: &Lua) -> mlua::Result<()> {
+    let presses = ui(lua)?.tree.borrow_mut().take_mini_map_presses();
+    for (id, (x, y)) in presses {
+        let Some(u) = units(lua) else { return Ok(()) };
+        let Some(l) = layout(lua, &u, id)? else { continue };
+        let place = |p: i32, size: f32, centre: f32| centre + (p as f32 - (size * 0.5).trunc()) * l.scale;
+        u.ping_map(place(x, l.size.0, l.player.0), place(y, l.size.1, l.player.1));
+    }
+    Ok(())
+}
+
 /// How a minimap laid out as `l` places its objects.
 fn with_plan<R>(u: &Units, l: &MapLayout, f: impl FnOnce(&MapPlan) -> R) -> R {
     let place = |x: f32, z: f32| l.place(x, z);
@@ -212,11 +225,7 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             return Ok(());
         }
         let widest = u.formulas().float(PATH_RADIUS_FORMULA, 0, 5.0);
-        // A mission whose places are not built (`mission_locations`) has no marks rather than stopping the script.
-        let places = u.mission_locations(id, world(lua), false).unwrap_or_else(|e| {
-            log::debug!(target: "lua", "minimap: {e}");
-            Vec::new()
-        });
+        let places = u.mission_locations(id, world(lua), false);
         for l in places.iter().filter_map(|l| u.path_data.world_locations.get(l)) {
             if l.radius <= widest && u.zone_on_minimap(l.zone) {
                 let rest = [args.get(1), args.get(2), args.get(3), args.first()];

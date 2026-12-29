@@ -525,7 +525,7 @@ fn invite_is_listed_leader_first_and_answered_once() {
     );
     // Numbers below 3 set role bits; the others are skipped. Nothing is returned.
     assert_eq!(eval(&rt, "return GroupLib.AcceptInvite({0, 2, 5, 'x', -1})"), "");
-    assert_eq!(log(&rt), r#"String("HideInstanceGameModeDialog Group_AcceptInvite")"#);
+    assert_eq!(log(&rt), r#"String("HideInstanceGameModeDialog:true Group_AcceptInvite")"#);
     let response = |accept, roles| ClientRequest::GroupInviteResponse(GroupInviteResponse { group_id: 5, accept, roles });
     assert_eq!(units.drain_requests(), [response(true, 0b101)]);
     // The invite is forgotten.
@@ -873,4 +873,18 @@ fn mentoring_list_and_dialogs() {
     let removed = GroupMemberRemoved { group_id: 7, member: who(2), ..Default::default() };
     units.apply(&AnyMessage::GroupMemberRemoved(removed));
     assert_eq!(eval(&rt, list), "Nil");
+}
+
+// `$?p` (`FUN_1400b86f0`): the text goes by the primary group.
+#[test]
+fn a_text_names_the_kind_of_group() {
+    let (rt, units, _) = full_runtime();
+    openstar_lua::ingame::install_ingame_globals(rt.lua()).unwrap();
+    let text = "return String_GetWeaselString('You join $?p/a party/an instance party/a group;.')";
+    assert_eq!(eval(&rt, text), r#"String("You join a group.")"#);
+    for (flags, kind) in [(1, "a party"), (0, "an instance party")] {
+        let group = GroupInfo { group_id: 7, flags, leader: who(1), ..Default::default() };
+        units.apply(&AnyMessage::GroupJoined(GroupJoined { self_identity: who(1), group }));
+        assert_eq!(eval(&rt, text), format!("String(\"You join {kind}.\")"));
+    }
 }

@@ -370,6 +370,8 @@ impl ApiModule for Apollo {
                 Ok(())
             })?,
         )?;
+        // FUN_140119b30: the `APIVersion` an addon's `toc.xml` names (16, checked against the real client on 2026-12-29).
+        t.set("GetAPIVersion", lua.create_function(|_, ()| Ok(16))?)?;
         t.set(
             "GetTickCount",
             lua.create_function(|lua, ()| Ok(host(lua).start.elapsed().as_millis() as f64))?,
@@ -529,7 +531,9 @@ pub(crate) fn addon_info_table(lua: &Lua, h: &Host, a: &crate::host::AddonRecord
     t.set("strFolder", a.folder.rsplit('/').next().unwrap_or(&a.folder))?;
     t.set("strAuthor", if a.carbine { "Carbine" } else { a.author.as_str() })?;
     t.set("bCarbine", a.carbine)?;
-    t.set("strConfigureButtonText", first.map_or("", |r| r.configure_text.as_str()))?;
+    // The addon's name for one that gave no text (checked against the real client on 2026-12-29).
+    let text = first.map(|r| r.configure_text.as_str()).filter(|t| !t.is_empty());
+    t.set("strConfigureButtonText", text.unwrap_or(&a.name))?;
     t.set("bLoadOnStart", default_load(&facts, &LoadContext::default()))?;
     t.set("nMemoryUsage", stats.memory_bytes)?;
     t.set("nTotalCalls", stats.total_calls)?;
@@ -699,6 +703,7 @@ impl ApiModule for ApolloTimerLib {
                         catch_up: true,
                         running: true,
                         elapsed: 0.0,
+                        carried: 0.0,
                         function,
                         target,
                         addon: h.current_addon(),

@@ -15,7 +15,7 @@ date: 2026-11-18
 
 Returns an unclaimed gifted escrow group (`mgr+0x38`, where `can_return_flag != 0`) back to the original gifter. Wrapped inside C2S `0x038C` selector `0x13` (`19`) via `FUN_1400161d0`.
 
-**Where in the flow:** pregame or in world (`AccountInventory.lua`): sent by `AccountItemLib.ReturnPendingItemGroup(identifier)` (`FUN_1404e5000` -> `FUN_140006c50`). Answered by S2C [0x097D AccountPendingItemGroupRemove](0x097D-AccountPendingItemGroupRemove.md) + S2C [0x0970 AccountOperationResults](0x0970-AccountOperationResults.md) `{operation_type = 3 (ReturnPendingItemGroup), result_code = 0 (Ok)}`. See [_STORE.md](_STORE.md).
+**Where in the flow:** pregame or in world (`AccountInventory.lua`): sent by `AccountItemLib.ReturnPendingItemGroup(identifier)` (`FUN_1404e5000` -> `FUN_140006c50`). Answered by S2C [0x097D AccountPendingItemGroupRemove](0x097D-AccountPendingItemGroupRemove.md) + S2C [0x0970 AccountOperationResults](0x0970-AccountOperationResults.md) `{operation_type = 2 (ReturnPending), result_code = 0 (Ok)}`. See [_STORE.md](_STORE.md).
 
 ## Fields in wire order
 
@@ -26,6 +26,7 @@ Returns an unclaimed gifted escrow group (`mgr+0x38`, where `can_return_flag != 
 ## Behaviour
 
 - **`FUN_140006c50(mgr, group_id)`:** verifies `group_id` exists in `mgr+0x38` and sends `0x07C6` on selector `19`.
+- The `AccountGiftItemReturn` confirm button (17) refuses a group with an item whose identity at `rec+0x18` (realm) and `rec+0x20` (character) is not whole, as it gets its data (`0x1405193f0`) `[code]`. **PROVISIONAL**: that it is the giver's; see [AccountPendingItemRecord](_STRUCTS.md#accountpendingitemrecord).
 
 ## Confidence and open questions
 

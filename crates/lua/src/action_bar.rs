@@ -58,6 +58,7 @@ use openstar_ui::ShortcutSignal;
 use openstar_wire::AbilityButton;
 
 use crate::cast::{Cast, CombatEvent};
+use crate::ui_event::EventArg;
 use crate::unit::{ClientRequest, Units};
 
 /// `InputAction.tbl` 49..=96: the action bar slots 0..=47.
@@ -259,8 +260,8 @@ impl Units {
             ShortcutSignal::ReleasedOutside => 3,
         };
         let now = self.action_bar.borrow().now;
-        if content_type == "GCBar" {
-            self.activate_builtin(content_id, state, settings, now);
+        if let Some(id) = self.button_builtin(content_type, content_id) {
+            self.activate_builtin(id, state, settings, now);
         } else if let Some(slot) = button_slot(content_type, content_id) {
             self.activate_slot(slot, state, settings, now);
         }
@@ -272,7 +273,10 @@ impl Units {
     ///   activate for the spell they are bound to;
     /// - 9 loot (`FUN_14077ebf0`) vacuums the loot on state 0 (`FUN_140398400`);
     /// - 17 interact (`FUN_14077f810`) does the Interact key's press on state 0 (`FUN_1404d9450(world, 1)`);
-    /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`).
+    /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`);
+    /// - 23 the warplot boss tokens (`FUN_14077fba0`) fires `WarPartyBattleOpen(guild)` with the player's War Party, nil
+    ///   without one, whatever the state;
+    /// - 30 to 35, the housing windows and the edit mode, on state 0 ([`Units::housing_command`]).
     ///
     /// The others (gadget, sprint, walk, the potion, the dashes, ...) are not built.
     fn activate_builtin(&self, id: i32, state: u8, settings: ActionBarSettings, now: u64) {
@@ -286,7 +290,12 @@ impl Units {
             8 if state == 0 => {
                 self.disembark();
             }
-            8 | 9 | 17 => {}
+            23 => {
+                let party = self.guilds().war_party().map(|g| g.id);
+                self.fire("WarPartyBattleOpen", vec![party.map_or(EventArg::Nil, EventArg::Guild)]);
+            }
+            30..=35 if state == 0 => self.housing_command(id),
+            8 | 9 | 17 | 30..=35 => {}
             _ => log::debug!(target: "action_bar", "built-in {id}: its activate is not built"),
         }
     }
@@ -419,7 +428,7 @@ impl Units {
     /// (`FUN_1403a12a0`) with the first failure, which is where the client's check stops when it casts.
     ///
     /// The 0x04DB press asks [`Units::press_failure`] instead.
-    fn may_cast(&self, spell4_id: u32, settings: ActionBarSettings) -> Option<bool> {
+    pub(crate) fn may_cast(&self, spell4_id: u32, settings: ActionBarSettings) -> Option<bool> {
         let check = self.cast_check(spell4_id, settings.queue_max_ms);
         let Some(&reason) = check.failures.first() else {
             if check.queued {
@@ -624,7 +633,7 @@ impl Units {
     /// `FUN_1403bd6d0`: a 0x009A CastAbilitySlot for the ability at `index`, which casts `spell4_id`, when the cast
     /// check lets it out (`FUN_14039a040`). A cast that is not queued starts the global cooldown at once
     /// (`FUN_1403988d0`); a queued one, and a 0x04DB press, when the server starts it ([`Units::own_cast_started`]).
-    fn cast_ability(&self, index: u16, spell4_id: u32, settings: ActionBarSettings) {
+    pub(crate) fn cast_ability(&self, index: u16, spell4_id: u32, settings: ActionBarSettings) {
         if self.mount_again(index, spell4_id) || self.disembark_for(spell4_id, crate::vehicle::Held::Cast(index)) {
             return;
         }
@@ -635,6 +644,65 @@ impl Units {
                 self.start_global_cooldown(self.spell(spell4_id).starts_global_cooldown_when_sent());
             }
         }
+    }
+
+    /// The Soldier's path action (`FUN_14039b930(world, 1)`): casts the first it can of the spells the path missions offer
+    /// (0x0176 of owner type 0), those whose `castMethod` is neither 0 nor 4 first, each lot in the order of the shortcuts.
+    /// With nothing cast `SpellCastFailed` tells why: when there is one shortcut in all, of whatever owner, the reason it
+    /// was refused for (nothing if it is not a mission's), else `SpellGlobalCooldown` without a spell, also when none is
+    /// offered.
+    pub(crate) fn cast_mission_spells(&self) {
+        /// `SpellGlobalCooldown`, which `FUN_14039b930` tells of whenever there is not just one shortcut.
+        const GLOBAL_COOLDOWN: u16 = 0xe;
+        const PATH_MISSION: u8 = 0;
+        if self.player().is_none() {
+            return;
+        }
+        let shortcuts = self.context_spells();
+        let offered = shortcuts.iter().filter(|s| s.owner_type == PATH_MISSION && self.spells.get(s.spell).is_some());
+        let (aimed, plain): (Vec<u32>, Vec<u32>) =
+            offered.map(|s| s.spell).partition(|&s| self.spell(s).cast_method & !4 != 0);
+        let mut refused = None;
+        for spell4_id in aimed.into_iter().chain(plain) {
+            match self.cast_context_spell(spell4_id) {
+                Ok(()) => return,
+                Err(reason) => refused = Some((spell4_id, reason)),
+            }
+        }
+        match (shortcuts.len(), refused) {
+            (1, None) => {}
+            (1, Some((spell4_id, reason))) => self.cast_refused(spell4_id, reason),
+            _ => self.cast_failed(0, GLOBAL_COOLDOWN),
+        }
+    }
+
+    /// `FUN_14039b340`: 0x009D for the spell of a context shortcut (0x0176), or why it is refused here. The player gets off
+    /// what they ride first if the spell asks for that. The debounce, the walk into range and the ground reticle of a
+    /// `castMethod` 4 are not built: such a spell is cast where the player stands (**PROVISIONAL**).
+    pub(crate) fn cast_context_spell(&self, spell4_id: u32) -> Result<(), u16> {
+        /// `UnableToCreateSpell`.
+        const NOT_OFFERED: u16 = 1;
+        if !self.context_spells().iter().any(|s| s.spell == spell4_id) {
+            return Err(NOT_OFFERED);
+        }
+        if self.disembark_for(spell4_id, crate::vehicle::Held::Spell(spell4_id)) {
+            return Ok(());
+        }
+        let check = self.cast_check(spell4_id, self.action_bar.borrow().settings.queue_max_ms);
+        if let Some(&reason) = check.failures.first() {
+            return Err(reason);
+        }
+        let target_unit_id = self.cast_target(spell4_id);
+        let [x, y, z] = self.unit_position(target_unit_id).unwrap_or_else(|| self.player_position.get());
+        let client_cast_id = self.next_client_cast();
+        self.begin_own_cast(client_cast_id, spell4_id, target_unit_id);
+        let position = openstar_wire::Vector3 { x, y, z };
+        let request = openstar_wire::CastSpell { client_cast_id, spell_id: spell4_id, target_unit_id, position };
+        self.push_request(ClientRequest::CastSpell(request));
+        if !check.queued {
+            self.start_global_cooldown(self.spell(spell4_id).starts_global_cooldown_when_sent());
+        }
+        Ok(())
     }
 
     /// `FUN_1403a1630`: whether a press (or a `release`) of the ability with `base_id` goes through now.
@@ -698,10 +766,10 @@ impl Units {
     ///
     /// - `LASBar` and `ABar`: [`Units::button_shortcut_spell`] and that spell's `Spell4Base.icon` (`FUN_1405c8600`).
     /// - `GCBar` shows the world's built-in shortcut `content_id` (`DAT_140c89d80[id]`, ids below 36), as its last
-    ///   refresh left it ([`Units::gc_bar`]).
+    ///   refresh left it ([`Units::gc_bar`]); so does an `SBar` or an `RMSBar` whose shortcut is one of them.
     pub(crate) fn button_shortcut(&self, content_type: &str, content_id: i32) -> Option<crate::gc_bar::Builtin> {
-        if content_type == "GCBar" {
-            return self.gc_bar(content_id);
+        if let Some(id) = self.button_builtin(content_type, content_id) {
+            return self.gc_bar(id);
         }
         let spell4_id = self.button_shortcut_spell(content_type, content_id)?;
         Some(crate::gc_bar::Builtin { spell4_id: Some(spell4_id), icon: self.spells.icon(spell4_id).to_owned(), item: None })

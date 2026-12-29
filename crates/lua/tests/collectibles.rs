@@ -207,6 +207,13 @@ fn pet_flair_unlocks_and_slots() {
     );
     assert_eq!(ask("C:GetPreviewAttachSlot(0), C:GetPreviewAttachSlot(3), C:GetPreviewAttachSlot(4), C:GetPreviewAttachSlot()"),
         "MultiValue([Integer(66), Integer(69), Integer(0), Integer(0)])");
+    // The slots a type goes in, an empty one without its flair.
+    assert_eq!(
+        ask("#C:GetSlotsByFlairType(7), C:GetSlotsByFlairType(7)[1].nSlot, C:GetSlotsByFlairType(7)[1].pcFlair == F3, \
+             C:GetSlotsByFlairType(7)[2].nSlot, C:GetSlotsByFlairType(7)[2].pcFlair, #C:GetSlotsByFlairType(0), \
+             C:GetSlotsByFlairType(8), C:GetSlotsByFlairType()"),
+        "MultiValue([Integer(2), Integer(2), Boolean(true), Integer(3), Nil, Integer(0), Nil, Nil])"
+    );
     // The slot rules: front in 0, back in 1, a side flair in 2 or 3 only once while unlocked once.
     assert_eq!(
         ask("C:CanSetFlairInSlot(F1, 0), C:CanSetFlairInSlot(F1, 1), C:CanSetFlairInSlot(F2, 1), C:CanSetFlairInSlot(F3, 3), \
@@ -239,5 +246,50 @@ fn pet_flair_unlocks_and_slots() {
         ask("Log[2], select('#', P.GetUnlockedPetFlairByType(2)), F1:GetUnlockCount(), C:CanSetFlairInSlot(F1, 0), \
              C:CanSetFlairInSlot(F1 and nil, 0)"),
         "MultiValue([String(\"cleared:0\"), Integer(0), Integer(0), Boolean(false), Boolean(false)])"
+    );
+}
+
+#[test]
+fn a_scanbots_flair_goes_in_its_vanity_slot_and_sockets() {
+    let mut rom = flair(125, 0, [0, 0], 0);
+    rom.spell4_id = 44008;
+    let mut spells = SpellCasts::from_spells([(44008, mount(44, [0; 5]))]);
+    spells.add_tier(44, 1, 44008);
+    let profiles = HashMap::from([(5, openstar_lua::path::ScanBotProfileRow { socket_count: 2, ..Default::default() })]);
+    let units = Rc::new(
+        Units::new(Formulas::from_rows([]))
+            .with_spells(spells)
+            .with_scanbot_profiles(profiles)
+            .with_pet_flairs(PetFlairs::new(HashMap::from([(3, rom), (9, flair(9, 1, [55, 0], 0))]))),
+    );
+    units.set_player(Some(1));
+    units.apply(&AnyMessage::PetCustomizationSnapshot(PetCustomizationSnapshot {
+        unlocked_flair_bitmap: bitmap(&[125, 9]),
+        customizations: vec![record(0, 5, [9, 0, 3, 0])],
+    }));
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(PetCustomizationLib).unwrap();
+    rt.eval("t", "P = require('PetCustomizationLib') C = P.GetCustomization(0, 5) V = C:GetSlotsByFlairType(1) R = C:GetSlotsByFlairType(0)")
+        .unwrap();
+    let ask = |e: &str| format!("{:?}", rt.eval("t", &format!("return {e}")).unwrap());
+    assert_eq!(
+        ask("#V, V[1].nSlot, V[1].pcFlair:GetId(), #R, R[1].nSlot, R[1].pcFlair, R[2].nSlot, R[2].pcFlair:GetId()"),
+        "MultiValue([Integer(1), Integer(0), Integer(9), Integer(2), Integer(1), Nil, Integer(2), Integer(3)])"
+    );
+    // The ROM's text and icon are its spell's; the vanity flair here has no spell.
+    assert_eq!(
+        ask("type(R[2].pcFlair:GetDescription()), type(R[2].pcFlair:GetIconPath()), V[1].pcFlair:GetDescription()"),
+        "MultiValue([String(\"string\"), String(\"string\"), String(\"\")])"
+    );
+    assert_eq!(
+        ask("C:CanSetFlairInSlot(V[1].pcFlair, 0), C:CanSetFlairInSlot(V[1].pcFlair, 1), C:CanSetFlairInSlot(R[2].pcFlair, 1), \
+             C:CanSetFlairInSlot(R[2].pcFlair, 2), C:CanSetFlairInSlot(R[2].pcFlair, 3)"),
+        // Its socket has the ROM already, so no other takes it.
+        "MultiValue([Boolean(true), Boolean(false), Boolean(false), Boolean(true), Boolean(false)])"
+    );
+    assert_eq!(
+        ask("C:ClearFlairInSlot(0), C:ClearFlairInSlot(2), C:ClearFlairInSlot(3)"),
+        "MultiValue([Boolean(true), Boolean(true), Boolean(false)])"
     );
 }

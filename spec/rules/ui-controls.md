@@ -6,8 +6,16 @@ client_functions:
   - FUN_140131880
   - FUN_140131e90
   - FUN_14013f0d0
+  - FUN_14013f3c0
+  - FUN_140116940
+  - FUN_140116d40
   - FUN_140160a20
   - FUN_1401610d0
+  - FUN_140180be0
+  - FUN_1401819d0
+  - FUN_140181280
+  - FUN_1401820b0
+  - FUN_140182160
 ---
 
 # UI Controls (which button is checked, and the colours of labels, prompts, rows and markup)
@@ -76,5 +84,40 @@ An EditBox's prompt has its `PromptColor`. Without one it is opaque `ff808080`, 
   `[capture]`: the Quest Log's `EpisodeSummaryProgText`, "(0/2)", is `ffffff` in a window whose `TextColor` is
   `31fcf6`. `FUN_14013f0d0` starts each element's style from the document's `[code]`.
 
+- An element's `Image` puts that sprite in the line before what the element holds, whatever the element's name
+  (`FUN_14013f3c0`). It is as big as `Width` and `Height` say when both are numbers, else as the sprite's largest frame
+  (`FUN_140101470`). It stands at the top of its line, whose height is that of the highest thing in it
+  (`FUN_140140390`), is drawn in white, and is as wide as its box; a sprite lower than the box is drawn at its own height
+  in the middle of it (`0x14013dfd0`) `[code]`.
+- **Writing out.** `BeginDoogie(nRate)` starts the text from nothing and `nRate` pixels are added a second, 50 without
+  one (`FUN_140117cc0`, `FUN_140116940`), along the lines one after the other: a run of text and an image each last as
+  long as they are wide, and an image shows once the whole of its width is passed. At the end, or with `StopDoogie`, the
+  whole text shows. `PauseDoogie` sets a flag (`+0x761`) that nothing reads `[code]`.
+- **Clicks.** A mouse button let go over a run of text or an image (`FUN_140116d40`) first follows the `Link` attribute
+  of the element it is directly in, unless the window has `IgnoreLinks`, then raises `MLNodeClick(strNode, tAttributes,
+  eMouseButton)` with that element's name and its own attributes, all strings. When the handler returns true the window
+  gets no `MouseButtonUp` `[code]`. The chat log names the elements it appends `Source` and `Link` and finds the speaker
+  or the linked item by their attributes (`XmlDoc:AppendText`'s fourth and fifth arguments, `FUN_14012b670`) `[lua]`.
+  An element with a `BrowserLink` opens one of twelve fixed pages in the system's browser instead `[code]`; Openstar does
+  not follow it.
+
 **PROVISIONAL:** only that one window shows it; `SetDoc` is taken to be the same. Markup passed to `SetText` or written
 in the form is not measured, and keeps the window's `TextColor` in Openstar.
+
+## 6. ColorPicker
+
+- A field shows the shades of one hue, its saturation from left to right and its value from the bottom up. Right of it, at the client
+  rect's right edge, a bar `HueBarWidth` wide (16 without) shows the hues from the top down, `HueFieldMargin` (5) from the
+  field (`FUN_1401819d0`, `FUN_140181280`) `[code]`.
+- A marker 4 high lies on each: `FieldLocationMarkerSprite`, 4 wide, and `HueLocationMarkerSprite`, as wide as the bar `[code]`.
+- A press on either, and each move while the button is held, picks a colour and raises `ColorChanged(crNew)` `[code]`.
+- `SetColor(cr)` (`FUN_1401820b0`) puts the markers on the colour, `GetColor()` (`FUN_140182160`) is what was picked last `[code]`.
+- `SetColor` with something that is no colour takes the default one, black (`0x140c777d0`) `[code]`.
+- **A bug of the client's.** The client's hue bar does not keep the shade: the two numbers a pick from the field leaves
+  (`0x1401816fc`, `0x140181714`) and those `SetColor` leaves (`0x140181007`) are not what the pick of a hue takes them for
+  (`0x140181234` to `0x14018125a`). After a pick from the field the value comes out upside down, and after `SetColor` the shade
+  near white. `SetColor` ends in that same pick (`0x1401810d4`), so the client's `GetColor` right after it is near white too, not
+  the colour given (`0x140181269` writes over `+0x400`) `[code]`.
+- **DELIBERATE DEVIATION**, agreed with the owner on 2026-12-29: Openstar does not have that bug. The pick of a hue keeps the
+  saturation and value of the shade, and `GetColor` after `SetColor` is the colour given, its alpha too, in steps of 255. In
+  the client a player who changes only the hue of a telegraph's colour loses its shade. All else is as above.

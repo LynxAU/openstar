@@ -105,3 +105,13 @@ fn updates_complete_a_tale_and_a_volume_and_fire_their_events() {
     // The other faction's datacube is not seen.
     assert_eq!(eval(&rt, "return D.GetLastUpdatedDatacube(5, false)"), "MultiValue([Nil])");
 }
+
+#[test]
+fn a_datacubes_sound_is_the_hosts_to_play() {
+    use openstar_lua::SoundRequest;
+    let (units, rt) = setup();
+    eval(&rt, "D.PlayDatacubeSound(4) D.PlayDatacubeSound(99) D.StopDatacubeSound()");
+    assert_eq!(units.drain_context_sounds(), [SoundRequest::Datacube(Some(45839)), SoundRequest::Datacube(None)]);
+    units.datacube_sound_ended();
+    assert_eq!(units.drain_ui_events().remove(0).name, "DatacubePlaybackEnded");
+}

@@ -80,6 +80,8 @@ pub(crate) struct Abilities {
     amp_bonus: i16,
     /// `world + 0x6E70 + spec * 0x10`: the committed AMPs (`EldanAugmentation` ids) per spec, from 0x01A3 AmpList.
     amps: [Vec<u16>; SPECS],
+    /// `world + 0x6EC0`: a spec's `CodeEnumLimitedActionSetResult` from the last 0x0152 AmpRespecResult.
+    pub(crate) amp_resets: BTreeMap<u8, u8>,
     /// `world + 0x6EB0` / `+0x6EB8`: the staged (uncommitted) AMPs of the current spec, from
     /// `AbilityBook.UpdateEldanAugmentationSpec`.
     pending_amps: Vec<u16>,
@@ -274,9 +276,10 @@ impl Units {
                 self.fire("CharacterEldanAugmentationsUpdated", Vec::new());
             }
             AnyMessage::AmpList(_) => {}
-            // FUN_1403d1ce0: empties the listed specs; 0x01A3 brings what is left. PROVISIONAL: the results are not
-            // kept (`world + 0x6ec0`, `AbilityBook.GetEldanAugmentationResetData`).
+            // FUN_1403d1ce0: empties the listed specs; 0x01A3 brings what is left. The results are kept for
+            // `AbilityBook.GetEldanAugmentationResetData` (`world + 0x6ec0`). **PROVISIONAL**: only the last message's.
             AnyMessage::AmpRespecResult(m) => {
+                a.amp_resets = m.spec_indexes.iter().copied().zip(m.results.iter().copied()).collect();
                 for &spec in &m.spec_indexes {
                     if let Some(list) = a.amps.get_mut(usize::from(spec)) {
                         list.clear();
@@ -285,15 +288,15 @@ impl Units {
                 a.pending_amps.clear();
                 self.fire("CharacterEldanAugmentationsReset", Vec::new());
             }
-            // FUN_1403b9920: a set id of 0 hides the bar; any other shows it. **PROVISIONAL**: the client hides it
-            // too when `ActionBarShortcutSet.tbl` has no such row, which is not checked, and `ShowActionBarShortcut`
-            // (whose count needs that row) is fired only for the clear.
+            // FUN_1403b9920: a set id of 0 hides the bar, any other shows it with how many shortcuts it has; one without an
+            // `ActionBarShortcutSet.tbl` row hides it and fires nothing (`spec/protocol/0x016C-ActionBarShortcutBar.md`).
             AnyMessage::ActionBarShortcutBar(m) if usize::from(m.bar_index) < SHORTCUT_BARS => {
-                self.pet_bar_from_set(m);
-                let shown = m.shortcut_set_id != 0;
+                let count = self.pet_bar_from_set(m);
+                let shown = m.shortcut_set_id != 0 && count.is_some();
                 a.shortcut_bars[usize::from(m.bar_index)] = shown;
-                if !shown {
-                    self.fire("ShowActionBarShortcut", vec![EventArg::Int(m.bar_index.into()), EventArg::Bool(false), EventArg::Int(0)]);
+                if let Some(count) = count {
+                    let args = vec![EventArg::Int(m.bar_index.into()), EventArg::Bool(shown), EventArg::Int(count as i64)];
+                    self.fire("ShowActionBarShortcut", args);
                 }
             }
             // FUN_1403b9c60: an empty list, or any zero object id, hides the bar.
@@ -467,16 +470,23 @@ impl Units {
         spec
     }
 
+    /// Remembers a cast of `spell4_id` as pending under the next client cast id (`DAT_140c1e71c`, counted up in
+    /// `FUN_14053c500`), which is returned.
+    pub(crate) fn new_own_cast(&self, spell4_id: u32, target_unit_id: u32) -> u32 {
+        let client_cast_id = self.next_cast_id.get().wrapping_add(1);
+        self.next_cast_id.set(client_cast_id);
+        self.begin_own_cast(client_cast_id, spell4_id, target_unit_id);
+        client_cast_id
+    }
+
     /// A 0x009A CastAbilitySlot request for the ability at `index` on `target_unit_id` (0 for none), with
     /// the next client cast id (`DAT_140c1e71c`, counted up in `FUN_14053c500`). The cast is remembered
     /// as pending so the server's 0x07FD SpellStartOwn binds to it. None if there is no such ability.
     pub fn request_cast(&self, index: u16, target_unit_id: u32) -> Option<CastAbilitySlot> {
         let ability = self.ability(index)?;
-        let client_cast_id = self.next_cast_id.get().wrapping_add(1);
-        self.next_cast_id.set(client_cast_id);
         // PROVISIONAL: an ability whose Spell4 row is unknown is remembered with its base id, so its
         // cast still shows; the cast bar rules then find no spell and show none.
-        self.begin_own_cast(client_cast_id, ability.spell4_id.unwrap_or(ability.spell4_base_id), target_unit_id);
+        let client_cast_id = self.new_own_cast(ability.spell4_id.unwrap_or(ability.spell4_base_id), target_unit_id);
         Some(CastAbilitySlot {
             client_cast_id,
             slot: index,

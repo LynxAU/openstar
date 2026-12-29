@@ -26,17 +26,18 @@
 //! - The shuffle runs on an MSVC-style `rand()` state seeded with 1 (the CRT's default); the client shares that
 //!   state with every other `rand()` call and may seed it, so which of several equal rows comes first differs.
 //! - A prerequisite whose condition the checker here cannot evaluate ([`Units::check_prerequisite`] `None`) fails.
-//! - `tQuestInfo` (`FUN_140764a20`): the first quest of the episode that passes [`Units::quest_accept_check`] is
-//!   taken. Of its keys
-//!   `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize`
-//!   (`Quest2.groupSize`) are set; `bCanCall`, `tLocation` and `tFactionInfo` are not, and no stock addon reads them.
-//!   Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
+//! - `tQuestInfo` (`FUN_140764a20`): the first quest of the episode that passes [`Units::quest_accept_check`] is taken.
+//!   Its keys are `hubSuggested`, `epiSuggested`, `queSuggested`, `bCanCall` (a quest offered by call, `Quest2.flags`
+//!   0x4, that is on the inactive list: the call came), `bInProgress` (the episode is in state 1 or 2),
+//!   `nRecommendedGroupSize` (`Quest2.groupSize`), `tLocation` (the hub's) and `tFactionInfo`, that of no faction:
+//!   `FUN_140764640` names none, only the walk `FindQuests` does above the level cap (`FUN_140764ee0`). `FindQuests` is
+//!   not built. Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
 //!   `FUN_140765b00`, but both do the same.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
+use mlua::{Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
 
 use crate::module::ApiModule;
 use crate::unit::{units, Units};
@@ -86,6 +87,37 @@ pub struct MatchingGameTypeRow {
     pub min_level: u32,
     /// `maxLevel` (`+0x1c`).
     pub max_level: u32,
+    /// `preparationTimeMS` (`+0x20`).
+    pub preparation_ms: u32,
+    /// `matchTimeMS` (`+0x24`): 0 for a match without a time limit.
+    pub match_ms: u32,
+    /// `matchingRulesEnum` (`+0x28`): `MatchingGameLib.Rules`.
+    pub rules: u32,
+    /// `matchingRulesData01` (`+0x30`): with the rules DeathmatchPool, the lives a team starts with.
+    pub rules_data_1: u32,
+}
+
+/// A `MatchingRandomReward.tbl` row: what a random queue of a `MatchType` pays ([`crate::match_entry`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MatchingRandomRewardRow {
+    /// `matchTypeEnum` (`+0x04`).
+    pub match_type: u32,
+    /// `item2Id` (`+0x08`) and `itemCount` (`+0x0c`).
+    pub item: u32,
+    pub count: u32,
+    /// `currencyTypeId` (`+0x10`) and `currencyValue` (`+0x14`).
+    pub currency: u32,
+    pub amount: u32,
+    /// `xpEarned` (`+0x18`).
+    pub xp: u32,
+    /// `item2IdLevelScale` .. `xpEarnedLevelScale` (`+0x1c..+0x2c`): the same below the level cap.
+    pub item_scaled: u32,
+    pub count_scaled: u32,
+    pub currency_scaled: u32,
+    pub amount_scaled: u32,
+    pub xp_scaled: u32,
+    /// `worldDifficultyEnum` (`+0x30`): 1 for the veteran random queue.
+    pub difficulty: u32,
 }
 
 /// The `World.tbl` columns `Game.MatchMakingEntry:GetInfo` and the prime-level natives read.
@@ -129,6 +161,8 @@ pub struct ContentFinderData {
     pub worlds: HashMap<u32, MatchWorldRow>,
     /// `VeteranTier.tbl` in table order.
     pub veteran_tiers: Vec<VeteranTierRow>,
+    /// `MatchingRandomReward.tbl` in table order.
+    pub random_rewards: Vec<MatchingRandomRewardRow>,
     /// The texts of the random entries' fixed text ids ([`RANDOM_ENTRY_TEXTS`]) and of the flag-0x40 worlds' names,
     /// by id.
     pub texts: HashMap<u32, String>,
@@ -156,6 +190,11 @@ const QUEST_LEVEL_MARGIN: (u32, u32) = (0x4cc, 2);
 /// server having to bring it up first (9) and the quest cap (13).
 const SUGGESTED_QUEST_CHECKS: u32 = 0xffff_ddfc;
 
+/// `Quest2.flags` 0x4: offered by a call.
+const QUEST_BY_CALL: u32 = 4;
+/// The level `FUN_1407a2a00` gives a reputation of 0.
+const NEUTRAL_LEVEL: u32 = 5;
+
 /// `matchingGameMapEnumFlags` / `matchingGameTypeEnumFlags` bit 0: offered.
 const OFFERED: u32 = 1;
 /// `matchingGameTypeEnumFlags` 0x20: a veteran game.
@@ -182,7 +221,7 @@ impl Units {
     }
 
     /// The MSVC C runtime's `rand()`: 15 bits.
-    fn crt_rand(&self) -> u32 {
+    pub(crate) fn crt_rand(&self) -> u32 {
         let s = self.rand_state.get().wrapping_mul(214_013).wrapping_add(2_531_011);
         self.rand_state.set(s);
         (s >> 16) & 0x7fff
@@ -393,10 +432,11 @@ impl Units {
     ///
     /// `FUN_140764640` walks the episodes on the state lists `mgr + 0x38`, `+0x58` and `+0x68` (the last starts with
     /// every `Episode.tbl` row, `FUN_140723ce0`). It keeps one whose con level (vtable `+0x18`) is within the margin of
-    /// the player's level, whose hub (vtable `+0x80`) has a location, and which has a quest with
-    /// `questContentFinderTypeEnum` 0, in state 0, 1 or 5, whose `preq_level` is at most the player's plus the margin
-    /// and which passes the accept checks. The first in the order of `FUN_140766060` ([`SuggestedRank::order`]) wins, with
-    /// `world` the current one (see the module docs for what is **PROVISIONAL**).
+    /// the player's level (unsigned, so a level below the margin has none), whose hub (vtable `+0x80`) has a location,
+    /// and which has a quest, not an optional one of an episode in state 2, with `questContentFinderTypeEnum` 0, in
+    /// state 0, 1 or 5, whose `preq_level` is at most the player's plus the margin and which passes the accept checks.
+    /// The first in the order of `FUN_140766060` ([`SuggestedRank::order`]) wins, with `world` the current one (see the
+    /// module docs for what is **PROVISIONAL**).
     pub fn suggested_quest(&self, world: u32) -> Option<SuggestedQuest> {
         self.player()?;
         let level = self.player_level();
@@ -405,15 +445,16 @@ impl Units {
         let mut best: Option<(SuggestedRank, SuggestedQuest)> = None;
         for episode in self.suggestable_episodes() {
             let con_level = self.episode_con_level(episode);
-            if con_level.abs_diff(level) > margin {
+            if con_level < level.wrapping_sub(margin) || con_level > level.wrapping_add(margin) {
                 continue;
             }
+            let state = self.episode_state(episode);
             let hub = self.episode_hub(episode);
             let location = self.quest_data.hubs.get(&hub).map_or(0, |h| h.location);
             let Some(place) = self.path_data.world_locations.get(&location) else { continue };
             let [dx, dy, dz] = std::array::from_fn(|i| place.position[i] - from[i]);
             let rank = SuggestedRank {
-                active: matches!(self.episode_state(episode), 1 | 2),
+                active: matches!(state, 1 | 2),
                 level: con_level,
                 world: place.world,
                 distance: dx * dx + dy * dy + dz * dz,
@@ -424,14 +465,16 @@ impl Units {
                 continue;
             }
             let quest = self.quests_of_episode(episode).into_iter().find(|&q| {
-                self.quest_data.quests.get(&q).is_some_and(|r| {
+                !(state == 2 && self.quest_optional_for(q, episode)) && self.quest_data.quests.get(&q).is_some_and(|r| {
                     r.content_finder_type == 0
                         && matches!(self.quest_state(q), 0 | 1 | 5)
                         && r.min_level <= level + margin
                 }) && self.quest_accept_check(q, SUGGESTED_QUEST_CHECKS) == 0
             });
             if let Some(quest) = quest {
-                best = Some((rank, SuggestedQuest { hub, episode, quest }));
+                let by_call = self.quest_data.quests.get(&quest).is_some_and(|r| r.flags & QUEST_BY_CALL != 0);
+                let can_call = by_call && self.quest_inactive_state(quest).is_some();
+                best = Some((rank, SuggestedQuest { hub, episode, quest, can_call, in_progress: rank.active }));
             }
         }
         best.map(|(_, s)| s)
@@ -498,6 +541,10 @@ pub struct SuggestedQuest {
     pub hub: u32,
     pub episode: u32,
     pub quest: u32,
+    /// `+0x30`: it is offered by call and is on the inactive list.
+    pub can_call: bool,
+    /// `+0x28`: the episode is in state 1 or 2.
+    pub in_progress: bool,
 }
 
 /// A `Game.MatchMakingEntry` (`FUN_14073a540`'s 0x20-byte userdata).
@@ -532,10 +579,15 @@ impl MatchEntry {
         })
     }
 
+    /// Whether it is a random entry (`FUN_14073beb0`): neither a map nor a game type.
+    pub fn is_random(&self) -> bool {
+        self.map.is_none() && self.game_type.is_none()
+    }
+
     /// `FUN_14073aa80`'s `(description, name)` text: a random entry's fixed ids, the game type's for Arena,
     /// Warplot and OpenArena (3, 4, 6), else the map's.
     fn texts(&self, data: Option<&ContentFinderData>) -> (String, String) {
-        if self.map.is_none() && self.game_type.is_none() {
+        if self.is_random() {
             let table = if self.veteran != 0 && matches!(self.match_type, 1 | 8) {
                 RANDOM_VETERAN_TEXTS
             } else {
@@ -563,7 +615,8 @@ impl MatchEntry {
             .as_ref()
             .and_then(|m| data.and_then(|d| d.worlds.get(&m.world_id)).copied());
         let t = lua.create_table()?;
-        t.set("strDescription", description)?;
+        // The text's own `\n` marks as line breaks (checked against the real client on 2026-12-29).
+        t.set("strDescription", description.replace("\\n", "\n"))?;
         t.set("strName", name)?;
         t.set("nGameId", self.map.as_ref().map_or(0, |m| m.world_id))?;
         t.set("nRewardRotationContentId", world.map_or(0, |w| w.reward_rotation_content_id))?;
@@ -594,26 +647,6 @@ pub(crate) fn entry_of(v: &Value) -> Option<MatchEntry> {
     ud.borrow::<MatchEntry>().ok().map(|e| e.clone())
 }
 
-/// The `Game.MatchMakingEntry` methods (`0x140c5eec0`) that are not built here.
-const ENTRY_NOT_BUILT: &[(&str, u64)] = &[
-    ("DoesGroupMeetRequirements", 0x14073a930),
-    ("GetAverageWaitTime", 0x14073a9c0),
-    ("GetPvpRating", 0x14073b2b0),
-    ("GetReward", 0x14073b390),
-    ("GetTimeInQueue", 0x14073b8f0),
-    ("IsCurrentGame", 0x14073b9c0),
-    ("IsMatchTeamQueued", 0x14073ba40),
-    ("IsQueued", 0x14073bc90),
-    ("IsQueuedAsGroup", 0x14073be50),
-    ("LeaveQueue", 0x14073bf80),
-    ("LeaveQueueAsGroup", 0x14073c040),
-    ("GetMatchHash", 0x14073c0b0),
-    ("GetQueuedRoles", 0x14073c150),
-    ("GetRotationRewards", 0x14073c340),
-    ("CanQueue", 0x14073c570),
-    ("CanQueueAsGroup", 0x14073c670),
-];
-
 impl UserData for MatchEntry {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         // FUN_14073a060: both entries with the same rows, `MatchType` and veteran flag.
@@ -642,7 +675,7 @@ impl UserData for MatchEntry {
         });
         // FUN_14073beb0: neither a map nor a game type.
         m.add_function("IsRandom", |_, this: Value| {
-            Ok(entry_of(&this).is_some_and(|e| e.map.is_none() && e.game_type.is_none()))
+            Ok(entry_of(&this).is_some_and(|e| e.is_random()))
         });
         // FUN_14073bf20: the game type's flag 0x20, else the entry's own veteran flag.
         m.add_function("IsVeteran", |_, this: Value| {
@@ -651,11 +684,7 @@ impl UserData for MatchEntry {
                 None => e.veteran != 0,
             }))
         });
-        for &(name, addr) in ENTRY_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("MatchMakingEntry:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        crate::match_entry::add_methods(m);
     }
 }
 
@@ -715,9 +744,17 @@ impl ApiModule for ContentFinderLib {
                         info.set("hubSuggested", crate::quest_log::LuaQuestHub(s.hub))?;
                         info.set("epiSuggested", crate::quest_log::LuaEpisode(s.episode))?;
                         info.set("queSuggested", crate::quest::LuaQuest(s.quest))?;
-                        info.set("bInProgress", u.quest_state(s.quest) == 1)?;
+                        info.set("bCanCall", s.can_call)?;
+                        info.set("bInProgress", s.in_progress)?;
                         let group = u.quest_data.quests.get(&s.quest).map_or(0, |r| r.group_size);
                         info.set("nRecommendedGroupSize", group)?;
+                        info.set("tLocation", crate::quest_log::hub_location(lua, &u, s.hub)?)?;
+                        // Of no faction (module docs), as in the real client on 2026-12-29.
+                        let faction = lua.create_table()?;
+                        faction.set("strName", "")?;
+                        faction.set("nLevel", NEUTRAL_LEVEL)?;
+                        faction.set("nCurrent", 0)?;
+                        info.set("tFactionInfo", faction)?;
                         t.set("tQuestInfo", info)?;
                     }
                 }

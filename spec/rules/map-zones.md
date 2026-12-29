@@ -7,9 +7,12 @@ client_functions:
   - FUN_140448be0
   - FUN_140448420
   - FUN_140449680
+  - FUN_140449890
+  - FUN_140449a00
   - FUN_1403c9450
   - FUN_140445ee0
   - FUN_140446360
+  - FUN_140446530
   - FUN_140448970
   - FUN_140448760
   - FUN_140448850
@@ -50,7 +53,8 @@ welcome window, zone completion and level-up addons which map zone the player is
   `....ZoneToIndices`), with these parts `[code]`:
   - `+0x40`: one 0x30-byte record per map zone;
   - `+0x48`: per zone, `+0x10..+0x14` a range of `MapZoneHex.tbl` ids sorted by `pos1`, then `pos0`
-    (`FUN_140448970` binary-searches it), and `+0x18..+0x1c` a range of `MapZoneWorldJoin.tbl` ids;
+    (`FUN_140448970` binary-searches it), `+0x18..+0x1c` a range of `MapZoneWorldJoin.tbl` ids, and `+0x28..+0x2c` a range
+    into `+0x70` of `MapZoneNemesisRegion.tbl` row numbers (`FUN_140449a00`, `FUN_140449890`);
   - `+0x60`: 12-byte `(worldId, first, end)` ranges into `+0x70`, a list of zone indices per world;
   - `+0x68`: the continents.
 - Continents (`+0x10`, 0x18 bytes, vtable `0x140b73a90`) hold a `MapContinent.tbl` row at `+0x10`. Slot `0x30`
@@ -149,7 +153,8 @@ A hex with no row counts as clear `[code]`.
    `0x70` holds and, if the player has a zone, the player's zone is within the hint's. A hint with a parent is
    returned as it is. One without a parent returns its first child that takes the hex, else itself. A hint that
    fails these checks falls through to the full search `[code]`.
-2. **Every zone of the world**, in the index's order:
+2. **Every zone of the world**, in the index's order, which is that of the `MapZoneWorldJoin.tbl` rows (`FUN_140446530`; not
+   that of the zones' ids in the worlds 1319, 2183 and 2980 `[table]`):
    - If the hex is inside the bounds, a zone without a parent is replaced by its first child that takes the hex.
      The zone becomes the best at distance 0 unless the best is already at distance 0. It joins the candidate
      list if it is not on it already.
@@ -231,5 +236,4 @@ calls `FUN_1403c93a0`: the `WorldLocation2` row (`radius` `+0x04`, `position0..2
 - `GetZoneMap`, `GetZoneExplorationPercent` and `IsInLocation` are in the same module; 0x01B4 is applied by
   `Units::apply_zone_exploration`. `IsInLocation` answers false without a player, where the client would read
   through a null player.
-- **PROVISIONAL:** the order of a world's zones in the shared index is taken as `ID` order: how `FUN_140446360` fills
-  the list at `+0x70` is not read. The native returns nothing without a player unit.
+- The native returns nothing without a player unit.

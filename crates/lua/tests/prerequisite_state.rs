@@ -297,7 +297,7 @@ fn a_projector_offers_itself_after_the_objective_and_off_the_board() {
 /// An Eldan circuit (creature 73498): red (6670) until its objective is complete, then green (1118).
 #[test]
 fn a_circuit_holds_the_sequence_of_its_first_passing_slot() {
-    let rows = [(41951, row(&[entry(68, EQUAL, QUEST, 0)])), (7, row(&[entry(19, EQUAL, 1, 0)]))];
+    let rows = [(41951, row(&[entry(68, EQUAL, QUEST, 0)])), (7, row(&[entry(38, EQUAL, 1, 0)]))];
     let mut c = CreatureActivation { sequences: [(1118, 41951), (6670, 0), (0, 0), (0, 0), (0, 0)], ..Default::default() };
     let u = world(&rows, c);
     log(&u, &[0, 0, 0], &[]);

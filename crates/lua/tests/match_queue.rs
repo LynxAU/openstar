@@ -29,6 +29,7 @@ fn game_type(id: u32, match_type: u32, team_size: u32) -> MatchingGameTypeRow {
         team_size,
         min_level: 1,
         max_level: 50,
+        ..Default::default()
     }
 }
 

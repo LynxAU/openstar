@@ -26,7 +26,7 @@
 //! **PROVISIONAL:** a prerequisite with a condition not built counts as met.
 //!
 //! The client's own tutorials, by the function that raises them, are listed in `spec/rules/tutorials.md` §3; of those the
-//! quest log's, the dialog's, the challenges' and the paths' are raised.
+//! quest log's, the dialog's, the challenges', the paths' and the new items' are raised.
 //!
 //! The manager's viewed set (`+0x20`) answers `GameLib.IsTutorialViewed` (`FUN_1406fd2b0`: a non-zero id in the
 //! set). `GameLib.MarkTutorialViewed(id, bViewed)` (`FUN_1406fd350` -> `FUN_140437dd0`, nothing without a player)
@@ -38,8 +38,12 @@
 //! same ([`Units::tutorials_xml`], [`Units::load_tutorials_xml`]). The server is told nothing.
 //!
 //! **The tutorials** (manager `+0x08`, tutorial id to a record: the `Tutorial.tbl` row at `+0x00`, its pages from
-//! `+0x08`, a vector `GameLib.PlayTutorialSound` indexes by page). **PROVISIONAL:** the code that fills the map is not
-//! traced; here it holds every `Tutorial.tbl` row with its `TutorialPage.tbl` rows in `page` order.
+//! `+0x08`, a vector `GameLib.PlayTutorialSound` indexes by page). The constructor (`FUN_140436fb0`) fills the map
+//! ([`Units::with_tutorials`]): first with each `TutorialPage.tbl` row whose `Tutorial.tbl` and `TutorialLayout.tbl` rows are
+//! there, but for those of the tutorial `GameFormula` 1336 names (306, "C.R.E.D.D."), then with the tutorials without pages
+//! that have `flags & 4`, a popup text (`FUN_140439fc0`) and an anchor of 1 to 72 other than 18. So no other tutorial
+//! without pages is ever raised. **PROVISIONAL:** the pages' order, by `page` (`FUN_14043a320`, not read; the titles in the
+//! lists agree with the real client's).
 //! - `GetTutorialsForCategory(e)` (`FUN_1406fd270`) and `GetAllTutorials()` (`0x1406fd2a0`, category 31) both call
 //!   `FUN_140438080`: for each tutorial in id order whose category is `e` (any for 31), without `flags & 8` and
 //!   with a page, `{ id, title, tutorialCategoryEnum, viewed }`, the title being the first page's
@@ -68,8 +72,11 @@
 //! `HasTutorialSound(id, page)` (`FUN_1406fdbb0`) is whether the page has a sound, nothing for an unknown tutorial.
 //! Both reach the host as a [`crate::SoundRequest::Tutorial`]. **PROVISIONAL**: that a new page's sound ends the one
 //! playing, the manager having one channel.
-//! **PROVISIONAL**: `HasTutorialSound` does not bound the page index; a page out of range gives false here, and
-//! the client's end-of-sound callback (`LAB_14043a2f0`) is not modelled, so the sound stays until stopped.
+//! When it comes to its end by itself the host tells it ([`Units::tutorial_voice_ended`], the client's end-of-sound callback
+//! `LAB_14043a2f0`): `TutorialPlaybackEnded()`, which the stock addon closes its see-through prompt on.
+//! **PROVISIONAL**: `HasTutorialSound` does not bound the page index; a page out of range gives false here. The callback is
+//! not read: the event is the one Carbine's documentation says fires "whenever the VO for a tutorial ends"; a stopped
+//! sound is taken not to fire it.
 //!
 //! **The tutorial anchors**: `GameLib.GetTutorialAnchorInfo(nAnchorId)` (`FUN_1406fdcd0`) reads argument 1 as an
 //! integer and looks the `TutorialAnchor.tbl` row up (`FUN_140246d00`); with no row it returns nothing, otherwise
@@ -85,6 +92,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mlua::{Lua, MultiValue, Table, Value};
 
+use crate::seen_sets::SeenSets;
 use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
 
@@ -149,9 +157,15 @@ pub struct Tutorial {
     pub pages: Vec<TutorialPage>,
 }
 
+/// The `GameFormula` row whose `dataint0` is the tutorial whose pages the manager leaves out (`FUN_140436fb0`, `0x538`).
+const LEFT_OUT_FORMULA: u32 = 1336;
+/// The anchors a tutorial without pages may have: 1 to this one, but for the one that stands for none.
+const LAST_ANCHOR: u32 = 72;
+const NO_ANCHOR: u32 = 18;
 /// `Tutorial.flags`.
 const FLAG_INSTANT: u32 = 1;
 const FLAG_FORCED: u32 = 2;
+const FLAG_NO_PAGE_ALERT: u32 = 4;
 
 /// The tutorials the client raises for the quests, the communicator and the dialog, by `Tutorial.tbl` id.
 pub(crate) mod raised {
@@ -171,6 +185,13 @@ pub(crate) mod raised {
     pub const DIALOG_OFFER: u32 = 0x162;
     /// A quest offered over the communicator is declined (`FUN_140556de0`).
     pub const COMM_DECLINED: u32 = 0xb1;
+    /// A new item can be salvaged, is a bag, begins a quest the player does not have, or is of type 220 (`FUN_1403b77d0`).
+    pub const ITEM_SALVAGE: u32 = 0x38;
+    pub const ITEM_BAG: u32 = 0x157;
+    pub const ITEM_QUEST: u32 = 0x160;
+    pub const ITEM_TYPE_220: u32 = 0x74;
+    /// An achievement was completed (`FUN_140643f00`).
+    pub const ACHIEVEMENT: u32 = 0x48;
 }
 
 /// `tutorial.visibilityFlags`.
@@ -201,7 +222,7 @@ fn set_visibility_flags(lua: &Lua, flags: u32) {
 fn tutorial_list(lua: &Lua, category: u32) -> mlua::Result<Value> {
     let Some(u) = units(lua) else { return Ok(Value::Nil) };
     let out = lua.create_table()?;
-    let viewed = u.viewed_tutorials.borrow();
+    let viewed = &u.tutorial_sets.borrow().viewed;
     let listed = u.tutorials.iter().filter(|(_, t)| category == 31 || t.category == category);
     for (id, t) in listed.filter(|(_, t)| t.flags & 8 == 0) {
         let Some(first) = t.pages.first() else { continue };
@@ -222,7 +243,7 @@ fn get_tutorial(lua: &Lua, id: u32) -> mlua::Result<Value> {
     let out = lua.create_table()?;
     out.set("nTutorialId", id)?;
     out.set("eTutorialCategory", t.category)?;
-    out.set("bIsViewed", id != 0 && u.viewed_tutorials.borrow().contains(&id))?;
+    out.set("bIsViewed", id != 0 && u.tutorial_sets.borrow().viewed.contains(&id))?;
     for p in &t.pages {
         let page = lua.create_table()?;
         page.set("strTitle", p.title.as_deref())?;
@@ -267,8 +288,23 @@ impl Units {
         self.tutorial_sound.get()
     }
 
-    /// The tutorials by id.
-    pub fn with_tutorials(mut self, tutorials: BTreeMap<u32, Tutorial>) -> Units {
+    /// What played on the tutorial's channel came to its end.
+    pub fn tutorial_voice_ended(&self) {
+        if self.tutorial_sound.take().is_some() {
+            self.fire("TutorialPlaybackEnded", Vec::new());
+        }
+    }
+
+    /// The tutorials the manager holds (`FUN_140436fb0`, module docs), of all `Tutorial.tbl` rows by id with their pages. To
+    /// be called after [`with_tutorial_layouts`](Self::with_tutorial_layouts).
+    pub fn with_tutorials(mut self, mut tutorials: BTreeMap<u32, Tutorial>) -> Units {
+        let left_out = self.formulas().int(LEFT_OUT_FORMULA, 0, 0);
+        let layouts = &self.tutorial_layouts;
+        tutorials.retain(|&id, t| {
+            t.pages.retain(|p| id != left_out && layouts.iter().any(|l| l.id == p.layout));
+            let anchored = (1..=LAST_ANCHOR).contains(&t.anchor) && t.anchor != NO_ANCHOR;
+            !t.pages.is_empty() || t.flags & FLAG_NO_PAGE_ALERT != 0 && anchored && t.popup.is_some()
+        });
         self.tutorials = tutorials;
         self
     }
@@ -285,35 +321,35 @@ impl Units {
         self
     }
 
-    /// The key of the local character's pending set (`unit + 0x1a8`), 0 without one.
-    fn tutorial_character(&self) -> u64 {
-        self.player().and_then(|p| self.get(p)).and_then(|u| u.character).map_or(0, |(_, id)| id)
+    /// The key of the local character's pending sets here and in `level_up`, 0 without one.
+    pub(crate) fn pending_key(&self) -> u64 {
+        self.own_character_id().unwrap_or(0)
     }
 
     /// Replaces the local character's pending tutorial set (`None`: the character has none yet).
     pub fn set_pending_tutorials(&self, pending: Option<BTreeSet<u32>>) {
-        let character = self.tutorial_character();
-        let mut sets = self.pending_tutorials.borrow_mut();
+        let character = self.pending_key();
+        let pendings = &mut self.tutorial_sets.borrow_mut().pending;
         match pending {
-            Some(set) => sets.insert(character, set),
-            None => sets.remove(&character),
+            Some(set) => pendings.insert(character, set),
+            None => pendings.remove(&character),
         };
     }
 
     /// The local character's pending tutorials (`FUN_140437990`), `None` before its first.
     pub fn pending_tutorials(&self) -> Option<BTreeSet<u32>> {
-        self.pending_tutorials.borrow().get(&self.tutorial_character()).cloned()
+        self.tutorial_sets.borrow().pending.get(&self.pending_key()).cloned()
     }
 
     /// `FUN_140437dd0`.
     fn mark_tutorial_viewed(&self, id: u32, viewed: bool) {
         if viewed {
-            self.viewed_tutorials.borrow_mut().insert(id);
-            if let Some(set) = self.pending_tutorials.borrow_mut().get_mut(&self.tutorial_character()) {
+            self.tutorial_sets.borrow_mut().viewed.insert(id);
+            if let Some(set) = self.tutorial_sets.borrow_mut().pending.get_mut(&self.pending_key()) {
                 set.remove(&id);
             }
         } else {
-            self.viewed_tutorials.borrow_mut().remove(&id);
+            self.tutorial_sets.borrow_mut().viewed.remove(&id);
         }
         self.tutorials_changed.set(true);
     }
@@ -323,9 +359,9 @@ impl Units {
     pub(crate) fn raise_tutorial(&self, id: u32, instant: bool) -> Option<Vec<EventArg>> {
         let player = self.player()?;
         let level = self.get(player)?.level;
-        let character = self.tutorial_character();
-        let pending = self.pending_tutorials.borrow().get(&character).is_some_and(|s| s.contains(&id));
-        if pending || self.viewed_tutorials.borrow().contains(&id) {
+        let character = self.pending_key();
+        let pending = self.tutorial_sets.borrow().pending.get(&character).is_some_and(|s| s.contains(&id));
+        if pending || self.tutorial_sets.borrow().viewed.contains(&id) {
             return None;
         }
         let t = self.tutorials.get(&id)?;
@@ -339,13 +375,14 @@ impl Units {
         }
         let instant = instant || t.flags & FLAG_INSTANT != 0;
         if !instant {
-            self.pending_tutorials.borrow_mut().entry(character).or_default().insert(id);
+            self.tutorial_sets.borrow_mut().pending.entry(character).or_default().insert(id);
             self.tutorials_changed.set(true);
         }
         Some(vec![
             EventArg::Int(id.into()),
             EventArg::Bool(instant),
-            t.popup.as_deref().map_or(EventArg::Nil, |text| EventArg::Str(self.tutorial_text(text))),
+            // "" without a popup text (checked against the real client on 2026-12-29).
+            EventArg::Str(t.popup.as_deref().map_or_else(String::new, |text| self.tutorial_text(text))),
             EventArg::Int(t.anchor.into()),
             EventArg::Bool(forced),
         ])
@@ -368,46 +405,12 @@ impl Units {
 
     /// The viewed and pending sets as `FUN_140438f60` writes them to `Tutorials.xml`.
     pub fn tutorials_xml(&self) -> String {
-        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ViewedTutorials>\n");
-        for id in self.viewed_tutorials.borrow().iter() {
-            out.push_str(&format!("    <Tutorial ID=\"{id}\"/>\n"));
-        }
-        out.push_str("</ViewedTutorials>\n\n<PendingTutorials>\n");
-        for (character, set) in self.pending_tutorials.borrow().iter() {
-            out.push_str(&format!("    <Character ID=\"{character}\">\n"));
-            for id in set {
-                out.push_str(&format!("        <Tutorial ID=\"{id}\"/>\n"));
-            }
-            out.push_str("    </Character>\n");
-        }
-        out.push_str("</PendingTutorials>\n");
-        out
+        self.tutorial_sets.borrow().to_xml("Tutorial")
     }
 
     /// Takes the sets from a `Tutorials.xml` (`FUN_140438480`), in place of those there are.
     pub fn load_tutorials_xml(&self, xml: &str) {
-        let (mut viewed, mut pending) = (BTreeSet::new(), BTreeMap::<u64, BTreeSet<u32>>::new());
-        let mut character = None;
-        for tag in xml.split('<').skip(1) {
-            let id = || tag.split_once("ID=\"").and_then(|(_, r)| r.split_once('"')).map(|(v, _)| v.trim());
-            match tag.split([' ', '>', '/']).next() {
-                Some("Character") => {
-                    // The id is written signed (`%I64d`).
-                    character = id().and_then(|v| v.parse::<i64>().ok()).map(|v| v as u64);
-                    if let Some(c) = character {
-                        pending.entry(c).or_default();
-                    }
-                }
-                Some("Tutorial") => match (id().and_then(|v| v.parse().ok()), character) {
-                    (Some(id), None) => drop(viewed.insert(id)),
-                    (Some(id), Some(c)) => drop(pending.entry(c).or_default().insert(id)),
-                    (None, _) => {}
-                },
-                _ => {}
-            }
-        }
-        *self.viewed_tutorials.borrow_mut() = viewed;
-        *self.pending_tutorials.borrow_mut() = pending;
+        *self.tutorial_sets.borrow_mut() = SeenSets::from_xml("Tutorial", xml);
         self.tutorials_changed.set(false);
         self.tutorials_loaded.set(true);
     }
@@ -475,11 +478,24 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             Ok(Some(p.is_some_and(|p| p.sound != 0)))
         })?,
     )?;
+    // FUN_1406fced0: a tutorial's popup text (`FUN_140439fc0`) and anchor, nil for an unknown one. **PROVISIONAL**: the keys
+    // are taken from `GameLib`'s string constants.
+    t.set(
+        "GetTutorialPopupContext",
+        lua.create_function(|lua, id: mlua::Value| {
+            let Some(u) = units(lua) else { return Ok(None) };
+            let Some(row) = u.tutorials.get(&(crate::window::int_arg(Some(&id)) as u32)) else { return Ok(None) };
+            let t = lua.create_table()?;
+            t.set("strPopupText", row.popup.as_deref().map(|text| u.tutorial_text(text)))?;
+            t.set("eAnchor", row.anchor)?;
+            Ok(Some(t))
+        })?,
+    )?;
     t.set(
         "IsTutorialNoPageAlert",
         lua.create_function(|lua, id: f64| {
             let id = id as i64 as u32;
-            Ok(units(lua).and_then(|u| u.tutorials.get(&id).map(|t| t.flags & 4 != 0)))
+            Ok(units(lua).and_then(|u| u.tutorials.get(&id).map(|t| t.flags & FLAG_NO_PAGE_ALERT != 0)))
         })?,
     )?;
     t.set(
@@ -520,8 +536,11 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         lua.create_function(|lua, ()| {
             let Some(u) = units(lua) else { return Ok(()) };
             set_visibility_flags(lua, u32::MAX);
-            u.viewed_tutorials.borrow_mut().clear();
-            u.pending_tutorials.borrow_mut().values_mut().for_each(BTreeSet::clear);
+            {
+                let mut sets = u.tutorial_sets.borrow_mut();
+                sets.viewed.clear();
+                sets.pending.values_mut().for_each(BTreeSet::clear);
+            }
             u.tutorials_changed.set(true);
             Ok(())
         })?,
@@ -575,7 +594,7 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "IsTutorialViewed",
         lua.create_function(|lua, id: Option<u32>| {
             let id = id.unwrap_or(0);
-            Ok(id != 0 && units(lua).is_some_and(|u| u.viewed_tutorials.borrow().contains(&id)))
+            Ok(id != 0 && units(lua).is_some_and(|u| u.tutorial_sets.borrow().viewed.contains(&id)))
         })?,
     )?;
     t.set(

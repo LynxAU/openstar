@@ -20,7 +20,7 @@ Notifies match members that `initiator` started a vote to kick `target`, storing
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | struct | ItemCharacterIdentity | `initiator` | member `(realm_id, character_id)` who started the vote (`+0x00..+0x0f`; if equal to `playerUnit`, `MatchVoteKickBegin` is suppressed because initiator already voted yes) |
-| 1 | struct | ItemCharacterIdentity | `target` | member `(realm_id, character_id)` nominated for removal (`+0x10..+0x1f`, stored at `DAT_140c65b98 + 0x138/+0x140` and passed as format `"y"` to `MatchVoteKickBegin`) |
+| 1 | struct | ItemCharacterIdentity | `target` | member `(realm_id, character_id)` nominated for removal (`+0x10..+0x1f`, stored at `DAT_140c65b98 + 0x138/+0x140` and passed as format `"y"` to `MatchVoteKickBegin`: `FUN_1404210f0` pushes the `GroupLib.GetGroupMember` table of that member of the primary group, nothing for anyone else) |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 

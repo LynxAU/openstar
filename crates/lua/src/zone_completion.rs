@@ -25,10 +25,11 @@
 //!   done count, where `W` is `GameFormula` 1015's `dataint0` (5 without the row, 0 when not positive) and
 //!   `explored` the zone's explored fraction (record `+0x30`, slot `0xa8`) clamped to `[0, 1]`;
 //! - the path episode `FUN_140491a20(path, worldZoneId, displayed world)` finds: from the zone up its `WorldZone`
-//!   parents, the first `PathEpisode.tbl` row (in `ID` order) with that `worldZoneId`, `worldId` and
-//!   `pathTypeEnum`, the player's active path (`mgr + 0x08`; above 3 finds none). Its missions the player has
-//!   completed (`FUN_1404a1aa0`) add to the done count and the missions the player can do (`FUN_1404cf4f0`:
-//!   `FUN_1403d7c30(mission, player, 0)`) to the total, both without `pathMissionFlags` bit 0x40.
+//!   parents, the first `PathEpisode.tbl` row (in `ID` order) with that `worldZoneId`, `worldId` (the world the player
+//!   is in for a zone that displays none) and `pathTypeEnum`, the player's active path (`mgr + 0x08`; above 3 finds
+//!   none). Its missions the player has completed (`FUN_1404a1aa0`) add to the done count and the missions the player
+//!   can do (`FUN_1404cf4f0`: `FUN_1403d7c30(mission, player, 0)`) to the total, both without `pathMissionFlags` bit
+//!   0x40.
 //!
 //! Then 100 when done equals the total, 0 when nothing is done, else `done / total * 100` truncated to a byte,
 //! raised to 1 and capped at 99.
@@ -36,8 +37,8 @@
 //! The explored fraction is the map zone record's from 0x01B4 MapZoneExploreBitmap (`map_zone`); a zone with no
 //! bitmap yet counts as unexplored (**PROVISIONAL**: `a / b` with `b = 0` is taken as 0).
 //!
-//! **PROVISIONAL / not built:** the other counting caller (quest completion in `FUN_1405fbdc0`);
-//! `FUN_140491a20`'s world check when the zone shows no world (the static data's vtable `+0x10`), taken as no match; the manager's reset on logout (`FUN_1404ced10`).
+//! **PROVISIONAL / not built:** the other counting caller (quest completion in `FUN_1405fbdc0`); the manager's reset on
+//! logout (`FUN_1404ced10`).
 
 use std::collections::BTreeMap;
 
@@ -138,22 +139,13 @@ impl Units {
         }
     }
 
-    /// `FUN_140491a20(path, zone, world)`: the static episode for the zone or the nearest parent that has one.
+    /// `FUN_140491a20(path, zone, world)` for a map zone that shows `world`: the static episode for the zone or the
+    /// nearest parent that has one, in the player's world for a map zone that shows none (0: only instances are joined to
+    /// it). So the arena's Auroria (map zone 33) has world 22's path missions for a player there (checked against the
+    /// real client on 2026-12-29).
     fn completion_episode(&self, path: u32, zone: u32, world: u32) -> Option<u32> {
-        if path > 3 || world == 0 {
-            return None;
-        }
-        let mut id = zone;
-        for _ in 0..=self.world_zones.len() {
-            let row = self.world_zones.get(&id)?;
-            let mut eps: Vec<_> = self.path_data.episodes.iter().filter(|(_, e)| e.world_zone == id).collect();
-            eps.sort_by_key(|(&k, _)| k);
-            if let Some((&ep, _)) = eps.into_iter().find(|(_, e)| e.world == world && e.path_type == path) {
-                return Some(ep);
-            }
-            id = row.parent;
-        }
-        None
+        let world = if world == 0 { self.current_world() } else { world };
+        self.path_episode_for_zone(path.into(), zone, world)
     }
 
     /// `FUN_1403d7c30(mission, player, 0)` for the local player: the mission's path is the unit's

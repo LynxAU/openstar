@@ -4,7 +4,7 @@ Client evidence: final WildStar64.exe registry, world dispatch tables and Lua bi
 
 | Opcode | Reader | Fields | Client use |
 |---|---|---|---|
-| [0x05B0](0x05B0-MatchingRatedPvpState.md) | 0x1400807f0 | 1-bit enabled | Inline dispatch 0x1403f12bf stores `DAT_140c65b98 + 0x1b0`, gating rated-PvP `MatchType`s (`behavior_flags & 0x200`: `3, 4, 5, 6, 7`). |
+| [0x05B0](0x05B0-MatchingRatedPvpState.md) | 0x1400807f0 | 1-bit enabled | Inline dispatch 0x1403f12bf stores `DAT_140c65b98 + 0x1b0`, gating the `MatchType`s with `behavior_flags & 0x200`: `10` and `12`. |
 | [0x05B8](0x05B8-MatchingEligibilityUpdate.md) | 0x14007ab50 | u32 eligibility_flags | Handler 0x1405c41c0 updates `DAT_140c65b98 + 0xa0` and own `GroupMember` `+0x98` (`MatchingMapPrerequisite.tbl` bitmask) and fires `MatchingEligibilityChanged`. |
 | [0x05BC](0x05BC-MatchReadyCancel.md) | 0x14007d8e0 | Empty | Handler 0x1405c3c90 clears pending match state/timer, prints chat notice, and fires `MatchingCancelPendingGame`. |
 | [0x05BE](0x05BE-MatchFinished.md) | 0x14007d8e0 | Empty | Dispatch branch 0x1403ef928 sets matching state `+0x154 = 1` (`IsFinished()`, unlocking in-instance re-queue for types with `behavior_flags & 0x100`) and fires `MatchFinished`. |

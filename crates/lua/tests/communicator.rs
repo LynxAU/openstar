@@ -462,7 +462,7 @@ fn auto_scans_on_quest_zone_and_level() {
     units.set_player_zone(9);
     assert_eq!(names(&units).iter().filter(|n| *n == "Communicator_ShowSpamMsg").count(), 1);
     assert!(units.apply(&AnyMessage::UnitStatInteger(UnitStatInteger { unit_id: PLAYER, stat: 10, value: 11 })));
-    assert_eq!(names(&units), ["Communicator_ShowSpamMsg"]);
+    assert_eq!(names(&units), ["UnitLevelChanged", "UI_LevelChanged", "Communicator_ShowSpamMsg"]);
 }
 
 #[test]

@@ -190,7 +190,8 @@ pub struct NamedTimer {
     pub elapsed: f64,
 }
 
-/// An `ApolloTimer` object: it calls `target[function](target)` directly.
+/// An `ApolloTimer` object: it calls `target[function](target, nElapsed)` directly, with the milliseconds since it
+/// was set going (its wait and how late the call is; 0 for the further calls of a catch-up, `FUN_1401330e0`).
 #[derive(Debug)]
 pub struct ObjectTimer {
     /// `+0x40`, whole milliseconds (`(float)seconds * 1000`, truncated), here in seconds.
@@ -202,6 +203,9 @@ pub struct ObjectTimer {
     pub catch_up: bool,
     pub running: bool,
     pub elapsed: f64,
+    /// What `elapsed` began its wait with: the part of a period a catch-up kept. The client shortens the next wait
+    /// by it (`+0x44`), so it is no part of the time a call is handed.
+    pub carried: f64,
     pub function: String,
     pub target: Option<Table>,
     pub addon: Option<AddonId>,
@@ -557,8 +561,7 @@ impl Host {
     pub fn register_handler(&self, event: &str, handler: Handler) {
         let mut events = self.events.borrow_mut();
         let list = events.entry(event.to_owned()).or_default();
-        // PROVISIONAL: re-registering the same (handler, target) replaces it.
-        list.retain(|h| !(h.function == handler.function && h.target == handler.target));
+        // The same handler registered twice is called twice (checked against the real client on 2026-12-29).
         list.push(handler);
     }
 
@@ -589,12 +592,19 @@ impl Host {
         for timer in timers {
             let call = {
                 let mut t = timer.borrow_mut();
-                let fires = tick_object(&mut t, dt);
-                (fires > 0).then(|| (fires, t.addon, t.target.clone(), t.function.clone()))
+                let (fires, waited) = tick_object(&mut t, dt);
+                (fires > 0).then(|| (fires, waited, t.addon, t.target.clone(), t.function.clone()))
             };
-            if let Some((fires, addon, target, function)) = call {
-                for _ in 0..fires {
-                    self.invoke(lua, addon, &function, target.as_ref(), &function, &none);
+            if let Some((fires, waited, addon, target, function)) = call {
+                // A timer whose function the target does not have is no error (the stock FloatText starts one, checked
+                // against the real client on 2026-12-29).
+                if handler_missing(lua, target.as_ref(), &function) {
+                    continue;
+                }
+                for n in 0..fires {
+                    // `FUN_1401330e0` hands the first call the wait with its lateness (format "i"), the catch-up calls 0.
+                    let elapsed = MultiValue::from_iter([Value::Integer(if n == 0 { waited } else { 0 })]);
+                    self.invoke(lua, addon, &function, target.as_ref(), &function, &elapsed);
                     // A callback may stop or reset its timer (FUN_1401330e0 checks after each call).
                     if !timer.borrow().running {
                         break;
@@ -626,27 +636,35 @@ fn tick(running: &mut bool, elapsed: &mut f64, period: f64, repeat: bool, dt: f6
 
 /// Advance an `ApolloTimer` (`FUN_1401330e0`); how many times it fires. A one-shot timer fires once and stops; a
 /// repeating one fires once, then with catch-up once more for each further whole period it is late, keeping the
-/// remainder, and without catch-up starts its next period afresh.
-fn tick_object(t: &mut ObjectTimer, dt: f64) -> u32 {
+/// remainder, and without catch-up starts its next period afresh. With the count come the milliseconds since the
+/// timer was set going, which the first call is handed (`+0x44` and the lateness).
+fn tick_object(t: &mut ObjectTimer, dt: f64) -> (u32, i64) {
     if !t.running {
-        return 0;
+        return (0, 0);
+    }
+    if t.elapsed < t.carried {
+        // Set going anew since the catch-up.
+        t.carried = 0.0;
     }
     t.elapsed += dt;
     if t.elapsed < t.period {
-        return 0;
+        return (0, 0);
     }
+    let waited = ((t.elapsed - t.carried) * 1000.0).round() as i64;
+    t.carried = 0.0;
     if !t.repeat || t.period <= 0.0 {
         t.elapsed = 0.0;
         t.running = t.repeat;
-        return 1;
+        return (1, waited);
     }
     if !t.catch_up {
         t.elapsed = 0.0;
-        return 1;
+        return (1, waited);
     }
     let fires = (t.elapsed / t.period).floor();
     t.elapsed -= fires * t.period;
-    fires.min(f64::from(u32::MAX)) as u32
+    t.carried = t.elapsed;
+    (fires.min(f64::from(u32::MAX)) as u32, waited)
 }
 
 /// Call `f` as a method on `target` (self first) or as a plain function.

@@ -46,12 +46,20 @@ pub enum EventArg {
     Spell(u32),
     /// A `Game.ItemData` (`Item2` id).
     Item(u32),
+    /// A `Game.ItemData` (`Item2` id), nil for a row the tables do not have.
+    KnownItem(u32),
     /// A `Game.ItemData` (`Item2` id) with a stack count.
     ItemStack(u32, u32),
     /// A `Game.ItemData` over one of the local player's items (its guid).
     ItemInstance(u64),
+    /// A `Game.ItemData` over an item of the unit inspected last (its guid, [`crate::inspect`]).
+    ItemInspected(u64),
+    /// A `Game.ItemData` over an item a chat line links (its guid, [`crate::chat`]), nil for a row the tables do not have.
+    ItemLinked(u64),
     /// The durability in points of an `Item2` row's item with this fraction of it left (`crate::item::durability`).
     ItemDurability(u32, f32),
+    /// A `Game.Decor` (its handle), 0 for one that is in no residence.
+    Decor(u32),
     /// A `Game.Guild` (guild id).
     Guild(u64),
     /// A `Game.RewardTrack` (`RewardTrack.tbl` id).
@@ -68,12 +76,26 @@ pub enum EventArg {
     Challenge(u32),
     /// A `Game.Quest` (`Quest2.tbl` id), queued only for a quest the client has a record for.
     Quest(u32),
+    /// A `Game.Achievement` (`Achievement.tbl` id).
+    Achievement(u32),
+    /// How far an achievement is, or what it needs, by the checklist as it is when the event is fired.
+    AchievementCount { id: u32, needed: bool },
+    /// The alert that an achievement was granted, as text.
+    AchievementGranted(u32),
+    /// A `Game.Contract` (`Quest2.tbl` id).
+    Contract(u32),
     /// A `Game.ChatChannel` handle: (type, unique id).
     ChatChannel(u32, u64),
     /// A `Game.PetCustomization`: (pet type, pet id).
     PetCustomization(u32, u32),
     /// A `Game.PetFlair` (`PetFlair.tbl` id).
     PetFlair(u32),
+    /// A `Game.HexGroups`.
+    HexGroup(crate::map_overlay::LuaHexGroup),
+    /// A `Game.GenericMapNode` (`GenericMapNode.tbl` id).
+    GenericMapNode(u32),
+    /// A `Vector3`.
+    Vector3([f32; 3]),
     /// A `Game.PathMission` (`PathMission.tbl` id).
     PathMission(u32),
     /// A `Game.PathEpisode` (`PathEpisode.tbl` id).
@@ -88,8 +110,24 @@ pub enum EventArg {
     Table(Vec<(&'static str, EventArg)>),
     /// A list (`{ [1] = ..., [2] = ... }`).
     List(Vec<EventArg>),
+    /// `GroupLib.GetGroupMember`'s table of a member of the primary group, nil for anyone else (`FUN_1404210f0`).
+    GroupMember(crate::group::Identity),
+    /// `Group_UpdatePosition`'s members ([`crate::group_events`]).
+    GroupPositions(Vec<crate::group_events::MemberPosition>),
+    /// The list `GroupLib.GetMentoringList` gives.
+    MentoringList,
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
+    /// A `Game.IncidentReport`.
+    IncidentReport(Box<crate::incident_report::IncidentReport>),
+    /// A `Game.CREDDExchangeOrder` over its own copy of the record.
+    CreddOrder(crate::credd::CreddOrder),
+    /// A `Game.ItemAuction` over its own copy of the record.
+    ItemAuction(Box<crate::item_auction::LuaItemAuction>),
+    /// A `Game.MailSystem` (mail id).
+    Mail(u64),
+    /// The table `Game.MailSystem:GetMessageInfo` gives for a mail, nil once the mail is gone.
+    MailInfo(u64),
     /// A `Game.Money`.
     Money(crate::money::Money),
     /// `"<objective> (<progress>)"`: the short text of the quest's objective in slot `index` with how far it is
@@ -117,7 +155,14 @@ impl EventArg {
             EventArg::Spell(id) => Value::UserData(lua.create_userdata(LuaSpell(id))?),
             EventArg::ItemStack(id, count) => Value::UserData(lua.create_userdata(LuaItem::Stack(id, count))?),
             EventArg::Item(id) => Value::UserData(lua.create_userdata(LuaItem::Data(id))?),
+            EventArg::KnownItem(id) if !crate::item::data(lua).items.contains_key(&id) => Value::Nil,
+            EventArg::KnownItem(id) => Value::UserData(lua.create_userdata(LuaItem::Data(id))?),
             EventArg::ItemInstance(guid) => Value::UserData(lua.create_userdata(LuaItem::Instance(guid))?),
+            EventArg::ItemInspected(guid) => Value::UserData(lua.create_userdata(LuaItem::Inspected(guid))?),
+            EventArg::ItemLinked(guid) => {
+                let v = Value::UserData(lua.create_userdata(LuaItem::Linked(guid))?);
+                if crate::item::def_of(lua, &v).is_some() { v } else { Value::Nil }
+            }
             EventArg::ItemDurability(id, fraction) => {
                 let d = crate::item::data(lua);
                 let points = d.items.get(&id).map_or(0, |i| {
@@ -125,6 +170,7 @@ impl EventArg {
                 });
                 points.into_lua(lua)?
             }
+            EventArg::Decor(handle) => crate::decor::decor_value(lua, handle)?,
             EventArg::Guild(id) => Value::UserData(lua.create_userdata(crate::guild::LuaGuild(id))?),
             EventArg::RewardTrack(id) => Value::UserData(lua.create_userdata(crate::reward_track::LuaRewardTrack(id))?),
             EventArg::ArchiveArticle(id) => {
@@ -136,6 +182,16 @@ impl EventArg {
             }
             EventArg::Challenge(id) => Value::UserData(lua.create_userdata(crate::challenge::LuaChallenge(id))?),
             EventArg::Quest(id) => Value::UserData(lua.create_userdata(crate::quest::LuaQuest(id))?),
+            EventArg::Achievement(id) => Value::UserData(lua.create_userdata(crate::achievement::Achievement(id))?),
+            EventArg::AchievementCount { id, needed } => {
+                let count = crate::unit::units(lua).map_or(0, |u| match needed {
+                    true => u.achievement_needed(lua, id),
+                    false => u.achievement_completed(lua, id),
+                });
+                Value::Integer(count.into())
+            }
+            EventArg::AchievementGranted(id) => crate::achievement::granted_text(lua, id).into_lua(lua)?,
+            EventArg::Contract(id) => Value::UserData(lua.create_userdata(crate::contracts::LuaContract(id))?),
             EventArg::ArchiveEntry(id) => Value::UserData(lua.create_userdata(crate::galactic_archive::LuaArchiveEntry(id))?),
             EventArg::ChatChannel(kind, unique_id) => {
                 Value::UserData(lua.create_userdata(crate::chat::LuaChatChannel { kind, unique_id })?)
@@ -144,6 +200,11 @@ impl EventArg {
                 Value::UserData(lua.create_userdata(crate::collectibles::LuaPetCustomization { pet_type, pet_id })?)
             }
             EventArg::PetFlair(id) => Value::UserData(lua.create_userdata(crate::collectibles::LuaPetFlair(id))?),
+            EventArg::HexGroup(g) => Value::UserData(lua.create_userdata(g)?),
+            EventArg::GenericMapNode(id) => {
+                Value::UserData(lua.create_userdata(crate::map_overlay::LuaGenericMapNode(id))?)
+            }
+            EventArg::Vector3(at) => crate::vector::new_vector3(lua, at)?,
             EventArg::PathMission(id) => Value::UserData(lua.create_userdata(crate::path_episode::LuaPathMission(id))?),
             EventArg::PathEpisode(id) => Value::UserData(lua.create_userdata(crate::path_episode::LuaPathEpisode(id))?),
             EventArg::SoldierEvent(id) => {
@@ -153,7 +214,11 @@ impl EventArg {
                 Value::UserData(lua.create_userdata(crate::settler_hub::LuaSettlerImprovement(id))?)
             }
             EventArg::DeathState(d) => Value::Table(crate::gamelib::death_state_table(lua, &d)?),
+            EventArg::ItemAuction(a) => Value::UserData(lua.create_userdata(*a)?),
+            EventArg::Mail(id) => Value::UserData(lua.create_userdata(crate::mail::LuaMail(id))?),
+            EventArg::MailInfo(id) => crate::mail::message_info(lua, id)?.map_or(Value::Nil, Value::Table),
             EventArg::CommodityOrder(o) => crate::commodity_order::order_value(lua, *o)?,
+            EventArg::CreddOrder(o) => Value::UserData(lua.create_userdata(crate::credd::LuaCreddOrder::new(o))?),
             EventArg::Table(fields) => {
                 let t = lua.create_table()?;
                 for (k, v) in fields {
@@ -162,6 +227,15 @@ impl EventArg {
                     }
                 }
                 Value::Table(t)
+            }
+            EventArg::IncidentReport(r) => {
+                Value::UserData(lua.create_userdata(crate::incident_report::LuaIncidentReport::new(lua, *r))?)
+            }
+            EventArg::GroupMember(who) => crate::group::member_value(lua, who)?,
+            EventArg::GroupPositions(rows) => crate::group_events::positions_table(lua, &rows)?,
+            EventArg::MentoringList => {
+                let list = crate::unit::units(lua).map(|u| crate::group::mentoring_list(lua, &u)).transpose()?;
+                list.flatten().map_or(Value::Nil, Value::Table)
             }
             EventArg::Money(m) => Value::UserData(lua.create_userdata(m)?),
             EventArg::ObjectiveProgress { quest, index, progress } => {
@@ -210,7 +284,7 @@ pub(crate) fn fire_now<R>(lua: &Lua, units: &Units, f: impl FnOnce() -> R) -> R 
 }
 
 /// Fires one event; returns whether its arguments could be built. The unit an event says is gone is there again while
-/// its handlers run, as the client fires before it lets the unit go.
+/// its handlers run, as the client fires before it lets the unit go, and so is a guild that went after the event.
 pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     let name = event.name;
     // `FUN_140437a10` leaves out a viewed tutorial. The client runs an event's handlers before what raises the next one,
@@ -218,13 +292,14 @@ pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     // first raises it. Events are queued here, so the set is asked again when each fires.
     if name == "ShowTutorial" {
         if let Some(&EventArg::Int(id)) = event.args.first() {
-            if units.viewed_tutorials.borrow().contains(&(id as u32)) {
+            if units.tutorial_sets.borrow().viewed.contains(&(id as u32)) {
                 return false;
             }
         }
     }
     let held = event.departed.take().map(|d| units.swap_departed(*d));
     let csi = event.csi.take().map(|v| units.swap_csi_view(Some(v)));
+    let guild = event.guild.take().map(|g| units.guilds.borrow_mut().swap_gone(Some(g)));
     let progress = event.args.iter().position(|a| matches!(a, EventArg::ObjectiveProgress { .. }));
     let args = event.lua_args(lua);
     match &args {
@@ -239,6 +314,9 @@ pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     }
     if let Some(before) = csi {
         units.swap_csi_view(before);
+    }
+    if let Some(before) = guild {
+        units.guilds.borrow_mut().swap_gone(before);
     }
     args.is_ok()
 }
@@ -255,11 +333,13 @@ pub struct UiEvent {
     pub(crate) departed: Option<Box<Departed>>,
     /// For `ProgressClickWindowDisplay`: what `CSIsLib` answers its handlers ([`crate::csi`]).
     pub(crate) csi: Option<Box<crate::csi::CsiView>>,
+    /// For an event about a guild that has gone since it was queued: the guild, which its handlers still read ([`fire`]).
+    pub(crate) guild: Option<std::sync::Arc<crate::guild::Guild>>,
 }
 
 impl UiEvent {
     pub fn new(name: &'static str, args: Vec<EventArg>) -> UiEvent {
-        UiEvent { name, args, buff_window_unit: None, departed: None, csi: None }
+        UiEvent { name, args, buff_window_unit: None, departed: None, csi: None, guild: None }
     }
 
     /// The arguments as Lua values.
@@ -375,6 +455,7 @@ impl Units {
                     // 0x07F6 goes through FUN_14053f3f0, which gives the clone effect type 8 and makes no
                     // combat-log entry (0x0247 kind 5 logs a reflect).
                     let involved = self.number_shows(*caster, *target);
+                    self.note_gib(*caster, *target, damage);
                     if *reflected {
                         if involved {
                             self.damage_or_healing(*spell4_id, 8, *caster, *target, damage);
@@ -413,11 +494,13 @@ impl Units {
                     }
                 }
                 // "iU" (0x14045d5ab / 0x14045dcbb).
-                CombatEvent::CcApplied { unit, state } => {
+                CombatEvent::CcApplied { unit, state, time_ms } => {
                     self.fire("ApplyCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
+                    self.note_stun(*unit, *state, *time_ms);
                 }
                 CombatEvent::CcRemoved { unit, state } => {
                     self.fire("RemoveCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
+                    self.note_stun_end(*unit, *state);
                 }
                 CombatEvent::ThreatList { .. } => self.fire("TargetThreatListUpdated", Vec::new()),
                 // The combat-log records 0x16 / 0x17 the client makes itself (FUN_14045ec90).
@@ -437,14 +520,23 @@ impl Units {
 
     /// `FUN_1403a12a0` for 0x07FC: nothing for reasons 0, 2, 3 and 317, without a local player or for a spell the
     /// tables lack; else `SpellCastFailed("iiUUSS")` = message type, reason, the player twice, the row's text and
-    /// the spell's name, when the text is not empty. **PROVISIONAL**: the `SpellCastWithServiceToken` branch
-    /// (reasons 15 / 16 on a service-token spell) and the extra test of reasons 0x43 / 0x45 on the player's state
-    /// (`FUN_14047bfd0`) are not modelled.
-    fn cast_failed(&self, spell4_id: u32, reason: u16) {
+    /// the spell's name, when the text is not empty. Spell 0 is none, which `FUN_14039b930` tells of the same way.
+    /// A spell on cooldown (reasons 15 and 16) that Service Tokens can pay for (`Spell4ServiceTokenCost.tbl`,
+    /// `FUN_1405a4d90`) fires `SpellCastWithServiceToken(nSpellId)` instead. The client asks for a flag of the spell too
+    /// (its descriptor's `+0x108` bit 29, `Spell4.propertyFlags` bit 31): the 6 spells with a cost have it and no other
+    /// does.
+    ///
+    /// **PROVISIONAL**: for reasons 0x43 and 0x45 the client says nothing while the player rides (`FUN_14047bfd0`); that
+    /// is not modelled.
+    pub(crate) fn cast_failed(&self, spell4_id: u32, reason: u16) {
         if matches!(reason, 0 | 2 | 3 | 0x13d) {
             return;
         }
-        let (Some(player), Some(_)) = (self.player(), self.spells.get(spell4_id)) else { return };
+        let Some(player) = self.player().filter(|_| spell4_id == 0 || self.spells.get(spell4_id).is_some()) else { return };
+        if matches!(reason, 15 | 16) && self.spells.service_token_cost(spell4_id) != 0 {
+            self.fire("SpellCastWithServiceToken", vec![EventArg::Int(spell4_id.into())]);
+            return;
+        }
         let Some(row) = self.cast_results.get(&u32::from(reason)) else { return };
         // A cost the caster cannot pay in one of their class's resources (reasons 50..56 and 177, the eighth) is
         // told in the class's own words where it has them (`Class.localizedTextIdResourceAlert00..07`,

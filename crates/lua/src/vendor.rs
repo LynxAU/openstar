@@ -376,28 +376,11 @@ fn price_info(lua: &Lua, prices: [Money; 2]) -> mlua::Result<Table> {
             t.set(format!("itemExchange{n}"), LuaItem::Data(p.exchange_item))?;
         } else if p.is_account_currency_type() {
             t.set(format!("eAccountCurrencyType{n}"), p.account_currency)?;
-        } else if p.money_type != 0 {
+        } else {
             t.set(format!("eCurrencyType{n}"), p.money_type)?;
             t.set(format!("eAltType{n}"), p.alt_type)?;
         }
     }
-    Ok(t)
-}
-
-/// The keys every listed entry has.
-fn entry_table(lua: &Lua, id: i64, kind: u8, item: u32, stack: u32, prices: [Money; 2]) -> mlua::Result<Table> {
-    let t = lua.create_table()?;
-    t.set("idUnique", id)?;
-    t.set("eType", kind)?;
-    t.set("idItem", item)?;
-    t.set("nStackSize", stack)?;
-    t.set("nStockCount", 0)?;
-    t.set("idPrereq", 0)?;
-    t.set("bMeetsPreq", true)?;
-    t.set("idGroup", 0)?;
-    t.set("bIsSpecial", false)?;
-    t.set("bFutureStock", false)?;
-    t.set("tPriceInfo", price_info(lua, prices)?)?;
     Ok(t)
 }
 
@@ -442,7 +425,12 @@ fn vendor_items(lua: &Lua, unit: u32) -> mlua::Result<Table> {
             }
             _ => continue,
         }
-        let t = entry_table(lua, i.index.into(), i.item_type, i.item_id, stack, prices)?;
+        let t = lua.create_table()?;
+        t.set("idUnique", i.index)?;
+        t.set("eType", i.item_type)?;
+        t.set("idItem", i.item_id)?;
+        t.set("nStackSize", stack)?;
+        t.set("tPriceInfo", price_info(lua, prices)?)?;
         match i.item_type {
             STOCK_ITEM => name_item(lua, &t, LuaItem::Data(i.item_id))?,
             STOCK_SPELL => {
@@ -485,7 +473,8 @@ pub(crate) fn add_unit_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         }
         Ok(list)
     });
-    // FUN_14065b2b0: the player's buyback list, whichever unit is asked, less the entries whose item is unknown.
+    // FUN_14065b2b0: the player's buyback list, whichever unit is asked, less the entries whose item is unknown. It has
+    // fewer keys than the stock (checked against the real client on 2026-12-29).
     m.add_method("GetBuybackItems", |lua, _, ()| {
         let list = lua.create_table()?;
         let Some(u) = units(lua) else { return Ok(list) };
@@ -498,21 +487,32 @@ pub(crate) fn add_unit_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
             let price = |amount: u64, kind: u8| Money { amount: amount as i64, ..Money::new(kind.into()) };
             let first = price(b.price1_amount, b.price1_currency_type);
             let prices = [first, price(b.price2_amount, b.price2_currency_type)];
-            let t = entry_table(lua, b.buyback_id.into(), STOCK_ITEM, item, b.quantity, prices)?;
+            let t = lua.create_table()?;
+            t.set("idUnique", b.buyback_id)?;
+            t.set("idItem", item)?;
+            t.set("nStackSize", b.quantity)?;
+            t.set("nStockCount", 1)?;
+            t.set("bMeetsPreq", true)?;
+            t.set("tPriceInfo", price_info(lua, prices)?)?;
             name_item(lua, &t, LuaItem::Stack(item, b.quantity))?;
             list.raw_push(t)?;
         }
         Ok(list)
     });
-    // FUN_14065f740: the player's damaged items, by `idLocation`, priced at their repair. PROVISIONAL: the keys are
-    // the ones the addon reads.
-    m.add_method("GetRepairableItems", |lua, _, ()| {
+    // FUN_14065f740: the player's damaged items, by `idLocation`, priced at their repair; none for a unit that is gone.
+    // The names of the counts are Carbine's own (`UI/LuaDocData/data.xml`). PROVISIONAL: a unit whose `+0x36d8` is 0,
+    // which was not read, has none either.
+    m.add_method("GetRepairableItems", |lua, this, ()| {
         let list = lua.create_table()?;
-        for d in damaged(lua) {
-            let id = d.instance.inventory_id();
-            let prices = [Money::credits(d.cost as i64), Money::new(0)];
-            let t = entry_table(lua, id.into(), STOCK_ITEM, d.instance.item_id, 1, prices)?;
-            t.set("idLocation", id)?;
+        let known = units(lua).is_some_and(|u| u.get(this.0).is_some());
+        for d in known.then(|| damaged(lua)).into_iter().flatten() {
+            let t = lua.create_table()?;
+            t.set("idLocation", d.instance.inventory_id())?;
+            t.set("idItem", d.instance.item_id)?;
+            t.set("nStackSize", 1)?;
+            t.set("nStockCount", 1)?;
+            t.set("bMeetsPreq", true)?;
+            t.set("tPriceInfo", price_info(lua, [Money::credits(d.cost as i64), Money::credits(0)])?)?;
             name_item(lua, &t, LuaItem::Instance(d.instance.guid))?;
             list.raw_push(t)?;
         }

@@ -26,7 +26,7 @@ During active stun breakout (`GameFormula` `1108`, 250 ms tick), the client repo
 | 0x04 | Left | StunBreakoutLeft (0xCA) |
 | 0x08 | Right | StunBreakoutRight (0xCB) |
 
-Read from the code: the input name table (`0x140c32790`) and action jump tables (`0x1404d8914` / `0x1404d8768`) map the keys to callbacks (`FUN_1404d9ca0`..`FUN_1404d9e80`). These callbacks accumulate release bits at `world + 0x63A4` and track held state at `+0x75F4` through `+0x7600`. The sender builds the held mask at `+0x63A5`, compares it with the previous held mask at `+0x63A6`, copies `+0x63A4` into byte 0 (`0x1403a86b0`) and `+0x63A5` into byte 1, and sends at `0x1403a86c2`.
+Read from the code: the input name table (`0x140c32790`) and action jump tables (`0x1404d8914` / `0x1404d8768`) map the keys to callbacks (`FUN_1404d9ca0`..`FUN_1404d9e80`). A press marks its key as held only after a timer of `DAT_140c65904` ms ([stun-breakout.md](../rules/stun-breakout.md) §1). These callbacks accumulate release bits at `world + 0x63A4` and track held state at `+0x75F4` through `+0x7600`. The sender builds the held mask at `+0x63A5`, compares it with the previous held mask at `+0x63A6`, copies `+0x63A4` into byte 0 (`0x1403a86b0`) and `+0x63A5` into byte 1, and sends at `0x1403a86c2`.
 
 See [0x00C4](0x00C4-StunBreakoutDirection.md) for the server's requested direction, and [0x015C](0x015C-KnockdownBreak.md) for knockdown recovery input.
 

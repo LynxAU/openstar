@@ -44,7 +44,8 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
     install_ingame_globals(rt.lua()).unwrap();
-    let events: Vec<String> = EXPECTED
+    // Each event once: a handler registered twice is called twice.
+    let events: std::collections::BTreeSet<String> = EXPECTED
         .iter()
         .flat_map(|(_, kinds)| kinds.iter())
         .filter_map(|(_, e)| e.split(':').next().filter(|e| !e.is_empty()))
@@ -54,9 +55,8 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
         "Log = {{}} Obj = {{}} for _, e in ipairs({{{}}}) do \
            Obj['On' .. e] = function(self, a) Log[#Log + 1] = a == nil and e or e .. ':' .. tostring(a) end \
            Apollo.RegisterEventHandler(e, 'On' .. e, Obj) end",
-        events.join(", ")
+        events.into_iter().collect::<Vec<_>>().join(", ")
     );
-    // Registering an event twice keeps one handler, so the repeated names are harmless.
     rt.eval("t", &code).unwrap();
     (rt, units)
 }

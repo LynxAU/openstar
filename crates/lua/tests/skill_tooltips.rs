@@ -83,7 +83,7 @@ fn units(text: &str) -> Rc<Units> {
     };
     let extra = SpellExtra {
         stack_cap: 4,
-        aoe: AoeRow { min_range: 0.0, max_range: 8.0, target_count: 5 },
+        aoe: AoeRow { min_range: 0.0, max_range: 8.0, target_count: 5, ..Default::default() },
         phase_delays_ms: vec![100, 150],
     };
     let data = TooltipData {

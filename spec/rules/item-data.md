@@ -84,7 +84,7 @@ Library functions:
 | `isInstance` | `0x1404175f0` | the value refers to an item instance (`+0x00 != 0`) |
 | `isData` | `0x140417470` | it has item data (`+0x4a0 != 0`) |
 | `isModdableData` | `0x1404174f0` | it has the levels block (`+0x498`) |
-| `isRuneData` | `0x140417570` | it has rune data (`+0x4a4`) |
+| `isRuneData` | `0x140417570` | it has rune data (`+0x4a4`). True for the shield 8535 in the real client on 2026-12-29 and false for the other gear asked; what sets it (one of the functions `FUN_140412ad0` hands the item to: `FUN_140413520` for an instance, `FUN_140413990` for a data reference, `FUN_140412c50`, `FUN_140412cd0`, `FUN_140412fd0`) was not read, and Openstar answers false |
 | `GetDataFromId(id)` | `0x140416000` | a data reference, nil for an unknown id |
 | `GetItemFromInventoryLoc(id)` | `0x140416080` | the instance at location `id >> 8 & 0xff`, slot `id & 0xff`, looked up in containers `0, 1, 2, 10, 5, 8, 9`; nothing when empty |
 | `GetPropertyName(id)` | `0x1404190f0` | `UnitProperty2.localizedTextId` (`+0x1c`) as text; nil for a negative or unknown id |
@@ -150,7 +150,10 @@ holds is not read `[unproven]`. Openstar uses the item's own row for all of it.
 
 The levels block (`FUN_14040c610`): `[0]` quality, `+4` item level (`powerLevel`), `+8` required level,
 `+0xc` effective level (the item level unless `Item2.flags & 8`, which uses a level from context), `+0x14` item
-power (curve `FUN_14040f660`).
+power (curve `FUN_14040f660`). An item can have a quality and level of its own (`FUN_140445320`, from
+`ItemRecord.unknown_a0` or a chat link's `ChatFormatItem.unknown_34`): with `Item2.flags & 0x100000` (428 rows
+`[table]`) the level (bits 0..15) and the quality (bits 16..23) stand in for the row's where they are not 0, and the
+quality sets levels flag 8 (`0x14040d078`, `0x14040c9d6`).
 
 ## 4. Getters `[code]`
 
@@ -253,7 +256,7 @@ picked, disabled runes, `arTradeskillReqs`, `tCatalyst`, `strMaterialCategory`, 
 |---|---|---|
 | `GetEquippedItemForItemType` | `0x140417ed0` | the item worn in the lowest of its slots; nil |
 | `GetMaxSupplySatchelStackCount` | `0x14041bb20` | reward property 0x19 for a `TradeskillMaterial`; `0` |
-| `IsAlwaysTradeable` | `0x14041cad0` | the instance's vtable `+0x60` `[unproven]`; nil without one |
+| `IsAlwaysTradeable` | `0x14041cad0` | `FUN_14056a2b0(item, nobody, 0)` (vtable `+0x68`, `spec/protocol/_MAIL.md` §4.1); nil without an instance |
 | `GetAvailableDyeChannel` | `0x140418d80` | `{ bDyeChannel1, bDyeChannel2, bDyeChannel3 }`, bits 0..2 of `dyeChannelFlags` (row `+0xf8`) of the `ItemDisplay` row `+0x184`; nil with no item or no row. Also takes an `Item2` id |
 | `GetCostumeUnlockInfo` | `0x14041c210` | `{ bCanUnlock, bUnlocked, bCanUseInCostume, [strCanUseFailReason], [monUnlockCost] }`; nil with no item (also takes an `Item2` id). `bCanUnlock`: `ItemSlot` 1..6 or 20. `bUnlocked`: in the Holo-Wardrobe's list for that slot (`FUN_1403b91d0`). `bCanUseInCostume`: `FUN_14041f750` returns 0; when it returns `0x90` (prerequisite), `strCanUseFailReason` is `Prerequisite + 0x38`'s text. `monUnlockCost` (instances only): credits, the instance's effective level times `GameFormula[1204].dataint0` (75 without the row) |
 | `GetRequiredClass` | `0x140419480` | a list of `{ idClassReq }`, a class id each: the wardrobe picks the stand of a weapon's preview by it, the player's class when the list is empty or longer than one `[lua]`. **PROVISIONAL**: one entry per bit of `Item2.classRequired`, id = bit + 1; nil with no item; the method is not read |

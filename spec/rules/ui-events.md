@@ -42,9 +42,9 @@ code between was not read, so treat the trigger as **PROVISIONAL** until it is.
 | `UnitDestroyed` | `U` | `FUN_14045ef50` | before it calls the removal, so a unit removed this way is announced twice |
 | `UnitDestroyed` | `U` | `FUN_14047dcf0(unit, 1)` | `unit + 0x54` goes from 1 to 2, unless it is the player's target |
 | `UnitDestroyed` | `U` | `FUN_14055b150` | the old target has `unit + 0x54 > 1` and `FUN_14045a950` refuses it |
-| `UnitNameChanged` | `US` | `0x14045b4b6` | spell effects 82 and 99 change the shown name ([spell-effects.md](spell-effects.md) §2.2); its other callers were not read |
-| `UnitLevelChanged` | `U` | `FUN_14045ffd0`, which sets the unit's level (`unit + 0x38`); `0x140460215` | always, after `StanceChanged` when it is the player's; the second was not read |
-| `UnitGibbed` | `U` | `0x1405d7fe5` | not read |
+| `UnitNameChanged` | `US` | `0x14045b4b6` in `FUN_14045b030` | the unit had a name and gets another: spell effects 82 and 99 ([spell-effects.md](spell-effects.md) §2.2); its other callers were not read |
+| `UnitLevelChanged` | `U` | `FUN_14045ffd0`, which sets the unit's level (`unit + 0x38`); `0x140460215` in `FUN_140460070`, which sets its scaled one (`+0x3c`) | always; a new level of the player's own fires `StanceChanged` first when they have a class object (`world + 0x6d90`), a scaled one has every item of theirs rebuilt (`FUN_14056a430`) first |
+| `UnitGibbed` | `U` | `0x1405d7fe5` in `FUN_1405d79f0` | a critical hit kills the unit and tears it apart ([creature-presentation.md](creature-presentation.md) §5.2) |
 | `UnitMemberOfGuildChange` | `U` | `FUN_140584240`, 0x04D4 UnitGuildMembershipsUpdate | on the message |
 | `UnitTextBubbleCreate` | `USbf` | `FUN_140475fd0`, `0x140476211` | a unit's speech bubble ([creature-presentation.md](creature-presentation.md)) |
 | `UnitTextBubblesDestroyed` | `U` | `0x140476389` in `FUN_1404762c0` | the bubble is culled or over |
@@ -89,16 +89,16 @@ So a first request goes out at once and further ones within the interval make on
 | Timer (`uiManager +`) | Interval | Event | Requested by |
 |-----------------------|----------|-------|--------------|
 | `0xe88` | 200 ms | `UpdateInventory` | 0x0111 ItemAdd, 0x0148 ItemRemove, 0x017F ItemStackCount (their specs), 0x0568 ItemSwap, 0x0569 ItemMove, 0x0199 SupplySatchelCount *(by address)* |
-| `0xf10` | 50 ms | `HazardUpdated` | not traced |
+| `0xf10` | 50 ms | `HazardUpdated` | 0x0109 HazardNotify, action 2 (`FUN_1404a6560`) |
 | `0xf98` | 50 ms | `RefreshHealthShieldBar` | not traced |
-| `0x1020` | 50 ms | `PlayerCurrencyChanged` | `0x14000b6bf`, `0x1403b591c`, `FUN_1404550d0`, 0x048D GuildCurrencyAndInfluenceUpdate; the first three were not read |
+| `0x1020` | 50 ms | `PlayerCurrencyChanged` | `0x14000b6bf`, `0x1403b591c`, `FUN_1404550d0`, 0x048D GuildCurrencyAndInfluenceUpdate when the War Coins changed (`FUN_14057cce0`); the first three were not read |
 | `0x10a8` | 200 ms | `AccountCurrencyChanged` | `0x140037511`, not read |
 | `0x1130` | 50 ms | `MoneyTradeLimitChanged` | `0x14000b6bf`, 0x0919 PlayerCounterUpdate (type 30) |
 | `0x11b8` | 1000 ms | `Group_Updated` | 0x0414, 0x0462, 0x0466, 0x0467, 0x0468, for the primary group |
 | `0x1240` | 50 ms | `PersonaUpdateCharacterStats` | 0x0568 ItemSwap, 0x0569 ItemMove, 0x093A UnitProperties, `0x140192440`, `0x1405b5070`, `0x1405b82a0` |
 | `0x12c8` | 200 ms | `UpdateRewardProperties`, with a table (§4) | `FUN_1404297c0`, 0x092C RewardProperties |
-| `0x1350` | 1000 ms | `WarplotBattleStateChanged` | not traced |
-| `0x13d8` | 1000 ms | `MatchingEligibilityChanged` | not traced |
+| `0x1350` | 1000 ms | `WarplotBattleStateChanged` | 0x0958 WarplotBattleStateUpdate |
+| `0x13d8` | 1000 ms | `MatchingEligibilityChanged` | 0x05B8 MatchingEligibilityUpdate |
 
 `AppearanceChanged` and `BonusEventsChanged` have timers of the same kind further on.
 
@@ -126,8 +126,10 @@ Seen in a live session on the test server (2026-12-23; which client was run is n
 `PlayerCurrencyChanged`; an item added
 `ItemAdded(data, 1, 21, instance)` then `UpdateInventory`; its deletion `ItemRemoved(data, 1, 15)` then
 `UpdateInventory`; a durability change `ItemDurabilityUpdate(item, points before)` for each item and
-`PersonaUpdateCharacterStats`; a level gained `PlayerLevelChange(level, 0, 0)` 2 s after the stat. `ItemModified` was not
-seen.
+`PersonaUpdateCharacterStats`; a level gained `PlayerLevelChange(level, 0, 0)` 2 s after the stat. `ItemModified` comes before
+`ItemAdded` for an item the constructor (`FUN_140569c90`) builds something for: once for gear with rune slots (81281, a `rune_count` of 1),
+twice for a crafted item, never for the others (checked against the real client on 2026-12-29). **PROVISIONAL**: by
+`FUN_14056aa20` for `unknown_70` or `multipliers` and by `FUN_14056aba0` for `runes`; the constructor is not read.
 
 ## 5. Quests
 
@@ -140,7 +142,9 @@ seen.
 The integer is the quest's state or the objective's index. The boolean of `QuestStateChanged` is whether the quest's
 `subMissionPathType` (`Quest2 + 0x12c`) is below 4 (`0x140426208`), and `QuestObjectiveUpdated`'s is the same (`0x140426268`)
 `[code]`. A contract (`Quest2.flags` 0x80000) fires
-`ContractStateChanged` / `ContractObjectiveUpdated` instead.
+`ContractStateChanged` / `ContractObjectiveUpdated` instead (`"Bi"`, `0x1405fb788` / `0x1405fb8a0`, and `FUN_1403b9fb0` for
+0x0176): the `Game.Contract` and the same integer, without the boolean `[code]`. `ContractGoodQualityChanged` (`"BB"`) is
+[0x0252](../protocol/0x0252-ContractGoodQualityChanged.md)'s.
 
 ## 6. World entry
 
@@ -197,9 +201,12 @@ LootNotificationWindow, MasterLoot, NeedVsGreed) [lua]:
 | `LootRollAllPassed` | `nLootId`, `itemLoot` |
 
 The Vendor addon takes the vendor from `InvokeVendorWindow(unit)` and then asks the unit for its lists. The entries of
-`Unit:GetVendorItems`, `GetBuybackItems` and `GetRepairableItems` have the same keys, as the addon reads them [lua]:
+`Unit:GetVendorItems`, `GetBuybackItems` and `GetRepairableItems` have keys of these [lua], the vendor's all of them but `idLocation`:
 `idUnique` (0x090B's index, the buyback id), `idLocation` (repairs), `eType` (`Item.CodeEnumLootItemType`), `idItem`,
 `strName`, `strIcon`, `itemData` or `splData`, `nStackSize`, `nStockCount` (0 for no limit), `idGroup`, `idPrereq`,
 `bMeetsPreq`, `bIsSpecial`, `bFutureStock` and `tPriceInfo`: for each of two prices, `nAmount1`, `monPrice1` and one of
-`eCurrencyType1` (with `eAltType1`), `itemExchange1` or `eAccountCurrencyType1`. `GetVendorGroups` gives
+`eCurrencyType1` with `eAltType1` (0 and 0 for no price, `FUN_140659eb0`), `itemExchange1` or `eAccountCurrencyType1`.
+`GetBuybackItems` lacks `eType`, `idGroup`, `idPrereq`, `bIsSpecial` and `bFutureStock`, and its `nStockCount` is 1. `GetRepairableItems` (`FUN_14065f740`) has only
+`idLocation`, `idItem`, `nStackSize` and `nStockCount` (1), `bMeetsPreq` (true), `tPriceInfo` (the second price 0 credits),
+`itemData`, `strIcon` and `strName` (checked against the real client on 2026-12-29). `GetVendorGroups` gives
 `{ idGroup, strName }`.

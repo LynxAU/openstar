@@ -163,6 +163,7 @@ mod tests {
             .unwrap();
         let words = picture_words(&MapPicture {
             art: "a.tex".into(),
+            ready: Default::default(),
             bounds: [-1, 2, 1, 3],
             scale: 0.5,
             origin: [-10.0, 20.0],

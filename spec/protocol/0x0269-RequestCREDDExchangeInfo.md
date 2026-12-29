@@ -14,7 +14,7 @@ date: 2026-11-18
 
 Empty C2S request querying current C.R.E.D.D. Exchange market prices and the player's active C.R.E.D.D. orders (`CREDDExchangeLib.RequestExchangeInfo`). Sent through `FUN_1403f4900`: `0x0244{0x038C{frame}}` with `0x038C` selector `3`.
 
-**Where in the flow:** in world (Level 12+ CREDD Exchange): sent by `CREDDExchangeLib.RequestExchangeInfo()` (`FUN_1407123c0`, `MarketplaceCREDD.lua`) when opening or refreshing the CREDD Exchange window (blocked if `*(int *)(DAT_140c635f0 + 0x1708) != 0`).
+**Where in the flow:** in world (Level 12+ CREDD Exchange): sent by `CREDDExchangeLib.RequestExchangeInfo()` (`FUN_1407123c0`, `MarketplaceCREDD.lua`) when opening or refreshing the CREDD Exchange window (blocked if `*(int *)(DAT_140c635f0 + 0x1708) != 0`). Answered by [0x026A CREDDExchangeInfoResults](0x026A-CREDDExchangeInfoResults.md).
 
 ## Fields in wire order
 

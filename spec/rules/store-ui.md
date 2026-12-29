@@ -56,6 +56,9 @@ and gives the input mode back.
 | `GameLib.OpenStore` | `FUN_140708680` -> `FUN_1403fa490` | `OpenStore` |
 | `GameLib.OpenAccountInventory` | `FUN_1407086c0` | `OpenStore`, `AccountInventoryWindowShow` |
 | `StorefrontLib.OpenLink(-1)` | `FUN_1403fa610` | `OpenStore`, `OpenSignature` |
+| `StorefrontLib.OpenLink` of a link to a category | `FUN_1403fa580` | `OpenStore`, `OpenStoreLinkCategory(nCategoryId)` |
+| `StorefrontLib.OpenLink` of a link to an offer | `FUN_1403fa580` | `OpenStore`, `OpenStoreLinkSingle(nOfferGroupId, nVariant)`, the variant from 1 |
+| `StorefrontLib.OpenStoreFromBannerLink` | `FUN_1403fa680` | `OpenStore`, `OpenStoreFromBanner(nBannerId)`, for a banner in the list |
 
 `FUN_1403fa490` takes the input mode 0xcd and sets the state to 3 before it fires.
 
@@ -70,6 +73,8 @@ that ends that exchange; the separate managers do. `[code][lua]`
 | event | in-game (`world + 0x7340`) | store |
 |-------|:--:|:--:|
 | `StoreCatalogReady`, `StoreCatalogUpdated`, `StoreError` | no | yes |
+| `StorePurchaseOfferResult` (`FUN_14044c780`), `StorePurchaseHistoryReady` (`FUN_14044c540`), `StorePurchaseVirtualCurrencyPackageResult` (`FUN_14044c840`) | no | yes |
+| `AccountOperationResults` (`FUN_140003fb0`), `StoreBannersReady` (`FUN_14044f710`) | yes | yes |
 | `StoreLinksRefresh` | yes | no |
 | `AccountPendingItemsUpdate`, `AccountItemUpdate`, `AccountInventoryUpdate`, `PremiumTierChanged`, `AccountEntitlementUpdate` | yes | yes |
 | `AccountCurrencyChanged` from 0x0967 | yes | yes |

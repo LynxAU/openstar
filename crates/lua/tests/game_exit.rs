@@ -47,3 +47,14 @@ fn a_logout_update_starts_and_cancels_the_countdown() {
     units.apply(&AnyMessage::LogoutUpdate(LogoutUpdate { time_remaining_ms: 0, cancel: false, info: LogoutInfo::default() }));
     assert!(show(&rt).starts_with(r#"MultiValue([String("0.0 0 false "#));
 }
+
+#[test]
+fn exit_game_asks_for_the_countdown_to_quit() {
+    let (rt, units) = runtime();
+    openstar_lua::ingame::install_ingame_globals(rt.lua()).unwrap();
+    rt.eval("t", "ExitGame()").unwrap();
+    assert!(matches!(&units.drain_requests()[..], [openstar_lua::ClientRequest::LogoutRequest(m)] if m.start));
+    units.apply(&AnyMessage::LogoutUpdate(LogoutUpdate { time_remaining_ms: 5000, cancel: false, info: LogoutInfo::default() }));
+    // Pending event 2: quit.
+    assert!(show(&rt).starts_with(r#"MultiValue([String("5.0 2 false "#), "{}", show(&rt));
+}

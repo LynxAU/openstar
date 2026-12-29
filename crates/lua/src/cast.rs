@@ -42,6 +42,8 @@ pub struct Cast {
     pub root_spell4_id: u32,
     /// `cast + 0x70`.
     pub parent_spell4_id: u32,
+    /// `cast + 0x88`: `CasterItemLevel` in the texts of its buffs ([`Units::buff_text`]).
+    pub item_level: u16,
     /// `cast + 0x154`.
     pub caster: u32,
     /// `cast + 0x158`.
@@ -143,8 +145,9 @@ pub enum CombatEvent {
     /// The cast missed a unit (0x07FB with result 0: the miss floater).
     Missed { casting_id: u32, spell4_id: u32, caster: u32, target: u32 },
     /// A crowd-control state became active on a unit (`ApplyCCState`, 0x087F with its effect).
-    CcApplied { unit: u32, state: u8 },
-    /// A crowd-control state lost a cause (`RemoveCCState`, 0x0880).
+    /// `time_ms`: how long that cause's effect lasts in all.
+    CcApplied { unit: u32, state: u8, time_ms: u32 },
+    /// A crowd-control state lost its last cause (`RemoveCCState`, 0x0880).
     CcRemoved { unit: u32, state: u8 },
     /// The threat list of the local player's target (`TargetThreatListUpdated`, 0x0909), empty when cleared.
     ThreatList { unit: u32, entries: Vec<(u32, i32)> },
@@ -173,6 +176,7 @@ impl Units {
                     spell4_id: m.spell4_id,
                     root_spell4_id: m.root_spell4_id,
                     parent_spell4_id: m.parent_spell4_id,
+                    item_level: m.unknown_14,
                     caster: m.caster_unit_id,
                     target: m.target_unit_id,
                     use_target_cast_info: m.use_target_cast_info,
@@ -205,7 +209,10 @@ impl Units {
             }
             // FUN_1403a12a0 / FUN_140561ad0: the pending cast is dropped.
             AnyMessage::SpellCastResult(m) => {
-                self.pending.borrow_mut().remove(&m.client_cast_id);
+                let pending = self.pending.borrow_mut().remove(&m.client_cast_id);
+                if let Some(p) = pending {
+                    self.craft_cast_stopped(p.spell4_id);
+                }
                 self.push(CombatEvent::CastRefused {
                     client_cast_id: m.client_cast_id,
                     spell4_id: m.spell4_id,
@@ -348,12 +355,13 @@ impl Units {
         true
     }
 
-    fn new_cast(&self) -> Cast {
+    pub(crate) fn new_cast(&self) -> Cast {
         Cast {
             casting_id: 0,
             spell4_id: 0,
             root_spell4_id: 0,
             parent_spell4_id: 0,
+            item_level: 0,
             caster: 0,
             target: 0,
             use_target_cast_info: false,
@@ -494,6 +502,7 @@ impl Units {
         self.end_csi(casting_id);
         if self.player() == Some(caster) {
             self.note_cast_end(spell4_id, reason);
+            self.craft_cast_stopped(spell4_id);
         }
         self.push(CombatEvent::CastStopped { casting_id, spell4_id, caster, reason });
         self.detach_nodes(casting_id, gone);

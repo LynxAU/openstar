@@ -114,7 +114,8 @@ fn event_type_of_any_row_and_live_stats_of_joined_pvp_events() {
 #[test]
 fn map_regions_are_the_hexes_around_the_events_location() {
     use openstar_lua::path_episode::{PathData, WorldLocation};
-    use openstar_lua::public_event::{LuaPublicEvent, PublicEventTables};
+    use openstar_lua::openstar_wire::{PublicEventObjectiveEntry, PublicEventObjectiveRegionUpdate, PublicEventRegionPair};
+    use openstar_lua::public_event::{LuaPublicEvent, LuaPublicEventObjective, PublicEventObjectiveRow, PublicEventTables};
     use openstar_lua::{GameInfo, GameLib, UnitState};
     // The centre of hex (683, 591), as in the path missions' test.
     let (x, z) = (683.0 * 48.0 - 32768.0, 1183.0f32 * 32.0 * 0.866_025_4 - 32768.0);
@@ -127,6 +128,7 @@ fn map_regions_are_the_hexes_around_the_events_location() {
     let tables = PublicEventTables {
         events: [(10, false), (11, false), (12, false), (13, false)].into(),
         locations: [(10, 501), (11, 502), (12, 503)].into(),
+        objectives: [(90, PublicEventObjectiveRow { event: 13, location: 501, ..Default::default() })].into(),
         ..Default::default()
     };
     let units =
@@ -159,9 +161,38 @@ fn map_regions_are_the_hexes_around_the_events_location() {
         assert_eq!(get(id).unwrap(), "MultiValue([String(\"0\")])", "event {id}");
     }
     // Joined: the server's locations join the row's.
-    let join = PublicEventJoin { public_event_id: 13, joined_team_id: 1, location_ids: vec![501, 502], ..Default::default() };
+    let region = |hex_group_id| PublicEventRegionPair { world_zone_id: 0, hex_group_id };
+    let objective = PublicEventObjectiveEntry {
+        objective_id: 90,
+        location_ids: vec![501],
+        regions: vec![region(501), region(502)],
+        ..Default::default()
+    };
+    let join = PublicEventJoin {
+        public_event_id: 13,
+        joined_team_id: 1,
+        location_ids: vec![501, 502],
+        objectives: vec![objective],
+        ..Default::default()
+    };
     units.apply(&AnyMessage::PublicEventJoin(join));
     assert_eq!(get(13).unwrap(), "MultiValue([String(\"1 | 683,591 @5\")])");
+    // An objective's: its row's, the server's, though it is the same, and those with a socket (0x0138).
+    rt.lua().globals().set("O", LuaPublicEventObjective(90)).unwrap();
+    let count = || rt.lua().load("return #O:GetMapRegions()").eval::<u32>().unwrap();
+    assert_eq!(count(), 3);
+    units.drain_ui_events();
+    for (op, id, left, told) in [
+        (3, 501, 2, "PublicEventObjectiveLocationRemoved"),
+        (3, 501, 2, ""),
+        (2, 501, 3, "PublicEventObjectiveLocationAdded"),
+        (2, 501, 3, ""),
+    ] {
+        let m = PublicEventObjectiveRegionUpdate { objective_id: 90, op, region: region(id) };
+        units.apply(&AnyMessage::PublicEventObjectiveRegionUpdate(m));
+        assert_eq!(count(), left);
+        assert_eq!(units.drain_ui_events().first().map_or("", |e| e.name), told);
+    }
 }
 
 #[test]
@@ -476,6 +507,18 @@ mod joined {
     }
 
     #[test]
+    fn joining_tells_of_each_location_and_texts_may_be_missing() {
+        let (rt, units) = event();
+        let join = PublicEventJoin { public_event_id: 5, joined_team_id: 1, location_ids: vec![700, 701], ..Default::default() };
+        units.apply(&AnyMessage::PublicEventJoin(join));
+        assert_eq!(names(&units), ["PublicEventLocationAdded", "PublicEventLocationAdded", "PublicEventStart"]);
+        // 50 has a join banner and no start banner; the event has no end text.
+        rt.lua().globals().set("O", openstar_lua::public_event::LuaPublicEventObjective(50)).unwrap();
+        let banners = "return O:GetJoinMessage(), tostring(O:GetStartMessage()), tostring(e:GetEndMessage())";
+        assert_eq!(lua(&rt, banners), "Joined nil nil");
+    }
+
+    #[test]
     fn locations_and_stats() {
         let (rt, units) = event();
         join(&units);
@@ -497,7 +540,7 @@ mod joined {
         let one = PublicEventSingleStatUpdate { public_event_id: 5, stat_enum: 13, value: 500 };
         units.apply(&AnyMessage::PublicEventSingleStatUpdate(one));
         assert_eq!(names(&units), ["PublicEventStatsUpdate", "PublicEventStatsUpdate"]);
-        let mine = "local s = e:GetMyStats() return e:GetStat(13), e:GetStat(4), s.nDamage, s.nDeaths, s.strName, \
+        let mine = "local s = e:GetMyStats() return e:GetStat(13), e:GetStat(4), s.nDamage, s.nDeaths, s.strPlayerName, \
                     #s.arCustomStats";
         assert_eq!(lua(&rt, mine), "500 2 900 2 Me 0");
     }

@@ -209,7 +209,7 @@ fn rune_slots_of_a_data_item() {
         eval(
             &rt,
             "local r = Item.GetDataFromId(1):GetRuneSlots() \
-             return r.nMinimum, r.nMaximum, #r.arRuneSlots, r.arRuneSlots[2].eElement, Item.GetDataFromId(3):GetRuneSlots()"
+             return r.nMinimum, r.nMaximum, #r.arRuneSlots, r.arRuneSlots[2].eElement, next(Item.GetDataFromId(3):GetRuneSlots())"
         ),
         ["Integer(2)", "Integer(3)", "Integer(2)", "Integer(9)", "Nil"]
     );

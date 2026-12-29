@@ -31,6 +31,11 @@ fn roundtrip_struct_visual_effect_instance() {
 }
 
 #[test]
+fn roundtrip_struct_c_r_e_d_d_exchange_order_record() {
+    roundtrip_value(CREDDExchangeOrderRecord::arb, None, |_: &CREDDExchangeOrderRecord| 0, 0);
+}
+
+#[test]
 fn roundtrip_struct_account_friend_character() {
     roundtrip_value(AccountFriendCharacter::arb, None, |_: &AccountFriendCharacter| 0, 0);
 }
@@ -48,6 +53,11 @@ fn roundtrip_struct_account_friend_entry() {
 #[test]
 fn roundtrip_struct_account_friend_location_entry() {
     roundtrip_value(AccountFriendLocationEntry::arb, None, |_: &AccountFriendLocationEntry| 0, 0);
+}
+
+#[test]
+fn roundtrip_struct_group_mark_entry() {
+    roundtrip_value(GroupMarkEntry::arb, None, |_: &GroupMarkEntry| 0, 0);
 }
 
 #[test]
@@ -296,8 +306,18 @@ fn roundtrip_struct_account_item_cooldown() {
 }
 
 #[test]
+fn roundtrip_struct_c_r_e_d_d_history_entry() {
+    roundtrip_value(CREDDHistoryEntry::arb, None, |_: &CREDDHistoryEntry| 0, 0);
+}
+
+#[test]
 fn roundtrip_0070_movement_send_interval_update() {
     roundtrip::<MovementSendIntervalUpdate>();
+}
+
+#[test]
+fn roundtrip_0072_primal_matrix_save() {
+    roundtrip::<PrimalMatrixSave>();
 }
 
 #[test]
@@ -323,6 +343,11 @@ fn roundtrip_00aa_challenge_share_timed_out() {
 #[test]
 fn roundtrip_00b5_loot_master_assign() {
     roundtrip::<LootMasterAssign>();
+}
+
+#[test]
+fn roundtrip_00c2_cast_service_token_spell() {
+    roundtrip::<CastServiceTokenSpell>();
 }
 
 #[test]
@@ -438,6 +463,11 @@ fn roundtrip_0144_commit_character_customization() {
 #[test]
 fn roundtrip_014d_repair_item_completed() {
     roundtrip::<RepairItemCompleted>();
+}
+
+#[test]
+fn roundtrip_0150_reset_attribute_points() {
+    roundtrip::<ResetAttributePoints>();
 }
 
 #[test]
@@ -631,6 +661,11 @@ fn roundtrip_0264_unit_visual_group() {
 }
 
 #[test]
+fn roundtrip_0265_post_c_r_e_d_d_buy_order() {
+    roundtrip::<PostCREDDBuyOrder>();
+}
+
+#[test]
 fn roundtrip_0267_cancel_c_r_e_d_d_order() {
     roundtrip::<CancelCREDDOrder>();
 }
@@ -638,6 +673,16 @@ fn roundtrip_0267_cancel_c_r_e_d_d_order() {
 #[test]
 fn roundtrip_0269_request_c_r_e_d_d_exchange_info() {
     roundtrip::<RequestCREDDExchangeInfo>();
+}
+
+#[test]
+fn roundtrip_026a_c_r_e_d_d_exchange_info_results() {
+    roundtrip::<CREDDExchangeInfoResults>();
+}
+
+#[test]
+fn roundtrip_026b_post_c_r_e_d_d_sell_order() {
+    roundtrip::<PostCREDDSellOrder>();
 }
 
 #[test]
@@ -881,13 +926,28 @@ fn roundtrip_042a_group_leader_phase_changed() {
 }
 
 #[test]
+fn roundtrip_0431_group_target_marker_list() {
+    roundtrip::<GroupTargetMarkerList>();
+}
+
+#[test]
 fn roundtrip_0436_group_member_match_penalties() {
     roundtrip::<GroupMemberMatchPenalties>();
 }
 
 #[test]
+fn roundtrip_0438_group_member_order() {
+    roundtrip::<GroupMemberOrder>();
+}
+
+#[test]
 fn roundtrip_0439_group_mentor_area_dialog_closed() {
     roundtrip::<GroupMentorAreaDialogClosed>();
+}
+
+#[test]
+fn roundtrip_043a_group_mentor_left_area() {
+    roundtrip::<GroupMentorLeftArea>();
 }
 
 #[test]
@@ -898,6 +958,11 @@ fn roundtrip_043b_group_cancel_mentoring() {
 #[test]
 fn roundtrip_043e_group_accept_mentoring() {
     roundtrip::<GroupAcceptMentoring>();
+}
+
+#[test]
+fn roundtrip_0441_group_mentor_changed() {
+    roundtrip::<GroupMentorChanged>();
 }
 
 #[test]
@@ -913,6 +978,16 @@ fn roundtrip_0453_group_request_response() {
 #[test]
 fn roundtrip_0456_group_request_result() {
     roundtrip::<GroupRequestResult>();
+}
+
+#[test]
+fn roundtrip_0459_map_ping_request() {
+    roundtrip::<MapPingRequest>();
+}
+
+#[test]
+fn roundtrip_045a_zone_map_ping() {
+    roundtrip::<ZoneMapPing>();
 }
 
 #[test]
@@ -1286,6 +1361,16 @@ fn roundtrip_057a_pvp_leaderboard_data() {
 }
 
 #[test]
+fn roundtrip_059c_realm_name_lookup_request() {
+    roundtrip::<RealmNameLookupRequest>();
+}
+
+#[test]
+fn roundtrip_059d_realm_name_lookup_response() {
+    roundtrip::<RealmNameLookupResponse>();
+}
+
+#[test]
 fn roundtrip_059f_eldan_forge_request() {
     roundtrip::<EldanForgeRequest>();
 }
@@ -1541,6 +1626,11 @@ fn roundtrip_0763_realm_messages() {
 }
 
 #[test]
+fn roundtrip_076f_guild_recruitment_subscribe() {
+    roundtrip::<GuildRecruitmentSubscribe>();
+}
+
+#[test]
 fn roundtrip_0770_redeem_c_r_e_d_d() {
     roundtrip::<RedeemCREDD>();
 }
@@ -1781,8 +1871,8 @@ fn roundtrip_0940_unit_health_floor() {
 }
 
 #[test]
-fn roundtrip_094f_spell_cast_with_service_token() {
-    roundtrip::<SpellCastWithServiceToken>();
+fn roundtrip_094f_war_party_use_boss_token() {
+    roundtrip::<WarPartyUseBossToken>();
 }
 
 #[test]
@@ -1848,6 +1938,11 @@ fn roundtrip_0972_account_support_ticket_result() {
 #[test]
 fn roundtrip_0974_account_item_cooldown_update() {
     roundtrip::<AccountItemCooldownUpdate>();
+}
+
+#[test]
+fn roundtrip_0978_c_r_e_d_d_operation_history_results() {
+    roundtrip::<CREDDOperationHistoryResults>();
 }
 
 #[test]

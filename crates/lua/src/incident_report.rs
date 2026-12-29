@@ -33,15 +33,18 @@
 //!   (source 8, `TradeRequest`).
 //! - `GuildLib.PrepareInfractionReportInvite()` (`FUN_14075d640`): the pending guild invite 0x0491 keeps (source 6,
 //!   `GuildRequest`).
+//! - `Game.MailSystem:PrepareInfractionReport()` (`FUN_1406b4850`): a character's mail (source 1, `Mail`), in
+//!   [`crate::mail`].
 //! - `HousingLib.PrepareInfractionReport()` (`FUN_140737ce0`): the inviter of the last neighbor invite 0x0514 kept
 //!   (source 10, `NeighborRequest`).
 //!
 //! The sources' names are the enum table at `0x140c34b50` (`{ name, value }` pairs, 0 `Default` to 11 `Overturn`)
 //! that `FUN_14073e860` registers.
 //!
-//! Not yet: sending the report (0x06C5, from the `ReportPlayer` action-confirm button, `FUN_14051c9d0` ->
-//! `FUN_14073e640`), which needs action-confirm buttons, and the chat ring's lines, which come from received chat
-//! messages that do not reach the chat manager yet ([`IncidentState::chat_lines`] stays empty in a session).
+//! The `ReportPlayer` confirm button sends the report ([`Units::send_report`], [`crate::confirm`]).
+//!
+//! Not yet: the chat ring's lines, which come from received chat messages that do not reach the chat manager yet
+//! ([`IncidentState::chat_lines`] stays empty in a session).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -49,10 +52,13 @@ use std::rc::Rc;
 
 use mlua::{Lua, MetaMethod, UserData, UserDataMethods, Value};
 
-use crate::unit::{units, Units};
+use crate::guild::DayStamp;
+use crate::unit::{units, ClientRequest, Units};
 
 /// `IncidentReportLib.CodeEnumReportPlayerSource.Default`.
 pub const SOURCE_DEFAULT: u32 = 0;
+/// `CodeEnumReportPlayerSource.Mail`.
+pub const SOURCE_MAIL: u32 = 1;
 /// `CodeEnumReportPlayerSource.FriendRequest`.
 pub const SOURCE_FRIEND_REQUEST: u32 = 2;
 /// `CodeEnumReportPlayerSource.PartyRequest`.
@@ -105,6 +111,10 @@ pub struct IncidentReport {
     pub edited: bool,
     /// `+0x64`.
     pub permanent_ignore: bool,
+    /// `+0x58`: when it was made.
+    pub made: DayStamp,
+    /// `+0x10`: it was sent, which it is once.
+    pub sent: bool,
 }
 
 impl IncidentReport {
@@ -249,6 +259,24 @@ impl Units {
         self.incidents.borrow_mut().chat_lines.insert(report_id, line);
     }
 
+    /// `FUN_14073e640`: 0x06C5 with the report, which goes once.
+    pub(crate) fn send_report(&self, report: &LuaIncidentReport) {
+        let mut r = report.0.borrow_mut();
+        if std::mem::replace(&mut r.sent, true) {
+            return;
+        }
+        let (realm_id, character_id) = r.character;
+        self.push_request(ClientRequest::ReportPlayer(Box::new(openstar_wire::ReportPlayerSpamOrAbuse {
+            reported_player: openstar_wire::ItemCharacterIdentity { realm_id, character_id },
+            report_reason: (r.reason & 7) as u8,
+            report_source: (r.source & 0xf) as u8,
+            comment: r.comment.as_deref().unwrap_or_default().into(),
+            context_id: r.context,
+            context_timestamp_or_value: r.made.days_from(self.clock()),
+            permanent_ignore: r.permanent_ignore,
+        })));
+    }
+
     /// `FUN_14070d100`: the last targeted player in `slot` (0 or 1).
     pub fn last_targeted(&self, slot: usize) -> Option<LastTargeted> {
         self.incidents.borrow().last_targeted.get(slot).cloned().flatten()
@@ -260,12 +288,14 @@ impl Units {
 pub struct LuaIncidentReport(pub Rc<RefCell<IncidentReport>>);
 
 impl LuaIncidentReport {
-    pub fn new(r: IncidentReport) -> LuaIncidentReport {
-        LuaIncidentReport(Rc::new(RefCell::new(r)))
+    /// The object for a report made now.
+    pub fn new(lua: &Lua, r: IncidentReport) -> LuaIncidentReport {
+        let made = DayStamp::new(0.0, units(lua).map_or(0, |u| u.clock()));
+        LuaIncidentReport(Rc::new(RefCell::new(IncidentReport { made, ..r })))
     }
 }
 
-fn texts(lua: &Lua) -> HashMap<u32, String> {
+pub(crate) fn texts(lua: &Lua) -> HashMap<u32, String> {
     let Some(u) = units(lua) else { return HashMap::new() };
     REPORT_TEXTS.iter().filter_map(|&id| Some((id, u.ui_texts.get(&id)?.clone()))).collect()
 }
@@ -321,8 +351,8 @@ impl UserData for LuaIncidentReport {
 }
 
 /// `FUN_14073eb30`: a report as a `Game.IncidentReport`; the natives push nil for none.
-pub(crate) fn push(r: Option<IncidentReport>) -> Option<LuaIncidentReport> {
-    r.map(LuaIncidentReport::new)
+pub(crate) fn push(lua: &Lua, r: Option<IncidentReport>) -> Option<LuaIncidentReport> {
+    r.map(|r| LuaIncidentReport::new(lua, r))
 }
 
 /// `GameLib.PrepareInfractionReport(oInput, nReason)` (`FUN_1407058b0`). The reason is argument 2 when given
@@ -358,7 +388,7 @@ pub(crate) fn prepare_from_input(lua: &Lua, input: Value, reason: Value) -> mlua
         }
         _ => IncidentReport::new(&t, None, None, reason, SOURCE_DEFAULT, 0, (0, 0)),
     };
-    Ok(push(Some(report)))
+    Ok(push(lua, Some(report)))
 }
 
 /// `GameLib.GetLastTargetedPlayerName(nIndex)` (`FUN_140705bd0`): nil for an empty slot or an empty name.
@@ -374,7 +404,7 @@ pub(crate) fn prepare_for_chat(lua: &Lua, id: Value) -> Option<LuaIncidentReport
     let line = u.incidents.borrow().chat_lines.get(&id).cloned()?;
     let t = texts(lua);
     let r = IncidentReport::new(&t, Some(line.name), Some(line.text), 0, SOURCE_CHAT, 0, line.character);
-    push(Some(r))
+    push(lua, Some(r))
 }
 
 /// `FriendshipLib.PrepareInfractionReportInvite(nId)` (`FUN_14070f5d0`): the character invite's name and note
@@ -391,7 +421,7 @@ pub(crate) fn prepare_for_friend_invite(lua: &Lua, id: Value) -> Option<LuaIncid
         let (name, note) = (i.display_name.clone(), i.note.clone());
         IncidentReport::new(&t, Some(name), Some(note), 0, SOURCE_ACCOUNT_FRIEND_REQUEST, i.uuid, (0, 0))
     };
-    push(Some(r))
+    push(lua, Some(r))
 }
 
 /// `GroupLib.PrepareInfractionReportInvite()` (`FUN_140744b40`): nil without a received invite; else the inviter's
@@ -401,7 +431,7 @@ pub(crate) fn prepare_for_group_invite(lua: &Lua) -> Option<LuaIncidentReport> {
     let inv = u.groups().invite.clone().filter(|i| i.group_id != 0)?;
     let name = inv.members.get(inv.inviter_index as usize).map(|m| m.name.clone());
     let t = texts(lua);
-    push(Some(IncidentReport::new(&t, name, None, 0, SOURCE_PARTY_REQUEST, inv.group_id, (0, 0))))
+    push(lua, Some(IncidentReport::new(&t, name, None, 0, SOURCE_PARTY_REQUEST, inv.group_id, (0, 0))))
 }
 
 /// `P2PTrading.PrepareInfractionReport()` (`FUN_14074bc70`): nil without a trade, without a player, or when the
@@ -414,7 +444,7 @@ pub(crate) fn prepare_for_trade(lua: &Lua) -> Option<LuaIncidentReport> {
     }
     let name = u.get(trade.initiator).map(|s| s.name.clone());
     let t = texts(lua);
-    push(Some(IncidentReport::new(&t, name, None, 0, SOURCE_TRADE_REQUEST, trade.initiator.into(), (0, 0))))
+    push(lua, Some(IncidentReport::new(&t, name, None, 0, SOURCE_TRADE_REQUEST, trade.initiator.into(), (0, 0))))
 }
 
 /// `GuildLib.PrepareInfractionReportInvite()` (`FUN_14075d640`): nil until 0x0491 has kept an invite (`DAT_140c7de48`
@@ -425,7 +455,7 @@ pub(crate) fn prepare_for_guild_invite(lua: &Lua) -> Option<LuaIncidentReport> {
     let inv = u.guilds().invite().cloned()?;
     let t = texts(lua);
     let (name, text) = (Some(inv.inviter_name), Some(inv.guild_name));
-    push(Some(IncidentReport::new(&t, name, text, 0, SOURCE_GUILD_REQUEST, inv.guild_id, (0, 0))))
+    push(lua, Some(IncidentReport::new(&t, name, text, 0, SOURCE_GUILD_REQUEST, inv.guild_id, (0, 0))))
 }
 
 /// `HousingLib.PrepareInfractionReport()` (`FUN_140737ce0`): nil unless the kept inviter's realm (`mgr + 0x158`) and
@@ -434,5 +464,5 @@ pub(crate) fn prepare_for_neighbor_invite(lua: &Lua) -> Option<LuaIncidentReport
     let u = units(lua)?;
     let inv = u.housing_neighbor_inviter()?;
     let t = texts(lua);
-    push(Some(IncidentReport::new(&t, Some(inv.name), None, 0, SOURCE_NEIGHBOR_REQUEST, 0, inv.character)))
+    push(lua, Some(IncidentReport::new(&t, Some(inv.name), None, 0, SOURCE_NEIGHBOR_REQUEST, 0, inv.character)))
 }

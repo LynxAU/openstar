@@ -11,11 +11,19 @@ use openstar_lua::openstar_wire::{
     P2PTradeItemAdded, P2PTradeItemRemoved, P2PTradeMoneyChange, P2PTradeRemoveItem, P2PTradeResult,
     P2PTradeSetMoney, PlayerCounterUpdate, RewardProperties, RewardPropertyEntry,
 };
-use openstar_lua::{ClientRequest, Item2Row, ItemData, LuaRuntime, LuaUnit, P2PTradingLib, UnitState, Units};
+use openstar_lua::{ClientRequest, Item2Row, ItemData, ItemLib, LuaItem, LuaRuntime, LuaUnit, P2PTradingLib, UnitState, Units};
 
 const PLAYER: u32 = 1;
 const OTHER: u32 = 2;
 const SWORD: u32 = 300;
+
+fn items() -> ItemData {
+    let rows = [Item2Row { id: SWORD, ..Default::default() }];
+    let mut items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+    // Its kinds do not bind it.
+    items.items.get_mut(&SWORD).unwrap().kind_flags = 0x80;
+    items
+}
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
     let units = Rc::new(Units::new(Formulas::from_rows([])));
@@ -27,9 +35,7 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![trading] }));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
-    let rows = [Item2Row { id: SWORD, ..Default::default() }];
-    let items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
-    rt.attach_items(Rc::new(items));
+    rt.attach_items(Rc::new(items()));
     rt.register(P2PTradingLib).unwrap();
     rt.eval("t", "P2PTrading = require 'P2PTrading'").unwrap();
     rt.lua().globals().set("other", LuaUnit(OTHER)).unwrap();
@@ -242,26 +248,61 @@ fn add_item_checks() {
 
     // Already offered (0xd): true, nothing sent.
     added(&units, 1, PLAYER, 1000);
-    assert_eq!(units.add_trade_item(4), Some(0xd));
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0xd));
     assert_eq!(eval(&rt, "return P2PTrading.AddItem(4)"), "Boolean(true)");
     assert!(units.drain_requests().is_empty());
 
     // The partner's entries do not count towards the player's.
     give_item(&units, 2000, 1, 7, 0);
     added(&units, 2, OTHER, 2000);
-    assert_eq!(units.add_trade_item(1 << 8 | 7), Some(0));
+    assert_eq!(units.add_trade_item(&items(), 1 << 8 | 7), Some(0));
     units.drain_requests();
 
     // Eight of the player's own: 0x15.
     for i in 0..7 {
         added(&units, 10 + i, PLAYER, 100 + u64::from(i));
     }
-    assert_eq!(units.add_trade_item(1 << 8 | 7), Some(0x15));
+    assert_eq!(units.add_trade_item(&items(), 1 << 8 | 7), Some(0x15));
     assert!(units.drain_requests().is_empty());
 
-    // A soulbound item (PROVISIONAL): 0x11.
+    // A bound item, one no one may trade (0x80) and any without the `Trading` property: 0x11.
     give_item(&units, 3000, 0, 9, 1);
-    assert_eq!(units.add_trade_item(9), Some(0x11));
+    assert_eq!(units.add_trade_item(&items(), 9), Some(0x11));
+    give_item(&units, 3001, 0, 10, 0x80);
+    assert_eq!(units.add_trade_item(&items(), 10), Some(0x11));
+    let trading = RewardPropertyEntry { property_id: 14, object_id: 0, value_type: 1, value: 0, ..Default::default() };
+    units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![trading] }));
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0x11));
+}
+
+/// `Item:IsTradeableTo` and `AddItem` ask the same: nothing goes to another realm.
+#[test]
+fn an_item_stays_on_its_realm() {
+    let (mut rt, units) = runtime();
+    rt.register(ItemLib).unwrap();
+    give_item(&units, 1000, 0, 4, 0);
+    open_trade(&rt, &units);
+    let realms = |mine, other| {
+        units.update(PLAYER, |u| u.character = Some((mine, 1)));
+        units.update(OTHER, |u| u.character = Some((other, 2)));
+    };
+    rt.lua().globals().set("sword", LuaItem::Instance(1000)).unwrap();
+    realms(1, 3);
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0x11));
+    assert_eq!(eval(&rt, "return sword:IsTradeableTo(other)"), "Boolean(false)");
+    realms(1, 1);
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0));
+    assert_eq!(eval(&rt, "return sword:IsTradeableTo(other)"), "Boolean(true)");
+}
+
+#[test]
+fn a_finished_trade_suggests_the_other_trader() {
+    let (rt, units) = runtime();
+    units.insert(OTHER, UnitState { kind: 20, name: "Ana".into(), character: Some((3, 10)), ..Default::default() });
+    open_trade(&rt, &units);
+    units.apply(&AnyMessage::P2PTradeResult(P2PTradeResult { result_code: 11, cancel_trade: true }));
+    let events: Vec<_> = units.drain_ui_events().iter().map(|e| e.name).collect();
+    assert_eq!(events, ["FriendshipSuggestedAdd", "P2PTradeResult", "P2PCancelTrade"]);
 }
 
 #[test]
@@ -319,4 +360,51 @@ fn uncommit_and_commit_send_0x0190() {
     assert!(matches!(units.drain_requests().as_slice(), [ClientRequest::CommitTrade(_)]));
     let fired: Vec<_> = units.drain_ui_events().into_iter().map(|e| e.name).collect();
     assert_eq!(fired, ["P2PTradeCommit"]);
+}
+
+/// The trade window's Commit button, a confirm button with `CommitTrade` for its action.
+#[test]
+fn the_commit_button_commits() {
+    use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
+    use std::cell::RefCell;
+
+    struct Files;
+    impl UiFiles for Files {
+        fn read(&self, _path: &str) -> Option<Vec<u8>> {
+            let form = r#"<Forms><Form Class="ActionConfirmButton" Name="Accept" ButtonType="PushButton" LAnchorOffset="10"
+                TAnchorOffset="10" RAnchorOffset="50" BAnchorOffset="50"/></Forms>"#;
+            Some(form.as_bytes().to_vec())
+        }
+        fn list(&self, _dir: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+    let (mut rt, units) = runtime();
+    open_trade(&rt, &units);
+    units.drain_requests();
+    let tree = Rc::new(RefCell::new(WindowTree::new(&["DefaultStratum"])));
+    let res = Rc::new(RefCell::new(UiResources::empty()));
+    rt.attach_ui(tree.clone(), res.clone(), Rc::new(Files));
+    let script = br#"W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Accept", nil, {}) W:SetActionData(2)"#;
+    rt.exec("Test", "t.lua", script).unwrap();
+    tree.borrow_mut().set_screen_size(800.0, 600.0);
+    tree.borrow_mut().layout(&res.borrow());
+    tree.borrow_mut().mouse_move(20.0, 20.0);
+    tree.borrow_mut().mouse_button(MouseButton::Left, true);
+    tree.borrow_mut().mouse_button(MouseButton::Left, false);
+    rt.dispatch_ui_events();
+    assert!(matches!(units.drain_requests().as_slice(), [ClientRequest::CommitTrade(_)]));
+    assert_eq!(units.drain_ui_events().last().map(|e| e.name), Some("P2PTradeCommit"));
+}
+
+/// A trade that went through is told on the System channel before its event.
+#[test]
+fn a_finished_trade_is_told_in_the_chat() {
+    use openstar_lua::chat::ChatChannelRow;
+    let system = ChatChannelRow { id: 2, flags: 0x8, name: "System".into(), ..Default::default() };
+    let text: std::sync::Arc<dyn Fn(u32) -> Option<String> + Send + Sync> = std::sync::Arc::new(|id| (id == 0x54ecb).then(|| "Trade completed successfully.".into()));
+    let units = Units::new(Formulas::from_rows([])).with_chat_channels(vec![system]).with_chat_text_opt(Some(text));
+    units.apply(&AnyMessage::P2PTradeResult(P2PTradeResult { result_code: 11, cancel_trade: true }));
+    let fired: Vec<_> = units.drain_ui_events().into_iter().map(|e| e.name).collect();
+    assert_eq!(fired, ["ChatMessage", "P2PTradeResult", "P2PCancelTrade"]);
 }

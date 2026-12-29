@@ -44,6 +44,9 @@ pub(crate) struct Conn<S = TcpStream> {
     ping_next: u8,
     ping_waiting: bool,
     ping_last: Option<Instant>,
+    /// The round trips of the last pings in ms, by slot, and their mean (`conn + 0x2f8`).
+    ping_times: [u32; PING_SLOTS as usize],
+    latency: u32,
 }
 
 impl<S: Read + Write> Conn<S> {
@@ -58,7 +61,14 @@ impl<S: Read + Write> Conn<S> {
             ping_next: 0,
             ping_waiting: false,
             ping_last: None,
+            ping_times: [0; PING_SLOTS as usize],
+            latency: 0,
         }
+    }
+
+    /// The mean round trip in ms (`FUN_140333790`): over all slots, those not measured yet counting as 0.
+    pub fn latency_ms(&self) -> u32 {
+        self.latency
     }
 
     #[cfg(test)]
@@ -172,8 +182,11 @@ impl<S: Read + Write> Conn<S> {
                 }
                 AnyMessage::Pong(p) => {
                     let expected = (self.ping_next + PING_SLOTS - 1) % PING_SLOTS;
-                    if p.index == expected {
+                    if p.index == expected && self.ping_waiting {
                         self.ping_waiting = false;
+                        let took = self.ping_last.map_or(0, |t| t.elapsed().as_millis() as u32);
+                        self.ping_times[usize::from(p.index)] = took;
+                        self.latency = self.ping_times.iter().sum::<u32>() / u32::from(PING_SLOTS);
                     }
                     continue;
                 }

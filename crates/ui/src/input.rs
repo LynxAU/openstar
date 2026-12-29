@@ -282,6 +282,9 @@ impl WindowTree {
             return;
         }
         self.slider_drag();
+        if let Some((held, _)) = self.pressed {
+            self.color_drag(held);
+        }
         self.costume_drag();
         // A window moving gets no `MouseMove` (FUN_1400d23b0).
         let moved = self.move_window(x, y);
@@ -384,6 +387,7 @@ impl WindowTree {
                 .is_some_and(|(w, t)| w == target && self.time - t < DOUBLE_CLICK);
             self.last_click = Some((target, self.time));
             self.press_passed = (Vec::new(), button as u8, double);
+            self.mini_map_press(button);
             self.press(target, button, double);
             true
         } else {
@@ -415,6 +419,7 @@ impl WindowTree {
                 sl.held = None;
             }
             self.spinner_release(target);
+            self.color_release(target);
             self.matrix_release(target, button);
             if pb != button as u8 || !self.contains(target) {
                 return false;
@@ -485,6 +490,7 @@ impl WindowTree {
         if enabled {
             self.slider_press(target, button);
             self.spinner_press(target, button);
+            self.color_press(target);
             self.grid_press(target, b, double);
             self.bag_press(target, button);
             self.matrix_press(target, button);
@@ -539,14 +545,7 @@ impl WindowTree {
     /// and lays a plain window over it, so it is taken to reach every shown minimap under the mouse whose form the
     /// mouse is over. `FUN_1406bcfb0`, which then holds the zoom to what the tiles allow, is not built.
     fn mini_map_wheel(&mut self, notches: f32) -> bool {
-        let Some(root) = self.with_ancestors(self.hover).last().copied() else { return false };
-        let (x, y) = self.mouse;
-        let maps: Vec<WindowId> = self
-            .descendants(root)
-            .into_iter()
-            .filter(|id| self.get(*id).is_some_and(|w| w.mini_map.is_some() && w.client.contains(x, y)))
-            .filter(|id| self.is_visible(*id))
-            .collect();
+        let maps = self.mini_maps_under_mouse();
         for &id in &maps {
             if let Some(m) = self.get_mut(id).and_then(|w| w.mini_map.as_mut()) {
                 let step = if notches >= 1.0 { -0.25 } else { 0.25 };
@@ -554,6 +553,33 @@ impl WindowTree {
             }
         }
         !maps.is_empty()
+    }
+
+    /// The shown minimaps with the mouse in their client rect whose form it is over.
+    fn mini_maps_under_mouse(&self) -> Vec<WindowId> {
+        let Some(root) = self.with_ancestors(self.hover).last().copied() else { return Vec::new() };
+        let (x, y) = self.mouse;
+        self.descendants(root)
+            .into_iter()
+            .filter(|id| self.get(*id).is_some_and(|w| w.mini_map.is_some() && w.client.contains(x, y)))
+            .filter(|id| self.is_visible(*id))
+            .collect()
+    }
+
+    /// The right button going down on a MiniMapWindow (vtable `+0x140`, `FUN_1406bfa00`), which the host acts on; the window
+    /// gets its event all the same. **PROVISIONAL**: it is taken to reach the map as the wheel does.
+    fn mini_map_press(&mut self, button: MouseButton) {
+        if button == MouseButton::Right {
+            for id in self.mini_maps_under_mouse() {
+                let (x, y) = self.local(id);
+                self.mini_map_presses.push((id, (x as i32, y as i32)));
+            }
+        }
+    }
+
+    /// Where the right button went down on minimaps since the last call.
+    pub fn take_mini_map_presses(&mut self) -> Vec<(WindowId, (i32, i32))> {
+        std::mem::take(&mut self.mini_map_presses)
     }
 
     /// The wheel over an enabled ZoneMapWindow (vtable `+0x150`, `FUN_14052e4a0`) is the host's to act on, as the
@@ -731,7 +757,13 @@ impl WindowTree {
     /// without it the current cell comes first (as the client passes them).
     /// A press on the header would sort; not built.
     fn grid_press(&mut self, id: WindowId, button: i64, double: bool) {
-        let Some((Some(r), c)) = self.grid_hit(id) else { return };
+        let (r, c) = match self.grid_hit(id) {
+            Some((Some(r), c)) => (r, c),
+            // A click on the header sorts by its column: `Who` keeps the sort the player left in `GetSortColumn`. Which
+            // buttons do, and a row's own handling of it, is not read (**PROVISIONAL**: the left one).
+            Some((None, c)) if button == MouseButton::Left as i64 => return self.grid_sorts.push((id, c)),
+            _ => return,
+        };
         let Some(g) = self.get_mut(id).and_then(|w| w.grid.as_mut()) else { return };
         if !g.row_enabled(r) || c >= g.rows[r].cells.len() {
             return;
@@ -743,6 +775,11 @@ impl WindowTree {
         let mut args: Vec<EventArg> = order.iter().flatten().map(|v| EventArg::Int(*v)).collect();
         args.push(EventArg::Int(button));
         self.push_event("GridSelChanging", id, args);
+    }
+
+    /// The columns whose headers were clicked since the last call.
+    pub fn take_grid_sorts(&mut self) -> Vec<(WindowId, usize)> {
+        std::mem::take(&mut self.grid_sorts)
     }
 
     /// After `GridSelChanging`: an allowed change makes the cell current and
@@ -794,19 +831,26 @@ impl WindowTree {
         if now == checked {
             return;
         }
+        // The member that was checked hears of it before the new one does. The stock addons count on it: the social
+        // panel's Housing and Circles tabs hide their row of sub-tabs in their `ButtonUncheck` handlers alone
+        // (`SocialPanel.lua` `OnSplashNeighborUncheck`, `OnSplashCirclesUncheck`), and nothing else hides them when
+        // another tab is taken. **PROVISIONAL**: the client's click handler was not read, so the order of the two
+        // events and the uncheck's `eMouseButton` (taken to be the click's) are not confirmed.
         if now && radio {
-            self.uncheck_radio_group(id);
+            for other in self.uncheck_radio_group(id) {
+                self.push_event("ButtonUncheck", other, vec![EventArg::Int(b)]);
+            }
         }
         self.set_checked(id, now);
         let name = if now { "ButtonCheck" } else { "ButtonUncheck" };
         self.push_event(name, id, vec![EventArg::Int(b)]);
     }
 
-    /// Uncheck the other members of `id`'s radio group. Plain groups are
+    /// Uncheck the other members of `id`'s radio group, and say which of them were checked. Plain groups are
     /// scoped to the form's top-level window, global groups to the tree.
-    pub fn uncheck_radio_group(&mut self, id: WindowId) {
+    pub fn uncheck_radio_group(&mut self, id: WindowId) -> Vec<WindowId> {
         let Some(bd) = self.get(id).and_then(|w| w.button.clone()) else {
-            return;
+            return Vec::new();
         };
         let members: Vec<WindowId> = if !bd.global_radio_group.is_empty() {
             self.all_windows()
@@ -828,9 +872,14 @@ impl WindowTree {
                 })
                 .collect()
         };
+        let mut were = Vec::new();
         for m in members.into_iter().filter(|m| *m != id) {
+            if self.is_checked(m) {
+                were.push(m);
+            }
             self.set_checked(m, false);
         }
+        were
     }
 
     /// `id` and all its descendants.
@@ -904,28 +953,17 @@ impl WindowTree {
         if e.read_only {
             return true;
         }
-        let mut chars: Vec<char> = w.text.chars().collect();
-        let (lo, hi) = (e.cursor.min(e.anchor), e.cursor.max(e.anchor));
-        let (lo, hi) = (lo.min(chars.len()), hi.min(chars.len()));
-        chars.drain(lo..hi);
-        let mut at = lo;
-        for c in s.chars().filter(|c| !c.is_control() || (*c == '\n' && e.multi_line)) {
-            if e.max_len.is_some_and(|m| chars.len() >= m) {
-                break;
-            }
-            chars.insert(at, c);
-            at += 1;
-        }
-        e.cursor = at;
-        e.anchor = at;
-        e.reveal_caret = true;
-        e.recalled = None;
-        let text: String = chars.into_iter().collect();
-        if text != w.text {
-            w.text = text.clone();
-            self.push_event("EditBoxChanged", id, vec![EventArg::Str(text)]);
-        }
+        self.insert_text(id, s);
         true
+    }
+
+    /// Tells of an edit box's event: its form's handlers, or the `CashInput` it is a part of ([`crate::cash_input`]).
+    pub(crate) fn edit_event(&mut self, name: &str, id: WindowId, args: Vec<EventArg>) {
+        match self.cash_owner(id) {
+            Some(owner) if name == "EditBoxChanged" => self.cash_typed(owner),
+            Some(_) => {}
+            None => self.push_event(name, id, args),
+        }
     }
 
     /// Select all of the focused edit box's text; false without one.
@@ -963,6 +1001,9 @@ impl WindowTree {
             }
             return false;
         };
+        if self.cash_key(id, key) {
+            return true;
+        }
         let w = self.get_mut(id).unwrap();
         let text = w.text.clone();
         let e = w.edit.as_mut().unwrap();
@@ -974,19 +1015,24 @@ impl WindowTree {
         match key {
             Key::Up | Key::Down if history && e.can_recall(key == Key::Up) => {
                 let t = e.recall(key == Key::Up, &text);
+                e.links.clear();
                 e.cursor = t.chars().count();
                 e.anchor = e.cursor;
                 if t != text {
                     changed = Some(t);
                 }
             }
-            Key::Left => {
-                e.cursor = e.cursor.saturating_sub(1);
+            // FUN_1401116a0, FUN_1401115f0: to the selection's end on that side, or on by one.
+            Key::Left | Key::Right => {
+                let (from, to) = (e.cursor.min(e.anchor), e.cursor.max(e.anchor).min(n));
+                e.cursor = match (key == Key::Left, from < to) {
+                    (true, true) => from,
+                    (true, false) => from.saturating_sub(1),
+                    (false, true) => to,
+                    (false, false) => (to + 1).min(n),
+                };
                 e.anchor = e.cursor;
-            }
-            Key::Right => {
-                e.cursor = (e.cursor + 1).min(n);
-                e.anchor = e.cursor;
+                e.keep_out_of_links();
             }
             Key::Home | Key::Up => {
                 e.cursor = 0;
@@ -998,17 +1044,19 @@ impl WindowTree {
             }
             Key::Backspace | Key::Delete if !e.read_only => {
                 let mut chars: Vec<char> = text.chars().collect();
-                let (lo, hi) = (e.cursor.min(e.anchor).min(n), e.cursor.max(e.anchor).min(n));
-                if lo != hi {
-                    chars.drain(lo..hi);
-                    e.cursor = lo;
-                } else if key == Key::Backspace && lo > 0 {
-                    chars.remove(lo - 1);
-                    e.cursor = lo - 1;
-                } else if key == Key::Delete && lo < n {
-                    chars.remove(lo);
+                // FUN_1401119a0, FUN_140111b80: nothing selected selects the character on that side first.
+                if e.cursor == e.anchor {
+                    let at = e.cursor.min(n);
+                    (e.anchor, e.cursor) =
+                        if key == Key::Backspace { (at.saturating_sub(1), at) } else { (at, (at + 1).min(n)) };
+                    if e.anchor != e.cursor {
+                        e.keep_out_of_links();
+                    }
                 }
-                e.anchor = e.cursor;
+                let (lo, hi) = (e.cursor.min(e.anchor).min(n), e.cursor.max(e.anchor).min(n));
+                chars.drain(lo..hi);
+                e.links_after_edit(lo, hi, 0);
+                (e.cursor, e.anchor) = (lo, lo);
                 e.recalled = None;
                 let t: String = chars.into_iter().collect();
                 if t != text {
@@ -1030,6 +1078,7 @@ impl WindowTree {
             Key::Escape => {
                 if e.clear_on_escape && !e.read_only {
                     (e.cursor, e.anchor) = (0, 0);
+                    e.links.clear();
                     if !text.is_empty() {
                         changed = Some(String::new());
                     }
@@ -1041,10 +1090,10 @@ impl WindowTree {
         }
         if let Some(t) = changed {
             w.text = t.clone();
-            self.push_event("EditBoxChanged", id, vec![EventArg::Str(t)]);
+            self.edit_event("EditBoxChanged", id, vec![EventArg::Str(t)]);
         }
         if let Some((name, args)) = event {
-            self.push_event(name, id, args);
+            self.edit_event(name, id, args);
             match key {
                 Key::Escape => self.push_event("WindowKeyEscape", id, vec![]),
                 Key::Enter => self.push_event("WindowKeyReturn", id, vec![]),
@@ -1280,6 +1329,8 @@ mod tests {
         click(&mut tree, 310.0, 400.0);
         assert!(grid_events(&mut tree).is_empty());
         assert_eq!(data(&tree).focus_row, None);
+        // The header's click is a sort by its column, for the host.
+        assert_eq!(tree.take_grid_sorts(), [(g, 0)]);
     }
 
     #[test]
@@ -1728,6 +1779,9 @@ mod tests {
         assert!(!checked(&tree, a) && checked(&tree, b));
         let ev = names(&mut tree);
         assert_eq!(ev.iter().filter(|(e, _)| e == "ButtonCheck").count(), 2);
+        // The one that was checked is told, before the new one: the social panel's tabs hide their sub-tabs on it.
+        let order: Vec<&str> = ev.iter().map(|(e, _)| e.as_str()).filter(|e| e.starts_with("Button") && e.contains("heck")).collect();
+        assert_eq!(order, ["ButtonCheck", "ButtonUncheck", "ButtonCheck"]);
     }
 
     #[test]

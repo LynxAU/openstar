@@ -4,7 +4,8 @@
 //!
 //! An event counts as fired by Openstar when its name is a string literal in the sources of this crate, `openstar-lua`
 //! or `openstar-ui` (`build.rs`, `source_literals.rs`), and by the addons themselves when a stock script names it in
-//! `Event_FireGenericEvent` or `Apollo.CreateTimer`, or holds it for a later fire (`held_names`). The addons' scripts are those the natives roadmap scans
+//! `Event_FireGenericEvent` or `Apollo.CreateTimer`, or holds it for a later fire (`held_names`). One the server names
+//! (0x0359, `openstar_lua::server_event`) counts as Openstar's when it is in `LuaEvent.tbl`. The addons' scripts are those the natives roadmap scans
 //! (`natives_todo::stock_scripts`) and those of the protected addons.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -108,8 +109,9 @@ fn held_names(text: &str) -> impl Iterator<Item = &str> {
     fields.chain(entries)
 }
 
-/// What the stock scripts fire themselves.
+/// What the stock scripts fire themselves, and what `LuaEvent.tbl` lets the server fire.
 struct AddonFires {
+    server: BTreeSet<String>,
     events: BTreeSet<String>,
     timers: BTreeSet<String>,
 }
@@ -122,11 +124,17 @@ impl AddonFires {
         };
         let mut events: BTreeSet<String> = all("Event_FireGenericEvent");
         events.extend(scripts.iter().flat_map(|(_, text)| held_names(text).map(str::to_owned)));
-        AddonFires { events, timers: all("Apollo.CreateTimer") }
+        AddonFires { server: BTreeSet::new(), events, timers: all("Apollo.CreateTimer") }
+    }
+
+    /// [`Self::scan`] with the events of the game data's `LuaEvent.tbl`.
+    fn of(scripts: &Scripts, fs: &FileSystem) -> AddonFires {
+        let server = crate::units::lua_events(fs).into_values().map(|e| e.name.to_owned()).collect();
+        AddonFires { server, ..AddonFires::scan(scripts) }
     }
 
     fn who(&self, event: &str) -> Fired {
-        if SOURCE_LITERALS.binary_search(&event).is_ok() {
+        if SOURCE_LITERALS.binary_search(&event).is_ok() || self.server.contains(event) {
             Fired::Openstar
         } else if self.events.contains(event) {
             Fired::Addons
@@ -168,7 +176,7 @@ fn group(event: &str) -> &'static str {
 /// The headless `unfired` report: for the in-game UI's state and the store's, a line for each event with handlers that
 /// nothing fires, and the count.
 pub(crate) fn live_report(runtime: &LuaRuntime, store: Option<&LuaRuntime>, fs: &FileSystem) -> Vec<String> {
-    let addon_fires = AddonFires::scan(&scripts(fs));
+    let addon_fires = AddonFires::of(&scripts(fs), fs);
     let mut out = report(runtime, &addon_fires);
     if let Some(store) = store {
         out.push("in the store:".to_owned());
@@ -199,7 +207,7 @@ pub(crate) fn generate(fs: &FileSystem, out: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(!scripts.is_empty(), "no stock addon scripts in the game data");
     log::info!("{} stock script(s) scanned", scripts.len());
     let (events, unread) = registrations(&scripts);
-    let text = render(&events, &unread, &AddonFires::scan(&scripts));
+    let text = render(&events, &unread, &AddonFires::of(&scripts, fs));
     std::fs::write(out, text).with_context(|| format!("writing {}", out.display()))?;
     println!("wrote {}", out.display());
     Ok(())
@@ -214,7 +222,7 @@ fn render(events: &BTreeMap<String, Waiters>, unread: &BTreeMap<String, usize>, 
          > The headless command `unfired` lists, in a session, the events with a handler that nothing fires.\n\n\
          **How \"fired\" is decided.** Openstar fires an event when its name is a string literal in the non-test Rust\n\
          sources of `openstar-client`, `openstar-lua` or `openstar-ui`, comments and generated code aside (the client's\n\
-         `build.rs`). The addons fire it themselves when a stock script names it in `Event_FireGenericEvent` or\n\
+         `build.rs`), and one in `LuaEvent.tbl` when the server names it (0x0359, `server_event.rs`). The addons fire it themselves when a stock script names it in `Event_FireGenericEvent` or\n\
          `Apollo.CreateTimer`, holds it in a `strEvent...` field, or puts it first in a table in a script that adds to\n\
          the interface menu. The waiting side is every `Apollo.RegisterEventHandler(\"Name\", ...)` in the scripts\n\
          of the stock in-game and protected addons (the store, the account inventory, `Gacha`; not PreGame, the Options\n\

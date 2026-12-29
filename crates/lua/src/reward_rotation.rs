@@ -434,87 +434,161 @@ impl Units {
         true
     }
 
+    /// The `RewardRotationContent.tbl` id `MatchTypeRewardRotationContent.tbl` gives a `MatchType`'s random queue, in
+    /// its normal or veteran column (`FUN_14073c340`). The table is read from the content index, which holds its rows by
+    /// content id; for a type with several rows the lowest id is taken.
+    pub(crate) fn match_type_rotation_content(&self, match_type: u32, veteran: bool) -> Option<u32> {
+        let links = self.reward_rotation_tables.links.iter();
+        let named = links.filter(|(_, l)| {
+            let types = if veteran { &l.veteran_match_types } else { &l.normal_match_types };
+            types.contains(&match_type)
+        });
+        named.map(|(&id, _)| id).min()
+    }
+
     fn rotation_player_level(&self) -> u32 {
         self.player().and_then(|p| self.get(p).map(|u| u.level)).unwrap_or(0)
     }
 }
 
+/// `FUN_140639710`: a `RewardRotationItem.tbl` row's table, none for one the player does not qualify for or an item the
+/// client does not know.
+fn item_reward(lua: &Lua, u: &Units, id: u32, veteran: bool) -> mlua::Result<Option<Table>> {
+    let Some(row) = u.reward_rotation_tables.items.get(&id) else { return Ok(None) };
+    if !qualifies(u.rotation_player_level(), row.min_level, row.difficulty_flags, veteran) {
+        return Ok(None);
+    }
+    let t = lua.create_table()?;
+    t.set("nRewardType", reward_kind::ITEM)?;
+    t.set("nRewardItemType", row.kind)?;
+    if !row.icon.is_empty() {
+        t.set("strIcon", row.icon.as_str())?;
+    }
+    match row.kind {
+        1 => t.set(
+            "monReward",
+            Money { amount: i64::from(row.count), money_type: row.object as i32, ..Money::default() },
+        )?,
+        2 => {
+            if !crate::item::data(lua).items.contains_key(&row.object) {
+                return Ok(None);
+            }
+            t.set("itemReward", crate::item::LuaItem::Data(row.object))?;
+            t.set("nCount", row.count)?;
+        }
+        3 => t.set("monReward", Money::account(row.object as i32, i64::from(row.count)))?,
+        _ => return Ok(None),
+    }
+    Ok(Some(t))
+}
+
+/// `FUN_140639c80`: a `RewardRotationEssence.tbl` row's table.
+fn essence_reward(lua: &Lua, u: &Units, id: u32, veteran: bool) -> mlua::Result<Option<Table>> {
+    let Some(row) = u.reward_rotation_tables.essences.get(&id) else { return Ok(None) };
+    if !qualifies(u.rotation_player_level(), row.min_level, row.difficulty_flags, veteran) {
+        return Ok(None);
+    }
+    let t = lua.create_table()?;
+    t.set("nRewardType", reward_kind::ESSENCE)?;
+    let currencies = crate::money::currency_data(lua);
+    if let Some(c) = currencies.account_currencies.get(&row.currency).filter(|c| !c.icon.is_empty()) {
+        t.set("strIcon", c.icon.as_str())?;
+    }
+    t.set("monReward", Money::account(row.currency as i32, 1))?;
+    Ok(Some(t))
+}
+
+/// `FUN_140639e60`: a `RewardRotationModifier.tbl` row's table, none for the essences' multiplier (property 38).
+fn modifier_reward(lua: &Lua, u: &Units, id: u32, veteran: bool) -> mlua::Result<Option<Table>> {
+    let Some(row) = u.reward_rotation_tables.modifiers.get(&id) else { return Ok(None) };
+    if row.property == MULTIPLIER_PROPERTY
+        || !qualifies(u.rotation_player_level(), row.min_level, row.difficulty_flags, veteran)
+    {
+        return Ok(None);
+    }
+    let t = lua.create_table()?;
+    t.set("nRewardType", reward_kind::MODIFIER)?;
+    t.set("eRewardProperty", row.property)?;
+    t.set("nObjectId", row.data)?;
+    t.set("eValueType", 2)?;
+    t.set("nValue", row.value)?;
+    Ok(Some(t))
+}
+
+/// The product of the `value`s of those of these modifier rows whose property is the essences' multiplier.
+fn essence_multiplier(u: &Units, modifiers: impl Iterator<Item = u32>) -> f32 {
+    modifiers
+        .filter_map(|id| u.reward_rotation_tables.modifiers.get(&id))
+        .filter(|m| m.property == MULTIPLIER_PROPERTY)
+        .fold(1.0, |acc, m| acc * m.value)
+}
+
 /// `FUN_140634870`: one table per reward of `rotation` the player qualifies for.
 fn reward_tables(lua: &Lua, u: &Units, rotation: &Rotation, veteran: bool, now: u64) -> mlua::Result<Vec<Table>> {
-    let tables = &u.reward_rotation_tables;
-    let level = u.rotation_player_level();
-    let currencies = crate::money::currency_data(lua);
-    let items = crate::item::data(lua);
     let mut out = Vec::new();
-    let finish = |t: &Table, r: &RotationReward| -> mlua::Result<()> {
-        t.set("nSecondsRemaining", seconds_remaining(now, r.expiry))?;
-        t.set("bGranted", r.granted)
+    let mut finish = |t: Option<Table>, r: &RotationReward| -> mlua::Result<()> {
+        if let Some(t) = t {
+            t.set("nSecondsRemaining", seconds_remaining(now, r.expiry))?;
+            t.set("bGranted", r.granted)?;
+            out.push(t);
+        }
+        Ok(())
     };
     for r in &rotation.items {
-        let Some(row) = tables.items.get(&r.row) else { continue };
-        if !qualifies(level, row.min_level, row.difficulty_flags, veteran) {
-            continue;
-        }
-        let t = lua.create_table()?;
-        t.set("nRewardType", reward_kind::ITEM)?;
-        t.set("nRewardItemType", row.kind)?;
-        if !row.icon.is_empty() {
-            t.set("strIcon", row.icon.as_str())?;
-        }
-        match row.kind {
-            1 => t.set(
-                "monReward",
-                Money { amount: i64::from(row.count), money_type: row.object as i32, ..Money::default() },
-            )?,
-            2 => {
-                if !items.items.contains_key(&row.object) {
-                    continue;
-                }
-                t.set("itemReward", crate::item::LuaItem::Data(row.object))?;
-                t.set("nCount", row.count)?;
-            }
-            3 => t.set("monReward", Money::account(row.object as i32, i64::from(row.count)))?,
-            _ => continue,
-        }
-        finish(&t, r)?;
-        out.push(t);
+        finish(item_reward(lua, u, r.row, veteran)?, r)?;
     }
-    let multiplier = rotation
-        .modifiers
-        .iter()
-        .filter_map(|m| tables.modifiers.get(&m.row))
-        .filter(|m| m.property == MULTIPLIER_PROPERTY)
-        .fold(1.0f32, |acc, m| acc * m.value);
+    let multiplier = essence_multiplier(u, rotation.modifiers.iter().map(|m| m.row));
     for r in &rotation.essences {
-        let Some(row) = tables.essences.get(&r.row) else { continue };
-        if !qualifies(level, row.min_level, row.difficulty_flags, veteran) {
-            continue;
+        let t = essence_reward(lua, u, r.row, veteran)?;
+        if let Some(t) = &t {
+            t.set("nMultiplier", multiplier)?;
         }
-        let t = lua.create_table()?;
-        t.set("nRewardType", reward_kind::ESSENCE)?;
-        if let Some(c) = currencies.account_currencies.get(&row.currency).filter(|c| !c.icon.is_empty()) {
-            t.set("strIcon", c.icon.as_str())?;
-        }
-        t.set("monReward", Money::account(row.currency as i32, 1))?;
-        t.set("nSecondsRemaining", seconds_remaining(now, r.expiry))?;
-        t.set("nMultiplier", multiplier)?;
-        t.set("bGranted", r.granted)?;
-        out.push(t);
+        finish(t, r)?;
     }
     for r in &rotation.modifiers {
-        let Some(row) = tables.modifiers.get(&r.row) else { continue };
-        if row.property == MULTIPLIER_PROPERTY || !qualifies(level, row.min_level, row.difficulty_flags, veteran) {
-            continue;
-        }
-        let t = lua.create_table()?;
-        t.set("nRewardType", reward_kind::MODIFIER)?;
-        t.set("eRewardProperty", row.property)?;
-        t.set("nObjectId", row.data)?;
-        t.set("eValueType", 2)?;
-        t.set("nValue", row.value)?;
-        finish(&t, r)?;
-        out.push(t);
+        finish(modifier_reward(lua, u, r.row, veteran)?, r)?;
     }
+    Ok(out)
+}
+
+/// `FUN_140639060`, for `MatchMakingEntry:GetRotationRewards`: `{bRewardsLocked, arRewards}`. The player's grants for the
+/// content (0x07C7..0x07CB) are the rewards settled for it: with any, `bRewardsLocked` is true and `arRewards` lists those
+/// the player qualifies for, each with `bAlreadyGranted` (its flag bit, never for an essence) and an essence with
+/// `nMultiplier` from the granted multipliers whose bit 0 is clear. With none it is false and the list is the one
+/// `GameLib.GetRewardRotation` gives, empty without a rotation.
+pub(crate) fn entry_rewards(lua: &Lua, u: &Units, content_id: u32, veteran: bool) -> mlua::Result<Table> {
+    let out = lua.create_table()?;
+    let kind = u.reward_rotation_tables.contents.get(&content_id).copied();
+    let ours = |g: &&RewardRotationGrant| Some(u32::from(g.content_type)) == kind && g.content_id == content_id;
+    let grants: Vec<_> = u.reward_rotations().grants.iter().filter(ours).cloned().collect();
+    out.set("bRewardsLocked", !grants.is_empty())?;
+    if grants.is_empty() {
+        let list = match get_reward_rotation(lua, u, content_id, veteran)? {
+            Value::Table(t) => t,
+            _ => lua.create_table()?,
+        };
+        out.set("arRewards", list)?;
+        return Ok(out);
+    }
+    let open = |g: &&RewardRotationGrant| g.reward_kind == reward_kind::MODIFIER && g.granted_flags & 1 == 0;
+    let multiplier = essence_multiplier(u, grants.iter().filter(open).map(|g| g.reward_id));
+    let list = lua.create_table()?;
+    for g in &grants {
+        let t = match g.reward_kind {
+            reward_kind::ITEM => item_reward(lua, u, g.reward_id, veteran)?,
+            reward_kind::ESSENCE => essence_reward(lua, u, g.reward_id, veteran)?,
+            reward_kind::MODIFIER => modifier_reward(lua, u, g.reward_id, veteran)?,
+            _ => None,
+        };
+        let Some(t) = t else { continue };
+        let essence = g.reward_kind == reward_kind::ESSENCE;
+        t.set("bAlreadyGranted", !essence && g.granted_flags & granted_mask(g.reward_kind) != 0)?;
+        if essence {
+            t.set("nMultiplier", multiplier)?;
+        }
+        list.raw_push(t)?;
+    }
+    out.set("arRewards", list)?;
     Ok(out)
 }
 

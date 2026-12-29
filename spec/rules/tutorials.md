@@ -35,7 +35,7 @@ In this order, and nothing happens when one fails:
 1. There is a world and a local player.
 2. The ID is not in the viewed set (`mgr + 0x20`).
 3. It is not in the pending set of the player's character (`mgr + 0x40`, by the unit's `+0x1a8`).
-4. The manager holds the tutorial (`mgr + 0x00`, `Tutorial.tbl` with its pages).
+4. The manager holds the tutorial (`mgr + 0x08`, §5).
 5. `flags & 2`, or the bit `tutorialCategoryEnum` of the console variable `tutorial.visibilityFlags` (all on by default).
 6. The player's level is at least `requiredLevel`.
 7. `prerequisiteId` is 0 or passes for the player. The server sends the six class tutorials to everybody and leaves the
@@ -88,8 +88,18 @@ The quests, the communicator and the dialog:
 | 353 | an NPC has a quest to offer | `FUN_140555350` |
 | 354 | the dialog shows a quest that is offered | `FUN_140558930` |
 
-Openstar raises those of this table, the challenges' 68 and 70 and the paths' (`path_episode.rs`). **PROVISIONAL**: the others are
-not raised.
+A new item (`FUN_1403b77d0`, 0x0111 for anything but an ability), in this order:
+
+| ID | When |
+|---:|---|
+| 56 | it may be salvaged: `ItemRecord.flags` 0x10 clear and `FUN_1403d67d0` allows it, as 0x015E asks |
+| 343 | its kinds have flag 0x100 (a bag) |
+| 352 | its kinds have flag 0x200, and the quest of `quest2IdActivation` is one the player has no state of |
+| 116 | its `item2TypeId` is 220 |
+| 335 | it is of family 37 with an `itemSpecialId00` whose spell has an effect of type 125, and the spell that effect names (its `+0x40`) has a 5 and after it a 9 in the five words at `+0x198` of its base |
+
+Openstar raises those of both tables but 335, the challenges' 68 and 70 and the paths' (`path_episode.rs`). **PROVISIONAL**: the
+others are not raised.
 
 ## 4. What is remembered `[code]` `[data]`
 
@@ -110,4 +120,22 @@ character ID (`"%I64d"`):
 </PendingTutorials>
 ```
 
-So a player who has seen a tutorial does not see it again with a new character.
+A character with nothing pending is `<Character ID="77"/>`. So a player who has seen a tutorial does not see it again with a new
+character.
+
+## 5. Which tutorials there are: `FUN_140436fb0` `[code][table]`
+
+The manager's constructor, run as the client starts, fills its map (`mgr + 0x08`):
+
+1. Each `TutorialPage.tbl` row whose `Tutorial.tbl` and `TutorialLayout.tbl` rows are there goes on its tutorial's list of
+   pages, which makes the tutorial's entry. The pages of the tutorial that `GameFormula` 1336 (`0x538`) `dataint0` names are
+   passed over: 306, "C.R.E.D.D.".
+2. Each list is then put in order (`FUN_14043a320`, not read; taken as by `page`, which the lists' titles bear out).
+3. Each `Tutorial.tbl` row with `flags & 4` that has no entry yet gets one without pages when its `tutorialAnchorId` is 1 to 72
+   and not 18 and it has a popup text (`FUN_140439fc0`).
+
+So 306 is in no list, cannot be asked for and is never raised, and the C.R.E.D.D. window's Tutorial menu has none (as in the real
+client on 2026-12-29, whose `GetAllTutorials` gives 207). Nor is any of the 27 others raised that have neither pages nor
+`flags & 4`, 290 and 356 among them, whoever asks for it.
+
+`GetAllTutorials` and `GetTutorialsForCategory` (`FUN_140438080`) list the entries with pages and without `flags & 8`, by ID.

@@ -67,6 +67,17 @@ impl Arb for VisualEffectInstance {
     }
 }
 
+impl Arb for CREDDExchangeOrderRecord {
+    fn arb(g: &mut Gen) -> Self {
+        let f_order_id = g.uint(64);
+        let f_price = g.uint(64);
+        let f_is_buy = g.bool();
+        let f_list_time_filetime = g.uint(64);
+        let f_expiration_filetime = g.uint(64);
+        Self { order_id: f_order_id, price: f_price, is_buy: f_is_buy, list_time_filetime: f_list_time_filetime, expiration_filetime: f_expiration_filetime }
+    }
+}
+
 impl Arb for AccountFriendCharacter {
     fn arb(g: &mut Gen) -> Self {
         let f_character_name = g.wstring();
@@ -114,6 +125,14 @@ impl Arb for AccountFriendLocationEntry {
         let f_character = ItemCharacterIdentity::arb(g);
         let f_world_zone_id = g.uint(15) as u16;
         Self { friend_uuid: f_friend_uuid, character: f_character, world_zone_id: f_world_zone_id }
+    }
+}
+
+impl Arb for GroupMarkEntry {
+    fn arb(g: &mut Gen) -> Self {
+        let f_marker_id = g.uint(32) as u32;
+        let f_unit_id = g.uint(32) as u32;
+        Self { marker_id: f_marker_id, unit_id: f_unit_id }
     }
 }
 
@@ -675,10 +694,32 @@ impl Arb for AccountItemCooldown {
     }
 }
 
+impl Arb for CREDDHistoryEntry {
+    fn arb(g: &mut Gen) -> Self {
+        let f_operation = g.uint(32) as u32;
+        let f_is_initiator = g.bool();
+        let f_age_minutes = g.uint(32) as u32;
+        let f_unknown_10 = ItemCharacterIdentity::arb(g);
+        let f_unknown_20 = ItemCharacterIdentity::arb(g);
+        let f_account_uuid = g.uint(64);
+        let f_amount = g.uint(64);
+        Self { operation: f_operation, is_initiator: f_is_initiator, age_minutes: f_age_minutes, unknown_10: f_unknown_10, unknown_20: f_unknown_20, account_uuid: f_account_uuid, amount: f_amount }
+    }
+}
+
 impl Arb for MovementSendIntervalUpdate {
     fn arb(g: &mut Gen) -> Self {
         let f_interval_ms = g.uint(32) as u32;
         Self { interval_ms: f_interval_ms }
+    }
+}
+
+impl Arb for PrimalMatrixSave {
+    fn arb(g: &mut Gen) -> Self {
+        let n_count = g.len(32);
+        let f_node_ids = (0..n_count).map(|_| g.uint(32) as u32).collect();
+        let f_added_ranks = (0..n_count).map(|_| g.uint(8) as u8).collect();
+        Self { node_ids: f_node_ids, added_ranks: f_added_ranks }
     }
 }
 
@@ -720,6 +761,14 @@ impl Arb for LootMasterAssign {
         let f_loot_id = g.uint(32) as u32;
         let f_target = ItemCharacterIdentity::arb(g);
         Self { owner_unit_id: f_owner_unit_id, loot_id: f_loot_id, target: f_target }
+    }
+}
+
+impl Arb for CastServiceTokenSpell {
+    fn arb(g: &mut Gen) -> Self {
+        let f_spell_id = g.uint(18) as u32;
+        let f_client_cast_id = g.uint(32) as u32;
+        Self { spell_id: f_spell_id, client_cast_id: f_client_cast_id }
     }
 }
 
@@ -908,6 +957,13 @@ impl Arb for CommitCharacterCustomization {
 }
 
 impl Arb for RepairItemCompleted {
+    fn arb(g: &mut Gen) -> Self {
+        let _ = g;
+        Self {  }
+    }
+}
+
+impl Arb for ResetAttributePoints {
     fn arb(g: &mut Gen) -> Self {
         let _ = g;
         Self {  }
@@ -1240,6 +1296,14 @@ impl Arb for UnitVisualGroup {
     }
 }
 
+impl Arb for PostCREDDBuyOrder {
+    fn arb(g: &mut Gen) -> Self {
+        let f_price = g.uint(64);
+        let f_immediate = g.bool();
+        Self { price: f_price, immediate: f_immediate }
+    }
+}
+
 impl Arb for CancelCREDDOrder {
     fn arb(g: &mut Gen) -> Self {
         let f_unknown_0 = g.uint(14) as u16;
@@ -1253,6 +1317,28 @@ impl Arb for RequestCREDDExchangeInfo {
     fn arb(g: &mut Gen) -> Self {
         let _ = g;
         Self {  }
+    }
+}
+
+impl Arb for CREDDExchangeInfoResults {
+    fn arb(g: &mut Gen) -> Self {
+        let f_buy_order_count = g.uint(32) as u32;
+        let f_top_buy_prices_raw = g.byte_array::<24>();
+        let f_sell_order_count = g.uint(32) as u32;
+        let f_top_sell_prices_raw = g.byte_array::<24>();
+        let n_order_count = g.len(32);
+        let f_orders = (0..n_order_count).map(|_| CREDDExchangeOrderRecord::arb(g)).collect();
+        Self { buy_order_count: f_buy_order_count, top_buy_prices_raw: f_top_buy_prices_raw, sell_order_count: f_sell_order_count, top_sell_prices_raw: f_top_sell_prices_raw, orders: f_orders }
+    }
+}
+
+impl Arb for PostCREDDSellOrder {
+    fn arb(g: &mut Gen) -> Self {
+        let f_unknown_0 = g.uint(14) as u16;
+        let f_unknown_8 = g.uint(64);
+        let f_price = g.uint(64);
+        let f_immediate = g.bool();
+        Self { unknown_0: f_unknown_0, unknown_8: f_unknown_8, price: f_price, immediate: f_immediate }
     }
 }
 
@@ -1642,6 +1728,15 @@ impl Arb for GroupLeaderPhaseChanged {
     }
 }
 
+impl Arb for GroupTargetMarkerList {
+    fn arb(g: &mut Gen) -> Self {
+        let f_group_id = g.uint(64);
+        let n_mark_count = g.len(32);
+        let f_marks = (0..n_mark_count).map(|_| GroupMarkEntry::arb(g)).collect();
+        Self { group_id: f_group_id, marks: f_marks }
+    }
+}
+
 impl Arb for GroupMemberMatchPenalties {
     fn arb(g: &mut Gen) -> Self {
         let f_group_id = g.uint(64);
@@ -1652,11 +1747,30 @@ impl Arb for GroupMemberMatchPenalties {
     }
 }
 
+impl Arb for GroupMemberOrder {
+    fn arb(g: &mut Gen) -> Self {
+        let f_group_id = g.uint(64);
+        let f_unknown_8 = g.uint(32) as u32;
+        let n_count = g.len(32);
+        let f_members = (0..n_count).map(|_| ItemCharacterIdentity::arb(g)).collect();
+        let f_orders = (0..n_count).map(|_| g.uint(32) as u32).collect();
+        Self { group_id: f_group_id, unknown_8: f_unknown_8, members: f_members, orders: f_orders }
+    }
+}
+
 impl Arb for GroupMentorAreaDialogClosed {
     fn arb(g: &mut Gen) -> Self {
         let f_group_id = g.uint(64);
         let f_self_identity = ItemCharacterIdentity::arb(g);
         Self { group_id: f_group_id, self_identity: f_self_identity }
+    }
+}
+
+impl Arb for GroupMentorLeftArea {
+    fn arb(g: &mut Gen) -> Self {
+        let f_time_ms = g.uint(32) as u32;
+        let f_clear = g.bool();
+        Self { time_ms: f_time_ms, clear: f_clear }
     }
 }
 
@@ -1672,6 +1786,17 @@ impl Arb for GroupAcceptMentoring {
         let f_group_id = g.uint(64);
         let f_target = ItemCharacterIdentity::arb(g);
         Self { group_id: f_group_id, target: f_target }
+    }
+}
+
+impl Arb for GroupMentorChanged {
+    fn arb(g: &mut Gen) -> Self {
+        let f_group_id = g.uint(64);
+        let f_unknown_8 = g.uint(32) as u32;
+        let f_member = ItemCharacterIdentity::arb(g);
+        let f_mentee = ItemCharacterIdentity::arb(g);
+        let f_stop = g.bool();
+        Self { group_id: f_group_id, unknown_8: f_unknown_8, member: f_member, mentee: f_mentee, stop: f_stop }
     }
 }
 
@@ -1701,6 +1826,26 @@ impl Arb for GroupRequestResult {
         let f_result = g.uint(5) as u8;
         let f_is_join = g.bool();
         Self { group_id: f_group_id, name: f_name, result: f_result, is_join: f_is_join }
+    }
+}
+
+impl Arb for MapPingRequest {
+    fn arb(g: &mut Gen) -> Self {
+        let f_character = ItemCharacterIdentity::arb(g);
+        let f_pos_x = g.f32();
+        let f_pos_y = g.f32();
+        let f_pos_z = g.f32();
+        Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z }
+    }
+}
+
+impl Arb for ZoneMapPing {
+    fn arb(g: &mut Gen) -> Self {
+        let f_character = ItemCharacterIdentity::arb(g);
+        let f_pos_x = g.f32();
+        let f_pos_y = g.f32();
+        let f_pos_z = g.f32();
+        Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z }
     }
 }
 
@@ -2360,6 +2505,21 @@ impl Arb for PvpLeaderboardData {
     }
 }
 
+impl Arb for RealmNameLookupRequest {
+    fn arb(g: &mut Gen) -> Self {
+        let f_realm_id = g.uint(14) as u16;
+        Self { realm_id: f_realm_id }
+    }
+}
+
+impl Arb for RealmNameLookupResponse {
+    fn arb(g: &mut Gen) -> Self {
+        let f_realm_id = g.uint(14) as u16;
+        let f_realm_name = g.wstring();
+        Self { realm_id: f_realm_id, realm_name: f_realm_name }
+    }
+}
+
 impl Arb for EldanForgeRequest {
     fn arb(g: &mut Gen) -> Self {
         let f_locations = core::array::from_fn(|_| ItemLocation::arb(g));
@@ -2678,18 +2838,18 @@ impl Arb for InitiatePTRCharacterCopyInWorld {
 
 impl Arb for PublicEventBombDropped {
     fn arb(g: &mut Gen) -> Self {
-        let f_bomb_or_unit_id = g.uint(32) as u32;
+        let f_carrier_unit_id = g.uint(32) as u32;
         let f_flag = g.bool();
-        Self { bomb_or_unit_id: f_bomb_or_unit_id, flag: f_flag }
+        Self { carrier_unit_id: f_carrier_unit_id, flag: f_flag }
     }
 }
 
 impl Arb for PublicEventBombStatus {
     fn arb(g: &mut Gen) -> Self {
-        let f_public_event_id = g.uint(14) as u16;
+        let f_team_id = g.uint(14) as u16;
         let f_carrier_unit_id = g.uint(32) as u32;
-        let f_status = g.uint(32) as u32;
-        Self { public_event_id: f_public_event_id, carrier_unit_id: f_carrier_unit_id, status: f_status }
+        let f_time_ms = g.uint(32) as u32;
+        Self { team_id: f_team_id, carrier_unit_id: f_carrier_unit_id, time_ms: f_time_ms }
     }
 }
 
@@ -2776,6 +2936,13 @@ impl Arb for RealmMessages {
         let n_count = g.len(32);
         let f_messages = (0..n_count).map(|_| RealmMessageGroup::arb(g)).collect();
         Self { messages: f_messages }
+    }
+}
+
+impl Arb for GuildRecruitmentSubscribe {
+    fn arb(g: &mut Gen) -> Self {
+        let f_subscribe = g.bool();
+        Self { subscribe: f_subscribe }
     }
 }
 
@@ -3018,19 +3185,19 @@ impl Arb for WorldSessionResetTrigger {
 
 impl Arb for MapTrackedUnitDisable {
     fn arb(g: &mut Gen) -> Self {
-        let f_unit_id = g.uint(32) as u32;
-        Self { unit_id: f_unit_id }
+        let f_tracking_slot_id = g.uint(32) as u32;
+        Self { tracking_slot_id: f_tracking_slot_id }
     }
 }
 
 impl Arb for MapTrackedUnitUpdate {
     fn arb(g: &mut Gen) -> Self {
-        let f_unit_id = g.uint(32) as u32;
+        let f_tracking_slot_id = g.uint(32) as u32;
         let f_pos_x = g.f32();
         let f_pos_y = g.f32();
         let f_pos_z = g.f32();
-        let f_tracking_slot_id = g.uint(15) as u16;
-        Self { unit_id: f_unit_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, tracking_slot_id: f_tracking_slot_id }
+        let f_world_id = g.uint(15) as u16;
+        Self { tracking_slot_id: f_tracking_slot_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, world_id: f_world_id }
     }
 }
 
@@ -3182,12 +3349,12 @@ impl Arb for UnitHealthFloor {
     }
 }
 
-impl Arb for SpellCastWithServiceToken {
+impl Arb for WarPartyUseBossToken {
     fn arb(g: &mut Gen) -> Self {
-        let f_character = ItemCharacterIdentity::arb(g);
-        let f_spell_id = g.uint(18) as u32;
-        let f_target_or_context_id = g.uint(32) as u32;
-        Self { character: f_character, spell_id: f_spell_id, target_or_context_id: f_target_or_context_id }
+        let f_guild = GuildIdentity::arb(g);
+        let f_item_id = g.uint(18) as u32;
+        let f_client_cast_id = g.uint(32) as u32;
+        Self { guild: f_guild, item_id: f_item_id, client_cast_id: f_client_cast_id }
     }
 }
 
@@ -3246,11 +3413,11 @@ impl Arb for WhoResponse {
 
 impl Arb for ZoneMapUpdateHexGroup {
     fn arb(g: &mut Gen) -> Self {
-        let f_overlay_id = g.uint(14) as u16;
-        let f_hex_group_id = g.uint(21) as u32;
-        let f_style_or_color = g.uint(32) as u32;
-        let f_active = g.bool();
-        Self { overlay_id: f_overlay_id, hex_group_id: f_hex_group_id, style_or_color: f_style_or_color, active: f_active }
+        let f_hex_group_id = g.uint(14) as u16;
+        let f_tooltip_text_id = g.uint(21) as u32;
+        let f_color = g.uint(32) as u32;
+        let f_visible = g.bool();
+        Self { hex_group_id: f_hex_group_id, tooltip_text_id: f_tooltip_text_id, color: f_color, visible: f_visible }
     }
 }
 
@@ -3297,6 +3464,14 @@ impl Arb for AccountItemCooldownUpdate {
         let f_cooldown_group_id = g.uint(32) as u32;
         let f_remaining_seconds = g.uint(32) as u32;
         Self { cooldown_group_id: f_cooldown_group_id, remaining_seconds: f_remaining_seconds }
+    }
+}
+
+impl Arb for CREDDOperationHistoryResults {
+    fn arb(g: &mut Gen) -> Self {
+        let n_count = g.len(32);
+        let f_entries = (0..n_count).map(|_| CREDDHistoryEntry::arb(g)).collect();
+        Self { entries: f_entries }
     }
 }
 

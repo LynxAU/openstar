@@ -54,15 +54,15 @@ fn unit_is_and_vital_table() {
     );
 }
 
-/// A resource vital is named after the player's class: the vital its `Class.tbl` column holds, or a Warrior's and an
-/// Engineer's fixed texts. The other vitals, and columns without a vital, keep the vital's own name.
+/// A resource vital is named after the player's class: the vital its `Class.tbl` column holds, a Warrior's and an
+/// Engineer's too (checked against the real client on 2026-12-29). The other vitals, and columns without a vital, keep the vital's own name.
 #[test]
 fn vital_table_names_the_players_class_resources() {
     let name = |id: u32, n: &str| (id, n.to_string());
     let vitals =
-        BTreeMap::from([name(1, "Health"), name(5, "Focus"), name(6, "Resource1"), name(8, "Resource3"), name(12, "Suit Power")]);
+        BTreeMap::from([name(1, "Health"), name(4, "Kinetic Energy"), name(5, "Focus"), name(6, "Resource1"), name(8, "Resource3"), name(12, "Suit Power")]);
     let resources = HashMap::from([(5, [5, 13, 13, 12, 9, 10, 11, 16]), (1, [5, 4, 6, 6, 4, 4, 4, 16])]);
-    let names = class_vital_names(&resources, &vitals, &|id| format!("text {id:#x}"));
+    let names = class_vital_names(&resources, &vitals);
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_vital_names(vitals).with_class_vital_names(names));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
@@ -72,7 +72,7 @@ fn vital_table_names_the_players_class_resources() {
     let names = || eval(&rt, table).remove(0);
     assert_eq!(names(), "String(\"Health,Focus,Resource1,Resource3\")");
     for (id, class_id, expected) in
-        [(7, 5, "Health,Focus,Resource1,Suit Power"), (8, 1, "Health,text 0x109c,text 0x80f2,Resource3")]
+        [(7, 5, "Health,Focus,Resource1,Suit Power"), (8, 1, "Health,Focus,Kinetic Energy,Resource1")]
     {
         units.insert(id, UnitState { class_id, ..UnitState::default() });
         units.set_player(Some(id));

@@ -420,6 +420,34 @@ fn apollo_timer_set_and_catch_up() {
 }
 
 #[test]
+fn apollo_timer_hands_its_wait_to_the_call() {
+    // FUN_1401330e0: the call gets the milliseconds it waited, lateness included; the further calls of a catch-up
+    // get 0, and the wait after one is shorter by what was kept. The stock Storefront divides the number.
+    let rt = runtime();
+    rt.lua()
+        .load(
+            r#"T = {}
+               local a = { Cb = function(self, nTime) T[#T + 1] = nTime end }
+               A = ApolloTimer.Create(1.0, true, "Cb", a)"#,
+        )
+        .exec()
+        .unwrap();
+    rt.update(0.5);
+    rt.update(0.75);
+    assert_eq!(rt.lua().load("return table.concat(T, ',')").eval::<String>().unwrap(), "1250");
+    // A quarter was kept, so two periods on: one call with the wait, one with 0, and a quarter kept again...
+    rt.update(2.0);
+    assert_eq!(rt.lua().load("return table.concat(T, ',')").eval::<String>().unwrap(), "1250,2000,0");
+    // ...so the next comes after three quarters of a period and says so.
+    rt.update(0.75);
+    assert_eq!(rt.lua().load("return table.concat(T, ',')").eval::<String>().unwrap(), "1250,2000,0,750");
+    // A one-shot timer is handed its wait too.
+    rt.lua().load(r#"B = ApolloTimer.Create(0.5, false, "Cb", { Cb = function(self, n) U = n end })"#).exec().unwrap();
+    rt.update(0.5);
+    assert_eq!(global::<i64>(&rt, "U"), 500);
+}
+
+#[test]
 fn global_anchors() {
     let rt = runtime();
     rt.lua()

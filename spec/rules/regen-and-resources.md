@@ -145,6 +145,19 @@ Each class maps up to 8 resource slots (`Class.vitalEnumResource00..07` at `+0x6
 | **Stalker (`5`)** | `0` | `5, 13, 13, 12, 9, 10, 11, 16` | **Suit Power** (`Vital 13` / `Resource 3`, base `100`, `prop[12]` has `valuePerPoint = 0.2` for Suit Power runes!) | `ResourceMax_3` (`prop[12]`), `ResourceRegenMultiplier_3` (`prop[19]`) |
 | **Spellslinger (`7`)** | `4` | `5, 0, 0, 0, 19, 0, 0, 16` | **Spell Power / Spell Surge** (`Vital 19`, `0..100` split into 4 glyphs of `25`) | `prop[117]` (`SpellMechanicEnergyRegenOrDecayMultiplier`), `prop[118]` (`SpellMechanicEnergyDecayOverdriveMultiplier`) |
 
+The class object (`world + 0x6d90`, made by `FUN_1403c9f30`) has its vtable by the row's `mechanic`: 1 `0x140b6e570`, 2
+`0x140b6e3d0`, 4 `0x140b66550`, 5 `0x140b66630`, 6 `0x140b66700`, and `0x140b6e4a0` (`FUN_1405e7330`) for any other, a Stalker's
+0 `[code]`. What the `Unit` readers ask of it, for the player alone:
+
+| Method | Slot | Answer |
+|---|---|---|
+| `GetSpellMechanicId` | `+0x08` | the `mechanic` |
+| `GetSpellMechanicPercentage(nResource)` | `+0x40`, `FUN_1405e7710` | the resource (`unit + 0x21c + 4n`, 0 to 10) over its `ResourceMax` (`+0x38`, `0x1405e75d0`), 0 to 1; 0 past them, without a number or with no most |
+| `GetResourceIcon(nResource)`, `GetResourceTooltip(nResource)` | `+0x50`, `+0x58`, `0x140001ba0` | no text in any of the five, so `""` |
+
+For any other unit the texts are nil and the share 0. The Stalker's own slots were not read; the five others share theirs, so
+they are taken to be its too (**PROVISIONAL**).
+
 For the active and passive class innate abilities (`Class.spell4IdInnateAbilityActive00..02`, `Class.spell4IdInnateAbilityPassive00..02`, `world + 0x6D90` stance manager), the mandatory `ItemLocation.location == 4` (`world + 0xA90`) `Spell4Base.tbl` entries required to display and cast the `R` (`ActionBarInnate`, `GCBar 2`) button ([0x019F StanceChanged](../protocol/0x019F-StanceChanged.md), [0x016F SetClassInnateAbilityIndex](../protocol/0x016F-SetClassInnateAbilityIndex.md)), and the `ClassResources.lua` `"CharacterCreated"` lifecycle contract, see [ui-lifecycle.md](ui-lifecycle.md) `[code][table][lua]`.
 
 ---

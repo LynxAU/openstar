@@ -155,13 +155,16 @@ impl Units {
         let Some(row) = self.prerequisites.get(&id) else { return Some(false) };
         let all = row.flags & 1 == 0;
         // The entries stop at the first empty one; AND stops at a failure, OR at a pass.
+        // An entry with a condition not built here leaves the answer open only when no other entry settles it.
+        let mut open = false;
         for e in row.entries.iter().take_while(|e| e.kind != 0) {
-            let pass = self.check_entry(ctx, e, depth)?;
-            if pass != all {
-                return Some(pass);
+            match self.check_entry(ctx, e, depth) {
+                Some(pass) if pass != all => return Some(pass),
+                Some(_) => {}
+                None => open = true,
             }
         }
-        Some(all)
+        (!open).then_some(all)
     }
 
     /// `FUN_1404a2100`.
@@ -353,12 +356,25 @@ impl Units {
                 Some(equality(e.comparison, self.checklist_unit(ctx).is_some_and(bit)))
             }
             // FUN_1404a0360 (`+0x508`): the state of the player's mission (its vtable `+0xd0`), 0 without a record.
-            155 => Some(compare(e.comparison, self.mission_state(e.object).ok()?.unwrap_or(0), e.value)),
+            155 => Some(compare(e.comparison, self.mission_state(e.object).unwrap_or(0), e.value)),
             // FUN_14049fe80 (`+0x498`): the mission's progress bit `value` (its vtable `+0x50`); no unit fails.
             220 => Some(self.get(unit).is_some() && {
                 let progress = self.mission_record(e.object).map_or(0, |r| r.progress);
                 equality(e.comparison, progress >> (e.value & 0x1f) & 1 != 0)
             }),
+            // FUN_14049f0f0: the tier of the tradeskill of `TradeskillTier` row `objectId`, 0 when it is not active, against
+            // the row's own. PROVISIONAL: a row that does not exist fails.
+            19 => {
+                let tradeskills = &self.tradeskill_tables().tradeskills;
+                let row = tradeskills.iter().find_map(|(&skill, def)| {
+                    let i = def.tiers.iter().position(|t| t.id == e.object && e.object != 0)?;
+                    Some((skill, i as u32 + 1))
+                });
+                Some(row.is_some_and(|(skill, tier)| {
+                    let has = self.profession(skill).filter(|p| p.active).map_or(0, |p| p.tier);
+                    compare(e.comparison, has, tier)
+                }))
+            }
             // FUN_14049ffb0 (`+0x4b0`): the level of the active path, 0 without a path manager.
             91 => {
                 let level = self.paths().map_or(0, |_| self.unit_path_level(self.player().unwrap_or(0)));
@@ -459,7 +475,7 @@ impl Units {
         }
     }
 
-    fn local_player(&self) -> Option<std::cell::Ref<'_, crate::unit::UnitState>> {
+    pub(crate) fn local_player(&self) -> Option<std::cell::Ref<'_, crate::unit::UnitState>> {
         self.get(self.player()?)
     }
 

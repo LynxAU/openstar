@@ -34,8 +34,10 @@
 //! it. A range of start > end, or of type 13 or above, is skipped. A link range that ends where it starts adds an
 //! empty segment of its own.
 //!
-//! **PROVISIONAL / not built**: the link fields `FUN_140409330` gives a segment (`uItem`, `uQuest`,
-//! `uArchiveArticle`, `tNavPoint`). The alien range's seed is not the client's random number.
+//! While a link's range is open over a segment, the segment has what the link stands for (`FUN_140409330`): the first link
+//! of each type in the formats' order. `crate::chat` makes the fields of them.
+//!
+//! **PROVISIONAL**: the alien range's seed is not the client's random number.
 
 /// The most characters the input parse keeps (`FUN_140402720`: it stops once the text holds `0x1f3`).
 pub const MAX_INPUT: usize = 499;
@@ -55,6 +57,8 @@ pub const ITEM_ID: u32 = 4;
 pub const QUEST: u32 = 5;
 pub const ARCHIVE_ARTICLE: u32 = 6;
 pub const PROFANITY: u32 = 7;
+/// An item with its whole record; the value is its guid.
+pub const ITEM: u32 = 8;
 pub const ITEM_GUID: u32 = 9;
 pub const NAV_POINT: u32 = 10;
 pub const ITEM_KEY: u32 = 11;
@@ -80,7 +84,7 @@ pub fn is_printable(c: u16) -> bool {
 }
 
 /// One format record over the parsed text (`0x68` bytes in the client; the body at `+8`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Format {
     pub kind: u32,
     pub start: u16,
@@ -170,7 +174,7 @@ pub fn parse_input(channel: u32, text: &[u16], nav: (u32, f32, f32), mut seed: i
                         None => {
                             let value = if kind == ALIEN { u64::from(seed()) } else { 0 };
                             *open = Some(out.formats.len());
-                            out.formats.push(Format { kind, start: len, end: 0xffff, value, nav: (0, 0.0, 0.0) });
+                            out.formats.push(Format { kind, start: len, end: 0xffff, value, ..Format::default() });
                         }
                     }
                     i += 3;
@@ -189,7 +193,7 @@ pub fn parse_input(channel: u32, text: &[u16], nav: (u32, f32, f32), mut seed: i
                         let value = if kind == ITEM_GUID { v } else { v & 0xffff_ffff };
                         out.text.extend([u16::from(b'['), tag, u16::from(b']')]);
                         let end = out.text.len() as u16;
-                        out.formats.push(Format { kind, start: len, end, value, nav: (0, 0.0, 0.0) });
+                        out.formats.push(Format { kind, start: len, end, value, ..Format::default() });
                         i += 3 + n;
                         continue;
                     }
@@ -213,19 +217,19 @@ pub fn parse_input(channel: u32, text: &[u16], nav: (u32, f32, f32), mut seed: i
 }
 
 /// One of `arMessageSegments`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     pub text: String,
     pub alien: bool,
     pub role_play: bool,
     pub profanity: bool,
+    /// The links over it, one of a type.
+    pub links: Vec<Format>,
 }
 
-/// Whether `FUN_140409330` gives a zero-length range's segment its link fields, so that the segment is added: the
-/// item id, quest, archive article and nav point links always; the item records (types 8, 9, 11) only for an
-/// item the client holds, which nothing here does yet.
-fn adds_link_segment(kind: u32) -> bool {
-    matches!(kind, ITEM_ID | QUEST | ARCHIVE_ARTICLE | NAV_POINT)
+/// Whether a format of type `kind` is a link (the cases of `FUN_140409330`).
+fn is_link(kind: u32) -> bool {
+    matches!(kind, ITEM_ID | QUEST | ARCHIVE_ARTICLE | ITEM | ITEM_GUID | NAV_POINT | ITEM_KEY)
 }
 
 /// The client's random numbers (`FUN_1401ae310`, vtable 0x140b5ef60): a linear congruential generator.
@@ -282,16 +286,18 @@ fn garble(text: &mut [u16], formats: &[Format]) {
     }
 }
 
-/// `FUN_140408850`: the segments of a parsed text (module docs).
-pub fn segments(text: &[u16], formats: &[Format]) -> Vec<Segment> {
-    let seg = |t: &[u16], counts: &[i64; 13]| Segment {
+/// `FUN_140408850`: the segments of a parsed text (module docs). `adds` is whether a link over no text still adds its empty
+/// segment (what `FUN_140409330` answers).
+pub fn segments(text: &[u16], formats: &[Format], adds: impl Fn(&Format) -> bool) -> Vec<Segment> {
+    let seg = |t: &[u16], counts: &[i64; 13], links: Vec<Format>| Segment {
         text: String::from_utf16_lossy(t),
         alien: counts[ALIEN as usize] != 0,
         role_play: counts[ROLE_PLAY as usize] != 0,
         profanity: counts[PROFANITY as usize] != 0,
+        links,
     };
     if formats.is_empty() {
-        return vec![seg(text, &[0; 13])];
+        return vec![seg(text, &[0; 13], Vec::new())];
     }
     let mut text = text.to_vec();
     garble(&mut text, formats);
@@ -303,6 +309,16 @@ pub fn segments(text: &[u16], formats: &[Format]) -> Vec<Segment> {
     by_end.sort_by_key(|&i| formats[i].end);
     let (mut si, mut ei) = (0, 0);
     let mut counts = [0i64; 13];
+    let mut open = vec![false; formats.len()];
+    let links = |open: &[bool]| {
+        let mut links: Vec<Format> = Vec::new();
+        for (f, _) in formats.iter().zip(open).filter(|(f, open)| **open && is_link(f.kind)) {
+            if links.iter().all(|l| l.kind != f.kind) {
+                links.push(*f);
+            }
+        }
+        links
+    };
     let mut out = Vec::new();
     let mut pos = 0usize;
     loop {
@@ -315,6 +331,7 @@ pub fn segments(text: &[u16], formats: &[Format]) -> Vec<Segment> {
                     break;
                 }
                 counts[f.kind as usize] += 1;
+                open[by_start[si]] = true;
             }
             si += 1;
         }
@@ -326,15 +343,16 @@ pub fn segments(text: &[u16], formats: &[Format]) -> Vec<Segment> {
                     break;
                 }
                 counts[f.kind as usize] -= 1;
-                if f.start == f.end && adds_link_segment(f.kind) {
-                    out.push(seg(&[], &counts));
+                open[by_end[ei]] = false;
+                if f.start == f.end && is_link(f.kind) && adds(f) {
+                    out.push(seg(&[], &counts, vec![*f]));
                 }
             }
             ei += 1;
         }
         let done = next >= len;
         let end = next.min(len);
-        out.push(seg(&text[pos.min(end)..end], &counts));
+        out.push(seg(&text[pos.min(end)..end], &counts, links(&open)));
         if done {
             return out;
         }
@@ -429,23 +447,51 @@ mod tests {
     #[test]
     fn segments_cut_at_range_borders() {
         assert_eq!(
-            segments(&w("plain"), &[]),
-            vec![Segment { text: "plain".into(), alien: false, role_play: false, profanity: false }]
+            segments(&w("plain"), &[], |_| true),
+            vec![Segment { text: "plain".into(), alien: false, role_play: false, profanity: false, links: Vec::new() }]
         );
         let p = parse(4, "a<#>bb<*>c<!>d");
-        let s = segments(&p.text, &p.formats);
+        let s = segments(&p.text, &p.formats, |_| true);
         let flags: Vec<_> = s.iter().map(|s| (s.text.as_str(), s.alien, s.role_play)).collect();
         assert_eq!(flags, [("a", false, false), ("bb", true, false), ("c", true, true), ("d", false, false)]);
         // An open range runs to the end of the text.
         let p = parse(4, "<#>xy");
-        let s = segments(&p.text, &p.formats);
+        let s = segments(&p.text, &p.formats, |_| true);
         assert_eq!(s.iter().map(|s| (s.text.as_str(), s.alien)).collect::<Vec<_>>(), [("xy", true)]);
     }
 
     #[test]
+    fn a_segment_has_the_links_over_it() {
+        let p = parse(4, "got <I2A> and <i3b><Q7>!");
+        let s = segments(&p.text, &p.formats, |_| true);
+        let links: Vec<_> = s.iter().map(|s| (s.text.as_str(), s.links.iter().map(|l| (l.kind, l.value)).collect())).collect();
+        let none = Vec::new;
+        assert_eq!(
+            links,
+            [
+                ("got ", none()),
+                ("[I]", vec![(ITEM_GUID, 0x2a)]),
+                (" and ", none()),
+                ("[i]", vec![(ITEM_ID, 0x3b)]),
+                ("[Q]", vec![(QUEST, 7)]),
+                ("!", none()),
+            ]
+        );
+        // Of two of a type over the same text only the first counts; one over nothing has a segment of its own if it is known.
+        let link = |kind, start, end, value| Format { kind, start, end, value, ..Format::default() };
+        let formats = [link(ITEM_ID, 0, 2, 1), link(ITEM_ID, 0, 2, 2), link(ITEM_GUID, 1, 1, 3)];
+        let of = |adds: bool| -> Vec<_> {
+            let s = segments(&w("ab"), &formats, |_| adds);
+            s.iter().map(|s| (s.text.clone(), s.links.iter().map(|l| l.value).collect::<Vec<_>>())).collect()
+        };
+        assert_eq!(of(true), [("a".into(), vec![1]), (String::new(), vec![3]), ("b".into(), vec![1])]);
+        assert_eq!(of(false), [("a".into(), vec![1]), ("b".into(), vec![1])]);
+    }
+
+    #[test]
     fn profanity_ranges_are_masked() {
-        let f = Format { kind: PROFANITY, start: 1, end: 3, value: 0, nav: (0, 0.0, 0.0) };
-        let s = segments(&w("abcd"), &[f]);
+        let f = Format { kind: PROFANITY, start: 1, end: 3, value: 0, ..Format::default() };
+        let s = segments(&w("abcd"), &[f], |_| true);
         let got: Vec<_> = s.iter().map(|s| (s.text.as_str(), s.profanity)).collect();
         // The range garbles to what the generator, seeded with its value, draws.
         let mut rng = Lcg(0);
@@ -475,10 +521,10 @@ mod tests {
 
     #[test]
     fn garble_is_seeded_by_the_range_and_spares_other_hashes() {
-        let f = |value| Format { kind: PROFANITY, start: 0, end: 8, value, nav: (0, 0.0, 0.0) };
-        let a = segments(&w("badwords #tag"), &[f(1234)]);
-        let b = segments(&w("badwords #tag"), &[f(1234)]);
-        let c = segments(&w("badwords #tag"), &[f(98765)]);
+        let f = |value| Format { kind: PROFANITY, start: 0, end: 8, value, ..Format::default() };
+        let a = segments(&w("badwords #tag"), &[f(1234)], |_| true);
+        let b = segments(&w("badwords #tag"), &[f(1234)], |_| true);
+        let c = segments(&w("badwords #tag"), &[f(98765)], |_| true);
         assert_eq!(a, b);
         assert_ne!(a[0].text, c[0].text);
         assert_eq!(a[1].text, " #tag");

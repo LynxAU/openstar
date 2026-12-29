@@ -44,7 +44,7 @@ open question already listed in `QUESTIONS-from-proto.md`; a server should send 
   `Ping{next_index}` and advances `next_index` modulo 20.
 - **Server must answer** each Ping with `Pong{same index}`. `FUN_140333790` then takes the round trip
   (QueryPerformanceCounter delta in ms), replaces that slot's sample, and stores the mean of the 20 slots at `conn+0x2F8` and the last
-  sample at `conn+0x2FC`. `GameLib.GetLatency()` returns `conn+0x2F8` of the world connection (registry vtable +0x60).
+  sample at `conn+0x2FC`; a slot with no sample yet counts as 0. `GameLib.GetLatency()` (`FUN_1406f6150`) returns `conn+0x2F8` of the world connection (registry vtable +0x60).
   If the server never answers, the client sends exactly one Ping and then stays silent: latency reads 0. Nothing in the functions read
   disconnects for a missing Pong.
 - **Server pings.** When the client receives `Ping{index}` it immediately sends `Pong{index}` (`FUN_140331990`: id 0 ->
@@ -61,7 +61,9 @@ open question already listed in `QUESTIONS-from-proto.md`; a server should send 
   which converts the `SetTime` values of the batch to client time. There is no separate request/reply.
 - `GameLib.GetServerTime()` is the local system time plus `DAT_140c658b8`, written by the 0x0117 CharacterList handler
   (`FUN_140021540` at 0x1400215a3), i.e. before world entry.
-- `GameLib.GetPingTime()` returns world+0x6C (at least 1); its writer was not found among the handlers read.
+- `GameLib.GetPingTime()` (`0x1406f61c0`) returns world+0x6C (at least 1, and 0 without a world); its writer was not found
+  among the handlers read. It was 1 in the real client in the world with a latency of 43 (checked on 2026-12-29), so Openstar gives
+  1. **PROVISIONAL**
 
 ## Evidence
 

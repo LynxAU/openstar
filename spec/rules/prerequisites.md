@@ -23,6 +23,8 @@ client_functions:
   - FUN_1404a18f0
   - FUN_1404af7d0
   - FUN_1404af8c0
+  - FUN_1404b1bb0
+  - FUN_1404b2680
   - FUN_1404b36e0
   - FUN_1404b37e0
   - FUN_1404b38e0
@@ -87,6 +89,7 @@ Nothing remembers a result. What depends on one is asked again when something ch
 | 23 | 346 | `+0x408` | `FUN_14049f4d0` | the same of slot 1 |
 | 33 to 36 | 138/77/66/16 | `+0x408` | `FUN_14049f4d0` | the same of slots 2 to 5 |
 | 24 | 90 | `+0x290` | `0x14049e640` | == / !=: bit `value` of the phases the player sees (`world + 0x6750`) |
+| 19 | 243 | - | `FUN_14049f0f0` | the tier of the tradeskill of `TradeskillTier` row `objectId` (`+0x54` of the profession, 0 when not active) compares to the row's tier; `value` is not read (read in passing; checked against the real client on 2026-12-29 by the 40 cooking achievements prerequisite 1048 lists) |
 | 25 | 44 | `+0x298` | `0x14049e640` | the same |
 | 26 | 619 | `+0x2a0` | `FUN_14049e680` | == / !=: the current zone (`world + 0x74ec`) is `value` or under it (`FUN_1403c92e0`) |
 | 28 | 230 | inline (`0x1404a3045`) | - | == / !=: the unit is in combat (`+0x2ac`); `value` is not read; no unit fails |
@@ -163,7 +166,7 @@ Whatever the comparison, != included. Only a server can tell these.
 
 ### 2.3 Not built in Openstar
 
-A prerequisite that needs one of these is unknown there, and each caller says what it makes of that. 26979 of the 32131 rows
+A prerequisite that needs one of these is unknown there, and each caller says what it makes of that. 27221 of the 32131 rows
 can be answered (those whose conditions are all of §2.1 and §2.2, not following type 11).
 
 The most used, with what the check reads. **PROVISIONAL**, but for 214 and 275: the checks were read in passing and the
@@ -178,7 +181,6 @@ functions they call mostly not, so read them again before building one.
 | 5 | 280 | `0x1404a25aa` | the standing of the unit's faction object with `objectId` (vtable `+0x20`) |
 | 245 | 249 | `FUN_1404a1790` | `FUN_1403c16e0(objectId)`: a row, its entry in a manager and its own prerequisite |
 | 54 | 248 | `FUN_14049fdc0` | the path manager offers mission `value` (`FUN_1404a1950`) |
-| 19 | 243 | `FUN_14049f0f0` | the tier of the tradeskill of `TradeskillTier` row `objectId` (`+0x54` of the profession, 0 when not active) against the row's tier |
 | 44 | 201 | `FUN_14049ee40` | `FUN_1403b4a20` over the units, by target group `value` |
 | 31 | 175 | `FUN_14049ed50` | a unit of creature `objectId` within `value` metres |
 | 16 | 134 | `FUN_14049e490` | the distance to `WorldLocation2` row `objectId` |
@@ -234,8 +236,21 @@ level -1 unlock such as "+1 AMP Power" is listed at the levels that grant it.
 | `SpellLevel.tbl` rows of a class below 0x17, a level below 100 and a known spell (`FUN_1404b38e0`) | `0x80000000 \| ID` | 0 | `characterLevel` | 22 | `Spell4Base.localizedTextIdName` | `Spell4Base.icon` | `spell4Id` |
 
 The path rewards' kinds: 0 item (type 0x24, the item's icon), 1 spell (0x25, its base spell's icon), 2 title (0x26) and
-4 scanbot profile (0x28), both with `ClientSprites:Icon_ItemMisc_letter_0001`, and 3 quest (0x27). Each keeps the
-reward's `prerequisiteId` and path. Openstar does not build these.
+4 scanbot profile (0x28), both with `ClientSprites:Icon_ItemMisc_letter_0001`, and 3 quest (0x27, below). Each keeps the
+reward's `prerequisiteId` and path. Only a row of type 0 with a `PathLevel.tbl` row counts. A level's unlocks come out in the
+order they were added (`FUN_1404af8c0`): by row, and a row's item, spell, quest, title and scanbot profile in turn, each only when its
+own row is there. A Dominion Scientist's 30 levels
+gave these ids, texts, icons and order in the real client on 2026-12-29 (level 10: `0x40000063`, `0x20000063`, `0x10000063`,
+`0x04000134`). A quest's has its `localizedTextIdTitle` and
+`ClientSprites:UI_Temp_Quest`; no shipped level reward gives one, and all the objects they give have their rows.
+
+### 4.1 What is remembered `[code][data]`
+
+`LevelUpUnlocks.xml` in the user folder, read as the manager is made (`FUN_1404b1bb0`) and written (`FUN_1404b2680`) after
+`GetUnlocksForLevel`, `MarkLevelUpUnlockViewed` and `ResetLevelUpUnlocks`. It is `Tutorials.xml` ([tutorials.md](tutorials.md) §4)
+with other names: `ViewedLevelUpUnlocks` for every account together, then `PendingLevelUpUnlocks` by character ID, each unlock a
+`<LevelUpUnlock ID="2147484813"/>` with its id unsigned. A character whose pending set is empty is `<Character ID="1"/>`; it
+has a set all the same, where one that is not there has none and `GetPendingLevelUpUnlocks` gives nothing.
 
 ## 5. What the shipped unlocks ask `[table]`
 

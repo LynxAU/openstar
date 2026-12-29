@@ -182,3 +182,23 @@ fn stances_come_from_spawn_and_change() {
     assert_eq!(log(&rt), "PetStanceChanged 10; PetStanceChanged 5; PetStanceChanged nil");
     assert_eq!(ask(&rt, "Pet_GetStance(10), Pet_GetStance(5)"), "MultiValue([Integer(1), Integer(4)])");
 }
+
+#[test]
+fn setting_the_stance_of_every_pet() {
+    let (rt, units) = runtime(Units::new(Formulas::from_rows([])));
+    openstar_lua::ingame::install_ingame_globals(rt.lua()).unwrap();
+    // ClassResources' stance buttons: 1 to 5, the way `Pet_GetStance` reads the mask.
+    for stance in 1..=5 {
+        rt.eval("t", &format!("Pet_SetStance(0, {stance})")).unwrap();
+    }
+    rt.eval("t", "Pet_SetStance(0, 9)").unwrap();
+    let masks: Vec<(u32, u8)> = units
+        .drain_requests()
+        .into_iter()
+        .map(|r| match r {
+            ClientRequest::PetSetStance(m) => (m.pet_unit_id, m.stance_mask),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(masks, [(0, 16), (0, 8), (0, 4), (0, 1), (0, 2)]);
+}

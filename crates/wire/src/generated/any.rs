@@ -673,11 +673,13 @@ pub enum AnyMessage {
     StoreGiftOfferResult(StoreGiftOfferResult),
     StorePurchaseHistory(StorePurchaseHistory),
     MovementSendIntervalUpdate(MovementSendIntervalUpdate),
+    PrimalMatrixSave(PrimalMatrixSave),
     CancelCommodityOrder(CancelCommodityOrder),
     CancelItemAuction(CancelItemAuction),
     ChallengeSharedPrompt(ChallengeSharedPrompt),
     ChallengeShareTimedOut(ChallengeShareTimedOut),
     LootMasterAssign(LootMasterAssign),
+    CastServiceTokenSpell(CastServiceTokenSpell),
     ItemCharges(ItemCharges),
     HideInstanceGameModeDialog(HideInstanceGameModeDialog),
     ElderPointsLimitReached(ElderPointsLimitReached),
@@ -701,6 +703,7 @@ pub enum AnyMessage {
     RapidTransportRequest(RapidTransportRequest),
     CommitCharacterCustomization(CommitCharacterCustomization),
     RepairItemCompleted(RepairItemCompleted),
+    ResetAttributePoints(ResetAttributePoints),
     ResetSingleInstance(ResetSingleInstance),
     ShowInstanceRestrictedDialog(ShowInstanceRestrictedDialog),
     SetClassInnateAbilityIndex(SetClassInnateAbilityIndex),
@@ -739,8 +742,11 @@ pub enum AnyMessage {
     UnitVisualEffects(UnitVisualEffects),
     UnitVisualEffect(UnitVisualEffect),
     UnitVisualGroup(UnitVisualGroup),
+    PostCREDDBuyOrder(PostCREDDBuyOrder),
     CancelCREDDOrder(CancelCREDDOrder),
     RequestCREDDExchangeInfo(RequestCREDDExchangeInfo),
+    CREDDExchangeInfoResults(CREDDExchangeInfoResults),
+    PostCREDDSellOrder(PostCREDDSellOrder),
     CustomerSurveyRequest(CustomerSurveyRequest),
     CustomerSurveySendResult(CustomerSurveySendResult),
     FriendshipAccountAddByEmail(FriendshipAccountAddByEmail),
@@ -789,13 +795,19 @@ pub enum AnyMessage {
     GroupJoinRequest(GroupJoinRequest),
     GroupJoinRequested(GroupJoinRequested),
     GroupLeaderPhaseChanged(GroupLeaderPhaseChanged),
+    GroupTargetMarkerList(GroupTargetMarkerList),
     GroupMemberMatchPenalties(GroupMemberMatchPenalties),
+    GroupMemberOrder(GroupMemberOrder),
     GroupMentorAreaDialogClosed(GroupMentorAreaDialogClosed),
+    GroupMentorLeftArea(GroupMentorLeftArea),
     GroupCancelMentoring(GroupCancelMentoring),
     GroupAcceptMentoring(GroupAcceptMentoring),
+    GroupMentorChanged(GroupMentorChanged),
     GroupReferral(GroupReferral),
     GroupRequestResponse(GroupRequestResponse),
     GroupRequestResult(GroupRequestResult),
+    MapPingRequest(MapPingRequest),
+    ZoneMapPing(ZoneMapPing),
     GroupSetMemberOrder(GroupSetMemberOrder),
     GroupMaxSizeChanged(GroupMaxSizeChanged),
     GroupSwapMemberOrder(GroupSwapMemberOrder),
@@ -870,6 +882,8 @@ pub enum AnyMessage {
     SetCurrentInputKeySet(SetCurrentInputKeySet),
     PveLeaderboardData(PveLeaderboardData),
     PvpLeaderboardData(PvpLeaderboardData),
+    RealmNameLookupRequest(RealmNameLookupRequest),
+    RealmNameLookupResponse(RealmNameLookupResponse),
     EldanForgeRequest(EldanForgeRequest),
     MatchingRatedPvpState(MatchingRatedPvpState),
     MatchingEligibilityUpdate(MatchingEligibilityUpdate),
@@ -921,6 +935,7 @@ pub enum AnyMessage {
     StoryPanelDialogHide(StoryPanelDialogHide),
     RealmFirstAchievementAnnounce(RealmFirstAchievementAnnounce),
     RealmMessages(RealmMessages),
+    GuildRecruitmentSubscribe(GuildRecruitmentSubscribe),
     RedeemCREDD(RedeemCREDD),
     VisualEffectsEnd(VisualEffectsEnd),
     VisualEffectEnd(VisualEffectEnd),
@@ -969,7 +984,7 @@ pub enum AnyMessage {
     UnitTaggerUpdate(UnitTaggerUpdate),
     UnitHealthCeiling(UnitHealthCeiling),
     UnitHealthFloor(UnitHealthFloor),
-    SpellCastWithServiceToken(SpellCastWithServiceToken),
+    WarPartyUseBossToken(WarPartyUseBossToken),
     WarPartyBossTokensUpdate(WarPartyBossTokensUpdate),
     WarPartyMatchResults(WarPartyMatchResults),
     WarPartyListBossTokensRequest(WarPartyListBossTokensRequest),
@@ -983,6 +998,7 @@ pub enum AnyMessage {
     AccountPrivilegeRestrictionUpdate(AccountPrivilegeRestrictionUpdate),
     AccountSupportTicketResult(AccountSupportTicketResult),
     AccountItemCooldownUpdate(AccountItemCooldownUpdate),
+    CREDDOperationHistoryResults(CREDDOperationHistoryResults),
     AccountPendingItemRemove(AccountPendingItemRemove),
     AccountWalletUpdate(AccountWalletUpdate),
     CharacterGenericUnlockList(CharacterGenericUnlockList),
@@ -1662,11 +1678,13 @@ impl AnyMessage {
             StoreGiftOfferResult::OPCODE => Self::StoreGiftOfferResult(StoreGiftOfferResult::decode(&mut r)?),
             StorePurchaseHistory::OPCODE => Self::StorePurchaseHistory(StorePurchaseHistory::decode(&mut r)?),
             MovementSendIntervalUpdate::OPCODE => Self::MovementSendIntervalUpdate(MovementSendIntervalUpdate::decode(&mut r)?),
+            PrimalMatrixSave::OPCODE => Self::PrimalMatrixSave(PrimalMatrixSave::decode(&mut r)?),
             CancelCommodityOrder::OPCODE => Self::CancelCommodityOrder(CancelCommodityOrder::decode(&mut r)?),
             CancelItemAuction::OPCODE => Self::CancelItemAuction(CancelItemAuction::decode(&mut r)?),
             ChallengeSharedPrompt::OPCODE => Self::ChallengeSharedPrompt(ChallengeSharedPrompt::decode(&mut r)?),
             ChallengeShareTimedOut::OPCODE => Self::ChallengeShareTimedOut(ChallengeShareTimedOut::decode(&mut r)?),
             LootMasterAssign::OPCODE => Self::LootMasterAssign(LootMasterAssign::decode(&mut r)?),
+            CastServiceTokenSpell::OPCODE => Self::CastServiceTokenSpell(CastServiceTokenSpell::decode(&mut r)?),
             ItemCharges::OPCODE => Self::ItemCharges(ItemCharges::decode(&mut r)?),
             HideInstanceGameModeDialog::OPCODE => Self::HideInstanceGameModeDialog(HideInstanceGameModeDialog::decode(&mut r)?),
             ElderPointsLimitReached::OPCODE => Self::ElderPointsLimitReached(ElderPointsLimitReached::decode(&mut r)?),
@@ -1690,6 +1708,7 @@ impl AnyMessage {
             RapidTransportRequest::OPCODE => Self::RapidTransportRequest(RapidTransportRequest::decode(&mut r)?),
             CommitCharacterCustomization::OPCODE => Self::CommitCharacterCustomization(CommitCharacterCustomization::decode(&mut r)?),
             RepairItemCompleted::OPCODE => Self::RepairItemCompleted(RepairItemCompleted::decode(&mut r)?),
+            ResetAttributePoints::OPCODE => Self::ResetAttributePoints(ResetAttributePoints::decode(&mut r)?),
             ResetSingleInstance::OPCODE => Self::ResetSingleInstance(ResetSingleInstance::decode(&mut r)?),
             ShowInstanceRestrictedDialog::OPCODE => Self::ShowInstanceRestrictedDialog(ShowInstanceRestrictedDialog::decode(&mut r)?),
             SetClassInnateAbilityIndex::OPCODE => Self::SetClassInnateAbilityIndex(SetClassInnateAbilityIndex::decode(&mut r)?),
@@ -1728,8 +1747,11 @@ impl AnyMessage {
             UnitVisualEffects::OPCODE => Self::UnitVisualEffects(UnitVisualEffects::decode(&mut r)?),
             UnitVisualEffect::OPCODE => Self::UnitVisualEffect(UnitVisualEffect::decode(&mut r)?),
             UnitVisualGroup::OPCODE => Self::UnitVisualGroup(UnitVisualGroup::decode(&mut r)?),
+            PostCREDDBuyOrder::OPCODE => Self::PostCREDDBuyOrder(PostCREDDBuyOrder::decode(&mut r)?),
             CancelCREDDOrder::OPCODE => Self::CancelCREDDOrder(CancelCREDDOrder::decode(&mut r)?),
             RequestCREDDExchangeInfo::OPCODE => Self::RequestCREDDExchangeInfo(RequestCREDDExchangeInfo::decode(&mut r)?),
+            CREDDExchangeInfoResults::OPCODE => Self::CREDDExchangeInfoResults(CREDDExchangeInfoResults::decode(&mut r)?),
+            PostCREDDSellOrder::OPCODE => Self::PostCREDDSellOrder(PostCREDDSellOrder::decode(&mut r)?),
             CustomerSurveyRequest::OPCODE => Self::CustomerSurveyRequest(CustomerSurveyRequest::decode(&mut r)?),
             CustomerSurveySendResult::OPCODE => Self::CustomerSurveySendResult(CustomerSurveySendResult::decode(&mut r)?),
             FriendshipAccountAddByEmail::OPCODE => Self::FriendshipAccountAddByEmail(FriendshipAccountAddByEmail::decode(&mut r)?),
@@ -1778,13 +1800,19 @@ impl AnyMessage {
             GroupJoinRequest::OPCODE => Self::GroupJoinRequest(GroupJoinRequest::decode(&mut r)?),
             GroupJoinRequested::OPCODE => Self::GroupJoinRequested(GroupJoinRequested::decode(&mut r)?),
             GroupLeaderPhaseChanged::OPCODE => Self::GroupLeaderPhaseChanged(GroupLeaderPhaseChanged::decode(&mut r)?),
+            GroupTargetMarkerList::OPCODE => Self::GroupTargetMarkerList(GroupTargetMarkerList::decode(&mut r)?),
             GroupMemberMatchPenalties::OPCODE => Self::GroupMemberMatchPenalties(GroupMemberMatchPenalties::decode(&mut r)?),
+            GroupMemberOrder::OPCODE => Self::GroupMemberOrder(GroupMemberOrder::decode(&mut r)?),
             GroupMentorAreaDialogClosed::OPCODE => Self::GroupMentorAreaDialogClosed(GroupMentorAreaDialogClosed::decode(&mut r)?),
+            GroupMentorLeftArea::OPCODE => Self::GroupMentorLeftArea(GroupMentorLeftArea::decode(&mut r)?),
             GroupCancelMentoring::OPCODE => Self::GroupCancelMentoring(GroupCancelMentoring::decode(&mut r)?),
             GroupAcceptMentoring::OPCODE => Self::GroupAcceptMentoring(GroupAcceptMentoring::decode(&mut r)?),
+            GroupMentorChanged::OPCODE => Self::GroupMentorChanged(GroupMentorChanged::decode(&mut r)?),
             GroupReferral::OPCODE => Self::GroupReferral(GroupReferral::decode(&mut r)?),
             GroupRequestResponse::OPCODE => Self::GroupRequestResponse(GroupRequestResponse::decode(&mut r)?),
             GroupRequestResult::OPCODE => Self::GroupRequestResult(GroupRequestResult::decode(&mut r)?),
+            MapPingRequest::OPCODE => Self::MapPingRequest(MapPingRequest::decode(&mut r)?),
+            ZoneMapPing::OPCODE => Self::ZoneMapPing(ZoneMapPing::decode(&mut r)?),
             GroupSetMemberOrder::OPCODE => Self::GroupSetMemberOrder(GroupSetMemberOrder::decode(&mut r)?),
             GroupMaxSizeChanged::OPCODE => Self::GroupMaxSizeChanged(GroupMaxSizeChanged::decode(&mut r)?),
             GroupSwapMemberOrder::OPCODE => Self::GroupSwapMemberOrder(GroupSwapMemberOrder::decode(&mut r)?),
@@ -1859,6 +1887,8 @@ impl AnyMessage {
             SetCurrentInputKeySet::OPCODE => Self::SetCurrentInputKeySet(SetCurrentInputKeySet::decode(&mut r)?),
             PveLeaderboardData::OPCODE => Self::PveLeaderboardData(PveLeaderboardData::decode(&mut r)?),
             PvpLeaderboardData::OPCODE => Self::PvpLeaderboardData(PvpLeaderboardData::decode(&mut r)?),
+            RealmNameLookupRequest::OPCODE => Self::RealmNameLookupRequest(RealmNameLookupRequest::decode(&mut r)?),
+            RealmNameLookupResponse::OPCODE => Self::RealmNameLookupResponse(RealmNameLookupResponse::decode(&mut r)?),
             EldanForgeRequest::OPCODE => Self::EldanForgeRequest(EldanForgeRequest::decode(&mut r)?),
             MatchingRatedPvpState::OPCODE => Self::MatchingRatedPvpState(MatchingRatedPvpState::decode(&mut r)?),
             MatchingEligibilityUpdate::OPCODE => Self::MatchingEligibilityUpdate(MatchingEligibilityUpdate::decode(&mut r)?),
@@ -1910,6 +1940,7 @@ impl AnyMessage {
             StoryPanelDialogHide::OPCODE => Self::StoryPanelDialogHide(StoryPanelDialogHide::decode(&mut r)?),
             RealmFirstAchievementAnnounce::OPCODE => Self::RealmFirstAchievementAnnounce(RealmFirstAchievementAnnounce::decode(&mut r)?),
             RealmMessages::OPCODE => Self::RealmMessages(RealmMessages::decode(&mut r)?),
+            GuildRecruitmentSubscribe::OPCODE => Self::GuildRecruitmentSubscribe(GuildRecruitmentSubscribe::decode(&mut r)?),
             RedeemCREDD::OPCODE => Self::RedeemCREDD(RedeemCREDD::decode(&mut r)?),
             VisualEffectsEnd::OPCODE => Self::VisualEffectsEnd(VisualEffectsEnd::decode(&mut r)?),
             VisualEffectEnd::OPCODE => Self::VisualEffectEnd(VisualEffectEnd::decode(&mut r)?),
@@ -1958,7 +1989,7 @@ impl AnyMessage {
             UnitTaggerUpdate::OPCODE => Self::UnitTaggerUpdate(UnitTaggerUpdate::decode(&mut r)?),
             UnitHealthCeiling::OPCODE => Self::UnitHealthCeiling(UnitHealthCeiling::decode(&mut r)?),
             UnitHealthFloor::OPCODE => Self::UnitHealthFloor(UnitHealthFloor::decode(&mut r)?),
-            SpellCastWithServiceToken::OPCODE => Self::SpellCastWithServiceToken(SpellCastWithServiceToken::decode(&mut r)?),
+            WarPartyUseBossToken::OPCODE => Self::WarPartyUseBossToken(WarPartyUseBossToken::decode(&mut r)?),
             WarPartyBossTokensUpdate::OPCODE => Self::WarPartyBossTokensUpdate(WarPartyBossTokensUpdate::decode(&mut r)?),
             WarPartyMatchResults::OPCODE => Self::WarPartyMatchResults(WarPartyMatchResults::decode(&mut r)?),
             WarPartyListBossTokensRequest::OPCODE => Self::WarPartyListBossTokensRequest(WarPartyListBossTokensRequest::decode(&mut r)?),
@@ -1972,6 +2003,7 @@ impl AnyMessage {
             AccountPrivilegeRestrictionUpdate::OPCODE => Self::AccountPrivilegeRestrictionUpdate(AccountPrivilegeRestrictionUpdate::decode(&mut r)?),
             AccountSupportTicketResult::OPCODE => Self::AccountSupportTicketResult(AccountSupportTicketResult::decode(&mut r)?),
             AccountItemCooldownUpdate::OPCODE => Self::AccountItemCooldownUpdate(AccountItemCooldownUpdate::decode(&mut r)?),
+            CREDDOperationHistoryResults::OPCODE => Self::CREDDOperationHistoryResults(CREDDOperationHistoryResults::decode(&mut r)?),
             AccountPendingItemRemove::OPCODE => Self::AccountPendingItemRemove(AccountPendingItemRemove::decode(&mut r)?),
             AccountWalletUpdate::OPCODE => Self::AccountWalletUpdate(AccountWalletUpdate::decode(&mut r)?),
             CharacterGenericUnlockList::OPCODE => Self::CharacterGenericUnlockList(CharacterGenericUnlockList::decode(&mut r)?),
@@ -2652,11 +2684,13 @@ impl AnyMessage {
             Self::StoreGiftOfferResult(_) => StoreGiftOfferResult::OPCODE,
             Self::StorePurchaseHistory(_) => StorePurchaseHistory::OPCODE,
             Self::MovementSendIntervalUpdate(_) => MovementSendIntervalUpdate::OPCODE,
+            Self::PrimalMatrixSave(_) => PrimalMatrixSave::OPCODE,
             Self::CancelCommodityOrder(_) => CancelCommodityOrder::OPCODE,
             Self::CancelItemAuction(_) => CancelItemAuction::OPCODE,
             Self::ChallengeSharedPrompt(_) => ChallengeSharedPrompt::OPCODE,
             Self::ChallengeShareTimedOut(_) => ChallengeShareTimedOut::OPCODE,
             Self::LootMasterAssign(_) => LootMasterAssign::OPCODE,
+            Self::CastServiceTokenSpell(_) => CastServiceTokenSpell::OPCODE,
             Self::ItemCharges(_) => ItemCharges::OPCODE,
             Self::HideInstanceGameModeDialog(_) => HideInstanceGameModeDialog::OPCODE,
             Self::ElderPointsLimitReached(_) => ElderPointsLimitReached::OPCODE,
@@ -2680,6 +2714,7 @@ impl AnyMessage {
             Self::RapidTransportRequest(_) => RapidTransportRequest::OPCODE,
             Self::CommitCharacterCustomization(_) => CommitCharacterCustomization::OPCODE,
             Self::RepairItemCompleted(_) => RepairItemCompleted::OPCODE,
+            Self::ResetAttributePoints(_) => ResetAttributePoints::OPCODE,
             Self::ResetSingleInstance(_) => ResetSingleInstance::OPCODE,
             Self::ShowInstanceRestrictedDialog(_) => ShowInstanceRestrictedDialog::OPCODE,
             Self::SetClassInnateAbilityIndex(_) => SetClassInnateAbilityIndex::OPCODE,
@@ -2718,8 +2753,11 @@ impl AnyMessage {
             Self::UnitVisualEffects(_) => UnitVisualEffects::OPCODE,
             Self::UnitVisualEffect(_) => UnitVisualEffect::OPCODE,
             Self::UnitVisualGroup(_) => UnitVisualGroup::OPCODE,
+            Self::PostCREDDBuyOrder(_) => PostCREDDBuyOrder::OPCODE,
             Self::CancelCREDDOrder(_) => CancelCREDDOrder::OPCODE,
             Self::RequestCREDDExchangeInfo(_) => RequestCREDDExchangeInfo::OPCODE,
+            Self::CREDDExchangeInfoResults(_) => CREDDExchangeInfoResults::OPCODE,
+            Self::PostCREDDSellOrder(_) => PostCREDDSellOrder::OPCODE,
             Self::CustomerSurveyRequest(_) => CustomerSurveyRequest::OPCODE,
             Self::CustomerSurveySendResult(_) => CustomerSurveySendResult::OPCODE,
             Self::FriendshipAccountAddByEmail(_) => FriendshipAccountAddByEmail::OPCODE,
@@ -2768,13 +2806,19 @@ impl AnyMessage {
             Self::GroupJoinRequest(_) => GroupJoinRequest::OPCODE,
             Self::GroupJoinRequested(_) => GroupJoinRequested::OPCODE,
             Self::GroupLeaderPhaseChanged(_) => GroupLeaderPhaseChanged::OPCODE,
+            Self::GroupTargetMarkerList(_) => GroupTargetMarkerList::OPCODE,
             Self::GroupMemberMatchPenalties(_) => GroupMemberMatchPenalties::OPCODE,
+            Self::GroupMemberOrder(_) => GroupMemberOrder::OPCODE,
             Self::GroupMentorAreaDialogClosed(_) => GroupMentorAreaDialogClosed::OPCODE,
+            Self::GroupMentorLeftArea(_) => GroupMentorLeftArea::OPCODE,
             Self::GroupCancelMentoring(_) => GroupCancelMentoring::OPCODE,
             Self::GroupAcceptMentoring(_) => GroupAcceptMentoring::OPCODE,
+            Self::GroupMentorChanged(_) => GroupMentorChanged::OPCODE,
             Self::GroupReferral(_) => GroupReferral::OPCODE,
             Self::GroupRequestResponse(_) => GroupRequestResponse::OPCODE,
             Self::GroupRequestResult(_) => GroupRequestResult::OPCODE,
+            Self::MapPingRequest(_) => MapPingRequest::OPCODE,
+            Self::ZoneMapPing(_) => ZoneMapPing::OPCODE,
             Self::GroupSetMemberOrder(_) => GroupSetMemberOrder::OPCODE,
             Self::GroupMaxSizeChanged(_) => GroupMaxSizeChanged::OPCODE,
             Self::GroupSwapMemberOrder(_) => GroupSwapMemberOrder::OPCODE,
@@ -2849,6 +2893,8 @@ impl AnyMessage {
             Self::SetCurrentInputKeySet(_) => SetCurrentInputKeySet::OPCODE,
             Self::PveLeaderboardData(_) => PveLeaderboardData::OPCODE,
             Self::PvpLeaderboardData(_) => PvpLeaderboardData::OPCODE,
+            Self::RealmNameLookupRequest(_) => RealmNameLookupRequest::OPCODE,
+            Self::RealmNameLookupResponse(_) => RealmNameLookupResponse::OPCODE,
             Self::EldanForgeRequest(_) => EldanForgeRequest::OPCODE,
             Self::MatchingRatedPvpState(_) => MatchingRatedPvpState::OPCODE,
             Self::MatchingEligibilityUpdate(_) => MatchingEligibilityUpdate::OPCODE,
@@ -2900,6 +2946,7 @@ impl AnyMessage {
             Self::StoryPanelDialogHide(_) => StoryPanelDialogHide::OPCODE,
             Self::RealmFirstAchievementAnnounce(_) => RealmFirstAchievementAnnounce::OPCODE,
             Self::RealmMessages(_) => RealmMessages::OPCODE,
+            Self::GuildRecruitmentSubscribe(_) => GuildRecruitmentSubscribe::OPCODE,
             Self::RedeemCREDD(_) => RedeemCREDD::OPCODE,
             Self::VisualEffectsEnd(_) => VisualEffectsEnd::OPCODE,
             Self::VisualEffectEnd(_) => VisualEffectEnd::OPCODE,
@@ -2948,7 +2995,7 @@ impl AnyMessage {
             Self::UnitTaggerUpdate(_) => UnitTaggerUpdate::OPCODE,
             Self::UnitHealthCeiling(_) => UnitHealthCeiling::OPCODE,
             Self::UnitHealthFloor(_) => UnitHealthFloor::OPCODE,
-            Self::SpellCastWithServiceToken(_) => SpellCastWithServiceToken::OPCODE,
+            Self::WarPartyUseBossToken(_) => WarPartyUseBossToken::OPCODE,
             Self::WarPartyBossTokensUpdate(_) => WarPartyBossTokensUpdate::OPCODE,
             Self::WarPartyMatchResults(_) => WarPartyMatchResults::OPCODE,
             Self::WarPartyListBossTokensRequest(_) => WarPartyListBossTokensRequest::OPCODE,
@@ -2962,6 +3009,7 @@ impl AnyMessage {
             Self::AccountPrivilegeRestrictionUpdate(_) => AccountPrivilegeRestrictionUpdate::OPCODE,
             Self::AccountSupportTicketResult(_) => AccountSupportTicketResult::OPCODE,
             Self::AccountItemCooldownUpdate(_) => AccountItemCooldownUpdate::OPCODE,
+            Self::CREDDOperationHistoryResults(_) => CREDDOperationHistoryResults::OPCODE,
             Self::AccountPendingItemRemove(_) => AccountPendingItemRemove::OPCODE,
             Self::AccountWalletUpdate(_) => AccountWalletUpdate::OPCODE,
             Self::CharacterGenericUnlockList(_) => CharacterGenericUnlockList::OPCODE,
@@ -3639,11 +3687,13 @@ impl AnyMessage {
             Self::StoreGiftOfferResult(_) => StoreGiftOfferResult::NAME,
             Self::StorePurchaseHistory(_) => StorePurchaseHistory::NAME,
             Self::MovementSendIntervalUpdate(_) => MovementSendIntervalUpdate::NAME,
+            Self::PrimalMatrixSave(_) => PrimalMatrixSave::NAME,
             Self::CancelCommodityOrder(_) => CancelCommodityOrder::NAME,
             Self::CancelItemAuction(_) => CancelItemAuction::NAME,
             Self::ChallengeSharedPrompt(_) => ChallengeSharedPrompt::NAME,
             Self::ChallengeShareTimedOut(_) => ChallengeShareTimedOut::NAME,
             Self::LootMasterAssign(_) => LootMasterAssign::NAME,
+            Self::CastServiceTokenSpell(_) => CastServiceTokenSpell::NAME,
             Self::ItemCharges(_) => ItemCharges::NAME,
             Self::HideInstanceGameModeDialog(_) => HideInstanceGameModeDialog::NAME,
             Self::ElderPointsLimitReached(_) => ElderPointsLimitReached::NAME,
@@ -3667,6 +3717,7 @@ impl AnyMessage {
             Self::RapidTransportRequest(_) => RapidTransportRequest::NAME,
             Self::CommitCharacterCustomization(_) => CommitCharacterCustomization::NAME,
             Self::RepairItemCompleted(_) => RepairItemCompleted::NAME,
+            Self::ResetAttributePoints(_) => ResetAttributePoints::NAME,
             Self::ResetSingleInstance(_) => ResetSingleInstance::NAME,
             Self::ShowInstanceRestrictedDialog(_) => ShowInstanceRestrictedDialog::NAME,
             Self::SetClassInnateAbilityIndex(_) => SetClassInnateAbilityIndex::NAME,
@@ -3705,8 +3756,11 @@ impl AnyMessage {
             Self::UnitVisualEffects(_) => UnitVisualEffects::NAME,
             Self::UnitVisualEffect(_) => UnitVisualEffect::NAME,
             Self::UnitVisualGroup(_) => UnitVisualGroup::NAME,
+            Self::PostCREDDBuyOrder(_) => PostCREDDBuyOrder::NAME,
             Self::CancelCREDDOrder(_) => CancelCREDDOrder::NAME,
             Self::RequestCREDDExchangeInfo(_) => RequestCREDDExchangeInfo::NAME,
+            Self::CREDDExchangeInfoResults(_) => CREDDExchangeInfoResults::NAME,
+            Self::PostCREDDSellOrder(_) => PostCREDDSellOrder::NAME,
             Self::CustomerSurveyRequest(_) => CustomerSurveyRequest::NAME,
             Self::CustomerSurveySendResult(_) => CustomerSurveySendResult::NAME,
             Self::FriendshipAccountAddByEmail(_) => FriendshipAccountAddByEmail::NAME,
@@ -3755,13 +3809,19 @@ impl AnyMessage {
             Self::GroupJoinRequest(_) => GroupJoinRequest::NAME,
             Self::GroupJoinRequested(_) => GroupJoinRequested::NAME,
             Self::GroupLeaderPhaseChanged(_) => GroupLeaderPhaseChanged::NAME,
+            Self::GroupTargetMarkerList(_) => GroupTargetMarkerList::NAME,
             Self::GroupMemberMatchPenalties(_) => GroupMemberMatchPenalties::NAME,
+            Self::GroupMemberOrder(_) => GroupMemberOrder::NAME,
             Self::GroupMentorAreaDialogClosed(_) => GroupMentorAreaDialogClosed::NAME,
+            Self::GroupMentorLeftArea(_) => GroupMentorLeftArea::NAME,
             Self::GroupCancelMentoring(_) => GroupCancelMentoring::NAME,
             Self::GroupAcceptMentoring(_) => GroupAcceptMentoring::NAME,
+            Self::GroupMentorChanged(_) => GroupMentorChanged::NAME,
             Self::GroupReferral(_) => GroupReferral::NAME,
             Self::GroupRequestResponse(_) => GroupRequestResponse::NAME,
             Self::GroupRequestResult(_) => GroupRequestResult::NAME,
+            Self::MapPingRequest(_) => MapPingRequest::NAME,
+            Self::ZoneMapPing(_) => ZoneMapPing::NAME,
             Self::GroupSetMemberOrder(_) => GroupSetMemberOrder::NAME,
             Self::GroupMaxSizeChanged(_) => GroupMaxSizeChanged::NAME,
             Self::GroupSwapMemberOrder(_) => GroupSwapMemberOrder::NAME,
@@ -3836,6 +3896,8 @@ impl AnyMessage {
             Self::SetCurrentInputKeySet(_) => SetCurrentInputKeySet::NAME,
             Self::PveLeaderboardData(_) => PveLeaderboardData::NAME,
             Self::PvpLeaderboardData(_) => PvpLeaderboardData::NAME,
+            Self::RealmNameLookupRequest(_) => RealmNameLookupRequest::NAME,
+            Self::RealmNameLookupResponse(_) => RealmNameLookupResponse::NAME,
             Self::EldanForgeRequest(_) => EldanForgeRequest::NAME,
             Self::MatchingRatedPvpState(_) => MatchingRatedPvpState::NAME,
             Self::MatchingEligibilityUpdate(_) => MatchingEligibilityUpdate::NAME,
@@ -3887,6 +3949,7 @@ impl AnyMessage {
             Self::StoryPanelDialogHide(_) => StoryPanelDialogHide::NAME,
             Self::RealmFirstAchievementAnnounce(_) => RealmFirstAchievementAnnounce::NAME,
             Self::RealmMessages(_) => RealmMessages::NAME,
+            Self::GuildRecruitmentSubscribe(_) => GuildRecruitmentSubscribe::NAME,
             Self::RedeemCREDD(_) => RedeemCREDD::NAME,
             Self::VisualEffectsEnd(_) => VisualEffectsEnd::NAME,
             Self::VisualEffectEnd(_) => VisualEffectEnd::NAME,
@@ -3935,7 +3998,7 @@ impl AnyMessage {
             Self::UnitTaggerUpdate(_) => UnitTaggerUpdate::NAME,
             Self::UnitHealthCeiling(_) => UnitHealthCeiling::NAME,
             Self::UnitHealthFloor(_) => UnitHealthFloor::NAME,
-            Self::SpellCastWithServiceToken(_) => SpellCastWithServiceToken::NAME,
+            Self::WarPartyUseBossToken(_) => WarPartyUseBossToken::NAME,
             Self::WarPartyBossTokensUpdate(_) => WarPartyBossTokensUpdate::NAME,
             Self::WarPartyMatchResults(_) => WarPartyMatchResults::NAME,
             Self::WarPartyListBossTokensRequest(_) => WarPartyListBossTokensRequest::NAME,
@@ -3949,6 +4012,7 @@ impl AnyMessage {
             Self::AccountPrivilegeRestrictionUpdate(_) => AccountPrivilegeRestrictionUpdate::NAME,
             Self::AccountSupportTicketResult(_) => AccountSupportTicketResult::NAME,
             Self::AccountItemCooldownUpdate(_) => AccountItemCooldownUpdate::NAME,
+            Self::CREDDOperationHistoryResults(_) => CREDDOperationHistoryResults::NAME,
             Self::AccountPendingItemRemove(_) => AccountPendingItemRemove::NAME,
             Self::AccountWalletUpdate(_) => AccountWalletUpdate::NAME,
             Self::CharacterGenericUnlockList(_) => CharacterGenericUnlockList::NAME,
@@ -4627,11 +4691,13 @@ impl AnyMessage {
             Self::StoreGiftOfferResult(m) => m.encode(&mut w)?,
             Self::StorePurchaseHistory(m) => m.encode(&mut w)?,
             Self::MovementSendIntervalUpdate(m) => m.encode(&mut w)?,
+            Self::PrimalMatrixSave(m) => m.encode(&mut w)?,
             Self::CancelCommodityOrder(m) => m.encode(&mut w)?,
             Self::CancelItemAuction(m) => m.encode(&mut w)?,
             Self::ChallengeSharedPrompt(m) => m.encode(&mut w)?,
             Self::ChallengeShareTimedOut(m) => m.encode(&mut w)?,
             Self::LootMasterAssign(m) => m.encode(&mut w)?,
+            Self::CastServiceTokenSpell(m) => m.encode(&mut w)?,
             Self::ItemCharges(m) => m.encode(&mut w)?,
             Self::HideInstanceGameModeDialog(m) => m.encode(&mut w)?,
             Self::ElderPointsLimitReached(m) => m.encode(&mut w)?,
@@ -4655,6 +4721,7 @@ impl AnyMessage {
             Self::RapidTransportRequest(m) => m.encode(&mut w)?,
             Self::CommitCharacterCustomization(m) => m.encode(&mut w)?,
             Self::RepairItemCompleted(m) => m.encode(&mut w)?,
+            Self::ResetAttributePoints(m) => m.encode(&mut w)?,
             Self::ResetSingleInstance(m) => m.encode(&mut w)?,
             Self::ShowInstanceRestrictedDialog(m) => m.encode(&mut w)?,
             Self::SetClassInnateAbilityIndex(m) => m.encode(&mut w)?,
@@ -4693,8 +4760,11 @@ impl AnyMessage {
             Self::UnitVisualEffects(m) => m.encode(&mut w)?,
             Self::UnitVisualEffect(m) => m.encode(&mut w)?,
             Self::UnitVisualGroup(m) => m.encode(&mut w)?,
+            Self::PostCREDDBuyOrder(m) => m.encode(&mut w)?,
             Self::CancelCREDDOrder(m) => m.encode(&mut w)?,
             Self::RequestCREDDExchangeInfo(m) => m.encode(&mut w)?,
+            Self::CREDDExchangeInfoResults(m) => m.encode(&mut w)?,
+            Self::PostCREDDSellOrder(m) => m.encode(&mut w)?,
             Self::CustomerSurveyRequest(m) => m.encode(&mut w)?,
             Self::CustomerSurveySendResult(m) => m.encode(&mut w)?,
             Self::FriendshipAccountAddByEmail(m) => m.encode(&mut w)?,
@@ -4743,13 +4813,19 @@ impl AnyMessage {
             Self::GroupJoinRequest(m) => m.encode(&mut w)?,
             Self::GroupJoinRequested(m) => m.encode(&mut w)?,
             Self::GroupLeaderPhaseChanged(m) => m.encode(&mut w)?,
+            Self::GroupTargetMarkerList(m) => m.encode(&mut w)?,
             Self::GroupMemberMatchPenalties(m) => m.encode(&mut w)?,
+            Self::GroupMemberOrder(m) => m.encode(&mut w)?,
             Self::GroupMentorAreaDialogClosed(m) => m.encode(&mut w)?,
+            Self::GroupMentorLeftArea(m) => m.encode(&mut w)?,
             Self::GroupCancelMentoring(m) => m.encode(&mut w)?,
             Self::GroupAcceptMentoring(m) => m.encode(&mut w)?,
+            Self::GroupMentorChanged(m) => m.encode(&mut w)?,
             Self::GroupReferral(m) => m.encode(&mut w)?,
             Self::GroupRequestResponse(m) => m.encode(&mut w)?,
             Self::GroupRequestResult(m) => m.encode(&mut w)?,
+            Self::MapPingRequest(m) => m.encode(&mut w)?,
+            Self::ZoneMapPing(m) => m.encode(&mut w)?,
             Self::GroupSetMemberOrder(m) => m.encode(&mut w)?,
             Self::GroupMaxSizeChanged(m) => m.encode(&mut w)?,
             Self::GroupSwapMemberOrder(m) => m.encode(&mut w)?,
@@ -4824,6 +4900,8 @@ impl AnyMessage {
             Self::SetCurrentInputKeySet(m) => m.encode(&mut w)?,
             Self::PveLeaderboardData(m) => m.encode(&mut w)?,
             Self::PvpLeaderboardData(m) => m.encode(&mut w)?,
+            Self::RealmNameLookupRequest(m) => m.encode(&mut w)?,
+            Self::RealmNameLookupResponse(m) => m.encode(&mut w)?,
             Self::EldanForgeRequest(m) => m.encode(&mut w)?,
             Self::MatchingRatedPvpState(m) => m.encode(&mut w)?,
             Self::MatchingEligibilityUpdate(m) => m.encode(&mut w)?,
@@ -4875,6 +4953,7 @@ impl AnyMessage {
             Self::StoryPanelDialogHide(m) => m.encode(&mut w)?,
             Self::RealmFirstAchievementAnnounce(m) => m.encode(&mut w)?,
             Self::RealmMessages(m) => m.encode(&mut w)?,
+            Self::GuildRecruitmentSubscribe(m) => m.encode(&mut w)?,
             Self::RedeemCREDD(m) => m.encode(&mut w)?,
             Self::VisualEffectsEnd(m) => m.encode(&mut w)?,
             Self::VisualEffectEnd(m) => m.encode(&mut w)?,
@@ -4923,7 +5002,7 @@ impl AnyMessage {
             Self::UnitTaggerUpdate(m) => m.encode(&mut w)?,
             Self::UnitHealthCeiling(m) => m.encode(&mut w)?,
             Self::UnitHealthFloor(m) => m.encode(&mut w)?,
-            Self::SpellCastWithServiceToken(m) => m.encode(&mut w)?,
+            Self::WarPartyUseBossToken(m) => m.encode(&mut w)?,
             Self::WarPartyBossTokensUpdate(m) => m.encode(&mut w)?,
             Self::WarPartyMatchResults(m) => m.encode(&mut w)?,
             Self::WarPartyListBossTokensRequest(m) => m.encode(&mut w)?,
@@ -4937,6 +5016,7 @@ impl AnyMessage {
             Self::AccountPrivilegeRestrictionUpdate(m) => m.encode(&mut w)?,
             Self::AccountSupportTicketResult(m) => m.encode(&mut w)?,
             Self::AccountItemCooldownUpdate(m) => m.encode(&mut w)?,
+            Self::CREDDOperationHistoryResults(m) => m.encode(&mut w)?,
             Self::AccountPendingItemRemove(m) => m.encode(&mut w)?,
             Self::AccountWalletUpdate(m) => m.encode(&mut w)?,
             Self::CharacterGenericUnlockList(m) => m.encode(&mut w)?,
@@ -8928,6 +9008,12 @@ impl From<MovementSendIntervalUpdate> for AnyMessage {
     }
 }
 
+impl From<PrimalMatrixSave> for AnyMessage {
+    fn from(m: PrimalMatrixSave) -> Self {
+        Self::PrimalMatrixSave(m)
+    }
+}
+
 impl From<CancelCommodityOrder> for AnyMessage {
     fn from(m: CancelCommodityOrder) -> Self {
         Self::CancelCommodityOrder(m)
@@ -8955,6 +9041,12 @@ impl From<ChallengeShareTimedOut> for AnyMessage {
 impl From<LootMasterAssign> for AnyMessage {
     fn from(m: LootMasterAssign) -> Self {
         Self::LootMasterAssign(m)
+    }
+}
+
+impl From<CastServiceTokenSpell> for AnyMessage {
+    fn from(m: CastServiceTokenSpell) -> Self {
+        Self::CastServiceTokenSpell(m)
     }
 }
 
@@ -9093,6 +9185,12 @@ impl From<CommitCharacterCustomization> for AnyMessage {
 impl From<RepairItemCompleted> for AnyMessage {
     fn from(m: RepairItemCompleted) -> Self {
         Self::RepairItemCompleted(m)
+    }
+}
+
+impl From<ResetAttributePoints> for AnyMessage {
+    fn from(m: ResetAttributePoints) -> Self {
+        Self::ResetAttributePoints(m)
     }
 }
 
@@ -9324,6 +9422,12 @@ impl From<UnitVisualGroup> for AnyMessage {
     }
 }
 
+impl From<PostCREDDBuyOrder> for AnyMessage {
+    fn from(m: PostCREDDBuyOrder) -> Self {
+        Self::PostCREDDBuyOrder(m)
+    }
+}
+
 impl From<CancelCREDDOrder> for AnyMessage {
     fn from(m: CancelCREDDOrder) -> Self {
         Self::CancelCREDDOrder(m)
@@ -9333,6 +9437,18 @@ impl From<CancelCREDDOrder> for AnyMessage {
 impl From<RequestCREDDExchangeInfo> for AnyMessage {
     fn from(m: RequestCREDDExchangeInfo) -> Self {
         Self::RequestCREDDExchangeInfo(m)
+    }
+}
+
+impl From<CREDDExchangeInfoResults> for AnyMessage {
+    fn from(m: CREDDExchangeInfoResults) -> Self {
+        Self::CREDDExchangeInfoResults(m)
+    }
+}
+
+impl From<PostCREDDSellOrder> for AnyMessage {
+    fn from(m: PostCREDDSellOrder) -> Self {
+        Self::PostCREDDSellOrder(m)
     }
 }
 
@@ -9624,15 +9740,33 @@ impl From<GroupLeaderPhaseChanged> for AnyMessage {
     }
 }
 
+impl From<GroupTargetMarkerList> for AnyMessage {
+    fn from(m: GroupTargetMarkerList) -> Self {
+        Self::GroupTargetMarkerList(m)
+    }
+}
+
 impl From<GroupMemberMatchPenalties> for AnyMessage {
     fn from(m: GroupMemberMatchPenalties) -> Self {
         Self::GroupMemberMatchPenalties(m)
     }
 }
 
+impl From<GroupMemberOrder> for AnyMessage {
+    fn from(m: GroupMemberOrder) -> Self {
+        Self::GroupMemberOrder(m)
+    }
+}
+
 impl From<GroupMentorAreaDialogClosed> for AnyMessage {
     fn from(m: GroupMentorAreaDialogClosed) -> Self {
         Self::GroupMentorAreaDialogClosed(m)
+    }
+}
+
+impl From<GroupMentorLeftArea> for AnyMessage {
+    fn from(m: GroupMentorLeftArea) -> Self {
+        Self::GroupMentorLeftArea(m)
     }
 }
 
@@ -9645,6 +9779,12 @@ impl From<GroupCancelMentoring> for AnyMessage {
 impl From<GroupAcceptMentoring> for AnyMessage {
     fn from(m: GroupAcceptMentoring) -> Self {
         Self::GroupAcceptMentoring(m)
+    }
+}
+
+impl From<GroupMentorChanged> for AnyMessage {
+    fn from(m: GroupMentorChanged) -> Self {
+        Self::GroupMentorChanged(m)
     }
 }
 
@@ -9663,6 +9803,18 @@ impl From<GroupRequestResponse> for AnyMessage {
 impl From<GroupRequestResult> for AnyMessage {
     fn from(m: GroupRequestResult) -> Self {
         Self::GroupRequestResult(m)
+    }
+}
+
+impl From<MapPingRequest> for AnyMessage {
+    fn from(m: MapPingRequest) -> Self {
+        Self::MapPingRequest(m)
+    }
+}
+
+impl From<ZoneMapPing> for AnyMessage {
+    fn from(m: ZoneMapPing) -> Self {
+        Self::ZoneMapPing(m)
     }
 }
 
@@ -10110,6 +10262,18 @@ impl From<PvpLeaderboardData> for AnyMessage {
     }
 }
 
+impl From<RealmNameLookupRequest> for AnyMessage {
+    fn from(m: RealmNameLookupRequest) -> Self {
+        Self::RealmNameLookupRequest(m)
+    }
+}
+
+impl From<RealmNameLookupResponse> for AnyMessage {
+    fn from(m: RealmNameLookupResponse) -> Self {
+        Self::RealmNameLookupResponse(m)
+    }
+}
+
 impl From<EldanForgeRequest> for AnyMessage {
     fn from(m: EldanForgeRequest) -> Self {
         Self::EldanForgeRequest(m)
@@ -10416,6 +10580,12 @@ impl From<RealmMessages> for AnyMessage {
     }
 }
 
+impl From<GuildRecruitmentSubscribe> for AnyMessage {
+    fn from(m: GuildRecruitmentSubscribe) -> Self {
+        Self::GuildRecruitmentSubscribe(m)
+    }
+}
+
 impl From<RedeemCREDD> for AnyMessage {
     fn from(m: RedeemCREDD) -> Self {
         Self::RedeemCREDD(m)
@@ -10704,9 +10874,9 @@ impl From<UnitHealthFloor> for AnyMessage {
     }
 }
 
-impl From<SpellCastWithServiceToken> for AnyMessage {
-    fn from(m: SpellCastWithServiceToken) -> Self {
-        Self::SpellCastWithServiceToken(m)
+impl From<WarPartyUseBossToken> for AnyMessage {
+    fn from(m: WarPartyUseBossToken) -> Self {
+        Self::WarPartyUseBossToken(m)
     }
 }
 
@@ -10785,6 +10955,12 @@ impl From<AccountSupportTicketResult> for AnyMessage {
 impl From<AccountItemCooldownUpdate> for AnyMessage {
     fn from(m: AccountItemCooldownUpdate) -> Self {
         Self::AccountItemCooldownUpdate(m)
+    }
+}
+
+impl From<CREDDOperationHistoryResults> for AnyMessage {
+    fn from(m: CREDDOperationHistoryResults) -> Self {
+        Self::CREDDOperationHistoryResults(m)
     }
 }
 

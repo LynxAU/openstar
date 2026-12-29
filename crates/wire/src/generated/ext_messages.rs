@@ -44,6 +44,53 @@ impl Message for MovementSendIntervalUpdate {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0072 PrimalMatrixSave (C2S).
+///
+/// Spec: `spec/protocol/0x0072-PrimalMatrixSave.md` (status derived).
+///
+/// Client functions: write `FUN_14008be20`; sender `FUN_140523a60 (ActionConfirmButton kind 0x29 `SavePrimalMatrix`)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrimalMatrixSave {
+    /// raw `count * 4` byte array (`*(+0x08)`, `FUN_1403360d0`) of `PrimalMatrixNode.tbl` row IDs, in the order of the window's nodes
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub node_ids: Vec<u32>,
+    /// raw `count`-byte array (`*(+0x10)`, `FUN_1403360d0`): how many ranks each node gets on top of the saved ones
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub added_ranks: Vec<u8>,
+}
+
+impl Wire for PrimalMatrixSave {
+    const MIN_BITS: usize = 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        let n_count = self.node_ids.len();
+        if self.added_ranks.len() != n_count { return Err(EncodeError::CountMismatch { field: "PrimalMatrixSave.count", a: n_count, b: self.added_ranks.len() }); }
+        w.write_count(n_count, 32, "PrimalMatrixSave.count")?;
+        for e in self.node_ids.iter() {
+            w.write_uint(*e as u64, 32, "PrimalMatrixSave.node_ids")?;
+        }
+        for e in self.added_ranks.iter() {
+            w.write_uint(*e as u64, 8, "PrimalMatrixSave.added_ranks")?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let n_count = r.read_count(32, (32) + (8), "PrimalMatrixSave.count")?;
+        let mut f_node_ids = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_node_ids.push(r.read_bits(32)? as u32); }
+        let mut f_added_ranks = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_added_ranks.push(r.read_bits(8)? as u8); }
+        Ok(Self { node_ids: f_node_ids, added_ranks: f_added_ranks })
+    }
+}
+
+impl Message for PrimalMatrixSave {
+    const OPCODE: u16 = 0x0072;
+    const NAME: &'static str = "PrimalMatrixSave";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0093 CancelCommodityOrder (C2S).
 ///
 /// Spec: `spec/protocol/0x0093-CancelCommodityOrder.md` (status derived).
@@ -229,6 +276,43 @@ impl Wire for LootMasterAssign {
 impl Message for LootMasterAssign {
     const OPCODE: u16 = 0x00B5;
     const NAME: &'static str = "LootMasterAssign";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x00C2 CastServiceTokenSpell (C2S).
+///
+/// Spec: `spec/protocol/0x00C2-CastServiceTokenSpell.md` (status derived).
+///
+/// Client functions: write `FUN_140089570`; sender `FUN_1403994f0 (ActionConfirmButton CastSpellService)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CastServiceTokenSpell {
+    /// `+0x00`: `Spell4.tbl` ID
+    /// Wire: 18 bits.
+    pub spell_id: u32,
+    /// `+0x04`: the client's counter of the pending cast (`cast + 0x60`)
+    /// Wire: 32 bits.
+    pub client_cast_id: u32,
+}
+
+impl Wire for CastServiceTokenSpell {
+    const MIN_BITS: usize = 18 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.spell_id as u64, 18, "CastServiceTokenSpell.spell_id")?;
+        w.put(self.client_cast_id as u64, 32);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_spell_id = r.read_bits(18)? as u32;
+        let f_client_cast_id = r.read_bits(32)? as u32;
+        Ok(Self { spell_id: f_spell_id, client_cast_id: f_client_cast_id })
+    }
+}
+
+impl Message for CastServiceTokenSpell {
+    const OPCODE: u16 = 0x00C2;
+    const NAME: &'static str = "CastServiceTokenSpell";
     const DIRECTION: Direction = Direction::C2s;
 }
 
@@ -767,7 +851,7 @@ pub struct PublicEventObjectiveRegionUpdate {
     /// `2` = add objective region (`vtable + 0x160 = FUN_1405f4040`), `3` = remove objective region (`vtable + 0x168 = FUN_1405f40f0`) (`+0x04`)
     /// Wire: 3 bits.
     pub op: u8,
-    /// 14-bit `world_zone_id` + 17-bit `hex_group_id` (`+0x08..+0x0f`, `FUN_14007b430`)
+    /// 14-bit `world_zone_id` (a `WorldSocket.tbl` ID) + 17-bit `hex_group_id` (a `WorldLocation2.tbl` ID) (`+0x08..+0x0f`, `FUN_14007b430`)
     pub region: PublicEventRegionPair,
 }
 
@@ -971,7 +1055,7 @@ impl Message for PvpRatingSnapshot {
 ///
 /// Spec: `spec/protocol/0x0141-RapidTransportRequest.md` (status derived).
 ///
-/// Client functions: write `FUN_14007ab80`; sender `FUN_1403993c0 (ActionConfirmButton kind 0x10 `RapidTransport` handler FUN_140520710; queued stand-up executor FUN_14039eaf0 case 12)`.
+/// Client functions: write `FUN_14007ab80`; sender `FUN_1403993c0 (ActionConfirmButton kind 0x20 `RapidTransport` handler FUN_140520710; queued stand-up executor FUN_14039eaf0 case 12)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RapidTransportRequest {
     /// `TaxiNode.tbl` destination ID (`msg[0]`, stored at taxi manager `DAT_140c659d0 + 0x188` during local cast validation)
@@ -1102,6 +1186,35 @@ impl Message for RepairItemCompleted {
     const OPCODE: u16 = 0x014D;
     const NAME: &'static str = "RepairItemCompleted";
     const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x0150 ResetAttributePoints (C2S).
+///
+/// Spec: `spec/protocol/0x0150-ResetAttributePoints.md` (status derived).
+///
+/// Client functions: write `FUN_140001ba0`; sender `FUN_1406fed20`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResetAttributePoints {
+}
+
+impl Wire for ResetAttributePoints {
+    const MIN_BITS: usize = 0;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        let _ = w;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let _ = r;
+        Ok(Self {  })
+    }
+}
+
+impl Message for ResetAttributePoints {
+    const OPCODE: u16 = 0x0150;
+    const NAME: &'static str = "ResetAttributePoints";
+    const DIRECTION: Direction = Direction::C2s;
 }
 
 /// 0x0153 ResetSingleInstance (C2S).
@@ -2601,6 +2714,42 @@ impl Message for UnitVisualGroup {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0265 PostCREDDBuyOrder (C2S).
+///
+/// Spec: `spec/protocol/0x0265-PostCREDDBuyOrder.md` (status derived).
+///
+/// Client functions: write `FUN_140082c10`; sender `FUN_1405194b0 (ActionConfirmButton CREDDExchangeSubmit)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PostCREDDBuyOrder {
+    /// `+0x00`: the price in credits, without the exchange's tax ``
+    /// Wire: 64 bits.
+    pub price: u64,
+    /// `+0x08`: buy at once from what is on offer (`bNow`), not an order that waits ``
+    pub immediate: bool,
+}
+
+impl Wire for PostCREDDBuyOrder {
+    const MIN_BITS: usize = 64 + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.price, 64);
+        w.write_bool(self.immediate);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_price = r.read_bits(64)?;
+        let f_immediate = r.read_bool()?;
+        Ok(Self { price: f_price, immediate: f_immediate })
+    }
+}
+
+impl Message for PostCREDDBuyOrder {
+    const OPCODE: u16 = 0x0265;
+    const NAME: &'static str = "PostCREDDBuyOrder";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0267 CancelCREDDOrder (C2S).
 ///
 /// Spec: `spec/protocol/0x0267-CancelCREDDOrder.md` (status derived).
@@ -2669,6 +2818,111 @@ impl Wire for RequestCREDDExchangeInfo {
 impl Message for RequestCREDDExchangeInfo {
     const OPCODE: u16 = 0x0269;
     const NAME: &'static str = "RequestCREDDExchangeInfo";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x026A CREDDExchangeInfoResults (S2C).
+///
+/// Spec: `spec/protocol/0x026A-CREDDExchangeInfoResults.md` (status derived).
+///
+/// Client functions: read `FUN_14009ff80`; handler `FUN_14042b9a0`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CREDDExchangeInfoResults {
+    /// `+0x00`: `tStats.nBuyOrderCount`
+    /// Wire: 32 bits.
+    pub buy_order_count: u32,
+    /// `+0x08..+0x1f` (`FUN_140337160`): `u64[3]` prices in credits, `tStats.arBuyOrderPrices[1..3].monPrice`, for the counts `{1, 10, 50}` (`0x140afc8c0`, `nCount`)
+    /// Wire: 24 raw bytes, unaligned.
+    pub top_buy_prices_raw: [u8; 24],
+    /// `+0x20`: `tStats.nSellOrderCount` (the key is dropped by the decompiler and taken from [0x024C](0x024C-CommodityInfoResults.md))
+    /// Wire: 32 bits.
+    pub sell_order_count: u32,
+    /// `+0x28..+0x3f`: `tStats.arSellOrderPrices`, as the buying ones
+    /// Wire: 24 raw bytes, unaligned.
+    pub top_sell_prices_raw: [u8; 24],
+    /// `*(+0x48)`, 0x28 bytes each (`FUN_14009ff00`): each becomes a `Game.CREDDExchangeOrder` over its own copy (`FUN_1404341e0`)
+    /// Wire: a 32-bit count (`order_count`), then the elements.
+    pub orders: Vec<CREDDExchangeOrderRecord>,
+}
+
+impl Wire for CREDDExchangeInfoResults {
+    const MIN_BITS: usize = 32 + 192 + 32 + 192 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.buy_order_count as u64, 32);
+        w.write_bytes(&self.top_buy_prices_raw);
+        w.put(self.sell_order_count as u64, 32);
+        w.write_bytes(&self.top_sell_prices_raw);
+        w.write_count(self.orders.len(), 32, "CREDDExchangeInfoResults.order_count")?;
+        for e in self.orders.iter() {
+            (*e).encode(w)?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_buy_order_count = r.read_bits(32)? as u32;
+        let mut f_top_buy_prices_raw = [0u8; 24];
+        r.read_bytes_into(&mut f_top_buy_prices_raw)?;
+        let f_sell_order_count = r.read_bits(32)? as u32;
+        let mut f_top_sell_prices_raw = [0u8; 24];
+        r.read_bytes_into(&mut f_top_sell_prices_raw)?;
+        let n_order_count = r.read_count(32, <CREDDExchangeOrderRecord as Wire>::MIN_BITS, "CREDDExchangeInfoResults.order_count")?;
+        let mut f_orders = Vec::with_capacity(n_order_count);
+        for _ in 0..n_order_count { f_orders.push(CREDDExchangeOrderRecord::decode(r)?); }
+        Ok(Self { buy_order_count: f_buy_order_count, top_buy_prices_raw: f_top_buy_prices_raw, sell_order_count: f_sell_order_count, top_sell_prices_raw: f_top_sell_prices_raw, orders: f_orders })
+    }
+}
+
+impl Message for CREDDExchangeInfoResults {
+    const OPCODE: u16 = 0x026A;
+    const NAME: &'static str = "CREDDExchangeInfoResults";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x026B PostCREDDSellOrder (C2S).
+///
+/// Spec: `spec/protocol/0x026B-PostCREDDSellOrder.md` (status derived).
+///
+/// Client functions: write `FUN_14009fb50`; sender `FUN_1405194b0 (ActionConfirmButton CREDDExchangeSubmit)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PostCREDDSellOrder {
+    /// `+0x00`, written by `FUN_140085170` with the next field; the only sender leaves 0 `[unproven]`
+    /// Wire: 14 bits.
+    pub unknown_0: u16,
+    /// `+0x08`; the only sender leaves 0 `[unproven]`
+    /// Wire: 64 bits.
+    pub unknown_8: u64,
+    /// `+0x10`: the price in credits ``
+    /// Wire: 64 bits.
+    pub price: u64,
+    /// `+0x18`: sell at once to the best order (`bNow`), not an order that waits ``
+    pub immediate: bool,
+}
+
+impl Wire for PostCREDDSellOrder {
+    const MIN_BITS: usize = 14 + 64 + 64 + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.unknown_0 as u64, 14, "PostCREDDSellOrder.unknown_0")?;
+        w.put(self.unknown_8, 64);
+        w.put(self.price, 64);
+        w.write_bool(self.immediate);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_unknown_0 = r.read_bits(14)? as u16;
+        let f_unknown_8 = r.read_bits(64)?;
+        let f_price = r.read_bits(64)?;
+        let f_immediate = r.read_bool()?;
+        Ok(Self { unknown_0: f_unknown_0, unknown_8: f_unknown_8, price: f_price, immediate: f_immediate })
+    }
+}
+
+impl Message for PostCREDDSellOrder {
+    const OPCODE: u16 = 0x026B;
+    const NAME: &'static str = "PostCREDDSellOrder";
     const DIRECTION: Direction = Direction::C2s;
 }
 
@@ -4442,6 +4696,48 @@ impl Message for GroupLeaderPhaseChanged {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0431 GroupTargetMarkerList (S2C).
+///
+/// Spec: `spec/protocol/0x0431-GroupTargetMarkerList.md` (status derived).
+///
+/// Client functions: read `FUN_140084740 (nested FUN_140080710)`; handler `FUN_140607310`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupTargetMarkerList {
+    /// (`+0x00`)
+    /// Wire: 64 bits.
+    pub group_id: u64,
+    /// `{u32 marker_id, u32 unit_id}` (`*(+0x10)`, `FUN_140080710`), as in [0x0427](0x0427-GroupJoined.md)
+    /// Wire: a 32-bit count (`mark_count`), then the elements.
+    pub marks: Vec<GroupMarkEntry>,
+}
+
+impl Wire for GroupTargetMarkerList {
+    const MIN_BITS: usize = 64 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.group_id, 64);
+        w.write_count(self.marks.len(), 32, "GroupTargetMarkerList.mark_count")?;
+        for e in self.marks.iter() {
+            (*e).encode(w)?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_group_id = r.read_bits(64)?;
+        let n_mark_count = r.read_count(32, <GroupMarkEntry as Wire>::MIN_BITS, "GroupTargetMarkerList.mark_count")?;
+        let mut f_marks = Vec::with_capacity(n_mark_count);
+        for _ in 0..n_mark_count { f_marks.push(GroupMarkEntry::decode(r)?); }
+        Ok(Self { group_id: f_group_id, marks: f_marks })
+    }
+}
+
+impl Message for GroupTargetMarkerList {
+    const OPCODE: u16 = 0x0431;
+    const NAME: &'static str = "GroupTargetMarkerList";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
 /// 0x0436 GroupMemberMatchPenalties (S2C).
 ///
 /// Spec: `spec/protocol/0x0436-GroupMemberMatchPenalties.md` (status derived).
@@ -4490,6 +4786,63 @@ impl Message for GroupMemberMatchPenalties {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0438 GroupMemberOrder (S2C).
+///
+/// Spec: `spec/protocol/0x0438-GroupMemberOrder.md` (status derived).
+///
+/// Client functions: read `FUN_140083990 (nested FUN_1400852f0)`; handler `FUN_140602ed0`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMemberOrder {
+    /// (`+0x00`)
+    /// Wire: 64 bits.
+    pub group_id: u64,
+    /// (`+0x08`) not read by the handler
+    /// Wire: 32 bits.
+    pub unknown_8: u32,
+    /// (`*(+0x10)`)
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub members: Vec<ItemCharacterIdentity>,
+    /// each one's place (`*(+0x18)`, raw), stored at `member + 0x0C`; Lua `nOrder` is one more
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub orders: Vec<u32>,
+}
+
+impl Wire for GroupMemberOrder {
+    const MIN_BITS: usize = 64 + 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.group_id, 64);
+        w.put(self.unknown_8 as u64, 32);
+        let n_count = self.members.len();
+        if self.orders.len() != n_count { return Err(EncodeError::CountMismatch { field: "GroupMemberOrder.count", a: n_count, b: self.orders.len() }); }
+        w.write_count(n_count, 32, "GroupMemberOrder.count")?;
+        for e in self.members.iter() {
+            (*e).encode(w)?;
+        }
+        for e in self.orders.iter() {
+            w.write_uint(*e as u64, 32, "GroupMemberOrder.orders")?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_group_id = r.read_bits(64)?;
+        let f_unknown_8 = r.read_bits(32)? as u32;
+        let n_count = r.read_count(32, (<ItemCharacterIdentity as Wire>::MIN_BITS) + (32), "GroupMemberOrder.count")?;
+        let mut f_members = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_members.push(ItemCharacterIdentity::decode(r)?); }
+        let mut f_orders = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_orders.push(r.read_bits(32)? as u32); }
+        Ok(Self { group_id: f_group_id, unknown_8: f_unknown_8, members: f_members, orders: f_orders })
+    }
+}
+
+impl Message for GroupMemberOrder {
+    const OPCODE: u16 = 0x0438;
+    const NAME: &'static str = "GroupMemberOrder";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
 /// 0x0439 GroupMentorAreaDialogClosed (C2S).
 ///
 /// Spec: `spec/protocol/0x0439-GroupMentorAreaDialogClosed.md` (status derived).
@@ -4524,6 +4877,42 @@ impl Message for GroupMentorAreaDialogClosed {
     const OPCODE: u16 = 0x0439;
     const NAME: &'static str = "GroupMentorAreaDialogClosed";
     const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x043A GroupMentorLeftArea (S2C).
+///
+/// Spec: `spec/protocol/0x043A-GroupMentorLeftArea.md` (status derived).
+///
+/// Client functions: read `FUN_14007c340`; handler `FUN_1403cc420`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMentorLeftArea {
+    /// time until the mentoring ends (`+0x00`); Lua gets whole seconds (`/ 1000`)
+    /// Wire: 32 bits.
+    pub time_ms: u32,
+    /// the dialog closes (`+0x04`)
+    pub clear: bool,
+}
+
+impl Wire for GroupMentorLeftArea {
+    const MIN_BITS: usize = 32 + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.time_ms as u64, 32);
+        w.write_bool(self.clear);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_time_ms = r.read_bits(32)? as u32;
+        let f_clear = r.read_bool()?;
+        Ok(Self { time_ms: f_time_ms, clear: f_clear })
+    }
+}
+
+impl Message for GroupMentorLeftArea {
+    const OPCODE: u16 = 0x043A;
+    const NAME: &'static str = "GroupMentorLeftArea";
+    const DIRECTION: Direction = Direction::S2c;
 }
 
 /// 0x043B GroupCancelMentoring (C2S).
@@ -4592,6 +4981,55 @@ impl Message for GroupAcceptMentoring {
     const OPCODE: u16 = 0x043E;
     const NAME: &'static str = "GroupAcceptMentoring";
     const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x0441 GroupMentorChanged (S2C).
+///
+/// Spec: `spec/protocol/0x0441-GroupMentorChanged.md` (status derived).
+///
+/// Client functions: read `FUN_140083c60 (nested FUN_1400852f0)`; handler `FUN_140603a60`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMentorChanged {
+    /// (`+0x00`)
+    /// Wire: 64 bits.
+    pub group_id: u64,
+    /// (`+0x08`) not read by the handler
+    /// Wire: 32 bits.
+    pub unknown_8: u32,
+    /// the mentor (`+0x10`)
+    pub member: ItemCharacterIdentity,
+    /// who it mentors (`+0x20`)
+    pub mentee: ItemCharacterIdentity,
+    /// the pair ends (`+0x30`)
+    pub stop: bool,
+}
+
+impl Wire for GroupMentorChanged {
+    const MIN_BITS: usize = 64 + 32 + <ItemCharacterIdentity as Wire>::MIN_BITS + <ItemCharacterIdentity as Wire>::MIN_BITS + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.group_id, 64);
+        w.put(self.unknown_8 as u64, 32);
+        self.member.encode(w)?;
+        self.mentee.encode(w)?;
+        w.write_bool(self.stop);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_group_id = r.read_bits(64)?;
+        let f_unknown_8 = r.read_bits(32)? as u32;
+        let f_member = ItemCharacterIdentity::decode(r)?;
+        let f_mentee = ItemCharacterIdentity::decode(r)?;
+        let f_stop = r.read_bool()?;
+        Ok(Self { group_id: f_group_id, unknown_8: f_unknown_8, member: f_member, mentee: f_mentee, stop: f_stop })
+    }
+}
+
+impl Message for GroupMentorChanged {
+    const OPCODE: u16 = 0x0441;
+    const NAME: &'static str = "GroupMentorChanged";
+    const DIRECTION: Direction = Direction::S2c;
 }
 
 /// 0x044F GroupReferral (S2C).
@@ -4723,6 +5161,98 @@ impl Wire for GroupRequestResult {
 impl Message for GroupRequestResult {
     const OPCODE: u16 = 0x0456;
     const NAME: &'static str = "GroupRequestResult";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x0459 MapPingRequest (C2S).
+///
+/// Spec: `spec/protocol/0x0459-MapPingRequest.md` (status derived).
+///
+/// Client functions: write `FUN_140084f80`; sender `FUN_1406bfa00`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MapPingRequest {
+    /// the player's own `(realm_id, character_id)` (`+0x00..+0x0f`, copied from `unit + 0x1a0` / `+0x1a8`)
+    pub character: ItemCharacterIdentity,
+    /// world X of the point under the mouse (`+0x10`)
+    /// Wire: 32 bits.
+    pub pos_x: f32,
+    /// the map's own height, the player's (`+0x14`, `window + 0x764`)
+    /// Wire: 32 bits.
+    pub pos_y: f32,
+    /// world Z of the point under the mouse (`+0x18`)
+    /// Wire: 32 bits.
+    pub pos_z: f32,
+}
+
+impl Wire for MapPingRequest {
+    const MIN_BITS: usize = <ItemCharacterIdentity as Wire>::MIN_BITS + 32 + 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        self.character.encode(w)?;
+        w.write_f32(self.pos_x);
+        w.write_f32(self.pos_y);
+        w.write_f32(self.pos_z);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_character = ItemCharacterIdentity::decode(r)?;
+        let f_pos_x = r.read_f32()?;
+        let f_pos_y = r.read_f32()?;
+        let f_pos_z = r.read_f32()?;
+        Ok(Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z })
+    }
+}
+
+impl Message for MapPingRequest {
+    const OPCODE: u16 = 0x0459;
+    const NAME: &'static str = "MapPingRequest";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x045A ZoneMapPing (S2C).
+///
+/// Spec: `spec/protocol/0x045A-ZoneMapPing.md` (status derived).
+///
+/// Client functions: read `FUN_140085060`; handler `inline in FUN_1403ec6a0 (world dispatcher case 0x1403f07a3)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ZoneMapPing {
+    /// who pinged, `(realm_id, character_id)` (`+0x00..+0x0f`), looked up among the units the client has (`FUN_1403d9500`)
+    pub character: ItemCharacterIdentity,
+    /// world X (`+0x10`)
+    /// Wire: 32 bits.
+    pub pos_x: f32,
+    /// world Y (`+0x14`)
+    /// Wire: 32 bits.
+    pub pos_y: f32,
+    /// world Z (`+0x18`)
+    /// Wire: 32 bits.
+    pub pos_z: f32,
+}
+
+impl Wire for ZoneMapPing {
+    const MIN_BITS: usize = <ItemCharacterIdentity as Wire>::MIN_BITS + 32 + 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        self.character.encode(w)?;
+        w.write_f32(self.pos_x);
+        w.write_f32(self.pos_y);
+        w.write_f32(self.pos_z);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_character = ItemCharacterIdentity::decode(r)?;
+        let f_pos_x = r.read_f32()?;
+        let f_pos_y = r.read_f32()?;
+        let f_pos_z = r.read_f32()?;
+        Ok(Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z })
+    }
+}
+
+impl Message for ZoneMapPing {
+    const OPCODE: u16 = 0x045A;
+    const NAME: &'static str = "ZoneMapPing";
     const DIRECTION: Direction = Direction::S2c;
 }
 
@@ -6561,7 +7091,7 @@ impl Message for GuildPvpStatsUpdate {
 pub struct GuildQueueStateChanged {
     /// target `(realm_id, guild_id)` (`+0x00..+0x0f`, matched by `FUN_1405845f0`)
     pub guild: GuildIdentity,
-    /// `GuildLib.GuildQueueState_*` (`+0x10` -> `guild + 0x230`: `0` `Normal` `0x6a6fc`, `1` queuing `0x6a6f5`, `2` `Queuing` `0x6a6f7`, `4` `CanLock` `0x6a6f9`, `5` `Locked` `0x6a6fa`, `6` `InBattle` `0x6a6fb`)
+    /// `GuildLib.GuildQueueState_*` (`+0x10` -> `guild + 0x230`)
     /// Wire: 3 bits.
     pub queue_state: u8,
 }
@@ -7722,6 +8252,75 @@ impl Message for PvpLeaderboardData {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x059C RealmNameLookupRequest (C2S).
+///
+/// Spec: `spec/protocol/0x059C-RealmNameLookupRequest.md` (status derived).
+///
+/// Client functions: write `FUN_14007a610`; sender `FUN_1403f87b0, FUN_1403f8940`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RealmNameLookupRequest {
+    /// the realm asked for (`+0x00`; `FUN_140661f00` passes `unit + 0x1a0`, the character identity's realm)
+    /// Wire: 14 bits.
+    pub realm_id: u16,
+}
+
+impl Wire for RealmNameLookupRequest {
+    const MIN_BITS: usize = 14;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.realm_id as u64, 14, "RealmNameLookupRequest.realm_id")?;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_realm_id = r.read_bits(14)? as u16;
+        Ok(Self { realm_id: f_realm_id })
+    }
+}
+
+impl Message for RealmNameLookupRequest {
+    const OPCODE: u16 = 0x059C;
+    const NAME: &'static str = "RealmNameLookupRequest";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x059D RealmNameLookupResponse (S2C).
+///
+/// Spec: `spec/protocol/0x059D-RealmNameLookupResponse.md` (status derived).
+///
+/// Client functions: read `FUN_14007a6c0`; handler `FUN_1403f3e60`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RealmNameLookupResponse {
+    /// the realm asked for (`+0x00`) `[inferred]`
+    /// Wire: 14 bits.
+    pub realm_id: u16,
+    /// its name (`+0x08`) `[inferred]`
+    /// Wire: a wide string.
+    pub realm_name: WString,
+}
+
+impl Wire for RealmNameLookupResponse {
+    const MIN_BITS: usize = 14 + 8;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.realm_id as u64, 14, "RealmNameLookupResponse.realm_id")?;
+        w.write_wstring(&self.realm_name, "RealmNameLookupResponse.realm_name")?;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_realm_id = r.read_bits(14)? as u16;
+        let f_realm_name = r.read_wstring("RealmNameLookupResponse.realm_name")?;
+        Ok(Self { realm_id: f_realm_id, realm_name: f_realm_name })
+    }
+}
+
+impl Message for RealmNameLookupResponse {
+    const OPCODE: u16 = 0x059D;
+    const NAME: &'static str = "RealmNameLookupResponse";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
 /// 0x059F EldanForgeRequest (C2S).
 ///
 /// Spec: `spec/protocol/0x059F-EldanForgeRequest.md` (status derived).
@@ -7920,10 +8519,10 @@ impl Message for MatchingPenaltyUpdate {
 /// Client functions: read `FUN_140099270`; handler `inline in FUN_1403ec6a0 (world dispatcher case 0x1403efa1f)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PvpDeathmatchPoolUpdate {
-    /// remaining lives for `Team1` (`+0x00`, stored at `DAT_140c65b98 + 0x158`, Lua `tLivesRemaining[1]`)
+    /// remaining lives for `Team1` (`+0x00`, stored at `DAT_140c65b98 + 0x158`, Lua `tLivesRemaining[Team1]`)
     /// Wire: 32 bits.
     pub team1_lives_remaining: u32,
-    /// remaining lives for `Team2` (`+0x04`, stored at `DAT_140c65b98 + 0x15c`, Lua `tLivesRemaining[2]`)
+    /// remaining lives for `Team2` (`+0x04`, stored at `DAT_140c65b98 + 0x15c`, Lua `tLivesRemaining[Team2]`)
     /// Wire: 32 bits.
     pub team2_lives_remaining: u32,
 }
@@ -8215,7 +8814,7 @@ pub struct PvpMatchTeamInfo {
     /// `Team1` and `Team2` names (`+0x00..+0x0f`, loop of 2 `FUN_140336a40` calls; stored at `team[0..1] + 0x00`)
     /// Wire: 2 wide strings.
     pub team_names: [WString; 2],
-    /// `Team1` and `Team2` ratings (`+0x10..+0x17`, read via `FUN_140337160` 8 bytes; stored at `team[0..1] + 0x20`, Lua `tTeams[1..2].nRating`)
+    /// `Team1` and `Team2` ratings (`+0x10..+0x17`, read via `FUN_140337160` 8 bytes; stored at `team[0..1] + 0x20`, Lua `tTeams[0..1].nRating`)
     /// Wire: 2 32-bit values.
     pub team_ratings: [u32; 2],
 }
@@ -8391,7 +8990,7 @@ impl Message for MatchVoteKickFailed {
 pub struct MatchVoteKickBegin {
     /// member `(realm_id, character_id)` who started the vote (`+0x00..+0x0f`; if equal to `playerUnit`, `MatchVoteKickBegin` is suppressed because initiator already voted yes)
     pub initiator: ItemCharacterIdentity,
-    /// member `(realm_id, character_id)` nominated for removal (`+0x10..+0x1f`, stored at `DAT_140c65b98 + 0x138/+0x140` and passed as format `"y"` to `MatchVoteKickBegin`)
+    /// member `(realm_id, character_id)` nominated for removal (`+0x10..+0x1f`, stored at `DAT_140c65b98 + 0x138/+0x140` and passed as format `"y"` to `MatchVoteKickBegin`: `FUN_1404210f0` pushes the `GroupLib.GetGroupMember` table of that member of the primary group, nothing for anyone else)
     pub target: ItemCharacterIdentity,
 }
 
@@ -8424,7 +9023,7 @@ impl Message for MatchVoteKickBegin {
 /// Client functions: read `FUN_14007fcf0`; handler `FUN_1405c1ab0 (world dispatcher case 0x1403efb47)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MatchVoteKickResult {
-    /// `MatchMakingLib.MatchQueueResult` (`+0x00`; codes `20`/`21` format `cooldown_ms` via `0x634f9` `'You must wait $1t until you can initiate another vote kick.'` / `0x66d3a` `'You must wait $1t before you can kick that player.'`, other codes map via `FUN_1405c42c0`)
+    /// `MatchMakingLib.MatchQueueResult` (`+0x00`; codes `20` and `24` format `cooldown_ms` via `0x634f9` `'You must wait $1t until you can initiate another vote kick.'` / `0x66d3a` `'You must wait $1t before you can kick that player.'`, other codes map via `FUN_1405c42c0`)
     /// Wire: 6 bits.
     pub result_code: u8,
     /// remaining vote-kick cooldown in milliseconds when `result_code` is a cooldown code (`+0x04`)
@@ -8654,7 +9253,7 @@ pub struct MatchingAverageWaitTimeUpdate {
     /// `MatchMakingLib.MatchType` (`+0x00`, `0..15`; `FUN_1405c0e00` ignores `>= 16`)
     /// Wire: 5 bits.
     pub match_type: u8,
-    /// average wait time in milliseconds (`+0x04`, stored at `DAT_140c65b98 + match_type * 4 + 0x20`; `FUN_14073a9c0` multiplies by `0.001` to return seconds)
+    /// average wait time in milliseconds (`+0x04`, stored at `+0x48` of the type's queue node, `DAT_140c65b98 + 0x48`, [group-finder.md](../rules/group-finder.md) §1.1; `FUN_14073a9c0` reads it there and multiplies by `0.001` to return seconds). Corrected 2026-12-28: this said `DAT_140c65b98 + match_type * 4 + 0x20`
     /// Wire: 32 bits.
     pub wait_time_ms: u32,
 }
@@ -8828,7 +9427,7 @@ pub struct ReportPlayerSpamOrAbuse {
     /// 64-bit context/chat-line/mail identifier (`+0x20`, `FUN_1400a7160`, `*(report + 0x50)`)
     /// Wire: 64 bits.
     pub context_id: u64,
-    /// 32-bit float computed from `*(report + 0x58)` via `FUN_1401e83a0` (`+0x28`, written via `FUN_14006bd80`)
+    /// when the report was made (`*(report + 0x58)`) in days from now, so negative, via `FUN_1401e83a0`, which the mail, guild and friend dates are read with too (`+0x28`, written via `FUN_14006bd80`)
     /// Wire: 32 bits.
     pub context_timestamp_or_value: f32,
     /// also ignore the player (`+0x2c`, `*(report + 0x64) != 0`, set by `SetPermanentIgnore` `FUN_14073f1c0`; written via `FUN_1400a7250`)
@@ -9172,9 +9771,9 @@ impl Message for InitiatePTRCharacterCopyInWorld {
 /// Client functions: read `FUN_14007c340`; handler `0x1403ef5f6 (inline in FUN_1403ec6a0 -> FUN_1400ea3e0)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PublicEventBombDropped {
-    /// 32-bit ID passed as arg 1 (`'i'`) to `PublicEventBombDropped` (`+0x00`)
+    /// unit ID of who carried it, passed as arg 1 (`'i'`) to `PublicEventBombDropped` (`+0x00`): `Sabotage.lua` takes it as `idCarrier` and looks up the carrier it kept from `PublicEventBombStatus` by it
     /// Wire: 32 bits.
-    pub bomb_or_unit_id: u32,
+    pub carrier_unit_id: u32,
     /// 1-bit boolean passed as arg 2 (`'b'`) to `PublicEventBombDropped` (`+0x04`)
     pub flag: bool,
 }
@@ -9183,15 +9782,15 @@ impl Wire for PublicEventBombDropped {
     const MIN_BITS: usize = 32 + 1;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.put(self.bomb_or_unit_id as u64, 32);
+        w.put(self.carrier_unit_id as u64, 32);
         w.write_bool(self.flag);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_bomb_or_unit_id = r.read_bits(32)? as u32;
+        let f_carrier_unit_id = r.read_bits(32)? as u32;
         let f_flag = r.read_bool()?;
-        Ok(Self { bomb_or_unit_id: f_bomb_or_unit_id, flag: f_flag })
+        Ok(Self { carrier_unit_id: f_carrier_unit_id, flag: f_flag })
     }
 }
 
@@ -9208,32 +9807,32 @@ impl Message for PublicEventBombDropped {
 /// Client functions: read `FUN_14007bb10`; handler `0x1403ef5da (inline in FUN_1403ec6a0 -> 0x1403ef22a -> FUN_1400ea3e0)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PublicEventBombStatus {
-    /// 14-bit ID passed as arg 3 (`'i'`, `[RSP + 0x28]`) to `PublicEventBombStatus` (`+0x00`)
+    /// `PublicEventTeam.tbl` row ID passed as arg 3 (`'i'`, `[RSP + 0x28]`) to `PublicEventBombStatus` (`+0x00`): `Sabotage.lua` takes it as `idTeam` and compares it with its red and blue team IDs
     /// Wire: 14 bits.
-    pub public_event_id: u16,
+    pub team_id: u16,
     /// unit ID passed as arg 2 (`'U'`, `[RSP + 0x20]`) to `PublicEventBombStatus` (`+0x04`)
     /// Wire: 32 bits.
     pub carrier_unit_id: u32,
-    /// status integer passed as arg 1 (`'i'`, `R9D`) to `PublicEventBombStatus` (`+0x08`)
+    /// milliseconds until the bomb goes off, passed as arg 1 (`'i'`, `R9D`) to `PublicEventBombStatus` (`+0x08`): `Sabotage.lua` takes it as `nTimeInMs`
     /// Wire: 32 bits.
-    pub status: u32,
+    pub time_ms: u32,
 }
 
 impl Wire for PublicEventBombStatus {
     const MIN_BITS: usize = 14 + 32 + 32;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.write_uint(self.public_event_id as u64, 14, "PublicEventBombStatus.public_event_id")?;
+        w.write_uint(self.team_id as u64, 14, "PublicEventBombStatus.team_id")?;
         w.put(self.carrier_unit_id as u64, 32);
-        w.put(self.status as u64, 32);
+        w.put(self.time_ms as u64, 32);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_public_event_id = r.read_bits(14)? as u16;
+        let f_team_id = r.read_bits(14)? as u16;
         let f_carrier_unit_id = r.read_bits(32)? as u32;
-        let f_status = r.read_bits(32)? as u32;
-        Ok(Self { public_event_id: f_public_event_id, carrier_unit_id: f_carrier_unit_id, status: f_status })
+        let f_time_ms = r.read_bits(32)? as u32;
+        Ok(Self { team_id: f_team_id, carrier_unit_id: f_carrier_unit_id, time_ms: f_time_ms })
     }
 }
 
@@ -9628,6 +10227,37 @@ impl Message for RealmMessages {
     const OPCODE: u16 = 0x0763;
     const NAME: &'static str = "RealmMessages";
     const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x076F GuildRecruitmentSubscribe (C2S).
+///
+/// Spec: `spec/protocol/0x076F-GuildRecruitmentSubscribe.md` (status derived).
+///
+/// Client functions: write `FUN_14007e610`; sender `FUN_1405847a0, FUN_14075dab0 (GuildLib.RecruitmentSubscribe), FUN_14075db20 (GuildLib.RecruitmentUnsubscribe)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GuildRecruitmentSubscribe {
+    /// `1` to subscribe, `0` to end it (`+0x00`)
+    pub subscribe: bool,
+}
+
+impl Wire for GuildRecruitmentSubscribe {
+    const MIN_BITS: usize = 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_bool(self.subscribe);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_subscribe = r.read_bool()?;
+        Ok(Self { subscribe: f_subscribe })
+    }
+}
+
+impl Message for GuildRecruitmentSubscribe {
+    const OPCODE: u16 = 0x076F;
+    const NAME: &'static str = "GuildRecruitmentSubscribe";
+    const DIRECTION: Direction = Direction::C2s;
 }
 
 /// 0x0770 RedeemCREDD (C2S).
@@ -10726,22 +11356,22 @@ impl Message for WorldSessionResetTrigger {
 /// Client functions: read `FUN_14007ab50`; handler `FUN_1403f4200 (world dispatcher case 0x1403f0bb9)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapTrackedUnitDisable {
-    /// world unit ID to stop tracking (`+0x00`, erased from `world + 0x7f30` and passed to `MapTrackedUnitDisable`)
+    /// `TrackingSlot.tbl` row ID to stop tracking (`+0x00`, erased from `world + 0x7f30` and passed to `MapTrackedUnitDisable`)
     /// Wire: 32 bits.
-    pub unit_id: u32,
+    pub tracking_slot_id: u32,
 }
 
 impl Wire for MapTrackedUnitDisable {
     const MIN_BITS: usize = 32;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.put(self.unit_id as u64, 32);
+        w.put(self.tracking_slot_id as u64, 32);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_unit_id = r.read_bits(32)? as u32;
-        Ok(Self { unit_id: f_unit_id })
+        let f_tracking_slot_id = r.read_bits(32)? as u32;
+        Ok(Self { tracking_slot_id: f_tracking_slot_id })
     }
 }
 
@@ -10758,9 +11388,9 @@ impl Message for MapTrackedUnitDisable {
 /// Client functions: read `FUN_1400a6c10`; handler `FUN_1403f4170 (world dispatcher case 0x1403f0ba7)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapTrackedUnitUpdate {
-    /// tracked world unit ID (`+0x00`, key in `world + 0x7f30`)
+    /// `TrackingSlot.tbl` row ID (`+0x00`, key in `world + 0x7f30`), which supplies `label` and `iconPath` in `GetMapTrackedUnitData` (`FUN_140511c80`)
     /// Wire: 32 bits.
-    pub unit_id: u32,
+    pub tracking_slot_id: u32,
     /// world X coordinate (`+0x04`, `FUN_14006c1c0`)
     /// Wire: 32 bits.
     pub pos_x: f32,
@@ -10770,30 +11400,30 @@ pub struct MapTrackedUnitUpdate {
     /// world Z coordinate (`+0x0c`, `FUN_14006c1c0`)
     /// Wire: 32 bits.
     pub pos_z: f32,
-    /// `TrackingSlot.tbl` row ID (`+0x10`, `maxid = 12`; supplies `label` and `iconPath` in `FUN_140511c80`)
+    /// `World.tbl` row ID (`+0x10`), the value `world + 0x7f30` keeps for the slot `[inferred]`
     /// Wire: 15 bits.
-    pub tracking_slot_id: u16,
+    pub world_id: u16,
 }
 
 impl Wire for MapTrackedUnitUpdate {
     const MIN_BITS: usize = 32 + 32 + 32 + 32 + 15;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.put(self.unit_id as u64, 32);
+        w.put(self.tracking_slot_id as u64, 32);
         w.write_f32(self.pos_x);
         w.write_f32(self.pos_y);
         w.write_f32(self.pos_z);
-        w.write_uint(self.tracking_slot_id as u64, 15, "MapTrackedUnitUpdate.tracking_slot_id")?;
+        w.write_uint(self.world_id as u64, 15, "MapTrackedUnitUpdate.world_id")?;
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_unit_id = r.read_bits(32)? as u32;
+        let f_tracking_slot_id = r.read_bits(32)? as u32;
         let f_pos_x = r.read_f32()?;
         let f_pos_y = r.read_f32()?;
         let f_pos_z = r.read_f32()?;
-        let f_tracking_slot_id = r.read_bits(15)? as u16;
-        Ok(Self { unit_id: f_unit_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, tracking_slot_id: f_tracking_slot_id })
+        let f_world_id = r.read_bits(15)? as u16;
+        Ok(Self { tracking_slot_id: f_tracking_slot_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, world_id: f_world_id })
     }
 }
 
@@ -11487,44 +12117,44 @@ impl Message for UnitHealthFloor {
     const DIRECTION: Direction = Direction::S2c;
 }
 
-/// 0x094F SpellCastWithServiceToken (C2S).
+/// 0x094F WarPartyUseBossToken (C2S).
 ///
-/// Spec: `spec/protocol/0x094F-SpellCastWithServiceToken.md` (status derived).
+/// Spec: `spec/protocol/0x094F-WarPartyUseBossToken.md` (status derived).
 ///
-/// Client functions: write `FUN_140091a80`; sender `FUN_1403991b0`.
+/// Client functions: write `FUN_140091a80`; sender `FUN_1403991b0 (from FUN_140399d40, Game.Guild:UseBossToken FUN_140699d40)`.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct SpellCastWithServiceToken {
-    /// 14-bit `realm_id` + 64-bit `character_id` (`+0x00..+0x0f`, `FUN_140085170`)
-    pub character: ItemCharacterIdentity,
-    /// `Spell4.tbl` ID (`+0x10`, `0x12` bits)
+pub struct WarPartyUseBossToken {
+    /// the client's realm id and the id of the first War Party (type 3) of the guild list (`+0x00..+0x0f`, `FUN_140085170`)
+    pub guild: GuildIdentity,
+    /// the token's `Item2.tbl` ID (`+0x10`, `0x12` bits)
     /// Wire: 18 bits.
-    pub spell_id: u32,
-    /// 32-bit target unit or cast parameter (`+0x14`)
+    pub item_id: u32,
+    /// the id of the cast the client has begun (`cast + 0x60`, `+0x14`), as in [0x0943](0x0943-ItemUseRequest.md)
     /// Wire: 32 bits.
-    pub target_or_context_id: u32,
+    pub client_cast_id: u32,
 }
 
-impl Wire for SpellCastWithServiceToken {
-    const MIN_BITS: usize = <ItemCharacterIdentity as Wire>::MIN_BITS + 18 + 32;
+impl Wire for WarPartyUseBossToken {
+    const MIN_BITS: usize = <GuildIdentity as Wire>::MIN_BITS + 18 + 32;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        self.character.encode(w)?;
-        w.write_uint(self.spell_id as u64, 18, "SpellCastWithServiceToken.spell_id")?;
-        w.put(self.target_or_context_id as u64, 32);
+        self.guild.encode(w)?;
+        w.write_uint(self.item_id as u64, 18, "WarPartyUseBossToken.item_id")?;
+        w.put(self.client_cast_id as u64, 32);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_character = ItemCharacterIdentity::decode(r)?;
-        let f_spell_id = r.read_bits(18)? as u32;
-        let f_target_or_context_id = r.read_bits(32)? as u32;
-        Ok(Self { character: f_character, spell_id: f_spell_id, target_or_context_id: f_target_or_context_id })
+        let f_guild = GuildIdentity::decode(r)?;
+        let f_item_id = r.read_bits(18)? as u32;
+        let f_client_cast_id = r.read_bits(32)? as u32;
+        Ok(Self { guild: f_guild, item_id: f_item_id, client_cast_id: f_client_cast_id })
     }
 }
 
-impl Message for SpellCastWithServiceToken {
+impl Message for WarPartyUseBossToken {
     const OPCODE: u16 = 0x094F;
-    const NAME: &'static str = "SpellCastWithServiceToken";
+    const NAME: &'static str = "WarPartyUseBossToken";
     const DIRECTION: Direction = Direction::C2s;
 }
 
@@ -11782,36 +12412,36 @@ impl Message for WhoResponse {
 /// Client functions: read `FUN_1400a4f60`; handler `FUN_1404b4400 (world dispatcher case 0x1403f0b98)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ZoneMapUpdateHexGroup {
-    /// 14-bit key in `DAT_140c659e8 + 0x08` (`+0x00`)
+    /// `MapZoneHexGroup.tbl` ID (`+0x00`, key in `DAT_140c659e8 + 0x08`; `maxid = 1712`; `HexGroups:GetId`) ``
     /// Wire: 14 bits.
-    pub overlay_id: u16,
-    /// `MapZoneHexGroup.tbl` ID (`+0x04`, `maxid = 1712`)
+    pub hex_group_id: u16,
+    /// `LocalizedText.tbl` ID of the area's tooltip (`+0x04`; `HexGroups:GetTooltip`) `[inferred]`
     /// Wire: 21 bits.
-    pub hex_group_id: u32,
-    /// 32-bit display attribute stored at `entry + 0x08` (`+0x08`)
+    pub tooltip_text_id: u32,
+    /// the area's colour, stored at `entry + 0x08` (`+0x08`; `HexGroups:GetColor`): `0` red, `1` blue, `2` grey, `3` teal, else the client's default `[inferred]`
     /// Wire: 32 bits.
-    pub style_or_color: u32,
-    /// `1` = insert/replace entry in `DAT_140c659e8`; `0` = remove existing entry (`+0x0c`)
-    pub active: bool,
+    pub color: u32,
+    /// `1` = insert/replace entry in `DAT_140c659e8`; `0` = remove existing entry (`+0x0c`; `HexGroups:IsVisible`)
+    pub visible: bool,
 }
 
 impl Wire for ZoneMapUpdateHexGroup {
     const MIN_BITS: usize = 14 + 21 + 32 + 1;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.write_uint(self.overlay_id as u64, 14, "ZoneMapUpdateHexGroup.overlay_id")?;
-        w.write_uint(self.hex_group_id as u64, 21, "ZoneMapUpdateHexGroup.hex_group_id")?;
-        w.put(self.style_or_color as u64, 32);
-        w.write_bool(self.active);
+        w.write_uint(self.hex_group_id as u64, 14, "ZoneMapUpdateHexGroup.hex_group_id")?;
+        w.write_uint(self.tooltip_text_id as u64, 21, "ZoneMapUpdateHexGroup.tooltip_text_id")?;
+        w.put(self.color as u64, 32);
+        w.write_bool(self.visible);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_overlay_id = r.read_bits(14)? as u16;
-        let f_hex_group_id = r.read_bits(21)? as u32;
-        let f_style_or_color = r.read_bits(32)? as u32;
-        let f_active = r.read_bool()?;
-        Ok(Self { overlay_id: f_overlay_id, hex_group_id: f_hex_group_id, style_or_color: f_style_or_color, active: f_active })
+        let f_hex_group_id = r.read_bits(14)? as u16;
+        let f_tooltip_text_id = r.read_bits(21)? as u32;
+        let f_color = r.read_bits(32)? as u32;
+        let f_visible = r.read_bool()?;
+        Ok(Self { hex_group_id: f_hex_group_id, tooltip_text_id: f_tooltip_text_id, color: f_color, visible: f_visible })
     }
 }
 
@@ -12029,6 +12659,43 @@ impl Wire for AccountItemCooldownUpdate {
 impl Message for AccountItemCooldownUpdate {
     const OPCODE: u16 = 0x0974;
     const NAME: &'static str = "AccountItemCooldownUpdate";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x0978 CREDDOperationHistoryResults (S2C).
+///
+/// Spec: `spec/protocol/0x0978-CREDDOperationHistoryResults.md` (status derived).
+///
+/// Client functions: read `FUN_1400a0160`; handler `FUN_140005350 -> FUN_14042c760`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CREDDOperationHistoryResults {
+    /// `*(+0x08)`, 0x40 bytes each (`FUN_1400a00b0`)
+    /// Wire: a 32-bit count (`count`), then the elements.
+    pub entries: Vec<CREDDHistoryEntry>,
+}
+
+impl Wire for CREDDOperationHistoryResults {
+    const MIN_BITS: usize = 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_count(self.entries.len(), 32, "CREDDOperationHistoryResults.count")?;
+        for e in self.entries.iter() {
+            (*e).encode(w)?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let n_count = r.read_count(32, <CREDDHistoryEntry as Wire>::MIN_BITS, "CREDDOperationHistoryResults.count")?;
+        let mut f_entries = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_entries.push(CREDDHistoryEntry::decode(r)?); }
+        Ok(Self { entries: f_entries })
+    }
+}
+
+impl Message for CREDDOperationHistoryResults {
+    const OPCODE: u16 = 0x0978;
+    const NAME: &'static str = "CREDDOperationHistoryResults";
     const DIRECTION: Direction = Direction::S2c;
 }
 

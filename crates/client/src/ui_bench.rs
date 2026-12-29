@@ -60,6 +60,36 @@ struct Bench {
 }
 
 impl Bench {
+    /// The stock addons with a level 1 player in Eastern, and nobody else.
+    fn new(fs: &Arc<FileSystem>) -> Bench {
+        let game = GameState::new(Some(fs), GameTablesLoad::new(Some(Arc::clone(fs))).take());
+        game.info.world_id.set(51);
+        game.units.set_current_world(51);
+        game.info.loaded.set(true);
+        let player = UnitState {
+            kind: 20,
+            name: "Offline Player".into(),
+            level: 1,
+            scaled_level: 1,
+            faction: 167,
+            initial_faction: 167,
+            ..Default::default()
+        };
+        game.units.insert(OFFLINE_PLAYER, player);
+        game.units.set_player(Some(OFFLINE_PLAYER));
+        // PathTracker fails without one (see `main.rs`).
+        game.units.apply(&AnyMessage::PathInitialization(PathInitialization {
+            active_path: 0,
+            path_xp: [0; 4],
+            unlocked_paths: 1,
+            last_change_days: 0.0,
+        }));
+        let mut lua = LuaHost::new(Some(Arc::clone(fs)), |line| log::info!("{line}"));
+        lua.enter_world(Rc::clone(&game.units), Rc::clone(&game.info), Rc::clone(&game.items), |line| log::info!("{line}"));
+
+        Bench { game, lua, places: Vec::new(), frame_no: 0 }
+    }
+
     /// `n` frames, 60 a second, and how long each took.
     fn frames(&mut self, n: u32) -> Vec<Duration> {
         (0..n)
@@ -120,38 +150,15 @@ fn summary(what: &str, mut frames: Vec<Duration>) {
 }
 
 pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
+    // The stock addons alone, and nothing of the made-up session saved.
+    crate::user_data::only_a_given_folder();
     let number = |i: usize| args.get(i).and_then(|a| a.parse::<u32>().ok());
     let Some(count) = number(0) else { anyhow::bail!("usage: --ui-bench <units> [<frames>] [<Creature2 id>,...]") };
     let frames = number(1).unwrap_or(600);
     let creatures: Vec<u32> = args.get(2).map_or_else(Vec::new, |a| a.split(',').filter_map(|c| c.parse().ok()).collect());
     let creatures = if creatures.is_empty() { CREATURES.to_vec() } else { creatures };
 
-    let game = GameState::new(Some(&fs), GameTablesLoad::new(Some(Arc::clone(&fs))).take());
-    game.info.world_id.set(51);
-    game.units.set_current_world(51);
-    game.info.loaded.set(true);
-    let player = UnitState {
-        kind: 20,
-        name: "Offline Player".into(),
-        level: 1,
-        scaled_level: 1,
-        faction: 167,
-        initial_faction: 167,
-        ..Default::default()
-    };
-    game.units.insert(OFFLINE_PLAYER, player);
-    game.units.set_player(Some(OFFLINE_PLAYER));
-    // PathTracker fails without one (see `main.rs`).
-    game.units.apply(&AnyMessage::PathInitialization(PathInitialization {
-        active_path: 0,
-        path_xp: [0; 4],
-        unlocked_paths: 1,
-        last_change_days: 0.0,
-    }));
-    let mut lua = LuaHost::new(Some(Arc::clone(&fs)), |line| log::info!("{line}"));
-    lua.enter_world(Rc::clone(&game.units), Rc::clone(&game.info), Rc::clone(&game.items), |line| log::info!("{line}"));
-
-    let mut bench = Bench { game, lua, places: Vec::new(), frame_no: 0 };
+    let mut bench = Bench::new(&fs);
     bench.frames(240);
     summary("no units", bench.frames(frames));
     for i in 0..count {
@@ -166,4 +173,125 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     );
     println!("{shown}, {} quads", bench.lua.with_draw_data(|list, _| list.quads.len()));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use openstar_protocol::wire::*;
+
+    use super::*;
+
+    /// The stock addons take what the server says of hazards, the maps, friends, speech, titles and `/who`, without a Lua
+    /// error. Needs game data: `OPENSTAR_DATA_PATH=<Patch> cargo test -p openstar-client -- --ignored stock_addons_take`.
+    #[test]
+    #[ignore]
+    fn stock_addons_take_the_messages_about_the_world_and_friends() {
+        let fs = FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap();
+        let mut b = Bench::new(&Arc::new(fs));
+        b.frames(120);
+        let errors = |b: &Bench| b.lua.addon_errors();
+        let before = errors(&b);
+        b.game.units.entered_world();
+        b.register(0, CREATURES[0]);
+        b.frames(10);
+        // The server sends the friends at login, before any window opens.
+        b.game.units.apply(&FriendshipSnapshot::default().into());
+        b.frames(3);
+        // Every window that listens is open, as their handlers do little otherwise.
+        let open = b.lua.debug_eval(
+            "Event_FireGenericEvent('ToggleZoneMap') Event_FireGenericEvent('ToggleSocialWindow') return 'open'",
+        );
+        assert_eq!(open, r#"String("open")"#);
+        b.frames(30);
+
+        let friend = ItemCharacterIdentity { realm_id: 1, character_id: 9 };
+        let entry = |hazard_id| HazardStateEntry {
+            hazard_id,
+            meter_value: 5.0,
+            meter_max: 100.0,
+            has_minimap_unit: true,
+            minimap_unit_id: 1000,
+            ..Default::default()
+        };
+        let said = |text_id| LocalizedMessage { text_id, ..Default::default() };
+        let player = WhoResponseEntry {
+            name: "Ana Bee".into(),
+            level: 9,
+            race_id: 1,
+            class_id: 1,
+            path_id: 2,
+            world_zone_id: 16,
+            ..Default::default()
+        };
+        let messages: Vec<AnyMessage> = vec![
+            HazardStateUpdate { entries: (1..=20).map(entry).collect() }.into(),
+            HazardNotify { hazard_id: 1, action: 0 }.into(),
+            HazardNotify { hazard_id: 2, action: 0 }.into(),
+            HazardNotify { hazard_id: 1, action: 2 }.into(),
+            HazardNotify { hazard_id: 1, action: 1 }.into(),
+            MapTrackedUnitUpdate { tracking_slot_id: 117, pos_x: 1.0, pos_y: 2.0, pos_z: 3.0, world_id: 51 }.into(),
+            MapTrackedUnitDisable { tracking_slot_id: 117 }.into(),
+            ZoneMapUpdateHexGroup { hex_group_id: 2, tooltip_text_id: 41909, color: 1, visible: true }.into(),
+            FriendshipAdded {
+                entry: CharacterFriendEntry { friendship_uuid: 7, character: friend.clone(), ..Default::default() },
+            }
+            .into(),
+            CharacterInfoReply {
+                character: ChatCharacterIdentity { realm_id: 1, character_id: 9 },
+                name: "Ana Bee".encode_utf16().collect(),
+                has_class_info: true,
+                class_id: 1,
+                level: 9,
+                ..Default::default()
+            }
+            .into(),
+            RealmNameLookupResponse { realm_id: 1, realm_name: "Entity".into() }.into(),
+            FriendshipLocationsResponse { friendship_uuids: vec![7], world_zone_ids: vec![16] }.into(),
+            UnitSay { message: said(41909), unit_id: 1000, as_emote: false, bubble_only: false, bubble_range: 0.0 }.into(),
+            StoryPanelById { message: said(1) }.into(),
+            StoryPanelText { message: said(41912), sound_event_id: 0, window_type: 6, duration_ms: 3000, style: 0 }.into(),
+            CountdownTimer { active: true, reason_or_value: 0 }.into(),
+            CharacterTitleChange { title_id: 1, alt_alert_text: false, revoked: false }.into(),
+            PrerequisiteFailure { prerequisite_id: 1, prerequisite_type_id: 1, wrapper_text_id: 0 }.into(),
+            PlayedTimeResponse { creation_filetime: 1 << 57, session_seconds: 1, total_seconds: 2, level_seconds: 3 }.into(),
+            WhoResponse { results: vec![player], result: 0 }.into(),
+        ];
+        // A group with someone of the player's realm, which the player leaves: a suggested friend.
+        b.game.units.update(OFFLINE_PLAYER, |u| u.character = Some((1, 1)));
+        let me = CharacterIdentity { realm_id: 1, character_id: 1 };
+        let member = |character_id, name: &str| GroupMember {
+            identity: CharacterIdentity { character_id, ..me.clone() },
+            info: GroupMemberInfo { name: name.into(), class_id: 1, level: 9, ..Default::default() },
+            ..Default::default()
+        };
+        let members = vec![member(1, "Offline Player"), member(5, "Cy Dee")];
+        let group = GroupInfo { group_id: 7, flags: 1, max_size: 5, members, leader: me.clone(), ..Default::default() };
+        let parted = [
+            GroupJoined { self_identity: me, group }.into(),
+            GroupLeft { group_id: 7, reason: 3 }.into(),
+        ];
+        // The friends list's tab of them, while they come in.
+        let tab = b.lua.debug_eval("Apollo.GetAddon('FriendsList'):DrawList(4) return 'drawn'");
+        assert_eq!(tab, r#"String("drawn")"#);
+        for m in messages.into_iter().chain(parted) {
+            assert!(b.game.units.apply(&m), "{m:?}");
+            b.frames(3);
+            let new: Vec<String> = errors(&b).into_iter().filter(|e| !before.contains(e)).collect();
+            assert!(new.is_empty(), "after {m:?}: {new:?}");
+        }
+        b.frames(120);
+        let new: Vec<String> = errors(&b).into_iter().filter(|e| !before.contains(e)).collect();
+        assert!(new.is_empty(), "{new:?}");
+        // What the windows made of it.
+        let shown = b.lua.debug_eval(
+            "local hazards, who = Apollo.GetAddon('Hazards'), Apollo.GetAddon('Who') \
+             return tostring(hazards.tHazardWnds[1] == nil and hazards.tHazardWnds[2] ~= nil) .. ' ' .. \
+                 #who.tSearchResultsPlayers .. ' ' .. require('FriendshipLib').GetList()[1].strCharacterName .. ' ' .. \
+                 Apollo.GetAddon('FriendsList').tWndRefs.wndListContainer:GetChildren()[1]:FindChild('Name'):GetText()",
+        );
+        assert_eq!(shown, r#"String("true 1 Ana Bee Cy Dee")"#);
+        // The unit that spoke keeps its nameplate: no bubble is drawn in its place.
+        let plate = b.lua.debug_eval("return Apollo.GetAddon('Nameplates').arUnit2Nameplate[1000].bSpeechBubble");
+        assert!(matches!(plate.as_str(), "Nil" | "Boolean(false)"), "{plate}");
+    }
 }

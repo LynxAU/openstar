@@ -30,7 +30,7 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; neste
 
 ## Behaviour
 
-- `FUN_1406027e0` removes `member` from the primary or secondary group roster; on the primary group (`mgr + 0x40`), it updates the recent-group social list (`FUN_1405e2530`) if `member.realm_id` matches the local realm and fires Apollo event `Group_Remove(strName, eReason)` (`"Si"`) `[code]`.
+- `FUN_1406027e0` removes `member` from the primary or secondary group roster; on the primary group (`mgr + 0x40`), it suggests the member as a friend (`FUN_1405e2530`: `FriendshipSuggestedAdd` or `FriendshipSuggestedUpdate`) if `member.realm_id` matches the local realm, and fires Apollo event `Group_Remove(strName, eReason)` (`"Si"`) `[code]`.
 
 ## Evidence
 

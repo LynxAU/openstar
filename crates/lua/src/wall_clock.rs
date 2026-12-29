@@ -40,6 +40,10 @@ pub trait WallClock: std::fmt::Debug {
     fn utc_now(&self) -> u64;
     /// `GetTimeFormatW(locale, 0, time, NULL, ...)`, `None` when it fails.
     fn format_time(&self, time: &CivilTime) -> Option<String>;
+    /// `GetDateFormatW(locale, 0, time, NULL, ...)`, `None` when it fails or the host has no such thing.
+    fn format_date(&self, _time: &CivilTime) -> Option<String> {
+        None
+    }
 }
 
 /// `FileTimeToSystemTime`: `None` for a time with the top bit set, which it refuses.
@@ -79,8 +83,8 @@ pub fn civil_from_filetime(ft: u64) -> Option<CivilTime> {
 /// A `Time` (`FUN_140184510`): a `FILETIME`. `__eq` / `__lt` (`FUN_140184850` / `FUN_1401848d0`) compare it as an
 /// unsigned number; `__tostring` (`FUN_1401846b0`) is the local date and time in the user's locale
 /// (`FileTimeToLocalFileTime`, `GetDateFormatW` + " " + `GetTimeFormatW`).
-/// **PROVISIONAL:** the string is the UTC time, the date as `M/D/YYYY` (the en-US short date) and the time through
-/// the host's [`WallClock::format_time`] (`H:MM:SS` without a clock); the host's time zone is not applied.
+/// **PROVISIONAL:** the date is `M/D/YYYY` (the en-US short date) whatever the locale; the time goes through the host's
+/// [`WallClock::format_time`] (`H:MM:SS` in UTC without a clock).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LuaTime(pub u64);
 
@@ -99,19 +103,54 @@ impl mlua::UserData for LuaTime {
             Ok(matches!((time_of(&a), time_of(&b)), (Some(a), Some(b)) if a < b))
         });
         m.add_meta_method(mlua::MetaMethod::ToString, |lua, this, ()| {
-            let Some(t) = civil_from_filetime(this.0) else {
-                return Err(mlua::Error::runtime("Could not convert time to a SDateTime"));
-            };
             let clock = crate::unit::units(lua).and_then(|u| u.wall_clock.borrow().clone());
-            let time = clock.and_then(|c| c.format_time(&t)).unwrap_or_else(|| {
-                format!("{}:{:02}:{:02}", t.hour, t.minute, t.second)
-            });
-            Ok(format!("{}/{}/{} {time}", t.month, t.day, t.year))
+            let clock = clock.as_ref().map(|c| &**c as &dyn WallClock);
+            date_time_text(clock, this.0)
+                .ok_or_else(|| mlua::Error::runtime("Could not convert time to a SDateTime"))
         });
     }
 }
 
+/// The days from 1601-01-01 to a date of the proleptic Gregorian calendar.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 584_694
+}
+
+/// What `FileTimeToLocalFileTime` adds, in minutes: the clock's local time less its UTC one, now. 0 for a clock that has no
+/// local time.
+fn local_offset_minutes(clock: &dyn WallClock) -> i64 {
+    let l = clock.local_now();
+    if l.month == 0 {
+        return 0;
+    }
+    let local = days_from_civil(l.year.into(), l.month.into(), l.day.into()) * 1440
+        + i64::from(l.hour) * 60
+        + i64::from(l.minute);
+    // The two are read one after the other: a minute may pass between, and offsets are quarters of an hour.
+    let off = local - (clock.utc_now() / 600_000_000) as i64;
+    (off as f64 / 15.0).round() as i64 * 15
+}
+
+/// A `FILETIME` as [`LuaTime`] prints it (`FUN_14034bfc0` after `FileTimeToLocalFileTime`), `None` for one that is no date.
+fn date_time_text(clock: Option<&dyn WallClock>, ft: u64) -> Option<String> {
+    let offset = clock.map_or(0, local_offset_minutes);
+    let t = civil_from_filetime(ft.checked_add_signed(offset * 600_000_000)?)?;
+    let time = clock.and_then(|c| c.format_time(&t));
+    let time = time.unwrap_or_else(|| format!("{}:{:02}:{:02}", t.hour, t.minute, t.second));
+    Some(format!("{}/{}/{} {time}", t.month, t.day, t.year))
+}
+
 impl crate::unit::Units {
+    /// A `FILETIME` as text ([`LuaTime`]), by the store's wall clock.
+    pub(crate) fn date_time_text(&self, ft: u64) -> Option<String> {
+        let clock = self.wall_clock.borrow().clone();
+        date_time_text(clock.as_ref().map(|c| &**c as &dyn WallClock), ft)
+    }
+
     /// Gives the store the host's wall clock, which the path manager's last change (0x06BC, `mgr + 0x30`) is
     /// timed by. Shared across threads, as the store is built on a loading thread.
     pub fn set_wall_clock(&self, clock: std::sync::Arc<dyn WallClock + Send + Sync>) {
@@ -168,4 +207,44 @@ pub(crate) fn add_time_natives(lua: &Lua, t: &Table, info: std::rc::Rc<crate::Ga
         })?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Clock {
+        local: CivilTime,
+        utc: u64,
+    }
+
+    impl WallClock for Clock {
+        fn local_now(&self) -> CivilTime {
+            self.local
+        }
+        fn utc_now(&self) -> u64 {
+            self.utc
+        }
+        fn format_time(&self, _: &CivilTime) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_time_is_printed_in_the_clock_s_zone() {
+        // 2024-02-29 13:05:09 UTC.
+        let utc = 133_536_855_092_500_000;
+        // 2016-01-05 10:00:00 UTC.
+        let date = 130_964_616_000_000_000;
+        let shown = |local| date_time_text(Some(&Clock { local, utc }), date).unwrap();
+        let at = |month, day, hour, minute| CivilTime { year: 2024, month, day, hour, minute, ..CivilTime::default() };
+        assert_eq!(shown(at(2, 29, 8, 5)), "1/5/2016 5:00:00");
+        // India, and an island where it is tomorrow; the local time was read a minute after.
+        assert_eq!(shown(at(2, 29, 18, 35)), "1/5/2016 15:30:00");
+        assert_eq!(shown(at(3, 1, 3, 6)), "1/6/2016 0:00:00");
+        // No zone without a local time or a clock.
+        assert_eq!(shown(CivilTime::default()), "1/5/2016 10:00:00");
+        assert_eq!(date_time_text(None, date).unwrap(), "1/5/2016 10:00:00");
+    }
 }

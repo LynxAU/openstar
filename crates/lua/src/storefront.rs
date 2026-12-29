@@ -2,8 +2,8 @@
 //! state (`spec/protocol/_STORE.md`). The store's own environment has more of it ([`crate::store_ui`]).
 //!
 //! The store manager (`DAT_140c65908`) resolves its links (`FUN_14044d450`: every `StoreLink.tbl` row to a live
-//! category or offer) only when the catalog has arrived, after 0x0987 StoreCatalogReady. Openstar keeps the
-//! catalog's header (0x0988: categories, currency, packages) but not its offers (0x098B), and resolves no link.
+//! category or offer) only when the catalog has arrived, after 0x0987 StoreCatalogReady. The catalog is its header
+//! (0x0988: categories, currency, packages) and the offers that follow it (0x098B, [`crate::store_offers`]).
 //!
 //! The manager's ready flag (`+0x04`, `StorefrontLib.IsStoreReady`, `FUN_1404eadb0`) is set by 0x0987
 //! StoreCatalogReady (`spec/protocol/0x0987-StoreCatalogReady.md`), which also clears the dirty flag (`+0x00`) and
@@ -17,8 +17,9 @@
 //! the store for `Signature` (-1): `FUN_1403fa490` switches to the store UI (its own Lua state at `world + 0x7fe0`,
 //! running `ProtectedAddons/Storefront`), fires `OpenStore` there and logs the opening (`FUN_140400a20`), then
 //! `OpenSignature` fires there too. Any other link opens only once the catalog has resolved it (`FUN_14044fac0`,
-//! then `FUN_1403fa580`), which none is here, so it does nothing. The opening is a request to the host
-//! ([`Units::take_store_requests`]) and no event reaches the in-game addons.
+//! then `FUN_1403fa580`): after `OpenStore`, `OpenStoreLinkCategory(nCategoryId)` or `OpenStoreLinkSingle(nOfferGroupId,
+//! nVariant)`, the variant from 1. The opening is a request to the host ([`Units::take_store_requests`]) and no event
+//! reaches the in-game addons.
 //!
 //! **Banners**: the manager's banner list (`+0x178`) is filled only from the optional HTTP `data.json` the client
 //! may fetch (`FUN_14044e4b0`, `spec/protocol/_STORE.md`), which Openstar does not fetch, so the list is empty.
@@ -31,7 +32,7 @@
 //!   would leave the current UI (`FUN_1403fa490(world, 0)`), fire `OpenStoreFromBanner(id)` and open the banner's
 //!   store link; with the empty list it never does. Returns nothing.
 //!
-//! Not yet: the offers, the links they resolve, and purchases.
+//! `StoreBannersReady` (`FUN_14044f710`, in both environments) fires once a `data.json` was read, so it never does here.
 
 use std::cell::Cell;
 
@@ -39,7 +40,9 @@ use mlua::{Lua, Table, Value};
 use openstar_wire::AnyMessage;
 
 use crate::module::ApiModule;
+use crate::store_offers::LinkTarget;
 use crate::store_ui::StoreRequest;
+use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
 
 /// The store manager's flags (`DAT_140c65908`).
@@ -56,9 +59,24 @@ impl Units {
     pub(crate) fn apply_storefront(&self, msg: &AnyMessage) -> bool {
         match msg {
             // FUN_14044c170: a new catalog replaces the old one, which its offers and 0x0987 then complete.
-            AnyMessage::StoreCatalogHeader(m) => *self.store_catalog.borrow_mut() = m.clone(),
+            AnyMessage::StoreCatalogHeader(m) => {
+                *self.store_catalog.borrow_mut() = m.clone();
+                self.begin_store_offers();
+            }
+            AnyMessage::StoreCatalogOffers(m) => self.add_store_offers(&m.groups),
+            AnyMessage::StorePurchaseOfferResult(m) => self.store_purchase_result(m.success, m.error_code),
+            AnyMessage::StoreGiftOfferResult(m) => self.store_purchase_result(m.success, m.error_code),
+            AnyMessage::StorePurchaseHistory(m) => self.store_history(&m.entries),
+            AnyMessage::StorePurchaseVirtualCurrencyPackageResult(m) => self.store_order_quote(m),
+            // FUN_14044cdf0.
+            AnyMessage::StoreCompleteOrderVirtualCurrencyPackageResult(m) => self.fire(
+                "StoreCompleteOrderVirtualCurrencyPackageResult",
+                vec![EventArg::Bool(m.success != 0), EventArg::Int(m.error_code.into())],
+            ),
+            AnyMessage::AccountOperationResults(m) => self.account_operation_results(m.operation_type, m.result_code),
             AnyMessage::StoreError(m) => crate::store_ui::store_error(self, m.error_code),
             AnyMessage::StoreCatalogReady(_) => {
+                self.finish_store_offers();
                 self.store.set(StoreFlags { dirty: false, ready: true });
                 self.fire("StoreCatalogReady", vec![]);
                 self.fire("StoreLinksRefresh", vec![]);
@@ -76,11 +94,20 @@ impl Units {
 impl Units {
     /// `FUN_1403fa610`: what `StorefrontLib.OpenLink(link)` opens. `Signature` (-1) always opens the store
     /// (`FUN_1403fa490`); any other link only once the catalog has resolved it (`FUN_14044fac0` over the manager's
-    /// `+0x78` list), which none is here, so it does nothing.
+    /// `+0x78` list).
     pub fn open_store_link(&self, link: i32) {
-        if link == SIGNATURE_LINK {
-            self.request_store(StoreRequest::OpenSignature);
-        }
+        let request = match self.store_link(link) {
+            _ if link == SIGNATURE_LINK => StoreRequest::OpenSignature,
+            Some(LinkTarget::Category(id)) => StoreRequest::OpenCategory(id),
+            Some(LinkTarget::Offer(group, variant)) => StoreRequest::OpenOffer(group, variant as u32 + 1),
+            None => return,
+        };
+        self.request_store(request);
+    }
+
+    /// `StorefrontLib.IsLinkValid(link)` (`FUN_1404f1560`).
+    pub fn store_link_valid(&self, link: i32) -> bool {
+        link == SIGNATURE_LINK || self.store_link(link).is_some()
     }
 }
 
@@ -106,8 +133,13 @@ impl ApiModule for StorefrontLib {
     fn build(&self, lua: &Lua) -> mlua::Result<Table> {
         let t = lua.create_table()?;
         // `FUN_1404f1560`: -1 (`Signature`) is valid (`0x1404f15da`); any other link is valid once the catalog
-        // resolved it (`FUN_14044fac0`, a category or offer at `+0x0c` / `+0x18`), which without a catalog it never is.
-        t.set("IsLinkValid", lua.create_function(|_, link: i32| Ok(link == SIGNATURE_LINK))?)?;
+        // resolved it (`FUN_14044fac0`, a category or offer at `+0x0c` / `+0x18`).
+        t.set(
+            "IsLinkValid",
+            lua.create_function(|lua, link: i32| {
+                Ok(units(lua).map_or(link == SIGNATURE_LINK, |u| u.store_link_valid(link)))
+            })?,
+        )?;
         // `FUN_1404eadb0`: the manager's ready flag (`+0x04`).
         t.set("IsStoreReady", lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.store.get().ready)))?)?;
         // FUN_1404f16c0: in the world only, the link (a number floored, 0 when nil, `FUN_1400f26a0`) goes to

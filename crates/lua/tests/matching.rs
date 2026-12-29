@@ -60,9 +60,9 @@ fn a_match_runs_its_course() {
     units.apply(&AnyMessage::MatchEntered(MatchEntered { game_map_id: 12 }));
     assert_eq!(log(&rt), r#"String("MatchJoined MatchEntered")"#);
     assert_eq!(eval(&rt, FLAGS), "Boolean(true) Boolean(false)");
-    // Map 12 has no `MatchingGameMap` row here, so there is no entry; the PvP match state is not built and raises.
+    // Map 12 has no `MatchingGameMap` row here, so there is no entry and no PvP state.
     assert_eq!(eval(&rt, "return MatchingGameLib.GetQueueEntry()"), "Nil");
-    assert!(rt.eval("t", "return MatchingGameLib.GetPvpMatchState()").is_err());
+    assert_eq!(eval(&rt, "return MatchingGameLib.GetPvpMatchState()"), "Nil");
     let lives = PvpDeathmatchPoolUpdate { team1_lives_remaining: 30, team2_lives_remaining: 28 };
     units.apply(&AnyMessage::PvpDeathmatchPoolUpdate(lives));
     assert_eq!(log(&rt), r#"String("PVPDeathmatchPoolUpdated:30:28")"#);

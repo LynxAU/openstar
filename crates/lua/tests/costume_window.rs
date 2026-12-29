@@ -111,6 +111,19 @@ fn each_native_selects_its_model() {
 }
 
 #[test]
+fn the_hand_holds_the_tool_until_told_otherwise() {
+    use openstar_lua::openstar_ui::costume::TOOL_IN_HAND;
+    let s = Setup::new();
+    let holds = |src: &str| {
+        s.run(src);
+        s.data(s.costume).look.items.contains_key(&TOOL_IN_HAND)
+    };
+    assert!(holds("C:SetCostumeToRaceGender(1, 0) C:SetToolEquipped(true)"));
+    assert!(!holds("C:SetToolEquipped(false)"));
+    assert!(!holds("C:SetToolEquipped(true) C:SetCostumeToRaceGender(1, 0)"), "a new costume holds its weapon");
+}
+
+#[test]
 fn items_dyes_and_attachments_go_by_slot() {
     let s = Setup::new();
     s.run("C:SetCostume(GameLib.GetPlayerUnit(), true) C:SetItem(Hat) C:RemoveItem(1) C:SetAttachment(65, 6976)");
@@ -127,9 +140,10 @@ fn items_dyes_and_attachments_go_by_slot() {
     // So do a table's items.
     s.run("C:SetItem(Hat) C:SetItemDye({ Hat }, 2, -1, 3)");
     assert_eq!(s.data(s.costume).look.items.into_iter().collect::<Vec<_>>(), dyed);
-    // Another window takes the whole look over.
+    // Another window given this one's shows the player as it is, with its weapon sheathed.
     s.run("assert(O:SetCostumeFromCostumeWindow(C)) assert(not O:SetCostumeFromCostumeWindow(W))");
-    assert_eq!(s.data(s.other).look, s.data(s.costume).look);
+    let other = s.data(s.other);
+    assert_eq!((other.look.source, other.look.items.len(), other.sheathed), (CostumeSource::Unit(PLAYER), 0, true));
 }
 
 #[test]
@@ -154,6 +168,11 @@ fn spin_and_sequence() {
     assert_eq!(s.data(s.costume).spin, None);
     s.run("C:ToggleRightSpin(1)");
     assert_eq!(s.data(s.costume).spin, Some((Spin::Right, 0.3)));
+    // A new frame or speed has it begin again, from as many ms in.
+    let plays = s.data(s.costume).plays;
+    s.run("C:SetFrame(250) C:SetSpeed(-0.5)");
+    let c = s.data(s.costume);
+    assert_eq!((c.frame, c.speed, c.plays), (250, -0.5, plays + 2));
     s.run("C:PlayTalkSequence()");
     assert_eq!(s.data(s.costume).sequence, Some(278));
     s.run("C:StopTalkSequence()");

@@ -322,6 +322,19 @@ pub struct Layout {
     pub width: f32,
     pub height: f32,
     pub last_line_height: f32,
+    pub images: Vec<PlacedImage>,
+}
+
+/// An image in a line of a [`Layout`], at the top of its line, `x` from the line's start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedImage {
+    /// Which of the runs it is.
+    pub run: usize,
+    pub sprite: String,
+    pub line: usize,
+    pub x: f32,
+    pub top: f32,
+    pub size: (f32, f32),
 }
 
 /// Reads a font file by name: a `.ttf` from the game data, or [`COURIER_FILE`] from the system.
@@ -502,7 +515,7 @@ impl Fonts {
     /// Lay out styled runs. With `wrap_width`, lines break by the client's rules ([`break_lines`]), like
     /// `DT_WORDBREAK`. `\n` always breaks.
     pub fn layout(&mut self, runs: &[(&str, &TextStyle)], wrap_width: Option<f32>) -> Layout {
-        self.layout_spaced(runs, wrap_width, 0.0)
+        self.layout_spaced(runs, &[], wrap_width, 0.0)
     }
 
     /// [`layout`](Self::layout) of one run, kept for the next time the same is asked for: a window's text is drawn every
@@ -530,10 +543,12 @@ impl Fonts {
         layout
     }
 
-    /// [`layout`](Self::layout) with `spacing` pixels more below each line.
+    /// [`layout`](Self::layout) with `spacing` pixels more below each line of text, and with images: a run that has a sprite
+    /// in `images` is that sprite, as big as the size with it, and its text is left out.
     pub(crate) fn layout_spaced(
         &mut self,
         runs: &[(&str, &TextStyle)],
+        images: &[Option<(&str, (f32, f32))>],
         wrap_width: Option<f32>,
         spacing: f32,
     ) -> Layout {
@@ -543,6 +558,12 @@ impl Fonts {
         for (si, (text, style)) in runs.iter().enumerate() {
             let face = self.face(&style.font);
             styles.push((style.color, style.font.shadow, style.font.outline, self.line_metrics(&style.font)));
+            if let Some((_, (width, _))) = images.get(si).copied().flatten() {
+                chars.push('\u{fffc}');
+                advances.push(width);
+                glyphs.push((None, si));
+                continue;
+            }
             let mut skipping = false;
             for ch in text.chars() {
                 // FUN_1402bb1f0 leaves out what is between 0x1c and the next `;`.
@@ -563,14 +584,25 @@ impl Fonts {
         let mut out = Layout::default();
         let mut top = 0.0f32;
         for (li, line) in break_lines(&chars, &mut advances, wrap_width).into_iter().enumerate() {
-            let (ascent, line_height) = glyphs[line.start..line.end]
-                .iter()
-                .map(|&(_, si)| (styles[si].3.0, styles[si].3.2))
-                .reduce(|(a, h), (ascent, height)| (a.max(ascent), h.max(height)))
-                .unwrap_or((default_metrics.0, default_metrics.2));
+            let image = |si: usize| images.get(si).copied().flatten();
+            let of_line = || glyphs[line.start..line.end].iter().map(|&(_, si)| si);
+            let tallest = of_line().filter_map(image).map(|(_, (_, height))| height).reduce(f32::max);
+            let text = of_line()
+                .filter(|&si| image(si).is_none())
+                .map(|si| (styles[si].3.0, styles[si].3.2))
+                .reduce(|(a, h), (ascent, height)| (a.max(ascent), h.max(height)));
+            let (ascent, text_height) = text.unwrap_or((default_metrics.0, default_metrics.2));
+            // An image is no taller for the space below the text.
+            let line_height = match (tallest, text) {
+                (Some(image), None) => image,
+                (image, _) => (text_height + spacing).max(image.unwrap_or(0.0)),
+            };
             let mut pen = 0.0f32;
             for i in line.start..line.end {
                 let (glyph, si) = glyphs[i];
+                if let Some((sprite, size)) = image(si) {
+                    out.images.push(PlacedImage { run: si, sprite: sprite.to_owned(), line: li, x: pen, top, size });
+                }
                 if let Some(glyph) = glyph {
                     let (color, shadow, outline, _) = styles[si];
                     out.glyphs.push(PlacedGlyph {
@@ -587,8 +619,8 @@ impl Fonts {
             }
             out.line_widths.push(line.width);
             out.width = out.width.max(line.width);
-            top += line_height + spacing;
-            out.last_line_height = line_height + spacing;
+            top += line_height;
+            out.last_line_height = line_height;
         }
         out.height = top;
         out
@@ -817,7 +849,15 @@ mod tests {
         let at: Vec<_> = l.glyphs.iter().map(|g| (g.x, g.baseline, g.line)).collect();
         assert_eq!(at, [(0.0, 13.0, 0), (9.0, 13.0, 0), (0.0, 29.0, 1)]);
         assert_eq!((l.line_widths, l.width, l.height), (vec![18.0, 9.0], 18.0, 32.0));
-        assert_eq!(fonts.layout_spaced(&[("A\nA", &style)], None, 1.0).height, 34.0);
+        assert_eq!(fonts.layout_spaced(&[("A\nA", &style)], &[], None, 1.0).height, 34.0);
+        // An image in the line: its width counts, and its height where it is more than the text's.
+        let with = |fonts: &mut Fonts, size| fonts.layout_spaced(&[("A", &style), ("", &style), ("A", &style)], &[None, Some(("Gold", size)), None], None, 1.0);
+        let one = fonts.layout_spaced(&[("A", &style)], &[], None, 1.0).width;
+        let l = with(&mut fonts, (12.0, 5.0));
+        assert_eq!((l.height, l.width), (17.0, one * 2.0 + 12.0));
+        assert_eq!(l.images, [PlacedImage { run: 1, sprite: "Gold".into(), line: 0, x: one, top: 0.0, size: (12.0, 5.0) }]);
+        assert_eq!((l.glyphs.len(), l.glyphs[1].x), (2, one + 12.0));
+        assert_eq!(with(&mut fonts, (12.0, 40.0)).height, 40.0);
     }
 
     #[test]

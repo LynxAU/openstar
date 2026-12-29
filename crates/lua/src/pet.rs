@@ -34,6 +34,10 @@
 //!   without one. Its stance is `DAT_140b6a860[i]` (`{4, 5, 3, 2, 1}`) for `i` the lowest set bit of the stance
 //!   mask; a mask with none of bits 0..4 set gives index 0, so 4.
 //!
+//! - `Pet_SetStance(nPetId, eStance)` (`FUN_14050a270`): with a player, 0x068E PetSetStance with the id as it is (0: all the
+//!   player's pets, as Carbine's documentation has it) and the stance's mask (`DAT_140b6a874`), if that is 1 to 31.
+//!   **PROVISIONAL**: the table is taken as the other way round of `DAT_140b6a860`, and a stance past it as having none.
+//!
 //! **PROVISIONAL / not modelled**: the pet map's spell id; the shortcuts' other state (icons, spells); a unit spell slot (type 10) is kept whether or not its spell resolves,
 //! which cannot change `GetPetDismissCommand` (the bar's command slots carry the same unit id); the player's own
 //! spell copies (`FUN_1405a5b90`), the static spell is used.
@@ -42,7 +46,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use mlua::{Lua, MultiValue, Table, Value};
 use openstar_wire::{
-    ActionBarShortcutBar, ActionBarShortcutDynamic, PetDespawned, PetSpawned, PetStanceChanged, SummonVanityPet,
+    ActionBarShortcutBar, ActionBarShortcutDynamic, PetDespawned, PetSetStance, PetSpawned, PetStanceChanged,
+    SummonVanityPet,
 };
 
 use crate::reward_rotation::SendLimit;
@@ -58,6 +63,8 @@ pub type ShortcutSetRow = [(u32, u32); SLOTS];
 const UNIT_SPELL: u32 = 10;
 /// The unit pet command shortcut type.
 const UNIT_PET_COMMAND: u32 = 11;
+/// The shortcut type of a built-in (`CodeEnumGameCommandType`).
+const GAME_COMMAND: u32 = 3;
 /// The pet command that dismisses (`Icon_SkillMisc_UI_ss_recharge`).
 const DISMISS_COMMAND: u32 = 2;
 /// The `Spell4` tag of a vanity pet.
@@ -111,6 +118,14 @@ fn build_slot(kind: u32, object: u32, unit: u32) -> Option<Slot> {
 }
 
 impl Units {
+    /// `Pet_SetStance` (`FUN_14050a270`).
+    pub(crate) fn set_pet_stance(&self, pet_unit_id: u32, stance: u32) {
+        let bit = STANCES.iter().position(|&s| s == stance);
+        if let (Some(_), Some(bit)) = (self.player(), bit) {
+            self.push_request(ClientRequest::PetSetStance(PetSetStance { pet_unit_id, stance_mask: 1 << bit }));
+        }
+    }
+
     /// Sets `ActionBarShortcutSet.tbl`'s rows.
     pub fn with_shortcut_sets(self, sets: HashMap<u32, ShortcutSetRow>) -> Units {
         self.pets.borrow_mut().sets = sets;
@@ -162,19 +177,32 @@ impl Units {
         Some(STANCES[i])
     }
 
-    /// `FUN_1403b9920`'s slots.
-    pub(crate) fn pet_bar_from_set(&self, m: &ActionBarShortcutBar) {
+    /// `FUN_1403b9920`'s slots: how many the bar has now, `None` for a set without a row.
+    pub(crate) fn pet_bar_from_set(&self, m: &ActionBarShortcutBar) -> Option<usize> {
         let mut p = self.pets.borrow_mut();
         let bar = usize::from(m.bar_index);
         if bar >= BARS {
-            return;
+            return None;
         }
         if m.shortcut_set_id == 0 {
             p.bars[bar] = [None; SLOTS];
-            return;
+            return Some(0);
         }
-        let Some(row) = p.sets.get(&u32::from(m.shortcut_set_id)).copied() else { return };
+        let row = p.sets.get(&u32::from(m.shortcut_set_id)).copied()?;
         p.bars[bar] = row.map(|(kind, object)| build_slot(kind, object, m.unit_id));
+        Some(row.iter().filter(|(kind, _)| *kind != 0).count())
+    }
+
+    /// The world's built-in shortcut an ActionBarButton shows (`FUN_1406c5440`): `GCBar`'s `content_id`, or the object of
+    /// a shortcut of type 3 in the bar `content_id / 12` of an `SBar` or an `RMSBar` (`FUN_1403c1bf0` takes it from the
+    /// same list).
+    pub(crate) fn button_builtin(&self, content_type: &str, content_id: i32) -> Option<i32> {
+        if content_type == "GCBar" {
+            return Some(content_id);
+        }
+        let id = usize::try_from(content_id).ok().filter(|_| matches!(content_type, "SBar" | "RMSBar"))?;
+        let slot = (*self.pets.borrow().bars.get(id / SLOTS)?.get(id % SLOTS)?)?;
+        i32::try_from(slot.object).ok().filter(|_| slot.kind == GAME_COMMAND)
     }
 
     /// `FUN_1403b9c60`'s slots.

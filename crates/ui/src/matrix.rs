@@ -45,10 +45,8 @@ const ZOOM_MIN: f32 = 0.6;
 const ZOOM_MAX: f32 = 1.0;
 /// The rank's font (window `+0x7a8`).
 const RANK_FONT: &str = "CRB_Header9";
-/// The rank's colours: at the maximum rank (`DAT_140c53ff0`), when the next rank costs too much (`DAT_140c53f30`, a copy
-/// of `DAT_140c77810`) and otherwise (`DAT_140c53e70`, of `DAT_140c77820`). **PROVISIONAL**: the first is a copy of
-/// `DAT_140c777f0`, whose value is not read; it stands between a dark (0.25) and a light grey (0.75) in the client's
-/// row of colours, so it is taken as the grey between them.
+/// The rank's colours: at the maximum rank (`DAT_140c53ff0`, a copy of `DAT_140c777f0`), when the next rank costs too much
+/// (`DAT_140c53f30`, of `DAT_140c77810`) and otherwise (`DAT_140c53e70`, of `DAT_140c77820`).
 const RANK_FULL: Color = Color::rgba(0.5, 0.5, 0.5, 1.0);
 const RANK_TOO_DEAR: Color = Color::rgba(1.0, 0.0, 0.0, 1.0);
 const RANK: Color = Color::rgba(0.0, 1.0, 0.0, 1.0);
@@ -165,6 +163,10 @@ pub struct MatrixData {
     /// The nodes under the mouse and held down, by index.
     hovered: Option<usize>,
     pressed: Option<usize>,
+    /// The pictures of a link that is not lit (`+0x538`, `SetNodeConnectorSprite`) and of a highlighted node or one on the
+    /// way to a locked one (`+0xa20`, `SetNodePathSprite`).
+    pub connector_sprite: String,
+    pub path_sprite: String,
     /// The nodes `HighlightRewardNodes` marks (`+0xa68`), by index.
     pub highlighted: Vec<usize>,
     /// The locked node a right click asked the way to (`+0xa50`), and the nodes on it from the first without a rank
@@ -194,6 +196,8 @@ impl Default for MatrixData {
             drag: None,
             hovered: None,
             pressed: None,
+            connector_sprite: "PrimalMatrix:Connector_Bridge_Inactive".into(),
+            path_sprite: "PrimalMatrix:Node_Pathfinding".into(),
             highlighted: Vec::new(),
             path_to: None,
             path: Vec::new(),
@@ -318,6 +322,11 @@ impl MatrixData {
     /// Whether a node has a rank that is not saved, or one costs something (`FUN_1406eb570`).
     pub fn has_pending_changes(&self) -> bool {
         self.pending_costs != [0; 4] || self.nodes.iter().any(|n| n.rank > n.saved)
+    }
+
+    /// `FUN_1406e6910`: the nodes with ranks that are not saved, by id, and how many each, in the nodes' order.
+    pub fn changes(&self) -> Vec<(u32, u8)> {
+        self.nodes.iter().filter(|n| n.rank > n.saved).map(|n| (n.id, (n.rank - n.saved) as u8)).collect()
     }
 
     /// The node at a hex, by index.
@@ -751,7 +760,7 @@ impl WindowTree {
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
             let graph = out.push_transform(Transform::new(1.0, dy.atan2(dx), a));
             let r = Rect::new(0.0, -LINK, dx.hypot(dy), LINK);
-            let name = if l.lit { "PrimalMatrix:Connector_Bridge_Active" } else { "PrimalMatrix:Connector_Bridge_Inactive" };
+            let name = if l.lit { "PrimalMatrix:Connector_Bridge_Active" } else { m.connector_sprite.as_str() };
             sprite(res, name, r, None, out);
             if let Some((from_first, end)) = l.grow {
                 let part = r.right * done(end);
@@ -782,7 +791,7 @@ impl WindowTree {
         }
         out.raise(1);
         for &i in if m.highlighted.is_empty() { &m.path } else { &m.highlighted } {
-            sprite(res, "PrimalMatrix:Node_Pathfinding", node_rect(hex(i)), None, out);
+            sprite(res, &m.path_sprite, node_rect(hex(i)), None, out);
         }
         out.raise(1);
         let mouse_in = self.hover() == Some(id);
@@ -934,6 +943,10 @@ mod tests {
         m.revert();
         m.click(1, MouseButton::Right, 0.0);
         assert_eq!((m.nodes[1].rank, m.pending_costs[0]), (1, 0));
+        // What is to be saved is what comes on top of them.
+        assert_eq!(m.changes(), []);
+        m.click(1, MouseButton::Left, 0.0);
+        assert_eq!(m.changes(), [(2, 1)]);
     }
 
     #[test]

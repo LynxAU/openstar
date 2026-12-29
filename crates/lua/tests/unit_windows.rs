@@ -386,3 +386,32 @@ fn a_scaled_ui_has_its_windows_over_their_units() {
     assert!(scale < 0.75 && (x * scale - 500.0).abs() < 0.01 && (y * scale - 400.0).abs() < 0.01, "{x} {y} {scale}");
     assert!((x - tree.screen().width() / 2.0).abs() < 1.0 && (y - tree.screen().height() / 2.0).abs() < 1.0);
 }
+
+#[test]
+fn places_of_the_world_are_found_on_the_screen() {
+    let g = game();
+    let point = "local p = GameLib.WorldLocToScreenPoint(Vector3.New(0.5, 0, 0.25)) return p.x, p.y, p.z";
+    assert_eq!(g.eval("return select('#', GameLib.WorldLocToScreenPoint(Vector3.New(0, 0, 0)))"), "Integer(0)");
+    // A camera at the origin that looks along z, everything as far as it is.
+    struct Straight;
+    impl WorldView for Straight {
+        fn attachment(&self, _: u32, _: u32) -> Option<[f32; 3]> {
+            None
+        }
+        fn project(&self, at: [f32; 3]) -> ScreenPoint {
+            self.camera().unwrap().project(at)
+        }
+        fn camera(&self) -> Option<openstar_lua::ScreenCamera> {
+            let row = |i: usize| std::array::from_fn(|j| f32::from(i == j));
+            Some(openstar_lua::ScreenCamera { view_proj: std::array::from_fn(row), size: (1000.0, 800.0) })
+        }
+    }
+    g.rt.place_world_windows(&Straight, Placing::All);
+    assert_eq!(g.eval(point), "Integer(750) Integer(400) Number(0.25)");
+    // The player's unit, where it stands; and out of sight behind the camera.
+    let at = "local t = GameLib.GetUnitScreenPosition(GameLib.GetPlayerUnit()) return t.nX, t.nY, t.bOnScreen";
+    g.units.set_player_position([-0.5, 0.5, 0.0]);
+    assert_eq!(g.eval(at), "Integer(250) Integer(200) Boolean(true)");
+    g.units.set_player_position([0.0, 0.0, -1.0]);
+    assert_eq!(g.eval(at), "Integer(500) Integer(400) Boolean(false)");
+}

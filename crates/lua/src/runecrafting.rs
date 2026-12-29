@@ -53,7 +53,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mlua::{Lua, MultiValue, Table, Value};
 use openstar_rules::Formulas;
-use openstar_wire::RuneInstall;
+use openstar_wire::{RuneInstall, RuneSlotAdd, RuneSlotClear, RuneSlotReroll};
 
 use crate::item::{
     item_of, socket_type_bit, use_error, ItemData, ItemDef, ItemInstance, ItemLevels, LuaItem, RuneLayout,
@@ -680,10 +680,13 @@ fn rune_target(u: &Units, d: &ItemData, v: &Value) -> Option<RuneTarget> {
             (Some(i), i.item_id)
         }
         LuaItem::Data(id) | LuaItem::Stack(id, _) => (None, id),
+        // Another's item: its row alone.
+        LuaItem::Inspected(guid) => (None, u.inspected_item(guid)?.item_id),
+        LuaItem::Linked(guid) => (None, u.linked_item(guid)?.0.item_id),
     };
     let def = d.items.get(&id)?.clone();
     let layout = RuneLayout::unpack(instance.map_or(0, |i| i.rune_layout));
-    let levels = d.levels(&def, &layout, u.formulas());
+    let levels = d.levels_of(&def, instance.as_ref(), u.formulas());
     Some(RuneTarget { instance, def, levels, layout, runes: instance.map_or([0; 8], |i| i.runes) })
 }
 
@@ -695,7 +698,7 @@ fn equipped_rune_count(u: &Units, d: &ItemData, id: u32) -> usize {
         .filter(|i| i.location == EQUIPPED_LOCATION)
         .filter_map(|i| {
             let def = d.items.get(&i.item_id)?;
-            let slots = d.levels(def, &RuneLayout::unpack(i.rune_layout), u.formulas()).rune_slots.min(8) as usize;
+            let slots = d.levels_of(def, Some(i), u.formulas()).rune_slots.min(8) as usize;
             Some(i.runes[..slots].iter().filter(|&&r| r == id).count())
         })
         .sum()
@@ -711,7 +714,7 @@ fn items_with_rune_slots(lua: &Lua, equipped: bool, inventory: bool) -> mlua::Re
     for location in wanted.iter().filter(|w| w.0).map(|w| w.1) {
         for i in u.items().into_iter().filter(|i| i.location == location) {
             let Some(def) = d.items.get(&i.item_id) else { continue };
-            if d.levels(def, &RuneLayout::unpack(i.rune_layout), u.formulas()).rune_slots != 0 {
+            if d.levels_of(def, Some(&i), u.formulas()).rune_slots != 0 {
                 list.raw_push(LuaItem::Instance(i.guid))?;
             }
         }
@@ -818,6 +821,43 @@ fn install_rune(lua: &Lua, item: &Value, runes: &Value) -> mlua::Result<()> {
         rune_item_ids: wanted[..count.min(8)].to_vec(),
     }));
     Ok(())
+}
+
+impl Units {
+    /// The `RuneSlotReroll` confirm button's click (`FUN_14051dc00`): 0x085C for an item of the player's whose slot
+    /// (from 0) holds no rune, with the element to turn it into, 0 for one at random. Whether it was sent.
+    pub(crate) fn reroll_rune_slot(&self, item_guid: u64, slot: u32, element: u8) -> bool {
+        let empty = |i: ItemInstance| i.runes.get(slot as usize).is_none_or(|&rune| rune == 0);
+        let sent = self.item(item_guid).is_some_and(empty);
+        if sent {
+            let m = RuneSlotReroll { item_guid, slot_index: slot, microchip_type: element };
+            self.push_request(ClientRequest::RuneSlotReroll(m));
+        }
+        sent
+    }
+
+    /// The `RuneSlotAdd` confirm button's click (`FUN_14051ed80`): 0x0859 for an item of the player's, with the new
+    /// slot's element, 0 for one at random. Whether it was sent.
+    pub(crate) fn add_rune_slot(&self, item_guid: u64, element: u8) -> bool {
+        let sent = self.item(item_guid).is_some();
+        if sent {
+            let m = RuneSlotAdd { item_guid, has_chosen_type: element != 0, microchip_type: element };
+            self.push_request(ClientRequest::RuneSlotAdd(m));
+        }
+        sent
+    }
+
+    /// The `RuneSlotClear` confirm button's click (`FUN_14051e580`): 0x085A for an item of the player's whose slot (from
+    /// 0) holds a rune, which is destroyed unless `save_rune`. Whether it was sent.
+    pub(crate) fn clear_rune_slot(&self, item_guid: u64, slot: u32, save_rune: bool, use_service_tokens: bool) -> bool {
+        let filled = |i: ItemInstance| i.runes.get(slot as usize).is_some_and(|&rune| rune != 0);
+        let sent = self.item(item_guid).is_some_and(filled);
+        if sent {
+            let m = RuneSlotClear { item_guid, slot_index: slot, save_rune, use_service_tokens };
+            self.push_request(ClientRequest::RuneSlotClear(m));
+        }
+        sent
+    }
 }
 
 /// cvttss2si to 32 bits: out of range or NaN gives `i32::MIN`.

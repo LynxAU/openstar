@@ -143,8 +143,12 @@ client_functions:
   - FUN_1407241f0
   - FUN_140724340
   - FUN_14072d5b0
+  - FUN_14072d9f0
+  - FUN_14072db70
+  - FUN_14072dbd0
   - FUN_14072e210
   - FUN_14072e500
+  - FUN_14072e930
   - FUN_14074a270
   - FUN_14074a700
   - FUN_14074a960
@@ -372,6 +376,27 @@ quests with `flags & 0x80000` whose periodic group has this contract type, `limi
 (`FUN_1403abfe0`, 0 when absent). When `count >= limit` and `type < 3`, the accepted count of the type's quality 4 group
 (table `mgr + 0x88`, type by quality) is subtracted. It passes when `count < limit`.
 
+#### 1.3.6 The contract object (`Game.Contract`, `0x1406a3050` .. `0x1406a3ba0`) `[code]`
+
+It holds the `Quest2` ID (`+0x08`). `GetQuality` and `GetType` are the periodic group's (`FUN_140489580`, by the quest's own
+`periodicQuestGroupId`, rolled or not); `GetRewardTrackType` 0 for PvP, 1 for PvE, else 5; `GetRewardTrackValue`
+`GameFormula 1193` (`0x4a9`) `dataint0..03` for the qualities 1 to 4 (20, 100, 200, 500 without the row), nil without a type
+or a quality. `IsAvailable` is §1.3.5, `IsAccepted` / `IsAchieved` the quest's state 1 / 2, `IsCompleted` whether the group's
+completed set (`+0x48`) has it.
+
+`ContractsLib.GetPeriodicContracts` (`FUN_140762620`) lists, for the types 1 and 2, the good contract 0x0252 named (`mgr
++ 0x120 + 4*type`), rolled or not, and a contract of ID 0 while it named none, then for the qualities 2 and 3 what the
+last group of the type and quality (the table `mgr + 0x88`) draws, drawn again (`FUN_14048ae40`) and in the order drawn.
+Quality 4 is never listed, and a drawn id without a quest is left out. The contract of ID 0 gives no quest, type or
+quality and is neither available, accepted nor achieved (real client, 2026-12-29); `Contracts.lua` passes over it for
+want of a quest. `GetActiveContracts` (`FUN_140762ac0`) lists what `FUN_1405fd1d0` gives for the type (not read).
+
+`Accept()` and `Complete([idReward])` first want a contract board in range (the station map's `0x55`,
+[interaction.md](interaction.md) §1.4): without one, `GenericFloater` with text `0x9ef9e` and nil. `Accept` then runs
+`FUN_140552550(quest, 0xffffffff)`: 3 shows text `0x1860c`, 15 `0x54007`, any other `0x1860d`; 0 sends 0x0365 for a Botched
+quest, else 0x035B with the giver item `{300, 0xffffffff}`. `Complete` checks nothing more and sends 0x035D, not by
+communicator. Both return true once they sent.
+
 Callers mask out specific bits when appropriate: e.g. `Quest:GetContactInfo` (`FUN_140663eb0`) passes `0xffffdfff` (skips `bit 13` quest-log-full check), overhead low-level quest icons (`FUN_1405a8e40`) pass `0xfffffffd` (skips `bit 1` `preq_level`), and communicator quest-offer validation (`FUN_14043d650`) passes `0xfffffdff` (skips `bit 9`) `[code]`.
 
 `Quest:GetContactInfo` (`FUN_140663eb0`), the Quest Log's "Contact" panel with its "Call Now" button, returns
@@ -391,9 +416,11 @@ Either takes the first creature whose `Creature2.factionId` the player's faction
 shows as "Quest Hub". `FUN_140764640` looks at the episodes on the episode manager's (`DAT_140c665d8`) state lists `+0x38`,
 `+0x58` and `+0x68`, and keeps one when:
 
-- its level (vtable `+0x18`) is within `GameFormula` `0x4cc` `dataint0` (`2`, also the fallback) of the player's;
+- its level (vtable `+0x18`) is within `GameFormula` `0x4cc` `dataint0` (`2`, also the fallback) of the player's, compared
+  unsigned, so that a level 1 player gets nothing (`1 - 2` wraps);
 - its hub for the player's faction (vtable `+0x80`) has a `WorldLocation2` row;
-- it has a quest with `questContentFinderTypeEnum` (`+0x1b8`) `0`, in state 0, 1 or 5, with `preq_level` at most the
+- it has a quest, not an optional one (`EpisodeQuest.flags & 0x01`) of an episode in state 2, with
+  `questContentFinderTypeEnum` (`+0x1b8`) `0`, in state 0, 1 or 5, with `preq_level` at most the
   player's level plus that margin, and `FUN_140552550(quest, 0xffffddfc) == 0` (all checks but bits 0, 1, 9 and 13).
 
 The candidates are sorted (`FUN_140766060`, comparing by `0x140764400` and `0x1407642f0`) and the first is taken. In turn:
@@ -406,6 +433,21 @@ The candidates are sorted (`FUN_140766060`, comparing by `0x140764400` and `0x14
 For a level 3 Exile at (4100, -666, -5166) in Northern Wilds that gives episode 314's hub 22, "Crash
 Site", which the unmodified client shows there. Openstar (`content_finder.rs`) takes the first in this order without
 sorting.
+
+`ContentFinderLib.FindQuests(b1, b2, nCount = 3)` (`FUN_1407655c0`) sorts the same way and gives the first `nCount`. With `b1` it
+walks all three lists (`FUN_140764970`), else not the first; `b2` goes, negated, to `FUN_140764640`. Only a player above the level
+cap gets another branch (`FUN_140764ee0`), over the contract manager's (`DAT_140c65930 + 0x10`) quests of
+`questContentFinderTypeEnum` `0` and `3`, or with `b2` `1` to `3`.
+The first such quest is the one named. `FUN_140764a20` gives of it `[code]`: `queSuggested`; `bCanCall` (entry `+0x30`), whether
+it is offered by call (`Quest2.flags & 0x4`) and on the inactive list (`FUN_140552fd0`); `bInProgress` (`+0x28`), whether the
+**episode** is in state 1 or 2; `nRecommendedGroupSize` (`+0x2c`), its `groupSize`; `tLocation`, the hub's position; and
+`tFactionInfo`, `{strName, nLevel, nCurrent}` of the faction at `+0x34`, which `FUN_140764640` never sets: `""`, 5 (the level
+`FUN_1407a2a00` gives 0) and 0, as in the real client on 2026-12-29. Only `FUN_140764ee0` names one, the first of
+`Quest2` `+0x194` / `+0x198` for which the player's faction object (`unit + 0x118`, vtable `+0x30`) answers non-zero.
+
+The second argument of `FUN_140764640` chooses the quests: with 1, as `GetSuggestedContent` has it, those of
+`questContentFinderTypeEnum` 0, with 0 (`FindQuests`' `b2`) all others. Openstar does not build `FindQuests`; no stock addon
+calls it.
 
 ### 1.5 Quest Wire Message Summary `[code]`
 
@@ -620,7 +662,9 @@ Multi-stage quests combine bits `0x001` and `0x002` across `IsObjectiveVisible` 
 - **Recompute** (`FUN_140787d10`, per episode): every category state is reset to 0; then for each quest on the list, in order, with `s = FUN_1405fbc40(quest)`: `0` -> the category is not complete unless the quest is optional (`EpisodeQuest.flags & 0x01`); `1`, `2`, `4` -> same, and the category becomes at least 2; `3` -> the category becomes at least 2; `5`, `6`, `7` -> not complete unless optional, and at least 1. A category whose every required quest was `3` (or that has only optional quests) becomes 3. If the episode's state changed it fires `EpisodeStateChanged(id, oldState, newState)` (`iii`) `[code]`.
 - **The state lists** (`FUN_140724340`, called by `FUN_140553410` for each of a quest's episodes in ID order at the end of every `FUN_1405fbdc0` state set): it reads the state, recomputes, and when the state changed removes the episode from the old state's list and appends it to the new one's: state 0 `mgr + 0x68`, 1 `mgr + 0x58`, **2 `mgr + 0x38`**, 3 `mgr + 0x48`. So the state-2 list holds the active episodes in the order they became active. `FUN_140724100` clears the lists at `+0x38`, `+0x48` and `+0x58` and recomputes every episode without relisting them (callers `0x1403b5f80`, `0x1403e3350`) `[code]`. `0x1403b5f80` is the [0x025E CharacterInitialize](../protocol/0x025E-CharacterInitialize.md) handler, so once logged in an episode the character has not touched holds its computed category states, not the empty 3: `MatchMaker.lua` counts the episodes reading complete for its zone progress. The other caller is not read.
 - **`QuestLib.GetAllEpisodes(bShowCompleted, bShowUnstarted)`** (`FUN_140749e70`) `[code]`: the state-2 list, then the state-1 list, then (first argument truthy) the state-3 list, then (second argument truthy) each episode on the state-0 list for which vtable `+0x80` (`0x140787ce0`) with the faction from `world + 0x1bf0` (vtable `+0x18`) is non-zero: `Episode.tbl` `questHubIdDominion` (`+0x20`) for faction 166, `questHubIdExile` (`+0x1c`) for 167, else 0. Because `FUN_140724340` removes an episode only from its **old** state's list and a fresh episode reads state 3 (no categories) while sitting on the state-0 list, the state-0 list keeps every episode that has never been in state 0, and an episode can appear twice in the result.
-- **Quest categories** `[code]`: the quest manager (`DAT_140c65b80`) holds a category object per `QuestCategory.tbl` row (list `mgr + 0x58`, map `mgr + 0x68`; object `+0x00` the row, `+0x10` all its episodes, `+0x20` the known ones). `FUN_140723ce0` adds each linked episode once to its quest's category (`FUN_14077d790`). When an episode's state for a category changes (`FUN_140787d10` -> `FUN_14077d8b0`) the episode is on the known list exactly while that state (vtable `+0xc8`, `0x140788be0`) is non-zero and the episode has a quest of the category with a state, not a contract (vtable `+0xa0`, `FUN_140788910`). `QuestLib.GetKnownCategories` (`FUN_14074a7e0`) lists the categories with a known episode; `Game.QuestCategory:GetEpisodes` (`FUN_14069f510`) the known episodes.
+- **Quest categories** `[code]`: the quest manager (`DAT_140c65b80`) holds a category object per `QuestCategory.tbl` row (list `mgr + 0x58`, map `mgr + 0x68`; object `+0x00` the row, `+0x10` all its episodes, `+0x20` the known ones). `FUN_140723ce0` adds each linked episode once to its quest's category (`FUN_14077d790`). When an episode's state for a category changes (`FUN_140787d10` -> `FUN_14077d8b0`) the episode is on the known list exactly while that state (vtable `+0xc8`, `0x140788be0`) is non-zero and the episode has a quest of the category with a state, not a contract (vtable `+0xa0`, `FUN_140788910`). An episode comes onto the known list at its end and keeps its place while it stays known. `QuestLib.GetKnownCategories` (`FUN_14074a7e0`) lists the categories with a known episode: `FUN_1405a94b0` puts their IDs in a hash set, which is walked by bucket, `ID % 53` with no more than the 53 rows of `QuestCategory.tbl` in it (the real client gave 53, 60, 65, 77, 33, 45, 48, 49, 50, 52 on 2026-12-29). A quest in state 5 counts too, so a call for quest 8971 brings category 46; an ID is put at the front of its bucket, in row order; `Game.QuestCategory:GetEpisodes` (`FUN_14069f510`) the known episodes.
+- **What an episode tells of itself** `[code]`: `Episode:GetConLevel` (`FUN_14072d9f0`, vtable `+0x18`) is the lowest `conLevel` of the quests put on its list (`FUN_140787bd0`; a 0 so far is replaced by the next), those of episode 1 among them as the log names them. `GetZoneId` (`FUN_14072db70`, vtable `+0x10`) is the root of the `parentZoneId` chain of `Episode.tbl` `worldZoneId`, not that zone (483 Deradune for 1215 Western Deradune; checked on 111 episodes against the real client on 2026-12-29), and `GetZoneName` (`FUN_14072dbd0`) its name, "" for episode 1, which has no zone. `GetCategories` (`FUN_14072e930`) gives the categories on a list of its own (`CEpisode + 0x38`, vtable `+0xd0`), which the constructor (`FUN_140787970`) makes empty and which neither `FUN_140787bd0` nor the recompute (`FUN_140787d10`) touches: always `{}`, as in all of 122 episodes there.
+- **`QuestLib.GetQuest(nIndex)`** (`FUN_14074a750` -> `FUN_1405fc730`) `[code]`: not a quest ID but a place, from 0, in the active tree (`mgr + 0x08`, by quest ID), contracts among them; nothing past the last. The real client gave nothing for `GetQuest(8971)` (2026-12-29).
 - **`QuestLib.GetTrackedEpisodes([bByDistance])`** (`FUN_14074a270`) `[code]`: for each episode on the state-2 list, in order, the first quest on its list (in its order) with `FUN_1405fbc40` state `1`, `2` or `4`, `Quest2.flags & 0x80000 == 0` (not a contract), and **either** an active entry whose flag word has the tracked bit (`entry + 0x44 & 0x02`), **or** an active entry whose deadline `entry + 0x48` is non-zero and later than the clock (`(int)(deadline - DAT_140c636a8) > 0`), **or** state `4`, puts the episode on the result. With a truthy argument (anything but nil and false) it first measures the episode's distance (vtable `+0xe0`, `FUN_1407887c0`: the nearest of its started quests' positions to the player) and, when the result is non-empty, sorts by it (`FUN_14074a9f0`). It returns a 1-based array of `Game.Episode` (`FUN_14072d5b0`).
 - **The 10-second deadline**: a new active entry starts with flag word `2` (tracked) (`FUN_1405fbdc0`); `FUN_1406111a0` (new entry) and `FUN_140611310` (existing entry) set the entry's state and, when it changes to `1` (Accepted), set `entry + 0x48 = clock + 10000` and `entry + 0x4c = clock`. 0x035F then overwrites the flag word with the record's `flags` and sets `entry + 0x48 = 0` `[code]`.
 - `Episode:GetTrackedQuests(bShowCallback)` (`FUN_14072e210`) returns quests in `EpisodeQuest` order whose state is **`Accepted (1)`, `Achieved (2)`, or `Botched (4)`** (plus `Mentioned (5)` callbacks if `bShowCallback` is true) and whose `Quest:IsTracked()` bit (`entry + 0x44 & 0x02`, synced via C2S [0x0364-QuestTrack.md](../protocol/0x0364-QuestTrack.md)) is set `[code]`.
@@ -667,6 +711,9 @@ Multi-stage quests combine bits `0x001` and `0x002` across `IsObjectiveVisible` 
   - An objective of a quest with an active entry (`FUN_140552f50`) that is not complete (`FUN_1405510d0`) and is completable (`FUN_140553790`): its `worldLocationsIdIndicator00..03` (`+0x18`). Hidden (`0x008`) objectives count too.
   - Each location that passes `FUN_1403f8270` (current world and phase, [phasing.md](phasing.md) `§2.2`) and whose hex set (`FUN_140449b10`, [map-zones.md](map-zones.md) `§2.1`) is not empty gives `{ tRegions = { Vector2, .. }, tIndicator = Vector3, nWorldZoneId, nWorldId }`, the last two from the row's `+0x2c` and `+0x28`. The name `nWorldId` is taken from `ZoneMap.lua`, which reads it `[lua]`.
 - **Quest directions** `[code][table]`: `QuestObjective.questDirectionId` (`+0x34`), `Quest2.questDirectionIdAltReceiver00..02` (`+0x104`) and `questDirectionIdCompletion` (`+0x190`) -> `QuestDirection.tbl` (1,255 rows) -> `QuestDirectionEntry.tbl` (2,520 rows), resolved as §11 says. §4.4 is what the distance makes of them.
+- **`Unit:ShowHintArrow()` (`FUN_140660a90` -> `FUN_14047ea60`)** `[code]`: nothing without a player; else it ends the arrow the unit has (`unit + 0x3798`) and makes another with `FUN_140486dc0`, as the explorer's: `Explorer_Arrow_01_BLU.m3` when the unit is more than 8 m from the player on the ground or `FUN_14047ee80(unit)` is not 0 (not read), else `Alert_LightningBolt.m3`.
+- **`Quest:GetTrackBlinkTime()` / `PulseTrackBlinkTime(fSeconds)` (`FUN_14054f4f0`, `FUN_14054f560`)** `[code]`: of a quest with an active entry alone. The pulse stores the clock then (`node + 0x74`) and the clock it ends at (`node + 0x70`); the getter gives that end in seconds of the client clock, not what is left, and 0 without an entry.
+- **`Quest:GetIntroductionText()` (`FUN_140550550`)** `[code]`: `localizedTextIdGiverTextUnknown` (`+0x90`) through `FUN_14054f9e0` with the quest's first giver, for a quest with an active entry or Completed; else "".
 - **`Quest:ShowHintArrow(iObjective)` (`FUN_140668e00` -> `FUN_140553890`)** `[code][lua]`; without an objective, or with a negative one, it is for wherever the quest leads (§4.4). 0x035C to Accepted, and 0x0361 for a quest still Accepted or now Achieved, call it so too when a console variable is on. The three (`0x140c4df40`, `0x140c4df80`, `0x140c4dfc0`) have no name and are off, so nothing turns them on:
   - Suppressed in worlds with `(World.flags & 0x10) != 0` (the row of `world + 0x48`, `FUN_14024acc0`).
   - If `state != Achieved (2)` and the target objective has **`type == 38` (`Work Order`)**, fires Lua event **`WorkOrderLocate(obj.data)`** instead of spawning a 3D arrow `[code]`.

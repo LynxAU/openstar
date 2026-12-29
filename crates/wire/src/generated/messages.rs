@@ -19929,8 +19929,8 @@ pub struct UnitSay {
     pub as_emote: bool,
     /// when `as_emote` is 0: 0 = line on channel 20 (NPCSay) with the unit's name plus the bubble; 1 = the bubble alone
     pub bubble_only: bool,
-    /// how long the bubble stays; 0 or less = the client's default for its text-speed option
-    pub bubble_seconds: f32,
+    /// how far the bubble is seen from; 0 or less = the client's setting, 50 m
+    pub bubble_range: f32,
 }
 
 impl Wire for UnitSay {
@@ -19941,7 +19941,7 @@ impl Wire for UnitSay {
         w.put(self.unit_id as u64, 32);
         w.write_bool(self.as_emote);
         w.write_bool(self.bubble_only);
-        w.write_f32(self.bubble_seconds);
+        w.write_f32(self.bubble_range);
         Ok(())
     }
 
@@ -19950,8 +19950,8 @@ impl Wire for UnitSay {
         let f_unit_id = r.read_bits(32)? as u32;
         let f_as_emote = r.read_bool()?;
         let f_bubble_only = r.read_bool()?;
-        let f_bubble_seconds = r.read_f32()?;
-        Ok(Self { message: f_message, unit_id: f_unit_id, as_emote: f_as_emote, bubble_only: f_bubble_only, bubble_seconds: f_bubble_seconds })
+        let f_bubble_range = r.read_f32()?;
+        Ok(Self { message: f_message, unit_id: f_unit_id, as_emote: f_as_emote, bubble_only: f_bubble_only, bubble_range: f_bubble_range })
     }
 }
 
@@ -20130,8 +20130,8 @@ pub struct UnitYell {
     /// creature row used for the sender name when the client does not know `unit_id` (looked up with FUN_1404835c0 in the creature store DAT_140c65918)
     /// Wire: 18 bits.
     pub creature_id: u32,
-    /// bubble duration, as in 0x0753
-    pub bubble_seconds: f32,
+    /// how far the bubble is seen from, as in 0x0753
+    pub bubble_range: f32,
 }
 
 impl Wire for UnitYell {
@@ -20141,7 +20141,7 @@ impl Wire for UnitYell {
         self.message.encode(w)?;
         w.put(self.unit_id as u64, 32);
         w.write_uint(self.creature_id as u64, 18, "UnitYell.creature_id")?;
-        w.write_f32(self.bubble_seconds);
+        w.write_f32(self.bubble_range);
         Ok(())
     }
 
@@ -20149,8 +20149,8 @@ impl Wire for UnitYell {
         let f_message = LocalizedMessage::decode(r)?;
         let f_unit_id = r.read_bits(32)? as u32;
         let f_creature_id = r.read_bits(18)? as u32;
-        let f_bubble_seconds = r.read_f32()?;
-        Ok(Self { message: f_message, unit_id: f_unit_id, creature_id: f_creature_id, bubble_seconds: f_bubble_seconds })
+        let f_bubble_range = r.read_f32()?;
+        Ok(Self { message: f_message, unit_id: f_unit_id, creature_id: f_creature_id, bubble_range: f_bubble_range })
     }
 }
 
@@ -23118,9 +23118,9 @@ impl Message for TradeskillResetTalents {
 pub struct RuneSlotAdd {
     /// Wire: 64 bits.
     pub item_guid: u64,
-    pub flag: bool,
+    pub has_chosen_type: bool,
     /// Wire: 5 bits.
-    pub value: u8,
+    pub microchip_type: u8,
 }
 
 impl Wire for RuneSlotAdd {
@@ -23128,16 +23128,16 @@ impl Wire for RuneSlotAdd {
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
         w.put(self.item_guid as u64, 64);
-        w.write_bool(self.flag);
-        w.write_uint(self.value as u64, 5, "RuneSlotAdd.value")?;
+        w.write_bool(self.has_chosen_type);
+        w.write_uint(self.microchip_type as u64, 5, "RuneSlotAdd.microchip_type")?;
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
         let f_item_guid = r.read_bits(64)? as u64;
-        let f_flag = r.read_bool()?;
-        let f_value = r.read_bits(5)? as u8;
-        Ok(Self { item_guid: f_item_guid, flag: f_flag, value: f_value })
+        let f_has_chosen_type = r.read_bool()?;
+        let f_microchip_type = r.read_bits(5)? as u8;
+        Ok(Self { item_guid: f_item_guid, has_chosen_type: f_has_chosen_type, microchip_type: f_microchip_type })
     }
 }
 
@@ -23158,8 +23158,8 @@ pub struct RuneSlotClear {
     pub item_guid: u64,
     /// Wire: 32 bits.
     pub slot_index: u32,
-    pub flag_a: bool,
-    pub flag_b: bool,
+    pub save_rune: bool,
+    pub use_service_tokens: bool,
 }
 
 impl Wire for RuneSlotClear {
@@ -23168,17 +23168,17 @@ impl Wire for RuneSlotClear {
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
         w.put(self.item_guid as u64, 64);
         w.put(self.slot_index as u64, 32);
-        w.write_bool(self.flag_a);
-        w.write_bool(self.flag_b);
+        w.write_bool(self.save_rune);
+        w.write_bool(self.use_service_tokens);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
         let f_item_guid = r.read_bits(64)? as u64;
         let f_slot_index = r.read_bits(32)? as u32;
-        let f_flag_a = r.read_bool()?;
-        let f_flag_b = r.read_bool()?;
-        Ok(Self { item_guid: f_item_guid, slot_index: f_slot_index, flag_a: f_flag_a, flag_b: f_flag_b })
+        let f_save_rune = r.read_bool()?;
+        let f_use_service_tokens = r.read_bool()?;
+        Ok(Self { item_guid: f_item_guid, slot_index: f_slot_index, save_rune: f_save_rune, use_service_tokens: f_use_service_tokens })
     }
 }
 
@@ -23240,7 +23240,7 @@ pub struct RuneSlotReroll {
     /// Wire: 32 bits.
     pub slot_index: u32,
     /// Wire: 5 bits.
-    pub value: u8,
+    pub microchip_type: u8,
 }
 
 impl Wire for RuneSlotReroll {
@@ -23249,15 +23249,15 @@ impl Wire for RuneSlotReroll {
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
         w.put(self.item_guid as u64, 64);
         w.put(self.slot_index as u64, 32);
-        w.write_uint(self.value as u64, 5, "RuneSlotReroll.value")?;
+        w.write_uint(self.microchip_type as u64, 5, "RuneSlotReroll.microchip_type")?;
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
         let f_item_guid = r.read_bits(64)? as u64;
         let f_slot_index = r.read_bits(32)? as u32;
-        let f_value = r.read_bits(5)? as u8;
-        Ok(Self { item_guid: f_item_guid, slot_index: f_slot_index, value: f_value })
+        let f_microchip_type = r.read_bits(5)? as u8;
+        Ok(Self { item_guid: f_item_guid, slot_index: f_slot_index, microchip_type: f_microchip_type })
     }
 }
 

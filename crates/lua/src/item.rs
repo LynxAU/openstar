@@ -12,9 +12,9 @@
 //! ItemDurability and 0x0569 ItemMove, with each item's rune layout and socketed runes from 0x056B ItemInstanceData
 //! and 0x056D ItemSlotValues ([`RuneLayout`], [`ItemLevels`]; read by `runecrafting`).
 //!
-//! Not here: item power (`GetItemPower`, curve `FUN_14040f660`) and some 30 of the 79 methods
-//! (`docs/LUA_NATIVES_TODO.md`). A template item (`Item2.flags & 0x4000`) reads its own row for everything, where the
-//! client takes most fields from the row `GameFormula` 0x4be names (74201, `spec/rules/item-data.md`).
+//! The methods are here, in [`crate::item_tooltip`], [`crate::vendor`] and [`crate::item_methods`]. A template item
+//! (`Item2.flags & 0x4000`) reads its own row for everything, where the client takes most fields from the row
+//! `GameFormula` 0x4be names (74201, `spec/rules/item-data.md`).
 //! `GetDetailedInfo`, `GetRuneSlots` and the other getters item tooltips use are in [`crate::item_tooltip`].
 
 use std::collections::HashMap;
@@ -43,8 +43,9 @@ pub const INVENTORY_LOCATION: u16 = 1;
 /// The containers `GetItemFromInventoryLoc` looks in (`FUN_140416080`).
 pub(crate) const LOOKUP_LOCATIONS: [u16; 7] = [0, 1, 2, 10, 5, 8, 9];
 
-/// The `Item.CodeEnumItemUpdateReason` that fires no `ItemAdded` or `AbilityBookChange`, and that goes with the item
-/// a new one replaces.
+/// The `Item.CodeEnumItemUpdateReason` that tells nothing in the chat and fires no `AbilityBookChange`, and that goes with
+/// the item a new one replaces. `ItemAdded` fires with it too: a purchase from a vendor has it (checked against the real
+/// client on 2026-12-29).
 const SILENT_REASON: u8 = 49;
 /// `Item.CodeEnumItemUpdateReason.HousingCrate`.
 const HOUSING_CRATE_REASON: u8 = 24;
@@ -131,6 +132,8 @@ pub struct Item2Row {
     pub tradeskill_catalyst: u32,
     /// `housingDecorInfoId` (record `+0x1d0`): the `HousingDecorInfo.tbl` row the item places.
     pub housing_decor: u32,
+    /// `housingWarplotBossTokenId` (record `+0x1d4`): the `HousingWarplotBossToken.tbl` row of a boss token.
+    pub warplot_boss_token: u32,
     /// `itemStatId` / `itemBudgetId`: the rows its stats come from.
     pub stat: u32,
     pub budget: u32,
@@ -241,6 +244,8 @@ pub struct ItemDef {
     pub tradeskill_catalyst: u32,
     /// `+0x1d0`: `Item2.housingDecorInfoId`.
     pub housing_decor: u32,
+    /// `+0x1d4`: `Item2.housingWarplotBossTokenId`.
+    pub warplot_boss_token: u32,
     /// `+0x16c`: `Item2.itemStatId`.
     pub stat: u32,
     /// `+0x168`: `Item2.itemBudgetId`.
@@ -320,6 +325,7 @@ impl ItemDef {
             tradeskill_additive: row.tradeskill_additive,
             tradeskill_catalyst: row.tradeskill_catalyst,
             housing_decor: row.housing_decor,
+            warplot_boss_token: row.warplot_boss_token,
             stat: row.stat,
             budget: row.budget,
             support_power: row.support_power,
@@ -381,6 +387,8 @@ pub fn durability(max: i32, fraction: f32) -> i32 {
 
 /// `GameFormula` row of the vendor price curve (`0x436`, `FUN_14041d200`).
 pub const PRICE_CURVE_FORMULA: u32 = 1078;
+/// The `Item2Type` whose new items raise tutorial 116 (`FUN_1403b77d0`).
+const ITEM_TYPE_TUTORIAL_116: u32 = 220;
 /// `GameFormula` row whose `dataint0..02` are the armour weights a need roll is limited to (`0x40c`,
 /// `FUN_14070cce0`): the `ItemProficiency` bits of Heavy, Medium and Light Armor, heaviest first.
 pub const NEED_ROLL_FORMULA: u32 = 1036;
@@ -407,11 +415,13 @@ fn price_curve(f: &openstar_rules::Formulas, level: u32) -> f32 {
 impl ItemDef {
     /// The levels block's `+0x88` (`FUN_14040d160` -> `FUN_14040bee0`): the item's base value, the price curve at
     /// its level times its quality (1 for none) and its kinds' vendor multipliers, truncated to 32 bits, and
-    /// never 0. **PROVISIONAL**: the level and quality are the `Item2` row's; the client takes them from the
+    /// never 0. The function multiplies the three in 32-bit floats; its decompilation does not show which two first, and with
+    /// the quality and the multipliers first, but no other order, the crafting cost taken from it is the real client's
+    /// for all 108 schematics compared on 2026-12-29. **PROVISIONAL**: the level and quality are the `Item2` row's; the client takes them from the
     /// instance when `Item2.flags` bit 20 is set.
     pub fn base_value(&self, f: &openstar_rules::Formulas) -> u32 {
         let quality = if self.quality == 0 { 1.0 } else { self.quality as f32 };
-        match (price_curve(f, self.power_level) * quality * self.vendor_multiplier) as u64 as u32 {
+        match (price_curve(f, self.power_level) * (quality * self.vendor_multiplier)) as u64 as u32 {
             0 => 1,
             n => n,
         }
@@ -534,6 +544,17 @@ pub(crate) fn can_need(u: &Units, data: &ItemData, def: &ItemDef) -> bool {
     false
 }
 
+/// Who an item is to go to ([`Units::is_tradeable_to`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TradeTo {
+    /// Nobody in particular.
+    Anyone,
+    /// A character of the player's account.
+    Own,
+    /// A unit.
+    Unit(u32),
+}
+
 /// What the item getters read of the game data.
 #[derive(Debug, Clone, Default)]
 pub struct ItemData {
@@ -625,6 +646,18 @@ pub struct VirtualItemRow {
     pub flavor_text: u32,
 }
 
+/// `Item2.flags` of an item whose level and quality can be raised.
+const RAISABLE: u32 = 0x10_0000;
+
+impl ItemDef {
+    /// The level and quality of an item of this row whose own are `levels` ([`ItemInstance::levels`]): the row's where it has
+    /// none, or cannot have any (`0x14040d078`, `0x14040c9d6`).
+    fn raised(&self, levels: u32) -> (u32, u32) {
+        let or = |own, row| if own != 0 && self.flags & RAISABLE != 0 { own } else { row };
+        (or(levels & 0xffff, self.power_level), or(levels >> 16 & 0xff, self.quality))
+    }
+}
+
 impl ItemData {
     /// The records for these rows, each from its type, category and family.
     pub fn from_rows(
@@ -712,9 +745,8 @@ pub fn socket_type_bit(socket_type: u8) -> u32 {
 /// The parts of an item's levels block (the 0x138 bytes `FUN_14040c610` fills; the static one at item record
 /// `+0x08`, an instance's at `+0x48`) the rune natives read.
 ///
-/// **PROVISIONAL**: the quality and level are the `Item2` row's. The client takes both from the instance's
-/// `ItemRecord.unknown_a0` data (`FUN_140445320`) when `Item2.flags` bit 20 is set, and then sets `flags` bit 3;
-/// that data, and level scaling (which empties the layout), are not modelled.
+/// The quality and level are the `Item2` row's, or what the item has in their place ([`ItemData::levels_of`]).
+/// **PROVISIONAL**: level scaling (which empties the layout) is not modelled.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ItemLevels {
     /// `+0x00`: the quality (`ItemQuality.tbl` row).
@@ -761,11 +793,24 @@ impl ItemData {
     /// the slot count is the base plus the layout's added slots, at most the maximum, plus its bonus slots, at most
     /// the second maximum. An item with no layout word has the base.
     pub fn levels(&self, def: &ItemDef, layout: &RuneLayout, f: &openstar_rules::Formulas) -> ItemLevels {
+        self.levels_raised(def, layout, 0, f)
+    }
+
+    /// [`levels`](Self::levels) of an item with what is set in it, `None` for the row alone.
+    pub fn levels_of(&self, def: &ItemDef, item: Option<&ItemInstance>, f: &openstar_rules::Formulas) -> ItemLevels {
+        let (layout, raised) = item.map_or((0, 0), |i| (i.rune_layout, i.levels));
+        self.levels_raised(def, &RuneLayout::unpack(layout), raised, f)
+    }
+
+    /// With an item's own level and quality ([`ItemDef::raised`]), the latter of which sets `flags` bit 3 (`0x14040d078`).
+    fn levels_raised(&self, def: &ItemDef, layout: &RuneLayout, raised: u32, f: &openstar_rules::Formulas) -> ItemLevels {
+        let (level, quality) = def.raised(raised);
+        let own_quality = def.flags & RAISABLE != 0 && raised >> 16 & 0xff != 0;
         let mut levels = ItemLevels {
-            quality: def.quality,
-            level: def.power_level,
+            quality,
+            level,
             required_level: def.required_level,
-            flags: u32::from(def.flags & 0x8000 != 0),
+            flags: u32::from(def.flags & 0x8000 != 0) | if own_quality { 8 } else { 0 },
             bonus_slot: def.flags >> 12 & 1,
             rune_slots: 0,
         };
@@ -782,6 +827,17 @@ impl ItemData {
         def.special != 0
             && self.specials.get(&def.special).is_some_and(|s| s.spell_on_activate != 0 || s.spell_on_equip != 0)
     }
+}
+
+/// The tutorials a new item of one `Item2` row can raise (`FUN_1403b77d0`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct ItemTutorials {
+    /// It can be salvaged, by a player of the level for it.
+    salvage: bool,
+    bag: bool,
+    /// The quest it begins, 0 for none.
+    quest: u32,
+    type_220: bool,
 }
 
 /// One of the local player's items (`ItemRecord`).
@@ -802,12 +858,17 @@ pub struct ItemInstance {
     /// `item+0x88`: the packed dye word (`ItemRecord.unknown_44`). With bit 31 set, bits 0-9, 10-19 and 20-29 are
     /// the three channels' `DyeColorRamp.rampIndex` (`FUN_14073f5c0` reads it for `Game.Costume`).
     pub dyes: u32,
+    /// `item+0x120`: the clock it is gone at (`ItemRecord.duration_ms`), 0 for one that lasts.
+    pub expires_at: u32,
     /// `item+0xDC`: the packed rune layout word (`ItemRecord.unknown_30`, 0x056B, 0x056D), unpacked by
     /// [`RuneLayout::unpack`].
     pub rune_layout: u32,
     /// `item+0xBC..`: the socketed runes' `Item2` ids in slot order (`ItemRecord.unknown_88`, 0x056D), 0 for an
     /// empty slot.
     pub runes: [u32; 8],
+    /// `item+0xE8` (`ItemRecord.unknown_a0`): the level in bits 0-15 and the quality in bits 16-23 an item whose level can
+    /// be raised has in place of its row's, each unless 0 (`FUN_140445320`).
+    pub levels: u32,
 }
 
 /// The runes of a record's list, the slots past it empty.
@@ -825,7 +886,7 @@ fn place(inventory_id: u64) -> (u16, u32) {
 }
 
 impl ItemInstance {
-    fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
+    pub(crate) fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
         ItemInstance {
             rune_layout: r.unknown_30,
             runes: rune_list(&r.unknown_88),
@@ -837,8 +898,32 @@ impl ItemInstance {
             charges: r.charges,
             durability: r.durability,
             flags: r.flags,
+            expires_at: if r.duration_ms == 0 { 0 } else { clock.wrapping_add(r.duration_ms) },
             return_end: if r.return_time_ms == 0 { 0 } else { clock.wrapping_add(r.return_time_ms) },
             dyes: r.unknown_44,
+            levels: r.unknown_a0,
+        }
+    }
+
+    /// The item of another player's chat link, or of the player's own as the server sent it back (`FUN_1404112e0`): what is
+    /// set in it, with no place, count or use. **PROVISIONAL**: the random and crafted stats (`unknown_18`), the imbuement
+    /// (`unknown_3c` and the first list) and the dyes (`unknown_28`) are not modelled for any item.
+    pub(crate) fn from_link(r: &openstar_wire::ChatFormatItem) -> ItemInstance {
+        ItemInstance {
+            guid: r.item_guid,
+            item_id: r.item_id,
+            location: 0,
+            slot: 0,
+            stack_count: 0,
+            charges: 0,
+            durability: 0.0,
+            flags: 0,
+            return_end: 0,
+            dyes: 0,
+            expires_at: 0,
+            rune_layout: r.unknown_20,
+            runes: rune_list(&r.values_58),
+            levels: r.unknown_34,
         }
     }
 
@@ -918,9 +1003,10 @@ impl Units {
         v
     }
 
-    /// The item `guid`.
+    /// The item `guid`: one of the local player's, or of the bank of one of their guilds (`crate::guild_bank`).
     pub fn item(&self, guid: u64) -> Option<ItemInstance> {
-        self.inventory.borrow().get(&guid).copied()
+        let own = self.inventory.borrow().get(&guid).copied();
+        own.or_else(|| self.guild_bank_item(guid))
     }
 
     /// The item at `location` / `slot`.
@@ -943,15 +1029,35 @@ impl Units {
     }
 
     /// `FUN_14056b030`: whether `i` can go to another player: the vtable `+0x68` test (`FUN_14056a2b0`) for nobody in
-    /// particular. The account needs the `Trading` property, and `TradeskillMatTrading` for a crafting material
-    /// (`FUN_1403a69b0`).
+    /// particular.
     pub(crate) fn is_tradeable(&self, def: &ItemDef, i: &ItemInstance) -> bool {
+        self.is_tradeable_to(def, i, TradeTo::Anyone)
+    }
+
+    /// `FUN_14056a2b0`, the one test of whether `i` may go to someone else. The account needs the
+    /// `Trading` property, and `TradeskillMatTrading` for a crafting material (`FUN_1403a69b0`); what is bound goes to
+    /// nobody but the account's own characters, and to them only with `Item2.flags` 0x40000 or the instance's 0x40.
+    ///
+    /// Told who (`Item:IsTradeableTo`, a trade), nothing goes to a player of another realm. **PROVISIONAL**: the client then
+    /// also lets a bound item of [`crate::bag_window`]'s `soulbound_tradeable` go to those its record lists (`+0x128`,
+    /// `+0x138`, 0x007E) while its trade window runs (`FUN_14056b0a0`); here it stays bound.
+    pub(crate) fn is_tradeable_to(&self, def: &ItemDef, i: &ItemInstance, to: TradeTo) -> bool {
         use crate::reward_property::{TRADESKILL_MAT_TRADING, TRADING};
         let equipped_bag = i.location == EQUIPPED_LOCATION && (17..=20).contains(&i.slot);
-        self.reward_property_int(TRADING, 0) != 0
-            && !equipped_bag
-            && i.flags & 0x80 == 0
-            && !i.is_bound(def)
+        if self.reward_property_int(TRADING, 0) == 0 || equipped_bag || i.flags & 0x80 != 0 {
+            return false;
+        }
+        if to == TradeTo::Own && (def.flags & 0x4_0000 != 0 || i.flags & 0x40 != 0) {
+            return true;
+        }
+        if let TradeTo::Unit(unit) = to {
+            // Only a player has an identity.
+            let realm = |id: u32| self.get(id).and_then(|u| u.character).map(|c| c.0).filter(|&r| r != 0);
+            if self.player().is_some_and(|p| realm(unit).is_some_and(|r| realm(p) != Some(r))) {
+                return false;
+            }
+        }
+        !i.is_bound(def)
             && (self.material_of(i.item_id) == 0 || self.reward_property_int(TRADESKILL_MAT_TRADING, 0) != 0)
     }
 
@@ -992,8 +1098,8 @@ impl Units {
     }
 
     /// 0x0111 (`FUN_1403b8380`): the new item, then `ItemAdded(itemData, nCount, eReason, itemInstance)`
-    /// (`FUN_1403b8060`, `"oiiO"`) unless the reason is [`SILENT_REASON`], and `UpdateInventory`. An ability record
-    /// is not an item and fires `AbilityBookChange` instead. What the new item replaces goes first, as an item removed
+    /// (`FUN_1403b8060`, `"oiiO"`), with its line in the chat unless the reason is [`SILENT_REASON`], and
+    /// `UpdateInventory`. An ability record is not an item and fires `AbilityBookChange` instead. What the new item replaces goes first, as an item removed
     /// with [`SILENT_REASON`] (`FUN_1403b7d40`).
     /// **PROVISIONAL**: the fourth argument is taken to be the instance (no stock handler reads it). Some
     /// reasons add `ChannelUpdate_Loot` or `ChannelUpdate_Crafting` ([`crate::loot`]).
@@ -1008,21 +1114,59 @@ impl Units {
             }
             return;
         }
+        // What the constructor (`FUN_140569c90`) builds of its own for the record fires `ItemModified` before the item is
+        // there: once for what a crafted item is made with (`FUN_14056aa20`), once for its runes (`FUN_14056aba0`).
+        // **PROVISIONAL**: the constructor is not read; the conditions are from new items of the real client on 2026-12-29:
+        // one event for gear with rune slots, two for a crafted item, none for the others.
+        for built in [r.unknown_70 != 0 || !r.multipliers.is_empty(), !r.unknown_88.is_empty()] {
+            if built {
+                self.fire("ItemModified", vec![EventArg::ItemInstance(r.item_guid)]);
+            }
+        }
+        self.new_item_tutorials(r);
         // It is added as new, 0x025E's are not: the client's flag (`FUN_1403b77d0`, item `+0x8c`) is 1 here and 0 there.
         self.new_items.borrow_mut().insert(r.item_guid);
         self.fire_item_gained(r.item_id, r.stack_count, reason, r.item_guid);
         self.request_event(Throttled::UpdateInventory);
     }
 
+    /// Takes what [`Units::new_item_tutorials`] needs of the item tables.
+    pub(crate) fn set_item_tutorials(&self, data: &ItemData) {
+        let of = |def: &ItemDef| ItemTutorials {
+            salvage: crate::item_tooltip::salvage_listed(data, def, def.power_level),
+            bag: def.kind_flags & 0x100 != 0,
+            quest: if def.kind_flags & 0x200 != 0 { def.quest_activation } else { 0 },
+            type_220: def.item_type == ITEM_TYPE_TUTORIAL_116,
+        };
+        let rows = data.items.iter().map(|(&id, def)| (id, of(def)));
+        self.item_tutorials.replace(rows.filter(|(_, t)| *t != ItemTutorials::default()).collect());
+    }
+
+    /// The tutorials `FUN_1403b77d0` raises for a new item. **PROVISIONAL**: 335, for an item of family 37 whose special's
+    /// spell gives another spell of some kind, is not raised.
+    fn new_item_tutorials(&self, r: &ItemRecord) {
+        use crate::tutorial::raised;
+        let Some(t) = self.item_tutorials.borrow().get(&r.item_id).copied() else { return };
+        let raised = [
+            (t.salvage && r.flags & 0x10 == 0 && crate::item_tooltip::salvage_known(self), raised::ITEM_SALVAGE),
+            (t.bag, raised::ITEM_BAG),
+            (t.quest != 0 && self.quest_known(t.quest) && self.quest_state(t.quest) == 0, raised::ITEM_QUEST),
+            (t.type_220, raised::ITEM_TYPE_220),
+        ];
+        for (_, id) in raised.into_iter().filter(|&(when, _)| when) {
+            self.show_tutorial(id);
+        }
+    }
+
     fn fire_item_gained(&self, item_id: u32, count: u32, reason: u8, guid: u64) {
+        let args = vec![
+            EventArg::Item(item_id),
+            EventArg::Int(count.into()),
+            EventArg::Int(reason.into()),
+            EventArg::ItemInstance(guid),
+        ];
+        self.fire("ItemAdded", args);
         if reason != SILENT_REASON {
-            let args = vec![
-                EventArg::Item(item_id),
-                EventArg::Int(count.into()),
-                EventArg::Int(reason.into()),
-                EventArg::ItemInstance(guid),
-            ];
-            self.fire("ItemAdded", args);
             self.tell_item_gained(EventArg::ItemInstance(guid), count, reason);
         }
     }
@@ -1049,7 +1193,10 @@ impl Units {
                     self.unlock_moves();
                     let old = std::mem::replace(&mut i.stack_count, m.stack_count);
                     if m.stack_count > old {
-                        self.fire_item_gained(i.item_id, m.stack_count - old, m.reason, m.item_guid);
+                        // PROVISIONAL: silent with that reason, as only a new item was seen to fire with it.
+                        if m.reason != SILENT_REASON {
+                            self.fire_item_gained(i.item_id, m.stack_count - old, m.reason, m.item_guid);
+                        }
                     } else {
                         self.fire_item_lost(i.item_id, old - m.stack_count, m.reason);
                     }
@@ -1167,20 +1314,23 @@ impl Units {
 pub enum LuaItem {
     Instance(u64),
     Data(u32),
+    /// An item of the unit inspected last, by guid ([`crate::inspect`]): its data and what is set in it, no instance.
+    Inspected(u64),
+    /// An item a chat line links, by guid ([`crate::chat`]): as an inspected one.
+    Linked(u64),
     /// An `Item2` row with a stack count, as `FUN_140415e70` builds one (the supply satchel's entries).
     Stack(u32, u32),
 }
 
 /// `FUN_1403a7c50`: the local player's average item level from its equipped items
-/// ([`openstar_rules::creature::average_item_level`]). PROVISIONAL: an item's level is its `powerLevel`, as in
-/// `GetEffectiveLevel`; the client reads the instance's levels block, which level scaling and `Item2.flags & 8`
-/// can change.
+/// ([`openstar_rules::creature::average_item_level`]). PROVISIONAL: as in `GetEffectiveLevel`, without the level scaling and
+/// `Item2.flags & 8` that can change it.
 pub(crate) fn average_item_level(lua: &Lua, u: &Units, level: u32) -> f32 {
     use openstar_rules::creature::{average_item_level, AVERAGED_EQUIP_SLOTS};
     let d = data(lua);
     let equipped = AVERAGED_EQUIP_SLOTS.iter().filter_map(|&slot| {
         let item = u.item_at(EQUIPPED_LOCATION, slot)?;
-        d.items.get(&item.item_id).map(|def| (def.item_slot, def.power_level))
+        d.items.get(&item.item_id).map(|def| (def.item_slot, def.raised(item.levels).0))
     });
     average_item_level(equipped.collect::<Vec<_>>(), &d.slot_weights, level)
 }
@@ -1199,7 +1349,16 @@ pub(crate) fn item_of(v: &Value) -> Option<LuaItem> {
 pub(crate) fn instance_of(lua: &Lua, v: &Value) -> Option<ItemInstance> {
     match item_of(v)? {
         LuaItem::Instance(guid) => units(lua)?.item(guid),
-        LuaItem::Data(_) | LuaItem::Stack(..) => None,
+        LuaItem::Data(_) | LuaItem::Stack(..) | LuaItem::Inspected(_) | LuaItem::Linked(_) => None,
+    }
+}
+
+/// The record a value's data comes from: the instance's, or an inspected or linked item's.
+pub(crate) fn record_of(lua: &Lua, v: &Value) -> Option<ItemInstance> {
+    match item_of(v)? {
+        LuaItem::Inspected(guid) => units(lua)?.inspected_item(guid),
+        LuaItem::Linked(guid) => units(lua)?.linked_item(guid).map(|(i, _)| i),
+        _ => instance_of(lua, v),
     }
 }
 
@@ -1209,7 +1368,7 @@ pub(crate) fn item_id_of(lua: &Lua, v: &Value) -> Option<u32> {
         Value::Integer(i) => u32::try_from(*i).ok(),
         Value::Number(n) => Some(*n as i64 as u32),
         _ => match item_of(v)? {
-            LuaItem::Instance(_) => instance_of(lua, v).map(|i| i.item_id),
+            LuaItem::Instance(_) | LuaItem::Inspected(_) | LuaItem::Linked(_) => record_of(lua, v).map(|i| i.item_id),
             LuaItem::Data(id) | LuaItem::Stack(id, _) => Some(id),
         },
     }
@@ -1252,6 +1411,13 @@ impl UserData for LuaItem {
             })
         });
 
+        // FUN_1404175f0.
+        m.add_function("isInstance", |_, this: Value| Ok(matches!(item_of(&this), Some(LuaItem::Instance(_)))));
+        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
+        m.add_function("isData", |_, this: Value| Ok(item_of(&this).is_some()));
+        m.add_function("isModdableData", |_, this: Value| Ok(item_of(&this).is_some()));
+        // FUN_140417570: rune data is not modelled.
+        m.add_function("isRuneData", |_, _: Value| Ok(false));
         // FUN_14041a190.
         m.add_function("GetItemId", |lua, this: Value| Ok(item_id_of(lua, &this)));
         // FUN_14041c7a0: "$1n" of an argument named by the item's name, so without its `{p:...}` plural.
@@ -1277,16 +1443,22 @@ impl UserData for LuaItem {
         });
         // The levels block (`FUN_140417c90`, built by `FUN_14040c610`). PROVISIONAL: the effective level is the
         // item level; with `Item2.flags & 8` the client uses a level from context, not modelled.
-        m.add_function("GetItemQuality", |lua, this: Value| Ok(with_def(lua, &this, None, |_, i| Some(i.quality))));
+        m.add_function("GetItemQuality", |lua, this: Value| {
+            let own = record_of(lua, &this).map_or(0, |i| i.levels);
+            Ok(with_def(lua, &this, None, |_, i| Some(i.raised(own).1)))
+        });
         m.add_function("GetRequiredLevel", |lua, this: Value| {
             Ok(with_def(lua, &this, 0, |_, i| i.required_level))
         });
-        m.add_function("GetPowerLevel", |lua, this: Value| Ok(with_def(lua, &this, None, |_, i| Some(i.power_level))));
-        m.add_function("GetEffectiveLevel", |lua, this: Value| {
-            Ok(with_def(lua, &this, None, |_, i| Some(i.power_level)))
-        });
+        for name in ["GetPowerLevel", "GetEffectiveLevel"] {
+            m.add_function(name, |lua, this: Value| {
+                let own = record_of(lua, &this).map_or(0, |i| i.levels);
+                Ok(with_def(lua, &this, None, |_, i| Some(i.raised(own).0)))
+            });
+        }
         crate::item_tooltip::add_methods(m);
         crate::vendor::add_item_methods(m);
+        crate::item_methods::add_methods(m);
         // FUN_14041c210: what the Holo-Wardrobe makes of the item; nil for no item. `bCanUnlock` is a costume slot
         // (1..6 and 20), `bCanUseInCostume` `FUN_14041f750` ([`crate::costume::wardrobe_error`]), with the
         // prerequisite's failure text when that fails it. Only an instance has `monUnlockCost`
@@ -1407,17 +1579,7 @@ impl ApiModule for ItemLib {
                 t.set(k, v)?;
             }
         }
-        // FUN_1404175f0.
-        t.set(
-            "isInstance",
-            lua.create_function(|_, v: Value| Ok(matches!(item_of(&v), Some(LuaItem::Instance(_)))))?,
-        )?;
-        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
-        t.set("isData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
         t.set("GetVirtualItems", lua.create_function(get_virtual_items)?)?;
-        t.set("isModdableData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
-        // FUN_140417570: rune data is not modelled.
-        t.set("isRuneData", lua.create_function(|_, _: Value| Ok(false))?)?;
         // FUN_140416000: nil for an unknown id.
         t.set(
             "GetDataFromId",
@@ -1465,6 +1627,20 @@ mod tests {
         assert_eq!(durability(100, 0.001), 1);
         assert_eq!(durability(100, 0.0), 0);
         assert_eq!(durability(0, 1.0), 0);
+    }
+
+    /// The fees the real client shows for two circuit boards: a copper less than exact arithmetic gives.
+    #[test]
+    fn the_base_value_rounds_as_the_client_does() {
+        let f = openstar_rules::Formulas::from_rows([(
+            PRICE_CURVE_FORMULA,
+            openstar_rules::FormulaRow { ints: [0; 5], floats: [0.0, 0.0, 7.5, 2.0, 0.0] },
+        )]);
+        let fee = |power_level, quality| {
+            let d = ItemDef { power_level, quality, vendor_multiplier: 1.4, ..Default::default() };
+            openstar_rules::circuit::fee(&f, d.base_value(&f).into(), 1.0)
+        };
+        assert_eq!((fee(20, 3), fee(76, 6)), (1574, 45485));
     }
 
     #[test]
@@ -1549,12 +1725,14 @@ fn get_virtual_items(lua: &Lua, _: mlua::MultiValue) -> mlua::Result<Table> {
     Ok(out)
 }
 
-/// `FUN_140416130`: a virtual item's fields with its count, `None` without its `VirtualItem.tbl` row.
+/// `FUN_140416130`: a virtual item's fields with its count, `None` without its `VirtualItem.tbl` row. The name goes through
+/// the text formatter, so without its notes (**PROVISIONAL**: the format, `0x140af7de4`, is taken to be `$1n`), and so
+/// does the flavour, as a format without arguments; the type's name is the raw text.
 pub(crate) fn virtual_item_table(lua: &Lua, data: &ItemData, id: u32, count: u32) -> mlua::Result<Option<Table>> {
     let Some(row) = data.virtual_items.get(&id) else { return Ok(None) };
     let t = lua.create_table()?;
-    t.set("strName", data.text(row.name_text))?;
-    t.set("strFlavor", data.text(row.flavor_text))?;
+    t.set("strName", crate::weasel::plain_name(data.text(row.name_text)))?;
+    t.set("strFlavor", crate::weasel::format(data.text(row.flavor_text), &[], None))?;
     t.set("nCount", count)?;
     t.set("strIcon", row.icon.as_str())?;
     if let Some(kind) = data.types.get(&row.item_type) {
@@ -1563,7 +1741,7 @@ pub(crate) fn virtual_item_table(lua: &Lua, data: &ItemData, id: u32, count: u32
     Ok(Some(t))
 }
 
-/// `Unit:GetInventoryItems` (`FUN_14065ccd0`): for the local player, `{ { itemInBag = <Game.ItemData> }, ... }` with
+/// `Unit:GetInventoryItems` (`FUN_14065ccd0`): for the local player, `{ { nBagSlot, itemInBag = <Game.ItemData> }, ... }` with
 /// one entry per occupied slot of the inventory container (world `+0xb8`, `FUN_1403d6710`) in slot order; an empty
 /// table for any other unit or one the client does not know. `Unit:GetEquippedItems` (`FUN_14065c780`) is the same
 /// over the equipped container (world `+0xa0`), with the `Game.ItemData`s straight in the list.
@@ -1587,6 +1765,7 @@ pub(crate) fn add_inventory_methods<M: UserDataMethods<crate::unit::LuaUnit>>(m:
         }
         for i in u.items().into_iter().filter(|i| i.location == INVENTORY_LOCATION) {
             let e = lua.create_table()?;
+            e.set("nBagSlot", i.slot)?;
             e.set("itemInBag", LuaItem::Instance(i.guid))?;
             list.raw_push(e)?;
         }

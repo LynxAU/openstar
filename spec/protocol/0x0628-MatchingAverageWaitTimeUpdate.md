@@ -21,7 +21,7 @@ Updates the estimated queue wait time (`wait_time_ms`) for one `MatchMakingLib.M
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | 5 | bits | `match_type` | `MatchMakingLib.MatchType` (`+0x00`, `0..15`; `FUN_1405c0e00` ignores `>= 16`) |
-| 1 | 32 | u32 | `wait_time_ms` | average wait time in milliseconds (`+0x04`, stored at `DAT_140c65b98 + match_type * 4 + 0x20`; `FUN_14073a9c0` multiplies by `0.001` to return seconds) |
+| 1 | 32 | u32 | `wait_time_ms` | average wait time in milliseconds (`+0x04`, stored at `+0x48` of the type's queue node, `DAT_140c65b98 + 0x48`, [group-finder.md](../rules/group-finder.md) §1.1; `FUN_14073a9c0` reads it there and multiplies by `0.001` to return seconds). Corrected 2026-12-28: this said `DAT_140c65b98 + match_type * 4 + 0x20` |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 

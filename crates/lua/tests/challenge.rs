@@ -6,9 +6,11 @@ use std::rc::Rc;
 use openstar_lua::challenge::{ChallengeDef, ChallengeTables};
 use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{
-    AnyMessage, ChallengeActionRequest, ChallengeEntry, ChallengeEventNotify, ChallengeStateList, RewardProperties,
-    RewardPropertyEntry,
+    AnyMessage, ChallengeActionRequest, ChallengeEntry, ChallengeEventNotify, ChallengeShareTimedOut,
+    ChallengeSharedPrompt, ChallengeStateList, RewardProperties, RewardPropertyEntry,
 };
+use openstar_lua::path_episode::{PathData, WorldLocation};
+use openstar_lua::ui_event::EventArg;
 use openstar_lua::{ChallengesLib, ChallengesTypeLib, ClientRequest, LuaRuntime, UnitState, Units};
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
@@ -46,6 +48,43 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     )
     .unwrap();
     (rt, units)
+}
+
+/// `Unit:GetRewardInfo` (`FUN_140655100`): what a unit counts for, by the type's own group.
+#[test]
+fn a_unit_tells_the_challenges_it_counts_for() {
+    use openstar_lua::quest_target::TargetGroupRow;
+    use openstar_lua::quest_log::QuestData;
+    use openstar_lua::LuaUnit;
+    let def = |target, reward_group, flags| ChallengeDef {
+        target,
+        reward_group,
+        flags,
+        tier_counts: vec![10],
+        name: "Hunt".into(),
+        ..Default::default()
+    };
+    let defs = [(1, def(30, 0, 0x40)), (2, def(31, 30, 0x40)), (3, def(30, 31, 0)), (4, def(0, 0, 0)), (5, def(30, 0, 0x40)), (6, def(30, 0, 0x40))];
+    let group = |creature| TargetGroupRow { kind: 1, data: [creature, 0, 0, 0, 0, 0, 0] };
+    let quests = QuestData { target_groups: [(30, group(900)), (31, group(901))].into(), ..Default::default() };
+    let units = Units::new(Formulas::from_rows([]))
+        .with_challenge_tables(ChallengeTables { defs: defs.into_iter().collect() })
+        .with_quest_data(quests);
+    let units = Rc::new(units);
+    units.insert(1, UnitState { kind: 20, ..Default::default() });
+    units.set_player(Some(1));
+    units.insert(2, UnitState { creature_id: 900, checklist_index: 3, ..Default::default() });
+    let e = |id, kind, bits| ChallengeEntry { current_count: 4, total_count: 10, progress_or_checklist_bits: bits, ..entry(id, kind, false, id == 1) };
+    // Of a kill (0), another type (2) and a checklist (7), each with and without the unit in its group or its bit set.
+    let entries = vec![e(1, 0, 0), e(2, 0, 0), e(3, 2, 0), e(4, 2, 0), e(5, 7, 0b0111), e(6, 7, 0b1000)];
+    units.apply(&AnyMessage::ChallengeStateList(ChallengeStateList { entries }));
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.lua().globals().set("U", LuaUnit(2)).unwrap();
+    let ask = "local out = {} for _, r in ipairs(U:GetRewardInfo()) do out[#out + 1] = table.concat({ r.strType, r.eType, \
+        r.idChallenge, r.strTitle, r.nCompleted, r.nNeeded, tostring(r.bActivated) }, ' ') end return table.concat(out, ', ')";
+    let told = rt.lua().load(ask).eval::<String>().unwrap();
+    assert_eq!(told, "Challenge 1 1 Hunt 4 10 true, Challenge 1 5 Hunt 4 10 false");
 }
 
 fn entry(id: u16, kind: u8, in_area: bool, activated: bool) -> ChallengeEntry {
@@ -506,4 +545,64 @@ fn what_happened_to_a_challenge_reaches_the_addons() {
     event(&units, 0, 13, 0);
     assert_eq!(log(), "");
     assert!(units.challenges().get(100).is_none());
+}
+
+#[test]
+fn a_challenge_tells_where_it_starts_and_how_often_it_was_done() {
+    let def = |completion_total, trigger_volume| ChallengeDef {
+        completion_total,
+        trigger_volume,
+        start_location: 50,
+        indicator: 51,
+        tier_counts: vec![1],
+        name: "Kill".into(),
+        ..Default::default()
+    };
+    let tables = ChallengeTables { defs: [(100, def(2, 1)), (101, def(-1, 0)), (102, def(-1, 0))].into() };
+    let place = |x| WorldLocation { position: [x, 0.0, 0.0], radius: 5.0, ..Default::default() };
+    let paths = PathData { world_locations: [(50, place(100.0)), (51, place(200.0))].into(), ..Default::default() };
+    let texts = [(0x238ae, "Bronze"), (0x238d8, "Leave $n?")];
+    let units = Units::new(Formulas::from_rows([(0x416, FormulaRow { ints: [20_000, 0, 0, 0, 0], ..Default::default() })]))
+        .with_challenge_tables(tables)
+        .with_path_data(paths)
+        .with_ui_texts(texts.map(|(id, t)| (id, t.to_string())).into());
+    units.insert(1, UnitState { kind: 20, ..Default::default() });
+    units.insert(2, UnitState { kind: 20, ..Default::default() });
+    units.set_player(Some(1));
+    let units = Rc::new(units);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(ChallengesLib).unwrap();
+    rt.eval("t", "ChallengesLib = require 'ChallengesLib'").unwrap();
+    let near = ChallengeEntry { completion_count: 2, display_tier: 3, current_tier: 1, total_count: 9, ..entry(100, 0, true, false) };
+    let entries = vec![near, ChallengeEntry { completion_count: 9, ..entry(101, 0, false, true) }];
+    units.apply(&AnyMessage::ChallengeStateList(ChallengeStateList { entries }));
+    let get = "local l = ChallengesLib.GetActiveChallengeList() local a, b = l[100], l[101] return ";
+    let ask = |e: &str| eval(&rt, &format!("{get}{e}"));
+    assert_eq!(ask("a:GetLastRewardTier(), a:IsFullyComplete(), b:IsFullyComplete()"), "Integer(3) Boolean(true) Boolean(false)");
+    assert_eq!(ask("a:GetStartLocationRestrictionId(), a:NeedsHintArrow()"), "Integer(50) Boolean(true)");
+    // Only while the player is in the start area.
+    assert_eq!(ask("a:GetMapStartLocation().x, a:GetMapLocation().x, b:GetMapLocation()"), "Integer(100) Integer(200) Nil");
+    assert_eq!(ask("a:ShouldDisplayPercentProgress(), b:ShouldDisplayPercentProgress()"), "Boolean(true) Boolean(false)");
+    let at = "ChallengesLib.AtChallengeStartLocation(100)";
+    assert_eq!(ask(at), "Boolean(false)");
+    units.set_player_position([101.0, 0.0, 0.0]);
+    assert_eq!(ask(at), "Boolean(true)");
+    assert_eq!(ask("ChallengesLib.GetTierName(0), ChallengesLib.GetTierName(3)"), r#"String("Bronze") String("")"#);
+
+    let fired = || units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect::<Vec<_>>();
+    fired();
+    ask("ChallengesLib.ShowAbandonChallenge(100), ChallengesLib.ShowAbandonChallenge(101), ChallengesLib.ShowAbandonChallenge(102)");
+    let ask_leave = |id, text: &str| ("ChallengeAbandon", vec![EventArg::Int(id), EventArg::Str(text.into())]);
+    assert_eq!(fired(), [ask_leave(100, "Leave Kill?"), ask_leave(101, "Leave Kill?")]);
+    assert!(units.drain_requests().is_empty());
+    units.apply(&AnyMessage::ChallengeSharedPrompt(ChallengeSharedPrompt { challenge_id: 100, sharer_unit_id: 2 }));
+    units.apply(&AnyMessage::ChallengeShareTimedOut(ChallengeShareTimedOut { challenge_id: 100 }));
+    assert_eq!(
+        fired(),
+        [
+            ("ChallengeShared", vec![EventArg::Int(100), EventArg::Unit(2), EventArg::Int(20)]),
+            ("ChallengeShareTimedOut", vec![EventArg::Int(100)]),
+        ]
+    );
 }

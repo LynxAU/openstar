@@ -364,6 +364,7 @@ impl Units {
                     self.set_trade_limit(m.value);
                     self.request_event(Throttled::MoneyTradeLimitChanged);
                 }
+                t if Units::is_combat_reward(t) => self.combat_reward(m),
                 _ => {}
             },
             // FUN_140005600: slots 4..18 are zeroed, then each entry in that range is set.
@@ -392,13 +393,6 @@ impl Units {
             AnyMessage::AccountWeeklyOmnibits(m) => {
                 self.wallet.borrow_mut().weekly_omnibits = m.earned;
                 self.request_event(Throttled::AccountCurrencyChanged);
-            }
-            // 0x048D (`FUN_14057cce0`) requests it for a guild the client knows. PROVISIONAL: of what it carries
-            // only the bank's credits are kept, and `GuildInfluenceAndMoney` and `GuildWarCoinsChanged` are not fired.
-            AnyMessage::GuildCurrencyAndInfluenceUpdate(m) => {
-                if self.set_guild_money(m.guild.guild_id, m.bank_money) {
-                    self.request_event(Throttled::PlayerCurrencyChanged);
-                }
             }
             other => return self.apply_items(other),
         }
@@ -445,12 +439,15 @@ fn doc_of(v: &Value) -> Option<mlua::UserDataRef<crate::window::XmlDoc>> {
     ud.borrow().ok()
 }
 
-/// The count of each denomination there is some of, largest first, onto the document's last line. PROVISIONAL: the
-/// client follows each with its icon; a document holds no images yet (`XmlDoc:AppendImage`), so its name stands in.
+/// The count and the icon of each denomination there is some of, largest first, onto the document's last line
+/// (`FUN_140504000`).
 fn append_to_tooltip(lua: &Lua, money: &Value, doc: &Value) {
     if let (Some(money), Some(doc)) = (money_of(money), doc_of(doc)) {
-        if let Ok(text) = lua.create_string(money.money_string(&data(lua), true)) {
-            doc.append_text(lua, &[Value::String(text)]);
+        let denoms = money.denominations(&data(lua));
+        let counts = money.split(&denoms);
+        for (d, count) in denoms.iter().zip(counts).rev().filter(|(_, count)| *count > 0) {
+            doc.append(&format!(" {count}"));
+            doc.append_image(&d.sprite, "16", "16");
         }
     }
 }

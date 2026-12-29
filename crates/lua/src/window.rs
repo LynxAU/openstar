@@ -24,7 +24,7 @@
 //!
 //! Methods of the other window classes (`ComboBox`, the rest of `CostumeWindow`, ...) are
 //! not modelled yet: calling one logs once and returns nil
-//! ([`WINDOW_CLASS_METHODS`]). Behaviour not confirmed by decompilation is
+//! ([`crate::window_catalog`]). Behaviour not confirmed by decompilation is
 //! marked **PROVISIONAL**.
 
 use crate::stored::Stored;
@@ -38,6 +38,7 @@ use mlua::{
     UserDataMethods, Value, Variadic,
 };
 use openstar_ui::aml::{self, Paragraph, Run};
+use openstar_ui::cash_input::CashDenomination;
 use openstar_ui::render::{cash_count_width, COIN_GAP, COIN_SIZE};
 use openstar_ui::tree::{CashCoin, Pixie, ShortcutCooldown, ShortcutState, TextFlags};
 use openstar_ui::fade::Opacity;
@@ -49,7 +50,7 @@ use openstar_ui::{
 use crate::addon::normalize;
 use crate::color::ApolloColor;
 use crate::host::{host, AddonId};
-use crate::window_methods::WINDOW_CLASS_METHODS;
+use crate::window_catalog::{is_window_method, stubbed};
 use crate::ApiModule;
 
 /// A grid's cells' Lua data, by (row, column).
@@ -97,6 +98,10 @@ pub struct UiHost {
     pub(crate) tooltip_items: RefCell<HashMap<WindowId, u64>>,
     /// What each ZoneMapWindow keeps ([`crate::zone_map`]).
     pub(crate) zone_maps: RefCell<HashMap<WindowId, crate::zone_map::MapState>>,
+    /// What each IconButton stands for ([`crate::icon_button`]).
+    pub(crate) icon_buttons: RefCell<HashMap<WindowId, crate::icon_button::Content>>,
+    /// What the links in each EditBox stand for, by their numbers ([`openstar_ui::edit_links`]).
+    edit_links: RefCell<HashMap<WindowId, HashMap<u32, Stored>>>,
 }
 
 impl UiHost {
@@ -127,6 +132,8 @@ impl UiHost {
             bags: RefCell::default(),
             tooltip_items: RefCell::default(),
             zone_maps: RefCell::default(),
+            icon_buttons: RefCell::default(),
+            edit_links: RefCell::default(),
         }
     }
 
@@ -154,6 +161,8 @@ impl UiHost {
         drop_of(&self.action_data, ids);
         drop_of(&self.bags, ids);
         drop_of(&self.zone_maps, ids);
+        drop_of(&self.icon_buttons, ids);
+        drop_of(&self.edit_links, ids);
         drop_of(&self.tooltip_items, ids);
     }
 
@@ -309,8 +318,8 @@ pub(crate) fn update_action_buttons(lua: &Lua) {
         if w.class != "ActionBarButton" {
             return;
         }
-        if let Some(u) = units.as_deref().filter(|_| w.content_type == "GCBar") {
-            crate::gc_bar::refresh(lua, u, w.content_id);
+        if let Some((u, id)) = units.as_deref().and_then(|u| Some((u, u.button_builtin(&w.content_type, w.content_id)?))) {
+            crate::gc_bar::refresh(lua, u, id);
         }
         let shortcut = units.as_deref().and_then(|u| Some((u, u.button_shortcut(&w.content_type, w.content_id)?)));
         let key = shortcut
@@ -489,6 +498,92 @@ fn set_prop(lua: &Lua, id: WindowId, key: &'static str, v: Value) -> mlua::Resul
     Ok(())
 }
 
+/// Sorts grid `id` by `column`; the cells' Lua data goes with the rows.
+fn sort_grid(lua: &Lua, id: WindowId, column: Option<usize>, ascending: bool) -> mlua::Result<()> {
+    let order = write_grid(lua, id, |g| {
+        (g.sort_column, g.sort_ascending) = (column, ascending);
+        g.sort_rows()
+    })?;
+    if let (Some(order), Some(cells)) = (order, ui(lua)?.cells.borrow_mut().get_mut(&id)) {
+        let old = std::mem::take(cells);
+        let row = |r: usize| order.iter().position(|&o| o + 1 == r).map_or(r, |new| new + 1);
+        cells.extend(old.into_iter().map(|((r, c), v)| ((row(r), c), v)));
+    }
+    Ok(())
+}
+
+/// Changes a grid's data, `None` for another window.
+fn write_grid<R>(lua: &Lua, id: WindowId, f: impl FnOnce(&mut openstar_ui::tree::GridData) -> Option<R>) -> mlua::Result<Option<R>> {
+    with_tree(lua, |t, _| f(t.get_mut(id)?.grid.as_mut()?))
+}
+
+/// `FUN_140116d40`: a mouse button let go over an MLWindow's text or image. Its element's `Link` is followed
+/// ([`follow_link`]), unless the window has `IgnoreLinks`, then `MLNodeClick(strNode, tAttributes, eMouseButton)` gives the
+/// element's name and its own attributes, as strings. Returns whether its handler took the click (returned true): the
+/// window's `MouseButtonUp` is then not raised. The chat log opens the menu of a speaker and the tooltip of a linked item
+/// so.
+///
+/// **PROVISIONAL**: a `BrowserLink`, which opens the account's web pages, is not followed.
+fn node_click(lua: &Lua, id: WindowId, button: i64) -> mlua::Result<(usize, bool)> {
+    let clicked = {
+        let host = ui(lua)?;
+        let tree = host.tree.borrow();
+        let (x, y) = tree.mouse();
+        let mut res = host.res.borrow_mut();
+        let of = |w| Some((openstar_ui::render::run_at(&mut res, w, x, y)?.node?, w.has_flag("IgnoreLinks")));
+        tree.get(id).and_then(of)
+    };
+    let Some((node, ignore_links)) = clicked else { return Ok((0, false)) };
+    let attributes = lua.create_table()?;
+    for (name, value) in &node.attributes {
+        if name == "Link" && !ignore_links {
+            follow_link(lua, value)?;
+        }
+        attributes.set(name.as_str(), value.as_str())?;
+    }
+    let args = vec![node.name.as_str().into_lua(lua)?, Value::Table(attributes), Value::Integer(button)];
+    let (calls, out) = deliver(lua, id, "MLNodeClick", args)?;
+    Ok((calls, returned_true(&out)))
+}
+
+/// `FUN_140431a00`: a click on a link in a window's text. `Location:<WorldLocation2 id>` shows the place on the zone map
+/// (`crate::map_overlay`), `Schematic:<id>` fires `WorkOrderLocate(nSchematicId)` and `Archive:<title>` asks for the article
+/// (`crate::galactic_archive`). The value goes without the blanks around it.
+fn follow_link(lua: &Lua, link: &str) -> mlua::Result<()> {
+    let (kind, rest) = link.split_once(':').unwrap_or((link, ""));
+    let rest = rest.trim_matches([' ', '\r', '\n']);
+    // `_wtol`.
+    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let id: u32 = rest[..digits].parse().unwrap_or(0);
+    match kind {
+        "Location" => crate::map_overlay::show_location(lua, id)?,
+        "Schematic" => {
+            host(lua).fire(lua, "WorkOrderLocate", &MultiValue::from_vec(vec![Value::Integer(id.into())]));
+        }
+        "Archive" => {
+            if let Some(u) = crate::unit::units(lua) {
+                u.archive_link(rest);
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The clicks on the grids' headers: a sort by that column, the other way round when it is by it already, then
+/// `GridSort(iCol)`.
+fn run_grid_sorts(lua: &Lua) -> mlua::Result<()> {
+    let clicks = ui(lua)?.tree.borrow_mut().take_grid_sorts();
+    for (id, column) in clicks {
+        let ascending = write_grid(lua, id, |g| Some(g.sort_column != Some(column) || !g.sort_ascending))?;
+        if let Some(ascending) = ascending {
+            sort_grid(lua, id, Some(column), ascending)?;
+            ui(lua)?.tree.borrow_mut().push_event("GridSort", id, vec![EventArg::Int(column as i64 + 1)]);
+        }
+    }
+    Ok(())
+}
+
 /// Keep `v` for the cell (row, column) of the grid `id`.
 fn set_cell(lua: &Lua, id: WindowId, at: (usize, usize), v: Value) -> mlua::Result<()> {
     let v = Stored::new(lua, v)?;
@@ -534,6 +629,7 @@ fn arg_value(lua: &Lua, a: &EventArg) -> mlua::Result<Value> {
         EventArg::Num(n) => Value::Number(*n),
         EventArg::Bool(b) => Value::Boolean(*b),
         EventArg::Str(s) => Value::String(lua.create_string(s)?),
+        EventArg::Color(c) => color_value(lua, *c)?,
     })
 }
 
@@ -606,6 +702,7 @@ pub(crate) fn set_text(w: &mut Window, text: String) {
         let n = text.chars().count();
         e.cursor = n;
         e.anchor = n;
+        e.links.clear();
     }
     if w.ml.is_some() {
         w.ml_document = false;
@@ -831,25 +928,44 @@ impl XmlDoc {
         self.lines.borrow_mut().push((tag, string_arg(args.first())));
     }
 
-    /// `AppendText(strText, crColor, strFont)` (`FUN_14012b670`), from `args`: a `<T>` with the text, which is plain,
-    /// onto the last line, or a first one. Nothing for a nil text. **PROVISIONAL**: without a colour or a font the
-    /// run takes the line's; the client's default colour (`DAT_140c777d0`) is not read. The attribute table and the
-    /// element's name (arguments 5 and 6) are not taken.
+    /// `AppendText(strText[, crColor[, strFont[, tAttributes[, strNode]]]])` (`FUN_14012b670`), from `args`: an element
+    /// `strNode`, `Text` without one, with the text, which is plain, onto the last line, or a first one. It has the
+    /// attributes of the table too, which a click on it gives back ([`node_click`]). Nothing for a nil text.
+    /// **PROVISIONAL**: without a colour or a font the run takes the line's; the client's default colour
+    /// (`DAT_140c777d0`) is not read.
     pub(crate) fn append_text(&self, lua: &Lua, args: &[Value]) {
         if matches!(args.first(), Some(Value::Nil)) {
             return;
         }
         let color = doc_color(lua, args.get(1)).unwrap_or_default();
-        let run = format!(
-            "<T{}{}>{}</T>",
+        let node = Some(string_arg(args.get(4))).filter(|n| !n.is_empty()).unwrap_or_else(|| "Text".to_owned());
+        let mut attributes = String::new();
+        if let Some(Value::Table(t)) = args.get(3) {
+            for (name, value) in t.clone().pairs::<Value, Value>().flatten() {
+                attributes += &xml_attr(&string_arg(Some(&name)), &string_arg(Some(&value)));
+            }
+        }
+        self.append(&format!(
+            "<{node}{}{}{attributes}>{}</{node}>",
             xml_attr("TextColor", &color),
             xml_attr("Font", &string_arg(args.get(2))),
             escape(&string_arg(args.first()))
-        );
+        ));
+    }
+
+    /// `AppendImage(strSprite, nWidth, nHeight)` (`FUN_14012bbd0`): an `<IMG>` onto the last line, or a first one.
+    /// Nothing for a nil sprite.
+    pub(crate) fn append_image(&self, sprite: &str, width: &str, height: &str) {
+        let attributes = [("Image", sprite), ("Width", width), ("Height", height)].map(|(k, v)| xml_attr(k, v));
+        self.append(&format!("<IMG{}/>", attributes.concat()));
+    }
+
+    /// Markup onto the last line, or a first one.
+    pub(crate) fn append(&self, run: &str) {
         let mut lines = self.lines.borrow_mut();
         match lines.last_mut() {
-            Some((_, body)) => body.push_str(&run),
-            None => lines.push(("<P>".to_owned(), run)),
+            Some((_, body)) => body.push_str(run),
+            None => lines.push(("<P>".to_owned(), run.to_owned())),
         }
     }
 }
@@ -922,17 +1038,20 @@ impl UserData for XmlDoc {
             this.append_text(lua, &args);
             Ok(())
         });
+        m.add_method("AppendImage", |_, this, args: Variadic<Value>| {
+            if !matches!(args.first(), Some(Value::Nil)) {
+                let [sprite, width, height] = [0, 1, 2].map(|i| string_arg(args.get(i)));
+                this.append_image(&sprite, &width, &height);
+            }
+            Ok(())
+        });
         for name in [
-            "AppendImage",
             "AppendDoc",
             "AddTable",
             "AddTableRow",
             "AddTableData",
         ] {
-            m.add_method(name, move |lua, _, _: Variadic<Value>| {
-                ui(lua)?.warn_once(&format!("XmlDoc:{name}"));
-                Ok(())
-            });
+            stub(m, "XmlDoc", name);
         }
     }
 }
@@ -1064,8 +1183,12 @@ pub fn load_form(
     let Some(id) = made else { return Ok(None) };
     // PROVISIONAL: WindowLoad is queued rather than called during LoadForm.
     let mut subclassed = Vec::new();
+    let mut cash_inputs = Vec::new();
     for d in tree.descendants(id) {
         let Some(w) = tree.get(d) else { continue };
+        if w.is_cash_input() {
+            cash_inputs.push(d);
+        }
         let load = w.event_function("WindowLoad").is_some();
         if let Some(name) = w.attr("Subclass").filter(|n| !n.is_empty()) {
             subclassed.push((d, name.to_owned()));
@@ -1075,6 +1198,9 @@ pub fn load_form(
         }
     }
     drop(tree);
+    for d in cash_inputs {
+        refresh_cash_coins(lua, d)?;
+    }
     // A control whose form names a registered subclass gets it as it is
     // created (FUN_1400c6ff0, called from window creation at 0x1400f7115).
     // PROVISIONAL: no form passes a subclass parameter, so strParam is nil.
@@ -1176,6 +1302,8 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
         crate::action_bar::run_mouse_signals(lua)?;
         run_zone_map_wheels(lua)?;
         run_zone_map_presses(lua)?;
+        crate::mini_map::run_presses(lua)?;
+        run_grid_sorts(lua)?;
         calls += ability_actions(lua)?;
         calls += drag_update(lua)?;
         calls += tooltip_update(lua)?;
@@ -1190,9 +1318,24 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
             calls += 1;
         }
         for ev in events {
-            let extra = ev.args.iter().map(|a| arg_value(lua, a)).collect::<mlua::Result<Vec<_>>>()?;
+            if let ("MouseButtonUp", Some(EventArg::Int(button))) = (ev.name.as_str(), ev.args.first()) {
+                let (n, taken) = node_click(lua, ev.target, *button)?;
+                calls += n;
+                if taken {
+                    continue;
+                }
+            }
+            let extra = if ev.name == "AmountChanged" {
+                amount_changed(lua, &ev)?
+            } else {
+                ev.args.iter().map(|a| arg_value(lua, a)).collect::<mlua::Result<Vec<_>>>()?
+            };
+            let moved = (ev.name == "WindowMove").then(|| extra.clone());
             let (n, out) = deliver(lua, ev.target, &ev.name, extra)?;
             calls += n;
+            if let Some(rect) = moved {
+                top_level_moved(lua, ev.target, rect)?;
+            }
             match ev.name.as_str() {
                 "SliderBarChanging" => slider_changing_done(lua, &ev, out)?,
                 "MouseButtonDown" if !returned_true(&out) => ui.tree.borrow_mut().press_through(ev.target),
@@ -1219,6 +1362,20 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
     calls += world_tooltip_update(lua)?;
     tooltip_settings(lua)?;
     Ok(calls)
+}
+
+/// The Apollo event `TopLevelWindowMove(wndControl, nLeft, nTop, nRight, nBottom)` when a window without a parent moved,
+/// which the Options addon keeps the windows' places by and the FriendsList addon lays its buttons out anew at.
+/// **PROVISIONAL**: `FUN_1400eaa10` only fires the manager's events by number (2, in the names at `0x140c2c4d0`, is this
+/// one); what calls it with 2 was not read. Here it goes with each `WindowMove`, after it and with its rect.
+fn top_level_moved(lua: &Lua, id: WindowId, rect: Vec<Value>) -> mlua::Result<()> {
+    if ui(lua)?.tree.borrow().get(id).is_none_or(|w| w.parent().is_some()) {
+        return Ok(());
+    }
+    let mut args = vec![wnd_value(lua, id)?];
+    args.extend(rect);
+    host(lua).fire(lua, "TopLevelWindowMove", &MultiValue::from_vec(args));
+    Ok(())
 }
 
 /// After a mouse move: each window under the mouse, topmost first, makes its tooltip and is offered as the one to
@@ -1255,7 +1412,7 @@ fn tooltip_settings(lua: &Lua) -> mlua::Result<()> {
 }
 
 /// `Tooltip.TooltipGenerateType_*`.
-mod generate {
+pub(crate) mod generate {
     pub const DEFAULT: i64 = 0;
     pub const GRID: i64 = 1;
     pub const ITEM_DATA: i64 = 2;
@@ -1279,8 +1436,8 @@ mod generate {
 /// - a MiniMapWindow's point, `(eType, x, y)`, unless it has a tooltip. **PROVISIONAL**: the client's is not read; the
 ///   stock addon wants the type and the two;
 /// - an ItemSlotWindow's item, nil without one, at every move in its client area (`FUN_1406d9120`), then the first
-///   event of this list if it still has no tooltip.
-///
+///   event of this list if it still has no tooltip;
+/// - an IconButton's item, money or spell ([`crate::icon_button`]), unless it has a tooltip;
 /// - a buff's icon's spell, also when it has a tooltip (`FUN_1405b9fa0`), and nothing without a buff.
 ///
 /// **PROVISIONAL**: an item shortcut's and a pet command's tooltips are not built.
@@ -1301,6 +1458,10 @@ fn generate_tooltip(lua: &Lua, id: WindowId) -> mlua::Result<usize> {
         return Ok(deliver(lua, id, "GenerateTooltip", args)?.0);
     }
     let ui = ui(lua)?;
+    if let Some(args) = crate::icon_button::tooltip_args(lua, id)? {
+        let has = ui.tree.borrow().has_tooltip(id);
+        return if has { Ok(0) } else { Ok(deliver(lua, id, "GenerateTooltip", args)?.0) };
+    }
     let (kind, mut has, (x, y), item_slot) = {
         let t = ui.tree.borrow();
         let Some(w) = t.get(id) else { return Ok(0) };
@@ -1367,10 +1528,11 @@ fn generate_tooltip(lua: &Lua, id: WindowId) -> mlua::Result<usize> {
                     vec![Value::Integer(generate::ITEM_DATA), Value::UserData(item), Value::Integer(1)]
                 }
                 Some((u, _)) => {
-                    let name = crate::game_command::command_name(u, content_id as u32);
+                    let command = u.button_builtin(&content_type, content_id).unwrap_or(content_id);
+                    let name = crate::game_command::command_name(u, command as u32);
                     vec![
                         Value::Integer(generate::GAME_COMMAND),
-                        Value::Integer(i64::from(content_id)),
+                        Value::Integer(i64::from(command)),
                         Value::String(lua.create_string(&name)?),
                     ]
                 }
@@ -1690,7 +1852,9 @@ pub(crate) fn install_apollo(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set(
         "LoadForm",
         lua.create_function(
-            |lua, (source, form, parent, handler): (Value, String, Value, Option<Table>)| {
+            |lua, (source, form, parent, handler): (Value, String, Value, Value)| {
+                // The stock Crafting addon hands `Tooltip.GetItemTooltipForm` its window for itself: that handles nothing.
+                let handler = handler.as_table().cloned();
                 match load_form(lua, source, &form, parent, handler)? {
                     Some(id) => wnd_value(lua, id),
                     None => Ok(Value::Nil),
@@ -2035,7 +2199,9 @@ fn content_size(lua: &Lua, id: WindowId) -> mlua::Result<Option<(f32, f32)>> {
 
 // --- the window userdata ---
 
-fn stub<M: UserDataMethods<Wnd>>(m: &mut M, class: &'static str, name: &'static str) {
+/// A method of `class` that is not built: it logs once and answers nothing ([`crate::window_catalog`]).
+fn stub<T, M: UserDataMethods<T>>(m: &mut M, class: &'static str, name: &'static str) {
+    stubbed(class, name);
     m.add_method(name, move |lua, _, _: Variadic<Value>| {
         ui(lua)?.warn_once(&format!("{class}:{name}"));
         Ok(())
@@ -2059,7 +2225,10 @@ impl UserData for Wnd {
         crate::bag_window::add_bag_methods(m);
         crate::item_slot_window::add_item_slot_methods(m);
         crate::costume_window::add_costume_methods(m);
+        crate::customize::add_methods(m);
         crate::movie_window::add_movie_methods(m);
+        crate::icon_button::add_methods(m);
+        add_color_methods(m);
         // The CostumeWindow and the MatrixWindow both have these; each does nothing on a window of another class.
         m.add_method("SetZoom", |lua, this, args: Variadic<Value>| {
             crate::costume_window::set_zoom(lua, this.0, Some(&args))?;
@@ -2081,7 +2250,7 @@ impl UserData for Wnd {
         m.add_meta_method(MetaMethod::Index, |lua, _, key: Value| {
             let Value::String(s) = &key else { return Ok(Value::Nil) };
             let name = s.to_str()?.to_owned();
-            if !WINDOW_CLASS_METHODS.contains(&name.as_str()) {
+            if !is_window_method(&name) {
                 return Ok(Value::Nil);
             }
             let f = lua.create_function(move |lua, _: Variadic<Value>| {
@@ -2367,7 +2536,8 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
 
     // --- text ---
-    m.add_method("GetText", |lua, this, ()| read(lua, this.0, |w| w.text.clone()));
+    // "" for a window whose text came from `SetAML` (checked against the real client on 2026-12-29).
+    m.add_method("GetText", |lua, this, ()| read(lua, this.0, |w| if w.ml_document { String::new() } else { w.text.clone() }));
     m.add_method("SetText", |lua, this, text: Option<String>| {
         write(lua, this.0, |w| set_text(w, text.unwrap_or_default()))
     });
@@ -2775,7 +2945,9 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     }
     // FUN_1400d80e0: a top-level form in the default stratum, set as the tooltip form.
     for (name, secondary) in [("LoadTooltipForm", false), ("LoadTooltipFormSecondary", true)] {
-        m.add_method(name, move |lua, this, (source, form, handler): (Value, String, Option<Table>)| {
+        m.add_method(name, move |lua, this, (source, form, handler): (Value, String, Value)| {
+            // As `Apollo.LoadForm`'s.
+            let handler = handler.as_table().cloned();
             let Some(id) = load_form(lua, source, &form, Value::Nil, handler)? else {
                 return Ok(Value::Nil);
             };
@@ -2819,10 +2991,7 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("ClearInterrupt", |lua, this, ()| with_tree(lua, |t, _| t.interrupt(this.0, false)));
     m.add_method("IsAnimPlaying", |_, _, _: Variadic<Value>| Ok(false));
     m.add_method("GetAnimElapsedTime", |_, _, _: Variadic<Value>| Ok(0.0));
-    m.add_method("GetFrame", |lua, _, _: Variadic<Value>| {
-        ui(lua)?.warn_once("Window:GetFrame");
-        Ok(Value::Nil)
-    });
+    stub(m, "Window", "GetFrame");
 
     // --- subclasses and templates ---
     // FUN_1400df760: returns nothing when the window already has a subclass
@@ -3057,23 +3226,19 @@ fn add_edit_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             }
         })
     });
+    // `0x140114ae0`: characters from 0; the anchor is the end of the selection the caret is not at, -1 with nothing selected.
     m.add_method("GetSel", |lua, this, ()| {
-        let (a, c) = read(lua, this.0, |w| w.edit.as_ref().map(|e| (e.anchor, e.cursor)))?
-            .flatten()
-            .unwrap_or_default();
-        Ok((a.min(c), a.max(c)))
+        let sel = read(lua, this.0, |w| w.edit.as_ref().map(|e| (e.anchor, e.cursor)))?;
+        let (anchor, caret) = sel.flatten().unwrap_or_default();
+        let t = lua.create_table()?;
+        t.set("cpBegin", anchor.min(caret))?;
+        t.set("cpEnd", anchor.max(caret))?;
+        t.set("cpCaret", caret)?;
+        t.set("cpAnchor", if anchor == caret { -1 } else { anchor as i64 })?;
+        Ok(t)
     });
-    m.add_method("InsertText", |lua, this, s: String| {
-        write(lua, this.0, |w| {
-            let Some(e) = &mut w.edit else { return };
-            let mut chars: Vec<char> = w.text.chars().collect();
-            let (a, b) = (e.anchor.min(e.cursor).min(chars.len()), e.anchor.max(e.cursor).min(chars.len()));
-            chars.splice(a..b, s.chars());
-            e.cursor = a + s.chars().count();
-            e.anchor = e.cursor;
-            w.text = chars.into_iter().collect();
-        })
-    });
+    // `0x140115070`: as typed text, with its `EditBoxChanged`.
+    m.add_method("InsertText", |lua, this, s: String| with_tree(lua, |t, _| t.insert_text(this.0, &s)).map(|_| ()));
     m.add_method("SetPrompt", |lua, this, s: Option<String>| {
         write(lua, this.0, |w| {
             if let Some(e) = &mut w.edit {
@@ -3118,17 +3283,71 @@ fn add_edit_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         let lines = read(lua, this.0, |w| w.edit.as_ref().map(|e| e.history.clone()))?.flatten().unwrap_or_default();
         lua.create_sequence_from(lines)
     });
-    for name in [
-        "PasteTextFromClipboard",
-        "AddLink",
-        "RemoveLinks",
-    ] {
-        stub(m, "EditBox", name);
-    }
-    m.add_method("GetAllLinks", |lua, _, ()| lua.create_table());
-    m.add_method("HitTest", |lua, _, _: Variadic<Value>| {
-        ui(lua)?.warn_once("HitTest");
-        Ok(Value::Nil)
+    stub(m, "EditBox", "PasteTextFromClipboard");
+    // The links in the text (`openstar_ui::edit_links`): `AddLink(nPos, strText, data)` (`FUN_140115320`) puts the text in at
+    // a character from 0 with a link over it, `GetAllLinks()` (`FUN_140115690`) lists them as `{ iMin, iLim, data }`, the
+    // characters from 1 and `iLim` the one after the last, and `RemoveLinks([nFrom[, nTo]])` (`FUN_1401155e0`) drops those
+    // whole in that part, all of them without one; their text stays.
+    m.add_method("AddLink", |lua, this, (at, text, data): (Value, String, Value)| {
+        let at = usize::try_from(int_arg(Some(&at))).unwrap_or(usize::MAX);
+        let ui = ui(lua)?;
+        let mut all = ui.edit_links.borrow_mut();
+        let links = all.entry(this.0).or_default();
+        let id = links.keys().max().map_or(0, |id| id + 1);
+        if ui.tree.borrow_mut().add_edit_link(this.0, at, &text, id) {
+            links.insert(id, Stored::new(lua, data)?);
+        }
+        // Those the edit took out.
+        let live = read(lua, this.0, |w| w.edit.as_ref().map(|e| e.links.clone()))?.flatten().unwrap_or_default();
+        links.retain(|id, _| live.iter().any(|l| l.id == *id));
+        Ok(())
+    });
+    m.add_method("GetAllLinks", |lua, this, ()| {
+        let list = lua.create_table()?;
+        let links = read(lua, this.0, |w| w.edit.as_ref().map(|e| e.links.clone()))?.flatten().unwrap_or_default();
+        let all = ui(lua)?;
+        let all = all.edit_links.borrow();
+        for l in links {
+            let t = lua.create_table()?;
+            t.set("iMin", l.start + 1)?;
+            t.set("iLim", l.end + 1)?;
+            let data = all.get(&this.0).and_then(|links| links.get(&l.id));
+            t.set("data", data.map_or(Ok(Value::Nil), |d| d.get(lua))?)?;
+            list.raw_push(t)?;
+        }
+        Ok(list)
+    });
+    m.add_method("RemoveLinks", |lua, this, (from, to): (Option<Value>, Option<Value>)| {
+        // Without an end the client takes 0x7c00.
+        let [from, to] = [(from, 0), (to, 0x7c00)].map(|(v, none)| v.filter(|v| !v.is_nil()).map_or(none, |v| int_arg(Some(&v))));
+        write(lua, this.0, |w| {
+            if let Some(e) = &mut w.edit {
+                e.remove_links(from.max(0) as usize, to.max(0) as usize);
+            }
+        })
+    });
+    // One method for the two classes.
+    stubbed("GridWindow", "HitTest");
+    stub(m, "EditBox", "HitTest");
+}
+
+/// `ColorPicker` (table `0x140c58540`, [`openstar_ui::color_picker`]): `SetColor(cr)` (`FUN_1401820b0`), whose markers need
+/// the window's place, and `GetColor()` (`FUN_140182160`). A value that is no colour is black (`0x140c777d0`).
+fn add_color_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
+    m.add_method("SetColor", |lua, this, c: Value| {
+        let c = color_arg(lua, &c).unwrap_or(Color::rgba(0.0, 0.0, 0.0, 1.0));
+        with_tree(lua, |t, ui| {
+            t.layout(&ui.res.borrow());
+            let Some(w) = t.get_mut(this.0) else { return };
+            let client = w.client;
+            if let Some(p) = &mut w.color_picker {
+                p.set(c, client);
+            }
+        })
+    });
+    m.add_method("GetColor", |lua, this, ()| {
+        let c = read(lua, this.0, |w| w.color_picker.as_ref().map(|p| p.color))?.flatten();
+        c.map_or(Ok(Value::Nil), |c| color_value(lua, c))
     });
 }
 
@@ -3143,8 +3362,9 @@ fn add_ml_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })
     });
     // `FUN_140526610`, the `ActionConfirmButton`'s action (`crate::confirm`).
-    m.add_method("SetActionData", |lua, this, (kind, data, more): (f64, Value, Value)| {
-        crate::confirm::set_action_data(lua, this.0, kind as i64, data, more)
+    m.add_method("SetActionData", |lua, this, (kind, args): (f64, MultiValue)| {
+        let answer = crate::confirm::set_action_data(lua, this.0, kind as i64, args)?;
+        Ok(answer.into_iter().collect::<Variadic<bool>>())
     });
     m.add_method("SetDoc", |lua, this, doc: Value| {
         let text = match &doc {
@@ -3173,10 +3393,23 @@ fn add_ml_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })?;
         Ok((cw, h))
     });
-    for name in ["BeginDoogie", "PauseDoogie", "StopDoogie"] {
-        stub(m, "MLWindow", name);
-    }
+    // `BeginDoogie([nRate])` (`FUN_140117cc0`) writes the text out along its lines from the start, `nRate` pixels a second or
+    // 50 (`openstar_ui::tree::Doogie`), and `StopDoogie` (`0x140117e40`) shows the whole of it.
+    m.add_method("BeginDoogie", |lua, this, rate: Value| {
+        let rate = number_arg(&rate).unwrap_or(50.0) as f32;
+        with_tree(lua, |t, _| {
+            let start = t.time();
+            if let Some(w) = t.get_mut(this.0).filter(|w| w.ml.is_some()) {
+                w.doogie = Some(openstar_ui::tree::Doogie { start, rate });
+            }
+        })
+    });
+    m.add_method("StopDoogie", |lua, this, ()| write(lua, this.0, |w| w.doogie = None));
+    // `0x140117dc0` sets a flag (`+0x761`) that the writing out (`FUN_140116940`) does not look at.
+    m.add_method("PauseDoogie", |_, _, _: Value| Ok(()));
     m.add_method("IsReadyToDraw", |_, _, ()| Ok(true));
+    // A buff's icon (`FUN_1405ba2f0`): its text ([`crate::unit::Units::buff_text`]), "" without a buff.
+    m.add_method("GetBuffTooltip", |lua, this, ()| Ok(crate::buff_window::tooltip(lua, this.0)));
 }
 
 fn grid_cell<R>(
@@ -3195,6 +3428,31 @@ fn grid_cell<R>(
         r.cells.resize(cols, Default::default());
     }
     Ok(col.checked_sub(1).and_then(|c| r.cells.get_mut(c)).map(f))
+}
+
+/// Takes the row `row`, from 1, out of a grid with its cells' Lua data.
+fn delete_grid_row(lua: &Lua, id: WindowId, row: usize) -> mlua::Result<()> {
+    let removed = with_tree(lua, |t, _| {
+        let g = t.get_mut(id)?.grid.as_mut()?;
+        (row >= 1 && row <= g.rows.len()).then(|| {
+            g.row_removed(row - 1);
+            g.rows.remove(row - 1)
+        })
+    })?;
+    if removed.is_some() {
+        if let Some(cells) = ui(lua)?.cells.borrow_mut().get_mut(&id) {
+            let moved: Vec<_> = cells.keys().filter(|k| k.0 >= row).copied().collect();
+            let mut keep = Vec::new();
+            for k in moved {
+                let v = cells.remove(&k).unwrap();
+                if k.0 > row {
+                    keep.push(((k.0 - 1, k.1), v));
+                }
+            }
+            cells.extend(keep);
+        }
+    }
+    Ok(())
 }
 
 fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
@@ -3239,29 +3497,32 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     };
     m.add_method("DeleteAll", clear(false));
     m.add_method("DeleteAllRowsAndColumns", clear(true));
-    m.add_method("DeleteRow", |lua, this, row: usize| {
-        let ui = ui(lua)?;
-        let removed = with_tree(lua, |t, _| {
-            let g = t.get_mut(this.0)?.grid.as_mut()?;
-            (row >= 1 && row <= g.rows.len()).then(|| {
-                g.row_removed(row - 1);
-                g.rows.remove(row - 1)
-            })
-        })?;
-        if removed.is_some() {
-            if let Some(cells) = ui.cells.borrow_mut().get_mut(&this.0) {
-                let moved: Vec<_> = cells.keys().filter(|k| k.0 >= row).copied().collect();
-                let mut keep = Vec::new();
-                for k in moved {
-                    let v = cells.remove(&k).unwrap();
-                    if k.0 > row {
-                        keep.push(((k.0 - 1, k.1), v));
-                    }
-                }
-                cells.extend(keep);
+    m.add_method("DeleteRow", |lua, this, row: usize| delete_grid_row(lua, this.0, row));
+    // `FUN_140167610`: each row whose first cell's Lua data equals the argument, as `==` compares.
+    m.add_method("DeleteRowsByData", |lua, this, data: Value| {
+        let mut row = 1;
+        while row <= read(lua, this.0, |w| w.grid.as_ref().map_or(0, |g| g.rows.len()))?.unwrap_or(0) {
+            let cell = {
+                let ui = ui(lua)?;
+                let cells = ui.cells.borrow();
+                cells.get(&this.0).and_then(|c| c.get(&(row, 1))).map_or(Ok(Value::Nil), |v| v.get(lua))?
+            };
+            if cell.equals(&data)? {
+                delete_grid_row(lua, this.0, row)?;
+            } else {
+                row += 1;
             }
         }
         Ok(())
+    });
+    // `FUN_1401677a0`: a row and a column from 1; one the grid does not have, such as the 0 the guild roster gives for the
+    // column, leaves that direction as it is. The windows are laid out first, for the grid's scroll range.
+    m.add_method("EnsureCellVisible", |lua, this, (row, col): (Value, Value)| {
+        let [row, col] = [row, col].map(|v| usize::try_from(int_arg(Some(&v))).ok()?.checked_sub(1));
+        with_tree(lua, |t, ui| {
+            t.layout(&ui.res.borrow());
+            t.ensure_cell_visible(this.0, row, col);
+        })
     });
     m.add_method("GetRowCount", |lua, this, ()| {
         Ok(read(lua, this.0, |w| w.grid.as_ref().map_or(0, |g| g.rows.len()))?.unwrap_or(0))
@@ -3340,12 +3601,7 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             .flatten())
     });
     m.add_method("SetSortColumn", |lua, this, (col, asc): (Option<usize>, Option<bool>)| {
-        write(lua, this.0, |w| {
-            if let Some(g) = &mut w.grid {
-                g.sort_column = col.and_then(|c| c.checked_sub(1));
-                g.sort_ascending = asc.unwrap_or(true);
-            }
-        })
+        sort_grid(lua, this.0, col.and_then(|c| c.checked_sub(1)), asc.unwrap_or(true))
     });
     m.add_method("IsSortAscending", |lua, this, ()| {
         Ok(read(lua, this.0, |w| w.grid.as_ref().is_some_and(|g| g.sort_ascending))?
@@ -3355,7 +3611,20 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         grid_cell(lua, this.0, row, col, |c| c.text.clone())
     });
     m.add_method("SetCellText", |lua, this, (row, col, text): (usize, usize, Option<String>)| {
-        grid_cell(lua, this.0, row, col, |c| c.text = text.unwrap_or_default()).map(|_| ())
+        grid_cell(lua, this.0, row, col, |c| {
+            c.text = text.unwrap_or_default();
+            c.doc.clear();
+        })
+        .map(|_| ())
+    });
+    // AML in the cell, in place of its text (the guild's news and roster, the circles' members, the achievements'
+    // checklists). **PROVISIONAL**: that each of the two takes the other's place was not read.
+    m.add_method("SetCellDoc", |lua, this, (row, col, text): (usize, usize, Option<String>)| {
+        grid_cell(lua, this.0, row, col, |c| {
+            c.doc = aml::parse(&text.unwrap_or_default());
+            c.text.clear();
+        })
+        .map(|_| ())
     });
     m.add_method("SetCellSortText", |lua, this, (row, col, text): (usize, usize, Option<String>)| {
         grid_cell(lua, this.0, row, col, |c| c.sort_text = text.unwrap_or_default()).map(|_| ())
@@ -3390,13 +3659,9 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         });
     }
     for name in [
-        "DeleteRowsByData",
         "EnableCell",
-        "EnsureCellVisible",
         "SelectCellByData",
         "SetCellIconOverlays",
-        "SetCellDoc",
-
         "SetCellBGBase",
         "SetHeaderBGBase",
     ] {
@@ -3581,7 +3846,7 @@ fn add_progress_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
 // --- CashWindow ---
 
 /// The attached currency data; empty when none is.
-fn currency_data(lua: &Lua) -> Rc<crate::money::CurrencyData> {
+pub(crate) fn currency_data(lua: &Lua) -> Rc<crate::money::CurrencyData> {
     lua.app_data_ref::<Rc<crate::money::CurrencyData>>().map(|d| Rc::clone(&d)).unwrap_or_default()
 }
 
@@ -3641,8 +3906,8 @@ fn slot_money(slot: &openstar_ui::tree::CashSlot, amount: u64) -> crate::money::
     }
 }
 
-/// Runs `f` on a CashWindow's state; `None` (and a logged no-op) for every other class, as the methods share
-/// their names with `CashInput` and others not modelled.
+/// Runs `f` on a CashWindow's or CashInput's state; `None` (and a logged no-op) for every other class, as the methods
+/// share their names with others not modelled.
 fn with_cash<R>(
     lua: &Lua,
     id: WindowId,
@@ -3681,6 +3946,57 @@ fn cash_coins(lua: &Lua, money: &crate::money::Money, skip_zero: bool) -> Vec<Ca
     coins
 }
 
+/// The alignments of [`cash_paragraph`] by number; any but 1 and 2 is on the left.
+const ALIGN: [&str; 4] = ["Left", "Center", "Right", "Left"];
+
+/// An amount as markup (`FUN_140504780`): its denominations (`FUN_1405043e0`), largest first, each its count and its coin.
+/// Without its zeroes a zero amount has none at all, unlike what the window draws ([`cash_coins`]).
+fn cash_paragraph(
+    lua: &Lua,
+    money: &crate::money::Money,
+    skip_zero: bool,
+    (align, color, font): (&str, &str, &str),
+) -> String {
+    let denoms = money.denominations(&currency_data(lua));
+    let counts = money.split(&denoms);
+    // As the client writes it, with no blank before the second attribute.
+    let mut out = format!("<P Align=\"{align}\"TextColor=\"{color}\" Font=\"{font}\" >");
+    for (d, count) in denoms.iter().zip(counts).rev().filter(|(_, count)| *count > 0 || !skip_zero) {
+        out += &count.to_string();
+        if !d.sprite.is_empty() {
+            let size = COIN_SIZE as i32;
+            out += &format!("<IMG Image=\"{}\" Width=\"{size}\" Height=\"{size}\"/>", d.sprite);
+        }
+    }
+    out + "</P>"
+}
+
+/// A colour as `FUN_140504780` writes it: ARGB in hexadecimal, without zeroes in front.
+fn argb(c: Color) -> String {
+    let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    format!("{:x}", byte(c.a) << 24 | byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b))
+}
+
+/// The font argument at `i`, `Default` without one.
+fn cash_font(args: &[Value], i: usize) -> String {
+    Some(string_arg(args.get(i))).filter(|f| !f.is_empty()).unwrap_or_else(|| "Default".to_owned())
+}
+
+/// The integer argument at `i`, `none` when it is not given.
+fn optional_int(args: &[Value], i: usize, none: i32) -> i32 {
+    args.get(i).filter(|v| !v.is_nil()).map_or(none, |v| int_arg(Some(v)))
+}
+
+/// The number argument at `i` of `method` (`luaL_optnumber`): an error for anything else.
+fn optional_number(args: &[Value], i: usize, method: &str) -> mlua::Result<Option<f64>> {
+    match args.get(i) {
+        None | Some(Value::Nil) => Ok(None),
+        Some(v) => number_arg(v).map(Some).ok_or_else(|| {
+            mlua::Error::runtime(format!("bad argument #{} to '{method}' (number expected, got {})", i + 2, v.type_name()))
+        }),
+    }
+}
+
 /// `FUN_140506750`'s width of one amount: each coin takes 2 + its count's text width + the 16-pixel coin.
 fn cash_amount_width(lua: &Lua, money: &crate::money::Money, font: &str, skip_zero: bool) -> mlua::Result<i64> {
     let coins = cash_coins(lua, money, skip_zero);
@@ -3690,8 +4006,11 @@ fn cash_amount_width(lua: &Lua, money: &crate::money::Money, font: &str, skip_ze
 }
 
 /// Makes a CashWindow's coins again after its amounts or currency changed: the first amount's, and the second's when
-/// it has one.
+/// it has one. A CashInput has boxes in place of the coins ([`refresh_cash_input`]).
 fn refresh_cash_coins(lua: &Lua, id: WindowId) -> mlua::Result<()> {
+    if is_cash_input(lua, id)? {
+        return refresh_cash_input(lua, id);
+    }
     let Some(cash) = read(lua, id, |w| w.cash.clone())?.flatten() else { return Ok(()) };
     let coins: [Vec<CashCoin>; 2] = std::array::from_fn(|i| {
         let slot = &cash.slots[i];
@@ -3708,6 +4027,52 @@ fn refresh_cash_coins(lua: &Lua, id: WindowId) -> mlua::Result<()> {
     Ok(())
 }
 
+fn is_cash_input(lua: &Lua, id: WindowId) -> mlua::Result<bool> {
+    Ok(read(lua, id, |w| w.is_cash_input())?.unwrap_or(false))
+}
+
+/// The form a `CashInput` has once for each denomination, and its file (`0x1406de010`..`0x1406dedb4`).
+const CASH_INPUT_FILE: &str = "UI/Controls/CashInput.xml";
+const CASH_INPUT_FORM: &str = "Denomination";
+
+/// Gives a `CashInput` the boxes of its currency's denominations, with its amount in them.
+fn refresh_cash_input(lua: &Lua, id: WindowId) -> mlua::Result<()> {
+    let Some(slot) = read(lua, id, |w| w.cash.as_ref().map(|c| c.slots[0]))?.flatten() else { return Ok(()) };
+    let denominations: Vec<CashDenomination> = slot_money(&slot, 0)
+        .denominations(&currency_data(lua))
+        .into_iter()
+        .rev()
+        .map(|d| CashDenomination { rate: d.rate.max(1) as u64, cap: d.cap, sprite: d.sprite })
+        .collect();
+    let ui = ui(lua)?;
+    let Some(doc) = ui.doc(CASH_INPUT_FILE) else {
+        ui.warn_once(CASH_INPUT_FILE);
+        return Ok(());
+    };
+    let mut tree = ui.tree.borrow_mut();
+    let gone = with_form(&doc, CASH_INPUT_FORM, |node| {
+        tree.set_cash_denominations(id, node, &denominations, &ui.res.borrow())
+    });
+    tree.show_cash_input(id);
+    drop(tree);
+    ui.forget(&gone.unwrap_or_default());
+    Ok(())
+}
+
+/// The arguments of `AmountChanged(monNew, monOld)`, after the player typed in a `CashInput`: its amounts in its
+/// currency.
+fn amount_changed(lua: &Lua, ev: &openstar_ui::UiEvent) -> mlua::Result<Vec<Value>> {
+    refresh_cash_coins(lua, ev.target)?;
+    let Some(slot) = read(lua, ev.target, |w| w.cash.as_ref().map(|c| c.slots[0]))?.flatten() else {
+        return Ok(Vec::new());
+    };
+    let amounts = ev.args.iter().filter_map(|a| match a {
+        EventArg::Int(n) => Some(*n as u64),
+        _ => None,
+    });
+    amounts.map(|n| Ok(Value::UserData(lua.create_userdata(slot_money(&slot, n))?))).collect()
+}
+
 /// The `ZoneMapWindow` class (catalogue table `0x140c59f40`, built by `FUN_1405379e0`); its methods find the zone
 /// map behind the window with `FUN_14052e9b0`. Here are the display mode, the loaded zone and the projection; what the
 /// map draws and the natives about it are in [`crate::zone_map`] and [`crate::zone_map_marks`].
@@ -3722,12 +4087,13 @@ fn add_zone_map_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         Ok(if is_zone_map(lua, this.0)? { zone_map_int(lua, this.0, "zone_map_mode", 3)? } else { 3 })
     });
     // FUN_140530dd0: the argument (0 when not a number) held to the maximum, then to the minimum. The player
-    // indicator (`FUN_140529ff0`, `+0x534`) is worked out again.
+    // indicator (`FUN_140529ff0`, `+0x534`) is worked out again. It leaves the pan alone; see [`zone_map_keep_pan`].
     m.add_method("SetDisplayMode", |lua, this, args: Variadic<Value>| {
         if is_zone_map(lua, this.0)? {
             let n = int_arg(args.first()).min(zone_map_int(lua, this.0, "zone_map_max", 5)? as i32);
             let n = n.max(zone_map_int(lua, this.0, "zone_map_min", 1)? as i32);
             set_prop(lua, this.0, "zone_map_mode", Value::Integer(n.into()))?;
+            zone_map_keep_pan(lua, this.0, n.into())?;
             crate::zone_map::player_indicator(lua, this.0)?;
         }
         Ok(())
@@ -3806,7 +4172,7 @@ fn add_zone_map_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // FUN_140531050: `{ x, y }`, the hex (`FUN_14052ad50`: `map_zone::hex_at`) under the point's world location
     // (FUN_14052af60, as `GetWorldLocAtPoint`); nil for a window that is not a zone map. In the Continent mode with a
-    // continent it also names the zone there (`FUN_140449420`), which is not built.
+    // continent also `strZone`, `idZone`, `nLabelX` and `nLabelY` of the zone there ([`crate::zone_map::add_zone_label`]).
     m.add_method("GetHexAtPoint", |lua, this, args: Variadic<Value>| {
         let Some((x, z)) = world_loc_at(lua, this.0, int_arg(args.first()), int_arg(args.get(1)))? else {
             return Ok(Value::Nil);
@@ -3815,6 +4181,7 @@ fn add_zone_map_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         let t = lua.create_table()?;
         t.set("x", hx)?;
         t.set("y", hy)?;
+        crate::zone_map::add_zone_label(lua, this.0, (hx, hy), &t)?;
         Ok(Value::Table(t))
     });
 }
@@ -3829,8 +4196,7 @@ pub(crate) fn world_loc_at(lua: &Lua, id: WindowId, px: i32, py: i32) -> mlua::R
     }
     let mode = zone_map_int(lua, id, "zone_map_mode", 3)?;
     if mode == 4 {
-        let area = crate::zone_map::shown_area(lua, id)?.map(|s| s.area);
-        return Ok(Some(area.map_or((-32768.0, -32768.0), |a| a.world_at(px, py))));
+        return Ok(Some(crate::zone_map::continent_world_at(lua, id, px, py)?.unwrap_or((-32768.0, -32768.0))));
     }
     Ok(Some(match zone_map_view(lua, id)?.filter(|_| mode < 4) {
         Some((row, client)) => zone_map_world_loc(&row, client, mode, zone_map_pan(lua, id)?, px, py),
@@ -3924,6 +4290,19 @@ fn run_zone_map_presses(lua: &Lua) -> mlua::Result<()> {
         host(lua).fire(lua, "ZoneMapWindowModeChange", &MultiValue::from_vec(vec![Value::Integer(3)]));
     }
     Ok(())
+}
+
+/// What becomes of the pan when a script sets the display mode. None from the Scaled mode on, so that a panning mode after
+/// it starts at the map's top left, as the real client's does (checked against it on 2026-12-29). **PROVISIONAL**: what
+/// zeroes it there is not read; `SetDisplayMode` itself does not. Between the panning modes it is held on the map, which is
+/// a deliberate deviation: the client keeps a pan made for the map of twice the size, which can leave the window empty.
+fn zone_map_keep_pan(lua: &Lua, id: WindowId, mode: i64) -> mlua::Result<()> {
+    let (x, y) = match zone_map_view(lua, id)?.filter(|_| mode < 3) {
+        Some((row, client)) => zone_map_clamp_pan(&row, client, mode, zone_map_pan(lua, id)?),
+        None => (0.0, 0.0),
+    };
+    set_prop(lua, id, "zone_map_pan_x", Value::Number(x.into()))?;
+    set_prop(lua, id, "zone_map_pan_y", Value::Number(y.into()))
 }
 
 /// `CenterOnPlayer`, which the map also does whenever the player moves (`FUN_14052e160`).
@@ -4117,7 +4496,13 @@ pub(crate) fn zone_map_int(lua: &Lua, id: WindowId, key: &'static str, default: 
 
 /// The `CashWindow` class (catalogue table `0x140c59930`); each method first checks the window is one
 /// (`FUN_140506ea0`). Amounts change at once: the count-up animation (`+0x430` timer, `+0x448` shown amount) is
-/// not modelled. `GetAMLDocForAmount` / `GetAMLDocForPrice` are not built.
+/// not modelled.
+///
+/// `CashInput` (`0x140c5e920`) has five of its own (`FUN_1406df230`, `FUN_1406df310`, `FUN_1406df3d0`, `FUN_1406df4a0`,
+/// `FUN_1406df560`) for its one amount (`+0x400`), limit (`+0x408`) and currency (`+0x498`): `GetAmount` and
+/// `GetAmountLimit` give a `Game.Money`, `SetAmountLimit` only keeps the limit, and `SetMoneySystem` makes the amount 0.
+/// The client's `SetAmountLimit(nil)` reads through a null pointer; here it does nothing. `SetAmount` does not hold the
+/// amount to the limit (`FUN_1406de650`), only typing does (`openstar_ui::cash_input`).
 fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     use crate::money::{currency_type, Money};
 
@@ -4134,6 +4519,7 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 }
             }
         }
+        let input = is_cash_input(lua, this.0)?;
         with_cash(lua, this.0, "SetAmount", |c| {
             if matches!(v, Value::Table(_)) {
                 // FUN_140505d60 per amount. PROVISIONAL: held to that slot's limit as slot 0's is.
@@ -4153,14 +4539,19 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                     None => 0,
                 },
             };
-            c.slots[0].amount = amount.min(c.slots[0].limit);
+            c.slots[0].amount = if input { amount } else { amount.min(c.slots[0].limit) };
         })?;
         refresh_cash_coins(lua, this.0)
     });
-    // FUN_1405075a0.
+    // FUN_1405075a0. A CashInput's (0x1406df310) is a Game.Money: the stock scripts ask it for its `GetAmount`.
     m.add_method("GetAmount", |lua, this, args: Variadic<Value>| {
-        let Some(i) = slot_arg(&args, 0) else { return Ok(None) };
-        with_cash(lua, this.0, "GetAmount", |c| c.slots[i].amount as f64)
+        if is_cash_input(lua, this.0)? {
+            let money = with_cash(lua, this.0, "GetAmount", |c| slot_money(&c.slots[0], c.slots[0].amount))?;
+            return money.map(|m| lua.pack(m)).transpose().map(|m| m.unwrap_or(Value::Nil));
+        }
+        let Some(i) = slot_arg(&args, 0) else { return Ok(Value::Nil) };
+        let amount = with_cash(lua, this.0, "GetAmount", |c| c.slots[i].amount as f64)?;
+        Ok(amount.map_or(Value::Nil, Value::Number))
     });
     // FUN_1405078f0: a Game.Money of the amount, in slot 0's currency (whichever amount is asked for).
     m.add_method("GetCurrency", |lua, this, args: Variadic<Value>| {
@@ -4175,6 +4566,7 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("SetAmountLimit", |lua, this, args: Variadic<Value>| {
         let Some(i) = slot_arg(&args, 1) else { return Ok(()) };
         let limit = match args.first() {
+            None | Some(Value::Nil) if is_cash_input(lua, this.0)? => return Ok(()),
             None | Some(Value::Nil) => u64::MAX,
             Some(v) => match number_arg(v) {
                 Some(n) => to_amount(n),
@@ -4184,6 +4576,10 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 },
             },
         };
+        if is_cash_input(lua, this.0)? {
+            with_cash(lua, this.0, "SetAmountLimit", |c| c.slots[0].limit = limit)?;
+            return Ok(());
+        }
         with_cash(lua, this.0, "SetAmountLimit", |c| {
             c.slots[i].limit = limit;
             if limit != 0 {
@@ -4198,8 +4594,15 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // FUN_140507850.
     m.add_method("GetAmountLimit", |lua, this, args: Variadic<Value>| {
-        let Some(i) = slot_arg(&args, 0) else { return Ok(None) };
-        with_cash(lua, this.0, "GetAmountLimit", |c| c.slots[i].limit as f64)
+        if is_cash_input(lua, this.0)? {
+            let money = with_cash(lua, this.0, "GetAmountLimit", |c| {
+                slot_money(&c.slots[0], c.slots[0].limit.min(i64::MAX as u64))
+            })?;
+            return money.map(|m| lua.pack(m)).transpose().map(|m| m.unwrap_or(Value::Nil));
+        }
+        let Some(i) = slot_arg(&args, 0) else { return Ok(Value::Nil) };
+        let limit = with_cash(lua, this.0, "GetAmountLimit", |c| c.slots[i].limit as f64)?;
+        Ok(limit.map_or(Value::Nil, Value::Number))
     });
     // FUN_140506f50: SetMoneySystem(eType, [eAltType], [itemExchange], [eAccountCurrency]) sets slot 0's
     // currency and clears the second amount.
@@ -4212,8 +4615,12 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             exchange_item: given(2).and_then(|v| crate::item::data_id(lua, v)).unwrap_or(0),
             account_currency: int_arg(given(3)),
         };
+        let input = is_cash_input(lua, this.0)?;
         with_cash(lua, this.0, "SetMoneySystem", |c| {
             set_currency(&mut c.slots[0], &m);
+            if input {
+                c.slots[0].amount = 0;
+            }
             c.slots[1].amount = 0;
         })?;
         refresh_cash_coins(lua, this.0)
@@ -4227,6 +4634,42 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             c.slots[1].amount = 0;
         })?;
         refresh_cash_coins(lua, this.0)
+    });
+    // FUN_1405079b0: GetAMLDocForAmount([nAmount[, bSkipZeroes[, crText[, strFont[, nAlign]]]]]), the markup of an amount
+    // in the window's currency; not of its own amount. White, `Default` and right (2; 1 is centred, 0 left) unless given.
+    m.add_method("GetAMLDocForAmount", |lua, this, args: Variadic<Value>| {
+        let Some(slot) = with_cash(lua, this.0, "GetAMLDocForAmount", |c| c.slots[0])? else { return Ok(None) };
+        let amount = optional_number(&args, 0, "GetAMLDocForAmount")?.map_or(0, to_amount);
+        let skip = matches!(args.get(1), Some(Value::Boolean(true)));
+        let color = args.get(2).and_then(|c| color_arg(lua, c)).unwrap_or(Color::WHITE);
+        let align = ALIGN[usize::try_from(optional_int(&args, 4, 2)).unwrap_or(0).min(3)];
+        let paragraph = cash_paragraph(lua, &slot_money(&slot, amount), skip, (align, &argb(color), &cash_font(&args, 3)));
+        Ok(Some(format!("<Doc>{paragraph}</Doc>")))
+    });
+    // FUN_140507c60: GetAMLDocForPrice([nAmount1[, eType1[, nAmount2[, eType2[, bGrey[, strFont[, nAlign]]]]]]]), a line for
+    // each of two amounts there is, without its zeroes: red where the player has less of the currency, else white, or both
+    // grey. Only the first is aligned as asked, the second is on the right.
+    m.add_method("GetAMLDocForPrice", |lua, this, args: Variadic<Value>| {
+        if with_cash(lua, this.0, "GetAMLDocForPrice", |_| ())?.is_none() {
+            return Ok(None);
+        }
+        let grey = matches!(args.get(4), Some(Value::Boolean(true)));
+        let (font, wallet) = (cash_font(&args, 5), crate::unit::units(lua).map(|u| u.wallet()));
+        let aligned = ALIGN[usize::try_from(optional_int(&args, 6, 2)).unwrap_or(0).min(3)];
+        let mut doc = String::from("<Doc>");
+        for (i, align) in [(0, aligned), (2, "Right")] {
+            let amount = optional_number(&args, i, "GetAMLDocForPrice")?.map_or(0, to_amount) as i64;
+            let currency = optional_int(&args, i + 1, currency_type::CREDITS);
+            if amount == 0 {
+                continue;
+            }
+            let short = wallet.as_ref().is_some_and(|w| (w.currency(currency) as i64) < amount);
+            let color = if grey { "ffb0b0b0" } else if short { "ffff0000" } else { "ffffffff" };
+            // The amount is a 32-bit integer from here on.
+            let money = Money { amount: i64::from(amount as i32), ..Money::new(currency) };
+            doc += &cash_paragraph(lua, &money, true, (align, color, &font));
+        }
+        Ok(Some(doc + "</Doc>"))
     });
     // FUN_140508000: the width of slot 0, and of slot 1 when it has an amount, each followed by a spacer unless
     // flag 0x298 bit 0 is set (then only the first is counted). PROVISIONAL: that bit is never set (the form
@@ -4434,11 +4877,11 @@ mod tests {
             &rt,
             r#"local e = W:FindChild("Name")
             e:SetSel(e:GetText():len(), -1)
-            local a, b = e:GetSel()
+            local s = e:GetSel() local a, b = s.cpBegin, s.cpEnd
             e:SetSel(-1)
-            local c, d = e:GetSel()
+            local s = e:GetSel() local c, d = s.cpBegin, s.cpEnd
             e:SetSel(1, 0)
-            local f, g = e:GetSel()
+            local s = e:GetSel() local f, g = s.cpBegin, s.cpEnd
             return a == 2 and b == 2 and c == 0 and d == 2 and f == 1 and g == 1"#
         ));
     }
@@ -4650,7 +5093,7 @@ mod tests {
             "t.lua",
             br#"
             local w = Apollo.LoadForm("UI/Test/Test.xml", "Main", nil, {})
-            assert(w:SetFrame('') == nil)                  -- CostumeWindow
+            assert(w:SetQuality('') == nil)                -- CostumeWindow
             assert(not pcall(function() w:NoSuchMethod() end))
             local Window = require "Window"
             assert(Window.is(w) and not Window.is({}) and not Window.is(w:FindChild('Ok')))

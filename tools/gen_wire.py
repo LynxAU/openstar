@@ -74,9 +74,12 @@ and `router.rs`, and its imported round trip in `tests.rs` is rewritten to
 `InputKeySet` stops after the record count and skips the `KeyBindingEntry`
 records the spec gives.
 
-A field of an imported struct that the spec has since named is listed in
-`RENAMED`, and renamed in `structs.rs` and `arb.rs`; its layout stays as
-imported.
+A field of an imported struct or message that the spec has since named is
+listed in `RENAMED`, and renamed in `structs.rs` or `messages.rs` and in
+`arb.rs`; its layout stays as imported. `REWORDED` does the same for a doc line
+the spec has since corrected. A wide string the spec has since found to be a
+narrow one is listed in `NARROWED`, and read as an `AsciiString`
+(`FUN_140336980`) in both `structs.rs` and `arb.rs`.
 
 Usage: python tools/gen_wire.py [--check] [--list-skipped]
 """
@@ -100,8 +103,27 @@ SUPERSEDED = {0x056F}
 
 # Fields of imported structs the spec has named since: struct -> {imported name: spec name}.
 RENAMED = {
+    "RuneSlotAdd": {"flag": "has_chosen_type", "value": "microchip_type"},
+    "RuneSlotClear": {"flag_a": "save_rune", "flag_b": "use_service_tokens"},
+    "RuneSlotReroll": {"value": "microchip_type"},
     "SpellPositionA": {"unknown_18": "platform_unit_id"},
     "SpellPositionB": {"unknown_1c": "platform_unit_id"},
+    "UnitSay": {"bubble_seconds": "bubble_range"},
+    "UnitYell": {"bubble_seconds": "bubble_range"},
+}
+
+# Doc lines of imported items the spec has corrected since: item -> {imported line: line}.
+REWORDED = {
+    "UnitSay": {
+        "how long the bubble stays; 0 or less = the client's default for its text-speed option":
+            "how far the bubble is seen from; 0 or less = the client's setting, 50 m",
+    },
+    "UnitYell": {"bubble duration, as in 0x0753": "how far the bubble is seen from, as in 0x0753"},
+}
+
+# Wide string fields of imported structs that the spec has since found to be narrow: struct -> {field}.
+NARROWED = {
+    "LuaEventString": {"value"},
 }
 
 RUST_KEYWORDS = {"type", "match", "fn", "struct", "enum", "mod", "use", "ref", "move", "self", "loop", "box", "impl", "trait", "where", "in", "as", "for", "if", "else", "let", "mut", "pub", "return", "static", "const", "crate", "super", "true", "false", "while", "break", "continue", "dyn", "async", "await", "unsafe", "extern", "override", "priv", "virtual", "yield", "final", "macro", "abstract", "become", "do", "typeof", "unsized", "try"}
@@ -129,14 +151,19 @@ def write(path, text, check, changed):
 
 def rename_fields(check, changed):
     """Applies `RENAMED` to the imported files, inside the items of the struct alone."""
-    for f, heads in (("structs.rs", ("pub struct {} {{", "impl Wire for {} {{")), ("arb.rs", ("impl Arb for {} {{",))):
+    items = ("pub struct {} {{", "impl Wire for {} {{")
+    for f, heads in (("structs.rs", items), ("messages.rs", items), ("arb.rs", ("impl Arb for {} {{",))):
         path = os.path.join(GEN, f)
         text = read(path)
         for struct, fields in RENAMED.items():
+            if f != "arb.rs" and "\n" + heads[0].format(struct) + "\n" not in text:
+                continue  # Defined in the other file.
             for head in heads:
                 start = text.index("\n" + head.format(struct) + "\n")
                 end = text.index("\n}\n", start)
                 item = text[start:end]
+                for old, new in REWORDED.get(struct, {}).items():
+                    item = item.replace(f"/// {old}\n", f"/// {new}\n")
                 for old, new in fields.items():
                     item = re.sub(rf"(?<![A-Za-z0-9])(f_)?{old}\b", rf"\g<1>{new}", item)
                     if not re.search(rf"(?<![A-Za-z0-9])(f_)?{new}\b", item):
@@ -146,6 +173,32 @@ def rename_fields(check, changed):
 
 
 # ---------------------------------------------------------------- inputs
+
+
+def narrow_strings(check, changed):
+    """Applies `NARROWED` to the imported files, inside the items of the struct alone. A struct is taken to hold nothing
+    but the string, as the listed ones do (`MIN_BITS`)."""
+    for f, heads in (("structs.rs", ("pub struct {} {{", "impl Wire for {} {{")), ("arb.rs", ("impl Arb for {} {{",))):
+        path = os.path.join(GEN, f)
+        text = read(path)
+        for struct, fields in NARROWED.items():
+            for head in heads:
+                start = text.index("\n" + head.format(struct) + "\n")
+                end = text.index("\n}\n", start)
+                item = text[start:end]
+                for field in fields:
+                    for old, new in (
+                        (f"pub {field}: WString", f"pub {field}: AsciiString"),
+                        ("const MIN_BITS: usize = 8;", "const MIN_BITS: usize = <AsciiString as Wire>::MIN_BITS;"),
+                        (f'w.write_wstring(&self.{field}, "{struct}.{field}")?;', f"self.{field}.encode(w)?;"),
+                        (f'r.read_wstring("{struct}.{field}")?', "AsciiString::decode(r)?"),
+                        (f"let f_{field} = g.wstring();", f"let f_{field} = AsciiString::arb(g);"),
+                    ):
+                        item = item.replace(old, new)
+                if "AsciiString" not in item:
+                    sys.exit(f"NARROWED: {struct} in {f} has no such string")
+                text = text[:start] + item + text[end:]
+        write(path, text, check, changed)
 
 
 def imported_messages():
@@ -1265,6 +1318,7 @@ def main():
     ext_structs = structs.used(msgs)
     changed = []
     rename_fields(check, changed)
+    narrow_strings(check, changed)
 
     names = [n for n, _ in imported] + [m.name for m in msgs]
     write(os.path.join(GEN, "any.rs"), emit_any(names, bool(msgs)), check, changed)

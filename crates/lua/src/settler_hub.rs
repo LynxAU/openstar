@@ -14,7 +14,15 @@
 //! Inactive, 1 Building, 2 Built) and percent (`infra + 0x14`, f32 0..100) and fires `SettlerInfrastructureUpdated`
 //! (no arguments: its format string is empty, `0x1403ed0cf`); 0x0675 fires `SettlerInfrastructureStarted`; 0x066D
 //! SettlerDepotOpen opens a depot's window, `InvokeSettlerBuild(unit, improvements)` (`FUN_14042dfd0`), with a list of
-//! `Game.SettlerImprovement`s, of which `GetName` and `GetAvenueType` are built.
+//! `Game.SettlerImprovement`s.
+//!
+//! **Improvement groups** (`DAT_140c65960`'s, by ID, each in its hub's map at `hub + 0x18`): a `PathSettlerImprovementGroup.tbl`
+//! row with up to four `PathSettlerImprovement.tbl` tiers. 0x066E SettlerHubStatus (`FUN_140618400`) and 0x0671
+//! SettlerGroupStatus (`FUN_1406185a0`) set how long a group has left (`+0x68`, ms) and which tier stands (`+0x6c`, -1 for
+//! none), and fire `SettlerBuildStatusUpdate(nHub, unitDepot)` when one of them is built at the depot whose window is open.
+//! `BuildTier` asks for a tier with 0x0670, and 0x066C (`0x1403ed026`) answers: `SettlerBuildResult(eResult, strName)`.
+//! 0x066F (`0x1403edb4b`) fires `SettlerHubReward(strText)`, 0x0672 (`FUN_14042dcb0`) `SettlerNotifyUse(strPlayer,
+//! strImprovement)` and 0x0673 (`0x1403ed10a`) `SettlerInfrastructureComplete()`.
 //!
 //! A hub's missions of one type and a zone's hubs come in the tables' order, which is that of the IDs
 //! (`0x1404911c0..0x14049124b`, `0x140493458..0x14049353b`). The hub's vtable `+8`, which `FUN_1405746c0` asks, always
@@ -34,11 +42,14 @@
 //! - 0x0674 stores the state where the client calls the infrastructure's vtable `+8` with it (on a change).
 
 use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
-use openstar_wire::{SettlerDepotOpen, SettlerHubValues, SettlerInfrastructureUpdate};
+use openstar_wire::{
+    SettlerBuildResult, SettlerBuildTier, SettlerDepotOpen, SettlerGroupRecord, SettlerGroupStatus, SettlerHubReward,
+    SettlerHubStatus, SettlerHubValues, SettlerImprovementUsed, SettlerInfrastructureUpdate,
+};
 
 use crate::path_episode::{LuaPathMission, PathMissionRow};
 use crate::ui_event::EventArg;
-use crate::unit::{units, Units};
+use crate::unit::{units, ClientRequest, Units};
 
 /// A `PathSettlerHub.tbl` row (`hub + 0x08`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -54,6 +65,10 @@ pub struct SettlerHubRow {
     pub flags: u32,
     /// `item2IdResource00..02` (`+0x28..+0x30`).
     pub resources: [u32; 3],
+    /// `worldLocation2IdMapResource00Loc00..Resource02Loc03` (`+0x40..+0x6c`): where each resource is on the map.
+    pub resource_locations: [[u32; 4]; 3],
+    /// `localizedTextIdRewardNotify` (`+0x70`) as text.
+    pub reward_text: String,
 }
 
 /// A `PathSettlerInfrastructure.tbl` row (`infra + 0x08`).
@@ -84,6 +99,39 @@ pub struct SettlerImprovementGroupRow {
     pub name: String,
     /// `settlerAvenueTypeEnum` (`+0x14`).
     pub avenue: u32,
+    /// `creature2IdDepot` (`+0x0c`), 0 for what no depot builds.
+    pub depot: u32,
+    /// `contributionValue` (`+0x18`) and `perTierBonusContributionValue` (`+0x1c`).
+    pub contribution: u32,
+    pub tier_bonus: u32,
+    /// `durationPerBundleMs` (`+0x20`), [`FOREVER`] for one that stays.
+    pub duration_ms: u32,
+    /// `pathSettlerImprovementGroupIdOutpostRequired` (`+0x28`), 0 for none.
+    pub outpost: u32,
+    /// `pathSettlerImprovementIdTier00..03` (`+0x2c`), those with a row, in order.
+    pub tiers: Vec<u32>,
+    /// `worldLocation2IdDisplayPoint` (`+0x3c`).
+    pub location: u32,
+}
+
+/// 0x066E's and 0x0671's tier when none stands.
+const NO_TIER: u32 = u32::MAX;
+/// 0x0672's chat line, "$(person) used your improvement $(improvement)", and its channel type.
+const USED_TEXT: u32 = 0x4d443;
+const USED_CHANNEL: u32 = 0x1f;
+
+/// `durationPerBundleMs` of an improvement that stays.
+pub const FOREVER: u32 = u32::MAX;
+
+/// A `PathSettlerImprovement.tbl` row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SettlerImprovementRow {
+    /// `countResource00..02` (`+0x04`): what it takes to build, of the hub's resources.
+    pub cost: [u32; 3],
+    /// `countRecontributionResource00..02` (`+0x10`): and for a player who has done all of the hub's missions.
+    pub recontribution: [u32; 3],
+    /// `spell4IdDisplay` (`+0x1c`).
+    pub spell: u32,
 }
 
 /// What the server has said of the hubs and infrastructures.
@@ -93,6 +141,8 @@ pub struct SettlerState {
     pub hub_values: std::collections::HashMap<u32, [u32; 3]>,
     /// Each infrastructure's state (`infra + 0x10`) and percent (`infra + 0x14`), (0, 0.0) until 0x0674.
     pub infrastructures: std::collections::HashMap<u32, (u32, f32)>,
+    /// Each improvement group's standing tier (`group + 0x6c`), `None` for none, and time left (`+0x68`, ms).
+    groups: std::collections::HashMap<u32, (Option<u32>, u32)>,
 }
 
 /// Texts 0x20928 / 0x20929 / 0x2092a (table `0x140b72540`): the avenues' names, Economy, Security and Quality of
@@ -143,6 +193,32 @@ impl crate::path_episode::PathData {
 }
 
 impl Units {
+    /// `FUN_1406848f0`: whether every mission of the hub that the player sees is complete.
+    fn hub_missions_done(&self, hub: u32) -> bool {
+        self.path_data.hub_missions(hub).into_iter().all(|m| {
+            let listed = self.path_data.mission(m).is_some_and(|row| self.mission_listed(row));
+            !listed || self.mission_record(m).is_some_and(|r| r.complete)
+        })
+    }
+
+    /// `FUN_140684a40`: what building `tier` takes of each resource: its own `countResource0N` and those of the tiers between
+    /// the standing one and it, or with the hub's missions `done` the `countRecontributionResource0N`. Nothing when a tier the
+    /// group does not have stands.
+    fn tier_cost(&self, group: &SettlerImprovementGroupRow, standing: Option<u32>, tier: u32, done: bool) -> [u32; 3] {
+        let mut cost = [0u32; 3];
+        if standing.is_some_and(|s| s as usize >= group.tiers.len()) {
+            return cost;
+        }
+        let first = standing.map_or(0, |s| s + 1).min(tier);
+        for improvement in &group.tiers[first as usize..=tier as usize] {
+            let of = self.path_data.settler_improvements.get(improvement).copied().unwrap_or_default();
+            for (sum, count) in cost.iter_mut().zip(if done { of.recontribution } else { of.cost }) {
+                *sum = sum.wrapping_add(count);
+            }
+        }
+        cost
+    }
+
     /// 0x08B7 (`FUN_140611eb0`): a known hub's three avenue totals, then `SettlerHubUpdated`.
     pub(crate) fn settler_hub_values_received(&self, m: &SettlerHubValues) {
         let hub = u32::from(m.hub_id);
@@ -181,6 +257,69 @@ impl Units {
         };
         let list = m.group_ids.iter().filter(known).map(|&id| EventArg::SettlerImprovement(id)).collect();
         self.fire("InvokeSettlerBuild", vec![EventArg::Unit(m.depot_unit_id), EventArg::List(list)]);
+    }
+
+    /// The improvement group's standing tier, from 0, and its time left in ms.
+    fn settler_group_state(&self, group: u32) -> (Option<u32>, u32) {
+        self.settler.borrow().groups.get(&group).copied().unwrap_or_default()
+    }
+
+    /// The statuses of a hub's groups, and `SettlerBuildStatusUpdate(nHub, unitDepot)` when one is the open depot's.
+    fn settler_groups_received<'a>(&self, hub: u16, groups: impl IntoIterator<Item = &'a SettlerGroupRecord>) {
+        let hub = u32::from(hub);
+        if !self.path_data.settler_hubs.contains_key(&hub) {
+            return;
+        }
+        let (unit, kind) = self.interaction();
+        let open = (kind == crate::activation::rows::SETTLER_IMPROVEMENT).then(|| self.get(unit)).flatten();
+        let depot = open.map(|u| u.creature_id);
+        let mut at_depot = false;
+        for g in groups {
+            let id = u32::from(g.group_id);
+            let Some(row) = self.path_data.settler_groups.get(&id).filter(|r| r.hub == hub) else { continue };
+            let tier = Some(g.current_tier).filter(|&t| t != NO_TIER);
+            self.settler.borrow_mut().groups.insert(id, (tier, g.remaining_ms));
+            at_depot |= depot == Some(row.depot);
+        }
+        if at_depot {
+            self.fire("SettlerBuildStatusUpdate", vec![EventArg::Int(hub.into()), EventArg::Unit(unit)]);
+        }
+    }
+
+    pub(crate) fn settler_hub_status(&self, m: &SettlerHubStatus) {
+        self.settler_groups_received(m.hub_id, &m.groups);
+    }
+
+    pub(crate) fn settler_group_status(&self, m: &SettlerGroupStatus) {
+        self.settler_groups_received(m.hub_id, [&m.group]);
+    }
+
+    /// 0x066C: with a local player and the interaction `SettlerImprovement` open.
+    pub(crate) fn settler_build_result(&self, m: &SettlerBuildResult) {
+        if self.player().is_none() || self.interaction().1 != crate::activation::rows::SETTLER_IMPROVEMENT {
+            return;
+        }
+        let group = self.path_data.settler_groups.get(&m.group_id.into()).filter(|_| m.has_name != 0);
+        let name = group.map_or_else(String::new, |g| g.name.clone());
+        self.fire("SettlerBuildResult", vec![EventArg::Int(i64::from(m.result as i32)), EventArg::Str(name)]);
+    }
+
+    /// 0x066F, for a hub it knows.
+    pub(crate) fn settler_hub_reward(&self, m: &SettlerHubReward) {
+        if let Some(hub) = self.path_data.settler_hubs.get(&m.hub_id.into()) {
+            self.fire("SettlerHubReward", vec![EventArg::Str(hub.reward_text.clone())]);
+        }
+    }
+
+    /// 0x0672, for a group it knows: the event, and a chat line. PROVISIONAL: in that order.
+    pub(crate) fn settler_improvement_used(&self, m: &SettlerImprovementUsed) {
+        if let Some(group) = self.path_data.settler_groups.get(&m.group_id.into()) {
+            let args = vec![EventArg::Str(m.player_name.to_string_lossy()), EventArg::Str(group.name.clone())];
+            self.fire("SettlerNotifyUse", args);
+            let names = [("person", m.player_name.to_string_lossy()), ("improvement", group.name.clone())];
+            let line = crate::weasel::format_named(&self.chat_text(USED_TEXT), &names);
+            self.system_line(USED_CHANNEL, 0, line.encode_utf16().collect(), String::new());
+        }
     }
 
     /// A hub's avenue totals (`hub + 0x60..+0x68`).
@@ -285,23 +424,9 @@ impl Units {
             .find(|i| i.hubs.contains(&hub) && self.is_zone_in_zone(zone, i.world_zone))
     }
 
-    /// `FUN_1404804a0(mgr, infra, 0x15)`: in the player's episodes (`mgr + 0x40`) of the Settler path
-    /// (`FUN_140491ef0(0x15)`), the mission of type 0x15 whose `objectId` is the infrastructure.
+    /// The player's mission of the infrastructure.
     fn infrastructure_mission(&self, infra: u32) -> Option<u32> {
-        let path = crate::path_episode::mission_path(INFRASTRUCTURE_MISSION);
-        let held = self.path_episodes.borrow();
-        for (&episode, records) in &held.episodes {
-            if self.path_data.episode(episode).is_none_or(|e| e.path_type != path) {
-                continue;
-            }
-            for &m in records.keys() {
-                let row = self.path_data.mission(m);
-                if row.is_some_and(|r| r.mission_type == INFRASTRUCTURE_MISSION && r.object_id == infra) {
-                    return Some(m);
-                }
-            }
-        }
-        None
+        self.mission_of_object(INFRASTRUCTURE_MISSION, infra)
     }
 }
 
@@ -309,17 +434,6 @@ impl Units {
 /// `FUN_1404342e0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LuaSettlerImprovement(pub u32);
-
-/// The `Game.SettlerImprovement` methods the client registers (`0x140c5c280`) that are not built here.
-const IMPROVEMENT_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetPosition", 0x140681240),
-    ("GetContributionValue", 0x140681390),
-    ("GetRemainingTime", 0x1406814c0),
-    ("IsInfiniteDuration", 0x140681540),
-    ("GetCurrentTier", 0x1406815d0),
-    ("GetImprovements", 0x140681700),
-    ("BuildTier", 0x140682320),
-];
 
 impl UserData for LuaSettlerImprovement {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
@@ -340,10 +454,106 @@ impl UserData for LuaSettlerImprovement {
         m.add_method("GetAvenueType", |lua, this, ()| {
             Ok(ready(lua).and_then(|u| u.path_data().settler_groups.get(&this.0).map(|r| r.avenue)).unwrap_or(0))
         });
-        for &(name, addr) in IMPROVEMENT_NOT_BUILT {
-            m.add_function(name, crate::path_episode::not_built("SettlerImprovement", name, addr));
-        }
+        // FUN_140681240: `worldLocation2IdDisplayPoint` as a `Vector3` when it is in this world, else nil.
+        m.add_method("GetPosition", |lua, this, ()| {
+            let place = ready(lua).and_then(|u| Some((u.path_data.settler_groups.get(&this.0)?.location, u)));
+            place.map_or(Ok(Value::Nil), |(location, u)| crate::path_episode::place_vector(lua, &u, location))
+        });
+        // FUN_140681390: `(nTier)` from 1: what the tier adds to the avenue, over the standing one; 0 for a lower one or
+        // none such.
+        m.add_method("GetContributionValue", |lua, this, tier: Value| {
+            let tier = crate::costume::int_arg(lua, tier, 0, "GetContributionValue")?;
+            let Some((row, standing, _)) = group(lua, this.0) else { return Ok(0) };
+            let above = u32::try_from(tier - 1).ok().filter(|&t| (t as usize) < row.tiers.len());
+            let above = above.and_then(|t| t.checked_sub(standing.unwrap_or(0)));
+            Ok(above.map_or(0, |n| row.contribution.wrapping_add(row.tier_bonus.wrapping_mul(n)) as i32))
+        });
+        // FUN_1406814c0: ms as the server last said, 0 for one that stays. FUN_140681540, FUN_1406815d0: the standing
+        // tier from 0, -1 for none.
+        m.add_method("GetRemainingTime", |lua, this, ()| {
+            Ok(group(lua, this.0).filter(|(row, ..)| row.duration_ms != FOREVER).map_or(0, |(_, _, left)| left as i32))
+        });
+        m.add_method("IsInfiniteDuration", |lua, this, ()| {
+            Ok(group(lua, this.0).is_some_and(|(row, ..)| row.duration_ms == FOREVER))
+        });
+        m.add_method("GetCurrentTier", |lua, this, ()| {
+            Ok(group(lua, this.0).map_or(0, |(_, standing, _)| standing.map_or(-1, i64::from)))
+        });
+        m.add_method("GetImprovements", |lua, this, ()| improvements(lua, this.0));
+        // FUN_140682320: `(nTier)` from 1: 0x0670 for a tier the group has.
+        m.add_method("BuildTier", |lua, this, tier: Value| {
+            let tier = crate::costume::int_arg(lua, tier, 0, "BuildTier")?;
+            let (Some(u), Some((row, ..))) = (ready(lua), group(lua, this.0)) else { return Ok(()) };
+            if let Some(tier_index) = u32::try_from(tier - 1).ok().filter(|&t| (t as usize) < row.tiers.len()) {
+                let request = SettlerBuildTier { group_id: this.0 as u16, tier_index };
+                u.push_request(ClientRequest::SettlerBuildTier(request));
+            }
+            Ok(())
+        });
     }
+}
+
+/// The improvement group's row, standing tier and time left.
+fn group(lua: &Lua, id: u32) -> Option<(SettlerImprovementGroupRow, Option<u32>, u32)> {
+    let u = units(lua)?;
+    let (standing, left) = u.settler_group_state(id);
+    Some((u.path_data.settler_groups.get(&id)?.clone(), standing, left))
+}
+
+/// `SettlerImprovement:GetImprovements()` (`FUN_140681700`): a table a tier, in order, empty without a local player or the
+/// group's hub:
+/// - `arItems`: `{ itemResource, nCount, bHasEnough }` for each of the hub's resources it takes any of ([`Units::tier_cost`]);
+///   left out when it takes none. Only a hub of a public event (`flags & 1`, none shipped) has `arObjectives` in its place, not built;
+/// - `splDisplay`, `idImprovement`, `bIsPublicEvent` (the hub's flag);
+/// - `bIsActive`: it stands; `bObsolete`: a higher one does;
+/// - `bCanPlace`: the outpost it needs stands, else `setRequiredOutpost` names it; there is enough of everything; and none
+///   stands, or a lower one, or for an improvement with a duration this one.
+fn improvements(lua: &Lua, id: u32) -> mlua::Result<mlua::Table> {
+    let list = lua.create_table()?;
+    let (Some(u), Some((row, standing, _))) = (ready(lua), group(lua, id)) else { return Ok(list) };
+    let Some(hub) = u.path_data.settler_hubs.get(&row.hub) else { return Ok(list) };
+    let items = crate::item::data(lua);
+    let outpost = u.path_data.settler_groups.get(&row.outpost);
+    let outpost = outpost.filter(|o| u.path_data.settler_hubs.contains_key(&o.hub));
+    let done = u.hub_missions_done(row.hub);
+    let outpost_missing = outpost.is_some() && u.settler_group_state(row.outpost).0.is_none();
+    for (tier, improvement) in row.tiers.iter().enumerate() {
+        let tier = tier as u32;
+        let of = u.path_data.settler_improvements.get(improvement).copied().unwrap_or_default();
+        let counts = u.tier_cost(&row, standing, tier, done);
+        let needed = lua.create_table()?;
+        let mut enough = true;
+        for (&item, count) in hub.resources.iter().zip(counts) {
+            if count == 0 || !items.items.contains_key(&item) {
+                continue;
+            }
+            let has = u.item_count(2, item) >= count;
+            enough &= has;
+            let n = lua.create_table()?;
+            n.set("itemResource", crate::item::LuaItem::Data(item))?;
+            n.set("nCount", count)?;
+            n.set("bHasEnough", has)?;
+            needed.raw_push(n)?;
+        }
+        let t = lua.create_table()?;
+        if !needed.is_empty() {
+            t.set("arItems", needed)?;
+        }
+        if of.spell != 0 {
+            t.set("splDisplay", crate::buff::LuaSpell(of.spell))?;
+        }
+        let above = standing.is_none_or(|s| if row.duration_ms == FOREVER { s < tier } else { s <= tier });
+        t.set("idImprovement", *improvement)?;
+        t.set("bIsActive", standing == Some(tier))?;
+        t.set("bCanPlace", !outpost_missing && enough && above)?;
+        t.set("bObsolete", standing.is_some_and(|s| s > tier))?;
+        t.set("bIsPublicEvent", hub.flags & PUBLIC_EVENT_HUB != 0)?;
+        if outpost_missing {
+            t.set("setRequiredOutpost", LuaSettlerImprovement(row.outpost))?;
+        }
+        list.raw_push(t)?;
+    }
+    Ok(list)
 }
 
 /// The store, when it has a path manager and a local player (the natives' world).

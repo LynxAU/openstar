@@ -18,7 +18,7 @@
 use crate::color::Color;
 use crate::geom::Rect;
 use crate::sprite::ButtonState;
-use crate::tree::TextFlags;
+use crate::tree::{TextFlags, WindowId, WindowTree};
 
 /// One `<Column>` of a grid's form, or one `AddCol` made.
 #[derive(Debug, Clone)]
@@ -55,6 +55,8 @@ impl GridColumn {
 #[derive(Debug, Clone, Default)]
 pub struct GridCell {
     pub text: String,
+    /// `SetCellDoc`: AML drawn in the text's place.
+    pub doc: Vec<crate::aml::Paragraph>,
     pub sort_text: String,
     pub image: String,
     /// `SetCellImageColor`; white when unset.
@@ -255,6 +257,29 @@ impl GridData {
         None
     }
 
+    /// Puts the rows in the order of the sort column, by each cell's sort text or, without one, its text; rows that compare the
+    /// same stay as they were. Returns where each row was, `None` when nothing moved. The current, the focused and the clicked
+    /// row go with theirs. **PROVISIONAL**: the client's comparison is not read; taken as one of text without case, which is
+    /// why the stock addons pad the numbers they sort by (`PublicEventStats`: `"%8d"`).
+    pub fn sort_rows(&mut self) -> Option<Vec<usize>> {
+        let col = self.sort_column?;
+        let key = |r: &GridRow| {
+            r.cells.get(col).map(|c| if c.sort_text.is_empty() { &c.text } else { &c.sort_text }.to_lowercase())
+        };
+        let mut order: Vec<usize> = (0..self.rows.len()).collect();
+        let keys: Vec<Option<String>> = self.rows.iter().map(key).collect();
+        order.sort_by(|&a, &b| if self.sort_ascending { keys[a].cmp(&keys[b]) } else { keys[b].cmp(&keys[a]) });
+        if order.iter().enumerate().all(|(new, old)| new == *old) {
+            return None;
+        }
+        let mut old: Vec<Option<GridRow>> = std::mem::take(&mut self.rows).into_iter().map(Some).collect();
+        self.rows = order.iter().filter_map(|&r| old[r].take()).collect();
+        let moved = |row: Option<usize>| row.and_then(|r| order.iter().position(|&o| o == r));
+        (self.current_row, self.focus_row) = (moved(self.current_row), moved(self.focus_row));
+        self.pending = self.pending.and_then(|c| moved(Some(c.row)).map(|row| GridClick { row, ..c }));
+        Some(order)
+    }
+
     pub fn is_selected(&self, row: usize) -> bool {
         if self.multi_select {
             self.rows.get(row).is_some_and(|r| r.selected)
@@ -372,6 +397,33 @@ pub fn fit_image(rect: Rect, size: (f32, f32), spacing: f32) -> Option<Rect> {
     Some(r)
 }
 
+impl WindowTree {
+    /// `EnsureCellVisible`: scrolls the grid `id` as little as shows the row `row` whole, its top before its bottom
+    /// (`FUN_140160280`), and the column `col` (`FUN_1401603f0`); `None` leaves that direction be. The column past the last
+    /// is where the columns end. The windows must be laid out.
+    pub fn ensure_cell_visible(&mut self, id: WindowId, row: Option<usize>, col: Option<usize>) {
+        let Some((w, g)) = self.get(id).and_then(|w| Some((w, w.grid.as_ref()?))) else { return };
+        let client = w.client;
+        let scrolled = |start: f32, size: f32, view: (f32, f32), pos: f32| {
+            let pos = if start - pos <= view.0 { start - view.0 } else { pos };
+            if view.1 < start + size - pos { start + size - view.1 } else { pos }
+        };
+        let row = row.filter(|&r| r < g.rows.len()).map(|r| {
+            let view = (client.top + g.header(), client.bottom);
+            scrolled(g.row_top(r, client, 0.0), g.row_h(r), view, w.vscroll)
+        });
+        let col = col.filter(|&c| c <= g.columns.len()).map(|c| {
+            let size = if c < g.columns.len() { g.col_w(c, client) } else { 0.0 };
+            scrolled(g.col_left(c, client, 0.0), size, (client.left, client.right), w.hscroll)
+        });
+        for (vertical, pos) in [(true, row), (false, col)] {
+            if let Some(pos) = pos {
+                self.scroll_to(id, vertical, pos as i32);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,6 +455,33 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_is_scrolled_into_view_only_as_far_as_needed() {
+        let doc = crate::form::FormDoc::parse(
+            r#"<Forms><Form Class="Grid" Name="G" RAnchorOffset="100" BAnchorOffset="100" RowHeight="20" HeaderRow="1"
+                HeaderHeight="20" VScroll="1" MultiColumn="1"><Column Name="A" Width="90"/><Column Name="B" Width="90"/></Form></Forms>"#,
+        )
+        .unwrap();
+        let res = crate::resources::UiResources::empty();
+        let mut tree = WindowTree::default();
+        let id = tree.create_form(&doc.forms[0], crate::tree::Parent::Default, None, &res);
+        let g = tree.get_mut(id).unwrap().grid.as_mut().unwrap();
+        g.rows = vec![GridRow::new(vec![GridCell::default(); 2], 20.0); 20];
+        tree.layout(&res);
+        let mut show = |row, col| {
+            tree.ensure_cell_visible(id, row, col);
+            tree.get(id).unwrap().vscroll
+        };
+        // Four rows fit below the header.
+        assert_eq!(show(Some(3), None), 0.0);
+        assert_eq!(show(Some(5), Some(0)), 40.0);
+        assert_eq!(show(Some(4), None), 40.0);
+        assert_eq!(show(Some(1), None), 20.0);
+        assert_eq!(show(None, Some(1)), 20.0);
+        assert_eq!(show(Some(99), None), 20.0);
+        assert_eq!(show(Some(19), None), 320.0);
+    }
+
+    #[test]
     fn cells_sit_below_the_header_and_scroll() {
         let g = grid();
         let client = Rect::new(10.0, 20.0, 400.0, 300.0);
@@ -412,6 +491,23 @@ mod tests {
         assert_eq!(g.hit(45.0, 90.0, client, (0.0, 0.0)), Some((Some(1), 1)));
         assert_eq!(g.hit(45.0, 30.0, client, (0.0, 0.0)), Some((None, 1)));
         assert_eq!(g.hit(45.0, 250.0, client, (0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn rows_sort_by_text_and_keep_their_marks() {
+        let mut g = grid();
+        for (row, (text, sort)) in g.rows.iter_mut().zip([("b", ""), ("C", ""), ("x", "a")]) {
+            (row.cells[1].text, row.cells[1].sort_text) = (text.into(), sort.into());
+        }
+        (g.current_row, g.sort_column) = (Some(0), Some(1));
+        assert_eq!(g.sort_rows(), Some(vec![2, 0, 1]));
+        assert_eq!(g.rows.iter().map(|r| r.cells[1].text.as_str()).collect::<Vec<_>>(), ["x", "b", "C"]);
+        assert_eq!(g.current_row, Some(1));
+        assert_eq!(g.sort_rows(), None);
+        g.sort_ascending = false;
+        assert_eq!(g.sort_rows(), Some(vec![2, 1, 0]));
+        g.sort_column = None;
+        assert_eq!(g.sort_rows(), None);
     }
 
     #[test]

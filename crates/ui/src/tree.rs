@@ -127,6 +127,17 @@ pub struct EditData {
     pub history: Vec<String>,
     /// The line of `history` Up and Down have brought up, and what the box held before the first of them.
     pub(crate) recalled: Option<(usize, String)>,
+    /// The links in the text, in the order they were put in ([`crate::edit_links`]).
+    pub links: Vec<crate::edit_links::EditLink>,
+    /// The `CashInput` whose count the box holds ([`crate::cash_input`]).
+    pub(crate) cash_owner: Option<WindowId>,
+}
+
+/// An MLWindow writing its text out (`FUN_140116940`): from `start`, on the tree's clock, `rate` pixels a second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Doogie {
+    pub start: f64,
+    pub rate: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -177,7 +188,7 @@ pub struct CashCoin {
     pub sprite: String,
 }
 
-/// A `CashWindow`'s amounts and display flags.
+/// A `CashWindow`'s or `CashInput`'s amounts and display flags.
 #[derive(Debug, Clone, Default)]
 pub struct CashData {
     pub slots: [CashSlot; 2],
@@ -187,6 +198,8 @@ pub struct CashData {
     /// Each amount's coins as they are drawn, left to right (largest first), filled by the host that knows the
     /// currencies (`openstar-lua`). Empty until the amount or its currency is set, and so is what is drawn.
     pub coins: [Vec<CashCoin>; 2],
+    /// The denominations a `CashInput`'s first amount is typed in, largest first ([`crate::cash_input`]).
+    pub parts: Vec<crate::cash_input::CashPart>,
 }
 
 pub use crate::grid::{GridCell, GridColumn, GridData, GridRow};
@@ -343,6 +356,10 @@ pub struct Window {
     pub tooltip_form: bool,
 
     pub button: Option<ButtonData>,
+    /// A `ColorPicker`'s state ([`crate::color_picker`]).
+    pub color_picker: Option<Box<crate::color_picker::ColorPickerData>>,
+    /// An `IconButton`'s icon and counts ([`crate::icon_button`]).
+    pub icon_button: Option<crate::icon_button::IconButtonData>,
     /// A button's `ContentType` (`+0x5b8`) and `ContentId` (`+0x5d8`): from its form, `SetContentType` and
     /// `SetContentId`. An ActionBarButton finds its shortcut from them ([`crate::render`]).
     pub content_type: String,
@@ -372,11 +389,13 @@ pub struct Window {
     /// (`spec/rules/ui-controls.md` §5).
     pub ml_document: bool,
     pub ml_source: String,
+    /// `BeginDoogie`: the text is written out along its lines ([`Doogie`]).
+    pub doogie: Option<Doogie>,
     /// A `ProgressBar`'s state ([`crate::progress`]).
     pub progress: Option<Box<crate::progress::ProgressData>>,
     /// The buff an icon of a `BuffContainerWindow` shows ([`crate::buff`]).
     pub buff: Option<Box<crate::buff::BuffIcon>>,
-    /// CashWindow state.
+    /// CashWindow and CashInput state.
     pub cash: Option<CashData>,
     pub grid: Option<GridData>,
     pub slider: Option<SliderData>,
@@ -495,6 +514,8 @@ impl Window {
             tooltip_type: Default::default(),
             tooltip_form: false,
             button: None,
+            color_picker: None,
+            icon_button: None,
             content_type: String::new(),
             content_id: 0,
             shortcut_icon: String::new(),
@@ -508,6 +529,7 @@ impl Window {
             ml: None,
             ml_document: false,
             ml_source: String::new(),
+            doogie: None,
             progress: None,
             buff: None,
             cash: None,
@@ -671,6 +693,7 @@ pub enum EventArg {
     Num(f64),
     Bool(bool),
     Str(String),
+    Color(Color),
 }
 
 struct Slot {
@@ -732,6 +755,10 @@ pub struct WindowTree {
     pub(crate) zone_map_wheels: Vec<(WindowId, f32, (i32, i32))>,
     /// The left button going down on zone maps, the same way ([`WindowTree::take_zone_map_presses`]).
     pub(crate) zone_map_presses: Vec<(WindowId, (i32, i32))>,
+    /// Clicks on grids' headers: the column, which the host sorts by ([`WindowTree::take_grid_sorts`]).
+    pub(crate) grid_sorts: Vec<(WindowId, usize)>,
+    /// The right button going down on minimaps, the same way ([`WindowTree::take_mini_map_presses`]).
+    pub(crate) mini_map_presses: Vec<(WindowId, (i32, i32))>,
     /// The tooltip showing ([`crate::tooltip`]).
     pub(crate) tip: crate::tooltip::TooltipState,
     /// The tab window whose tab the left button holds (its `+0x47c`, [`crate::tab`]).
@@ -818,6 +845,8 @@ impl WindowTree {
             shortcut_signals: Vec::new(),
             zone_map_wheels: Vec::new(),
             zone_map_presses: Vec::new(),
+            grid_sorts: Vec::new(),
+            mini_map_presses: Vec::new(),
             tip: Default::default(),
             tab_held: None,
             moving: None,
@@ -1139,12 +1168,14 @@ impl WindowTree {
     }
 
     pub fn set_focus(&mut self, id: Option<WindowId>) {
+        let id = id.map(|id| self.cash_focus(id));
         let old = self.focus;
         if old == id {
             return;
         }
         self.focus = id;
         if let Some(o) = old.filter(|o| self.contains(*o)) {
+            self.cash_left(o);
             self.push_event("WindowLostFocus", o, vec![]);
         }
         if let Some(n) = id {
@@ -1459,7 +1490,7 @@ impl WindowTree {
     /// Depth-first search of the descendants (not `id` itself) for `name`,
     /// like `Window:FindChild` (Login.lua finds a grandchild with it).
     pub fn find_child(&self, id: WindowId, name: &str) -> Option<WindowId> {
-        let w = self.get(id)?;
+        let w = self.get(id).filter(|w| !w.is_cash_input())?;
         for &c in &w.children {
             if self.get(c).is_some_and(|cw| cw.name == name) {
                 return Some(c);
@@ -1474,6 +1505,9 @@ impl WindowTree {
         let w = self.get(id)?;
         if w.name == name {
             return Some(id);
+        }
+        if w.is_cash_input() {
+            return None;
         }
         w.children.iter().find_map(|&c| self.find_window(c, name))
     }
@@ -2051,7 +2085,10 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
         // PROVISIONAL: the `ActionConfirmButton` is taken as a push button (its forms give it `Base` and
         // `ButtonType` like one); its click runs its action (`openstar-lua`'s `confirm`).
         // The ActionBarButton's class is the Button's subclass (its vtable `0x140b70780` starts with the Button's).
-        "Button" | "ActionConfirmButton" | "ActionBarButton" => {
+        "Button" | "ActionConfirmButton" | "ActionBarButton" | crate::icon_button::CLASS => {
+            if class == crate::icon_button::CLASS {
+                w.icon_button = Some(crate::icon_button::IconButtonData::from_form(node));
+            }
             let tc = |k: &str| color(k);
             w.button = Some(ButtonData {
                 base: button_base(node, &w.template, res),
@@ -2077,6 +2114,9 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 attached: None,
             });
         }
+        crate::color_picker::CLASS => {
+            w.color_picker = Some(Box::new(crate::color_picker::ColorPickerData::from_form(node)));
+        }
         "EditBox" => {
             let prompt_id = a("PromptTextId").unwrap_or("");
             w.edit = Some(EditData {
@@ -2098,6 +2138,8 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 keep_history: flag("KeepStringList"),
                 history: Vec::new(),
                 recalled: None,
+                links: Vec::new(),
+                cash_owner: None,
                 cursor: w.text.chars().count(),
                 reveal_caret: false,
                 anchor: w.text.chars().count(),
@@ -2118,11 +2160,12 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
         "ProgressBar" => {
             w.progress = Some(Box::new(crate::progress::ProgressData::from_attrs(|k| a(k), color("BarColor"))));
         }
-        "CashWindow" => {
+        "CashWindow" | "CashInput" => {
             w.cash = Some(CashData {
                 slots: Default::default(),
                 skip_zeroes: flag("SkipZeroes") || flag("SkipZeros"),
                 coins: Default::default(),
+                parts: Vec::new(),
             });
         }
         "GridWindow" => {

@@ -308,15 +308,68 @@ impl Units {
         self.taxi_unlocked(node)
     }
 
+    /// Whether the player has a cooldown on the rapid transport spell (`player + 0x1608`).
+    fn rapid_transport_on_cooldown(&self) -> bool {
+        let spell = self.formulas().int(COST_SPELLS, 0, 0);
+        self.cooldowns.borrow().iter().any(|c| c.spell4_id == spell)
+    }
+
+    /// `FUN_1404adfe0` by id, with the player in `world`: what `SetActionData` answers for `RapidTransport`.
+    pub(crate) fn rapid_transport_allowed(&self, node: u32, world: u32) -> bool {
+        self.taxi_nodes.get(&node).is_some_and(|n| self.taxi_transport_allowed(n, world))
+    }
+
+    /// The `RapidTransport` confirm button's click (`FUN_140520710` -> `FUN_1403993c0`): 0x0141 to `node` with the spell
+    /// that is due, the one for credits, or the one for Service Tokens while that has a cooldown. The `Spell4CastResult`
+    /// of the button's `RapidTransportResult`, 0 when it was sent; any other but 317 is told with `SpellCastFailed` too.
+    ///
+    /// The check (`FUN_1403988d0`) first ends an open trade. The price is asked with the spell's effect (`FUN_1403b1f40`, type
+    /// 0x8b), whose only answer to one that cannot be paid is 331, for credits too.
+    ///
+    /// **PROVISIONAL**: that this comes after the rest of the cast check (`FUN_140398800`, which was not read), and how the
+    /// price is compared (`FUN_1404adf20`). A sitting player does not stand up first (0x037E, `FUN_1403a2550`).
+    pub(crate) fn rapid_transport(&self, node: u32, world: u32) -> u16 {
+        const NO_SPELL: u16 = 5;
+        const QUEUED: u16 = 0x13d;
+        const INVALID: u16 = 0x14a;
+        const CANNOT_PAY: u16 = 0x14b;
+        if !self.rapid_transport_allowed(node, world) {
+            return INVALID;
+        }
+        let spell = self.formulas().int(COST_SPELLS, usize::from(self.rapid_transport_on_cooldown()), 0);
+        if self.spells.get(spell).is_none() {
+            return NO_SPELL;
+        }
+        if self.trade().is_some() {
+            self.push_request(ClientRequest::CancelTrade(openstar_wire::P2PTradeCancel {}));
+        }
+        let check = self.cast_check(spell, self.action_bar.borrow().settings.queue_max_ms);
+        let unpaid = || {
+            let price = self.taxi_price(&self.taxi_nodes[&node], world, spell)?;
+            let held = match price.account_currency {
+                0 => self.wallet().currency(price.money_type),
+                account => self.wallet().account_currency(account),
+            };
+            (held < price.amount.max(0) as u64).then_some(CANNOT_PAY)
+        };
+        if let Some(reason) = check.failures.first().copied().or_else(unpaid) {
+            self.cast_refused(spell, reason);
+            return reason;
+        }
+        let client_cast_id = self.new_own_cast(spell, self.player().unwrap_or(0));
+        self.push_request(ClientRequest::RapidTransport(openstar_wire::RapidTransportRequest {
+            taxi_node_id: node as u16,
+            client_cast_id,
+        }));
+        if check.queued { QUEUED } else { 0 }
+    }
+
     /// `FUN_1404adc50`: the price for `selector`, `None` without a player.
     fn taxi_price(&self, node: &TaxiNodeRow, world: u32, selector: u32) -> Option<Money> {
         self.player()?;
         let f = self.formulas();
         let account = selector == f.int(COST_SPELLS, 1, 0)
-            || (selector == 0 && {
-                let spell = f.int(COST_SPELLS, 0, 0);
-                self.cooldowns.borrow().iter().any(|c| c.spell4_id == spell)
-            });
+            || (selector == 0 && self.rapid_transport_on_cooldown());
         let tier = node.content_tier;
         if account {
             // FUN_1404af440: 0 when the node has no location.

@@ -150,7 +150,30 @@ The paint function (`FUN_140506b20`, the window's vtable `+0xe8`, where an ordin
 - With `DT_RIGHT` the coin ends 2 pixels short of the window's right edge; with `DT_CENTER` the parts are centred together.
 - They are centred vertically, with `DT_VCENTER` or without it (the coin's top is `(height - 16) / 2`, rounded down).
 
-`[unproven]` The order of two amounts and the space between them on screen, where a left-aligned window puts the 2 pixels, and what a window no script has set shows.
+### 1.5 An amount as markup `[code]`
+
+`CashWindow:GetAMLDocForAmount([nAmount[, bSkipZeroes[, crText[, strFont[, nAlign]]]]])` (`FUN_1405079b0` -> `FUN_140504780`) gives, for an amount in the currency of the window's first amount and not for that amount itself:
+
+```
+<Doc><P Align="Left"TextColor="ff2f94ac" Font="CRB_InterfaceSmall" >1<IMG Image="sprCashGold" Width="16" Height="16"/>...</P></Doc>
+```
+
+- There is no blank before `TextColor`. The colour is ARGB in hexadecimal without leading zeroes, white by default; the font `Default`; the alignment 2, right, by default, 1 centred and anything else left.
+- `FUN_1405043e0` writes the denominations (§1.3) largest first, each its count and its sprite in 16 by 16. With `bSkipZeroes` (only `true` counts) every denomination with none is left out, the smallest too: a zero amount is an empty line, where the window itself draws a 0 (§1.4).
+
+`GetAMLDocForPrice([nAmount1[, eType1[, nAmount2[, eType2[, bGrey[, strFont[, nAlign]]]]]]])` (`FUN_140507c60` -> `FUN_140504b50`) writes a line for each of the two amounts that is not 0, without its zeroes: `ffffffff`, `ffff0000` when the player holds less of the currency (`world + 0x15f0`, types 1 to 14), or `ffb0b0b0` with `bGrey`. The types are credits by default. Only the first line has the alignment asked for, the second is on the right. The amounts are written as 32-bit integers.
+
+`Money:AppendToTooltip(xml)` (`FUN_1405018b0` -> `FUN_140504000`) puts the same onto a document's last line, with a blank before each count and no zeroes.
+
+### 1.6 The box an amount is typed in `[code]`
+
+`Apollo.CashInput` (`0x140c5e920`) has the form `Denomination` of `UI\Controls\CashInput.xml` once for each denomination of its currency (`FUN_1406de010`): an edit box `Input`, the coin `Icon` and the window `Alert`.
+
+- **The row.** From the smallest denomination, each form lies left of the one before, the first at the window's right edge, and is as wide as the form file makes it (46). The largest gets its left edge at the window's: its box takes all the width that is left. The window's `DT_*` flags play no part.
+- **Typing.** The class's update (`0x1406de7a0`) looks at the boxes each tenth of a second. An empty one becomes `0`. A count above the most its denomination takes (§1.3's cap, unless 0) goes back to what it was, and an amount above the limit (unless 0) becomes the limit; both play the sprite of the `Alert` windows of the boxes set. A change raises `AmountChanged(monNew, monOld)`.
+- `SetAmount` (`FUN_1406df230` -> `FUN_1406de650`) writes the counts and does not look at the limit.
+
+`[unproven]` For §1.4: the order of two amounts and the space between them on screen, where a left-aligned window puts the 2 pixels, and what a window no script has set shows.
 
 ---
 
@@ -253,6 +276,12 @@ Unless `Item2` specifies an explicit buy-price override (`currencyAmount0` / `cu
 $$M_{\text{vendor}} = \text{Item2Type}.\text{vendorMultiplier} \times \text{Item2Family}.\text{vendorMultiplier} \times \text{Item2Category}.\text{vendorMultiplier}$$
 $$\text{defaultBuyPriceCopper} = \text{repairBaseValueCopper} = \max\!\left(1,\; \left\lfloor 7.5 \cdot P^2 \times \max(1, \text{itemQualityId}) \times M_{\text{vendor}} \right\rfloor\right)$$
 *(Note: for durable Armor/Weapons, `Item2Family` and `Item2Category` multipliers are `1.0`, while `Item2Type.vendorMultiplier` is `1.4` Primary Weapon, `1.25` Chest, `1.125` Legs, `1.0` Head, `0.875` Shoulder/Feet, and `0.75` Hands; in `Item2Family.tbl`, `ID 27` Runes/Decor = `0.05` and `ID 33` = `0.20`.)*
+
+The arithmetic is in 32-bit floats, and the quality is multiplied with $M_{\text{vendor}}$ before the curve: a power level 20, quality 3 weapon
+is worth 12,599 and not 12,600, so its crafting fee is 1,574. Checked against the real client on 2026-12-29: the fees of all 108
+schematics compared agree with this order, 18 are one copper off with the two others, 48 with 64-bit arithmetic `[measured]`.
+`FUN_14040bee0` is one product of the curve, the quality and $M_{\text{vendor}}$, listed in that order; its decompilation leaves out
+which two are multiplied first `[code]`. Against the curve first, 871 of the 71,918 `Item2` rows are a copper cheaper or dearer.
 
 ### 4.2 Default Sell Price (`FUN_14040bfb0`, `GF[1026]`) `[code][table]`
 

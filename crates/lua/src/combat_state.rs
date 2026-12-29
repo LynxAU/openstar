@@ -157,7 +157,8 @@ impl Units {
         });
         if added {
             self.note_knockdown(unit, &entry);
-            self.events.borrow_mut().push(CombatEvent::CcApplied { unit, state: entry.state });
+            let time_ms = self.cc_effect(unit, &entry).map_or(0, |e| e.end_ms);
+            self.events.borrow_mut().push(CombatEvent::CcApplied { unit, state: entry.state, time_ms });
         }
     }
 
@@ -184,7 +185,8 @@ impl Units {
                     || (casting_id != 0 && e.casting_id != casting_id)
             });
             u.cc_pending.retain(|&(s, i)| s != state || (instance_id != 0 && i != instance_id));
-            removed = u.cc.len() != before;
+            // Only the last cause takes the state with it (`FUN_14045e1d0`).
+            removed = u.cc.len() != before && u.cc.iter().all(|e| e.state != state);
         });
         if removed {
             self.events.borrow_mut().push(CombatEvent::CcRemoved { unit, state });
@@ -292,6 +294,23 @@ impl Units {
             }
         }
         0
+    }
+
+    /// The effect on `unit` behind one cause of a state: of the entry's cast and instance, a zero in the entry matching any.
+    fn cc_effect(&self, unit: u32, entry: &CcEntry) -> Option<crate::cast::CastEffect> {
+        let casts = self.casts.borrow();
+        let of_cast = casts.values().filter(|c| entry.casting_id == 0 || c.casting_id == entry.casting_id);
+        let mut effects = of_cast.flat_map(|c| &c.targets).filter(|t| t.unit == unit).flat_map(|t| &t.effects);
+        effects.find(|e| entry.instance_id == 0 || e.instance_id == entry.instance_id).copied()
+    }
+
+    /// How long state `state` lasts in all, in ms (`FUN_14045e4f0`): the whole time (`effect + 0xbc`) of the first of its
+    /// causes whose effect is still on the unit, [`openstar_rules::buff::FOREVER`] for one that never runs out, 0 when
+    /// none is.
+    pub fn cc_total_time_ms(&self, unit: u32, state: u8) -> u32 {
+        let Some(u) = self.get(unit) else { return 0 };
+        let mut entries = u.cc.iter().filter(|e| e.state == state);
+        entries.find_map(|entry| self.cc_effect(unit, entry)).map_or(0, |e| e.end_ms)
     }
 
     /// `FUN_1403a8420` (`GameLib.GetCCStateStunTimeRemaining`): the ms left on the local player's first Stun (state

@@ -2,3 +2,4 @@
 
 pub mod cvar_defaults;
 pub mod lua_libs;
+pub mod window_classes;

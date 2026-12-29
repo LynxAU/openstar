@@ -62,13 +62,13 @@
 //!   The raid rule of `FUN_1405fdfd0` (`GameFormula` 0x453, gated by `world + 0x7258`) is not made, nor the vacuum's
 //!   sound (0x6e).
 //! - The player's hit radius is taken to be its race's ([`PLAYER_RADIUS`]), a drop's 1 m, as nearly all are.
-//! - Names come from the player units in sight and from 0x0598 / 0x0599. The rolls ask for none: their lookup passes no
+//! - Names come from the player units in sight and from 0x0598 / 0x0599 ([`crate::name_lookup`]). The rolls ask for none: their lookup passes no
 //!   callback (`0x1403db551`, `0x1403db66f`), and `FUN_1403f82f0` sends 0x0597 only with one.
 //! - 0x08A6 is not told for a looter the client has no unit of; `monEssenceBonus` is always 0, as 0x00DD carries none.
 //! - The drops' item instance data is not kept: `itemDrop` and `itemLoot` are the `Item2` row (with the
 //!   drop's count in the events).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use mlua::{Lua, Table};
 use openstar_rules::loot::{flight_ms, fountain, LootItemKind, LootTables, SPELL_NO_INTERACT, SPELL_NO_VACUUM, SPELL_NO_WALK_OVER};
@@ -184,8 +184,6 @@ pub struct LootManager {
     pub rolls: BTreeSet<u32>,
     /// `+0x60`: the looters each drop may be assigned to.
     pub master: BTreeMap<u32, Vec<Looter>>,
-    /// `world + 0x67e8`: the characters' names the server looked up.
-    names: HashMap<Looter, String>,
     /// `owner + 0x3628`: the drops waiting for their owner to burst.
     waiting: BTreeMap<u32, Vec<u32>>,
     /// The owners that have (`+0x364c`).
@@ -204,7 +202,7 @@ pub struct LootManager {
 }
 
 impl LootManager {
-    /// Forgets the drops (a world change), not the names.
+    /// Forgets the drops (a world change).
     pub(crate) fn clear(&mut self) {
         self.drops.clear();
         self.rolls.clear();
@@ -565,22 +563,8 @@ impl Units {
         true
     }
 
-    /// The name of a character, if the client has it (`FUN_1403f82f0` with no callback, so it asks for none).
-    fn character_name(&self, who: &CharacterIdentity) -> Option<String> {
-        let who = (who.realm_id, who.character_id);
-        let seen = self.unit_of_character(who).and_then(|id| self.get(id).map(|u| u.name.clone()));
-        seen.filter(|n| !n.is_empty()).or_else(|| self.loot.borrow().names.get(&who).cloned())
-    }
-
-    /// The name a lookup answered with (`FUN_1403f8590`): kept unless one is.
-    fn learn_name(&self, result: u8, who: Looter, name: &[u16]) {
-        if result == 0 && who.0 != 0 && who.1 != 0 {
-            self.loot.borrow_mut().names.entry(who).or_insert_with(|| String::from_utf16_lossy(name));
-        }
-    }
-
     /// The item of a drop, nil for one that is not known or no item.
-    fn drop_item(&self, loot_id: u32) -> EventArg {
+    pub(crate) fn drop_item(&self, loot_id: u32) -> EventArg {
         let loot = self.loot.borrow();
         let item = loot.drops.get(&loot_id).filter(|d| d.kind == STATIC_ITEM);
         item.map_or(EventArg::Nil, |d| EventArg::ItemStack(d.static_id, d.count))
@@ -712,12 +696,6 @@ impl Units {
                 }
             }
             AnyMessage::LootRollResult(m) => self.roll_result(m),
-            AnyMessage::CharacterNameReply(m) => {
-                self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
-            }
-            AnyMessage::CharacterInfoReply(m) => {
-                self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
-            }
             // FUN_1403db4a0.
             AnyMessage::LootItemLootable(m) => {
                 if let Some(d) = self.loot.borrow_mut().drops.get_mut(&m.loot_id) {
@@ -796,7 +774,7 @@ impl Units {
                 for &looter in looters {
                     match self.unit_of_character(looter) {
                         Some(unit) => row.looters.push(unit),
-                        None => row.out_of_range.extend(loot.names.get(&looter).cloned()),
+                        None => row.out_of_range.extend(self.name_given(looter)),
                     }
                 }
                 Some(row)

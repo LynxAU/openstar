@@ -44,8 +44,12 @@
 //!
 //! 0x00C6 ChallengeEventNotify (`FUN_14048e2b0`) tells what happened to a challenge: [`Units::challenge_event`].
 //!
-//! **PROVISIONAL / not built:** the display tier's changes by the shared-challenge offers, those offers, the other
-//! `ChallengesLib` natives and the `Game.Challenges` methods in `CHALLENGE_NOT_BUILT`.
+//! 0x00A9 ChallengeSharedPrompt (`FUN_14048f960`) fires `ChallengeShared(idChallenge, unitSharer, nSeconds)` (`"iUi"`),
+//! the last `GameFormula` 0x416's `dataint0` in seconds; 0x00AA ChallengeShareTimedOut
+//! `ChallengeShareTimedOut(idChallenge)`.
+//!
+//! **PROVISIONAL / not built:** the display tier's changes by the shared-challenge offers, and what
+//! `ShowAbandonChallenge`'s function (`FUN_14048db10`) does beyond the event ([`Units::show_abandon_challenge`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -71,11 +75,14 @@ const RESTRICTION_TEXT: u32 = 0x2437a;
 const LEFT_AREA_TEXT: u32 = 0x2437b;
 const RAID_TEXT: u32 = 0xa2dde;
 const RAID_TIER_TEXT: u32 = 0xa2de1;
+/// "Do you want to abandon $n?", without and with a tier's rewards earned.
+const ABANDON_TEXT: u32 = 0x238d8;
 
 /// Every text above, for the host to load.
-pub const CHALLENGE_TEXTS: [u32; 13] = [
+pub const CHALLENGE_TEXTS: [u32; 14] = [
     TIER_TEXTS[0], TIER_TEXTS[1], TIER_TEXTS[2], FAILED_TEXT, COMPLETED_TEXT, TIME_OUT_TEXT, TIME_OUT_TIER_TEXT,
     LEFT_FAILED_TEXT, COOLDOWN_TEXT, RESTRICTION_TEXT, LEFT_AREA_TEXT, RAID_TEXT, RAID_TIER_TEXT,
+    ABANDON_TEXT,
 ];
 
 /// The tutorials 0x00C6 raises: a challenge unlocked, and one completed or ended with a tier.
@@ -96,6 +103,8 @@ const ACTIVATE_DEAD_ERROR: u32 = 0x39;
 
 /// The `GameFormula.tbl` row whose `dataint0` .. `dataint04` are the reward track points per type (`FUN_14079d2f0`).
 pub const REWARD_TRACK_POINTS_FORMULA: u32 = 1268;
+/// The `GameFormula.tbl` row whose `dataint0` is how long a shared challenge may be taken, in ms (`FUN_14048f960`).
+const SHARE_TIMEOUT_FORMULA: u32 = 0x416;
 /// The reward property `(property_id, object_id)` that scales them (`FUN_140711110`).
 pub const REWARD_TRACK_POINTS_PROPERTY: (u32, u32) = (4, 3);
 
@@ -105,6 +114,10 @@ pub const REWARD_TRACK_POINTS_PROPERTY: (u32, u32) = (4, 3);
 pub struct ChallengeDef {
     /// `+0x04`: `challengeTypeEnum`.
     pub kind: u32,
+    /// `+0x08`: `target`, a `TargetGroup.tbl` id for the types 0 and 7.
+    pub target: u32,
+    /// `+0x54`: `targetGroupIdRewardPane`, 0 for none.
+    pub reward_group: u32,
     /// `+0x0c`: `challengeFlags`.
     pub flags: u32,
     /// `+0x14`: `rewardTrackId`, 0 for none.
@@ -213,7 +226,51 @@ fn tier_percent(tiers: usize, e: &ChallengeEntry) -> i32 {
     (f * 100.0) as i32
 }
 
+/// How far a challenge's entry is and how many it takes: in percent, but the time-tiered count, of 100, or in number.
+fn counts(def: &ChallengeDef, e: &ChallengeEntry) -> (i32, i32) {
+    match shows_percent(def, e) {
+        false => (e.current_count as i32, e.total_count as i32),
+        true if def.flags & 0x8 != 0 => (e.progress_or_checklist_bits as i32, 100),
+        true => (tier_percent(def.tier_counts.len(), e), 100),
+    }
+}
+
+/// A challenge a unit counts for, as `Unit:GetRewardInfo` lists it.
+pub(crate) struct ChallengeReward {
+    pub id: u32,
+    pub name: String,
+    pub completed: i32,
+    pub needed: i32,
+    pub activated: bool,
+}
+
 impl Units {
+    /// The challenges `unit` counts for, by id, as `Unit:GetRewardInfo` (`FUN_140655100`) works them out: every one there is an
+    /// entry for, running or not, but none in a raid group. A Combat one (type 0) counts units of its target group, or any
+    /// without one; a ChecklistActivate one (7) those too, unless the entry has the unit's bit already (`FUN_14048d610`);
+    /// every other type those of its reward pane's group, and nothing without one. A time-tiered one that counts in
+    /// percent has neither count (**PROVISIONAL**: 0 of 0, as the function leaves them).
+    pub(crate) fn challenges_after(&self, unit: u32) -> Vec<ChallengeReward> {
+        let raid = self.groups().primary.as_ref().is_some_and(|g| g.flags & crate::group::FLAG_RAID != 0);
+        let Some(index) = self.get(unit).map(|u| u.checklist_index).filter(|_| !raid) else { return Vec::new() };
+        let after = |e: &ChallengeEntry, def: &ChallengeDef| match u32::from(e.challenge_type) {
+            0 => def.target == 0 || self.in_target_group(unit, def.target),
+            7 => {
+                (def.target == 0 || self.in_target_group(unit, def.target))
+                    && e.progress_or_checklist_bits >> (index & 0x1f) & 1 == 0
+            }
+            _ => def.reward_group != 0 && self.in_target_group(unit, def.reward_group),
+        };
+        let held = self.challenges();
+        let listed = held.entries.iter().filter_map(|(&id, e)| {
+            let def = self.challenge_tables.defs.get(&id).filter(|def| after(e, def))?;
+            let timed = shows_percent(def, e) && def.flags & 0x8 != 0;
+            let (completed, needed) = if timed { (0, 0) } else { counts(def, e) };
+            Some(ChallengeReward { id, name: def.name.clone(), completed, needed, activated: e.is_activated })
+        });
+        listed.collect()
+    }
+
     /// Sets the `Challenge.tbl` rows the challenge objects read.
     pub fn with_challenge_tables(mut self, tables: ChallengeTables) -> Units {
         self.challenge_tables = tables;
@@ -231,6 +288,20 @@ impl Units {
             AnyMessage::ChallengeStateList(m) => m,
             AnyMessage::ChallengeEventNotify(m) => {
                 self.challenge_event(m);
+                return true;
+            }
+            AnyMessage::ChallengeSharedPrompt(m) => {
+                let seconds = self.formulas().int(SHARE_TIMEOUT_FORMULA, 0, 30_000) / 1000;
+                let args = vec![
+                    EventArg::Int(m.challenge_id.into()),
+                    self.unit_arg(m.sharer_unit_id),
+                    EventArg::Int(seconds.into()),
+                ];
+                self.fire("ChallengeShared", args);
+                return true;
+            }
+            AnyMessage::ChallengeShareTimedOut(m) => {
+                self.fire("ChallengeShareTimedOut", vec![EventArg::Int(m.challenge_id.into())]);
                 return true;
             }
             _ => return self.apply_primal_matrix(msg),
@@ -549,17 +620,11 @@ impl UserData for LuaChallenge {
         // FUN_140685210: the entry's `current_count`; counting in percent (`FUN_14048f880`), the time-tiered count
         // (`+0x1c`) or the percent through the tier (`FUN_14048f9f0`). 0 without an entry.
         m.add_function("GetCurrentCount", |lua, this: Value| {
-            Ok(with_entry(lua, &this, |d, e, _| match shows_percent(d, e) {
-                false => e.current_count as i32,
-                true if d.flags & 0x8 != 0 => e.progress_or_checklist_bits as i32,
-                true => tier_percent(d.tier_counts.len(), e),
-            })
-            .unwrap_or(0))
+            Ok(with_entry(lua, &this, |d, e, _| counts(d, e).0).unwrap_or(0))
         });
         // FUN_140685330: the entry's `total_count`, 100 counting in percent; 0 without an entry.
         m.add_function("GetTotalCount", |lua, this: Value| {
-            Ok(with_entry(lua, &this, |d, e, _| if shows_percent(d, e) { 100 } else { e.total_count as i32 })
-                .unwrap_or(0))
+            Ok(with_entry(lua, &this, |d, e, _| counts(d, e).1).unwrap_or(0))
         });
         // FUN_140685540: the display tier (`mgr + 0xd0`), 0 with none or no player.
         m.add_function("GetDisplayTier", |lua, this: Value| {
@@ -663,25 +728,71 @@ impl UserData for LuaChallenge {
             }
             Ok(t)
         });
-        for &(name, addr) in CHALLENGE_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Challenges:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        // FUN_1406857d0: the entry's `display_tier` (`+0x24`), 0 without one.
+        m.add_function("GetLastRewardTier", |lua, this: Value| {
+            Ok(with_entry(lua, &this, |_, e, _| e.display_tier as i32).unwrap_or(0))
+        });
+        // FUN_140685be0: whether the entry's `completion_count` reached the definition's, which -1 never lets it.
+        m.add_function("IsFullyComplete", |lua, this: Value| {
+            Ok(with_entry(lua, &this, |d, e, _| d.completion_total != -1 && e.completion_count >= d.completion_total as u32)
+                .unwrap_or(false))
+        });
+        // FUN_140686240: `worldLocation2IdStartLocation`, nil with no player.
+        m.add_function("GetStartLocationRestrictionId", |lua, this: Value| {
+            Ok(definition(lua, &this).map(|(_, d)| d.start_location))
+        });
+        // FUN_140686730: whether `FUN_14048d940` has a place to point at; nil with no player.
+        m.add_function("NeedsHintArrow", |lua, this: Value| {
+            let Some((id, _)) = definition(lua, &this) else { return Ok(None) };
+            Ok(units(lua).map(|u| challenge_target(lua, &u, id) != 0))
+        });
+        // FUN_1406867d0 / FUN_140686e20: the start location and the indicator, as `{ x, y, z }`, while the player is in
+        // the start area; else nil.
+        m.add_function("GetMapStartLocation", |lua, this: Value| map_place(lua, &this, |d| d.start_location));
+        m.add_function("GetMapLocation", |lua, this: Value| map_place(lua, &this, |d| d.indicator));
+        // FUN_140686b50: the hexes of the start location, when that is in this world and the player in the start area;
+        // else an empty table.
+        m.add_function("GetMapStartRegions", |lua, this: Value| {
+            let empty = lua.create_table()?;
+            let (Some((id, d)), Some(u)) = (definition(lua, &this), units(lua)) else { return Ok(empty) };
+            let world = crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get());
+            let near = u.challenges().get(id).is_some_and(|e| e.in_start_area);
+            if !near || !u.location_in_world(world, d.start_location) {
+                return Ok(empty);
+            }
+            let Some(loc) = u.path_data.world_locations.get(&d.start_location) else { return Ok(empty) };
+            let region = crate::path_episode::map_region(lua, loc, "tHexes")?;
+            Ok(region.map(|r| r.get("tHexes")).transpose()?.unwrap_or(empty))
+        });
+        // FUN_140687610: whether it counts in percent (`FUN_14048f880`), while the player is in the start area.
+        m.add_function("ShouldDisplayPercentProgress", |lua, this: Value| {
+            Ok(with_entry(lua, &this, |d, e, _| e.in_start_area && shows_percent(d, e)).unwrap_or(false))
+        });
     }
 }
 
-/// The `Game.Challenges` methods not built here.
-const CHALLENGE_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetLastRewardTier", 0x1406857d0),
-    ("IsFullyComplete", 0x140685be0),
-    ("GetStartLocationRestrictionId", 0x140686240),
-    ("NeedsHintArrow", 0x140686730),
-    ("GetMapStartLocation", 0x1406867d0),
-    ("GetMapStartRegions", 0x140686b50),
-    ("GetMapLocation", 0x140686e20),
-    ("ShouldDisplayPercentProgress", 0x140687610),
-];
+/// [`challenge_location`] of the challenge in this world, 0 for one without a definition.
+fn challenge_target(lua: &Lua, u: &Units, id: u32) -> u32 {
+    let Some(d) = u.challenge_tables.defs.get(&id) else { return 0 };
+    let entry = u.challenges().get(id).cloned();
+    let world = crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get());
+    challenge_location(u, world, d, entry.as_ref())
+}
+
+/// The position of the `WorldLocation2` row `pick` names, `{ x, y, z }`; nil outside the challenge's start area
+/// (`FUN_14048d5a0`) and without the row.
+fn map_place(lua: &Lua, this: &Value, pick: impl Fn(&ChallengeDef) -> u32) -> mlua::Result<Option<Table>> {
+    let (Some((id, d)), Some(u)) = (definition(lua, this), units(lua)) else { return Ok(None) };
+    if !u.challenges().get(id).is_some_and(|e| e.in_start_area) {
+        return Ok(None);
+    }
+    let Some(loc) = u.path_data.world_locations.get(&pick(&d)) else { return Ok(None) };
+    let t = lua.create_table()?;
+    for (axis, v) in ["x", "y", "z"].into_iter().zip(loc.position) {
+        t.set(axis, v)?;
+    }
+    Ok(Some(t))
+}
 
 /// `ChallengesLib.GetActiveChallengeList` (`FUN_1407109c0`).
 fn active_challenge_list(lua: &Lua) -> mlua::Result<Table> {
@@ -752,6 +863,34 @@ impl ApiModule for ChallengesLib {
                 Ok(())
             })?,
         )?;
+        // FUN_140710ce0: the id is the argument on the top of the stack, -1 when it is no number.
+        t.set(
+            "ShowAbandonChallenge",
+            lua.create_function(|lua, args: MultiValue| {
+                let id = args.into_iter().last().unwrap_or(Value::Nil);
+                let id = crate::costume::int_arg(lua, id, -1, "ShowAbandonChallenge")? as u32;
+                if let Some(u) = units(lua) {
+                    u.show_abandon_challenge(id);
+                }
+                Ok(())
+            })?,
+        )?;
+        // FUN_140710f40: whether the player is at the place `FUN_14048d940` points at (`FUN_140485fa0`).
+        t.set(
+            "AtChallengeStartLocation",
+            lua.create_function(|lua, id: Value| {
+                let id = crate::quest_log::number_arg(&id);
+                Ok(units(lua).is_some_and(|u| u.player_at_location(challenge_target(lua, &u, id))))
+            })?,
+        )?;
+        // FUN_140711dc0: the manager's three tier names from 0 (Bronze), "" past them.
+        t.set(
+            "GetTierName",
+            lua.create_function(|lua, tier: Value| {
+                let text = TIER_TEXTS.get(crate::quest_log::number_arg(&tier) as usize);
+                Ok(units(lua).and_then(|u| u.ui_texts.get(text?).cloned()).unwrap_or_default())
+            })?,
+        )?;
         Ok(t)
     }
 }
@@ -766,6 +905,18 @@ impl Units {
         }
         // FUN_14048d7a0 clears the old arrow; the new one replaces it.
         self.challenges.borrow_mut().hint_arrow = Some(id);
+    }
+
+    /// `FUN_14048db10`: `ChallengeAbandon(idChallenge, strDescription)` with the question whether to abandon it, which
+    /// abandons nothing. Nothing for a challenge the server has not sent.
+    pub fn show_abandon_challenge(&self, id: u32) {
+        let Some(def) = self.challenge_tables.defs.get(&id) else { return };
+        if self.challenges.borrow().get(id).is_none() {
+            return;
+        }
+        let text = self.ui_texts.get(&ABANDON_TEXT).cloned().unwrap_or_default();
+        let question = self.format_args(&text, &[Arg::text(&def.name)]);
+        self.fire("ChallengeAbandon", vec![EventArg::Int(id.into()), EventArg::Str(question)]);
     }
 }
 

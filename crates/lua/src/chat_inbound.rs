@@ -34,16 +34,26 @@
 //! `ChatAction(channel, eAction, strActor, strActedOn)`, 0x01BB `ChatJoinResult(strChanName, eResult)` and 0x01C0
 //! keeps the member list (`ChatList(channel)`).
 //!
+//! ## Guild channels
+//!
+//! A guild brings the channels of its type (`FUN_14057b840` -> `FUN_140403e90`), whose unique id is the guild's: Guild (15) and
+//! GuildOfficer (16), Society (17) for a circle, WarParty (29) and WarPartyOfficer (30), Community (47); an arena team
+//! has none. They are named after the guild (`FUN_140404090` renames them with it) and numbered as the joinable ones,
+//! and each new one fires `ChatJoin` (`0x140404056`). They go with the guild, with `ChatLeave(channel, false, false)`
+//! (`0x1404041e0`).
+//!
 //! Profanity: the word filter ([`crate::word_filter`], `spec/rules/word-filter.md`) marks a line's hits as type-7
 //! ranges when `chat.filter` or the channel's own flag is on.
 //!
-//! **PROVISIONAL / not built**: the item records of 0x01C2 that turn a
-//! pending line's item guid links (type 9) into full items (type 8) are not applied, as the segments carry no link
-//! fields yet; the report ring's size (`+0xd8`) is not known, so no slot is reused; a Society channel's number saved
+//! The item records of 0x01C2 turn a pending line's item guid links (type 9) into full items (type 8).
+//!
+//! **PROVISIONAL / not built**: the report ring's size (`+0xd8`) is not known, so no slot is reused; a Society channel's number saved
 //! in the preferences (`DAT_140c7b310`) is not read; a joined channel's commands are checked against the command map
-//! only, not the Lua slash commands (`FUN_1400ec7d0`); the support window's results on channel 19 are not routed;
-//! `GetMembers` is not built over the kept member list. The events are queued with the other UI events, so a
-//! `ChatLeave` handler finds its channel already gone, where the client fires it first.
+//! only, not the Lua slash commands (`FUN_1400ec7d0`); the support window's results on channel 19 are not routed.
+//!
+//! A guild brings both its channels whatever the player's rank may do, the officers' as "$1n Officer" (`0x9cb88`), and one
+//! the manager has already is not announced again (`FUN_140403e90`). The events are queued with the other UI events: a channel that went answers its getters until
+//! its `ChatLeave` has fired, as the client fires it before it lets the channel go.
 
 use openstar_wire::{AnyMessage, ChatChannelId, ChatFormatBody, WString};
 
@@ -56,6 +66,11 @@ use crate::incident_report::ChatReportLine;
 use crate::ui_event::EventArg;
 use crate::unit::Units;
 
+/// `ChatChannel_System`, and the line of a roll there.
+const SYSTEM: u32 = 2;
+const ROLL_TEXT: u32 = 0x97079;
+/// `ChatChannel_AnimatedEmote`.
+const ANIMATED_EMOTE: u32 = 0x1b;
 /// `ChatChannel_Realm`, where the realm's broadcasts go.
 const REALM: u32 = 25;
 /// Row flag 0x10: lines on the channel can show a chat bubble.
@@ -64,6 +79,8 @@ const BUBBLE: u32 = 0x10;
 const ZONE_SCOPED: u32 = 0x400;
 /// `ChatChannel_Society`, whose number may come from the preferences.
 const SOCIETY: u32 = 0x11;
+/// `LocalizedText` "Unknown", a character without a name.
+const UNKNOWN_TEXT: u32 = 0x6c;
 /// The highest channel number (`FUN_140407990`).
 const MAX_NUMBER: u32 = 99;
 
@@ -82,6 +99,20 @@ pub(crate) fn format_of(f: &openstar_wire::ChatFormat) -> Format {
         B::Unknown0(_) | B::RolePlay(_) | B::Unknown3(_) => (0, none),
     };
     Format { kind: f.body.tag(), start: f.start, end: f.end, value, nav }
+}
+
+/// "$1n Officer", the name of a guild's second channel.
+const OFFICER_TEXT: u32 = 0x9cb88;
+
+/// The chat channels a guild of `kind` (`GuildLib.GuildType_*`) brings, that of all its members first.
+fn guild_channel_types(kind: u32) -> &'static [u32] {
+    match kind {
+        1 => &[0xf, 0x10],
+        2 => &[SOCIETY],
+        3 => &[0x1d, 0x1e],
+        7 => &[0x2f],
+        _ => &[],
+    }
 }
 
 fn channel_arg(c: &ChatChannelId) -> EventArg {
@@ -121,6 +152,9 @@ impl Units {
                     self.system_line(u32::from(m.channel.r#type), m.channel.id, text, sender);
                 }
             }
+            AnyMessage::UnitEmote(m) if m.silent => return false,
+            AnyMessage::UnitEmote(m) => self.emote_line(m.unit_id, m.emote_id.into(), m.target_unit_id, m.has_target),
+            AnyMessage::RandomRollResult(m) => self.random_roll_result(m),
             AnyMessage::RealmBroadcast(m) => self.realm_broadcast(m),
             AnyMessage::RealmFirstAchievementAnnounce(m) => self.realm_first(m),
             AnyMessage::ChatChannelJoined(m) => self.chat_joined(m),
@@ -204,7 +238,7 @@ impl Units {
         let title = self.achievements.borrow().texts.get(&title_id).cloned().unwrap_or_else(|| self.chat_text(title_id));
         let mut name = m.achiever_name.to_string_lossy();
         if name.is_empty() {
-            name = self.chat_text(0x6c);
+            name = self.unknown_name();
         }
         let template = self.chat_text(if m.is_guild { 0x8361f } else { 0x8361e });
         let args = [
@@ -219,6 +253,72 @@ impl Units {
         );
     }
 
+    /// "Unknown", for a character the client has no name of.
+    pub(crate) fn unknown_name(&self) -> String {
+        self.chat_text(UNKNOWN_TEXT)
+    }
+
+    /// The chat channel of all of a guild's members (`FUN_140580040`), when the manager has it.
+    pub(crate) fn guild_channel(&self, guild: u64) -> Option<(u32, u64)> {
+        let kind = *guild_channel_types(self.guilds().get(guild)?.kind).first()?;
+        self.chat.borrow().find(kind, guild).map(|_| (kind, guild))
+    }
+
+    /// `FUN_140403e90` for each channel of guild `guild` (module docs).
+    pub(crate) fn join_guild_channels(&self, guild: u64) {
+        let Some((kinds, name)) = self.guilds().get(guild).map(|g| (guild_channel_types(g.kind), g.name.clone())) else {
+            return;
+        };
+        for (i, &kind) in kinds.iter().enumerate() {
+            // Until the guild is renamed the officers' channel is "<guild> Officer".
+            let name =
+                if i == 0 { name.clone() } else { String::from_utf16_lossy(&self.guild_text(OFFICER_TEXT, &name)) };
+            let mut channel = {
+                let cc = self.chat.borrow();
+                let Some(row) = cc.row_index(kind).filter(|_| cc.find(kind, guild).is_none()) else { continue };
+                Channel { name, ..Channel::new(row, &cc.rows[row], guild) }
+            };
+            self.number_channel(&mut channel, 0);
+            self.add_channel(channel);
+            self.fire("ChatJoin", vec![EventArg::ChatChannel(kind, guild)]);
+        }
+    }
+
+    /// The channels of a guild the player is no longer in go.
+    pub(crate) fn leave_guild_channels(&self, guild: u64) {
+        let kinds = self.guilds().get(guild).map_or(&[][..], |g| guild_channel_types(g.kind));
+        for &kind in kinds {
+            let at = self.chat.borrow().find(kind, guild);
+            if let Some(at) = at {
+                self.chat.borrow_mut().take_out(at);
+                self.fire(
+                    "ChatLeave",
+                    vec![EventArg::ChatChannel(kind, guild), EventArg::Bool(false), EventArg::Bool(false)],
+                );
+            }
+        }
+    }
+
+    /// `FUN_140404090`: a guild's new name on its channels.
+    pub(crate) fn name_guild_channels(&self, guild: u64, name: &str) {
+        let kinds = self.guilds().get(guild).map_or(&[][..], |g| guild_channel_types(g.kind));
+        let mut cc = self.chat.borrow_mut();
+        for &kind in kinds {
+            if let Some(at) = cc.find(kind, guild) {
+                cc.channels[at].name = name.to_string();
+            }
+        }
+    }
+
+    /// Puts a channel in its place in the manager's order (`FUN_140407590`).
+    fn add_channel(&self, channel: Channel) {
+        let mut cc = self.chat.borrow_mut();
+        let key = |cc: &crate::chat::ChatChannels, c: &Channel| (cc.row(c).id, c.unique_id);
+        let new = key(&cc, &channel);
+        let at = cc.channels.iter().position(|c| key(&cc, c) > new).unwrap_or(cc.channels.len());
+        cc.channels.insert(at, channel);
+    }
+
     /// The row flags of the channel `c` names, `None` when the manager has no such channel.
     fn chat_flags(&self, c: &ChatChannelId) -> Option<u32> {
         let cc = self.chat.borrow();
@@ -226,7 +326,7 @@ impl Units {
     }
 
     /// `LocalizedText` `id`, empty for 0 or an id with no text (`FUN_14034bdd0`).
-    fn chat_text(&self, id: u32) -> String {
+    pub(crate) fn chat_text(&self, id: u32) -> String {
         if id == 0 {
             return String::new();
         }
@@ -272,7 +372,7 @@ impl Units {
                 start: start as u16,
                 end: (start + len) as u16,
                 value: clock,
-                nav: (0, 0.0, 0.0),
+                ..Default::default()
             })
             .collect()
     }
@@ -304,23 +404,17 @@ impl Units {
         let report_id = if m.is_self {
             0
         } else {
-            let id = {
-                let mut cc = self.chat.borrow_mut();
-                cc.last_report_id = cc.last_report_id.wrapping_add(1);
-                cc.last_report_id
-            };
-            let line = ChatReportLine {
-                character: identity,
-                name: m.sender_name.to_string_lossy(),
-                text: m.text.text.to_string_lossy(),
-            };
-            self.add_chat_report_line(id, line);
-            id
+            self.report_id(identity, m.sender_name.to_string_lossy(), m.text.text.to_string_lossy())
         };
         let bubble = flags.is_some_and(|f| f & BUBBLE != 0)
             && m.unit_id != 0
             && self.get(m.unit_id).is_some()
             && !m.is_auto_response;
+        for f in &m.text.formats {
+            if let ChatFormatBody::ItemFull(item) = &f.body {
+                self.keep_linked_item(item);
+            }
+        }
         let mut formats: Vec<_> = m.text.formats.iter().map(format_of).collect();
         formats.extend(self.profanity_ranges(&m.channel, &m.text.text.0));
         self.fire_chat_line(&ChatLine {
@@ -345,6 +439,15 @@ impl Units {
     /// `FUN_140403400` (module docs).
     fn chat_accepted(&self, m: &openstar_wire::ChatMessageAccepted) {
         let Some(p) = self.free_pending(m.message_id) else { return };
+        let with_record = |f: &Format| {
+            let mut f = crate::chat::wire_format(f);
+            if let openstar_wire::ChatFormatBody::ItemGuid(g) = &f.body {
+                if let Some(item) = m.items.iter().find(|i| i.item_guid == g.item_guid) {
+                    f.body = openstar_wire::ChatFormatBody::ItemFull(item.clone());
+                }
+            }
+            f
+        };
         let presence = self.friendships.borrow().personal.presence;
         let echo = openstar_wire::ChatMessage {
             channel: ChatChannelId { r#type: p.kind as u16, id: p.unique_id },
@@ -357,7 +460,7 @@ impl Units {
             presence_state: presence as u8,
             text: openstar_wire::ChatText {
                 text: WString(p.text),
-                formats: p.formats.iter().map(crate::chat::wire_format).collect(),
+                formats: p.formats.iter().map(with_record).collect(),
                 cross_faction: false,
                 message_id: 0,
             },
@@ -365,6 +468,78 @@ impl Units {
             premium_tier: m.premium_tier,
         };
         self.chat_message(&echo);
+    }
+
+    /// `FUN_140405ac0`: keeps a line to report it by, and gives its id.
+    fn report_id(&self, character: (u16, u64), name: String, text: String) -> u32 {
+        let id = {
+            let mut cc = self.chat.borrow_mut();
+            cc.last_report_id = cc.last_report_id.wrapping_add(1);
+            cc.last_report_id
+        };
+        self.add_chat_report_line(id, ChatReportLine { character, name, text });
+        id
+    }
+
+    /// The end of `FUN_1404739b0`: the line of an emote on the AnimatedEmote channel, with the unit that makes it as `self` and
+    /// the one it is made at as `target`, in the words for who the player is of the two. Nothing for a character on the
+    /// ignore list, nor for a row that changes how a unit stands while it rides. Another player's line can be reported.
+    ///
+    /// **PROVISIONAL**: how the player's own and a creature's line goes out (`FUN_140474b80`) is not read; it is taken as the
+    /// unit's line without a bubble.
+    pub(crate) fn emote_line(&self, unit: u32, emote: u32, target: u32, has_target: bool) {
+        let Some(row) = self.chat.borrow().emote_rows.iter().find(|r| r.id == emote).copied() else { return };
+        let Some((name, character, rides, premium_tier)) =
+            self.get(unit).map(|u| (u.name.clone(), u.character, u.riding.0 != 0, u.premium_tier))
+        else {
+            return;
+        };
+        if row.stands && rides || self.friendship_with(unit) == Some(TYPE_IGNORE) {
+            return;
+        }
+        let own = self.player() == Some(unit);
+        let pick = |(own_text, all): (u32, u32)| if own { own_text } else { all };
+        let known = self.get(target).is_some();
+        let text = match () {
+            _ if !has_target => pick(row.alone),
+            _ if !known => pick(row.not_found),
+            _ if target == unit => pick(row.at_self),
+            _ if own => row.at.0,
+            _ if self.player() == Some(target) => row.at.1,
+            _ => row.at.2,
+        };
+        let mut args = vec![self.unit_text_arg(unit, "self")];
+        if has_target && known {
+            args.push(self.unit_text_arg(target, "target"));
+        }
+        let line = self.format_args(&self.chat_text(text), &args);
+        if line.is_empty() {
+            return;
+        }
+        let who = character.filter(|&(realm, id)| !own && realm != 0 && id != 0);
+        let report_id = who.map_or(0, |who| self.report_id(who, name.clone(), line.clone()));
+        let text = line.encode_utf16().collect();
+        self.fire_chat_line(&ChatLine {
+            kind: ANIMATED_EMOTE,
+            unit,
+            sender: name,
+            text,
+            is_self: own,
+            report_id,
+            premium_tier,
+            ..ChatLine::default()
+        });
+    }
+
+    /// 0x071C (`FUN_14040aa40`): "%s rolls %d (%d-%d) " on the System channel, the name the player's or a member's of their
+    /// primary group. **PROVISIONAL**: nothing for anybody else.
+    fn random_roll_result(&self, m: &openstar_wire::RandomRollResult) {
+        let who = (m.roller.realm_id, m.roller.character_id);
+        let own = self.player().and_then(|p| self.get(p).filter(|p| p.character == Some(who)).map(|p| p.name.clone()));
+        let Some(name) = own.or_else(|| self.groups().primary_member_name(who)) else { return };
+        let line = self.chat_text(ROLL_TEXT).replacen("%s", &name, 1);
+        let line = [m.roll_result, m.min_roll, m.max_roll].iter().fold(line, |l, n| l.replacen("%d", &n.to_string(), 1));
+        self.system_line(SYSTEM, 0, line.encode_utf16().collect(), String::new());
     }
 
     /// `FUN_1404039f0` (module docs).
@@ -389,10 +564,7 @@ impl Units {
                 c
             };
             self.number_channel(&mut channel, m.unknown_20);
-            let mut cc = self.chat.borrow_mut();
-            let key = |cc: &crate::chat::ChatChannels, c: &Channel| (cc.row(c).id, c.unique_id);
-            let at = cc.channels.iter().position(|c| key(&cc, c) > (kind, unique_id)).unwrap_or(cc.channels.len());
-            cc.channels.insert(at, channel);
+            self.add_channel(channel);
         }
         self.fire("ChatJoin", vec![EventArg::ChatChannel(kind, unique_id)]);
     }
@@ -439,7 +611,7 @@ impl Units {
             if cc.row(&cc.channels[i]).flags & JOINABLE == 0 {
                 return;
             }
-            cc.channels.remove(i);
+            cc.take_out(i);
         }
         self.fire(
             "ChatLeave",

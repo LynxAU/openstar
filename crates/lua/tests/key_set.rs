@@ -119,7 +119,7 @@ fn modifiers_enter_slash_and_alt_f4_cannot_be_bound() {
     let (rt, _units) = runtime();
     assert_eq!(
         eval(&rt, "return GameLib.IsKeyBindable(42, 0), GameLib.IsKeyBindable(33, 4), GameLib.IsKeyBindable(-1, 0)"),
-        "MultiValue([Boolean(false), Boolean(true), Boolean(true)])"
+        "MultiValue([Nil, Integer(4), Integer(0)])"
     );
 }
 

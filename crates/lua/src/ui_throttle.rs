@@ -15,6 +15,8 @@ use crate::unit::Units;
 pub(crate) enum Throttled {
     /// `+0xe88`.
     UpdateInventory,
+    /// `+0xf10`.
+    HazardUpdated,
     /// `+0x1020`.
     PlayerCurrencyChanged,
     /// `+0x10a8`.
@@ -27,29 +29,45 @@ pub(crate) enum Throttled {
     PersonaUpdateCharacterStats,
     /// `+0x12c8`. Its argument lists [`Units::changed_reward_properties`].
     UpdateRewardProperties,
+    /// `+0x1350`.
+    WarplotBattleStateChanged,
+    /// `+0x13d8`.
+    MatchingEligibilityChanged,
+    /// `FUN_140426910` ([`Units::learned_dyes`]). **PROVISIONAL**: its timer's interval was not read.
+    DyeLearned,
 }
 
 impl Throttled {
     fn name(self) -> &'static str {
         match self {
             Throttled::UpdateInventory => "UpdateInventory",
+            Throttled::HazardUpdated => "HazardUpdated",
             Throttled::PlayerCurrencyChanged => "PlayerCurrencyChanged",
             Throttled::AccountCurrencyChanged => "AccountCurrencyChanged",
             Throttled::MoneyTradeLimitChanged => "MoneyTradeLimitChanged",
             Throttled::GroupUpdated => "Group_Updated",
             Throttled::PersonaUpdateCharacterStats => "PersonaUpdateCharacterStats",
             Throttled::UpdateRewardProperties => "UpdateRewardProperties",
+            Throttled::WarplotBattleStateChanged => "WarplotBattleStateChanged",
+            Throttled::MatchingEligibilityChanged => "MatchingEligibilityChanged",
+            Throttled::DyeLearned => "DyeLearned",
         }
     }
 
     /// The timer's `+0x10`.
     fn interval_ms(self) -> u32 {
         match self {
-            Throttled::PlayerCurrencyChanged
+            Throttled::HazardUpdated
+            | Throttled::PlayerCurrencyChanged
             | Throttled::MoneyTradeLimitChanged
             | Throttled::PersonaUpdateCharacterStats => 50,
-            Throttled::UpdateInventory | Throttled::AccountCurrencyChanged | Throttled::UpdateRewardProperties => 200,
-            Throttled::GroupUpdated => 1000,
+            Throttled::UpdateInventory
+            | Throttled::AccountCurrencyChanged
+            | Throttled::UpdateRewardProperties
+            | Throttled::DyeLearned => 200,
+            Throttled::GroupUpdated
+            | Throttled::WarplotBattleStateChanged
+            | Throttled::MatchingEligibilityChanged => 1000,
         }
     }
 }
@@ -121,6 +139,7 @@ impl Units {
     fn fire_timer(&self, event: Throttled) {
         let args = match event {
             Throttled::UpdateRewardProperties => vec![EventArg::List(self.changed_reward_properties())],
+            Throttled::DyeLearned => self.learned_dyes(),
             _ => Vec::new(),
         };
         self.fire(event.name(), args);

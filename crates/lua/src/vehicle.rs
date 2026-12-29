@@ -55,6 +55,8 @@ pub(crate) enum Held {
     /// Kinds 4 and 10: an ability cast (0x009A) and an ability pressed (0x04DB), by its index.
     Cast(u16),
     Press(u16),
+    /// Kind 5: a context shortcut's spell (0x009D).
+    Spell(u32),
 }
 
 /// The last 0x01AF and what waits for the player to be off.
@@ -120,6 +122,7 @@ impl Units {
             Some(Held::Activate(unit)) => self.activate_again(unit),
             Some(Held::Cast(index)) => self.ability_again(index, false),
             Some(Held::Press(index)) => self.ability_again(index, true),
+            Some(Held::Spell(spell4_id)) => _ = self.cast_context_spell(spell4_id),
             None => {}
         }
     }
@@ -293,6 +296,12 @@ pub(crate) fn add_vehicle_methods<M: mlua::UserDataMethods<crate::unit::LuaUnit>
             Ok(mlua::Value::Nil)
         }
     });
+}
+
+/// `IsInVehicle()` (`FUN_14050c260`): whether the player rides something (`unit + 0xc0`) that is a vehicle by its vtable
+/// `+0x20`. **PROVISIONAL**: that is taken as true of the kinds `GetPlayerGenericVehicleUnit` gives.
+pub(crate) fn in_vehicle(u: &Units) -> bool {
+    u.player_ridden(&[KIND_VEHICLE, KIND_MOUNT, KIND_TAXI]).is_some()
 }
 
 /// Adds `GetPlayerTaxiUnit`, `GetPlayerMountUnit`, `GetPlayerVehicleUnit` and `GetPlayerGenericVehicleUnit` to

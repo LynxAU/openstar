@@ -1177,7 +1177,7 @@ Read inline by `FUN_140097ae0`, in-memory size 12. One of the two prices of a Ve
 | 20 | rune_count x 32 | u32[rune_count] | `runes` | item+0xBC..: the socketed runes' `Item2.tbl` ids in slot order, 0 for an empty slot. Also sent by 0x056D. The levels block counts the first `min(rune_count, slot count)` (`FUN_14040cba0`); `Game.ItemData` copies all eight (`+0x478`), which `CraftingLib.GetEngravingInfo`, `GetValidRuneItems` and `InstallRuneIntoSlot` read, and `FUN_1403af9e0` counts a rune id over the equipped items' slots |
 | 21 | 6 | bits | `trader_count` | number of `traders` |
 | 22 | trader_count x struct | ItemCharacterIdentity[trader_count] | `traders` | item+0x128: the characters the bound item may still be traded to (`Item:IsTradeableTo(unit)` compares the unit's identity pair). Also sent by 0x007E |
-| 23 | 32 | u32 | `unknown_a0` | item+0xE8; non-zero makes the client build per-instance item data |
+| 23 | 32 | u32 | `unknown_a0` | item+0xE8, the item's own levels: bits 0..15 its level and bits 16..23 its quality, each in place of the `Item2.tbl` row's when not 0 and the row's `flags` have 0x100000 (FUN_140445320, `0x14040d078`, `0x14040c9d6`); bits 24..31 go to the levels block's `+0x10`. Non-zero makes the client build per-instance item data |
 
 ## ItemCost
 
@@ -1378,25 +1378,26 @@ their meaning was not found.
 ## ChatFormatItem
 
 `read FUN_140085790` / `write FUN_140085510`, in-memory size 0x60. Body of ChatFormat type 8 and the item records of 0x01C2: a linked
-item with its instance data, enough for the tooltip. Only the first two fields are named; the rest is consumed by FUN_1404112e0 (item
-object from a record) and was not decoded here.
+item with its instance data, enough for the tooltip. FUN_1404112e0 makes the item from it: one that is no instance (`Item.isInstance`
+is false), also when it is one of the player's own, with the data of an instance set in it. The fields whose name starts with
+`unknown` keep it where the meaning is new or partial.
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | 64 | u64 | `item_guid` | the item's guid; 0x01C2 matches it against type 9 records |
 | 1 | 18 | bits | `item_id` | item row id (FUN_1400b5df0 on DAT_140c658f0) |
-| 2 | 64 | u64 | `unknown_10` |  |
-| 3 | 64 | u64 | `unknown_18` | low 56 bits and a top byte are used separately |
-| 4 | 32 | u32 | `unknown_20` | packed 3-bit groups |
-| 5 | 64 | u64 | `unknown_28` | packed 10-bit groups |
+| 2 | 64 | u64 | `unknown_10` | character id of the item's maker, a character of the player's realm; the client writes "Unknown" (text `0x75017`) for a name it does not have, and does not ask for it |
+| 3 | 64 | u64 | `unknown_18` | the random stats: low 56 bits and a top byte are used separately |
+| 4 | 32 | u32 | `unknown_20` | the rune slots' layout, as in ItemRecord: packed 3-bit groups |
+| 5 | 64 | u64 | `unknown_28` | the dyes: a 4-bit mask and three 10-bit groups |
 | 6 | 32 | u32 | `unknown_30` |  |
-| 7 | 32 | u32 | `unknown_34` | passed to FUN_140445320 |
+| 7 | 32 | u32 | `unknown_34` | the item's own levels, as `unknown_a0` of ItemRecord (FUN_140445320) |
 | 8 | 8 | u8 | `unknown_38` |  |
 | 9 | 18 | bits | `unknown_3c` |  |
 | 10 | 3 | bits | `count_40` | number of values in the first list |
 | 11 | count_40 x 32 | u32[count_40] | `values_48` |  |
 | 12 | 4 | bits | `count_50` | number of values in the second list |
-| 13 | count_50 x 32 | u32[count_50] | `values_58` |  |
+| 13 | count_50 x 32 | u32[count_50] | `values_58` | the socketed runes' `Item2.tbl` ids in slot order, at most 8 |
 
 ## LocalizedMessage
 
@@ -1819,6 +1820,9 @@ Read inline by `FUN_140080710` (two `FUN_14006c090(.., 0x20)` per element), fixe
 | 7 | 5 | bits | `purchase_currency_type` | `AccountCurrencyType.tbl` ID used to buy the item (`+0x40` -> `rec+0x4c`; `== 6` `Omnibits` disables `canGift` in `FUN_1404e2120`) |
 | 8 | 64 | u64 | `gift_return_deadline_filetime` | UTC Windows `FILETIME` (`+0x48` -> `rec+0x58`); when `> GetSystemTimeAsFileTime()`, exposes remaining return time in `giftReturnTimeRemaining` |
 | 9 | struct | ItemCharacterIdentity | `recipient_identity` | trailing `{14-bit realm_id, u64 character_id}` (`+0x50..+0x5f`, `FUN_1400852f0`); unread by `FUN_140005bf0` (`{0, 0}` safe) |
+
+The `rec` offsets of fields 2 and 5 are **PROVISIONAL**: `group_id` is at `rec+0x38` and `can_return_flag` at `rec+0x28` (`FUN_140006c50`, `FUN_1405191f0`), so `gifter_identity` cannot fill `rec+0x30..+0x3f`; the return button reads a 32-bit value and a 64-bit one at `rec+0x18` and `rec+0x20` as an identity (`0x1405193f0`), which is taken to be the giver's `[code]`.
+
 ## NameLookupRecord
 
 `read FUN_1400a2eb0`, in-memory size `0x60`. Header record of [0x0599 CharacterNameLookupResponse](0x0599-CharacterNameLookupResponse.md); unpacked by `FUN_1403f3b50` to populate the character-name cache (`FUN_1403f8590` when `status == 0`) and wake pending callbacks in `world+0x6808` and `world+0x6810`. Added 2026-11-18.
@@ -1887,8 +1891,8 @@ Read inline by `FUN_140080710` (two `FUN_14006c090(.., 0x20)` per element), fixe
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | 15 | bits | `achievement_id` | `Achievement.tbl` row ID (`+0x00`, `maxid = 8306`) |
-| 1 | 32 | u32 | `checklist_bitmask` | 32-bit checklist completion mask (`+0x04`, stored at `progress + 0x14`; bits `0..31` tested by `FUN_140642a00` for `Achievement:GetChecklistItems`) |
-| 2 | 32 | u32 | `progress_count` | numeric progress counter (`+0x08`, stored at `progress + 0x18`, read by `Achievement:GetNumCompleted`) |
+| 1 | 32 | u32 | `checklist_bitmask` | 32-bit checklist completion mask (`+0x04`, stored at `progress + 0x14`; bits `0..31` tested by `FUN_140642a00` for `Achievement:GetChecklistItems`), or the count of an achievement without a checklist, which `Achievement:GetNumCompleted` returns (checked against the real client on 2026-12-29: records with 2 and 20 here and 0 in the next word read 2/20 and 20/20) |
+| 2 | 32 | u32 | `progress_high` | the high word of the same 64-bit progress (`+0x08`, stored at `progress + 0x18`); the prerequisite checks read the two as one mask |
 | 3 | 64 | u64 | `completed_filetime` | Windows `FILETIME` of completion (`+0x10`, stored at `progress + 0x20`; `0` = incomplete, nonzero = completed in `Achievement:IsComplete` and formatted by `Achievement:GetDateCompleted`) |
 
 ## ZoneCompletionEntry
@@ -2019,12 +2023,12 @@ Inline in `read FUN_14007b1f0`, fixed 46 bits (`0x2e`), in-memory size `0x08`. E
 
 ## PublicEventRegionPair
 
-`read FUN_14007b430`, fixed 31 bits (`0x1f`), in-memory size `0x08`. Zone hex-group region reference in `PublicEventObjectiveEntry` and [0x0138 PublicEventObjectiveRegionUpdate](0x0138-PublicEventObjectiveRegionUpdate.md). Added 2026-11-18.
+`read FUN_14007b430`, fixed 31 bits (`0x1f`), in-memory size `0x08`. A location of an objective with the world socket it lies in, in `PublicEventObjectiveEntry` and [0x0138 PublicEventObjectiveRegionUpdate](0x0138-PublicEventObjectiveRegionUpdate.md). Added 2026-11-18.
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 14 | bits | `world_zone_id` | `WorldZone.tbl` ID (`+0x00`) |
-| 1 | 17 | bits | `hex_group_id` | `MapZoneHexGroup.tbl` row ID (`+0x04`, `maxid = 1712`) |
+| 0 | 14 | bits | `world_zone_id` | `WorldSocket.tbl` ID (`+0x00`), the socket `FUN_14043e6d0` places a location of another world by; the name is older than the reading of `0x14068f700` |
+| 1 | 17 | bits | `hex_group_id` | `WorldLocation2.tbl` ID (`+0x04`), looked up there by `PublicEventObjective:GetMapRegions` (`0x14068f700`) and not in `MapZoneHexGroup.tbl` |
 
 ## PublicEventObjectiveEntry
 
@@ -2040,7 +2044,7 @@ Inline in `read FUN_14007b1f0`, fixed 46 bits (`0x2e`), in-memory size `0x08`. E
 | 5 | 32 | u32 | `location_count` | number of `WorldLocation2.tbl` IDs (`+0x3c`) |
 | 6 | location_count x 32 | u32[location_count] | `location_ids` | raw block of `location_count x 4` bytes (`*(+0x40)`, `FUN_140337160`; added via `vtable + 0x100`) |
 | 7 | 32 | u32 | `region_count` | number of `PublicEventRegionPair` entries (`+0x48`) |
-| 8 | region_count x struct | PublicEventRegionPair[region_count] | `regions` | map hex-group regions (`*(+0x50)`; added via `vtable + 0x120`) |
+| 8 | region_count x struct | PublicEventRegionPair[region_count] | `regions` | locations with a world socket (`*(+0x50)`; added via `vtable + 0x120`) |
 
 ## PublicEventStatSet
 
@@ -2599,7 +2603,7 @@ Inline in `read FUN_140080710`, fixed 64 bits (`0x40`), in-memory size 0x08. One
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | str | wstring | `name` | rank title (`+0x00`, `FUN_140336a40`, Lua `strName`; empty string marks `bValid = false`) |
-| 1 | 32 | u32 | `permissions` | `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`) |
+| 1 | 32 | u32 | `permissions` | `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`); bit 0 is set for a rank that is not in use (`Guild:GetRanks`, `FUN_1406973d0`, turns it round into `bValid`, the first name of that list, `0x1406967b4`) |
 | 2 | 64 | u64 | `bank_tab_permissions` | packed per-tab view/deposit/withdraw-limit bitfield across up to 10 tabs (`+0x10`) |
 | 3 | 64 | u64 | `bank_money_limit` | daily Credits withdrawal limit for this rank (`+0x18`; `0xFFFFFFFFFFFFFFFF` = unlimited) |
 | 4 | 64 | u64 | `bank_repair_limit` | daily vendor-repair Credits limit for this rank (`+0x20`) |
@@ -2668,7 +2672,7 @@ Inline in `read FUN_140080710`, fixed 64 bits (`0x40`), in-memory size 0x08. One
 | 4 | 32 | u32 | `class_id` | `Class.tbl` row ID (`+0x24`, Lua `eClass` and `strClass`) |
 | 5 | 32 | u32 | `path_id` | `PlayerPathLib.PlayerPathType` (`+0x28`, `0..3`, Lua `ePathType`) |
 | 6 | 32 | u32 | `level` | character level (`+0x2c`, Lua `nLevel`) |
-| 7 | 32 | f32 | `last_online_days` | `0.0` while online, else days elapsed/offset (`+0x30`, `FUN_14006c1c0`, Lua `fLastOnline`) |
+| 7 | 32 | f32 | `last_online_days` | `0.0` while online, else the days from now to when they last were, negative for the past (`+0x30`, kept as a `FILETIME` by `FUN_140580d70`; Lua `fLastOnline` is `0`, `1e-6` for a time not in the past, else the days since, `FUN_1405808c0`) |
 | 8 | 32 | u32 | `pvp_wins` | personal team PvP wins (`+0x34`, Lua `nPvPWins` and `GetMyPvpRatings().nWins`) |
 | 9 | 32 | u32 | `pvp_losses` | personal team PvP losses (`+0x38`, Lua `nPvPLosses` and `GetMyPvpRatings().nLosses`) |
 | 10 | 32 | u32 | `pvp_draws` | personal team PvP draws (`+0x3c`, stored at `member + 0x40` and `guild + 0x310`; note client bug in `FUN_1405808c0` reads `member + 0x3c` `pvp_losses` again for `nPvPDraws`) |
@@ -2720,6 +2724,32 @@ Inline in `read FUN_1400930d0`, fixed 64 bits (`0x40`), in-memory size 0x08. One
 | 6 | 1 | bool | `force_immediate` | `1` for Buy Now / Sell Now market order, `0` for limit order (`+0x24`, `CommodityOrder:IsForceImmediate`) |
 | 7 | 64 | u64 | `list_time_filetime` | UTC Windows `FILETIME` when listed (`+0x28`; `0` on C2S submit, read by `CommodityOrder:GetListTime`) |
 | 8 | 64 | u64 | `expiration_filetime` | UTC Windows `FILETIME` when order expires (`+0x30`; `0` on C2S submit, read by `CommodityOrder:GetExpirationTime`) |
+
+## CREDDExchangeOrderRecord
+
+`read FUN_14009ff00`, fixed 257 bits, in-memory size 0x28. An order on the C.R.E.D.D. exchange, in [0x026A CREDDExchangeInfoResults](0x026A-CREDDExchangeInfoResults.md); wrapped as `Game.CREDDExchangeOrder` (`FUN_1404341e0`). Added 2026-12-29.
+
+| # | bits | type | name | meaning |
+|---|---|---|---|---|
+| 0 | 64 | u64 | `order_id` | `+0x00`: the order's id, which [0x0267](0x0267-CancelCREDDOrder.md) names |
+| 1 | 64 | u64 | `price` | `+0x08`: credits (`GetPrice`) |
+| 2 | 1 | bool | `is_buy` | `+0x10` (`IsBuy`) |
+| 3 | 64 | u64 | `list_time_filetime` | `+0x18`: `FILETIME` (`GetListTime`) |
+| 4 | 64 | u64 | `expiration_filetime` | `+0x20`: `FILETIME` (`GetExpirationTime`) |
+
+## CREDDHistoryEntry
+
+`read FUN_1400a00b0`, fixed 349 bits, in-memory size 0x40. One line of [0x0978 CREDDOperationHistoryResults](0x0978-CREDDOperationHistoryResults.md). Added 2026-12-29.
+
+| # | bits | type | name | meaning |
+|---|---|---|---|---|
+| 0 | 32 | u32 | `operation` | `+0x00`: `AccountItemLib.CodeEnumAccountOperation` (`eOperation`) |
+| 1 | 1 | bool | `is_initiator` | `+0x04` (`bInitiator`) |
+| 2 | 32 | u32 | `age_minutes` | `+0x08`: minutes between the operation and now (`FUN_140005350` adds them to the clock) |
+| 3 | struct | ItemCharacterIdentity | `unknown_10` | `+0x10` (`FUN_1400852f0`): kept, not shown `[unproven]` |
+| 4 | struct | ItemCharacterIdentity | `unknown_20` | `+0x20` (`FUN_1400852f0`): kept, not shown `[unproven]` |
+| 5 | 64 | u64 | `account_uuid` | `+0x30`: looked up among the account friends by `friend_uuid` (`FUN_1405e2120`) |
+| 6 | 64 | u64 | `amount` | `+0x38`: credits (`monAmount`) |
 
 ## ItemAuctionRecord
 
@@ -2944,7 +2974,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 |---|---|---|---|---|
 | 0 | struct | ItemCharacterIdentity | `owner` | placed member `(realm_id, character_id)` (`+0x00..+0x0f`, `FUN_1400852f0`; not exposed on the Lua table) |
 | 1 | str | wstring | `player_name` | member display name (`+0x10`, `FUN_140336a40`, Lua `strPlayerName`) |
-| 2 | 32 | u32 | `property_index` | 0-based community plot index (`+0x18`, exposed 1-based as Lua `nPropertyIndex = property_index + 1`) |
+| 2 | 32 | u32 | `property_index` | 0-based community plot index (`+0x18`, Lua `nPropertyIndex` as it is, `FUN_140429da0`) |
 
 ## HousingDecorEntry
 
@@ -2986,7 +3016,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 | 5 | 32 | u32 | `unknown_2c` | unread by `FUN_1405b0f50` (`+0x2c`) |
 | 6 | str | wstring | `name` | property display name (`+0x30`, `FUN_140336a40`, `Residence:GetPropertyName`) |
 | 7 | 32 | u32 | `property_info_id` | `HousingPropertyInfo.tbl` row ID (`+0x38`; record ignored if row missing) |
-| 8 | 32 | u32 | `unknown_3c` | first word of raw 44-byte block `+0x3c..+0x67`, unread (`+0x3c`) |
+| 8 | 32 | u32 | `unknown_3c` | the house: `HousingResidenceInfo.tbl` row ID (`+0x3c` -> `residence + 0x44`), whose default roof, entryway, door and wallpaper `FUN_140734ec0`, `FUN_140734fc0`, `FUN_1407355f0` and `FUN_140734a10` read for the remodel lists; `0` none |
 | 9 | 32 | u32 | `wallpaper_exterior_id` | exterior `HousingWallpaperInfo.tbl` ID (`+0x40`, local hook type `4`) |
 | 10 | 32 | u32 | `entryway_id` | entryway `HousingDecorInfo.tbl` ID (`+0x44`, local hook type `2`) |
 | 11 | 32 | u32 | `roof_id` | roof `HousingDecorInfo.tbl` ID (`+0x48`, local hook type `1`) |
@@ -2997,7 +3027,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 | 16 | 32 | u32 | `flags` | residence option flags (`+0x5c`: `0x01` ground clutter hidden, `0x02` skyplots hidden) |
 | 17 | 32 | u32 | `neighbor_harvest_split` | neighbor harvest sharing split (`+0x60`, `GetNeighborHarvestSplit`) |
 | 18 | 32 | u32 | `neighbor_garden_split` | neighbor garden sharing split (`+0x64`, `GetNeighborGardenSplit`) |
-| 19 | 64 bytes | u8[64] | `unknown_68` | raw 64-byte block unread by `FUN_1405b0f50` (`+0x68..+0xa7`, `FUN_140337160`) |
+| 19 | 64 bytes | u8[64] | `unknown_68` | the unlocked remodel options (`+0x68..+0xa7` -> `residence + 0x70`, `FUN_140337160`): bit `HousingWallpaperInfo.unlockIndex` (byte `index >> 3`, bit `index & 7`), which `FUN_1406ad9f0` tests before a row's `prerequisiteIdUnlock`; on a community the player's own residence's bits count too |
 | 20 | 1 | bool | `remove` | `1` destroys the cached residence and its decor (`+0xa8`) |
 
 ## HousingPlotRecord
@@ -3006,7 +3036,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 32 | u32 | `unknown_0` | unread by plot handlers; array position is the plot index (`+0x00`) |
+| 0 | 32 | u32 | `unknown_0` | the array position is the plot index the plot handlers use; `FUN_1404ba200` tells the plots apart by this word (`+0x00`), so it has to be the index too |
 | 1 | 32 | u32 | `plug_item_id` | `HousingPlugItem.tbl` row ID, or `0` when empty (`+0x04`, local plot `+0x0c`) |
 | 2 | 32 | u32 | `plug_facing` | plug rotation code (`+0x08`, `HousingPlot:GetPlugFacing`) |
 | 3 | 32 | u32 | `plot_info_id` | `HousingPlotInfo.tbl` row ID (`+0x0c`, local plot `+0x08`) |

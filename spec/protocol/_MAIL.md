@@ -122,7 +122,22 @@ Initialized in `CWorld::CWorld` (`FUN_1403e1400` at `0x1403e1c2a..0x1403e1c84`) 
 - **Sender name & text resolution (`FUN_1406b33f0`, `FUN_1406b1300`, `FUN_14062a080`):**
   - If `sender_identity` (`14`-bit `realm_id`, `u64 character_id`) are both nonzero, `FUN_1406b33f0` queries `FUN_1403f82f0` with async callback `FUN_14062a080` (which fires `"RefreshMail"` once resolved). Otherwise, if `sender_creature_id != 0`, resolves `Creature2.localizedTextIdName`; else `LocalizedText` `108` (`"Unknown"`).
   - If `subject_text_id != 0`, `strSubject` comes from `LocalizedText.tbl`; else literal `subject`.
-  - If `body_text_id != 0`, `FUN_1406b1300` formats `LocalizedText(body_text_id)` (plain if `body == ""`, or parameterized by `template_type` if `body != ""`) into both `strBody` and `strBodyAML`; else literal `body`.
+  - If `body_text_id != 0`, `FUN_1406b1300` formats `LocalizedText(body_text_id)` into `strBody` and `strBodyAML`: plain in both if `body == ""`, else with arguments by `template_type`, `strBodyAML` then as `<Doc><P>...</P></Doc>`. With no `body_text_id`, `strBody` is the literal `body` and there is no `strBodyAML`. `fDeliveryTime` is always 0, `strId` the id, and at most 10 attachments are listed.
+- **Template arguments (`FUN_1406b1300`) `[code]`:** `body` is cut at `:` (`0x1409f69e4`; `"` quotes and `\` escapes, `FUN_14018f570`) into numbers. With fewer than the type needs, the text gets no arguments. The names are the strings at `0x140b36c38..0x140b36e50`, and the texts that use them agree (`A buyer has purchased $+(item).\n Price per Item: $(price) ...`) `[table]`.
+
+  | `template_type` | numbers | arguments |
+  |---|---|---|
+  | `1`, `2`, `3`, `28`, `29` | (unread), item, count, price, reserve price | `item` (x count), `price`, `reservePrice`, `total` = count x price |
+  | `4` | (unread), item, bid, rake | `item`, `bid`, `rake`, `total` = bid - rake |
+  | `5` | (unread), item, bid | `item`, `bid` |
+  | `6` | (unread), item, old bid, new bid | `item`, `oldBid`, `newBid` |
+  | `7`, `8` | (unread), item, least bid, buyout | `item`, `minBid`, `buyout` |
+  | `27` | (unread), item, count, price, rake | `item` (x count), `price`, `rake`, `total` = count x price - rake |
+  | `61`, `69` | item | `item` |
+  | `70`, `71` | item, item, ... (0 skipped) | `items`: the names joined by text `0xb399a` (`$1n, $2n`) |
+  | `95`, `96` | character id, realm id, `AccountItem`, `AccountItem`, ... | `gifter` (looked up as a sender is, else `Unknown`), `purchase`: the names joined by text `0xb8d6e` (`$(existing), $(new)`) |
+
+  An `AccountItem` is named by its item, else its account currency's sum, else its entitlement (counted), else its display row when it has a `genericUnlockSetId` (`FUN_1404dc5e0`). An item without a name is named as `GameFormula` `1214` `dataint0` (`FUN_1404dc4f0`).
 
 ---
 
@@ -139,7 +154,8 @@ Initialized in `CWorld::CWorld` (`FUN_1403e1400` at `0x1403e1c2a..0x1403e1c84`) 
     3. **`SendMail` with `>= 1` attachments (`FUN_14062a5f0` at `0x14062a6bb`):** aborts sending `0x0168` and fires `"MailResult"` `158` (`Mail_CannotSendAttachments`) unless `RewardProperty` `14` (`Trading`) != `0` (even for same-account `IsAccountTradeable()` items).
     4. **Player-to-Player Trading (`trading.lua:350` + `P2PTrading` `FUN_14074acc0` / `FUN_1403a6a40` / `FUN_14074ae30`):** requires **both** [0x0968 AccountEntitlements](0x0968-AccountEntitlements.md) **`{15, 1}` (`EconomyParticipation`)** in Lua and [0x092C RewardProperties](0x092C-RewardProperties.md) **`{14, 0, 1, 1}` (`Trading`)** in C++ (plus `{12, 0, 1, 1}` for crafting mats, and `RewardProperty` `20` `MoneyTradeLimit` **omitted or `0`** so cash trades are uncapped).
 - **Soulbound vs Account-Bound items (`FUN_14062a5f0`):**
-  - Soulbound items (`!IsAlwaysTradeable() && !IsAccountTradeable()`) cannot be attached (`91 Mail_CannotTransferItem`).
+  - The test is `FUN_14056a2b0(item, {0, 0}, own_character)` (item vtable `+0x68`), the one behind `Item:IsAlwaysTradeable` (own_character 0) `[code]`: false without the `Trading` property, for an equipped bag (location 0, slots 17 to 20) and for instance flag `0x80`; true to an own character with `Item2.flags & 0x40000` or instance flag `0x40`; else false for an item bound to its owner (`FUN_14056a3f0`: `Item2.bindFlags & 8`, `Item2.flags & 0xc0`, an expiration, kinds without flag `0x80`, or instance flag 1) and for a crafting material without `TradeskillMatTrading`. For a named character it also lets a bound item go to those of its trade list (`+0x128`) while the trade window (`+0x138`, `FUN_14056b0a0`) runs, and keeps the others to the player's realm.
+  - So soulbound items cannot be attached: `Mail.lua` refuses them with `91 Mail_CannotTransferItem` and the send with `158`.
   - Account-bound items (`IsAccountTradeable()`) are allowed **only** when `recipient_name` belongs to another character on the **same account** (`DAT_140c635f0 + 0x1748` character list check -> `vtable + 0x68`; else `158 Mail_CannotSendAttachments`).
 
 ### 4.2 Postage & delivery speed table (`GameFormula.tbl` rows `860..863`, `FUN_1403e0370` + `FUN_1403e0630`)

@@ -46,6 +46,9 @@ DONE = {
     0x063B,  # ClientOptionValue: player.moveSpeed after each 0x00F1 and on a change
     0x00DE,  # Dash (the dash keys and a double-tapped move key / headless `dash`)
     0x015C,  # KnockdownBreak (the same keys, knocked down)
+    0x00C3,  # StunBreakoutInput (the Stun Breakout keys while stunned)
+    0x0552,  # InspectUnitRequest (Unit:Inspect)
+    0x0184,  # ItemFromSupplySatchel (Item:TakeFromSupplySatchel)
     0x017E,  # Sprint (the sprint key in combat / headless `sprint`)
     0x009A,  # CastAbilitySlot (headless `cast`)
     0x04DB,  # AbilityButton (headless `press`)
@@ -54,6 +57,7 @@ DONE = {
     0x0185,  # TargetUnitChanged (GameLib.SetTargetUnit / headless `target`)
     0x057C,  # LeavePendingRemovalInstance (GameLib.LeavePendingRemovalInstance)
     0x07CC,  # RequestRewardRotationUpdate (GameLib.RequestRewardUpdate)
+    0x07CE,  # ClaimRewardTrackPoint (RewardTrack:ClaimRewardPoint)
     0x0170,  # SetIgnoreDuelRequests (GameLib.SetIgnoreDuelRequests)
     0x0174,  # SetSpec (AbilityBook.SetCurrentSpec / NextSpec / PrevSpec)
     0x017A,  # ActivateToggledSpell (AbilityBook.ActivateSpell)
@@ -96,6 +100,18 @@ DONE = {
     0x014C,  # VendorRepair
     0x00FF,  # TaxiTravel (Unit:PurchaseFlightPath / TakeShuttle)
     0x00D7,  # ConvertResource (Unit:ConvertResource)
+    0x0072,  # PrimalMatrixSave (the SavePrimalMatrix confirm button)
+    0x0141,  # RapidTransportRequest (the RapidTransport confirm button)
+    0x059F,  # EldanForgeRequest (the EldanForge confirm button)
+    0x06B2,  # RequestPathChange (the ChangePath confirm button)
+    0x06BD,  # RequestPathUnlock (the UnlockPath confirm button)
+    0x06C5,  # ReportPlayerSpamOrAbuse (the ReportPlayer confirm button)
+    0x0754,  # GenericMapNodeSelect (the GenericMapNodeChoose confirm button)
+    0x0788,  # RenameCommunity (the RenameCommunity confirm button)
+    0x07C6,  # ReturnPendingGift (the AccountGiftItemReturn confirm button)
+    0x0859,  # RuneSlotAddRequest (the RuneSlotAdd confirm button)
+    0x085A,  # RuneSlotClearRequest (the RuneSlotClear confirm button)
+    0x085C,  # RuneSlotRerollRequest (the RuneSlotReroll confirm button)
     0x0356,  # DialogOpened
     0x0364,  # QuestTrack
     0x035A,  # QuestAbandon (Quest:Abandon, QuestLib.AbandonAllPvPQuests)
@@ -139,7 +155,22 @@ DONE = {
     0x052E,  # RequestReturnHome (HousingLib.RequestTakeMeHome)
     0x0513,  # AnswerNeighborInvite (HousingLib.NeighborInviteAccept / NeighborInviteDecline)
     0x0515,  # EvictHousingNeighbor (HousingLib.NeighborEvict)
-    0x04B1,  # GuildOperation (HousingLib.ReserveCommunityPlot / RemoveCommunityPlotReservation)
+    0x04B1,  # GuildOperation (Game.Guild's operations, HousingLib.ReserveCommunityPlot / RemoveCommunityPlotReservation)
+    0x04B2,  # GuildActivatePerk (Guild:ActivatePerk)
+    0x04B3,  # GuildRenameBankTab (Guild:RenameBankTab)
+    0x04A6,  # GuildModifyStandard (Guild:Modify)
+    0x04CF,  # GuildSetStandard (Guild:SetStandard)
+    0x04A8,  # GuildBankTransferMoney (Guild:DepositMoney / WithdrawMoney)
+    0x0471,  # GuildBankMoveItem (Guild:EndBankItemTransfer within the bank)
+    0x0473,  # GuildBankTransferItem (Guild:EndBankItemTransfer / MoveBankItemToInventory, a right click in the bag)
+    0x0477,  # GuildBankOpenTab (Guild:OpenBankTab)
+    0x094F,  # WarPartyUseBossToken (Guild:UseBossToken)
+    0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
+    0x076F,  # GuildRecruitmentSubscribe (GuildLib.RecruitmentSubscribe / RecruitmentUnsubscribe)
+    0x0597,  # CharacterNameLookupRequest (the friend lists' characters, the names in a guild's logs, of a mail's sender and in the PvP kill feed)
+    0x0546,  # ICCommJoinChannelRequest (ICCommLib.JoinChannel)
+    0x0549,  # ICCommLeaveChannel (the last Game.ICComm of a channel gone, or an unknown channel)
+    0x054B,  # ICCommSendMessage (ICComm:SendMessage / SendPrivateMessage)
     0x052A,  # RequestHousingPlacedResidences (HousingLib.RequestCommunityPlacedResidencesList)
     0x0531,  # VisitHousingResidence (HousingLib.RequestVisitPlayer and the other visits)
     0x04E7,  # DepositDecorItem (HousingLib.AddItemToCrate)
@@ -156,12 +187,49 @@ DONE = {
     0x00F0,  # ScanBotDismiss
     0x0122,  # MailMarkRead
     0x0125,  # MailTakeAll
+    0x0123,  # MailPayCod
+    0x0124,  # MailReturn
+    0x0126,  # MailTakeAttachment
+    0x0127,  # MailTakeMoney
+    0x0168,  # MailSend
+    0x0094,  # CancelItemAuction
+    0x055E,  # PlaceItemAuctionBid
+    0x06DA,  # PostCommodityOrder
+    0x0265,  # PostCREDDBuyOrder
+    0x026B,  # PostCREDDSellOrder
+    0x00C2,  # CastServiceTokenSpell
+    0x06DC,  # PostItemAuction
+    0x033F,  # CustomerSurveySendResult
+    0x06D1,  # SubmitSupportTicket
+    0x0828,  # StorefrontGiftOffer
+    0x082A,  # StorefrontPurchaseOffer
+    0x0839,  # TakeAccountItem
+    0x0233,  # ClaimPendingItemGroup
+    0x03F1,  # GiftPendingItemGroupToAccount
+    0x03F2,  # GiftPendingItemGroupToCharacter
+    0x0770,  # RedeemCREDD
+    0x0150,  # ResetAttributePoints
     0x0151,  # RespecAmps
     0x015F,  # ScanBotAction
+    0x0099,  # CastTableSpell (PlayerPathLib.PathAction, digging for a scavenger clue)
+    0x009D,  # CastSpell (PlayerPathLib.PathAction, a Soldier's mission spell)
+    0x00F3,  # PlacePathBeacon (PlayerPathLib.PathAction at a node)
+    0x00F9,  # ExplorerPowerMapProgress (PlayerPathLib.PathAction at a power map's start)
+    0x066A,  # AttemptScientistExperiment (PathMission:AttemptScientistExperimentation, solved)
+    0x0670,  # RequestSettlerBuildTier (SettlerImprovement:BuildTier)
+    0x067D,  # RequestHoldoutBuild (SoldierImprovement:Build)
+    0x06FA,  # PublicEventRequestScoreboard (PublicEvent:RequestScoreboard)
     0x0180,  # ScanBotSummon
     0x018F,  # P2PTradeCancel
     0x0191,  # P2PTradeDeclineInvite
     0x01BA,  # ChatChannelJoinRequest
+    0x01BD,  # ChatChannelKick (ChatChannel:Kick)
+    0x01BE,  # ChatChannelLeave (ChatChannel:Leave)
+    0x01CD,  # ChatChannelSetModerator (ChatChannel:SetModerator)
+    0x01CE,  # ChatChannelSetMute (ChatChannel:SetMute)
+    0x01CF,  # ChatChannelPassOwner (ChatChannel:PassOwner)
+    0x01D0,  # ChatChannelSetPassword (ChatChannel:SetPassword)
+    0x01D2,  # ChatChannelRequestMembers (ChatChannel:RequestMembers)
     0x01D4,  # ChatWhisperSend
     0x0255,  # CostumeSaveRequest
     0x0256,  # SetActiveCostumeIndex
@@ -206,6 +274,9 @@ DONE = {
     0x0538,  # SetCommunityPrivacy
     0x05B2,  # MatchingRoleCheckResponse
     0x05B4,  # LeaveAllQueues
+    0x05B5,  # LeaveQueue
+    0x05B6,  # LeaveQueueAsGroup
+    0x05C8,  # MatchReadyResponse
     0x05D1,  # MatchVoteKickInitiate
     0x05D3,  # MatchVoteSurrenderInitiate
     0x05D5,  # LookForMatchReplacements
@@ -215,20 +286,46 @@ DONE = {
     0x0617,  # MatchCastVoteKick
     0x0624,  # MatchCastVoteSurrender
     0x068C,  # ScanBotName
+    0x0719,  # RaidInfoRequest
     0x06EE,  # PublicEventCastVote
     0x078E,  # SetCharacterTitle
     0x078F,  # ClaimDailyLoginRewards
     0x079E,  # ClaimPremiumLockboxKey
+    0x07B4,  # ResetInstancesSlashRequest
     0x07DC,  # RequestItemAuctions
     0x07ED,  # PetSetFlairInSlot
     0x0801,  # CancelCast
     0x082D,  # StorefrontCatalogRequest
     0x082E,  # StorefrontHistoryRequest
     0x0831,  # SupportStuck
+    0x084A,  # CraftingAdditive
+    0x084D,  # CraftingAbandon
     0x084E,  # TradeskillPickTalent
+    0x084F,  # CraftingCompleteCircuit
+    0x0850,  # CraftingComplete
+    0x0851,  # CraftingCraftItemCatalyst
+    0x0852,  # CraftingCraftItem
     0x0857,  # TradeskillLearn
     0x0858,  # TradeskillResetTalents
     0x085B,  # RuneInstall
+    0x00C9,  # SetResidencePrivacy (the property settings)
+    0x04EA,  # RequestCommunityRemoveResidence
+    0x04EC,  # CrateAllDecor
+    0x04F5,  # DonateCommunityDecor (one decor at a time, as the client)
+    0x050A,  # ModifyResidenceDecor
+    0x050B,  # UpdateHousingDecor
+    0x050D,  # UpdateInteriorWallpaper
+    0x050E,  # SetResidenceOptions
+    0x0510,  # UpdateHousingPlug
+    0x0529,  # RenameResidence
+    0x052B,  # RequestCommunityPlacement
+    0x053C,  # SetResidenceEditMode
+    0x0459,  # MapPingRequest
+    0x059C,  # RealmNameLookupRequest
+    0x068E,  # PetSetStance
+    0x0693,  # PlayedTimeRequest
+    0x06E8,  # InitiatePTRCharacterCopyInWorld
+    0x03BF,  # FriendshipGetLocationsRequest
 }
 PARTIAL = {
     0x0000,  # Ping: sent as an in-world keepalive
@@ -236,18 +333,19 @@ PARTIAL = {
     0x012B,  # SetPlayerPreferenceOption: option 1 (GameLib.SetSharedChallengePreference) only
     0x0943,  # ItemUseRequest: from a bag, without the ground reticle and world-target modes
     0x07EA,  # SetInteraction: only {0, 0x65} from GameLib.OnClosedInstanceSettings
-    0x03BF,  # FriendshipGetLocationsRequest: character friends only, no account friends
+    0x0525,  # RequestPlugCatalog: the vendor list (kind 0), not a warplot's upkeep (kind 1)
+    0x0959,  # WhoRequest: levels and words, without the keywords before a word
 }
 
 # Topic groups, first match wins: (title, regex on the spec name).
 TOPICS = [
     ("Transport, login and session", r"^(Ping|Pong|NoOp)$|Envelope|^Login|^Session|Realm|^Character(List|Select|Create|Delete|Rename|NameLookup)|^CommitCharacterCustomization|^Logout|KeepAlive|^WorldLoaded$|SteamAuth|^PTR|InitiatePTR"),
     ("Movement and control", r"UnitCommands|^ControlAck$|^ZoneChanged$|^Dash$|Fall|BelowWorld|Knockdown|StunBreakout|Spline|SetWeaponSheathed|^Sprint$|^ClientOptionValue$|^Emote$|^SetInteraction$|^DialogOpened$"),
-    ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
+    ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|AttributePoints|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
     ("Items, inventory, vendors and loot", r"Item|Bank|Vendor|Buyback|Loot|Costume|Salvage|SupplySatchel|ConvertResource|Corpse|EldanForge|Rune|PendingItem|PendingGift|AccountItem|ConfirmPartialUnlock|SummonVanityPet|PetSetFlair"),
     ("Quests, paths, challenges and events", r"Quest|Path|Challenge|Achievement|GalacticArchive|PublicEvent|Explorer|Scientist|Settler|Holdout|ScannerName|Fortunes|RewardTrack|RewardRotation|Cinematic|GenericMapNode|PlayerLevelUp"),
     ("Chat and social", r"Chat|Friendship|Guild|Mail|Who|ICComm|Inspect|P2PTrade|RandomRoll|PlayedTime|Report|Support|Suggestion|Survey|Bug|SetCharacterTitle|SetIgnoreDuel"),
-    ("Groups, matching and instances", r"Group|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
+    ("Groups, matching and instances", r"Group|MapPing|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
     ("Housing", r"Housing|Residence|Decor|Neighbor|Community|Plug|Wallpaper|Holomark|ReturnHome"),
     ("Tradeskills and crafting", r"Tradeskill|Craft"),
     ("Marketplace, store and account", r"Commodity|Auction|Storefront|CREDD|Entitlement|TakeAccountItem"),

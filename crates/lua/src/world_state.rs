@@ -113,6 +113,7 @@ use openstar_wire::{
     PlayerPrimeLevels, ResetSingleInstance, SelectInstanceSettings, ServerTimeOfDay, WorldSettings,
 };
 
+use crate::hint_arrow::PlaceOf;
 use crate::interaction::END_INTERACTION;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
@@ -181,6 +182,8 @@ pub enum NavArrow {
     Explorer,
     /// [`DESTINATION_ARROW_MODEL`], attached to the controlled unit (`FUN_140486f10`, its `+0x11b0`).
     Destination,
+    /// [`DESTINATION_ARROW_MODEL`], pointing the way to a unit nearby (`FUN_14047ea60`).
+    NearUnit,
 }
 
 impl NavArrow {
@@ -188,7 +191,7 @@ impl NavArrow {
     pub fn model(self) -> &'static str {
         match self {
             NavArrow::Explorer => EXPLORER_ARROW_MODEL,
-            NavArrow::Destination => DESTINATION_ARROW_MODEL,
+            NavArrow::Destination | NavArrow::NearUnit => DESTINATION_ARROW_MODEL,
         }
     }
 }
@@ -396,12 +399,16 @@ impl Units {
     }
 
     /// Shows the hint arrow of the object `SetInteractHintArrowObject` keeps (`FUN_1404d9450`): a quest's (with the extra
-    /// data as the objective), a challenge's or the nav point's. **PROVISIONAL**: a path mission's (`FUN_14056f370`), a
-    /// public event's and its objective's, and a unit's (`FUN_14047ea60`) are not built.
+    /// data as the objective), a unit's, a path mission's (`FUN_14056f370`), a public event's or its objective's, a
+    /// challenge's or the nav point's.
     pub(crate) fn show_interact_hint_arrow(&self) {
         let (kind, id, extra) = self.world.borrow().hint_arrow;
         match kind {
             HINT_QUEST if self.quest_known(id) => self.show_quest_hint_arrow(id, u32::try_from(extra).ok()),
+            HINT_PATH_MISSION => _ = self.show_place_arrow(PlaceOf::Mission(id)),
+            HINT_PUBLIC_EVENT => _ = self.show_place_arrow(PlaceOf::Event(id)),
+            HINT_OBJECTIVE if self.event_objective_active(id) => _ = self.show_place_arrow(PlaceOf::Objective(id)),
+            HINT_UNIT if self.get(id).is_some() => self.show_unit_hint_arrow(id),
             HINT_CHALLENGE => self.show_challenge_hint_arrow(id),
             HINT_NAV_POINT => self.show_nav_point_hint_arrow(),
             _ => {}
@@ -439,7 +446,7 @@ impl Units {
 
     /// 0x00AD WorldEntryPrepare for `World.tbl` row `world`: the old world's units and casts go. A player already in
     /// a world changes it (`FUN_1403b6de0`), which also ends the removal warning and the trade and fires
-    /// `PendingWorldRemovalCancel`, `P2PCancelTrade(1)` and `ChangeWorld`; entering from the character screen is
+    /// `PendingWorldRemovalCancel`, `P2PCancelTrade(1)`, `HousingPanelControlClose` and `ChangeWorld`; entering from the character screen is
     /// another handler, which fires none of them.
     ///
     /// Until 0x0061 the world loads, and the UI has no frames ([`Units::is_world_loading`]).
@@ -451,6 +458,8 @@ impl Units {
             self.cancel_world_removal();
             *self.trade.borrow_mut() = None;
             self.fire("P2PCancelTrade", vec![EventArg::Int(1)]);
+            // The old world's housing panels close first (checked against the real client on 2026-12-29).
+            self.fire("HousingPanelControlClose", Vec::new());
             self.fire("ChangeWorld", Vec::new());
         }
     }
@@ -470,12 +479,14 @@ impl Units {
         self.login_data_ends();
         self.in_world.set(true);
         self.world_loading.set(false);
+        self.flush_name_lookups();
         let world = self.communicator.borrow().world;
         if let Some(zone) = self.player().and_then(|_| self.current_map_zone(world, None)) {
             let id = i64::from(zone.id);
             self.fire("ZoneCompletionUpdated", vec![EventArg::Int(id)]);
         }
         self.fire("PlayerEnteredWorld", Vec::new());
+        self.housing_world_entered();
     }
 
     /// 0x0594 LeaveWorld (`FUN_1403b6a80`): back to the character screen, `LogOut`. The reasons that are a lost

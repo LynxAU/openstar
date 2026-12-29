@@ -13,10 +13,11 @@
 //!   instead (`spec/protocol/0x0193-P2PTradeInvite.md`). The trade it creates has the inviter at `+0x00` and the
 //!   player, the invitee, as the target at `+0x08`.
 //! - 0x0196 P2PTradeResult (`FUN_1403a6fa0`) first applies its code: 3 sets `accepted`, 6 / 7 set / clear the
-//!   initiator's commit flag, 8 / 9 the target's. Then it fires `P2PTradeResult(eResult)`, and with `cancel_trade`
-//!   also `P2PCancelTrade(eResult)` and destroys the trade (`spec/protocol/0x0196-P2PTradeResult.md`). **Not
-//!   built:** code 11's recent-player entry (`FUN_1405e2530(world + 0x6838, ..)`) and chat line, and the other
-//!   codes' system chat lines.
+//!   initiator's commit flag, 8 / 9 the target's, and 11 suggests the other trader as a friend (`FUN_1405e2530`,
+//!   [`crate::friend_suggestion`]). Then it fires `P2PTradeResult(eResult)`, and with `cancel_trade`
+//!   also `P2PCancelTrade(eResult)` and destroys the trade (`spec/protocol/0x0196-P2PTradeResult.md`). 11 is
+//!   also told on the System channel ("Trade completed successfully.", checked against the real client on 2026-12-29).
+//!   **Not built:** the other codes' line (`0x54ed5`).
 //! - 0x018E P2PTradeItemAdded (inline at `0x1403eca70`), 0x0195 P2PTradeItemRemoved (`FUN_1403a6f10`) and 0x0198
 //!   P2PTradeMoneyChange (inline at `0x1403ecad4`) change the trade only once it is accepted and while the two
 //!   sides are not both committed; then they clear both commit flags and push the entry (`FUN_140718bd0`), erase
@@ -48,8 +49,8 @@
 //!   `FUN_1403adc30` gives 0x11 for an item that cannot be traded to the partner, 0xd when one of the player's
 //!   entries already has its `item_unique_id`, 0x15 when the player has 8 entries, else 0, and 0 sends 0x018D
 //!   P2PTradeAddItem. It returns true whenever the trade and the item exist (every code is >= 0 and the binary
-//!   returns `result >= 0`). **PROVISIONAL:** the tradeable test is a vcall (`+0x68`) not read; an item whose
-//!   soulbound flag (bit 0) is set is taken as untradeable.
+//!   returns `result >= 0`). The tradeable test is the item's vtable `+0x68` ([`Units::is_tradeable_to`]) for
+//!   the partner.
 //! - `RemoveItem(nId)` (`FUN_14074b020` -> `FUN_1403a6c50`): the player's own entry with that `trade_slot_id` is
 //!   asked out with 0x0194 P2PTradeRemoveItem (its `item_unique_id`); true when sent.
 //! - `SetMoney(amount)` (`FUN_14074b0c0` -> `FUN_1403a6ce0`, the amount read as a u32): with a trade, the player's
@@ -74,7 +75,7 @@
 
 use mlua::{Lua, Table, Value};
 
-use crate::item::LuaItem;
+use crate::item::{ItemData, LuaItem, TradeTo};
 use crate::module::ApiModule;
 use crate::money::{to_int, Money};
 use crate::ui_event::EventArg;
@@ -110,6 +111,10 @@ impl Trade {
 
 /// The location kinds `FUN_1403ac780` looks an item up in.
 const TRADE_ITEM_LOCATIONS: [u16; 7] = [0, 1, 2, 10, 5, 8, 9];
+/// `P2PTrading.P2PTradeResultCode_FinishedSuccess`.
+const FINISHED_SUCCESS: u8 = 11;
+/// "Trade completed successfully."
+const TEXT_TRADED: u32 = 0x54ecb;
 /// `FUN_1403adc30`'s codes.
 const ITEM_NOT_TRADEABLE: u32 = 0x11;
 const ITEM_ALREADY_OFFERED: u32 = 0xd;
@@ -142,6 +147,9 @@ impl Units {
 
     /// 0x0196 P2PTradeResult (`FUN_1403a6fa0`).
     pub(crate) fn trade_result(&self, result: u8, cancel: bool) {
+        if let Some(t) = self.trade().filter(|_| result == FINISHED_SUCCESS) {
+            self.suggest_unit(if self.is_initiator(&t) { t.target } else { t.initiator });
+        }
         if let Some(t) = self.trade.borrow_mut().as_mut() {
             match result {
                 3 => t.accepted = true,
@@ -151,6 +159,9 @@ impl Units {
                 9 => t.target_committed = false,
                 _ => {}
             }
+        }
+        if result == FINISHED_SUCCESS {
+            self.system_text(TEXT_TRADED, &[]);
         }
         self.fire("P2PTradeResult", vec![EventArg::Int(result.into())]);
         if cancel {
@@ -255,7 +266,7 @@ impl Units {
 
     /// `P2PTrading.AddItem(itemLoc)` (`FUN_14074af50`): `FUN_1403adc30`'s code, or `None` with no trade or no item
     /// at that location. 0 sent 0x018D. The partner not resolving gives `Some` with nothing sent.
-    pub fn add_trade_item(&self, item_loc: u32) -> Option<u32> {
+    pub fn add_trade_item(&self, items: &ItemData, item_loc: u32) -> Option<u32> {
         let trade = self.trade()?;
         let (bag, slot) = ((item_loc >> 8 & 0xff) as u16, item_loc & 0xff);
         let item = TRADE_ITEM_LOCATIONS.contains(&bag).then(|| self.item_at(bag, slot)).flatten()?;
@@ -266,8 +277,8 @@ impl Units {
             return Some(ITEM_NOT_TRADEABLE);
         }
         let mine: Vec<_> = trade.items.iter().filter(|e| Some(e.owner_unit_id) == player).collect();
-        // PROVISIONAL: the vcall `+0x68` is taken as "not soulbound" (ItemInstance::flags bit 0).
-        let code = if item.flags & 1 != 0 {
+        let tradeable = items.items.get(&item.item_id).is_some_and(|def| self.is_tradeable_to(def, &item, TradeTo::Unit(partner)));
+        let code = if !tradeable {
             ITEM_NOT_TRADEABLE
         } else if mine.iter().any(|e| e.item_unique_id == item.guid) {
             ITEM_ALREADY_OFFERED
@@ -336,7 +347,7 @@ impl Units {
     }
 
     /// The trade window's `CommitTrade` (`FUN_1403a6e00`): with a trade, 0x0190 then `P2PTradeCommit()`; whether it
-    /// sent. **Not yet** called by a window. PROVISIONAL: `commit` is not on the wire (0x0190 has a 0-bit payload
+    /// sent ([`crate::confirm`]). PROVISIONAL: `commit` is not on the wire (0x0190 has a 0-bit payload
     /// in `spec/protocol/0x0190-P2PTradeCommitToggle.md`).
     pub fn commit_trade(&self, commit: bool) -> bool {
         let _ = commit;
@@ -447,7 +458,7 @@ impl ApiModule for P2PTradingLib {
         t.set(
             "AddItem",
             lua.create_function(|lua, v: Value| {
-                Ok(units(lua).is_some_and(|u| u.add_trade_item(to_int(&v) as u32).is_some()))
+                Ok(units(lua).is_some_and(|u| u.add_trade_item(&crate::item::data(lua), to_int(&v) as u32).is_some()))
             })?,
         )?;
         t.set(

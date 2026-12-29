@@ -350,6 +350,19 @@ fn the_count_leaves_out_contracts_and_quests_without_a_row() {
     assert_eq!(eval(&rt, "return QuestLib.GetCount()"), ["Integer(2)"]);
 }
 
+/// `QuestLib.GetQuest(nIndex)`: a place among the active quests, not a quest ID.
+#[test]
+fn an_active_quest_by_its_place() {
+    let (rt, units) = runtime();
+    init(&units, &[(101, false)], &[(102, 5)], vec![active(105, 1, 0), active(100, 1, 0), active(555, 1, 0)]);
+    let at = |n: &str| eval(&rt, &format!("local q = QuestLib.GetQuest({n}) return q and q:GetId() or 'none'"));
+    let quest = |id: u32| vec![format!("Integer({id})")];
+    let none = vec!["String(\"none\")".to_string()];
+    assert_eq!([at("0"), at("1"), at("1.9")], [quest(100), quest(105), quest(105)]);
+    // Quest 555 has no row; then the end, a quest's ID and what is before the first.
+    assert_eq!([at("2"), at("3"), at("100"), at("-1"), at("-0.5")], [(); 5].map(|()| none.clone()));
+}
+
 #[test]
 fn categories_are_known_through_their_stated_episodes() {
     use openstar_lua::quest_log::QuestCategoryRow;
@@ -357,6 +370,8 @@ fn categories_are_known_through_their_stated_episodes() {
     let mut d = data();
     d.categories.insert(1, QuestCategoryRow { title: "Tasks".into(), kind: 0 });
     d.categories.insert(2, QuestCategoryRow { title: "Story".into(), kind: 1 });
+    d.episodes.insert(1);
+    d.quests.insert(900, QuestRow { category: 2, ..QuestRow::default() });
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_quest_data(d));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
@@ -383,6 +398,14 @@ fn categories_are_known_through_their_stated_episodes() {
     state(&units, 101, 5);
     state(&units, 102, 1);
     assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/5");
+    // A quest of no episode is a world task (episode 1), which its category lists after the episode it knew before.
+    state(&units, 900, 5);
+    assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/5,1");
+    // The last quest of the category that has a state takes the episode off, and it comes back at the end.
+    state(&units, 101, 0);
+    assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/1");
+    state(&units, 101, 1);
+    assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/1,5");
     assert_eq!(
         eval(&rt, "local c = QuestLib.GetKnownCategories() return QC.is(c[1]), QC.is(1), c[1] == QuestLib.GetKnownCategories()[1], c[1] == c[2]"),
         ["Boolean(true)", "Boolean(false)", "Boolean(true)", "Boolean(false)"]
@@ -579,8 +602,6 @@ fn row_and_inactive_getters() {
         eval(&rt, "return Q[103]:CanAbandon(), Q[106]:IsMentioned(), Q[106]:IsInactive(), Q[106]:IsIgnored(), Q[103]:IsInactive()"),
         ["Boolean(false)", "Boolean(true)", "Boolean(true)", "Boolean(false)", "Boolean(false)"]
     );
-    let err = rt.eval("t", "return Q[103]:GetGroup()").unwrap_err().to_string();
-    assert!(err.contains("Quest:GetGroup is not implemented"), "{err}");
 }
 
 /// `Quest:GetRewardData` as `"choices | fixed"`, each entry `idReward:eType:...`.
@@ -605,9 +626,11 @@ fn reward_data_offers_the_choices_the_player_can_use_and_sums_reputation() {
     use std::collections::HashMap;
 
     let mut d = QuestData::default();
-    d.quests.insert(200, QuestRow { con_level: 3, difficulty: 1, ..QuestRow::default() });
+    let reputation = [(50, 0), (0, 0)];
+    d.quests.insert(200, QuestRow { con_level: 3, difficulty: 1, reputation, ..QuestRow::default() });
+    d.quest_rep_per_level.insert(3, 45);
     d.quests.insert(201, QuestRow { cash_override: 77, ..QuestRow::default() });
-    d.difficulties.insert(1, QuestDifficultyRow { cash: 10.0, ..QuestDifficultyRow::default() });
+    d.difficulties.insert(1, QuestDifficultyRow { cash: 10.0, rep: 0.5, ..QuestDifficultyRow::default() });
     d.factions.insert(50, RewardFaction { flags: 0, name: "Dominion".into(), ..Default::default() });
     d.factions.insert(51, RewardFaction { flags: 1, name: "Hidden".into(), ..Default::default() });
     let reward = |id, kind, object, amount, flags| QuestRewardRow { id, kind, object, amount, flags };
@@ -643,10 +666,10 @@ fn reward_data_offers_the_choices_the_player_can_use_and_sums_reputation() {
     g.set("Q200", LuaQuest(200)).unwrap();
     g.set("Q201", LuaQuest(201)).unwrap();
     g.set("Q202", LuaQuest(202)).unwrap();
-    // Money: 3^2 * 10 + 0.5, truncated.
+    // Money: 3^2 * 10 + 0.5, truncated. Reputation: 100 + 25 of the rows, and 45 * 0.5, truncated, of the quest itself.
     assert_eq!(
         eval(&rt, "return Describe(Q200)"),
-        ["String(\"2:1:item501:2 3:1:item500:1 | 0:3:cur1:90 7:3:obj2:cur2:40 9:1:1 -:2:Dominion:obj50:125\")"]
+        ["String(\"2:1:item501:2 3:1:item500:1 | 0:3:cur1:90 7:3:obj2:cur2:40 9:1:1 -:2:Dominion:obj50:147\")"]
     );
     // No choice is offered: the first one is. The override is the money.
     assert_eq!(eval(&rt, "return Describe(Q201)"), ["String(\"10:1:item500:1 | 0:3:cur1:77\")"]);
@@ -703,6 +726,9 @@ fn context_spells_answer_get_spell_and_a_group_lets_a_quest_be_shared() {
     let (rt, units) = runtime_with(d);
     // 100 Accepted, 101 Accepted, 102 Achieved.
     init(&units, &[], &[], vec![active(100, 1, 0), active(101, 1, 0), active(102, 2, 0)]);
+    // 0x0176 does nothing without a player.
+    units.insert(1, openstar_lua::UnitState::default());
+    units.set_player(Some(1));
     let shortcut = |spell4_id, owner_type, owner_id, add| {
         units.apply(&AnyMessage::ContextSpellShortcut(ContextSpellShortcut { spell4_id, owner_type, owner_id, add }));
     };
@@ -791,6 +817,7 @@ fn an_episode_hub_reads_its_location_and_zones() {
     path.world_locations.insert(70, WorldLocation { position: [1.0, 2.0, 3.0], zone: 12, ..Default::default() });
     let zone = |name: &str, parent: u32| ZoneRow { name: name.into(), parent, ..Default::default() };
     let zones = [(12, zone("Hollow", 11)), (11, zone("Glade", 10)), (10, zone("Algoroc", 0))].into_iter().collect();
+    d.episode_zones = [(5, 12), (6, 0)].into_iter().collect();
     let units = Rc::new(
         Units::new(Formulas::from_rows([])).with_quest_data(d).with_path_data(path).with_world_zones(zones),
     );
@@ -800,7 +827,7 @@ fn an_episode_hub_reads_its_location_and_zones() {
     rt.attach_units(Rc::clone(&units));
     rt.register(QuestLogLib).unwrap();
     rt.register(EpisodeLib).unwrap();
-    init(&units, &[], &[], vec![]);
+    init(&units, &[], &[], vec![active(102, 1, 0)]);
     rt.eval("t", "require 'QuestLib' E = {} for _, e in ipairs(QuestLib.GetAllEpisodes(true, true)) do E[e:GetId()] = e end")
         .unwrap();
     assert_eq!(
@@ -818,6 +845,11 @@ fn an_episode_hub_reads_its_location_and_zones() {
             "Boolean(true)"
         ]
     );
+    // An episode's own zone is the root of its row's zone, "" by name without one; its categories are never told.
+    assert_eq!(
+        eval(&rt, "return E[5]:GetZoneId(), E[5]:GetZoneName(), E[6]:GetZoneId(), E[6]:GetZoneName(), #E[5]:GetCategories()"),
+        ["Integer(10)", "String(\"Algoroc\")", "Integer(0)", "String(\"\")", "Integer(0)"]
+    );
     // An Exile player gets hub 4, which has no row: nil.
     units.update(1, |u| u.initial_faction = 167);
     assert_eq!(eval(&rt, "return E[5]:GetHub()"), ["Nil"]);
@@ -830,6 +862,8 @@ fn an_episodes_con_level_is_the_lowest_of_its_quests() {
     d.quests.insert(103, QuestRow { con_level: 12, ..quest(&[], 0) });
     d.quests.insert(106, QuestRow { con_level: 9, repeat_period: 1, ..quest(&[], 0) });
     d.quests.insert(107, QuestRow { con_level: 15, ..quest(&[900, 903], 0) });
+    d.quests.insert(105, QuestRow { con_level: 14, ..quest(&[], 0) });
+    d.quests.insert(200, QuestRow { con_level: 10, ..quest(&[], 0) });
     let (rt, units) = runtime_with(d);
     assert_eq!(units.episode_con_level(6), 9);
     assert_eq!(units.episode_con_level(9), 0);
@@ -837,6 +871,12 @@ fn an_episodes_con_level_is_the_lowest_of_its_quests() {
     rt.eval("t", "for _, e in ipairs(QuestLib.GetAllEpisodes(true, true)) do if e:GetId() == 6 then E6 = e end end")
         .unwrap();
     assert_eq!(eval(&rt, "return E6:GetConLevel()"), ["Integer(9)"]);
+    // Episode 1 has only the quests no row links, as the log names them.
+    assert_eq!(units.episode_con_level(1), 0);
+    for quest in [105, 200] {
+        state(&units, quest, 1);
+    }
+    assert_eq!(units.episode_con_level(1), 10);
 }
 
 #[test]

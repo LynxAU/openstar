@@ -67,6 +67,12 @@ pub struct PreviewId {
     pub window: WindowId,
 }
 
+/// `ItemSlot` of the tool (`WeaponTool`).
+pub const TOOL: u16 = 7;
+/// Not one of `ItemSlot.tbl`'s: the tool of [`TOOL`] once more, in the right hand in place of the weapon. In
+/// [`CostumeLook::items`] it only says so, and has no item of its own.
+pub const TOOL_IN_HAND: u16 = 0x107;
+
 /// Whose model a costume window shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum CostumeSource {
@@ -79,6 +85,8 @@ pub enum CostumeSource {
     /// A race's figure: undressed (`SetCostumeToRaceGender`), or in what an actor of the PreGame stage or a character
     /// of the list wears ([`CostumeData::dress`]).
     Figure { race: u8, sex: u8 },
+    /// The guild banner (`SetCostumeToGuildStandard`), its layers the items put on it.
+    GuildStandard,
 }
 
 /// An item put on the model over what its source wears.
@@ -101,6 +109,9 @@ pub struct CostumeLook {
     pub pick: u32,
     /// What `SetItem` and `SetAttachment` (an item) and `RemoveItem` (`None`) changed, by `ItemSlot`.
     pub items: BTreeMap<u16, Option<CostumeItem>>,
+    /// The race and sex the window's customization gave the figure of `source`, once it changed anything of it; `face` is
+    /// then its sliders in place of the unit's own face.
+    pub body: Option<(u8, u8)>,
     pub face: CostumeFace,
 }
 
@@ -120,7 +131,7 @@ impl Default for CostumeFace {
 }
 
 /// A costume window's state.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CostumeData {
     pub look: CostumeLook,
     /// Counts the natives that set the model, each of which the window answers with `ModelLoaded`.
@@ -132,6 +143,12 @@ pub struct CostumeData {
     pub animated: bool,
     /// `SetModelSequence`: a `ModelSequence` id, the stand by default.
     pub sequence: Option<u16>,
+    /// `Frame` and `Speed` (`+0x41c`, `+0x424`): how far in the sequence begins, ms, where a model that is not animated stays,
+    /// and how fast it plays, backwards below 0.
+    pub frame: i32,
+    pub speed: f32,
+    /// Counts what has the sequence begin again though it plays already ([`CostumeData::play_from`]).
+    pub plays: u32,
     pub sheathed: bool,
     /// The texture or sprite whose alpha cuts the picture out.
     pub mask: String,
@@ -148,6 +165,32 @@ pub struct CostumeData {
     /// Whether a button holds the model (`+0x8fc`), and where the mouse was when it last turned it (`+0x8f4`).
     held: bool,
     grab: f32,
+}
+
+impl Default for CostumeData {
+    /// As the constructor leaves it (`FUN_1404f4bc0`), but for the camera and what the form allows.
+    fn default() -> CostumeData {
+        CostumeData {
+            look: CostumeLook::default(),
+            generation: 0,
+            camera: 0,
+            fallback_camera: None,
+            animated: false,
+            sequence: None,
+            frame: 0,
+            speed: 1.0,
+            plays: 0,
+            sheathed: false,
+            mask: String::new(),
+            turn: 0.0,
+            spin: None,
+            zoom: 0.0,
+            can_rotate: false,
+            can_zoom: false,
+            held: false,
+            grab: 0.0,
+        }
+    }
 }
 
 /// Which of the two spins turns the model.
@@ -169,6 +212,8 @@ impl CostumeData {
             camera: model_camera(&text("Camera")).unwrap_or(PORTRAIT),
             fallback_camera: model_camera(&text("FallbackCamera")),
             animated: flag("Animated"),
+            frame: text("Frame").parse().unwrap_or(0),
+            speed: text("Speed").parse().unwrap_or(1.0),
             mask: text("Mask"),
             can_rotate: !flag("DisableRotate"),
             can_zoom: !flag("DisableZoom"),
@@ -196,9 +241,28 @@ impl CostumeData {
         self.look.face = face;
     }
 
+    /// The figure's customization changed: it is of this race and sex, with these sliders and, by `ItemSlot`, these
+    /// displays of its looks, 0 for none.
+    pub fn customize(&mut self, body: (u8, u8), sliders: Vec<(u32, u32)>, displays: impl IntoIterator<Item = (u16, u32)>) {
+        self.look.body = Some(body);
+        self.look.face = CostumeFace::Sliders(sliders);
+        for (slot, display) in displays {
+            self.set_item(slot, (display != 0).then(|| CostumeItem { display, ..CostumeItem::default() }));
+        }
+    }
+
     /// `SetItem` / `RemoveItem`.
     pub fn set_item(&mut self, slot: u16, item: Option<CostumeItem>) {
         self.look.items.insert(slot, item);
+    }
+
+    /// `SetToolEquipped` (`FUN_1404f8e00`, the costume's `+0xc48`): whether the hand holds the tool, not the weapon.
+    pub fn equip_tool(&mut self, on: bool) {
+        if on {
+            self.look.items.insert(TOOL_IN_HAND, None);
+        } else {
+            self.look.items.remove(&TOOL_IN_HAND);
+        }
     }
 
     /// `SetAttachment`: the `ItemDisplay` shown in an `ItemSlot` (65 to 69 on a mount), 0 for none.
@@ -213,6 +277,12 @@ impl CostumeData {
     /// `SetCamera` (`FUN_1404f8870`): a name `ModelCamera.tbl` does not have leaves the camera as it is.
     pub fn set_camera(&mut self, name: &str) {
         self.camera = model_camera(name).unwrap_or(self.camera);
+    }
+
+    /// `SetFrame` and `SetSpeed` (`0x1404f8c60`, `0x1404f8cb0`): the sequence begins again (`FUN_1404ffdd0`).
+    pub fn play_from(&mut self, frame: i32, speed: f32) {
+        (self.frame, self.speed) = (frame, speed);
+        self.plays = self.plays.wrapping_add(1);
     }
 
     /// `PlayTalkSequence` (`FUN_1404f8d90`).
@@ -414,6 +484,15 @@ mod tests {
         assert_eq!(c.camera, 52, "no such camera");
         assert_eq!(["Cinematic_01", "Cinematic_20", "Cinematic_21", "Cinematic_40", "Cinematic_41", ""].map(model_camera),
             [Some(7), Some(26), Some(28), Some(47), None, None]);
+    }
+
+    #[test]
+    fn a_form_says_where_a_sequence_begins_and_how_fast_it_goes() {
+        let of = |attrs: &[(&str, &str)]| {
+            let c = CostumeData::from_attrs(|k| attrs.iter().find(|a| a.0 == k).map(|a| a.1));
+            (c.frame, c.speed)
+        };
+        assert_eq!((of(&[]), of(&[("Frame", "40"), ("Speed", "0.5")])), ((0, 1.0), (40, 0.5)));
     }
 
     #[test]

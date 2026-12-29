@@ -6,7 +6,7 @@ client_functions:
   size: FUN_1400a17d0
   write: FUN_1400acf80
   sender: FUN_140450720
-  uses: FUN_1400161d0, FUN_140085170, FUN_1404f0fb0
+  uses: FUN_1400161d0, FUN_140085170, FUN_1404f1150
 status: derived
 date: 2026-11-18
 ---
@@ -15,7 +15,7 @@ date: 2026-11-18
 
 Purchases `quantity` units of a Storefront `StoreOffer` for the buyer's own account using an `AccountCurrencyType` (`ProtoBucks = 11`, `Omnibits = 6`, `Loyalty = 8`, or `NCoins = 7` in category `216`). Wrapped inside C2S `0x038C` selector `0x13` (`19`) via `FUN_1400161d0`.
 
-**Where in the flow:** pregame character select (`AccountServices.lua`) or in world (`Storefront.lua`, `MicroStore.lua`): sent by `StorefrontLib.PurchaseOffer` (`FUN_1404f0fb0` -> `FUN_140450720`). Answered by S2C [0x0967 AccountCurrencyUpdate](0x0967-AccountCurrencyUpdate.md) + S2C [0x098C StorePurchaseOfferResult](0x098C-StorePurchaseOfferResult.md), plus either [0x0976](0x0976-AccountPendingItemAdd.md)/[0x0975](0x0975-AccountItemAdd.md) (`GameItem`) or live Signature [0x092C](0x092C-RewardProperties.md) + [0x097F](0x097F-AccountTier.md) + [0x0973](0x0973-AccountEntitlementUpdate.md) (`Subscription`). See [_STORE.md](_STORE.md).
+**Where in the flow:** pregame character select (`AccountServices.lua`) or in world (`Storefront.lua`, `MicroStore.lua`): sent by `StorefrontLib.PurchaseOffer` (`FUN_1404f1150` -> `FUN_140450720`). Answered by S2C [0x0967 AccountCurrencyUpdate](0x0967-AccountCurrencyUpdate.md) + S2C [0x098C StorePurchaseOfferResult](0x098C-StorePurchaseOfferResult.md), plus either [0x0976](0x0976-AccountPendingItemAdd.md)/[0x0975](0x0975-AccountItemAdd.md) (`GameItem`) or live Signature [0x092C](0x092C-RewardProperties.md) + [0x097F](0x097F-AccountTier.md) + [0x0973](0x0973-AccountEntitlementUpdate.md) (`Subscription`). See [_STORE.md](_STORE.md).
 
 ## Fields in wire order
 

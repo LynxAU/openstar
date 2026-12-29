@@ -340,10 +340,21 @@ A `GCBar` button's signal reaches the built-in's own vtable `+0x40` (read from t
 | 9 loot | `0x14077ebf0` | state 0 only: `FUN_140398400`, the vacuum |
 | 17 interact | `0x14077f810` | state 0 only: `FUN_1404d9450(world, 1)`, the Interact action |
 | 18, 19, 20, 28, 29 recalls | `FUN_1405c9b90` | the ability activate, for the bound spell |
+| 23 warplot boss tokens | `0x14077fba0` | fires `WarPartyBattleOpen(guild)` with the first War Party of the guild list, nil without one; the state is not looked at (its shortcut, vtable `0x140b77670`, is stored at `0x140c89e38` by `FUN_1405b3270`) |
 | 26 mount | `0x14077fc70` | binds the mount spell (`world + 0x7f6c`), then `FUN_1405c9b90` |
 | 27 potion | `0x14077fd20` | binds the potion item, then `FUN_1405c9b90` |
 
 The other built-ins have their own handlers, which were not read.
+
+`GameLib.GetGameCommand` (`FUN_140702c60`) gives such an object's bound spell (`+0x114`) as `splAbility` `[code]`, so it is there
+once the object's refresh (vtable `+0x30`) has bound one, which a button that shows it runs. `FUN_1405b3270`, from the world's
+constructor (`FUN_1403e1400`), drops the objects there are and builds them anew with no spell but Sprint's (5,
+`FUN_1403982a0(world, 1)`), so what was bound goes with the world `[code]`. In the real client on 2026-12-29 the commands 1 (the
+class's default attack), 19, 28 and 29 had none in one session and theirs in another, 20 and 21 in both. The refreshes of 20 and
+21 bind before they ask for a player, but neither the constructor nor the question itself (vtable `+0x80`, `FUN_1405c8450`: only
+a look at `+0x114`) binds them, and what runs those early is not found `[unproven]`. The default attack's own constructor
+(`FUN_14077dd90`, vtable `0x140b77a30`) binds the attack `FUN_140397740` gives when there is a player already, which there is not
+as the world is made.
 
 ### 5.3 The stock buttons `[table]`
 

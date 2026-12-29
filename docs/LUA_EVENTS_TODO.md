@@ -6,7 +6,7 @@
 
 **How "fired" is decided.** Openstar fires an event when its name is a string literal in the non-test Rust
 sources of `openstar-client`, `openstar-lua` or `openstar-ui`, comments and generated code aside (the client's
-`build.rs`). The addons fire it themselves when a stock script names it in `Event_FireGenericEvent` or
+`build.rs`), and one in `LuaEvent.tbl` when the server names it (0x0359, `server_event.rs`). The addons fire it themselves when a stock script names it in `Event_FireGenericEvent` or
 `Apollo.CreateTimer`, holds it in a `strEvent...` field, or puts it first in a table in a script that adds to
 the interface menu. The waiting side is every `Apollo.RegisterEventHandler("Name", ...)` in the scripts
 of the stock in-game and protected addons (the store, the account inventory, `Gacha`; not PreGame, the Options
@@ -25,9 +25,9 @@ screen or the external tools), outside comments.
 
 **Coverage:** 1061 events have a handler:
 
-- 295 Openstar does not fire.
-- 439 Openstar fires.
-- 326 the addons fire among themselves.
+- 92 Openstar does not fire.
+- 644 Openstar fires.
+- 324 the addons fire among themselves.
 - 1 are their timers.
 
 ---
@@ -52,63 +52,14 @@ screen or the external tools), outside comments.
 | `LevelUpUnlock_WorldMapDungeon_SwordMaiden` | no | 1 | 1 | ZoneMap |
 | `LevelUpUnlock_WorldMapDungeon_UltimateProtogames` | no | 1 | 1 | ZoneMap |
 
-### Public events  (3)
+### Housing  (10)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `PublicEventLiveStatsUpdate` | no | 2 | 2 | PublicEventStats, PubliceventTracker |
-| `PublicEventBombDropped` | no | 1 | 1 | Sabotage |
-| `PublicEventBombStatus` | no | 1 | 1 | Sabotage |
-
-### Path missions  (13)
-
-| Event | Fired | Handlers | Addons | Which |
-|---|---|---|---|---|
-| `PlayerPathExplorerPowerMapFailed` | no | 4 | 4 | MiniMap, PathExplorerContent, PathTracker, ZoneMap |
-| `PlayerPathExplorerPowerMapStarted` | no | 4 | 4 | MiniMap, PathExplorerContent, PathTracker, ZoneMap |
-| `DatacubePlaybackEnded` | no | 2 | 2 | HUDAlerts, LoreWindow |
-| `PlayerPathExplorerPowerMapExited` | no | 2 | 2 | PathExplorerContent, PathTracker |
-| `PlayerPathExplorerPowerMapWaiting` | no | 2 | 2 | PathExplorerContent, PathTracker |
-| `PlayerPathExplorerScavengerHuntStarted` | no | 2 | 2 | PathExplorerContent, PathTracker |
-| `PlayerPathExplorerPowerMapEntered` | no | 1 | 1 | PathTracker |
-| `PlayerPathScientistScanData` | no | 1 | 1 | PathTracker |
-| `PlayerPathSoldierNewWhackAMoleBurrows` | no | 1 | 1 | PathSoldierContent |
-| `ScientistExperimentationResult` | no | 1 | 1 | PathScientistContent |
-| `SettlerBuildResult` | no | 1 | 1 | BuildMap |
-| `SettlerBuildStatusUpdate` | no | 1 | 1 | BuildMap |
-| `SettlerHubReward` | no | 1 | 1 | FloatText |
-
-### Housing  (33)
-
-| Event | Fired | Handlers | Addons | Which |
-|---|---|---|---|---|
-| `HousingBuildStarted` | no | 4 | 1 | Housing |
-| `HousingButtonLandscape` | no | 4 | 1 | Housing |
-| `HousingButtonList` | no | 4 | 1 | Housing |
-| `HousingButtonRemodel` | no | 4 | 1 | Housing |
-| `HousingButtonVendor` | no | 4 | 1 | Housing |
-| `HousingMyResidenceDecorChanged` | no | 3 | 1 | Housing |
 | `HousingDestroyDecorControlOpen` | no | 2 | 1 | Housing |
 | `Datachron_LoadHousingContent` | no | 1 | 1 | Housing |
 | `DecorPreviewClose` | no | 1 | 1 | Housing |
 | `GenericEvent_OpenNeighborsPanel` | no | 1 | 1 | SocialPanel |
-| `HousingBuildComplete` | no | 1 | 1 | Housing |
-| `HousingCommunityPlacedResidencesListRecieved` | no | 1 | 1 | Housing |
-| `HousingConfirmReplace` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorCancelled` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorMoveBegin` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorMoveEnd` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorMoving` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorPlaced` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorQuery` | no | 1 | 1 | Housing |
-| `HousingFreePlaceDecorSelected` | no | 1 | 1 | Housing |
-| `HousingHookDecorPlaced` | no | 1 | 1 | Housing |
-| `HousingNamePropertyOpen` | no | 1 | 1 | Housing |
-| `HousingNeighborInviteAccepted` | no | 1 | 1 | NeighborList |
-| `HousingNeighborInviteDeclined` | no | 1 | 1 | NeighborList |
-| `HousingNeighborhoodRecieved` | no | 1 | 1 | RecallFrame |
-| `HousingPlotsRecieved` | no | 1 | 1 | Housing |
-| `HousingPropertiesRecieved` | no | 1 | 1 | Housing |
 | `HousingSelectHook` | no | 1 | 1 | Housing |
 | `HousingSelectIvalidHook` | no | 1 | 1 | Housing |
 | `HousingStorageListRecieved` | no | 1 | 1 | Housing |
@@ -116,274 +67,101 @@ screen or the external tools), outside comments.
 | `PlugPreviewClose` | no | 1 | 1 | Housing |
 | `PlugPreviewOpen` | no | 1 | 1 | Housing |
 
-### Guild, circles and war parties  (26)
+### Guild, circles and war parties  (3)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `GuildRoster` | no | 7 | 7 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
-| `GuildInfluenceAndMoney` | no | 6 | 6 | Circles, Communities, GuildBank, GuildContentPerks, GuildDesigner, WarpartyBank |
-| `GuildMemberChange` | no | 6 | 6 | ArenaTeam, Circles, Communities, GuildContentRoster, Housing, Warparty |
-| `GuildName` | no | 3 | 3 | GuildContentInfo, Housing, SocialPanel |
-| `GuildBankItem` | no | 2 | 2 | GuildBank, WarpartyBank |
-| `GuildBankLog` | no | 2 | 2 | GuildBank, WarpartyBank |
-| `GuildBankTab` | no | 2 | 2 | GuildBank, WarpartyBank |
-| `GuildBankTabCount` | no | 2 | 2 | GuildBank, WarpartyBank |
-| `GuildBankTabRename` | no | 2 | 2 | GuildBank, WarpartyBank |
-| `GuildFlags` | no | 2 | 2 | GuildContentInfo, Warparty |
 | `GuildLoaded` | no | 2 | 2 | ArenaTeam, GuildContentInfo |
-| `GuildPerkUnlocked` | no | 2 | 2 | GuildBank, GuildContentPerks |
-| `GuildPvp` | no | 2 | 2 | ArenaTeam, Warparty |
-| `GuildWarCoinsChanged` | no | 2 | 2 | PublicEventStats, Vendor |
-| `WarPartyBattleOpen` | no | 2 | 2 | Housing, Warparty |
-| `CommunityRenameResult` | no | 1 | 1 | Housing |
 | `GenericEvent_OpenGuildPanel` | no | 1 | 1 | SocialPanel |
-| `GuildEventLogChange` | no | 1 | 1 | GuildContentInfo |
-| `GuildInfoMessage` | no | 1 | 1 | GuildContentInfo |
-| `GuildNameplateChange` | no | 1 | 1 | GuildContentInfo |
-| `GuildPerkActivated` | no | 1 | 1 | GuildContentPerks |
 | `GuildPerkDeactivated ` | no | 1 | 1 | GuildContentPerks |
-| `GuildStandard` | no | 1 | 1 | GuildDesigner |
-| `UnitMemberOfGuildChange` | no | 1 | 1 | Nameplates |
-| `WarPartyBossTokensUpdated` | no | 1 | 1 | Warparty |
-| `WarPartyMatchResults` | no | 1 | 1 | PublicEventStats |
 
-### Group and raid  (9)
+### Group and raid  (1)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `Group_MemberFlagsChanged` | no | 2 | 2 | GroupFrame, RaidFrameBase |
-| `Group_UpdatePosition` | no | 2 | 2 | MiniMap, ZoneMap |
 | `GenericEvent_AttachWindow_GroupDisplayOptions` | no | 1 | 1 | GroupFrame |
-| `Group_Mentor` | no | 1 | 1 | GroupFrame |
-| `Group_MentorLeftAOI` | no | 1 | 1 | GroupFrame |
-| `Group_MentorRelationship` | no | 1 | 1 | XPBar |
-| `RaidInfoResponse` | no | 1 | 1 | GroupFrame |
-| `ShowInstanceRestrictedDialog` | no | 1 | 1 | InstanceSettings |
-| `ZoneMapUpdateHexGroup` | no | 1 | 1 | ZoneMap |
 
-### Matching and PvP  (20)
+### Friends and chat  (5)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `PVPMatchFinished` | no | 2 | 2 | MatchTracker, PublicEventStats |
-| `MatchingRoleCheckStarted` | no | 2 | 1 | MatchMaker |
-| `MatchVoteKickBegin` | no | 1 | 1 | MatchMaker |
-| `MatchingEligibilityChanged` | no | 1 | 1 | MatchMaker |
-| `MatchingPvpInactivityAlert` | no | 1 | 1 | MatchTracker |
-| `PVPMatchStateUpdated` | no | 1 | 1 | MatchTracker |
-| `PVP_BG_HALLS_ROUND_WINNER` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagCollected` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagDropped` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagRecovered` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagSocketed` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagSpawned` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagStolen` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_FlagStolenDroppedCollected` | no | 1 | 1 | MatchTracker |
-| `PvP_CTF_NeutralDespawned` | no | 1 | 1 | MatchTracker |
-| `PvP_HTL_CaptureModifier` | no | 1 | 1 | MatchTracker |
-| `PvP_HTL_PrepPhase` | no | 1 | 1 | MatchTracker |
-| `PvP_HTL_Respawn` | no | 1 | 1 | MatchTracker |
-| `PvP_HTL_TimeToBeat` | no | 1 | 1 | MatchTracker |
-| `PvpKillNotification` | no | 1 | 1 | PvPKillBoard |
-
-### Adventures  (25)
-
-| Event | Fired | Handlers | Addons | Which |
-|---|---|---|---|---|
-| `AdvLevianBayHideUI` | no | 1 | 1 | AdventureLevianBay |
-| `AdvLevianBayTeamDead` | no | 1 | 1 | AdventureLevianBay |
-| `AdvLevianBayUpdatePosition` | no | 1 | 1 | AdventureLevianBay |
-| `AdvLevianBayUpdateProgress` | no | 1 | 1 | AdventureLevianBay |
-| `AdvMalgraveHideResource` | no | 1 | 1 | AdventureMalgrave |
-| `AdvMalgraveResourceSet` | no | 1 | 1 | AdventureMalgrave |
-| `AdvMalgraveShowResource` | no | 1 | 1 | AdventureMalgrave |
-| `AdvMalgraveUpdateResource` | no | 1 | 1 | AdventureMalgrave |
-| `HideClueUI` | no | 1 | 1 | AdventureClueTracker |
-| `NWADV_HideUI` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_HunterShrine` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_KillDeathRatio` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_MagicShrine` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_MeleeShrine` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_MoodieBases` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_ShowUI` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_SkeechBases` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_UpdateLevel` | no | 1 | 1 | AdventureNorthernWilds |
-| `NWADV_UpdateProgress` | no | 1 | 1 | AdventureNorthernWilds |
-| `PopulateClueUI` | no | 1 | 1 | AdventureClueTracker |
-| `Protogames_EventTally` | no | 1 | 1 | Protogames |
-| `Protogames_PersonalPoint` | no | 1 | 1 | Protogames |
-| `ShowClueUI` | no | 1 | 1 | AdventureClueTracker |
-| `WhitevaleAdvResource` | no | 1 | 1 | AdventureWhitevale |
-| `WhitevaleAdvShow` | no | 1 | 1 | AdventureWhitevale |
-
-### Marketplace and mail  (17)
-
-| Event | Fired | Handlers | Addons | Which |
-|---|---|---|---|---|
-| `CREDDExchangeInfoResults` | no | 2 | 2 | MarketplaceCREDD, MarketplaceListings |
-| `CommodityAuctionRemoved` | no | 2 | 2 | MarketplaceCommodity, MarketplaceListings |
-| `ItemAuctionBidResult` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `ItemAuctionExpired` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `ItemAuctionOutbid` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `ItemAuctionWon` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `OwnedItemAuctions` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `PostCommodityOrderResult` | no | 2 | 2 | MarketplaceCommodity, MarketplaceListings |
-| `PostItemAuctionResult` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `AvailableMail` | no | 1 | 1 | Mail |
-| `CREDDOperationHistoryResults` | no | 1 | 1 | MarketplaceCREDD |
-| `CommodityAuctionFilledPartial` | no | 1 | 1 | MarketplaceListings |
-| `CommodityInfoResults` | no | 1 | 1 | MarketplaceCommodity |
-| `ItemAuctionBidPosted` | no | 1 | 1 | MarketplaceListings |
-| `ItemAuctionSearchResults` | no | 1 | 1 | MarketplaceAuction |
-| `RefreshMail` | no | 1 | 1 | Mail |
-| `UnavailableMail` | no | 1 | 1 | Mail |
-
-### Friends and chat  (15)
-
-| Event | Fired | Handlers | Addons | Which |
-|---|---|---|---|---|
-| `FriendshipUpdateOnline` | no | 2 | 2 | FriendsList, SocialPanel |
-| `UnitTextBubbleCreate` | no | 2 | 2 | Nameplates, PathExplorerContent |
-| `UnitTextBubblesDestroyed` | no | 2 | 2 | Nameplates, PathExplorerContent |
-| `ChatAccountTellFailed` | no | 1 | 1 | ChatLog |
 | `ChatZone` | no | 1 | 1 | ChatLog |
-| `FriendshipAccountCharacterLevelUpdate` | no | 1 | 1 | FriendsList |
-| `FriendshipLocation` | no | 1 | 1 | FriendsList |
 | `FriendshipRequest` | no | 1 | 1 | FriendsList |
 | `FriendshipRequestWithdrawn` | no | 1 | 1 | FriendsList |
-| `FriendshipSuggestedAdd` | no | 1 | 1 | FriendsList |
-| `FriendshipSuggestedRemove` | no | 1 | 1 | FriendsList |
-| `FriendshipSuggestedUpdate` | no | 1 | 1 | FriendsList |
 | `GenericEvent_OpenFriendsPanel` | no | 1 | 1 | SocialPanel |
 | `LuaChatLogMessage` | no | 1 | 1 | ChatLog |
-| `WhoResponse` | no | 1 | 1 | Who |
 
-### Store and account  (20)
+### Store and account  (12)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `AccountOperationResults` | no | 3 | 2 | AccountInventory, MarketplaceCREDD |
 | `StoreBannersReady` | no | 2 | 2 | Storefront, WelcomeWindow |
-| `AccountSupportTicketResult` | no | 1 | 1 | ChatLog |
 | `CardFlipped` | no | 1 | 1 | Gacha |
 | `EscapeKeyPressed_Gacha` | no | 1 | 1 | Gacha |
 | `FlippedCardMouseEnter` | no | 1 | 1 | Gacha |
 | `FlippedCardMouseLeave` | no | 1 | 1 | Gacha |
 | `FortuneCoinSpent` | no | 1 | 1 | Gacha |
 | `OpenStoreFromBanner` | no | 1 | 1 | Storefront |
-| `OpenStoreLinkCategory` | no | 1 | 1 | Storefront |
-| `OpenStoreLinkSingle` | no | 1 | 1 | Storefront |
 | `PurchaseConfirmed` | no | 1 | 1 | Storefront |
 | `ShowGachaUI` | no | 1 | 1 | Gacha |
 | `ShowPurchaseReminder` | no | 1 | 1 | Gacha |
-| `SpellCastWithServiceToken` | no | 1 | 1 | ServiceTokenConfirmation |
-| `StorePurchaseHistoryReady` | no | 1 | 1 | Storefront |
-| `StorePurchaseOfferResult` | no | 1 | 1 | Storefront |
-| `StorePurchaseVirtualCurrencyPackageResult` | no | 1 | 1 | Storefront |
 | `StoreRealCurrencyPurchaseHistoryReady` | no | 1 | 1 | Storefront |
 | `TickClaimCount` | no | 1 | 1 | Gacha |
 
-### Tradeskills and items  (10)
+### Tradeskills and items  (1)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `CraftingDiscoveryHotCold` | no | 2 | 2 | CraftingGrid, CraftingSummaryScreen |
-| `ItemCancelResult` | no | 2 | 2 | MarketplaceAuction, MarketplaceListings |
-| `ProfessionAchievementUpdated` | no | 2 | 2 | FloatText, Tradeskills |
-| `TradeSkillFloater` | no | 2 | 2 | CraftingSummaryScreen, FloatText |
-| `DyeLearned` | no | 2 | 1 | Costumes |
-| `TradeSkills_Learned` | no | 2 | 1 | Tradeskills |
-| `HarvestItemsSentToOwner` | no | 1 | 1 | ChatLog |
 | `RuneTooltip` | no | 1 | 1 | Gacha |
-| `TradeSkillSigilResult` | no | 1 | 1 | ChatLog |
-| `TradeskillAchievementUpdate` | no | 1 | 1 | CraftingSummaryScreen |
 
-### Challenges, contracts and achievements  (14)
+### Challenges, contracts and achievements  (6)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `AchievementGranted` | no | 3 | 3 | Achievements, FloatText, MatchMaker |
-| `AchievementUpdated` | no | 2 | 2 | Achievements, GuildContentPerks |
-| `ContractObjectiveUpdated` | no | 2 | 2 | ContractTracker, Contracts |
-| `ContractStateChanged` | no | 2 | 2 | ContractTracker, Contracts |
 | `GenericEvent_QuestTrackerRenumbered` | no | 2 | 2 | MiniMap, ZoneMap |
-| `AlertAchievement` | no | 1 | 1 | FloatText |
 | `ChallengeAbandonConfirmed` | no | 1 | 1 | MiniMap |
 | `ChallengeRewardListReady` | no | 1 | 1 | Challenges |
 | `ChallengeRewardReady` | no | 1 | 1 | Challenges |
-| `ChallengeShared` | no | 1 | 1 | Challenges |
-| `ContractGoodQualityChanged` | no | 1 | 1 | Contracts |
-| `Dialog_QuestShare` | no | 1 | 1 | QuestLog |
 | `QuestLog_ToggleLongQuestText` | no | 1 | 1 | QuestTracker |
 | `QuestShareFloater` | no | 1 | 1 | FloatText |
 
-### Combat, spells and crowd control  (15)
+### Combat, spells and crowd control  (6)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `ActivateCCStateStun` | no | 4 | 3 | CrowdControlGameplay, HUDAlerts, Tutorial |
-| `RemoveCCStateStun` | no | 4 | 3 | CrowdControlGameplay, HUDAlerts, Tutorial |
 | `ActionBarNonSpellShortcutAddFailed` | no | 2 | 2 | ActionBarFrame, FloatText |
-| `AddSpellShortcut` | no | 1 | 1 | PubliceventTracker |
-| `CombatLogElderPointsLimitReached` | no | 1 | 1 | CombatLog |
-| `CombatLogString` | no | 1 | 1 | CombatLog |
-| `CombatMomentum` | no | 1 | 1 | FloatText |
 | `ForceResurrect` | no | 1 | 1 | Death |
 | `GenericEvent_OpenNonCombatSpellbook` | no | 1 | 1 | NonCombatSpellbook |
 | `GenericEvent_VanityPetsChecked` | no | 1 | 1 | VanityPets |
 | `GenericEvent_VanityPetsUnchecked` | no | 1 | 1 | VanityPets |
-| `PetCustomizationFailed` | no | 1 | 1 | PathScientistContent |
 | `ScriptResurrect` | no | 1 | 1 | Death |
-| `StunVGPressed` | no | 1 | 1 | CrowdControlGameplay |
-| `UpdateCCStateStun` | no | 1 | 1 | CrowdControlGameplay |
 
-### Map and hazards  (12)
+### Map and hazards  (3)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `HazardRemoveMinimapUnit` | no | 2 | 2 | MiniMap, ZoneMap |
-| `HazardShowMinimapUnit` | no | 2 | 2 | MiniMap, ZoneMap |
 | `GenericEvent_MinimizeZoneCompletion` | no | 1 | 1 | ZoneCompletion |
-| `HazardEnabled` | no | 1 | 1 | Hazards |
-| `HazardRemoved` | no | 1 | 1 | Hazards |
-| `HazardUpdated` | no | 1 | 1 | Hazards |
-| `MapTrackedUnitDisable` | no | 1 | 1 | ZoneMap |
-| `MapTrackedUnitUpdate` | no | 1 | 1 | ZoneMap |
 | `SetNavPointFailed` | no | 1 | 1 | ZoneMap |
-| `ShowLocOnWorldMap` | no | 1 | 1 | ZoneMap |
 | `VarChange_ZoneName` | no | 1 | 1 | MiniMap |
-| `ZoneMapPing` | no | 1 | 1 | MiniMap |
 
-### Units and clicks  (16)
+### Units and clicks  (6)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
-| `UnitLevelChanged` | no | 3 | 3 | MatchMaker, Nameplates, Who |
-| `TopLevelWindowMove` | no | 2 | 2 | FriendsList, OptionsInterface |
-| `UnitNameChanged` | no | 2 | 2 | Nameplates, XPBar |
 | `AppearanceChanged` | no | 1 | 1 | Costumes |
 | `GameClickProp` | no | 1 | 1 | ErrorDialog |
-| `GameClickUnit` | no | 1 | 1 | ErrorDialog |
-| `GameClickWorld` | no | 1 | 1 | ErrorDialog |
 | `GenericEvent_MountsChecked` | no | 1 | 1 | MountCustomization |
 | `GenericEvent_MountsUnchecked` | no | 1 | 1 | MountCustomization |
-| `Inspect` | no | 1 | 1 | Character |
 | `Interaction` | no | 1 | 1 | NCCB |
-| `MountUnlocked` | no | 1 | 1 | MountCustomization |
 | `ToggleLevelUpUnlocks` | no | 1 | 1 | LevelUpUnlocks |
-| `UI_LevelChanged` | no | 1 | 1 | ZoneMap |
-| `UnitEvaded` | no | 1 | 1 | FloatText |
-| `UnitGibbed` | no | 1 | 1 | Nameplates |
 
-### Other  (34)
+### Other  (26)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
 | `PremiumSystemUpdate` | no | 3 | 3 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings |
 | `PlayerCreated` | no | 2 | 2 | PathFrame, Who |
-| `AlertTitle` | no | 1 | 1 | FloatText |
 | `CinematicsCancel` | no | 1 | 1 | Cinematics |
-| `CountdownTick` | no | 1 | 1 | FloatText |
 | `ErrorDialogSetSelection` | no | 1 | 1 | ErrorDialog |
 | `Event_EngageWhisper` | no | 1 | 1 | ChatLog |
 | `GameEnd` | no | 1 | 1 | Gacha |
@@ -396,22 +174,16 @@ screen or the external tools), outside comments.
 | `InputReturn` | no | 1 | 1 | SuggestedMenu |
 | `InterfaceMenu_Keybindings` | no | 1 | 1 | Keybinding |
 | `ObjectiveTracker_ExternalRequestRedraw` | no | 1 | 1 | ObjectiveTracker |
-| `PlayedTime` | no | 1 | 1 | ChatLog |
-| `PlayerRealmName` | no | 1 | 1 | ToolTips |
 | `PlayerTicketSetSelection` | no | 1 | 1 | PlayerTicket |
-| `PrereqFailureMessage` | no | 1 | 1 | FloatText |
 | `RequestContinueShopping` | no | 1 | 1 | Storefront |
 | `ScanBotCooldownComplete` | no | 1 | 1 | PathScientistContent |
 | `ShinyTooltip` | no | 1 | 1 | Gacha |
 | `ShowFraudReminder` | no | 1 | 1 | Gacha |
 | `ShowIncapacitationBar` | no | 1 | 1 | Death |
-| `StoryPanelDialog_Show` | no | 1 | 1 | StoryPanel |
 | `ToggleBank` | no | 1 | 1 | BankViewer |
-| `ToggleErrorDialog` | no | 1 | 1 | ErrorDialog |
 | `ToggleListingsFromCommodities` | no | 1 | 1 | MarketplaceListings |
 | `ToggleProgressLog` | no | 1 | 1 | ProgressLog |
 | `ToggleRealmBank` | no | 1 | 1 | RealmBankViewer |
-| `TutorialPlaybackEnded` | no | 1 | 1 | Tutorial |
 | `WelcomeWindow_Open` | no | 1 | 1 | WelcomeWindow |
 
 ---
@@ -480,7 +252,7 @@ screen or the external tools), outside comments.
 | `LevelUpUnlock_WorldMapNewZone_Whitevale` | addons | 1 | 1 | ZoneMap |
 | `LevelUpUnlock_WorldMapNewZone_Wilderrun` | addons | 1 | 1 | ZoneMap |
 
-### Public events  (18)
+### Public events  (21)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -488,10 +260,13 @@ screen or the external tools), outside comments.
 | `PublicEventEnd` | Openstar | 6 | 6 | FloatText, MatchTracker, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
 | `PublicEventLeave` | Openstar | 4 | 4 | MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
 | `PublicEventObjectiveUpdate` | Openstar | 4 | 4 | MiniMap, PubliceventTracker, RewardIcons, ZoneMap |
+| `PublicEventLiveStatsUpdate` | Openstar | 2 | 2 | PublicEventStats, PubliceventTracker |
 | `PublicEventLocationAdded` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `PublicEventLocationRemoved` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `PublicEventObjectiveLocationAdded` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `PublicEventObjectiveLocationRemoved` | Openstar | 2 | 2 | MiniMap, ZoneMap |
+| `PublicEventBombDropped` | Openstar | 1 | 1 | Sabotage |
+| `PublicEventBombStatus` | Openstar | 1 | 1 | Sabotage |
 | `PublicEventCleared` | Openstar | 1 | 1 | ZoneMap |
 | `PublicEventInitiateVote` | Openstar | 1 | 1 | PublicEventVote |
 | `PublicEventObjectiveJoinedMessage` | Openstar | 1 | 1 | FloatText |
@@ -503,17 +278,23 @@ screen or the external tools), outside comments.
 | `ToggleShowPublicEvents` | addons | 1 | 1 | PubliceventTracker |
 | `ZoneMap_OpenMapToPublicEvent` | addons | 1 | 1 | ZoneMap |
 
-### Path missions  (32)
+### Path missions  (45)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
 | `PlayerPathMissionUpdate` | Openstar | 6 | 6 | FloatText, Inventory, MiniMap, PathTracker, PlayerPath, ZoneMap |
 | `SetPlayerPath` | Openstar | 5 | 5 | Datachron, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath |
+| `PlayerPathExplorerPowerMapFailed` | Openstar | 4 | 4 | MiniMap, PathExplorerContent, PathTracker, ZoneMap |
+| `PlayerPathExplorerPowerMapStarted` | Openstar | 4 | 4 | MiniMap, PathExplorerContent, PathTracker, ZoneMap |
 | `PlayerPathMissionActivate` | Openstar | 3 | 3 | MiniMap, PathTracker, ZoneMap |
 | `PlayerPathMissionDeactivate` | Openstar | 3 | 3 | MiniMap, PathTracker, ZoneMap |
 | `PlayerPathRefresh` | Openstar | 3 | 3 | Inventory, PathTracker, PlayerPath |
 | `SoldierHoldoutStatus` | Openstar | 3 | 3 | Challenges, PathSoldierContent, PathTracker |
+| `DatacubePlaybackEnded` | Openstar | 2 | 2 | HUDAlerts, LoreWindow |
 | `DatacubeUpdated` | Openstar | 2 | 2 | HUDAlerts, LoreWindow |
+| `PlayerPathExplorerPowerMapExited` | Openstar | 2 | 2 | PathExplorerContent, PathTracker |
+| `PlayerPathExplorerPowerMapWaiting` | Openstar | 2 | 2 | PathExplorerContent, PathTracker |
+| `PlayerPathExplorerScavengerHuntStarted` | Openstar | 2 | 2 | PathExplorerContent, PathTracker |
 | `PlayerPathMissionComplete` | Openstar | 2 | 2 | PathTracker, ZoneMap |
 | `PlayerPathMissionUnlocked` | Openstar | 2 | 2 | FloatText, PathTracker |
 | `PlayerPathScientistScanBotCooldown` | Openstar | 2 | 2 | PathScientistContent, PathTracker |
@@ -531,16 +312,23 @@ screen or the external tools), outside comments.
 | `LoadSettlerMission` | addons | 1 | 1 | PathSettlerContent |
 | `LoadSoldierMission` | addons | 1 | 1 | PathSoldierContent |
 | `PL_TogglePlayerPath` | addons | 1 | 1 | PlayerPath |
+| `PlayerPathExplorerPowerMapEntered` | Openstar | 1 | 1 | PathTracker |
 | `PlayerPathMissionAdvanced` | Openstar | 1 | 1 | PathTracker |
+| `PlayerPathScientistScanData` | Openstar | 1 | 1 | PathTracker |
 | `PlayerPathShow` | Openstar | 1 | 1 | ProgressLog |
 | `PlayerPathShow_NoHide` | addons | 1 | 1 | ProgressLog |
+| `PlayerPathSoldierNewWhackAMoleBurrows` | Openstar | 1 | 1 | PathSoldierContent |
+| `ScientistExperimentationResult` | Openstar | 1 | 1 | PathScientistContent |
 | `ServiceTokenClosed_PlayerPath` | addons | 1 | 1 | PlayerPath |
+| `SettlerBuildResult` | Openstar | 1 | 1 | BuildMap |
+| `SettlerBuildStatusUpdate` | Openstar | 1 | 1 | BuildMap |
 | `SettlerHubClose` | Openstar | 1 | 1 | BuildMap |
+| `SettlerHubReward` | Openstar | 1 | 1 | FloatText |
 | `SettlerHubUpdated` | Openstar | 1 | 1 | BuildMap |
 | `SoldierHoldoutDeath` | Openstar | 1 | 1 | PathSoldierContent |
 | `ToggleShowPathMissions` | addons | 1 | 1 | PathTracker |
 
-### Housing  (27)
+### Housing  (50)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -551,7 +339,13 @@ screen or the external tools), outside comments.
 | `HousingNeighborsLoaded` | Openstar | 2 | 2 | NeighborList, SuggestedMenu |
 | `HousingPanelControlClose` | Openstar | 5 | 1 | Housing |
 | `HousingPanelControlOpen` | Openstar | 5 | 1 | Housing |
-| `HousingButtonCrate` | addons | 4 | 1 | Housing |
+| `HousingBuildStarted` | Openstar | 4 | 1 | Housing |
+| `HousingButtonCrate` | Openstar | 4 | 1 | Housing |
+| `HousingButtonLandscape` | Openstar | 4 | 1 | Housing |
+| `HousingButtonList` | Openstar | 4 | 1 | Housing |
+| `HousingButtonRemodel` | Openstar | 4 | 1 | Housing |
+| `HousingButtonVendor` | Openstar | 4 | 1 | Housing |
+| `HousingMyResidenceDecorChanged` | Openstar | 3 | 1 | Housing |
 | `HousingFreePlaceControlClose` | addons | 2 | 1 | Housing |
 | `DecorPreviewOpen` | Openstar | 1 | 1 | ContextMenuItem |
 | `GenericEvent_DestroyNeighbors` | addons | 1 | 1 | NeighborList |
@@ -560,35 +354,67 @@ screen or the external tools), outside comments.
 | `GenericEvent_ReportPlayerNeighborInvite` | addons | 1 | 1 | ReportPlayer |
 | `HousingActivateDecorIcon` | addons | 1 | 1 | Housing |
 | `HousingBasicsUpdated` | Openstar | 1 | 1 | SocialPanel |
+| `HousingBuildComplete` | Openstar | 1 | 1 | Housing |
+| `HousingCommunityPlacedResidencesListRecieved` | Openstar | 1 | 1 | Housing |
+| `HousingConfirmReplace` | Openstar | 1 | 1 | Housing |
 | `HousingDeactivateDecorIcon` | addons | 1 | 1 | Housing |
 | `HousingDestroyDecorControlOpen2` | addons | 1 | 1 | Housing |
+| `HousingFreePlaceDecorCancelled` | Openstar | 1 | 1 | Housing |
+| `HousingFreePlaceDecorMoveBegin` | Openstar | 1 | 1 | Housing |
+| `HousingFreePlaceDecorMoveEnd` | Openstar | 1 | 1 | Housing |
+| `HousingFreePlaceDecorMoving` | Openstar | 1 | 1 | Housing |
+| `HousingFreePlaceDecorPlaced` | Openstar | 1 | 1 | Housing |
+| `HousingFreePlaceDecorQuery` | Openstar | 1 | 1 | Housing |
+| `HousingFreePlaceDecorSelected` | Openstar | 1 | 1 | Housing |
+| `HousingHookDecorPlaced` | Openstar | 1 | 1 | Housing |
 | `HousingMannequinClose` | Openstar | 1 | 1 | Costumes |
 | `HousingMannequinOpen` | Openstar | 1 | 1 | Costumes |
+| `HousingNamePropertyOpen` | Openstar | 1 | 1 | Housing |
+| `HousingNeighborInviteAccepted` | Openstar | 1 | 1 | NeighborList |
+| `HousingNeighborInviteDeclined` | Openstar | 1 | 1 | NeighborList |
 | `HousingNeighborInviteRecieved` | Openstar | 1 | 1 | NeighborList |
+| `HousingNeighborhoodRecieved` | Openstar | 1 | 1 | RecallFrame |
+| `HousingPlotsRecieved` | Openstar | 1 | 1 | Housing |
 | `HousingPrivacyUpdated` | Openstar | 1 | 1 | NeighborList |
+| `HousingPropertiesRecieved` | Openstar | 1 | 1 | Housing |
 | `HousingRandomCommunityListReceived` | Openstar | 1 | 1 | Housing |
 | `HousingRandomResidenceListRecieved` | Openstar | 1 | 1 | Housing |
 | `HousingResultInterceptRequest` | addons | 1 | 1 | HousingAlerts |
 | `HousingResultInterceptResponse` | addons | 1 | 1 | NeighborList |
 | `HousingVendorListRecieved` | Openstar | 1 | 1 | Housing |
 
-### Guild, circles and war parties  (34)
+### Guild, circles and war parties  (57)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
 | `GuildChange` | Openstar | 8 | 8 | Character, Guild, GuildBank, Housing, MatchMaker, Nameplates, +2 |
 | `GuildResult` | Openstar | 8 | 7 | ArenaTeam, Circles, Communities, Guild, GuildAlerts, RecallFrame, +1 |
 | `GuildRankChange` | Openstar | 7 | 7 | Circles, Communities, GuildBank, GuildContentRoster, Housing, Warparty, +1 |
+| `GuildRoster` | Openstar | 7 | 7 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
+| `GuildInfluenceAndMoney` | Openstar | 6 | 6 | Circles, Communities, GuildBank, GuildContentPerks, GuildDesigner, WarpartyBank |
+| `GuildMemberChange` | Openstar | 6 | 6 | ArenaTeam, Circles, Communities, GuildContentRoster, Housing, Warparty |
 | `GuildInvite` | Openstar | 5 | 5 | ArenaTeam, Circles, Communities, Guild, Warparty |
 | `GuildResultInterceptResponse` | addons | 6 | 4 | ArenaTeam, GuildDesigner, GuildRegistration, Warparty |
+| `GuildName` | Openstar | 3 | 3 | GuildContentInfo, Housing, SocialPanel |
 | `GuildWindowHasBeenClosed` | addons | 3 | 3 | GuildContentInfo, GuildContentPerks, GuildContentRoster |
+| `GuildBankItem` | Openstar | 2 | 2 | GuildBank, WarpartyBank |
+| `GuildBankLog` | Openstar | 2 | 2 | GuildBank, WarpartyBank |
+| `GuildBankTab` | Openstar | 2 | 2 | GuildBank, WarpartyBank |
+| `GuildBankTabCount` | Openstar | 2 | 2 | GuildBank, WarpartyBank |
+| `GuildBankTabRename` | Openstar | 2 | 2 | GuildBank, WarpartyBank |
 | `GuildBankWithdraw` | Openstar | 2 | 2 | GuildBank, Vendor |
 | `GuildBankerClose` | Openstar | 2 | 2 | GuildBank, WarpartyBank |
+| `GuildFlags` | Openstar | 2 | 2 | GuildContentInfo, Warparty |
 | `GuildMessageOfTheDay` | Openstar | 2 | 2 | GuildAlerts, GuildContentInfo |
+| `GuildPerkUnlocked` | Openstar | 2 | 2 | GuildBank, GuildContentPerks |
+| `GuildPvp` | Openstar | 2 | 2 | ArenaTeam, Warparty |
 | `GuildRegistrarClose` | Openstar | 2 | 2 | GuildDesigner, GuildRegistration |
+| `GuildWarCoinsChanged` | Openstar | 2 | 2 | PublicEventStats, Vendor |
 | `WarPartyBattleClose` | Openstar | 2 | 2 | Housing, Warparty |
+| `WarPartyBattleOpen` | Openstar | 2 | 2 | Housing, Warparty |
 | `CommunityRegistrarClose` | Openstar | 1 | 1 | GuildRegistration |
 | `CommunityRegistrarOpen` | Openstar | 1 | 1 | GuildRegistration |
+| `CommunityRenameResult` | Openstar | 1 | 1 | Housing |
 | `EventGeneric_OpenCircleRegistrationPanel` | addons | 1 | 1 | GuildRegistration |
 | `Event_GuildDesignerOn` | addons | 1 | 1 | GuildDesigner |
 | `GenericEvent_ClearGuild` | addons | 1 | 1 | Guild |
@@ -600,8 +426,13 @@ screen or the external tools), outside comments.
 | `GenericEvent_ReportPlayerGuildInvite` | addons | 1 | 1 | ReportPlayer |
 | `GuildBank_ShowPersonalInventory` | addons | 1 | 1 | Inventory |
 | `GuildBankerOpen` | Openstar | 1 | 1 | GuildBank |
+| `GuildEventLogChange` | Openstar | 1 | 1 | GuildContentInfo |
+| `GuildInfoMessage` | Openstar | 1 | 1 | GuildContentInfo |
+| `GuildNameplateChange` | Openstar | 1 | 1 | GuildContentInfo |
+| `GuildPerkActivated` | Openstar | 1 | 1 | GuildContentPerks |
 | `GuildRegistrarOpen` | Openstar | 1 | 1 | GuildRegistration |
 | `GuildResultInterceptRequest` | addons | 1 | 1 | GuildAlerts |
+| `GuildStandard` | Openstar | 1 | 1 | GuildDesigner |
 | `Guild_ToggleInfo` | addons | 1 | 1 | GuildContentInfo |
 | `Guild_TogglePerks` | addons | 1 | 1 | GuildContentPerks |
 | `Guild_ToggleRoster` | addons | 1 | 1 | GuildContentRoster |
@@ -609,9 +440,12 @@ screen or the external tools), outside comments.
 | `ServiceTokenClosed_RenameCommunity` | addons | 1 | 1 | Housing |
 | `ToggleGuild` | Openstar | 1 | 1 | SocialPanel |
 | `UnitGuildNameplateChanged` | Openstar | 1 | 1 | Nameplates |
+| `UnitMemberOfGuildChange` | Openstar | 1 | 1 | Nameplates |
 | `WarPartyBankerOpen` | Openstar | 1 | 1 | WarpartyBank |
+| `WarPartyBossTokensUpdated` | Openstar | 1 | 1 | Warparty |
+| `WarPartyMatchResults` | Openstar | 1 | 1 | PublicEventStats |
 
-### Group and raid  (31)
+### Group and raid  (39)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -622,7 +456,9 @@ screen or the external tools), outside comments.
 | `Group_FlagsChanged` | Openstar | 4 | 4 | GroupFrame, QuestTracker, RaidFrameBase, Who |
 | `Group_Updated` | Openstar | 3 | 2 | GroupFrame, ZoneMap |
 | `Group_LootRulesChanged` | Openstar | 2 | 2 | GroupFrame, RaidFrameBase |
+| `Group_MemberFlagsChanged` | Openstar | 2 | 2 | GroupFrame, RaidFrameBase |
 | `Group_ReadyCheck` | Openstar | 2 | 2 | GroupFrame, RaidFrameReady |
+| `Group_UpdatePosition` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `OnInstanceResetResult` | Openstar | 2 | 2 | AdventureNorthernWilds, InstanceSettings |
 | `GenericEvent_InitializeGroupLeaderOptions` | addons | 1 | 1 | GroupFrame |
 | `GenericEvent_Raid_ToggleLeaderOptions` | addons | 1 | 1 | RaidFrameLeaderOptions |
@@ -638,16 +474,22 @@ screen or the external tools), outside comments.
 | `Group_Invited` | Openstar | 1 | 1 | GroupFrame |
 | `Group_JoinRequest` | Openstar | 1 | 1 | GroupFrame |
 | `Group_MemberPromoted` | Openstar | 1 | 1 | GroupFrame |
+| `Group_Mentor` | Openstar | 1 | 1 | GroupFrame |
+| `Group_MentorLeftAOI` | Openstar | 1 | 1 | GroupFrame |
+| `Group_MentorRelationship` | Openstar | 1 | 1 | XPBar |
 | `Group_Operation_Result` | Openstar | 1 | 1 | GroupFrame |
 | `Group_ReadyCheckCooldownExpired` | Openstar | 1 | 1 | RaidFrameReady |
 | `Group_Referral` | Openstar | 1 | 1 | GroupFrame |
 | `Group_Request_Result` | Openstar | 1 | 1 | GroupFrame |
 | `Group_SetMark` | Openstar | 1 | 1 | RaidFrameBase |
 | `HideInstanceGameModeDialog` | Openstar | 1 | 1 | InstanceSettings |
+| `RaidInfoResponse` | Openstar | 1 | 1 | GroupFrame |
 | `ShowInstanceGameModeDialog` | Openstar | 1 | 1 | InstanceSettings |
+| `ShowInstanceRestrictedDialog` | Openstar | 1 | 1 | InstanceSettings |
 | `ToggleGroupFinder` | Openstar | 1 | 1 | MatchMaker |
+| `ZoneMapUpdateHexGroup` | Openstar | 1 | 1 | ZoneMap |
 
-### Matching and PvP  (31)
+### Matching and PvP  (51)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -657,11 +499,13 @@ screen or the external tools), outside comments.
 | `MatchingJoinQueue` | Openstar | 2 | 2 | MatchMaker, MiniMap |
 | `MatchingLeaveQueue` | Openstar | 2 | 2 | MatchMaker, MiniMap |
 | `PVPDeathmatchPoolUpdated` | Openstar | 2 | 2 | Death, MatchTracker |
+| `PVPMatchFinished` | Openstar | 2 | 2 | MatchTracker, PublicEventStats |
 | `Event_ShowArenaInfo` | addons | 2 | 1 | ArenaTeam |
 | `GenericEvent_RegisterArenaTeam` | addons | 2 | 1 | ArenaTeam |
 | `MatchLookingForReplacements` | Openstar | 2 | 1 | MatchMaker |
 | `MatchStoppedLookingForReplacements` | Openstar | 2 | 1 | MatchMaker |
 | `MatchingRoleCheckCanceled` | Openstar | 2 | 1 | MatchMaker |
+| `MatchingRoleCheckStarted` | Openstar | 2 | 1 | MatchMaker |
 | `CombatLogKillPVP` | Openstar | 1 | 1 | CombatLog |
 | `Dialog_ShowPvpFlagWarningChanged` | addons | 1 | 1 | OptionsInterface |
 | `DuelAccepted` | Openstar | 1 | 1 | MatchMaker |
@@ -672,40 +516,105 @@ screen or the external tools), outside comments.
 | `GenericEvent_ReportPlayerPvP` | addons | 1 | 1 | ReportPlayer |
 | `Generic_MatchMaker_ToggleCombatRole` | addons | 1 | 1 | MatchMaker |
 | `MatchLeft` | Openstar | 1 | 1 | MatchMaker |
+| `MatchVoteKickBegin` | Openstar | 1 | 1 | MatchMaker |
 | `MatchVoteKickEnd` | Openstar | 1 | 1 | MatchMaker |
 | `MatchVoteSurrenderBegin` | Openstar | 1 | 1 | MatchMaker |
 | `MatchVoteSurrenderEnd` | Openstar | 1 | 1 | MatchMaker |
 | `MatchingCancelPendingGame` | Openstar | 1 | 1 | MatchMaker |
+| `MatchingEligibilityChanged` | Openstar | 1 | 1 | MatchMaker |
 | `MatchingGamePendingUpdate` | Openstar | 1 | 1 | MatchMaker |
 | `MatchingGameReady` | Openstar | 1 | 1 | MatchMaker |
 | `MatchingPenaltyUpdated` | Openstar | 1 | 1 | MatchMaker |
+| `MatchingPvpInactivityAlert` | Openstar | 1 | 1 | MatchTracker |
 | `OptionsInterface_ShowPvpFlagWarningChanged` | addons | 1 | 1 | Dialog |
+| `PVPMatchStateUpdated` | Openstar | 1 | 1 | MatchTracker |
+| `PVP_BG_HALLS_ROUND_WINNER` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagCollected` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagDropped` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagRecovered` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagSocketed` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagSpawned` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagStolen` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_FlagStolenDroppedCollected` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_CTF_NeutralDespawned` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_HTL_CaptureModifier` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_HTL_PrepPhase` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_HTL_Respawn` | Openstar | 1 | 1 | MatchTracker |
+| `PvP_HTL_TimeToBeat` | Openstar | 1 | 1 | MatchTracker |
+| `PvpKillNotification` | Openstar | 1 | 1 | PvPKillBoard |
 | `RequestShowPvpFlagWarningState` | addons | 1 | 1 | Dialog |
 | `SuggestedContent_ShowMatch` | addons | 1 | 1 | MatchMaker |
 
-### Marketplace and mail  (17)
+### Adventures  (25)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
+| `AdvLevianBayHideUI` | Openstar | 1 | 1 | AdventureLevianBay |
+| `AdvLevianBayTeamDead` | Openstar | 1 | 1 | AdventureLevianBay |
+| `AdvLevianBayUpdatePosition` | Openstar | 1 | 1 | AdventureLevianBay |
+| `AdvLevianBayUpdateProgress` | Openstar | 1 | 1 | AdventureLevianBay |
+| `AdvMalgraveHideResource` | Openstar | 1 | 1 | AdventureMalgrave |
+| `AdvMalgraveResourceSet` | Openstar | 1 | 1 | AdventureMalgrave |
+| `AdvMalgraveShowResource` | Openstar | 1 | 1 | AdventureMalgrave |
+| `AdvMalgraveUpdateResource` | Openstar | 1 | 1 | AdventureMalgrave |
+| `HideClueUI` | Openstar | 1 | 1 | AdventureClueTracker |
+| `NWADV_HideUI` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_HunterShrine` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_KillDeathRatio` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_MagicShrine` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_MeleeShrine` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_MoodieBases` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_ShowUI` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_SkeechBases` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_UpdateLevel` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `NWADV_UpdateProgress` | Openstar | 1 | 1 | AdventureNorthernWilds |
+| `PopulateClueUI` | Openstar | 1 | 1 | AdventureClueTracker |
+| `Protogames_EventTally` | Openstar | 1 | 1 | Protogames |
+| `Protogames_PersonalPoint` | Openstar | 1 | 1 | Protogames |
+| `ShowClueUI` | Openstar | 1 | 1 | AdventureClueTracker |
+| `WhitevaleAdvResource` | Openstar | 1 | 1 | AdventureWhitevale |
+| `WhitevaleAdvShow` | Openstar | 1 | 1 | AdventureWhitevale |
+
+### Marketplace and mail  (34)
+
+| Event | Fired | Handlers | Addons | Which |
+|---|---|---|---|---|
+| `CREDDExchangeInfoResults` | Openstar | 2 | 2 | MarketplaceCREDD, MarketplaceListings |
+| `CommodityAuctionRemoved` | Openstar | 2 | 2 | MarketplaceCommodity, MarketplaceListings |
+| `ItemAuctionBidResult` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
+| `ItemAuctionExpired` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
+| `ItemAuctionOutbid` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
+| `ItemAuctionWon` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
 | `OwnedCommodityOrders` | Openstar | 2 | 2 | MarketplaceCommodity, MarketplaceListings |
+| `OwnedItemAuctions` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
+| `PostCommodityOrderResult` | Openstar | 2 | 2 | MarketplaceCommodity, MarketplaceListings |
+| `PostItemAuctionResult` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
 | `AuctionWindowClose` | Openstar | 1 | 1 | MarketplaceAuction |
+| `AvailableMail` | Openstar | 1 | 1 | Mail |
 | `CREDDExchangeWindowClose` | Openstar | 1 | 1 | MarketplaceCREDD |
+| `CREDDOperationHistoryResults` | Openstar | 1 | 1 | MarketplaceCREDD |
+| `CommodityAuctionFilledPartial` | Openstar | 1 | 1 | MarketplaceListings |
+| `CommodityInfoResults` | Openstar | 1 | 1 | MarketplaceCommodity |
 | `GenericEvent_ReportPlayerMail` | addons | 1 | 1 | ReportPlayer |
 | `InterfaceMenu_ToggleMarketplaceListings` | addons | 1 | 1 | MarketplaceListings |
+| `ItemAuctionBidPosted` | Openstar | 1 | 1 | MarketplaceListings |
+| `ItemAuctionSearchResults` | Openstar | 1 | 1 | MarketplaceAuction |
 | `MailAddAttachment` | Openstar | 1 | 1 | Mail |
 | `MailBoxActivate` | Openstar | 1 | 1 | Mail |
 | `MailBoxDeactivate` | Openstar | 1 | 1 | Mail |
 | `MailRead` | Openstar | 1 | 1 | Mail |
 | `MailResult` | Openstar | 1 | 1 | Mail |
 | `MarketplaceWindowClose` | Openstar | 1 | 1 | MarketplaceCommodity |
+| `RefreshMail` | Openstar | 1 | 1 | Mail |
 | `ToggleAuctionWindow` | Openstar | 1 | 1 | MarketplaceAuction |
 | `ToggleCREDDExchangeWindow` | Openstar | 1 | 1 | MarketplaceCREDD |
 | `ToggleListingsFromAuctionHouse` | addons | 1 | 1 | MarketplaceListings |
 | `ToggleListingsFromCREDD` | addons | 1 | 1 | MarketplaceListings |
 | `ToggleMailWindow` | Openstar | 1 | 1 | Mail |
 | `ToggleMarketplaceWindow` | Openstar | 1 | 1 | MarketplaceCommodity |
+| `UnavailableMail` | Openstar | 1 | 1 | Mail |
 
-### Friends and chat  (34)
+### Friends and chat  (44)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -720,6 +629,10 @@ screen or the external tools), outside comments.
 | `FriendshipInviteRemoved` | Openstar | 2 | 2 | FriendsList, SocialPanel |
 | `FriendshipInvitesRecieved` | Openstar | 2 | 2 | FriendsList, SocialPanel |
 | `FriendshipLoaded` | Openstar | 2 | 2 | FriendsList, SuggestedMenu |
+| `FriendshipUpdateOnline` | Openstar | 2 | 2 | FriendsList, SocialPanel |
+| `UnitTextBubbleCreate` | Openstar | 2 | 2 | Nameplates, PathExplorerContent |
+| `UnitTextBubblesDestroyed` | Openstar | 2 | 2 | Nameplates, PathExplorerContent |
+| `ChatAccountTellFailed` | Openstar | 1 | 1 | ChatLog |
 | `ChatAction` | Openstar | 1 | 1 | ChatLog |
 | `ChatFlag` | Openstar | 1 | 1 | ChatLog |
 | `ChatJoin` | Openstar | 1 | 1 | ChatLog |
@@ -732,8 +645,13 @@ screen or the external tools), outside comments.
 | `ChatTellFailed` | Openstar | 1 | 1 | ChatLog |
 | `EventGeneric_ConfirmRemoveAccountFriend` | addons | 1 | 1 | FriendsList |
 | `EventGeneric_FriendInviteSeen` | addons | 1 | 1 | SocialPanel |
+| `FriendshipAccountCharacterLevelUpdate` | Openstar | 1 | 1 | FriendsList |
 | `FriendshipAccountPersonalStatusUpdate` | Openstar | 1 | 1 | FriendsList |
+| `FriendshipLocation` | Openstar | 1 | 1 | FriendsList |
 | `FriendshipResult` | Openstar | 1 | 1 | FriendsList |
+| `FriendshipSuggestedAdd` | Openstar | 1 | 1 | FriendsList |
+| `FriendshipSuggestedRemove` | Openstar | 1 | 1 | FriendsList |
+| `FriendshipSuggestedUpdate` | Openstar | 1 | 1 | FriendsList |
 | `GenericEvent_ChatLogWhisper` | addons | 1 | 1 | ChatLog |
 | `GenericEvent_DestroyFriends` | addons | 1 | 1 | FriendsList |
 | `GenericEvent_InitializeFriends` | addons | 1 | 1 | FriendsList |
@@ -743,8 +661,9 @@ screen or the external tools), outside comments.
 | `GenericEvent_ReportPlayerFriendInvite` | addons | 1 | 1 | ReportPlayer |
 | `InvokeFriendsList` | Openstar | 1 | 1 | SocialPanel |
 | `ToggleWhoWindow` | Openstar | 1 | 1 | Who |
+| `WhoResponse` | Openstar | 1 | 1 | Who |
 
-### Store and account  (19)
+### Store and account  (27)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -752,23 +671,31 @@ screen or the external tools), outside comments.
 | `AccountEntitlementUpdate` | Openstar | 17 | 16 | AccountInventory, BankViewer, Challenges, Character, Circles, Communities, +10 |
 | `AccountCurrencyChanged` | Openstar | 11 | 10 | AccountInventory, CharacterCustomization, ChatLog, Costumes, InterfaceMenuList, RecallFrame, +4 |
 | `AccountInventoryUpdate` | Openstar | 5 | 3 | AccountInventory, MarketplaceCREDD, WelcomeWindow |
+| `AccountOperationResults` | Openstar | 3 | 2 | AccountInventory, MarketplaceCREDD |
 | `AccountInventoryWindowShow` | Openstar | 2 | 2 | AccountInventory, Storefront |
 | `StoreCatalogReady` | Openstar | 3 | 1 | Storefront |
 | `AccountPendingItemsUpdate` | Openstar | 2 | 1 | AccountInventory |
 | `StoreError` | Openstar | 2 | 1 | Storefront |
 | `AccountPrivilegeRestrictionUpdate` | Openstar | 1 | 1 | Mail |
+| `AccountSupportTicketResult` | Openstar | 1 | 1 | ChatLog |
 | `Event_EngageAccountWhisper` | addons | 1 | 1 | ChatLog |
 | `GenericEvent_ServiceTokenPrompt` | addons | 1 | 1 | ServiceTokenConfirmation |
 | `GenericEvent_ToggleAccountInventory` | addons | 1 | 1 | AccountInventory |
 | `OpenStore` | Openstar | 1 | 1 | Storefront |
+| `OpenStoreLinkCategory` | Openstar | 1 | 1 | Storefront |
+| `OpenStoreLinkSingle` | Openstar | 1 | 1 | Storefront |
 | `ServiceTokenClosed_CharacterCustomization` | addons | 1 | 1 | CharacterCustomization |
 | `ServiceTokenClosed_Costumes` | addons | 1 | 1 | Costumes |
 | `ServiceTokenClosed_RuneCrafting` | addons | 1 | 1 | Runecrafting |
+| `SpellCastWithServiceToken` | Openstar | 1 | 1 | ServiceTokenConfirmation |
 | `StoreCatalogUpdated` | Openstar | 1 | 1 | Storefront |
 | `StoreClosed` | Openstar | 1 | 1 | Storefront |
+| `StorePurchaseHistoryReady` | Openstar | 1 | 1 | Storefront |
+| `StorePurchaseOfferResult` | Openstar | 1 | 1 | Storefront |
+| `StorePurchaseVirtualCurrencyPackageResult` | Openstar | 1 | 1 | Storefront |
 | `ToggleAccountInventoryWindow` | Openstar | 1 | 1 | AccountInventory |
 
-### Tradeskills and items  (75)
+### Tradeskills and items  (84)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -782,6 +709,7 @@ screen or the external tools), outside comments.
 | `MoneyTradeLimitChanged` | Openstar | 3 | 3 | GuildBank, Mail, Trading |
 | `P2PTradeInvite` | Openstar | 3 | 3 | Crafting, CraftingGrid, Trading |
 | `P2PTradeWithTarget` | addons | 3 | 3 | Crafting, CraftingGrid, Trading |
+| `CraftingDiscoveryHotCold` | Openstar | 2 | 2 | CraftingGrid, CraftingSummaryScreen |
 | `GenericEvent_BotchCraft` | addons | 2 | 2 | Crafting, CraftingGrid |
 | `GenericEvent_CraftingResume_CloseCraftingWindows` | addons | 2 | 2 | Crafting, CraftingGrid |
 | `GenericEvent_CraftingResume_OpenEngraving` | addons | 2 | 2 | Runecrafting, Trading |
@@ -789,9 +717,14 @@ screen or the external tools), outside comments.
 | `GenericEvent_CraftingSummary_Closed` | addons | 2 | 2 | Crafting, Runecrafting |
 | `GenericEvent_StartCircuitCraft` | addons | 2 | 2 | Crafting, Trading |
 | `GenericEvent_StartCraftingGrid` | addons | 2 | 2 | CraftingGrid, Trading |
+| `ItemCancelResult` | Openstar | 2 | 2 | MarketplaceAuction, MarketplaceListings |
 | `ItemModified` | Openstar | 2 | 2 | RuneSets, Runecrafting |
 | `LootRollUpdate` | Openstar | 2 | 2 | GroupFrame, NeedVsGreed |
 | `LootStackItemSentToTradeskillBag` | addons | 2 | 2 | Inventory, SupplySatchel |
+| `ProfessionAchievementUpdated` | Openstar | 2 | 2 | FloatText, Tradeskills |
+| `TradeSkillFloater` | Openstar | 2 | 2 | CraftingSummaryScreen, FloatText |
+| `DyeLearned` | Openstar | 2 | 1 | Costumes |
+| `TradeSkills_Learned` | Openstar | 2 | 1 | Tradeskills |
 | `TradeskillLearnedFromTHOR` | addons | 2 | 1 | Tradeskills |
 | `AlwaysHideTradeskills` | addons | 1 | 1 | Tradeskills |
 | `AlwaysShowTradeskills` | addons | 1 | 1 | Tradeskills |
@@ -813,6 +746,7 @@ screen or the external tools), outside comments.
 | `GenericEvent_StartCraftCastBar` | addons | 1 | 1 | CraftingSummaryScreen |
 | `GenericEvent_StopCircuitCraft` | addons | 1 | 1 | Crafting |
 | `GenericEvent_StopCraftingGrid` | addons | 1 | 1 | CraftingGrid |
+| `HarvestItemsSentToOwner` | Openstar | 1 | 1 | ChatLog |
 | `HideDye` | Openstar | 1 | 1 | CharacterCustomization |
 | `InvokeCraftingWindow` | Openstar | 1 | 1 | CraftingResume |
 | `InvokeTradeskillTrainerWindow` | Openstar | 1 | 1 | TradeskillTrainer |
@@ -843,12 +777,14 @@ screen or the external tools), outside comments.
 | `ToggleTradeSkillsInventory` | Openstar | 1 | 1 | SupplySatchel |
 | `ToggleTradeskillInventoryFromBag` | addons | 1 | 1 | SupplySatchel |
 | `ToggleTradeskills` | Openstar | 1 | 1 | Tradeskills |
+| `TradeSkillSigilResult` | Openstar | 1 | 1 | ChatLog |
+| `TradeskillAchievementUpdate` | Openstar | 1 | 1 | CraftingSummaryScreen |
 | `TradeskillEngravingStationClose` | Openstar | 1 | 1 | Runecrafting |
 | `TradeskillEngravingStationOpen` | Openstar | 1 | 1 | CraftingResume |
 | `UpdateRuneSets` | addons | 1 | 1 | RuneSets |
 | `VendorItemsUpdated` | Openstar | 1 | 1 | Vendor |
 
-### Challenges, contracts and achievements  (53)
+### Challenges, contracts and achievements  (61)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -858,29 +794,37 @@ screen or the external tools), outside comments.
 | `ChallengeActivate` | Openstar | 6 | 3 | Challenges, MiniMap, ZoneMap |
 | `ChallengeFailArea` | Openstar | 5 | 3 | Challenges, MiniMap, ZoneMap |
 | `ChallengeFailTime` | Openstar | 5 | 3 | Challenges, MiniMap, ZoneMap |
+| `AchievementGranted` | Openstar | 3 | 3 | Achievements, FloatText, MatchMaker |
 | `Communicator_ShowQuestMsg` | Openstar | 3 | 3 | Datachron, HUDAlerts, QuestTracker |
 | `QuestInit` | Openstar | 3 | 3 | ContractTracker, FloatText, QuestTracker |
 | `ChallengeAbandon` | Openstar | 4 | 2 | Challenges, ZoneMap |
 | `ChallengeCompleted` | Openstar | 4 | 2 | Challenges, ZoneMap |
 | `ChallengeUpdated` | Openstar | 4 | 2 | Challenges, Inventory |
 | `ChallengeUnlocked` | Openstar | 3 | 2 | Challenges, HUDAlerts |
+| `AchievementUpdated` | Openstar | 2 | 2 | Achievements, GuildContentPerks |
 | `ChallengeFlashStartLocation` | Openstar | 2 | 2 | MiniMap, ZoneMap |
+| `ContractObjectiveUpdated` | Openstar | 2 | 2 | ContractTracker, Contracts |
+| `ContractStateChanged` | Openstar | 2 | 2 | ContractTracker, Contracts |
 | `QuestTrackedChanged` | Openstar | 2 | 2 | QuestLog, QuestTracker |
 | `ReputationChanged` | Openstar | 2 | 2 | MiniMap, Reputation |
 | `ShowQuestLog` | Openstar | 2 | 2 | ProgressLog, QuestLog |
 | `ChallengeTierAchieved` | Openstar | 3 | 1 | Challenges |
 | `ChallengeAreaRestriction` | Openstar | 2 | 1 | Challenges |
 | `ChallengeLeftArea` | Openstar | 2 | 1 | Challenges |
+| `AlertAchievement` | Openstar | 1 | 1 | FloatText |
 | `ChallengeCompletedSound` | Openstar | 1 | 1 | Challenges |
 | `ChallengeCooldownActive` | Openstar | 1 | 1 | Challenges |
 | `ChallengeFailGeneric` | Openstar | 1 | 1 | Challenges |
 | `ChallengeFailSound` | Openstar | 1 | 1 | Challenges |
 | `ChallengeLog_UpdateShareChallengePreference` | addons | 1 | 1 | OptionsInterface |
+| `ChallengeShared` | Openstar | 1 | 1 | Challenges |
 | `ChallengeTimeUpdated` | Openstar | 1 | 1 | Challenges |
 | `ChallengesShow_NoHide` | addons | 1 | 1 | ProgressLog |
 | `CommDisplayQuestText` | addons | 1 | 1 | CommDisplay |
 | `ContractBoardClose` | Openstar | 1 | 1 | Contracts |
 | `ContractBoardOpen` | Openstar | 1 | 1 | Contracts |
+| `ContractGoodQualityChanged` | Openstar | 1 | 1 | Contracts |
+| `Dialog_QuestShare` | Openstar | 1 | 1 | QuestLog |
 | `FloatTextPanel_ToggleAchievementWindow` | addons | 1 | 1 | ProgressLog |
 | `GenericEvent_DestroyReputation` | addons | 1 | 1 | Reputation |
 | `GenericEvent_InitializeAchievementTree` | addons | 1 | 1 | Tradeskills |
@@ -906,13 +850,15 @@ screen or the external tools), outside comments.
 | `ToggleShowQuests` | addons | 1 | 1 | QuestTracker |
 | `ZoneMap_OpenMapToQuest` | addons | 1 | 1 | ZoneMap |
 
-### Combat, spells and crowd control  (55)
+### Combat, spells and crowd control  (64)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
 | `UnitEnteredCombat` | Openstar | 14 | 12 | Abilities, ActionBarFrame, ClassResources, CustomerSurvey, Nameplates, PathFrame, +6 |
 | `ShowResurrectDialog` | Openstar | 7 | 7 | AbilityAMPs, Datachron, Death, PathExplorerContent, PathSettlerContent, QuestTracker, +1 |
 | `PlayerResurrected` | addons | 5 | 5 | AbilityAMPs, Datachron, PathExplorerContent, PathSettlerContent, QuestTracker |
+| `ActivateCCStateStun` | Openstar | 4 | 3 | CrowdControlGameplay, HUDAlerts, Tutorial |
+| `RemoveCCStateStun` | Openstar | 4 | 3 | CrowdControlGameplay, HUDAlerts, Tutorial |
 | `ShowActionBarShortcut` | Openstar | 3 | 3 | ActionBarFrame, ActionBarShortcut, ClassResources |
 | `CombatLogCCState` | Openstar | 2 | 2 | CombatLog, FloatText |
 | `CombatLogImmunity` | Openstar | 2 | 2 | CombatLog, FloatText |
@@ -921,6 +867,7 @@ screen or the external tools), outside comments.
 | `PetSpawned` | Openstar | 2 | 2 | ClassResources, CombatLog |
 | `ActionBarLoaded` | addons | 1 | 1 | ClassResources |
 | `ActionBarReady` | addons | 1 | 1 | RecallFrame |
+| `AddSpellShortcut` | Openstar | 1 | 1 | PubliceventTracker |
 | `BreathChanged` | Openstar | 1 | 1 | Hazards |
 | `Breath_FlashEvent` | Openstar | 1 | 1 | Hazards |
 | `CasterResurrectedPlayer` | Openstar | 1 | 1 | Death |
@@ -935,6 +882,7 @@ screen or the external tools), outside comments.
 | `CombatLogDelayDeath` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogDispel` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogDurabilityLoss` | Openstar | 1 | 1 | CombatLog |
+| `CombatLogElderPointsLimitReached` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogExperience` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogFallingDamage` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogHeal` | Openstar | 1 | 1 | CombatLog |
@@ -952,27 +900,34 @@ screen or the external tools), outside comments.
 | `CombatLogReflect` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogResurrect` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogStealth` | Openstar | 1 | 1 | CombatLog |
+| `CombatLogString` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogTransference` | Openstar | 1 | 1 | CombatLog |
 | `CombatLogVitalModifier` | Openstar | 1 | 1 | CombatLog |
+| `CombatMomentum` | Openstar | 1 | 1 | FloatText |
 | `Options_UpdateActionBarTooltipLocation` | addons | 1 | 1 | ActionBarFrame |
+| `PetCustomizationFailed` | Openstar | 1 | 1 | PathScientistContent |
 | `PetCustomizationUpdated` | Openstar | 1 | 1 | PathScientistContent |
 | `PetDespawned` | Openstar | 1 | 1 | CombatLog |
 | `PetStanceChanged` | Openstar | 1 | 1 | ClassResources |
 | `ShowActionBarShortcutDocked` | addons | 1 | 1 | ActionBarFrame |
 | `SpellCastFailed` | Openstar | 1 | 1 | FloatText |
 | `StartSpellThreshold` | Openstar | 1 | 1 | CastBar |
+| `StunVGPressed` | Openstar | 1 | 1 | CrowdControlGameplay |
 | `ToggleNonCombatAbilitiesWindow` | Openstar | 1 | 1 | NonCombatSpellbook |
 | `ToggleNonCombatSpellbook` | addons | 1 | 1 | NonCombatSpellbook |
+| `UpdateCCStateStun` | Openstar | 1 | 1 | CrowdControlGameplay |
 | `UpdateResurrectDialog` | Openstar | 1 | 1 | Death |
 | `UpdateSpellThreshold` | Openstar | 1 | 1 | CastBar |
 
-### Map and hazards  (18)
+### Map and hazards  (27)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
 | `SubZoneChanged` | Openstar | 9 | 9 | Challenges, FloatText, Mail, MiniMap, PathTracker, QuestTracker, +3 |
 | `NavPointCleared` | Openstar | 3 | 3 | MiniMap, ObjectiveTracker, ZoneMap |
 | `NavPointSet` | Openstar | 3 | 3 | MiniMap, ObjectiveTracker, ZoneMap |
+| `HazardRemoveMinimapUnit` | Openstar | 2 | 2 | MiniMap, ZoneMap |
+| `HazardShowMinimapUnit` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `ToggleGhostModeMap` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `UnitMiniMapMarkerChanged` | Openstar | 2 | 2 | MiniMap, ZoneMap |
 | `ZoneMapPlayerIndicatorUpdated` | Openstar | 2 | 2 | BuildMap, ZoneMap |
@@ -983,13 +938,20 @@ screen or the external tools), outside comments.
 | `GenericEvent_ZoneMap_SetMapCompletionShown` | addons | 1 | 1 | ZoneCompletion |
 | `GenericEvent_ZoneMap_ZoneChanged` | addons | 1 | 1 | ZoneCompletion |
 | `GenericEvent_ZoneMap_ZoomLevelChanged` | addons | 1 | 1 | ZoneCompletion |
+| `HazardEnabled` | Openstar | 1 | 1 | Hazards |
+| `HazardRemoved` | Openstar | 1 | 1 | Hazards |
+| `HazardUpdated` | Openstar | 1 | 1 | Hazards |
 | `MapGhostMode` | addons | 1 | 1 | MiniMap |
 | `MapPulseTimer` | timer | 1 | 1 | ZoneMap |
+| `MapTrackedUnitDisable` | Openstar | 1 | 1 | ZoneMap |
+| `MapTrackedUnitUpdate` | Openstar | 1 | 1 | ZoneMap |
+| `ShowLocOnWorldMap` | Openstar | 1 | 1 | ZoneMap |
 | `ToggleZoneMap` | Openstar | 1 | 1 | ZoneMap |
 | `WorkOrderLocate` | Openstar | 1 | 1 | Tradeskills |
+| `ZoneMapPing` | Openstar | 1 | 1 | MiniMap |
 | `ZoneMap_TimeOutCityDirectionEvent` | addons | 1 | 1 | MiniMap |
 
-### Units and clicks  (16)
+### Units and clicks  (26)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -997,20 +959,30 @@ screen or the external tools), outside comments.
 | `UnitDestroyed` | Openstar | 7 | 7 | HUDAlerts, MiniMap, Nameplates, PathSoldierContent, RaidFrameBase, Who, +1 |
 | `UnitCreated` | Openstar | 7 | 5 | MiniMap, Nameplates, RaidFrameBase, Who, ZoneMap |
 | `TargetUnitChanged` | Openstar | 4 | 4 | ContextMenuPlayer, HUDAlerts, Nameplates, TargetFrame |
+| `UnitLevelChanged` | Openstar | 3 | 3 | MatchMaker, Nameplates, Who |
 | `PathLevelUp` | Openstar | 2 | 2 | LevelUpUnlocks, PlayerPath |
+| `TopLevelWindowMove` | Openstar | 2 | 2 | FriendsList, OptionsInterface |
 | `UnitActivationTypeChanged` | Openstar | 2 | 2 | MiniMap, ZoneMap |
+| `UnitNameChanged` | Openstar | 2 | 2 | Nameplates, XPBar |
 | `AlternateTargetUnitChanged` | Openstar | 1 | 1 | TargetFrame |
+| `GameClickUnit` | Openstar | 1 | 1 | ErrorDialog |
+| `GameClickWorld` | Openstar | 1 | 1 | ErrorDialog |
 | `GenericEvent_ReportPlayerUnit` | addons | 1 | 1 | ReportPlayer |
+| `Inspect` | Openstar | 1 | 1 | Character |
 | `InteractiveUnitChanged` | Openstar | 1 | 1 | HUDAlerts |
 | `Mount` | Openstar | 1 | 1 | PathTracker |
+| `MountUnlocked` | Openstar | 1 | 1 | MountCustomization |
 | `MouseOverUnitChanged` | Openstar | 1 | 1 | ToolTips |
 | `OptionsUpdated_UnitFramesUpdated` | addons | 1 | 1 | TargetFrame |
 | `ProgressClickWindowCompletionLevel` | Openstar | 1 | 1 | CSI |
 | `ToggleLevelUpUnlockWindow` | Openstar | 1 | 1 | LevelUpUnlocks |
 | `UI_EffectiveLevelChanged` | Openstar | 1 | 1 | Character |
+| `UI_LevelChanged` | Openstar | 1 | 1 | ZoneMap |
+| `UnitEvaded` | Openstar | 1 | 1 | FloatText |
+| `UnitGibbed` | Openstar | 1 | 1 | Nameplates |
 | `UnitTitleChanged` | Openstar | 1 | 1 | Nameplates |
 
-### Other  (249)
+### Other  (257)
 
 | Event | Fired | Handlers | Addons | Which |
 |---|---|---|---|---|
@@ -1081,6 +1053,7 @@ screen or the external tools), outside comments.
 | `AcceptProgressInput` | Openstar | 1 | 1 | CSI |
 | `ActionSetError` | Openstar | 1 | 1 | Abilities |
 | `AddHeaderDisplay` | addons | 1 | 1 | Storefront |
+| `AlertTitle` | Openstar | 1 | 1 | FloatText |
 | `AttackMissed` | Openstar | 1 | 1 | FloatText |
 | `BonusEventsChanged` | Openstar | 1 | 1 | WelcomeWindow |
 | `CSIKeyPressed` | Openstar | 1 | 1 | CSI |
@@ -1101,6 +1074,7 @@ screen or the external tools), outside comments.
 | `Communicator_SpamVOEnded` | Openstar | 1 | 1 | Datachron |
 | `CostumeForgetResult` | Openstar | 1 | 1 | Costumes |
 | `CostumeUnlockResult` | Openstar | 1 | 1 | Costumes |
+| `CountdownTick` | Openstar | 1 | 1 | FloatText |
 | `DailyLoginUpdate` | Openstar | 1 | 1 | WelcomeWindow |
 | `DamageOrHealingDone` | Openstar | 1 | 1 | FloatText |
 | `DashEnergyUpdated` | Openstar | 1 | 1 | SprintMeter |
@@ -1196,12 +1170,15 @@ screen or the external tools), outside comments.
 | `PathUnlockResult` | Openstar | 1 | 1 | PlayerPath |
 | `PendingWorldRemovalCancel` | Openstar | 1 | 1 | InstanceSettings |
 | `PendingWorldRemovalWarning` | Openstar | 1 | 1 | InstanceSettings |
+| `PlayedTime` | Openstar | 1 | 1 | ChatLog |
 | `PlayerCampCancel` | Openstar | 1 | 1 | WelcomeWindow |
 | `PlayerCampStart` | Openstar | 1 | 1 | WelcomeWindow |
 | `PlayerMovementSpeedUpdate` | Openstar | 1 | 1 | SprintMeter |
+| `PlayerRealmName` | Openstar | 1 | 1 | ToolTips |
 | `PlayerTitleUpdate` | Openstar | 1 | 1 | Character |
 | `PopupText_ShowEpisodeAlert` | addons | 1 | 1 | PopupText |
 | `PopupText_ShowPathAlert` | addons | 1 | 1 | PopupText |
+| `PrereqFailureMessage` | Openstar | 1 | 1 | FloatText |
 | `PrimalMatrixUpdated` | Openstar | 1 | 1 | PrimalMatrix |
 | `ProgressClickHighlightTime` | Openstar | 1 | 1 | CSI |
 | `ProgressClickWindowDisplay` | Openstar | 1 | 1 | CSI |
@@ -1229,6 +1206,7 @@ screen or the external tools), outside comments.
 | `StanceChanged` | Openstar | 1 | 1 | ActionBarFrame |
 | `StopTalkingCommDisplay` | addons | 1 | 1 | CommDisplay |
 | `StoryPanelDialog_Hide` | Openstar | 1 | 1 | StoryPanel |
+| `StoryPanelDialog_Show` | Openstar | 1 | 1 | StoryPanel |
 | `SupplySatchelClosed` | addons | 1 | 1 | Inventory |
 | `SupplySatchelOpen` | addons | 1 | 1 | Inventory |
 | `SystemKeyDown` | Openstar | 1 | 1 | Storefront |
@@ -1236,18 +1214,20 @@ screen or the external tools), outside comments.
 | `TicketToBugDialog` | addons | 1 | 1 | ErrorDialog |
 | `ToggleCodex` | Openstar | 1 | 1 | ProgressLog |
 | `ToggleCollectiblesWindow` | Openstar | 1 | 1 | Collectables |
+| `ToggleErrorDialog` | Openstar | 1 | 1 | ErrorDialog |
 | `ToggleFramerate` | Openstar | 1 | 1 | FloatText |
 | `ToggleGalacticArchiveWindow` | addons | 1 | 1 | GalacticArchive |
 | `ToggleHoloWardrobeWindow` | Openstar | 1 | 1 | Costumes |
 | `ToggleInventory` | Openstar | 1 | 1 | Inventory |
 | `ToggleLeaderboardsWindow` | Openstar | 1 | 1 | Leaderboards |
 | `ToggleMacrosWindow` | Openstar | 1 | 1 | Macros |
-| `TogglePlayerTicketWindow` | addons | 1 | 1 | PlayerTicket |
+| `TogglePlayerTicketWindow` | Openstar | 1 | 1 | PlayerTicket |
 | `TogglePrimalMatrix` | Openstar | 1 | 1 | PrimalMatrix |
 | `ToggleShowPathOptions` | addons | 1 | 1 | PathTracker |
 | `ToggleSocialWindow` | Openstar | 1 | 1 | SocialPanel |
 | `ToggleStuckWindow` | Openstar | 1 | 1 | Stuck |
 | `ToggleWelcomeWindow` | Openstar | 1 | 1 | WelcomeWindow |
+| `TutorialPlaybackEnded` | Openstar | 1 | 1 | Tutorial |
 | `Tutorial_CalloutClosed` | addons | 1 | 1 | PrimalMatrix |
 | `Tutorial_HideCallout` | addons | 1 | 1 | Tutorial |
 | `Tutorial_ShowCallout` | addons | 1 | 1 | Tutorial |

@@ -1,10 +1,11 @@
 //! The world's built-in shortcuts (`GCBar`): the 36 slots at `DAT_140c89d80` that an ActionBarButton with content
 //! type `GCBar` shows (`FUN_1406c5440`: id below 36, `DAT_140c89d80[id]`).
 //!
-//! `FUN_1405b3270` (from the world's set-up, `FUN_1403e1400`) builds them once, each a shortcut with its own vtable,
-//! sets its index (`+0x210`) and copies its default icon (vtable `+0xb0`) into its icon string (`+0x10`). Slots 7,
-//! 22, 24 and 25 are never built. Each frame an ActionBarButton update (`FUN_1406c7e60`) runs the shortcut's
-//! refresh (vtable `+0x30`), and the button draws the icon string as it is then.
+//! `FUN_1405b3270` (from the world's constructor, `FUN_1403e1400`, so with every login) drops those there are and
+//! builds them anew, each a shortcut with its own vtable and no spell bound but Sprint's (`FUN_1403982a0(world, 1)`),
+//! sets its index (`+0x210`) and copies its default icon (vtable `+0xb0`) into its icon string (`+0x10`). Slots 7, 22,
+//! 24 and 25 are never built. Each frame an ActionBarButton update (`FUN_1406c7e60`) runs the shortcut's refresh
+//! (vtable `+0x30`), and the button draws the icon string as it is then.
 //!
 //! The refresh of most built-ins binds a spell when none is bound (`+0x114`, the `Spell4` id, and `+0x118`, its
 //! `Spell4Base` id, through `FUN_1405c7620`), then may stop (the button is disabled, `+0xf0` cleared) or run the
@@ -36,8 +37,9 @@
 //! (`0x1405b3b20`), except the interact one's, `sprAlert_InteractMarkBase` (`0x14077f800`).
 //!
 //! **PROVISIONAL**: the other built-ins' refreshes (vtable `+0x30`) are not read, so they bind no spell but Sprint's
-//! and are never disabled (the client greys the gadget's button with no gadget equipped); the warplot guild's `+0x230` is taken as 0; spells are looked up in the static spells, not first in the player's
-//! own copies (`FUN_1405a5b90`).
+//! and the default attack's ([`crate::game_command::command_spell`]) and are never disabled (the client greys the
+//! gadget's button with no gadget equipped); the warplot guild's `+0x230` is taken as 0; spells are looked up in the
+//! static spells, not first in the player's own copies (`FUN_1405a5b90`).
 
 use mlua::Lua;
 
@@ -138,8 +140,17 @@ impl Units {
         }
     }
 
-    /// Binds `GameFormula` row `formula`'s `dataint0` onto built-in `id` while none is bound.
-    fn bind_gc_bar_formula(&self, id: usize, formula: u32) {
+    /// Binds a recall's spell, its `GameFormula` row's `dataint0`, onto built-in `id` while none is bound.
+    pub(crate) fn bind_formula_recall(&self, id: usize) {
+        let formula = match id {
+            18 => 0x309,
+            19 => 0x30a,
+            20 => 0x321,
+            21 => 0x346,
+            28 => 0x458,
+            29 => 0x457,
+            _ => return,
+        };
         if self.gc_bar_spell(id) == 0 {
             self.bind_gc_bar(id, self.formulas().int(formula, 0, 0));
         }
@@ -192,18 +203,18 @@ pub(crate) fn refresh(lua: &Lua, units: &Units, id: i32) {
         8 | 9 => units.generic_refresh(i),
         18 => {
             if player && units.bind_points.contains_key(&units.bind_point()) {
-                units.bind_gc_bar_formula(i, 0x309);
+                units.bind_formula_recall(i);
                 units.generic_refresh(i);
             }
         }
         19 => {
             if player && units.housing_basics.get().owned_residence_id != 0 {
-                units.bind_gc_bar_formula(i, 0x30a);
+                units.bind_formula_recall(i);
                 units.generic_refresh(i);
             }
         }
         20 => {
-            units.bind_gc_bar_formula(i, 0x321);
+            units.bind_formula_recall(i);
             let world = crate::gamelib::game_info(lua).map_or(0, |g| g.world_id.get());
             let kind = units.map_zones().world_type(world);
             let housing = kind.is_some_and(|t| t <= 7 && (HOUSING_WORLD_TYPES >> t) & 1 != 0);
@@ -212,7 +223,7 @@ pub(crate) fn refresh(lua: &Lua, units: &Units, id: i32) {
             }
         }
         21 => {
-            units.bind_gc_bar_formula(i, 0x346);
+            units.bind_formula_recall(i);
             if player && units.guilds().list().iter().any(|g| g.kind == 3) {
                 units.generic_refresh(i);
             }
@@ -227,7 +238,7 @@ pub(crate) fn refresh(lua: &Lua, units: &Units, id: i32) {
         POTION => refresh_potion(lua, units),
         28 | 29 => {
             if player {
-                units.bind_gc_bar_formula(i, if i == 28 { 0x458 } else { 0x457 });
+                units.bind_formula_recall(i);
                 units.generic_refresh(i);
             }
         }
@@ -354,9 +365,29 @@ mod tests {
         add_item(&u, 4, 0, ILLIUM_BASE);
         assert_eq!(icon(&lua, &u, 28), DEFAULT_ICON);
         u.set_player(Some(PLAYER));
+        assert_eq!(crate::game_command::bound_spell(&u, 28), 0);
         assert_eq!(icon(&lua, &u, 28), "IconSprites:Icon_Illium");
+        // `GetGameCommand` has what a button has bound, and nothing before.
+        assert_eq!([28, 29].map(|id| crate::game_command::bound_spell(&u, id)), [ILLIUM, 0]);
         // 29's row (0x457) is missing: nothing binds.
         assert_eq!(icon(&lua, &u, 29), DEFAULT_ICON);
+    }
+
+    #[test]
+    fn the_default_attack_binds_the_classes_spell_for_the_weapon() {
+        use crate::innate::ClassInnate;
+        let innate = ClassInnate::from_row([BIND, 0, 0], [0; 3], [0; 3]).with_attacks([ILLIUM, MOUNT]);
+        let (lua, u) = (Lua::new(), units().with_class_innates(HashMap::from([(2, innate)])));
+        u.update(PLAYER, |p| p.class_id = 2);
+        u.set_player(Some(PLAYER));
+        let shown = |u: &Units| {
+            refresh(&lua, u, 1);
+            crate::game_command::bound_spell(u, 1)
+        };
+        assert_eq!(crate::game_command::bound_spell(&u, 1), 0);
+        assert_eq!(shown(&u), MOUNT, "no weapon");
+        add_item(&u, 0, 16, 77);
+        assert_eq!(shown(&u), ILLIUM);
     }
 
     #[test]

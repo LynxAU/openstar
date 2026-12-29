@@ -20,6 +20,8 @@ mod collision;
 mod config;
 mod costume;
 mod cursor;
+#[cfg(test)]
+mod customization_addon;
 mod customize_dump;
 mod drive;
 mod dye;
@@ -30,6 +32,8 @@ mod frame_profile;
 mod gpu_memory;
 mod graphics;
 mod graphics_preset;
+#[cfg(test)]
+mod group_addons;
 mod headless;
 mod headless_emotes;
 mod highlight;
@@ -76,6 +80,7 @@ mod unit_sound;
 mod unit_track;
 mod unit_effects;
 mod unit_marks;
+mod unit_tables;
 mod units;
 mod user_data;
 mod video;
@@ -1080,6 +1085,10 @@ impl App {
                 if let Some(game) = &self.game {
                     // The frame's mouse clicks on the action bar act at this time.
                     game.units.set_action_bar_time(self.world_input.now_ms());
+                    // The attachment points the addons asked for, before they ask again.
+                    if let Some(stage) = &stage {
+                        game.units.place_points(|unit, id| stage.point(unit, id));
+                    }
                 }
                 self.lua.frame(screen.0, screen.1, view, stage.as_ref().map(|s| s as &dyn FloaterStage));
                 for request in self.lua.take_sounds() {
@@ -1092,6 +1101,12 @@ impl App {
                     if self.sound.as_mut().is_some_and(|s| s.take_spam_over()) {
                         game.units.spam_voice_ended();
                     }
+                    if self.sound.as_mut().is_some_and(|s| s.take_datacube_over()) {
+                        game.units.datacube_sound_ended();
+                    }
+                    if self.sound.as_mut().is_some_and(|s| s.take_tutorial_over()) {
+                        game.units.tutorial_voice_ended();
+                    }
                 }
                 if let Some(game) = &self.game {
                     // The action bar's debounce timers (`openstar_lua::action_bar`).
@@ -1101,10 +1116,17 @@ impl App {
                         event_loop.exit();
                     }
                     for r in game.units.drain_requests() {
+                        if let (openstar_lua::ClientRequest::Emote(m), Some(session)) = (&r, self.world.as_mut()) {
+                            session.own_emote(m);
+                        }
                         match &self.net {
                             Some(net) => ingame_ui::send_request(net, r),
                             None => log::debug!(target: "client", "in-game request with no server: {r:?}"),
                         }
+                    }
+                    if let Some(text) = game.units.take_clipboard() {
+                        let set = arboard::Clipboard::new().and_then(|mut to| to.set_text(text));
+                        set.unwrap_or_else(|e| log::warn!(target: "client", "clipboard: {e}"));
                     }
                 }
             }
@@ -1497,7 +1519,7 @@ impl App {
             NetEvent::OneTimePassword => self.lua.one_time_password(),
             NetEvent::IpVerification => self.lua.ip_verification(),
             // Taken by the game state above.
-            NetEvent::ServerTime(_) | NetEvent::RealmId(_) => {}
+            NetEvent::ServerTime(_) | NetEvent::RealmId(_) | NetEvent::Latency(_) => {}
             NetEvent::Realm { name, info, .. } => {
                 if let Some(screen) = &self.characters {
                     screen.set_realm(name, info);
@@ -1553,6 +1575,7 @@ impl App {
                 ) {
                     *game.info.character_name.borrow_mut() = ch.name.clone();
                     game.info.character_id.set(ch.id);
+                    game.units.set_own_character(game.info.realm_id.get(), ch.id);
                     *game.info.character_names.borrow_mut() = self.login.characters.iter().map(|c| c.name.clone()).collect();
                 }
                 self.start_world(cw.world_id, cw.position, cw.yaw, false);
@@ -2147,6 +2170,8 @@ pub(crate) struct Login {
     pub server_time: Option<(u64, u64)>,
     /// 0x03DB's realm name and `realm_token`, if it arrived.
     pub realm: Option<(String, u32)>,
+    /// The realm's id, from the login or the character list.
+    pub realm_id: Option<u16>,
 }
 
 /// [`login_for_characters`], also returning the messages that arrived before the character list and the server
@@ -2164,6 +2189,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
     let mut messages = Vec::new();
     let mut server_time = None;
     let mut realm = None;
+    let mut realm_id = None;
     let characters = loop {
         if std::time::Instant::now() >= deadline {
             anyhow::bail!("timed out waiting for character list");
@@ -2173,6 +2199,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
             Ok(NetEvent::Message(m)) => messages.push(*m),
             Ok(NetEvent::ServerTime(t)) => server_time = Some(wall_clock::server_time_sample(t)),
             Ok(NetEvent::Realm { name, token, .. }) => realm = Some((name, token)),
+            Ok(NetEvent::RealmId(id)) => realm_id = Some(id),
             Ok(NetEvent::Log(m)) => println!("  [net] {m}"),
             Ok(NetEvent::Status(Status::Failed(e))) => anyhow::bail!("login failed: {e}"),
             Ok(NetEvent::OneTimePassword | NetEvent::IpVerification) => {
@@ -2186,7 +2213,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
             }
         }
     };
-    Ok(Login { handle, characters, messages, server_time, realm })
+    Ok(Login { handle, characters, messages, server_time, realm, realm_id })
 }
 
 /// Enter the world with character `index` and print the decoded
@@ -2436,6 +2463,7 @@ fn world_action(
         openstar_lua::loot::ACTION_VACUUM_LOOT if ev.down => {
             game.units.vacuum_loot();
         }
+        200..=203 => game.units.stun_breakout_key(ev.action, ev.down),
         play::ACTION_TOGGLE_WALK => play::toggle_walk(lua.cvars()),
         play::ACTION_TOGGLE_WEAPONS => session.toggle_weapon(&game.units),
         openstar_lua::input_dispatch::ACTION_ESCAPE => lua.escape(ev.down),
@@ -2458,6 +2486,9 @@ fn target_action(
     let outcome = match action {
         TargetAction::Select => {
             units.select(settings.sticky_targeting, settings.mouse_turning(input), session.auto_looking());
+            if units.clicks_world() {
+                units.world_clicked(session.world_under_cursor());
+            }
             ClickOutcome::Done
         }
         TargetAction::MouseInteract => units.mouse_interact(),
@@ -2486,9 +2517,7 @@ fn target_action(
             ClickOutcome::Done
         }
         TargetAction::Assist => {
-            if !units.assist() {
-                log::debug!(target: "client", "assist: the target is no friendly player");
-            }
+            units.assist();
             ClickOutcome::Done
         }
     };

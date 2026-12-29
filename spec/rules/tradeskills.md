@@ -209,7 +209,7 @@ Per-character runtime state lives in **`CProfessionManager` at `world + 0x1698`*
    - **Level 10**: `LUU 128` (*Tradeskills*). Capital hub breadcrumbs (`Q10457` Thayd / `Q10458` Illium) and starter zone trainers become available at L10.
    - **Level 15**: `LUU 131` (*Runecrafting*, tutorial quests `Q9096 -> Q9097` Thayd / `Q9100 -> Q9101` Illium). (`LUU 133` *Rune Sets* is L30.)
 2. **Primary Profession Cap (`knMaxTradeskills = 2`) & Hobbies (`[code][table][lua]`):**
-   - Universal trainers (`Creature2.tradeSkillIdTrainer == -1` at `+0x40` in `Unit:GetTrainerTradeskills`, `FUN_14065efc0`) list the **9** professions where `(flags & 0x01) == 0 && (flags & 0x10) == 0`: Weaponsmith (`1`), Armorer (`12`), Mining (`13`), Outfitter (`14`), Survivalist (`15`), Technologist (`16`), Architect (`17`), Relic Hunter (`18`), and Tailor (`21`).
+   - Universal trainers (`Creature2.tradeSkillIdTrainer == -1` at `+0x40` in `Unit:GetTrainerTradeskills`, `FUN_14065efc0`) list the **9** professions where `(flags & 0x01) == 0 && (flags & 0x10) == 0`: Weaponsmith (`1`), Armorer (`12`), Mining (`13`), Outfitter (`14`), Survivalist (`15`), Technologist (`16`), Architect (`17`), Relic Hunter (`18`), and Tailor (`21`). Each entry is `{ eTradeskillId, strName }`; a unit with a trainer id of 0 gives nil.
    - Stock `TradeskillTrainer.lua` enforces **`knMaxTradeskills = 2`** active primary professions. Learning a 1st or 2nd sends **C2S [0x0857 LearnTradeskillRequest](../protocol/0x0857-LearnTradeskillRequest.md)** `{ tradeskill_id = new_id, swapped_tradeskill_id = 0 }` (`CraftingLib.LearnTradeskill`, `FUN_140593db0`). Selecting a 3rd requires picking one of the 2 active professions to abandon/swap out (`swapped_tradeskill_id = old_id`).
    - **Hobbies & Auto-Learned Professions bypass the 2-slot cap (`[code][table]`):**
      - **Farmer (`20`)** and **Runecrafting (`22`)** carry `flags & 0x10` (`bIsAutoLearn`): the server includes both as active (`flags = 1`) in [0x0856 TradeskillState](../protocol/0x0856-TradeskillState.md) for every character.
@@ -316,6 +316,13 @@ The wire protocol (`0x0856` and `0x0860`) **never** transmits a tier number. Ins
   - **Prototype** (`flags = 0x00` tech-tree unlock, Blue `q=4`, T1 `ilvl=12 reqLvl=6`, T2 `ilvl=22 reqLvl=16`; `6x` base + `2x` uncommon + `3x` vendor component).
   - **Capstone** (`flags = 0x00` tech-tree unlock, Purple `q=5`, T1 `ilvl=14 reqLvl=8`, T2 `ilvl=24 reqLvl=18`; `8x` base + `4x` uncommon + `2x` rare + `4x` vendor component).
   - T1 items use `ItemBudget 60` (`[1.0]`) + `ItemStat 440` (1 socket `(4, 0x3F)`); T2 items use `ItemBudget 61` (`[0.5, 0.5]`) + `ItemStat 441` (2 sockets `(4, 0x3F)`). Weapons have `supportPowerPercentage = -0.5` (AP/SP split slider active); armor has `-1.0`.
+
+**The order of `CraftingLib.GetSchematicList` (`FUN_1405940b0`) `[code]`:** the candidates come in table order (with `bAll`) and are
+sorted by `FUN_1405a3db0` with `LAB_14059df50`: item `powerLevel` down, quality down, item type up, and for Runecrafting the
+rune set down before them and the slot flags down after. The sort is the library's introsort (16 and fewer by
+insertion) and not stable, so entries that compare equal do not stay in table order: Cooking starts with schematic 1847, not
+1851, in the real client (checked on 2026-12-29). Openstar has the same sort (`client_sort.rs`); its splitting loop
+(`FUN_1405a3f80`) was not read and is the usual one (**PROVISIONAL**).
 
 ### 3.2 Tech Tree (`TradeskillAchievement*`) & Talent System (`TradeskillTalentTier.tbl`) `[code][table][lua]`
 
@@ -452,7 +459,7 @@ sequenceDiagram
 - Each additive list is sorted with `FUN_140029250(list, FUN_1404420b0)`: additive `tier` (`+0x08`) descending, then `Item2 + 0x3c` (`powerLevel`) descending, then the vector length descending as the comparator computes it, `x_a² + y_a²` against `x_a² + y_b²` (the first item's `vectorX` on both sides, so only `vectorY` separates two additives), then `radius` (`+0x14`) descending. Each catalyst list with `FUN_140442220`: catalyst `tier` descending, then `powerLevel` descending. The sort (`FUN_14001fec0`) puts the entry the comparator calls less first, and entries it calls equal keep the order they had, which is by item id.
 - `GetAvailableAdditives(eTradeskill, schematic)` (`FUN_14059bc00`) lists, for an existing static entry and schematic, the items of map `+0x188` whose additive `tier` (`+0x08`) is at most the schematic's tier (`+0x1c`), or, for a hobby (`flags & 1`), talent bonus 0x1b plus 1 (`FUN_1405e6300`); each pushed as a `Game.ItemData` (`FUN_140415c70`). `GetAvailableCatalysts` (`FUN_14059be70`) walks map `+0x1a8` for items the player holds (`FUN_1403ac840(world + 0xa0, 2)`) whose catalyst `tier` (`+0x08`) equals the schematic's tier, skipping the ones already in the current craft (`world + 0x1ad0` the schematic, `+0x1b04..` the catalysts, count `+0x1b1c`), as `{ nCount, itemCatalyst }` (the count from `FUN_1403ac840`; the key name is the stock `CraftingGrid` addon's). The used list is 0x0854's `additive_ids`, its count `additive_list_count`, not clamped to five.
 - `AddAdditive(item[, catalyst])` (`FUN_14059b7c0`) needs the item's additive row, the current craft's schematic and its tradeskill with `flags & 8`, then the schematic's station in range (`FUN_1403a0d20`) before the checks of [0x084A](../protocol/0x084A-AddCraftingAdditive.md); the price it compares with the credits is record `+0x30` (`FUN_14040d160`: the base value when `Item2.currencyTypeId0` and `..1` are both 0, else `currencyAmount0`).
-- Built in Openstar (`crates/lua/src/crafting.rs`), without the validity filter (`FUN_140444550`, any item with a record passes) and with the 0x084C bonuses taken as none.
+- Built in Openstar (`crates/lua/src/crafting.rs`), without the validity filter (`FUN_140444550`, any item with a record passes).
 
 ### 5.2 Flow 1: Auto-Craft (`flags & 0x08`) & Runecrafting (`tradeSkillId == 22`) `[code][table][lua]`
 
@@ -606,7 +613,31 @@ Let $f_{\text{CraftedBudget}} = \sum_{i=0}^{4} B_{\text{used},i} \cdot \left(1 +
    - Otherwise **`12.5%`** of the previewed crafted item's base vendor buy price (`lVar12 + 0x88`):
      $$\text{monCraftingCost}_{\text{circuit}} = \left\lfloor \text{craftedItem.buyPriceCopper} \times 0.125 \times \text{bonus}[22] \right\rfloor$$
 
-#### D. Circuit Completion (`0x084F` -> `0x0853`), Session Resume & Abandon (`0x084D`) `[code]`
+#### D. The Tables' Keys `[code]`
+
+The keys of `GetCurrentCraft(tSocketInfo)` are strings of the client (`0x140b202d0` .. `0x140b207e0`, a byte search) that
+these formulas fill, by their names: `arStats` `{ eProperty, eCraftingGroup, fBudget, nUsedBudget, nCraftingBudget, fValue }`
+(`fValue` is `nCraftingBudget` times the property's value per point; a socket without a property has only the group and the
+budget);
+`tSettings` `{ fApSpSplitCap, fApSpSplitIncrement, nApSpSplitMaxDelta, nChargeIncrement, nChargeCap, nChargeMaxDelta,
+fMismatchPenalty }`; `tResult` `{ nBudget, fCraftedBudget, nFailChance, nUnbuffedFailChance, nFailCap, nUnbuffedFailCap,
+nFailChanceBuff, monCraftingCost, bIsValidCraft }`. `GetSchematicInfo`'s `arStats` has `{ eItemStatType, nRatio, eProperty,
+arCraftingGroups }`, beside `nPowerCoreMaximumLevel` and `monMaxCraftingCost`.
+
+What the choices come to, checked against the real client on 2026-12-29 (schematics 5599 and 5650, cores of the levels 10 to
+50 and the qualities 2 to 4):
+
+- the output is made at the core's `powerLevel`, its own without a core;
+- without a core `nFailChance` is 100 and the craft is not valid, but the budgets and `monCraftingCost` are there;
+- once choices are given and one socket has no property, or one that is not in `GetAvailableProperties`, every budget is 0,
+  `nFailChance` is 100, `monCraftingCost` is nil and `GetPreviewInfo` returns nil. Without choices (`nil`) the budgets stay;
+- `nApSpSplitDelta` is valid from 0 to `nApSpSplitMaxDelta`: -1 is not.
+
+**In Openstar**: `openstar_rules::circuit` and `openstar-lua`'s `craft`. Not settled, and marked there: a Master Craftsman's
+board without a core (no risk), and when the split slider moves (`|supportPowerPercentage|` between 0 and 1)
+(`FUN_1405918a0`, `FUN_1405917b0`, `FUN_140592380`) `[unproven]`.
+
+#### E. Circuit Completion (`0x084F` -> `0x0853`), Session Resume & Abandon (`0x084D`) `[code]`
 - Clicking **Craft** (`FUN_14059bb60` -> `FUN_1405a1ee0`) parses `tCraftInfo` (`FUN_14059d660`), casts `2,500 ms` spell `70386` via `FUN_140399780`, and sends **C2S [0x084F CompleteCraftExtendedRequest](../protocol/0x084F-CompleteCraftExtendedRequest.md)** `{ header: {cast_token, station_unit_id, schematic_id}, power_core_item_id, packed_socket_properties, ap_sp_split_delta, charge_deltas[5] }`.
 - Server re-verifies `bIsValidCraft`, deducts materials + `1x` Power Core + `monCraftingCost`, rolls $U(0, 1) \ge f_{\text{fail}}$, creates the customized item instance on pass (`passed = 1`) or `item2IdOutputFail` on botch (`passed = 0`), and sends **S2C `0x0853`** followed by **S2C `0x0860`**.
 - **Session Resume & Abandon**: sending **S2C `0x0854`** on world login restores an interrupted coordinate or circuit session (`CraftingResume.lua`). Abandoning sends 0-bit **C2S [0x084D CraftRequest084D](../protocol/0x084D-CraftRequest084D.md)** (`FUN_14051ba60`), firing `CraftingBotched` locally.

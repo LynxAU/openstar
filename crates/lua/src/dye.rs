@@ -7,6 +7,11 @@
 //! Each gives `{ nId = ID, strName = localizedTextIdName's text, nRampIndex = rampIndex }` (keys `0x140b415d0`,
 //! `0x140b415c0`, `0x140b415a8`), appended in order.
 //!
+//! **`GetUnknownDyes()`** (`FUN_1406f9320`): the dyes with `flags & 2` neither unlock is set for that the store sells, each
+//! `{ nId, strName, nRampIndex, nStoreLinkId }`: the first of the dye's store links (`FUN_14044fd50`) the catalog has resolved
+//! to an offer of a category. No link is resolved here ([`crate::storefront`]), so there are none. Which links are a dye's
+//! (`FUN_14044d860`) is not read either.
+//!
 //! **`GetDyeCost(items, nDye1, nDye2, nDye3)`** (`FUN_1406f96c0`): `items` is an item instance or a table of them
 //! (the first six instances its traversal meets); anything else, or a table without an instance, raises "item
 //! instance or table of item instances expected" on argument 1. Each dye is read as an integer
@@ -24,7 +29,7 @@ use crate::item::ItemDef;
 use crate::unit::{units, Units};
 
 /// The generic unlock type whose objects are dyes.
-const DYE_UNLOCK_TYPE: i32 = 1;
+pub(crate) const DYE_UNLOCK_TYPE: i32 = 1;
 /// `DyeColorRamp.flags` bit the known list needs.
 const LISTED_FLAG: u32 = 2;
 /// The most items `GetDyeCost` prices.
@@ -113,7 +118,7 @@ fn dye_cost(lua: &Lua, args: mlua::MultiValue) -> mlua::Result<crate::money::Mon
     Ok(crate::money::Money::credits(total as i64))
 }
 
-/// Adds `GetKnownDyes` and `GetDyeCost` to `GameLib`.
+/// Adds `GetKnownDyes`, `GetUnknownDyes` and `GetDyeCost` to `GameLib`.
 pub(crate) fn add_dye_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set(
         "GetKnownDyes",
@@ -122,6 +127,8 @@ pub(crate) fn add_dye_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             None => lua.create_table(),
         })?,
     )?;
+    // FUN_1406f9320 (module docs).
+    t.set("GetUnknownDyes", lua.create_function(|lua, ()| lua.create_table())?)?;
     t.set("GetDyeCost", lua.create_function(dye_cost)?)?;
     Ok(())
 }

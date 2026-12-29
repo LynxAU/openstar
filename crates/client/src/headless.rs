@@ -225,7 +225,7 @@ commands:
   money                 what the character and the account hold of each currency
   items                 the character's items: location, slot, item id, stack, charges
   addons                in-game addon report
-  unbuilt               the library natives not implemented yet
+  unbuilt               the library natives and window methods not implemented yet
   unfired               the events the addons wait for that nothing fires (docs/LUA_EVENTS_TODO.md)
   lua <code>            run Lua in the in-game UI state
   options               open the Options screen (as InvokeOptionsScreen does)
@@ -270,7 +270,7 @@ fn play(
     opts: &mut Options,
     stdin: Option<&Receiver<String>>,
 ) -> anyhow::Result<Option<crate::Login>> {
-    let crate::Login { handle, mut characters, messages: pregame, server_time, realm } = login;
+    let crate::Login { handle, mut characters, messages: pregame, server_time, realm, realm_id } = login;
     println!("{} character(s):", characters.len());
     for (i, ch) in characters.iter().enumerate() {
         println!(
@@ -311,6 +311,8 @@ fn play(
     let info = Rc::new(GameInfo::default());
     *info.character_name.borrow_mut() = ch.name.clone();
     info.character_id.set(ch.id);
+    info.realm_id.set(realm_id.unwrap_or(0));
+    units.set_own_character(info.realm_id.get(), ch.id);
     *info.character_names.borrow_mut() = characters.iter().map(|c| c.name.clone()).collect();
     *info.account_name.borrow_mut() = opts.email.clone();
     if let Some((name, token)) = realm.clone() {
@@ -393,7 +395,7 @@ fn play(
         next.handle.disconnect();
         return Ok(None);
     }
-    Ok(Some(crate::Login { messages, realm: next.realm.or(realm), ..next }))
+    Ok(Some(crate::Login { messages, realm: next.realm.or(realm), realm_id: next.realm_id.or(realm_id), ..next }))
 }
 
 /// Read stdin lines on a thread (blocking reads can't share the main loop).
@@ -680,6 +682,7 @@ impl Session {
                 self.info.set_server_filetime(server, client);
             }
             NetEvent::RealmId(id) => self.info.realm_id.set(id),
+            NetEvent::Latency(ms) => self.info.latency_ms.set(ms),
             NetEvent::ChangeWorld(cw) => {
                 println!(
                     "0x00AD WorldEntryPrepare: world {} at {} yaw {:.3}",
@@ -920,6 +923,8 @@ impl Session {
                 Some(ui) => {
                     ui.runtime.fire_unit_events();
                     crate::user_data::save_tutorials(&self.units);
+                    crate::user_data::save_level_up_unlocks(&self.units);
+                    crate::user_data::save_macros(&self.units);
                     for r in ui.sound.drain().into_iter().chain(self.units.drain_context_sounds()) {
                         log::debug!("sound {r:?}");
                     }
@@ -1333,6 +1338,10 @@ impl Session {
                 Some(ui) => click(ui, &args),
                 None => println!("no in-game UI"),
             },
+            "type" => match ui {
+                Some(ui) => type_text(ui, rest),
+                None => println!("no in-game UI"),
+            },
             "cast" | "press" => {
                 let index = args.first().and_then(|a| a.parse::<u16>().ok());
                 let target = match args.get(1) {
@@ -1372,7 +1381,13 @@ impl Session {
                 None => println!("the in-game UI is not loaded"),
             },
             "unbuilt" => match ui {
-                Some(ui) => ui.runtime.unbuilt_natives().iter().for_each(|n| println!("unbuilt {n}")),
+                Some(ui) => {
+                    ui.runtime.unbuilt_natives().iter().for_each(|n| println!("unbuilt {n}"));
+                    match ui.runtime.unbuilt_window_methods() {
+                        Ok(methods) => methods.iter().for_each(|m| println!("unbuilt {}:{}", m.class, m.name)),
+                        Err(e) => println!("the window classes: {e}"),
+                    }
+                }
                 None => println!("the in-game UI is not loaded"),
             },
             "unfired" => match ui {
@@ -2475,6 +2490,31 @@ fn lay_out_for_clicks(ui: &IngameUi) {
     tree.layout(&ui.res.borrow());
 }
 
+/// The `type` command: `text` for the window with the focus, `\t` in it the Tab key and `\b` the Backspace.
+fn type_text(ui: &IngameUi, text: &str) {
+    use openstar_lua::openstar_ui::Key;
+    let text = text.replace("\\t", "\t").replace("\\b", "\u{8}");
+    for c in text.chars() {
+        {
+            let mut tree = ui.tree.borrow_mut();
+            let taken = match c {
+                '\t' => tree.key_down(Key::Tab),
+                '\u{8}' => tree.key_down(Key::Backspace),
+                c => tree.text_input(c.encode_utf8(&mut [0; 4])),
+            };
+            if !taken {
+                println!("no window with the focus takes {c:?}");
+                return;
+            }
+        }
+        ui.runtime.dispatch_ui_events();
+    }
+    let tree = ui.tree.borrow();
+    if let Some(w) = tree.focus().and_then(|f| tree.get(f)) {
+        println!("typed into {}: {}", w.name, w.text);
+    }
+}
+
 /// `click bag <slot>`: a right click on that inventory slot in the open Inventory window, which sells, equips or uses
 /// what is in it (`spec/rules/bag-window.md` §8).
 fn click_bag(ui: &IngameUi, slot: &str) {
@@ -2549,6 +2589,8 @@ fn load_ingame_ui(
     runtime.attach_ui(Rc::clone(&tree), Rc::clone(&res), files);
     let items = Rc::new(crate::units::items(Some(fs)));
     crate::user_data::load_tutorials(&units);
+    crate::user_data::load_level_up_unlocks(&units);
+    crate::user_data::load_macros(&units);
     let libs = crate::ingame_ui::register_ingame_libs(&mut runtime, fs, Rc::clone(&units), Rc::clone(&info), Rc::clone(&items));
     let count = crate::ingame_ui::add_ingame_addons(&runtime, fs, &info);
     println!("loading {count} in-game addon(s)");

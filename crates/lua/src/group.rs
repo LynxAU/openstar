@@ -29,7 +29,8 @@
 //!
 //! `PrepareInfractionReportInvite` (`FUN_140744b40`) builds a report from the pending invite (`incident_report`).
 //!
-//! Not yet: member flags and stats (0x0437, the rest of 0x0466) and the mentoring changes (0x0441).
+//! The members' flags, places, positions and mentoring, 0x0431's marks and the raid lockouts are in
+//! [`crate::group_events`].
 
 use mlua::{Lua, Table, Value};
 use openstar_wire::{
@@ -45,12 +46,13 @@ use openstar_wire::{
 
 use crate::module::ApiModule;
 use crate::ui_event::EventArg;
-use crate::unit::{push_unit, units, ClientRequest, LuaUnit, Units};
+use crate::unit::{push_unit, units, ClientRequest, LuaUnit, UnitState, Units};
+use openstar_rules::CombatUnit;
 
 /// A member's key (`member + 0x10` realm, `+ 0x18` character id).
 pub type Identity = (u16, u64);
 
-fn identity(i: &CharacterIdentity) -> Identity {
+pub(crate) fn identity(i: &CharacterIdentity) -> Identity {
     (i.realm_id, i.character_id)
 }
 
@@ -75,6 +77,64 @@ const READY_CHECK_FALLBACK_MS: u32 = 60_000;
 /// eThresholdQuality, eHarvestRule.
 pub const DEFAULT_LOOT_RULES: [u32; 4] = [1, 2, 3, 0];
 
+/// A member's vitals as `GetGroupMember` gives them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Vitals {
+    pub health: i64,
+    pub health_max: i64,
+    pub shield: i64,
+    pub shield_max: i64,
+    pub interrupt_armor: i64,
+    pub interrupt_armor_max: i64,
+    pub absorption: i64,
+    pub absorption_max: i64,
+    pub mana: i64,
+    pub mana_max: i64,
+    pub healing_absorb: i64,
+    pub healing_absorb_max: i64,
+}
+
+impl Vitals {
+    /// `FUN_140607490`: half floats, given to Lua as whole numbers.
+    fn from_wire(m: &GroupMemberStats) -> Vitals {
+        let int = |v: openstar_wire::F16| v.to_f32() as i64;
+        Vitals {
+            health: int(m.health),
+            health_max: int(m.health_max),
+            shield: int(m.shield),
+            shield_max: int(m.shield_max),
+            interrupt_armor: int(m.interrupt_armor),
+            interrupt_armor_max: int(m.interrupt_armor_max),
+            absorption: int(m.absorption),
+            absorption_max: int(m.absorption_max),
+            mana: int(m.mana),
+            mana_max: int(m.mana_max),
+            healing_absorb: int(m.healing_absorb),
+            healing_absorb_max: int(m.healing_absorb_max),
+        }
+    }
+
+    /// The live unit's (`FUN_1406054d0`: the vtable slots `+0x40`, `+0x48`, `+0x70`, `+0x78`, `+0x88`, `+0x90` the `Unit`
+    /// methods read). **PROVISIONAL**: the decompilation loses where the interrupt armor, the mana and the healing
+    /// absorption come from; they are what those methods give, the mana the unit's focus.
+    fn of_unit(u: &UnitState) -> Vitals {
+        Vitals {
+            health: u.health.into(),
+            health_max: u.max_health().into(),
+            shield: u.shield.into(),
+            shield_max: u.max_shield().into(),
+            interrupt_armor: u.interrupt_armor.into(),
+            interrupt_armor_max: u.interrupt_armor_max().into(),
+            absorption: u.absorption.into(),
+            absorption_max: u.absorption_max().into(),
+            mana: u.focus as i64,
+            mana_max: u.props.get(openstar_rules::unit::prop::MAX_FOCUS) as i64,
+            healing_absorb: u.healing_absorption.into(),
+            healing_absorb_max: u.healing_absorption_max().into(),
+        }
+    }
+}
+
 /// One member (the 0xC8-byte record `FUN_140607120` fills).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Member {
@@ -94,6 +154,12 @@ pub struct Member {
     pub penalties_ms: [u32; 16],
     /// `member + 0x110` / `+0x118`: the member this one mentors (GroupMemberInfo `mentor`), `None` when zero.
     pub mentee: Option<Identity>,
+    /// `member + 0x120`: the members that mentor this one ([`Units::link_mentor`]).
+    pub mentors: Vec<Identity>,
+    /// `member + 0x7c`: `nEffectiveLevel`, 0 until 0x0466.
+    pub effective_level: u32,
+    /// `member + 0xa0..+0xc4`, `+0xf4`, `+0xf8`: what 0x0466 says of a member the client has no unit of.
+    pub vitals: Vitals,
     /// `member + 0xD0`, `+0xD4`, `+0xD8`, `+0xE0`: the location block (realm, world id and the two values only
     /// `InInstanceWithMember` compares), from 0x0427 / 0x0405 and 0x0467.
     pub location: [u32; 4],
@@ -123,6 +189,9 @@ impl Member {
             path: info.path.into(),
             penalties_ms: [0; 16],
             mentee: (mentor != (0, 0)).then_some(mentor),
+            mentors: Vec::new(),
+            effective_level: 0,
+            vitals: Vitals::default(),
             location: [loc.realm_id.into(), loc.world_id.into(), loc.unknown_80, loc.unknown_88],
             in_group_instance: info.in_group_instance,
             phases: (0, 0),
@@ -216,7 +285,7 @@ pub struct Group {
 }
 
 impl Group {
-    fn find(&self, who: Identity) -> Result<usize, usize> {
+    pub(crate) fn find(&self, who: Identity) -> Result<usize, usize> {
         self.members.binary_search_by_key(&sort_key(who), |m| sort_key(m.identity))
     }
 
@@ -246,7 +315,7 @@ impl Group {
         true
     }
 
-    fn member(&self, who: Identity) -> Option<&Member> {
+    pub(crate) fn member(&self, who: Identity) -> Option<&Member> {
         self.find(who).ok().map(|i| &self.members[i])
     }
 }
@@ -268,7 +337,7 @@ pub struct Groups {
 
 impl Groups {
     /// The group a message's id names: the primary (true) or the secondary (false).
-    fn by_id(&mut self, id: u64) -> Option<(&mut Group, bool)> {
+    pub(crate) fn by_id(&mut self, id: u64) -> Option<(&mut Group, bool)> {
         if let Some(g) = self.primary.as_mut().filter(|g| g.id == id) {
             return Some((g, true));
         }
@@ -283,6 +352,23 @@ impl Groups {
         member_at(g, self.me, 0).is_some_and(|(g, m, _)| m.identity == g.leader)
     }
 
+    /// `FUN_140605420`: a member's 0-based place in the primary group in [`member_at`]'s order, the player first; the
+    /// client's is -1 for no member.
+    pub fn primary_index(&self, who: Identity) -> Option<i64> {
+        let g = self.primary.as_ref()?;
+        (0..g.members.len() as i64).find(|&n| member_at(g, self.me, n).is_some_and(|(_, m, _)| m.identity == who))
+    }
+
+    /// The name of a member of the primary group.
+    pub fn primary_member_name(&self, who: Identity) -> Option<String> {
+        self.primary.as_ref()?.member(who).map(|m| m.name.clone())
+    }
+
+    /// Whether the primary group has `who`.
+    pub(crate) fn has_member(&self, who: Identity) -> bool {
+        self.primary.as_ref().is_some_and(|g| g.member(who).is_some())
+    }
+
     /// The primary group's member at a 1-based Lua index, as `GroupLib.GetGroupMember` orders them ([`member_at`]).
     pub fn primary_member(&self, idx: i64) -> Option<&Member> {
         member_at(self.primary.as_ref()?, self.me, idx.saturating_sub(1)).map(|(_, m, _)| m)
@@ -293,6 +379,15 @@ impl Units {
     /// The groups.
     pub fn groups(&self) -> std::cell::Ref<'_, Groups> {
         self.groups.borrow()
+    }
+
+    /// What `$?p` in a text asks: 0 in a group, 1 in an instance group (`InInstance`), 2 in none.
+    pub(crate) fn group_choice(&self) -> usize {
+        match &self.groups().primary {
+            Some(g) if g.flags & FLAG_OPEN_WORLD != 0 => 0,
+            Some(_) => 1,
+            None => 2,
+        }
     }
 
     /// 0x0427 (`FUN_140602320`): the new group (module docs). `Group_Join` fires when it became the primary.
@@ -326,6 +421,16 @@ impl Units {
                 false
             }
         };
+        // The pairs of mentors and mentees are linked (`FUN_140604c70`), which works on the primary group.
+        // **PROVISIONAL**: read as done once the group is placed, before the marks.
+        if primary {
+            for member in &info.members {
+                let mentee = identity(&member.info.mentor);
+                if mentee != (0, 0) {
+                    self.link_mentor(identity(&member.identity), mentee);
+                }
+            }
+        }
         // FUN_140607310 then applies the marks to the primary group (`mgr + 0x40`). **PROVISIONAL**: read as applied
         // after the group is placed and before `Group_Join`.
         for mark in &info.marks {
@@ -344,7 +449,7 @@ impl Units {
     }
 
     /// Sets a mark on the group with `group_id`, or on the primary for `None`, and fires `Group_SetMark`.
-    fn set_group_mark(&self, group_id: Option<u64>, marker: u32, unit: u32) {
+    pub(crate) fn set_group_mark(&self, group_id: Option<u64>, marker: u32, unit: u32) {
         let primary = {
             let mut groups = self.groups.borrow_mut();
             let target = match group_id {
@@ -371,8 +476,11 @@ impl Units {
     pub(crate) fn group_left(&self, m: &GroupLeft) {
         let left = {
             let mut groups = self.groups.borrow_mut();
-            if groups.primary.as_ref().is_some_and(|g| g.id == m.group_id) {
+            if let Some(g) = groups.primary.take_if(|g| g.id == m.group_id) {
                 groups.primary = groups.secondary.take();
+                let me = groups.me;
+                drop(groups);
+                g.members.iter().filter(|x| Some(x.identity) != me).for_each(|x| self.suggest_member(x));
                 true
             } else {
                 if groups.secondary.as_ref().is_some_and(|g| g.id == m.group_id) {
@@ -419,13 +527,30 @@ impl Units {
             match g.find(identity(&m.member)) {
                 Ok(i) => {
                     let gone = g.members.remove(i);
-                    primary.then_some(gone.name)
+                    primary.then_some(gone)
                 }
                 Err(_) => None,
             }
         };
-        if let Some(name) = removed {
-            self.fire("Group_Remove", vec![EventArg::Str(name), EventArg::Int(m.reason.into())]);
+        if let Some(gone) = removed {
+            self.suggest_member(&gone);
+            self.fire("Group_Remove", vec![EventArg::Str(gone.name), EventArg::Int(m.reason.into())]);
+        }
+    }
+
+    /// Suggests a member the player is no longer grouped with as a friend, if it is of the player's realm
+    /// ([`crate::friend_suggestion`]).
+    fn suggest_member(&self, m: &Member) {
+        let (realm_id, character_id) = m.identity;
+        if self.player_character().is_some_and(|(realm, _)| realm == realm_id) {
+            self.suggest_friend(crate::friend_suggestion::Suggestion {
+                character: ItemCharacterIdentity { realm_id, character_id },
+                name: m.name.clone(),
+                class_id: m.class_id,
+                path_id: m.path,
+                level: m.level,
+                ..Default::default()
+            });
         }
     }
 
@@ -482,12 +607,14 @@ impl Units {
 
     /// 0x044C (`FUN_140603970`), primary group only: (re)starts the ready-check timer for `GameFormula` row 1128
     /// `dataint0` ms (60000 without the row) and fires `Group_ReadyCheck(nMemberIdx, strMessage)`, the index being
-    /// the initiator's 1-based position in the member list (`FUN_140605420` + 1, so 0 for a non-member).
+    /// the initiator's place as `GetGroupMember` counts them (`FUN_140605420` + 1, so 0 for a non-member).
     pub(crate) fn group_ready_check_started(&self, m: &GroupReadyCheckStarted) {
         let index = {
             let mut groups = self.groups.borrow_mut();
-            let Some(g) = groups.primary.as_ref().filter(|g| g.id == m.group_id) else { return };
-            let index = g.find(identity(&m.initiator)).map_or(0, |i| i as i64 + 1);
+            if groups.primary.as_ref().is_none_or(|g| g.id != m.group_id) {
+                return;
+            }
+            let index = groups.primary_index(identity(&m.initiator)).map_or(0, |n| n + 1);
             let ms = self.formulas().int(READY_CHECK_FORMULA, 0, READY_CHECK_FALLBACK_MS);
             groups.ready_check = Some((self.clock(), ms));
             index
@@ -572,11 +699,7 @@ impl Units {
             let mut groups = self.groups.borrow_mut();
             groups.request = Some(Request { group_id: m.group_id, name: name.clone(), is_join_request: false });
             let who = (m.referrer.realm_id, m.referrer.character_id);
-            groups.primary.as_ref().map_or(-1, |g| {
-                (0..g.members.len() as i64)
-                    .find(|&n| member_at(g, groups.me, n).is_some_and(|(_, mem, _)| mem.identity == who))
-                    .unwrap_or(-1)
-            })
+            groups.primary_index(who).unwrap_or(-1)
         };
         self.fire("Group_Referral", vec![EventArg::Int(index), EventArg::Str(name)]);
     }
@@ -592,9 +715,8 @@ impl Units {
         self.fire("Group_Request_Result", args);
     }
 
-    /// 0x0466 (`FUN_140603380` -> `FUN_140607490`) on the member in the group the id names: its level, path and
-    /// phase masks (`member + 0xEC` / `+0xF0`), and the throttled `Group_Updated`. **PROVISIONAL**: the effective
-    /// level and the stats are not kept here.
+    /// 0x0466 (`FUN_140603380` -> `FUN_140607490`) on the member in the group the id names: its levels, path, vitals and
+    /// phase masks (`member + 0xEC` / `+0xF0`), and the throttled `Group_Updated`.
     pub(crate) fn group_member_stats(&self, m: &GroupMemberStats) {
         let mut groups = self.groups.borrow_mut();
         let Some((g, primary)) = groups.by_id(m.group_id) else { return };
@@ -602,6 +724,8 @@ impl Units {
         let x = &mut g.members[i];
         x.level = m.level.into();
         x.path = m.path.into();
+        x.effective_level = m.effective_level.into();
+        x.vitals = Vitals::from_wire(m);
         x.phases = (m.phases_occupied, m.phases_visible);
         self.group_updated(primary);
     }
@@ -630,7 +754,7 @@ impl Units {
 
     /// `FUN_140604e20(mgr, who, result)`: `Group_Operation_Result(strName, eResult)` with the name of the primary
     /// group's member `who`; nothing when it is not a member.
-    fn group_operation_result(&self, who: Identity, result: u32) {
+    pub(crate) fn group_operation_result(&self, who: Identity, result: u32) {
         let name = self.groups.borrow().primary.as_ref().and_then(|g| g.member(who)).map(|m| m.name.clone());
         if let Some(name) = name {
             self.fire("Group_Operation_Result", vec![EventArg::Str(name), EventArg::Int(result.into())]);
@@ -641,7 +765,7 @@ impl Units {
 /// `GroupLib.Result` 10 (ExpiredInvitee): 0x041D drops the invite, 0x0456 the request.
 const RESULT_EXPIRED_INVITEE: u8 = 10;
 /// `GroupLib.ActionResult` 23 (MentoringNotAllowed) and 29 (MentoringNoAction), which the client raises itself.
-const ACTION_MENTORING_NOT_ALLOWED: u32 = 23;
+pub(crate) const ACTION_MENTORING_NOT_ALLOWED: u32 = 23;
 const ACTION_MENTORING_NO_ACTION: u32 = 29;
 
 /// `GroupLib` (preloaded, `FUN_140744d60`). Natives not built here raise the catalogue's errors.
@@ -649,7 +773,7 @@ const ACTION_MENTORING_NO_ACTION: u32 = 29;
 pub struct GroupLib;
 
 /// `member + 0x08`'s bits as `FUN_1406054d0` names them (`PTR_DAT_140c39100`, 15 names, bit 0 named "").
-const MEMBER_FLAG_NAMES: [&str; 15] = [
+pub(crate) const MEMBER_FLAG_NAMES: [&str; 15] = [
     "",
     "bCanInvite",
     "bCanKick",
@@ -688,49 +812,75 @@ pub(crate) fn member_at(g: &Group, me: Option<Identity>, n: i64) -> Option<(&Gro
 
 /// The table `FUN_1406054d0` builds for member `m`, shown at 0-based position `n`.
 ///
-/// PROVISIONAL: the client reads the live unit's level and vitals when it knows the member's unit
-/// (`FUN_1403d9500` by character identity) and the member record's `+0x78..+0xf8` otherwise; this store keeps
-/// neither, so those are the record's level and 0. The race and class names (`Race.tbl` / `Class.tbl` text by
-/// the member's sex at `+0x74`) are empty, the marker id 0, and the mentoring fields (`+0x110..+0x128`) empty.
-fn member_table(lua: &Lua, g: &Group, m: &Member, n: i64) -> mlua::Result<Table> {
+/// The levels and the vitals are the live unit's when the client knows the member's unit (`FUN_1403d9500` by character
+/// identity), else what 0x0466 said last (`+0x78..+0xf8`); `nMarkerId` is the mark on the member's unit, `tMentoredBy` the
+/// indices of its mentors.
+///
+/// PROVISIONAL: the race and class names are the male or only form, since nothing known writes the member's sex
+/// (`+0x74`); `nMenteeIdx` is taken to be 0 without a mentee, as the decompilation loses it.
+fn member_table(lua: &Lua, g: &Group, me: Option<Identity>, m: &Member, n: i64) -> mlua::Result<Table> {
+    let u = units(lua);
+    let u = u.as_deref();
+    let unit = u.and_then(|u| u.unit_of_character(m.identity).and_then(|id| u.get(id).map(|s| (id, s))));
+    let (level, effective, vitals) = match &unit {
+        Some((_, s)) => (s.level, s.scaled_level, Vitals::of_unit(s)),
+        None => (m.level, m.effective_level, m.vitals),
+    };
+    let marker = unit.as_ref().and_then(|(id, _)| g.marks.iter().find(|(_, marked)| marked == id)).map_or(0, |x| x.0);
+    // A member's 1-based place, 0 for none.
+    let index = |who: Identity| {
+        let count = g.members.len() as i64;
+        (0..count).find(|&n| member_at(g, me, n).is_some_and(|(_, m, _)| m.identity == who)).map_or(0, |n| n + 1)
+    };
+    let race = u.and_then(|u| u.race_names.get(&m.race).and_then(|r| u.ui_texts.get(&r.name).cloned()));
+    let class = u.and_then(|u| u.class_name(m.class_id, 0));
     let t = lua.create_table()?;
     t.set("nMemberIdx", n + 1)?;
     t.set("nOrder", m.order + 1)?;
     t.set("eRaceId", m.race)?;
     t.set("eClassId", m.class_id)?;
     t.set("strCharacterName", m.name.as_str())?;
-    t.set("strRaceName", "")?;
-    t.set("strClassName", "")?;
+    t.set("strRaceName", race.unwrap_or_default())?;
+    t.set("strClassName", class.unwrap_or_default())?;
     t.set("ePathType", m.path)?;
     t.set("bIsLeader", m.identity == g.leader)?;
     t.set("bIsOnline", m.flags & 0x8 == 0)?;
-    t.set("nLevel", m.level)?;
-    t.set("nEffectiveLevel", 0)?;
-    for key in [
-        "nHealth",
-        "nHealthMax",
-        "nShield",
-        "nShieldMax",
-        "nInterruptArmor",
-        "nInterruptArmorMax",
-        "nAbsorption",
-        "nAbsorptionMax",
-        "nMana",
-        "nManaMax",
-        "nMarkerId",
-        "nHealingAbsorb",
-        "nHealingAbsorbMax",
-        "nMenteeIdx",
+    t.set("nLevel", level)?;
+    t.set("nEffectiveLevel", effective)?;
+    for (key, value) in [
+        ("nHealth", vitals.health),
+        ("nHealthMax", vitals.health_max),
+        ("nShield", vitals.shield),
+        ("nShieldMax", vitals.shield_max),
+        ("nInterruptArmor", vitals.interrupt_armor),
+        ("nInterruptArmorMax", vitals.interrupt_armor_max),
+        ("nAbsorption", vitals.absorption),
+        ("nAbsorptionMax", vitals.absorption_max),
+        ("nMana", vitals.mana),
+        ("nManaMax", vitals.mana_max),
+        ("nHealingAbsorb", vitals.healing_absorb),
+        ("nHealingAbsorbMax", vitals.healing_absorb_max),
+        ("nMarkerId", marker.into()),
+        ("nMenteeIdx", m.mentee.map_or(0, index)),
     ] {
-        t.set(key, 0)?;
+        t.set(key, value)?;
     }
-    t.set("bIsMentoring", false)?;
-    t.set("bIsMentored", false)?;
-    t.set("tMentoredBy", lua.create_table()?)?;
+    t.set("bIsMentoring", m.mentee.is_some())?;
+    t.set("bIsMentored", !m.mentors.is_empty())?;
+    t.set("tMentoredBy", lua.create_sequence_from(m.mentors.iter().map(|&w| index(w)))?)?;
     for (bit, name) in MEMBER_FLAG_NAMES.iter().enumerate() {
         t.set(*name, m.flags & (1 << bit) != 0)?;
     }
     Ok(t)
+}
+
+/// [`member_table`] of a member of the primary group by its identity, nil for anyone else.
+pub(crate) fn member_value(lua: &Lua, who: Identity) -> mlua::Result<Value> {
+    let Some(u) = units(lua) else { return Ok(Value::Nil) };
+    let groups = u.groups();
+    let place = groups.primary_index(who).and_then(|n| member_at(groups.primary.as_ref()?, groups.me, n));
+    let Some((g, m, n)) = place else { return Ok(Value::Nil) };
+    member_table(lua, g, groups.me, m, n).map(Value::Table)
 }
 
 /// A loot rule argument as `FUN_140743ff0` reads it: a number, or a string that converts to one (`FUN_14005ac80`),
@@ -769,25 +919,115 @@ fn target_member(u: &Units, idx: i64) -> Option<(u64, Member)> {
     Some((g.id, m.clone()))
 }
 
-/// `FUN_140601d20(mgr, nMemberIdx - 1, bOn, mask)`: the member's flags with `mask` set or cleared, sent as 0x0408
-/// with the changed bits; nothing is sent (false) without a primary group or the member. It is sent (true) even when
-/// no bit changes, with a changed mask of 0: `FUN_140601d20` has no such check
-/// (`spec/protocol/0x0408-GroupSetMemberFlags.md`). `bOn` is anything but nil and false. For `bReady` (0x800) the
-/// new flags also get `bHasSetReady` (0x4000), as `SetReady` sends them.
-///
-/// PROVISIONAL: the 0x4000 rule is in `FUN_140601d20` by the reading this was built from; no `GroupLib` native
-/// passes 0x800 (only `/psetready`).
-fn set_member_flag(lua: &Lua, idx: &Value, on: &Value, mask: u32) -> bool {
-    let Some(u) = units(lua) else { return false };
-    let Some((group_id, m)) = target_member(&u, index_arg(idx)) else { return false };
-    let mut flags = if truthy(on) { m.flags | mask } else { m.flags & !mask };
-    if mask == FLAG_READY {
-        flags |= FLAG_HAS_SET_READY;
+/// The requests on the primary group that both `GroupLib` and the slash commands ([`crate::slash`]) make. Members are
+/// named by their 1-based Lua index, 0 for nobody.
+impl Units {
+    /// 0x0416, unless the name is empty.
+    pub(crate) fn group_invite(&self, name: &str, realm: &str) {
+        if !name.is_empty() {
+            self.push_request(ClientRequest::GroupInvite(GroupInvite { name: name.into(), realm: realm.into() }));
+        }
     }
-    let changed = flags ^ m.flags;
-    let target = wire_identity(m.identity);
-    u.push_request(ClientRequest::GroupSetMemberFlags(GroupSetMemberFlags { group_id, target, flags, changed }));
-    true
+
+    /// 0x0422, unless the name is empty.
+    pub(crate) fn group_join(&self, name: &str, realm: &str) {
+        if !name.is_empty() {
+            self.push_request(ClientRequest::GroupJoinRequest(GroupJoinRequest { name: name.into(), realm: realm.into() }));
+        }
+    }
+
+    /// `FUN_140605380`: the index of the primary group's member of that name (`FUN_14018e2c0`), 0 for none.
+    pub(crate) fn group_member_named(&self, name: &str) -> i64 {
+        let groups = self.groups();
+        let Some(g) = groups.primary.as_ref() else { return 0 };
+        let name = crate::chat_text::fold(name);
+        let is_named = |n: &i64| {
+            member_at(g, groups.me, *n).is_some_and(|(_, m, _)| crate::chat_text::fold(&m.name) == name)
+        };
+        (0..g.members.len() as i64).find(is_named).map_or(0, |n| n + 1)
+    }
+
+    /// `FUN_140601ad0`: 0x0428 for a member that is not the player.
+    pub(crate) fn group_kick(&self, idx: i64) {
+        let me = self.groups().me;
+        if let Some((group_id, m)) = target_member(self, idx).filter(|(_, m)| Some(m.identity) != me) {
+            let target = wire_identity(m.identity);
+            self.push_request(ClientRequest::GroupKick(GroupKick { group_id, target }));
+        }
+    }
+
+    /// `FUN_140601b80`: 0x0446.
+    pub(crate) fn group_promote(&self, idx: i64) {
+        if let Some((group_id, m)) = target_member(self, idx) {
+            let target = wire_identity(m.identity);
+            self.push_request(ClientRequest::GroupPromote(GroupPromote { group_id, target }));
+        }
+    }
+
+    /// 0x042B.
+    pub(crate) fn group_leave(&self, disband: bool) {
+        let group_id = self.groups().primary.as_ref().map(|g| g.id);
+        if let Some(group_id) = group_id {
+            self.push_request(ClientRequest::GroupLeave(GroupLeave { group_id, disband }));
+        }
+    }
+
+    /// `FUN_140601d20`: the member's flags with `mask` set or cleared, sent as 0x0408 with the changed bits; nothing is
+    /// sent (false) without a primary group or the member. It is sent (true) even when no bit changes, with a changed
+    /// mask of 0: `FUN_140601d20` has no such check (`spec/protocol/0x0408-GroupSetMemberFlags.md`). For `bReady` (0x800)
+    /// the new flags also get `bHasSetReady` (0x4000).
+    pub(crate) fn set_group_member_flag(&self, idx: i64, on: bool, mask: u32) -> bool {
+        let Some((group_id, m)) = target_member(self, idx) else { return false };
+        let mut flags = if on { m.flags | mask } else { m.flags & !mask };
+        if mask == FLAG_READY {
+            flags |= FLAG_HAS_SET_READY;
+        }
+        let changed = flags ^ m.flags;
+        let target = wire_identity(m.identity);
+        self.push_request(ClientRequest::GroupSetMemberFlags(GroupSetMemberFlags { group_id, target, flags, changed }));
+        true
+    }
+
+    /// `bReady` of the player's own row (`group + 0x68`), as `GroupLib.SetReady` (0x1407432c0) and `/psetready`
+    /// (`FUN_14063c240`) send it.
+    pub(crate) fn group_set_ready(&self, ready: bool) -> bool {
+        self.set_group_member_flag(1, ready, FLAG_READY)
+    }
+
+    /// `FUN_140602020`: 0x044A with a primary group, a message that passes the text check for type 11
+    /// (`FUN_1403e1170`), and no ready-check timer running (`mgr + 0x70`); whether sent.
+    pub(crate) fn group_ready_check(&self, lua: &Lua, message: &str) -> bool {
+        let group_id = {
+            let groups = self.groups();
+            groups.primary.as_ref().map(|g| g.id).filter(|_| groups.ready_check.is_none())
+        };
+        let Some(group_id) = group_id.filter(|_| crate::user_text::is_valid_text(lua, message, 11)) else {
+            return false;
+        };
+        let message = message.into();
+        self.push_request(ClientRequest::GroupReadyCheckStart(GroupReadyCheckStart { group_id, message }));
+        true
+    }
+
+    /// 0x0406 with the primary group's flags and the raid's.
+    pub(crate) fn group_convert_to_raid(&self) {
+        let primary = self.groups().primary.as_ref().map(|g| (g.id, g.flags | FLAG_RAID));
+        if let Some((group_id, flags)) = primary {
+            self.push_request(ClientRequest::GroupSetFlags(GroupSetFlags { group_id, flags }));
+        }
+    }
+
+    /// 0x0411 when [`can_goto_group_instance`].
+    pub(crate) fn goto_group_instance(&self) {
+        if let Some(group_id) = can_goto_group_instance(self) {
+            self.push_request(ClientRequest::GroupGotoInstance(GroupGotoInstance { group_id }));
+        }
+    }
+}
+
+/// [`Units::set_group_member_flag`] by Lua arguments; `bOn` is anything but nil and false.
+fn set_member_flag(lua: &Lua, idx: &Value, on: &Value, mask: u32) -> bool {
+    units(lua).is_some_and(|u| u.set_group_member_flag(index_arg(idx), truthy(on), mask))
 }
 
 /// Member flag 0x800 `bReady` and 0x4000 `bHasSetReady`.
@@ -867,13 +1107,13 @@ fn invite_row(lua: &Lua, u: &Units, inv: &Invite, n: usize) -> mlua::Result<Opti
 }
 
 /// `FUN_1406019a0` (accept, with the role mask) / `FUN_140601a50` (decline): false without an invite (group id 0);
-/// else 0x041A, `HideInstanceGameModeDialog` and `Group_AcceptInvite`, or `Group_DeclineInvite`, and the invite is
+/// else 0x041A, `HideInstanceGameModeDialog(true)` and `Group_AcceptInvite`, or `Group_DeclineInvite`, and the invite is
 /// forgotten (`FUN_1406070a0`).
-fn answer_invite(u: &Units, accept: bool, roles: u32) -> bool {
+pub(crate) fn answer_invite(u: &Units, accept: bool, roles: u32) -> bool {
     let Some(group_id) = u.groups().invite.as_ref().map(|i| i.group_id).filter(|&id| id != 0) else { return false };
     u.push_request(ClientRequest::GroupInviteResponse(GroupInviteResponse { group_id, accept, roles }));
     if accept {
-        u.fire("HideInstanceGameModeDialog", Vec::new());
+        u.fire("HideInstanceGameModeDialog", vec![EventArg::Bool(true)]);
         u.fire("Group_AcceptInvite", Vec::new());
     } else {
         u.fire("Group_DeclineInvite", Vec::new());
@@ -975,28 +1215,37 @@ fn visibility_table(lua: &Lua, u: &Units, m: &Member) -> mlua::Result<Table> {
 ///
 /// PROVISIONAL: `tMemberInfo` is `GetGroupMember`'s table for the member's position in the client's member order
 /// (`FUN_1406054d0`); which index the client passes there was not re-read.
-fn mentoring_list(lua: &Lua, u: &Units) -> mlua::Result<Option<Table>> {
+pub(crate) fn mentoring_list(lua: &Lua, u: &Units) -> mlua::Result<Option<Table>> {
+    let candidates = u.mentoring_candidates();
+    if candidates.is_empty() {
+        return Ok(None);
+    }
     let groups = u.groups();
-    let Some(g) = groups.primary.as_ref().filter(|g| !g.members.is_empty()) else { return Ok(None) };
-    let Some(me) = groups.me else { return Ok(None) };
-    let Ok(own) = g.find(me) else { return Ok(None) };
-    let own_level = g.members[own].level;
     let list = lua.create_table()?;
-    let mut count = 0;
-    for (slot, m) in g.members.iter().enumerate() {
-        if slot == own || m.identity == me || m.level > own_level || m.mentee.is_some() || m.identity == (0, 0) {
-            continue;
-        }
-        let Some(unit) = u.unit_of_character(m.identity) else { continue };
-        // The member's position in the client's order: the player's row is 0, the rows before it move down one.
-        let n = if slot < own { slot as i64 + 1 } else { slot as i64 };
+    for (n, unit) in candidates {
+        let Some((g, m, n)) = groups.primary.as_ref().and_then(|g| member_at(g, groups.me, n)) else { continue };
         let row = lua.create_table()?;
         row.set("unitMentee", push_unit(lua, u, unit)?)?;
-        row.set("tMemberInfo", member_table(lua, g, m, n)?)?;
-        count += 1;
-        list.set(count, row)?;
+        row.set("tMemberInfo", member_table(lua, g, groups.me, m, n)?)?;
+        list.raw_push(row)?;
     }
-    Ok((count > 0).then_some(list))
+    Ok(Some(list))
+}
+
+impl Units {
+    /// The members [`mentoring_list`] lists: their 0-based place in [`member_at`]'s order and their unit.
+    pub(crate) fn mentoring_candidates(&self) -> Vec<(i64, u32)> {
+        let groups = self.groups();
+        let Some(g) = groups.primary.as_ref().filter(|g| !g.members.is_empty()) else { return Vec::new() };
+        let Some(me) = groups.me else { return Vec::new() };
+        let Some(own_level) = g.member(me).map(|m| m.level) else { return Vec::new() };
+        let candidate = |n: i64| {
+            let (_, m, _) = member_at(g, Some(me), n)?;
+            let taken = m.identity == me || m.level > own_level || m.mentee.is_some() || m.identity == (0, 0);
+            if taken { None } else { self.unit_of_character(m.identity).map(|unit| (n, unit)) }
+        };
+        (0..g.members.len() as i64).filter_map(candidate).collect()
+    }
 }
 
 /// Two members found by the member order rule: `InInstanceWithMember`'s comparison (`0x140744720`) of their
@@ -1091,7 +1340,7 @@ impl ApiModule for GroupLib {
             "GetGroupMember",
             lua.create_function(|lua, idx: f64| {
                 with_primary(lua, |g, me| match g.and_then(|g| member_at(g, me, idx as i64 - 1)) {
-                    Some((g, m, n)) => member_table(lua, g, m, n).map(mlua::Value::Table),
+                    Some((g, m, n)) => member_table(lua, g, me, m, n).map(mlua::Value::Table),
                     None => Ok(mlua::Value::Nil),
                 })
             })?,
@@ -1137,10 +1386,8 @@ impl ApiModule for GroupLib {
             "Invite",
             lua.create_function(|lua, (name, realm): (Option<mlua::LuaString>, Option<mlua::LuaString>)| {
                 let text = |s: Option<mlua::LuaString>| s.map(|s| s.to_string_lossy()).unwrap_or_default();
-                let (name, realm) = (text(name), text(realm));
-                if let (false, Some(u)) = (name.is_empty(), units(lua)) {
-                    let (name, realm) = (WString::from(name.as_str()), WString::from(realm.as_str()));
-                    u.push_request(ClientRequest::GroupInvite(GroupInvite { name, realm }));
+                if let Some(u) = units(lua) {
+                    u.group_invite(&text(name), &text(realm));
                 }
                 Ok(())
             })?,
@@ -1155,11 +1402,7 @@ impl ApiModule for GroupLib {
                 if idx == 0 {
                     return Ok(());
                 }
-                let me = u.groups().me;
-                if let Some((group_id, m)) = target_member(&u, idx).filter(|(_, m)| Some(m.identity) != me) {
-                    let target = wire_identity(m.identity);
-                    u.push_request(ClientRequest::GroupKick(GroupKick { group_id, target }));
-                }
+                u.group_kick(idx);
                 Ok(())
             })?,
         )?;
@@ -1173,10 +1416,7 @@ impl ApiModule for GroupLib {
                 if idx == 0 {
                     return Ok(());
                 }
-                if let Some((group_id, m)) = target_member(&u, idx) {
-                    let target = wire_identity(m.identity);
-                    u.push_request(ClientRequest::GroupPromote(GroupPromote { group_id, target }));
-                }
+                u.group_promote(idx);
                 Ok(())
             })?,
         )?;
@@ -1184,9 +1424,9 @@ impl ApiModule for GroupLib {
         t.set(
             "LeaveGroup",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                let Some(group_id) = u.groups().primary.as_ref().map(|g| g.id) else { return Ok(()) };
-                u.push_request(ClientRequest::GroupLeave(GroupLeave { group_id, disband: false }));
+                if let Some(u) = units(lua) {
+                    u.group_leave(false);
+                }
                 Ok(())
             })?,
         )?;
@@ -1199,9 +1439,8 @@ impl ApiModule for GroupLib {
             )?;
         }
         // 0x140742f20 -> FUN_1406050e0: `(unit)` -> 0x043E for the unit's character (`unit + 0x1a0`), unless it is the
-        // player or the member the player already mentors (own member `+0x110`). **PROVISIONAL**: the mentee is the
-        // one 0x0427 / 0x0405 gave (`mentor`); 0x0441's changes are not applied. A non-unit or unknown unit, or a
-        // unit with no character identity, sends nothing.
+        // player or the member the player already mentors (own member `+0x110`). A non-unit or unknown
+        // unit, or a unit with no character identity, sends nothing.
         t.set(
             "AcceptMentoring",
             lua.create_function(|lua, unit: Value| {
@@ -1327,9 +1566,9 @@ impl ApiModule for GroupLib {
         t.set(
             "DisbandGroup",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                let Some(group_id) = u.groups().primary.as_ref().map(|g| g.id) else { return Ok(()) };
-                u.push_request(ClientRequest::GroupLeave(GroupLeave { group_id, disband: true }));
+                if let Some(u) = units(lua) {
+                    u.group_leave(true);
+                }
                 Ok(())
             })?,
         )?;
@@ -1338,9 +1577,8 @@ impl ApiModule for GroupLib {
             "Join",
             lua.create_function(|lua, (name, realm): (Value, Value)| {
                 let (name, realm) = (text_arg(lua, name), text_arg(lua, realm));
-                if let (false, Some(u)) = (name.is_empty(), units(lua)) {
-                    let (name, realm) = (WString::from(name.as_str()), WString::from(realm.as_str()));
-                    u.push_request(ClientRequest::GroupJoinRequest(GroupJoinRequest { name, realm }));
+                if let Some(u) = units(lua) {
+                    u.group_join(&name, &realm);
                 }
                 Ok(())
             })?,
@@ -1365,48 +1603,24 @@ impl ApiModule for GroupLib {
         // changes; true when sent.
         t.set(
             "SetReady",
-            lua.create_function(|lua, on: Value| {
-                let Some(u) = units(lua) else { return Ok(false) };
-                let target = {
-                    let groups = u.groups();
-                    groups.primary.as_ref().and_then(|g| member_at(g, groups.me, 0).map(|(g, m, _)| (g.id, m.clone())))
-                };
-                let Some((group_id, m)) = target else { return Ok(false) };
-                let flags = if truthy(&on) { m.flags | FLAG_READY } else { m.flags & !FLAG_READY } | FLAG_HAS_SET_READY;
-                let target = wire_identity(m.identity);
-                let changed = flags ^ m.flags;
-                let m = GroupSetMemberFlags { group_id, target, flags, changed };
-                u.push_request(ClientRequest::GroupSetMemberFlags(m));
-                Ok(true)
-            })?,
+            lua.create_function(|lua, on: Value| Ok(units(lua).is_some_and(|u| u.group_set_ready(truthy(&on)))))?,
         )?;
         // 0x140743c20 -> FUN_140602020: `(strMessage)` -> 0x044A with a primary group, a message that passes the
         // text check for type 11 (`FUN_1403e1170`), and no ready-check timer running (`mgr + 0x70`); whether sent.
         t.set(
             "ReadyCheck",
             lua.create_function(|lua, message: Value| {
-                let Some(u) = units(lua) else { return Ok(false) };
                 let message = text_arg(lua, message);
-                let group_id = {
-                    let groups = u.groups();
-                    groups.primary.as_ref().map(|g| g.id).filter(|_| groups.ready_check.is_none())
-                };
-                let Some(group_id) = group_id.filter(|_| crate::user_text::is_valid_text(lua, &message, 11)) else {
-                    return Ok(false);
-                };
-                let message = WString::from(message.as_str());
-                u.push_request(ClientRequest::GroupReadyCheckStart(GroupReadyCheckStart { group_id, message }));
-                Ok(true)
+                Ok(units(lua).is_some_and(|u| u.group_ready_check(lua, &message)))
             })?,
         )?;
         // 0x140743d70: 0x0406 with the primary group's flags | 0x2.
         t.set(
             "ConvertToRaid",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                let primary = u.groups().primary.as_ref().map(|g| (g.id, g.flags));
-                let Some((group_id, flags)) = primary else { return Ok(()) };
-                u.push_request(ClientRequest::GroupSetFlags(GroupSetFlags { group_id, flags: flags | FLAG_RAID }));
+                if let Some(u) = units(lua) {
+                    u.group_convert_to_raid();
+                }
                 Ok(())
             })?,
         )?;
@@ -1475,9 +1689,8 @@ impl ApiModule for GroupLib {
         t.set(
             "GotoGroupInstance",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua) else { return Ok(()) };
-                if let Some(group_id) = can_goto_group_instance(&u) {
-                    u.push_request(ClientRequest::GroupGotoInstance(GroupGotoInstance { group_id }));
+                if let Some(u) = units(lua) {
+                    u.goto_group_instance();
                 }
                 Ok(())
             })?,

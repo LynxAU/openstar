@@ -478,6 +478,7 @@ impl UiRenderer {
                 TexRef::ZoneMap(picture) => match self.textures.get(&picture.art) {
                     Some(TexState::Ready(t)) => {
                         let hexes = self.zone_map.set(&self.device, &self.allocator, slot, picture)?;
+                        picture.ready.set();
                         // The source rect is in map pixels, whatever the art's size.
                         (t.set, t.view, MAP_SIZE, MAP_SIZE, Kind::ZoneMap(hexes))
                     }

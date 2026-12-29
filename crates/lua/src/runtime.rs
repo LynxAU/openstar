@@ -244,6 +244,11 @@ impl LuaRuntime {
         out
     }
 
+    /// The methods of the window classes (`Apollo.*`) that are not built ([`crate::window_catalog`]).
+    pub fn unbuilt_window_methods(&self) -> Result<Vec<crate::window_catalog::WindowMethod>> {
+        Ok(crate::window_catalog::unbuilt(&self.lua)?)
+    }
+
     /// Evaluate a chunk and return its values (tests and a future debug
     /// console). Not attributed to any addon.
     pub fn eval(&self, chunk_name: &str, source: &str) -> Result<MultiValue> {
@@ -848,6 +853,9 @@ impl LuaRuntime {
     /// Attach the units addons can reach. `Unit` handles resolve against them from now on.
     pub fn attach_units(&mut self, units: Rc<crate::unit::Units>) {
         units.sync_console_variables(&self.host.cvars.borrow());
+        if let Some(items) = self.lua.app_data_ref::<Rc<crate::item::ItemData>>() {
+            units.set_item_tutorials(&items);
+        }
         self.lua.set_app_data(units);
     }
 
@@ -863,6 +871,9 @@ impl LuaRuntime {
 
     /// Attach the item tables and strings the `Game.ItemData` methods read.
     pub fn attach_items(&mut self, data: Rc<crate::item::ItemData>) {
+        if let Some(units) = self.units() {
+            units.set_item_tutorials(&data);
+        }
         self.lua.set_app_data(data);
     }
 
@@ -879,6 +890,8 @@ impl LuaRuntime {
     pub fn fire_unit_events(&self) -> usize {
         let Some(units) = self.units() else { return 0 };
         let fired = self.fire_queued(units.drain_ui_events());
+        units.chat_leaves_told();
+        crate::iccomm::run_calls(&self.lua);
         units.dialog_after_events();
         fired
     }

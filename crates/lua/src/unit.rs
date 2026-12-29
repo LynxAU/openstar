@@ -107,6 +107,10 @@ pub struct UnitState {
     pub class_id: u32,
     /// Sex (`unit + 0x34`): 0 male, 1 female, 2 neutral.
     pub sex: u32,
+    /// For a player, the `ItemDisplay` it shows in each `ItemSlot` (0x0262, 0x0905, 0x0933) and the changes to its face's bones (`unit +
+    /// 0xd28`, 0x0262 and 0x0931): what a costume window customizes ([`crate::customize`]).
+    pub displays: BTreeMap<u32, u32>,
+    pub face_bones: Vec<f32>,
     /// The active title (`unit + 0x168`, `CharacterTitle.tbl`), 0 for none.
     pub title: u32,
     /// The title's text (`unit + 0x170`), unset (nil) until a title is set on a named unit (`character_title`).
@@ -115,6 +119,8 @@ pub struct UnitState {
     pub guild_name: Option<String>,
     /// The guild's `GuildLib.GuildType_*` (`unit + 0x98`), 0 for none.
     pub guild_type: u32,
+    /// The ids of the guilds it is a member of, of those the server tells of (`unit + 0xa0`, 0x04D4).
+    pub guilds: Vec<u64>,
     /// Each property's base (`unit + 0x5c0 + id * 8`) as 0x0262's entries and 0x093A last set it
     /// (`unit_property`).
     pub prop_bases: HashMap<u32, f32>,
@@ -156,6 +162,10 @@ pub struct UnitState {
     pub forced_hidden: bool,
     /// In stealth (`unit + 0x54` above 1, 0x08F5, [`crate::unit_presence`]), or `unit_flags_80 & 0x10` of 0x0262.
     pub stealthed: bool,
+    /// Breath (`unit + 0x44`, stat 19), `None` until the server says.
+    pub breath: Option<f32>,
+    /// `unit + 0x24` from 0x0889 UnitDisplayFlags, `None` while it is the creature's `Creature2.flags`.
+    pub flags: Option<u32>,
 }
 
 /// One cause of a crowd-control state on a unit (the entry `FUN_14045d440` builds).
@@ -205,6 +215,11 @@ impl UnitState {
     pub(crate) fn told_sheathed(&mut self, sheathed: bool) {
         self.sheathed = Some(sheathed);
         self.sheathed_told = self.sheathed_told.wrapping_add(1);
+    }
+
+    /// The breath a unit can have (`CUnit` vtable `+0x60`).
+    pub fn max_breath(&self) -> f32 {
+        100.0
     }
 
     /// The `{ base, value }` pair of stat-maximum slot `stat`.
@@ -394,6 +409,8 @@ pub struct Units {
     vital_names: BTreeMap<u32, String>,
     /// The names each class gives its resource vitals, by class and vital ([`crate::unit_lib`]).
     pub(crate) class_vital_names: HashMap<u32, BTreeMap<u32, String>>,
+    /// `Creature2DisplayInfo.tbl`'s `(raceId, sex)` by `ID` ([`crate::unit_identity`]).
+    pub(crate) display_people: HashMap<u32, (u32, u32)>,
     /// `Class.tbl`'s `vitalEnumResource00..07` by class: the vital each class resource is.
     pub(crate) class_resources: HashMap<u32, [u32; crate::unit_lib::CLASS_RESOURCES]>,
     /// `Creature2.localizedTextIdName` of each creature, as text (empty when the row has none).
@@ -408,8 +425,11 @@ pub struct Units {
     pub(crate) level_up_unlocks: HashMap<u32, crate::level_up::LevelUpUnlockRow>,
     /// `LevelUpUnlockType.tbl` in row order (`level_up`), `None` when it is not loaded.
     pub(crate) level_up_unlock_types: Option<Vec<(u32, String)>>,
-    /// The level-up unlocks' viewed set (`DAT_140c659d8 + 0x60`) and this character's pending set (`+0x88`).
-    pub(crate) level_up_state: RefCell<crate::level_up::LevelUpState>,
+    /// The level-up unlocks' viewed set (`DAT_140c659d8 + 0x60`) and the pending sets by character (`+0x88`).
+    pub(crate) level_up_sets: RefCell<crate::seen_sets::SeenSets>,
+    /// Whether they changed since the host last saved them, and whether it has loaded them.
+    pub(crate) level_up_changed: Cell<bool>,
+    pub(crate) level_up_loaded: Cell<bool>,
     /// `GameLib.ReplayLevelUp`'s send limit (statics at `DAT_140dc4c28..`), made on its first use.
     pub(crate) level_up_replay_limit: Cell<Option<crate::reward_rotation::SendLimit>>,
     /// The C.R.E.D.D. exchange manager's send limit (`+0x16c`), shared by `GetCREDDHistory` and `CancelOrder`.
@@ -463,8 +483,6 @@ pub struct Units {
     pub(crate) duel: Cell<crate::duel::DuelState>,
     /// The local player's pets (`world + 0x6fa0`) and the pet bars' shortcuts (`pet`).
     pub(crate) pets: RefCell<crate::pet::PetState>,
-    /// The pending tutorials by character id (`tutorial`), a character without a popup so far left out.
-    pub(crate) pending_tutorials: RefCell<std::collections::BTreeMap<u64, std::collections::BTreeSet<u32>>>,
     /// `tutorial.visibilityFlags` as the console variables last had it ([`Units::sync_console_variables`]).
     pub(crate) tutorial_visibility: Cell<u32>,
     /// Whether the tutorials' sets changed since the host last saved them.
@@ -480,8 +498,9 @@ pub struct Units {
     pub(crate) context_sounds: RefCell<Vec<crate::sound::SoundRequest>>,
     /// Whether the host plays voices and tells when one is over ([`Units::set_voices`]).
     pub(crate) voices: Cell<bool>,
-    /// The tutorial manager's viewed set (`DAT_140c658d8 + 0x20`, `tutorial`).
-    pub(crate) viewed_tutorials: RefCell<std::collections::BTreeSet<u32>>,
+    /// The tutorial manager's viewed set (`DAT_140c658d8 + 0x20`, `tutorial`) and the pending tutorials by character id, a
+    /// character without a popup so far left out.
+    pub(crate) tutorial_sets: RefCell<crate::seen_sets::SeenSets>,
     /// The loot manager (`world + 0x7d90`): drops and the roll set (`loot`).
     pub(crate) loot: RefCell<crate::loot::LootManager>,
     /// `world + 0x66e0`: there is loot to vacuum (`loot`).
@@ -489,6 +508,8 @@ pub struct Units {
     /// Whether the host says when a loot's owner bursts, and the tables of the drops' looks (`loot`).
     pub(crate) loot_waits: Cell<bool>,
     pub(crate) loot_tables: RefCell<openstar_rules::LootTables>,
+    /// The items a new one of which can raise a tutorial.
+    pub(crate) item_tutorials: RefCell<HashMap<u32, crate::item::ItemTutorials>>,
     /// The exit manager (`game_exit`).
     pub(crate) game_exit: crate::game_exit::ExitManager,
     /// The customer survey manager (`customer_survey`).
@@ -496,6 +517,8 @@ pub struct Units {
     /// The local player's alternate (focus) target, `world + 0x6400`: what `Unit:SetAlternateTarget` sets and
     /// `Unit:GetAlternateTarget` reads (0: none).
     pub(crate) alternate_target: std::cell::Cell<u32>,
+    /// What a command puts on the clipboard, until the host takes it ([`Units::take_clipboard`]).
+    pub(crate) clipboard: RefCell<Option<String>>,
     /// The unit under the mouse, `world + 0x64c4` (0: none; `targeting`).
     pub(crate) mouse_over: std::cell::Cell<u32>,
     /// The one `MouseOverUnitChanged` last told of (`world + 0x64c8`).
@@ -528,6 +551,11 @@ pub struct Units {
     pub(crate) store: crate::storefront::StoreCell,
     /// The store's catalog header, from 0x0988 (`storefront`).
     pub(crate) store_catalog: RefCell<openstar_wire::StoreCatalogHeader>,
+    /// The store's offers and purchase history, from 0x098B and 0x098E, and its tables (`store_offers`).
+    pub(crate) store_offers: RefCell<crate::store_offers::Offers>,
+    pub(crate) store_tables: crate::store_offers::StoreTables,
+    /// 0x0770 was sent and 0x0970 has not answered it.
+    pub(crate) credd_redeeming: Cell<bool>,
     /// The store's window, its requests and the events its environment gets (`store_ui`).
     pub(crate) store_ui: crate::store_ui::StoreUi,
     /// The daily login counters (`daily_login`) and `DailyLoginReward.tbl`.
@@ -574,6 +602,18 @@ pub struct Units {
     pub(crate) taxi_unlocked: RefCell<std::collections::BTreeSet<u32>>,
     /// 0x01B4's explored hexes per map zone (`map_zone`).
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
+    /// The characters and realms the server was asked for (`name_lookup`).
+    pub(crate) name_lookups: RefCell<crate::name_lookup::NameLookups>,
+    /// `InitiatePTRCharacterCopy`'s send limit, once set up (`DAT_140dc4c80`).
+    pub(crate) ptr_copy_limit: RefCell<Option<crate::reward_rotation::SendLimit>>,
+    /// `Spell4Tag.tbl`'s names by id (`ability_book`).
+    pub(crate) spell_tag_names: HashMap<u32, String>,
+    /// The last `/who` (`who`).
+    pub(crate) who_search: RefCell<crate::who::WhoSearch>,
+    /// The speech bubbles, the countdown and the story panels' table (`speech`).
+    pub(crate) speech: RefCell<crate::speech::Speech>,
+    /// The tracked things, hex groups and generic map nodes (`map_overlay`).
+    pub(crate) map_overlays: RefCell<crate::map_overlay::MapOverlays>,
     /// The generic unlock manager (`DAT_140c65910`, `generic_unlock`).
     pub(crate) generic_unlocks: RefCell<crate::generic_unlock::GenericUnlocks>,
     /// `Class.tbl` name text ids by `ID` (`player_info`).
@@ -584,6 +624,9 @@ pub struct Units {
     pub(crate) path_episodes: RefCell<crate::path_episode::Episodes>,
     /// The soldier holdouts' statuses and the active set (`soldier_event`).
     pub(crate) soldier_events: RefCell<crate::soldier_event::SoldierEvents>,
+    /// The Explorer's power maps and clues (`crate::path_explorer`), and the Scientist's experiment.
+    pub(crate) explorer: RefCell<crate::path_explorer::ExplorerState>,
+    pub(crate) experiment: RefCell<crate::path_scientist::Experiment>,
     /// The Settler hubs' avenue totals and the infrastructures' states (`settler_hub`).
     pub(crate) settler: RefCell<crate::settler_hub::SettlerState>,
     /// `Quest2.tbl`, `QuestObjective.tbl`, `Episode.tbl` and `EpisodeQuest.tbl` (`quest_log`).
@@ -600,6 +643,8 @@ pub struct Units {
     pub(crate) active_public_events: RefCell<std::collections::BTreeSet<u32>>,
     /// `PublicEvent.tbl` ids and their live events' flag 0x8 (`crate::public_event`).
     pub(crate) public_event_tables: crate::public_event::PublicEventTables,
+    /// `LuaEvent.tbl` (`crate::server_event`).
+    pub(crate) lua_events: crate::server_event::LuaEvents,
     /// `LiveEvent.tbl` (`crate::live_event`).
     pub(crate) live_event_tables: crate::live_event::LiveEventTables,
     /// The public event votes in arrival order (`DAT_140c65980 + 0x30`, `crate::public_event`).
@@ -629,6 +674,10 @@ pub struct Units {
     pub(crate) costume_tables: crate::costume::CostumeTables,
     /// The guild list (`DAT_140c7de18`, `crate::guild`).
     pub(crate) guilds: RefCell<crate::guild::Guilds>,
+    /// The character names the guild logs wait for (`crate::guild_roster`).
+    pub(crate) guild_names: RefCell<crate::guild_roster::GuildNames>,
+    /// The addon communication channels (`crate::iccomm`).
+    pub(crate) iccomm: RefCell<crate::iccomm::IcComms>,
     /// 0x010E's owned residence and privacy flags (`crate::housing`).
     pub(crate) housing_basics: Cell<crate::housing::HousingBasics>,
     /// The housing neighbors from 0x0507 / 0x0519 (`DAT_140c659f0 + 0x1f0`, `crate::housing`).
@@ -641,6 +690,12 @@ pub struct Units {
     pub(crate) housing_vendor_list: RefCell<Vec<u32>>,
     /// `ColorShift.tbl` and the housing decor and plug tables (`crate::housing`).
     pub(crate) housing_tables: crate::housing::HousingTables,
+    /// The place in `housing_tables.decor` of each `HousingDecorInfo.tbl` id.
+    pub(crate) housing_decor_rows: HashMap<u32, usize>,
+    /// The listed residences with their plots and decor (`DAT_140c7dfb0`), and the edit state (`crate::residence`).
+    pub(crate) residences: RefCell<crate::residence::Residences>,
+    /// The realm and id of the character the world is entered with ([`Units::set_own_character`]).
+    pub(crate) own_character: Cell<(u16, u64)>,
     /// `RewardTrack.tbl` types and `RewardTrackRewards.tbl` ids (`crate::reward_track`).
     pub(crate) reward_track_tables: crate::reward_track::RewardTrackTables,
     /// The reward tracks and the active one per type (`DAT_140c65a38`, `crate::reward_track`).
@@ -681,7 +736,7 @@ pub struct Units {
     pub(crate) class_innates: HashMap<u32, crate::innate::ClassInnate>,
     /// The innate record's current index (`world + 0x6d90` `+0x30`), [`crate::innate::UNSELECTED`] until 0x019F.
     pub(crate) innate_index: Cell<usize>,
-    /// The world's built-in shortcuts (`GCBar`, `DAT_140c89d80`), which outlive the player's records (`gc_bar`).
+    /// The world's built-in shortcuts (`GCBar`, `DAT_140c89d80`), made with the world (`gc_bar`).
     pub(crate) gc_bar: RefCell<crate::gc_bar::GcBar>,
     pub(crate) mounts: crate::collectibles::MountData,
     /// `UnitVehicle.tbl` and the riders' postures, and the wish to get off one ([`crate::vehicle`]).
@@ -727,9 +782,13 @@ pub struct Units {
     pub(crate) hit_radii: RefCell<HashMap<u32, f32>>,
     /// Where the dialog's NPC has its speech bubble's point on the screen (`crate::world_window`).
     pub(crate) overhead_anchor: Cell<(u32, [f32; 2])>,
+    /// The world's camera of the last frame (`world + 0x71a0`, `crate::world_window`).
+    pub(crate) camera: Cell<Option<crate::world_window::ScreenCamera>>,
     /// `ClientSideInteraction.tbl` and the world's interaction (`world + 0x7188`, `crate::csi`).
     pub(crate) csi_tables: crate::csi::CsiTables,
     pub(crate) csi: RefCell<crate::csi::CsiState>,
+    /// What [`crate::unit_extras`] has the tables and state of.
+    pub(crate) extras: crate::unit_extras::UnitExtras,
 }
 
 /// A message a Lua call asks the client to send to the server.
@@ -764,6 +823,20 @@ pub enum ClientRequest {
     PlayerPreference(openstar_wire::SetPlayerPreferenceOption),
     /// 0x082D, as the store's environment is built and from its `StorefrontLib.RequestCatalog` (`FUN_1404eae10`).
     StorefrontCatalog(openstar_wire::StorefrontCatalogRequest),
+    /// 0x082A, from the store's `StorefrontLib.PurchaseOffer` (`FUN_140450720`).
+    StorefrontPurchase(openstar_wire::StorefrontPurchaseOffer),
+    /// 0x0828, from the same for somebody else (`FUN_1404507e0`).
+    StorefrontGift(Box<openstar_wire::StorefrontGiftOffer>),
+    /// 0x0839, from the store's `AccountItemLib.TakeAccountItem` (`FUN_140006d00`).
+    TakeAccountItem(openstar_wire::TakeAccountItem),
+    /// 0x0233, from the store's `AccountItemLib.ClaimPendingItemGroup` (`FUN_140006ba0`).
+    ClaimPendingItemGroup(openstar_wire::ClaimPendingItemGroup),
+    /// 0x03F1, from the store's `AccountItemLib.GiftPendingItemGroupToAccount` (`FUN_140006e50`).
+    GiftPendingToAccount(openstar_wire::GiftPendingItemGroupToAccount),
+    /// 0x03F2, from the store's `AccountItemLib.GiftPendingItemGroupToCharacter` (`FUN_140006d60`).
+    GiftPendingToCharacter(openstar_wire::GiftPendingItemGroupToCharacter),
+    /// 0x0770, from the store's `AccountItemLib.RedeemCREDD` (`FUN_140006f80`).
+    RedeemCredd(openstar_wire::RedeemCREDD),
     /// 0x082E, from the store's `StorefrontLib.RequestHistory` (`FUN_1404f1d50`).
     StorefrontHistory(openstar_wire::StorefrontHistoryRequest),
     /// 0x0170, from `GameLib.SetIgnoreDuelRequests` (`FUN_140701290`).
@@ -805,6 +878,23 @@ pub enum ClientRequest {
     SetTradeMoney(openstar_wire::P2PTradeSetMoney),
     /// 0x0190, from `P2PTrading.UnCommit` (`FUN_14074b160`) and the trade window's commit (`FUN_1403a6e00`).
     CommitTrade(openstar_wire::P2PTradeCommitToggle),
+    /// 0x033F, from `Game.CustomerSurvey:SendResult` (`FUN_14073d730` -> `FUN_1404b41c0`).
+    CustomerSurveySendResult(openstar_wire::CustomerSurveySendResult),
+    /// 0x06D1, from the `SubmitSupportTicket` confirm button (`FUN_14051d2e0`).
+    SubmitSupportTicket(Box<openstar_wire::SubmitSupportTicket>),
+    /// 0x0094, from `Game.ItemAuction:Cancel` (`FUN_1406a20c0`).
+    CancelItemAuction(openstar_wire::CancelItemAuction),
+    /// 0x055E, from the `MarketplaceAuctionBuySubmit` confirm button (`FUN_1406a0740`).
+    PlaceItemAuctionBid(openstar_wire::PlaceItemAuctionBid),
+    /// 0x06DC, from the `MarketplaceAuctionSellSubmit` confirm button (`FUN_140519a00`).
+    PostItemAuction(openstar_wire::PostItemAuction),
+    /// 0x06DA, from the `MarketplaceCommoditiesSubmit` confirm button (`FUN_1406a0570`).
+    PostCommodityOrder(openstar_wire::PostCommodityOrder),
+    /// 0x0265 and 0x026B, from the `CREDDExchangeSubmit` confirm button (`FUN_1405194b0`).
+    PostCreddBuyOrder(openstar_wire::PostCREDDBuyOrder),
+    PostCreddSellOrder(openstar_wire::PostCREDDSellOrder),
+    /// 0x00C2, from the `CastSpellService` confirm button (`FUN_140520c10` -> `FUN_1403994f0`).
+    CastServiceTokenSpell(openstar_wire::CastServiceTokenSpell),
     /// 0x03E6, from `MarketplaceLib.RequestCommodityInfo` (`FUN_14075f0d0`).
     RequestCommodityInfo(openstar_wire::RequestCommodityInfo),
     /// 0x07DC, from `MarketplaceLib.RequestItemAuctionsByItems` (`FUN_140760460` -> `FUN_14075fd90`).
@@ -815,12 +905,36 @@ pub enum ClientRequest {
     MailTakeAll(openstar_wire::MailTakeAll),
     /// 0x011E, from `MailSystemLib.DeleteMultipleMessages` (`FUN_1406b53a0` -> `FUN_14062ad80`).
     MailDelete(openstar_wire::MailDelete),
+    /// 0x0126, from `Game.MailSystem:TakeAttachment` (`FUN_1406b4ad0` -> `FUN_14062a8c0`).
+    MailTakeAttachment(openstar_wire::MailTakeAttachment),
+    /// 0x0127, from `Game.MailSystem:TakeMoney` (`FUN_1406b4b60` -> `FUN_14062af50`).
+    MailTakeMoney(openstar_wire::MailTakeMoney),
+    /// 0x0123, from `Game.MailSystem:PayCoD` (`FUN_1406b4ba0` -> `FUN_14062b000`).
+    MailPayCod(openstar_wire::MailPayCod),
+    /// 0x0124, from `Game.MailSystem:ReturnToSender` (`FUN_1406b4810` -> `FUN_14062acc0`).
+    MailReturn(openstar_wire::MailReturn),
+    /// 0x0168, from the `SendMail` confirm button (`FUN_14062a4c0` / `FUN_14062a5f0`; [`crate::mail`]).
+    MailSend(Box<openstar_wire::MailSend>),
     /// 0x01C3, from `ChatChannel:Send` and the channel slash commands (`FUN_140401e40`; `chat`).
     ChatSend(openstar_wire::ChatSend),
     /// 0x01D4, the same on the Whisper channel (`FUN_140401e40`; `chat`).
     ChatWhisperSend(openstar_wire::ChatWhisperSend),
     /// 0x03E0, from the `/c` and `/cc` slash commands (`FUN_14063fb10`; `chat`).
     ServerConsoleCommand(openstar_wire::ServerConsoleCommand),
+    /// 0x01D2, from `ChatChannel:RequestMembers` (`FUN_1406928b0`; `chat`).
+    ChatChannelRequestMembers(openstar_wire::ChatChannelRequestMembers),
+    /// 0x01BE, from `ChatChannel:Leave` (`FUN_140692bc0`).
+    ChatChannelLeave(openstar_wire::ChatChannelLeave),
+    /// 0x01BD, from `ChatChannel:Kick` (`FUN_140692c40`).
+    ChatChannelKick(openstar_wire::ChatChannelKick),
+    /// 0x01CF, from `ChatChannel:PassOwner` (`FUN_140692a60`).
+    ChatChannelPassOwner(openstar_wire::ChatChannelPassOwner),
+    /// 0x01CD, from `ChatChannel:SetModerator` (`FUN_1406921c0`).
+    ChatChannelSetModerator(openstar_wire::ChatChannelSetModerator),
+    /// 0x01CE, from `ChatChannel:SetMute` (`FUN_140692930`).
+    ChatChannelSetMute(openstar_wire::ChatChannelSetMute),
+    /// 0x01D0, from `ChatChannel:SetPassword` (`FUN_140692d20`).
+    ChatChannelSetPassword(openstar_wire::ChatChannelSetPassword),
     /// 0x01BA, from `ChatSystemLib.JoinChannel` (`FUN_140730c30`; `chat`).
     ChatChannelJoin(openstar_wire::ChatChannelJoinRequest),
     /// 0x03ED, from `MarketplaceLib.RequestOwnedItemAuctions` (`FUN_1407607f0`).
@@ -856,12 +970,24 @@ pub enum ClientRequest {
     SetCostumeIndex(openstar_wire::SetActiveCostumeIndex),
     /// 0x0255, from `Costume:SaveChanges` (`FUN_140740f60` -> `FUN_14073fe40`).
     CostumeSave(openstar_wire::CostumeSaveRequest),
+    /// 0x0144, a costume window's customization bought ([`crate::customize`]).
+    CommitCustomization(openstar_wire::CommitCharacterCustomization),
     /// 0x090F, from the `UnlockCostumeItem` confirm button (`FUN_14051f440` -> `FUN_1403b8f00`).
     CostumeUnlock(openstar_wire::CostumeUnlockItemFromInventory),
     /// 0x038B, from the `ForgetCostumeItem` confirm button (`FUN_14051fa40` -> `FUN_1403b90b0`).
     CostumeForget(openstar_wire::CostumeForgetUnlockedItem),
     /// 0x0857, from `CraftingLib.LearnTradeskill` (`FUN_140593db0`).
     TradeskillLearn(openstar_wire::TradeskillLearn),
+    /// 0x0852, from `CraftingLib.CraftItem` (`FUN_1405a1970`), and 0x0851 for a coordinate profession.
+    CraftingCraftItem(openstar_wire::CraftingCraftItem),
+    CraftingCraftItemCatalyst(openstar_wire::CraftingCraftItemCatalyst),
+    /// 0x084A, from `CraftingLib.AddAdditive` (`FUN_14059b7c0`).
+    CraftingAdditive(openstar_wire::CraftingAdditive),
+    /// 0x0850, from `CraftingLib.CompleteCraft` (`FUN_1405a1df0`), and 0x084F for a circuit board (`FUN_1405a1ee0`).
+    CraftingComplete(openstar_wire::CraftingComplete),
+    CraftingCompleteCircuit(openstar_wire::CraftingCompleteCircuit),
+    /// 0x084D, from the resume prompt's Abandon button (`FUN_14051ba60`).
+    CraftingAbandon(openstar_wire::CraftingAbandon),
     /// 0x084E, from `CraftingLib.PickTradeskillTalent` (`FUN_14059a900`).
     TradeskillPickTalent(openstar_wire::TradeskillPickTalent),
     /// 0x0858, from `CraftingLib.ResetTradeskillTalents` (`FUN_14059acb0`).
@@ -870,6 +996,33 @@ pub enum ClientRequest {
     RequestHousingPlacedResidences(openstar_wire::RequestHousingPlacedResidences),
     /// 0x052E, from `HousingLib.RequestTakeMeHome` (`FUN_140736370`).
     RequestReturnHome(openstar_wire::RequestReturnHome),
+    /// 0x00C9, from `Residence:SetResidencePrivacyLevel` (`FUN_1406ad0b0`).
+    SetResidencePrivacy(openstar_wire::SetResidencePrivacy),
+    /// 0x04EA, from `HousingLib.RequestCommunityRemoveResidence` (`FUN_1404b6c80`).
+    RequestCommunityRemoveResidence(openstar_wire::RequestCommunityRemoveResidence),
+    /// 0x04EC, from `HousingLib.CrateAllDecor` (`FUN_140732450`).
+    CrateAllDecor(openstar_wire::CrateAllDecor),
+    /// 0x04F5, from `Residence:DonateDecorToCommunityFromCrate` (`FUN_1406acea0` -> `FUN_1404b9ca0`).
+    DonateDecorToCommunity(openstar_wire::DonateDecorToCommunity),
+    /// 0x050A, from `Residence:ModifyResidenceDecor` (`FUN_1406ac5e0` -> `FUN_1404b77d0`).
+    ModifyResidenceDecor(openstar_wire::ModifyResidenceDecor),
+    /// 0x050B, from the methods of `Game.Decor` and the crate's (`crate::decor`).
+    UpdateHousingDecor(openstar_wire::UpdateHousingDecor),
+    /// 0x050D, from `Residence:PurchaseInteriorWallpaper` / `RemoveInteriorWallpaper` (`FUN_1404b79d0` /
+    /// `FUN_1404b7bc0`).
+    UpdateInteriorWallpaper(Box<openstar_wire::UpdateInteriorWallpaper>),
+    /// 0x050E, from the residence's options (`FUN_1404b78d0`, `FUN_1404b7950`, `FUN_1406ad3e0`, `FUN_1406ad520`).
+    SetResidenceOptions(openstar_wire::SetResidenceOptions),
+    /// 0x0510, from the methods of `Game.HousingPlot` (`FUN_1404b73e0`, `FUN_1404b7540`, `FUN_1404b7620`).
+    UpdateHousingPlug(openstar_wire::UpdateHousingPlug),
+    /// 0x0525, from `HousingLib.RequestVendorList` (`FUN_1407363b0`).
+    RequestPlugCatalog(openstar_wire::RequestPlugCatalog),
+    /// 0x0529, from `Residence:RenameProperty` (`FUN_1406a9670` -> `FUN_1404b6d00`).
+    RenameResidence(openstar_wire::RenameResidence),
+    /// 0x052B, from `HousingLib.RequestCommunityPlacement` (`FUN_1404b6b90`).
+    RequestCommunityPlacement(openstar_wire::RequestCommunityPlacement),
+    /// 0x053C, from `HousingLib.SetEditMode` (`FUN_1404b59b0`).
+    SetResidenceEditMode(openstar_wire::SetResidenceEditMode),
     /// 0x0513, from `HousingLib.NeighborInviteAccept` / `NeighborInviteDecline` (`FUN_140736050` / `FUN_140736080`).
     AnswerNeighborInvite(openstar_wire::AnswerNeighborInvite),
     /// 0x0515, from `HousingLib.NeighborEvict` (`FUN_140735fb0`).
@@ -1002,6 +1155,34 @@ pub enum ClientRequest {
     SetInteraction(openstar_wire::SetInteraction),
     /// 0x0490, from `GuildLib.Accept` / `Decline` (`FUN_14075bcc0` / `FUN_14075bcf0`).
     GuildInviteRespond(openstar_wire::GuildInviteRespond),
+    /// 0x04A6, from `Guild:Modify` (`FUN_140696a00` -> `FUN_14057e670`; `guild_object`).
+    GuildModifyStandard(openstar_wire::GuildModifyStandard),
+    /// 0x04CF, from `Guild:SetStandard` (`FUN_140698880`).
+    GuildSetStandard(openstar_wire::GuildSetStandard),
+    /// 0x04B2, from `Guild:ActivatePerk` (`FUN_14069b590` -> `FUN_14057fc00`).
+    GuildActivatePerk(openstar_wire::GuildActivatePerk),
+    /// 0x04B3, from `Guild:RenameBankTab` (`FUN_1406999c0` -> `FUN_14057f920`).
+    GuildRenameBankTab(openstar_wire::GuildRenameBankTab),
+    /// 0x04A8, from `Guild:DepositMoney` / `WithdrawMoney` (`FUN_14057fb20`).
+    GuildBankTransferMoney(openstar_wire::GuildBankTransferMoney),
+    /// 0x0477, from `Guild:OpenBankTab` (`FUN_14057ee50`; `guild_bank`).
+    GuildBankOpenTab(openstar_wire::GuildBankOpenTab),
+    /// 0x0471, an item moved within a guild's bank (`FUN_14057f0b0`; `guild_bank`).
+    GuildBankMoveItem(openstar_wire::GuildBankMoveItem),
+    /// 0x0473, an item moved between a guild's bank and the inventory (`FUN_14057f0b0`; `guild_bank`).
+    GuildBankTransferItem(openstar_wire::GuildBankTransferItem),
+    /// 0x0956, from `Guild:ListBossTokens` (`FUN_14057ef20`).
+    WarPartyListBossTokens(openstar_wire::WarPartyListBossTokensRequest),
+    /// 0x076F, from `GuildLib.RecruitmentSubscribe` / `RecruitmentUnsubscribe` and the subscription's end.
+    GuildRecruitmentSubscribe(openstar_wire::GuildRecruitmentSubscribe),
+    /// 0x094F, from `Guild:UseBossToken` (`FUN_1403991b0`).
+    WarPartyUseBossToken(openstar_wire::WarPartyUseBossToken),
+    /// 0x0546, from `ICCommLib.JoinChannel` (`FUN_140631010`; `iccomm`).
+    ICCommJoin(openstar_wire::ICCommJoinChannelRequest),
+    /// 0x0549, an addon channel nothing holds any more or the client does not know (`FUN_140630340`; `iccomm`).
+    ICCommLeave(openstar_wire::ICCommLeaveChannel),
+    /// 0x054B, from `ICComm:SendMessage` / `SendPrivateMessage` (`FUN_140631240`; `iccomm`).
+    ICCommSend(openstar_wire::ICCommSendMessage),
     /// 0x0481, from `GuildLib.Create` (`FUN_14075bd20` -> `FUN_140584490`).
     GuildCreate(openstar_wire::GuildCreate),
     /// 0x00C5, from `ChallengesLib.ActivateChallenge` / `AbandonChallenge` (`FUN_140710c10` / `FUN_140710d60`).
@@ -1027,12 +1208,35 @@ pub enum ClientRequest {
     ScanBotAction(openstar_wire::ScanBotAction),
     /// 0x068C, from `PlayerPathLib.SetScannerName` (`FUN_1406f0800` -> `FUN_140398540`).
     ScanBotName(openstar_wire::ScanBotName),
+    /// 0x00F3, 0x00F9 and 0x0099: an Explorer's or Settler's path action ([`crate::path_explorer`]).
+    PathNodeActivate(openstar_wire::PathNodeActivate),
+    PowerMapStart(openstar_wire::PowerMapStartRequest),
+    CastTableSpell(openstar_wire::CastTableSpell),
+    CastSpell(openstar_wire::CastSpell),
+    /// 0x066A, a Scientist's experiment solved ([`crate::path_scientist`]).
+    ExperimentationSolved(openstar_wire::ExperimentationSolved),
+    /// 0x0670, from `SettlerImprovement:BuildTier` (`FUN_140682320`).
+    SettlerBuildTier(openstar_wire::SettlerBuildTier),
+    /// 0x067D, from `SoldierImprovement:Build` (`FUN_140682a10`).
+    SoldierBuild(openstar_wire::SoldierBuildRequest),
+    /// 0x06FA, from `PublicEvent:RequestScoreboard` (`FUN_140689580`).
+    PublicEventRequestScoreboard(openstar_wire::PublicEventRequestScoreboard),
     /// 0x0831, from `GameLib.SupportStuck` (`FUN_140700450` -> `FUN_14053bcc0`).
     SupportStuck(openstar_wire::SupportStuck),
     /// 0x05DA, from `MatchingGameLib.LeaveGame` (`FUN_14076a9f0`).
     LeaveGame(openstar_wire::LeaveGame),
     /// 0x05D3, from `MatchingGameLib.InitiateVoteToSurrender` (`FUN_14076a7a0` -> `FUN_1405c1480`).
     MatchVoteSurrenderInitiate(openstar_wire::MatchVoteSurrenderInitiate),
+    /// 0x05B5, from `MatchMakingEntry:LeaveQueue` (`FUN_14073bf80` -> `FUN_1405c35d0`).
+    LeaveQueue(openstar_wire::LeaveQueue),
+    /// 0x05B6, from `MatchMakingEntry:LeaveQueueAsGroup` (`FUN_14073c040` -> `FUN_1405c3660`).
+    LeaveQueueAsGroup(openstar_wire::LeaveQueueAsGroup),
+    /// 0x05C8, from the ready window's buttons ([`Units::respond_to_pending_game`], `FUN_1405c3500`).
+    MatchReadyResponse(openstar_wire::MatchReadyResponse),
+    /// 0x0719, from `/raidinfo` (`FUN_14063d040`).
+    RaidInfoRequest(openstar_wire::RaidInfoRequest),
+    /// 0x07B4, from `/resetinstances` (`FUN_14063cfe0`).
+    ResetInstancesSlashRequest(openstar_wire::ResetInstancesSlashRequest),
     /// 0x05B4, from `MatchMakingLib.LeaveAllQueues` (`FUN_14076c730`).
     LeaveAllQueues(openstar_wire::LeaveAllQueues),
     /// 0x05EF, from `MatchMakingLib.Queue` (`FUN_14076c830(L, 0)`): maps or a game type.
@@ -1070,6 +1274,8 @@ pub enum ClientRequest {
     DialogOpened(openstar_wire::DialogOpened),
     /// 0x035B, from `DialogResponse:Select` on a QuestAccept response (`FUN_140556b20`).
     QuestAccept(openstar_wire::QuestAccept),
+    /// 0x07CE, from `RewardTrack:ClaimRewardPoint` (`FUN_1404d1490`).
+    ClaimRewardTrackPoint(openstar_wire::ClaimRewardTrackPoint),
     /// 0x0365, the same for a Botched quest (`FUN_140556b20`).
     QuestRetry(openstar_wire::QuestRetry),
     /// 0x035D, from `DialogResponse:Select` on a QuestComplete response (`FUN_140557000`).
@@ -1098,6 +1304,20 @@ pub enum ClientRequest {
     TaxiTravel(openstar_wire::TaxiTravel),
     /// 0x00D7, from `Unit:ConvertResource` ([`crate::resource_conversion`]).
     ConvertResource(openstar_wire::ConvertResource),
+    /// 0x0072, 0x0141, 0x06B2, 0x06BD, 0x0859, 0x085A, 0x085C, 0x059F, 0x06C5, 0x0754, 0x0788 and 0x07C6, from the confirm
+    /// buttons ([`crate::feature_confirm`]).
+    PrimalMatrixSave(openstar_wire::PrimalMatrixSave),
+    RapidTransport(openstar_wire::RapidTransportRequest),
+    PathChange(openstar_wire::PathChangeRequest),
+    PathUnlock(openstar_wire::PathUnlockRequest),
+    RuneSlotAdd(openstar_wire::RuneSlotAdd),
+    RuneSlotClear(openstar_wire::RuneSlotClear),
+    RuneSlotReroll(openstar_wire::RuneSlotReroll),
+    EldanForge(openstar_wire::EldanForgeRequest),
+    ReportPlayer(Box<openstar_wire::ReportPlayerSpamOrAbuse>),
+    GenericMapNodeSelect(openstar_wire::GenericMapNodeSelect),
+    RenameCommunity(openstar_wire::RenameCommunity),
+    ReturnPendingGift(openstar_wire::ReturnPendingGift),
     /// 0x01B0, boarding a vehicle (`FUN_14039e260`).
     BoardVehicle(openstar_wire::VehicleBoardRequest),
     /// 0x01AF, getting off one (`FUN_14039e400`, [`crate::vehicle`]).
@@ -1110,8 +1330,36 @@ pub enum ClientRequest {
     VendorRepair(openstar_wire::VendorRepair),
     /// 0x01AD: take the loot around ([`Units::vacuum_loot`]).
     LootVacuum(openstar_wire::LootVacuumRequest),
+    /// 0x0597 and 0x059C, who a character is and what a realm is called (`FUN_1403f8660`, `FUN_1403f87b0`; `name_lookup`).
+    CharacterInfo(openstar_wire::CharacterInfoRequest),
+    RealmName(openstar_wire::RealmNameLookupRequest),
+    /// 0x03C2 and 0x03C8, from `/unfriend` and `/friendNote` with a name (`crate::slash`).
+    FriendshipRemoveByName(openstar_wire::FriendshipRemoveByName),
+    FriendshipSetNoteByName(openstar_wire::FriendshipSetNoteByName),
+    /// 0x071B, from `/roll` (`FUN_14063f320`), and 0x0833, from `/suggest` (`FUN_14063b9f0`).
+    RandomRoll(openstar_wire::RandomRollRequest),
+    SubmitSuggestion(openstar_wire::SubmitSuggestion),
+    /// 0x037E, from the emotes' commands (`FUN_140405e90`, `crate::chat`).
+    Emote(openstar_wire::Emote),
+    /// 0x0959 and 0x0693, from `/who` and `/played` (`FUN_140409b60`, `FUN_14063d010`; `who`).
+    Who(openstar_wire::WhoRequest),
+    PlayedTime(openstar_wire::PlayedTimeRequest),
+    /// 0x068E, from `Pet_SetStance` (`FUN_14050a270`; `pet`).
+    PetSetStance(openstar_wire::PetSetStance),
+    /// 0x06E8, from `GameLib.InitiatePTRCharacterCopy` (`FUN_140707d80`).
+    PtrCharacterCopy(openstar_wire::InitiatePTRCharacterCopyInWorld),
+    /// 0x0150, from `GameLib.ResetAttributePoints` (`FUN_1406fed20`).
+    ResetAttributePoints(openstar_wire::ResetAttributePoints),
+    /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
+    MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
     SpellInteraction(openstar_wire::SpellInteractionResult),
+    /// 0x00C3, tapping out of a stun ([`crate::stun_breakout`]).
+    StunBreakoutInput(openstar_wire::StunBreakoutInput),
+    /// 0x0552, from `Unit:Inspect` ([`crate::inspect`]).
+    InspectUnit(openstar_wire::InspectUnitRequest),
+    /// 0x0184, a material out of the supply satchel ([`crate::item_methods`]).
+    ItemFromSupplySatchel(openstar_wire::ItemFromSupplySatchel),
 }
 
 impl Units {
@@ -1180,6 +1428,7 @@ impl Units {
             resource_alerts: HashMap::new(),
             vital_names: BTreeMap::new(),
             class_vital_names: HashMap::new(),
+            display_people: HashMap::new(),
             class_resources: HashMap::new(),
             ui_texts: HashMap::new(),
             creature_names: HashMap::new(),
@@ -1188,7 +1437,9 @@ impl Units {
             property_rows: HashMap::new(),
             level_up_unlocks: HashMap::new(),
             level_up_unlock_types: None,
-            level_up_state: RefCell::default(),
+            level_up_sets: RefCell::default(),
+            level_up_changed: Cell::new(false),
+            level_up_loaded: Cell::new(false),
             level_up_replay_limit: Cell::new(None),
             credd_send_limit: Cell::new(None),
             frame_rate: Cell::new(0.0),
@@ -1219,10 +1470,12 @@ impl Units {
             loot: RefCell::default(),
             loot_waits: Cell::default(),
             loot_tables: RefCell::default(),
+            item_tutorials: RefCell::default(),
             can_vacuum: Cell::default(),
             game_exit: RefCell::default(),
             surveys: RefCell::default(),
             alternate_target: std::cell::Cell::new(0),
+            clipboard: RefCell::new(None),
             mouse_over: std::cell::Cell::new(0),
             mouse_over_told: std::cell::Cell::new(0),
             hazards: RefCell::default(),
@@ -1240,11 +1493,13 @@ impl Units {
             store: Default::default(),
             store_ui: Default::default(),
             store_catalog: Default::default(),
+            store_offers: Default::default(),
+            store_tables: Default::default(),
+            credd_redeeming: Cell::new(false),
             daily_login: Cell::default(),
             daily_login_rewards: Vec::new(),
             content_finder: Default::default(),
             rand_state: Cell::new(crate::content_finder::RAND_SEED),
-            pending_tutorials: RefCell::default(),
             tutorial_visibility: Cell::new(u32::MAX),
             tutorials_changed: Cell::new(false),
             tutorials_loaded: Cell::new(false),
@@ -1253,7 +1508,7 @@ impl Units {
             hint_arrows: RefCell::default(),
             context_sounds: RefCell::default(),
             voices: Cell::default(),
-            viewed_tutorials: RefCell::default(),
+            tutorial_sets: RefCell::default(),
             world: RefCell::default(),
             prime_levels: RefCell::default(),
             key_bindings: Default::default(),
@@ -1271,11 +1526,19 @@ impl Units {
             taxi_nodes: Default::default(),
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
+            name_lookups: RefCell::default(),
+            ptr_copy_limit: RefCell::default(),
+            spell_tag_names: HashMap::new(),
+            who_search: RefCell::default(),
+            speech: RefCell::default(),
+            map_overlays: RefCell::default(),
             generic_unlocks: RefCell::default(),
             class_names: HashMap::new(),
             race_names: HashMap::new(),
             path_episodes: RefCell::default(),
             soldier_events: RefCell::default(),
+            explorer: RefCell::default(),
+            experiment: RefCell::default(),
             settler: RefCell::default(),
             quest_data: Default::default(),
             quest_log: RefCell::default(),
@@ -1288,6 +1551,7 @@ impl Units {
             public_events: RefCell::new(std::collections::BTreeMap::new()),
             active_public_events: RefCell::default(),
             public_event_tables: Default::default(),
+            lua_events: Default::default(),
             live_event_tables: Default::default(),
             public_event_votes: RefCell::default(),
             premium_tier: Cell::new(crate::account_item::NO_PREMIUM_TIER),
@@ -1298,12 +1562,17 @@ impl Units {
             wardrobe: RefCell::default(),
             costume_tables: Default::default(),
             guilds: RefCell::default(),
+            guild_names: RefCell::default(),
+            iccomm: RefCell::default(),
             housing_basics: Cell::default(),
             housing_neighbors: RefCell::default(),
             housing_random_residences: RefCell::default(),
             housing_random_communities: RefCell::default(),
             housing_vendor_list: RefCell::default(),
             housing_tables: Default::default(),
+            housing_decor_rows: HashMap::default(),
+            residences: RefCell::default(),
+            own_character: Cell::default(),
             reward_track_tables: Default::default(),
             reward_tracks: RefCell::default(),
             challenge_tables: Default::default(),
@@ -1350,8 +1619,10 @@ impl Units {
             hit_radii: RefCell::default(),
             taxi_routes: Vec::new(),
             overhead_anchor: Cell::default(),
+            camera: Cell::default(),
             csi_tables: Default::default(),
             csi: RefCell::default(),
+            extras: Default::default(),
         }
     }
 
@@ -1496,6 +1767,8 @@ impl Units {
         self.expire_costume_cooldown();
         self.expire_spell_thresholds();
         self.expire_friendship_timers();
+        self.expire_recruitment();
+        self.speech_tick();
         self.expire_level_change();
         self.fire_throttled();
         self.communicator_tick();
@@ -1505,6 +1778,8 @@ impl Units {
         self.update_vacuum();
         self.update_walk_over();
         self.update_exit();
+        self.step_breakout();
+        self.show_worn_effects();
     }
 
     /// The messages Lua calls asked to send since the last call, in order.
@@ -1601,6 +1876,8 @@ impl Units {
         // PROVISIONAL: the focus target is kept on the world, whose units are gone.
         self.alternate_target.set(0);
         self.mouse_over.set(0);
+        self.clear_residences();
+        self.clear_unit_extras();
         self.world_changed();
     }
 
@@ -1637,6 +1914,23 @@ impl Units {
 
     pub fn get(&self, id: u32) -> Option<Ref<'_, UnitState>> {
         Ref::filter_map(self.units.borrow(), |m| m.get(&id)).ok()
+    }
+
+    /// `FUN_1403d9200`: the player's unit of that name, compared as `FUN_14018e2c0` does. **PROVISIONAL**: of several with one
+    /// name the one with the lowest id, here and in [`Units::unit_named`], where the client takes the first of its map.
+    pub(crate) fn player_named(&self, name: &str) -> Option<u32> {
+        self.first_unit(|u| u.kind == 0x14, name)
+    }
+
+    /// `FUN_1403d9160`: the unit of that name, of any kind.
+    pub(crate) fn unit_named(&self, name: &str) -> Option<u32> {
+        self.first_unit(|_| true, name)
+    }
+
+    fn first_unit(&self, of: impl Fn(&UnitState) -> bool, name: &str) -> Option<u32> {
+        let name = crate::chat_text::fold(name);
+        let of = |u: &UnitState| of(u) && crate::chat_text::fold(&u.name) == name;
+        self.units.borrow().iter().filter(|(_, u)| of(u)).map(|(&id, _)| id).min()
     }
 
     /// The unit of the player with character `who` (`FUN_1403d9500`, the world's player-unit map).
@@ -1905,12 +2199,7 @@ fn add_combat_state<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         if unit_id(args.first()).is_none() {
             return Ok(Value::Boolean(false));
         }
-        let id = unit_id(args.get(1)).unwrap_or(0);
-        if u.player().is_some() && u.alternate_target.get() != id {
-            u.alternate_target.set(id);
-            let arg = u.unit_arg(id);
-            u.fire("AlternateTargetUnitChanged", vec![arg]);
-        }
+        u.set_alternate_target(unit_id(args.get(1)).unwrap_or(0));
         Ok(args.last().cloned().unwrap_or(Value::Nil))
     });
 }
@@ -2029,6 +2318,7 @@ impl UserData for LuaUnit {
             Ok(t)
         });
         crate::minimap_markers::add_marker_methods(m);
+        crate::unit_methods::add_methods(m);
         // FUN_140661c40: for any unit the client knows (the unit itself is not read), the `player.moveSpeed`
         // console variable's current slot; nil otherwise.
         m.add_method("GetPlayerMovementSpeed", |lua, this, ()| {
@@ -2041,15 +2331,17 @@ impl UserData for LuaUnit {
             })
         });
         // FUN_140658ec0: for a unit the client knows, argument 2 is an `XmlDoc` (`FUN_1404760f0`) or else a string
-        // (`luaL_checkstring`, `FUN_140475ef0`) for the unit's speech bubble; returns nothing. **PROVISIONAL:** the
-        // bubble is not drawn yet, so the text goes nowhere.
+        // (`luaL_checkstring`, `FUN_140475ef0`) for the unit's speech bubble ([`crate::speech`]); returns nothing.
+        // `FUN_1404760f0` tells of a document's bubble with an empty text.
         m.add_method("AddTextBubble", |lua, this, bubble: Value| {
             if !units(lua).is_some_and(|u| u.get(this.0).is_some()) {
                 return Ok(());
             }
             let is_doc = matches!(&bubble, Value::UserData(ud) if ud.is::<crate::window::XmlDoc>());
-            if !is_doc {
-                crate::chat::check_string(lua, bubble, 2, "AddTextBubble")?;
+            let text = if is_doc { String::new() } else { crate::chat::check_string(lua, bubble, 2, "AddTextBubble")? };
+            if let Some(u) = units(lua) {
+                // A document replaces the bubbles there are, a text waits for its turn.
+                u.add_text_bubble(this.0, &text, is_doc, 0.0);
             }
             Ok(())
         });

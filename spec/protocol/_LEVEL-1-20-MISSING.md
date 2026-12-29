@@ -130,7 +130,7 @@ At the time of this survey, 485 opcodes already had `protocol/0xXXXX-*.md` speci
 | 42 | `0x017A` | C2S | Stage 2: L1 Combat | [0x017A-ActivateToggledSpell.md](0x017A-ActivateToggledSpell.md) — `ActionBar.ActivateSpell` toggle on/off (`FUN_140748190`, sel 3) [code][lua] |
 | 43 | `0x0802` | C2S | Stage 2: L1 Combat | [0x0802-CancelBuff.md](0x0802-CancelBuff.md) — `BuffWindow` right-click buff cancel for `spellClass` `14`/`36` (`FUN_1405ba010 -> FUN_14039cda0`, sel 3) [code] |
 | 44 | `0x00E4` | C2S | Stage 2: L1 Resurrection | [0x00E4-TargetPlayerResurrectCast.md](0x00E4-TargetPlayerResurrectCast.md) — dead-player target revive cast request (`FUN_140397ce0`, sel 3) [code] |
-| 45 | `0x094F` | C2S | Stage 2: L1 Service Token | [0x094F-SpellCastWithServiceToken.md](0x094F-SpellCastWithServiceToken.md) — service-token spell cast confirm (`FUN_1403991b0`, sel 3) [code] |
+| 45 | `0x094F` | C2S | L50 Warplots | [0x094F-WarPartyUseBossToken.md](0x094F-WarPartyUseBossToken.md) — a War Party's boss token used (`FUN_1403991b0`, sel 3) [code] |
 | 46 | `0x014E` | C2S | Stage 2: L1 Corpse Loot | [0x014E-CorpseLootInteractRequest.md](0x014E-CorpseLootInteractRequest.md) — right-click corpse loot request (`FUN_1403a0f80`, sel 3) [code] |
 | 47 | `0x0155` | S2C | Stage 2: Instance Reset | [0x0155-InstanceResetSingleResult.md](0x0155-InstanceResetSingleResult.md) — single-instance reset outcome; fires `OnInstanceResetResult` (`1403ef826`) [code] |
 | 48 | `0x07A5` | C2S | Stage 2: L2 Level-Up | [0x07A5-PlayerLevelUpBroadcastRequest.md](0x07A5-PlayerLevelUpBroadcastRequest.md) — sent on `PlayerLevelChange` / `GameLib.ReplayLevelUp` ding completion (`FUN_1403c9df0`, sel 3) [code][lua] |

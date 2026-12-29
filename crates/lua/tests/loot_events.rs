@@ -402,6 +402,22 @@ fn an_item_says_which_channel_it_came_by() {
     assert_eq!(names(&add(3, 7)), ["ItemAdded"]);
 }
 
+/// Item 81281 as the server adds it, and one with what a crafted item is made with too.
+#[test]
+fn what_an_item_is_built_with_modifies_it() {
+    let units = store();
+    let add = |item_guid, unknown_70, unknown_88: Vec<u32>| {
+        let location = ItemLocation { location: 1, slot: item_guid as u32 };
+        let item =
+            ItemRecord { item_guid, item_id: SWORD, location, stack_count: 1, unknown_70, unknown_88, ..Default::default() };
+        let told = fired(&units, AnyMessage::ItemAdd(ItemAdd { item, reason: 7 }));
+        told.iter().map(|e| e.0).filter(|&n| n != "UpdateInventory").collect::<Vec<_>>()
+    };
+    assert_eq!(add(1, 0, vec![]), ["ItemAdded"]);
+    assert_eq!(add(2, 0, vec![0]), ["ItemModified", "ItemAdded"]);
+    assert_eq!(add(3, 12, vec![0]), ["ItemModified", "ItemModified", "ItemAdded"]);
+}
+
 struct Files(HashMap<String, String>);
 
 impl UiFiles for Files {
@@ -460,13 +476,13 @@ fn a_binding_drop_is_asked_for_again_once_confirmed() {
     rt.dispatch_ui_events();
     let request = LootRequest { owner_unit_id: CORPSE, loot_unit_id: 10, confirmed: true };
     assert_eq!(units.drain_requests(), [ClientRequest::Loot(request)]);
-    // The channel's items are named in brackets; none is in the satchel yet.
+    // A row is linked by its id; none is in the satchel yet.
     let ask = "local i = Item.GetDataFromId(7002) \
                return i:GetChatLinkString(), i:CanTakeFromSupplySatchel() or i:GetGivenQuest() ~= nil";
     let get = || format!("{:?}", rt.eval("t", ask).unwrap());
-    assert_eq!(get(), r#"MultiValue([String("[Ore]"), Boolean(false)])"#);
+    assert_eq!(get(), r#"MultiValue([String("<i1b5a>"), Boolean(false)])"#);
     units.apply(&AnyMessage::SupplySatchelCount(SupplySatchelCount { material_id: 6, count: 1 }));
-    assert_eq!(get(), r#"MultiValue([String("[Ore]"), Boolean(true)])"#);
+    assert_eq!(get(), r#"MultiValue([String("<i1b5a>"), Boolean(true)])"#);
     let log = rt.eval("t", "return table.concat(Log, '|')").unwrap();
     assert_eq!(format!("{log:?}"), r#"MultiValue([String("10:7001x3|asked")])"#);
 }

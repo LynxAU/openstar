@@ -201,7 +201,7 @@ Client defaults for a new group object (FUN_140602320): loot_rule 1, threshold_r
 | 0x043E | GroupMentorStart | 3 | u64 group_id, CharacterIdentity mentee | `AcceptMentoring(unit)` FUN_1406050e0 | derived |
 | 0x043B | GroupMentorCancel | 3 | u64 group_id | `CancelMentoring()` FUN_140605210 | derived |
 | [0x0439](0x0439-GroupMentorAreaDialogClosed.md) | GroupMentorAreaDialogClosed | 3 | u64 group_id, CharacterIdentity self (manager+0x50 / +0x58, the self identity of 0x0427) | `CloseMentoringAOIDialog()` FUN_1406052d0: a primary group with members and `world + 0x7258` absent or with `+0x14` 0 | derived |
-| 0x0459 | ZoneMapPing | 3 | CharacterIdentity self, f32 x, f32 y, f32 z | zone map click FUN_1406bfa00 | derived |
+| [0x0459](0x0459-MapPingRequest.md) | MapPingRequest | 3 | CharacterIdentity self, f32 x, f32 y, f32 z | zone map click FUN_1406bfa00 | derived |
 
 ---
 
@@ -389,7 +389,7 @@ Many messages carry a u32 right after `group_id` that **no handler reads** (`unk
 ### 0x044C GroupReadyCheckStarted (S2C)
 - read FUN_140084450; handler FUN_140603970 (case 0x1403f0815). Primary group only.
 - Fields: `group_id` u64, `initiator` CharacterIdentity, `message` wstring.
-- Starts the client's ready-check timer (manager+0x60): `GameFormula` row 1128 `dataint0` = **15000 ms** (60000 when the row is missing). Fires `Group_ReadyCheck(nMemberIdx, strMessage)` (`iS`). When the timer ends: `Group_ReadyCheckCooldownExpired()`. While it runs `GroupLib.IsReadyCheckOnCooldown()` (`0x140743d30`: a primary group and manager+0x70 nonzero) is true and 0x044A is not sent. `nMemberIdx` is the initiator's index in the primary's member list plus one (`FUN_140605420`, -1 when absent, so 0).
+- Starts the client's ready-check timer (manager+0x60): `GameFormula` row 1128 `dataint0` = **15000 ms** (60000 when the row is missing). Fires `Group_ReadyCheck(nMemberIdx, strMessage)` (`iS`). When the timer ends: `Group_ReadyCheckCooldownExpired()`. While it runs `GroupLib.IsReadyCheckOnCooldown()` (`0x140743d30`: a primary group and manager+0x70 nonzero) is true and 0x044A is not sent. `nMemberIdx` is the initiator's place in the primary group plus one (`FUN_140605420`: the player first, then the others in order, as `GetGroupMember` counts them; -1 when absent, so 0).
 - **There is no ready-check result message.** RaidFrameReady shows the popup for 14 s, polls `GetGroupMember(i).bHasSetReady / bReady` every second, and closes when all members have answered, on the cooldown event, or after 16 s, then prints the list of members not ready. The answers arrive as 0x0437.
 - Status: derived. Who clears bReady / bHasSetReady before a new check: not in the client (candidate: the server, with 0x0437 per member).
 
@@ -403,17 +403,17 @@ Many messages carry a u32 right after `group_id` that **no handler reads** (`unk
 
 | opcode | name | read / handler | fields | effect | status |
 |---|---|---|---|---|---|
-| 0x0438 | GroupMemberOrder | FUN_140083990 / FUN_140602ed0 | u64 group_id, u32 unknown_8, u32 count, CharacterIdentity[count], u32[count] order (raw) | member+0x0C; `Group_MemberOrderChanged(t)` | derived |
+| [0x0438](0x0438-GroupMemberOrder.md) | GroupMemberOrder | FUN_140083990 / FUN_140602ed0 | u64 group_id, u32 unknown_8, u32 count, CharacterIdentity[count], u32[count] order (raw) | member+0x0C; `Group_MemberOrderChanged(tMembers)` with the members' 1-based indices | derived |
 | 0x0462 | GroupMaxSizeChanged | FUN_140083850 / FUN_140602c30 | u64 group_id, u32 unknown_8, u32 max_size | reallocates the member array; `Group_Updated` | derived |
 | 0x0414 | GroupInstanceDifficultyChanged | FUN_140083b40 / inline 0x1403f06a7 | u64 group_id, u32 unknown_8, 2 bits difficulty | group+0x24 (`GetInstanceDifficulty`); `Group_Updated` | derived |
 | 0x0468 | GroupMemberPrimeLevels | FUN_140084280 / FUN_140604b70 | u64 group_id, CharacterIdentity member, u32 count, {15 bits world id, u16 level}[count] | replaces member+0x100 list; `Group_Updated`. `GroupLib.GetPrimeLevelAchieved(idWorld)` (0x140744d00): 0 without a primary, else FUN_14079ef50: per member the highest level its list has for the world, starting at 1; the lowest over the members. With no members (the minimum stays 0xffffffff) it falls back to the world's highest prime level (`DAT_140c7e6a4[veteranTierScalingType (row+0x50)] - primeLevelOffset (row+0x48)`, capped at `primeLevelMax` (row+0x4c)) and returns it when below 1, else 1 (reading not re-checked) | derived |
-| 0x0431 | GroupTargetMarkerList | FUN_140084740 / FUN_140607310 | u64 group_id, u32 count, {u32 marker_id, u32 unit_id}[count] | `Group_SetMark(eMarker, unit)` each | derived |
+| [0x0431](0x0431-GroupTargetMarkerList.md) | GroupTargetMarkerList | FUN_140084740 / FUN_140607310 | u64 group_id, u32 count, {u32 marker_id, u32 unit_id}[count] | `Group_SetMark(eMarker, unit)` each | derived |
 | 0x045B | GroupTargetMarkerSet | FUN_1400846d0 / FUN_1406014b0 | u64 group_id, u32 marker_id, u32 unit_id | `Group_SetMark(eMarker, unit)` (`iU`) | derived |
-| 0x0441 | GroupMentorChanged | FUN_140083c60 / FUN_140603a60 | u64 group_id, u32 unknown_8, CharacterIdentity member, CharacterIdentity mentee, 1 bit stop | links or unlinks the pair, system chat line, `Group_Mentor...` events | derived |
-| 0x043A | GroupMentorLeftArea | FUN_14007c340 / FUN_1403cc420 | u32 time_ms, 1 bit flag | `Group_MentorLeftAOI(nSeconds, b)` (`ib`) | derived |
+| [0x0441](0x0441-GroupMentorChanged.md) | GroupMentorChanged | FUN_140083c60 / FUN_140603a60 | u64 group_id, u32 unknown_8, CharacterIdentity member, CharacterIdentity mentee, 1 bit stop | links or unlinks the pair, party chat lines, `Group_Mentor...` events | derived |
+| [0x043A](0x043A-GroupMentorLeftArea.md) | GroupMentorLeftArea | FUN_14007c340 / FUN_1403cc420 | u32 time_ms, 1 bit flag | `Group_MentorLeftAOI(nSeconds, b)` (`ib`) | derived |
 | 0x0436 | GroupMemberMatchPenalties | FUN_140099530 / FUN_1406029b0 | u64 group_id, u32 unknown_8, CharacterIdentity member, 64 raw bytes (16 x u32) | member+0x134..; `MatchingPenaltyUpdated` | derived |
 | [0x042A](0x042A-GroupLeaderPhaseChanged.md) | GroupLeaderPhaseChanged | FUN_14007ea30 / inline 0x1403ef213 | u32 phase_a, u32 phase_b, 1 bit is_in_other_phase | event `GroupLeaderPhaseChanged(flag, a, b)` (`bii`); 0 stock UI listeners | derived |
-| 0x045A | ZoneMapPing | FUN_140085060 / inline 0x1403f07a3 | CharacterIdentity who, f32 x, y, z | `ZoneMapPing(unitId, vec)`; dropped when the identity is not a known unit | derived |
+| [0x045A](0x045A-ZoneMapPing.md) | ZoneMapPing | FUN_140085060 / inline 0x1403f07a3 | CharacterIdentity who, f32 x, y, z | `ZoneMapPing(unitId, vec)`; dropped when the identity is not a known unit | derived |
 
 ---
 

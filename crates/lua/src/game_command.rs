@@ -17,10 +17,16 @@
 //! (`FUN_14077e8b0`). The gadget's icon is the icon of the item in equipped slot 11 (`FUN_14077e270`), else
 //! `Icon_ItemMisc_gadget_0001`.
 //!
-//! **PROVISIONAL / not modelled:** the gadget's item
-//! and spell (`FUN_1405c7ad0`), the default attack's spell (`FUN_140397740`, `FUN_1405c7620`) and the class innate's
-//! (`world + 0x6d90`, `FUN_1405c7620`), so those three have neither `itemAbility` nor `splAbility`. The client
-//! builds the objects once (`FUN_1405b3270`); here they are read when asked.
+//! An object holds a spell only once its refresh has bound one ([`crate::gc_bar`]), which an ActionBarButton that shows
+//! the command runs. So the default attack (1), the recalls (18, 19, 28, 29) and the mount (26) have no `splAbility`
+//! until such a button was up: the recalls' menu or the Non-Combat Spellbook. The objects are built anew with the world
+//! (`FUN_1405b3270`), so what was bound goes with it: whether the real client had theirs hung on what had been open since
+//! the login (it had none for 1, 19, 28 and 29 in one session of 2026-12-29 and all four in another).
+//!
+//! **PROVISIONAL / not modelled:** the gadget's item and spell and the potion's item (`FUN_1405c7ad0`), so those two
+//! have neither `itemAbility` nor `splAbility`. The recalls 20 and 21 bind theirs before they ask for a player, and had
+//! them in the client in both. Neither `FUN_1405b3270` nor vtable `+0x80` binds them; what refreshed them is not traced, and here they are
+//! bound when asked for.
 
 use mlua::{Lua, Table, Value};
 
@@ -51,7 +57,11 @@ pub fn command_text_ids() -> impl Iterator<Item = u32> {
 pub(crate) const EMPTY_SLOTS: [u32; 4] = [7, 22, 24, 25];
 
 const GADGET: u32 = 0;
+const DEFAULT_ATTACK: u32 = 1;
+const INNATE: u32 = 2;
 const SPRINT: u32 = 5;
+const RETURN_TO_TELEPORTER: u32 = 20;
+const RECALL_WARPLOT: u32 = 21;
 const PATH_ACTION: u32 = 10;
 const SCANBOT: u32 = 11;
 
@@ -92,9 +102,28 @@ fn sprint_spell(u: &Units) -> u32 {
     u.formulas().int(crate::cast::SPRINT_FORMULA, u.sprint_state_index(), 0)
 }
 
-/// The object's `+0x114`: Sprint's spell, 0 for the others modelled.
+/// The spell the refresh of a command that [`crate::gc_bar`] does not model otherwise binds: the default attack's
+/// (`FUN_1405c7620` with `FUN_140397740`) and Sprint's; 0 for the others.
 pub(crate) fn command_spell(u: &Units, id: u32) -> u32 {
-    if id == SPRINT { sprint_spell(u) } else { 0 }
+    match id {
+        DEFAULT_ATTACK => u.default_attack_spell(),
+        SPRINT => sprint_spell(u),
+        _ => 0,
+    }
+}
+
+/// The spell bound to the command's object (`+0x114`), 0 for none (module docs). Sprint's and the class innate's are read
+/// as they are now, their buttons being up always.
+pub(crate) fn bound_spell(u: &Units, id: u32) -> u32 {
+    match id {
+        SPRINT => sprint_spell(u),
+        INNATE => u.current_innate_spell(),
+        RETURN_TO_TELEPORTER | RECALL_WARPLOT => {
+            u.bind_formula_recall(id as usize);
+            u.gc_bar_spell(id as usize)
+        }
+        _ => u.gc_bar_spell(id as usize),
+    }
 }
 
 /// Vtable `+0xb0` of each command's class.
@@ -161,7 +190,7 @@ fn game_command(lua: &Lua, id: f64) -> mlua::Result<Value> {
     t.set("nGameCommandId", id)?;
     t.set("strName", command_name(&u, id))?;
     t.set("eActionType", if id == GADGET { 1 } else { 3 })?;
-    let spell = command_spell(&u, id);
+    let spell = bound_spell(&u, id);
     if spell != 0 && u.spells.get(spell).is_some() {
         t.set("splAbility", LuaSpell(spell))?;
     }

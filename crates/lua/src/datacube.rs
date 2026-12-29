@@ -26,9 +26,7 @@
 //! bits (`FUN_1404a7f50`). A volume child is never in the completed set.
 //!
 //! **PROVISIONAL / not built:** the article text is the plain concatenation of the texts, without the markup
-//! pass the client runs it through (`FUN_1404db7e0`); `CombatLogDatacube` goes out without the caster fields
-//! and the log filter; the sounds are not played (`PlayDatacubeSound` / `StopDatacubeSound` do nothing and no
-//! `DatacubePlaybackEnded` follows); `GetTotalCollectionSize` is not built.
+//! pass the client runs it through (`FUN_1404db7e0`). `PlayDatacubeSound` takes any datacube with a row, whether the player has it or not.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -274,15 +272,12 @@ impl Units {
         }
     }
 
-    /// The client's own `CombatLogDatacube` record (type 33, `FUN_140610e70`).
+    /// The client's own `CombatLogDatacube` record (type 33, `FUN_140610e70`), of the player as its caster (checked against
+    /// the real client on 2026-12-29).
     fn fire_datacube_log(&self, kind: u32, has_pieces: bool) {
-        self.fire(
-            "CombatLogDatacube",
-            vec![EventArg::Table(vec![
-                ("eDatacubeType", EventArg::Int(kind.into())),
-                ("bHasPieces", EventArg::Bool(has_pieces)),
-            ])],
-        );
+        if let Some(player) = self.player() {
+            self.log_datacube(player, kind, has_pieces);
+        }
     }
 }
 
@@ -337,6 +332,24 @@ fn volume(lua: &Lua, u: &Units, id: u32) -> mlua::Result<Option<Table>> {
     t.set("nNumCompleted", done)?;
     t.set("nNumTotal", v.children.len())?;
     Ok(Some(t))
+}
+
+/// A zone's total, no value at all for a zone that has none (checked against the real client on 2026-12-29).
+fn some_in_zone(total: usize) -> Option<usize> {
+    (total != 0).then_some(total)
+}
+
+/// [`list_of`] for a zone's articles, no value at all for a zone that has none ([`some_in_zone`]).
+fn in_zone(
+    lua: &Lua,
+    u: &Units,
+    ids: Vec<u32>,
+    build: fn(&Lua, &Units, u32) -> mlua::Result<Option<Table>>,
+) -> mlua::Result<Option<Table>> {
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    list_of(lua, u, ids, build).map(Some)
 }
 
 /// A list of the tables `build` makes for `ids`, leaving out the ones it does not.
@@ -434,7 +447,7 @@ impl ApiModule for DatacubeLib {
                     let Some(u) = units(lua) else { return Ok(None) };
                     let zone = to_u32(&zone);
                     let ids: Vec<u32> = u.faction_datacubes(kind).filter(|(_, r)| r.zone == zone).map(|(id, _)| id).collect();
-                    list_of(lua, &u, ids, article).map(Some)
+                    in_zone(lua, &u, ids, article)
                 })?,
             )?;
         }
@@ -444,7 +457,8 @@ impl ApiModule for DatacubeLib {
                 name,
                 lua.create_function(move |lua, zone: Value| {
                     let zone = to_u32(&zone);
-                    Ok(units(lua).map_or(0, |u| u.faction_datacubes(kind).filter(|(_, r)| r.zone == zone).count()))
+                    let total = units(lua).map_or(0, |u| u.faction_datacubes(kind).filter(|(_, r)| r.zone == zone).count());
+                    Ok(some_in_zone(total))
                 })?,
             )?;
         }
@@ -459,7 +473,7 @@ impl ApiModule for DatacubeLib {
                     .filter(|(_, v)| u.datacube_tables.volume_child(v).is_some_and(|c| c.zone == zone))
                     .map(|(id, _)| id)
                     .collect();
-                list_of(lua, &u, ids, volume).map(Some)
+                in_zone(lua, &u, ids, volume)
             })?,
         )?;
         // FUN_1407565b0.
@@ -467,11 +481,11 @@ impl ApiModule for DatacubeLib {
             "GetTotalJournalsForZone",
             lua.create_function(|lua, zone: Value| {
                 let zone = to_u32(&zone);
-                Ok(units(lua).map_or(0, |u| {
+                Ok(some_in_zone(units(lua).map_or(0, |u| {
                     u.faction_volumes()
                         .filter(|(_, v)| u.datacube_tables.volume_child(v).is_some_and(|c| c.zone == zone))
                         .count()
-                }))
+                })))
             })?,
         )?;
         // FUN_140756820: a volume's children that build an article.
@@ -513,9 +527,39 @@ impl ApiModule for DatacubeLib {
         }
         // FUN_140757330: the faction's volumes.
         t.set("GetTotalVolumeCount", lua.create_function(|lua, ()| Ok(units(lua).map_or(0, |u| u.faction_volumes().count())))?)?;
-        // FUN_1407573d0 / FUN_140757420: local audio only, not played here.
-        t.set("PlayDatacubeSound", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
-        t.set("StopDatacubeSound", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
+        // FUN_1407573d0 / FUN_140757420: the datacube's `soundEventId`, local audio only; `DatacubePlaybackEnded` when it is
+        // over ([`crate::sound`]).
+        t.set(
+            "PlayDatacubeSound",
+            lua.create_function(|lua, id: Value| {
+                let Some(u) = units(lua) else { return Ok(()) };
+                let sound = u.datacube_tables.datacubes.get(&to_u32(&id)).map_or(0, |d| d.sound);
+                if sound != 0 {
+                    u.datacube_sound(Some(sound));
+                }
+                Ok(())
+            })?,
+        )?;
+        t.set(
+            "StopDatacubeSound",
+            lua.create_function(|lua, _: MultiValue| {
+                if let Some(u) = units(lua) {
+                    u.datacube_sound(None);
+                }
+                Ok(())
+            })?,
+        )?;
+        // FUN_1407572c0 -> FUN_1404a8510: how many the faction can find of `DatacubeLib.DatacubeType` argument 1: the
+        // datacubes, the tales or the volumes. PROVISIONAL: 0 for any other type.
+        t.set(
+            "GetTotalCollectionSize",
+            lua.create_function(|lua, kind: Value| {
+                Ok(units(lua).map(|u| match to_u32(&kind) {
+                    TYPE_JOURNAL => u.faction_volumes().count(),
+                    kind => u.faction_datacubes(kind).count(),
+                }))
+            })?,
+        )?;
         Ok(t)
     }
 }

@@ -20,11 +20,12 @@ Reports an error or cooldown (`result_code`, `cooldown_ms`) when [0x05D1 MatchVo
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 6 | bits | `result_code` | `MatchMakingLib.MatchQueueResult` (`+0x00`; codes `20`/`21` format `cooldown_ms` via `0x634f9` `'You must wait $1t until you can initiate another vote kick.'` / `0x66d3a` `'You must wait $1t before you can kick that player.'`, other codes map via `FUN_1405c42c0`) |
+| 0 | 6 | bits | `result_code` | `MatchMakingLib.MatchQueueResult` (`+0x00`; codes `20` and `24` format `cooldown_ms` via `0x634f9` `'You must wait $1t until you can initiate another vote kick.'` / `0x66d3a` `'You must wait $1t before you can kick that player.'`, other codes map via `FUN_1405c42c0`) |
 | 1 | 32 | u32 | `cooldown_ms` | remaining vote-kick cooldown in milliseconds when `result_code` is a cooldown code (`+0x04`) |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 
 ## Confidence and open questions
 
+- The two cooldown codes are `20` and `24` (`(code - 0x14) & 0xfffffffb == 0`), kept with the clock at `mgr + 0x120` / `+0x124`; `21` is one of the others `[code]`.
 - Wire layout (`6` bits + `u32` via `FUN_14007fcf0`) and `FUN_1405c1ab0` / `FUN_1405c42c0` (`0x634f9`, `0x66d3a`) are `[code][table]`-proven.

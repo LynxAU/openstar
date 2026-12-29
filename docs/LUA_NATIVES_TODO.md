@@ -7,13 +7,14 @@
 > model yet (see `docs/LUA_API.md`). **Uses** counts `Lib.Name` in the stock addons' scripts (a text scan:
 > names built at runtime are missed), a global by its bare name, and an object method as `:Name(`: the scan
 > cannot tell whose method it is, so a name several classes have is counted for each, and may be another's.
-> The windows' classes (`Apollo.*`) are not listed. Do not edit by hand: regenerate after building natives.
+> A method of a window's class (`Apollo.*`) is unticked while it only logs. Do not edit by
+> hand: regenerate after building natives.
 
 **Coverage:**
 
-- 877 of 1006 library natives built; 730 of the 730 the stock addons name.
-- 87 of 106 in-game globals built; 63 of the 66 the stock addons name.
-- 727 of 1208 object methods built; 606 of the 893 the stock addons name.
+- 929 of 1006 library natives built; 730 of the 730 the stock addons name.
+- 101 of 106 in-game globals built; 66 of the 66 the stock addons name.
+- 1727 of 1880 object methods built; 1254 of the 1279 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
 
@@ -29,314 +30,48 @@ None.
 
 ### Globals
 
-| Native | Client | Uses | Addons |
-|---|---|---|---|
-| `Interaction_Result` | `FUN_14050a350` | 3 | NCCB |
-| `GetMapTrackedUnitData` | `FUN_140511c80` | 1 | ZoneMap |
-| `Pet_SetStance` | `FUN_14050a270` | 1 | ClassResources |
+None.
 
 ### Object methods that no other class has
 
 | Native | Client | Uses | Addons |
 |---|---|---|---|
-| `Game.HexGroups:IsVisible` | `FUN_14069fac0` | 130 | Abilities, AbilityAMPs, ActionBarShortcut, BuildMap, CSI, Character, +39 |
-| `Game.HousingPlot:GetPlugItemId` | `FUN_1406a5480` | 21 | Housing |
-| `Game.Guild:GetInfluence` | `FUN_140698a80` | 20 | GuildBank, GuildContentPerks, GuildDesigner, WarpartyBank |
-| `Game.Residence:IsWarplotResidence` | `FUN_1406a97c0` | 17 | Housing, HousingAlerts |
-| `Game.Guild:GetChannel` | `FUN_140698440` | 14 | GuildAlerts, GuildContentInfo, SocialPanel |
-| `Game.Contract:IsAchieved` | `FUN_1406a35e0` | 12 | Contracts |
-| `Game.GenericMapNode:GetSprite` | `FUN_1406a2890` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
-| `Game.Residence:IsCommunityResidence` | `FUN_1406a9830` | 12 | Housing |
-| `Game.MailSystem:GetMessageInfo` | `FUN_1406b43c0` | 10 | Mail |
-| `Game.ItemAuction:IsOwned` | `FUN_1406a1fc0` | 8 | MarketplaceAuction, MarketplaceListings |
-| `Game.Residence:GetPlotCount` | `FUN_1406a9770` | 8 | Housing |
-| `Game.Achievement:GetChecklistItems` | `FUN_140694a00` | 7 | Achievements, Tradeskills |
-| `Game.Contract:GetRewardTrackValue` | `FUN_1406a3340` | 7 | Contracts |
-| `Game.Contract:IsAccepted` | `FUN_1406a3550` | 7 | Contracts |
-| `Game.Guild:GetBankTabCount` | `FUN_1406998a0` | 7 | GuildBank, WarpartyBank |
-| `Game.Guild:GetBankTabName` | `FUN_140699770` | 7 | GuildBank, WarpartyBank |
-| `Game.Guild:GetFlags` | `FUN_140698310` | 7 | GuildContentInfo, GuildRegistration, Warparty |
-| `Game.Guild:Invite` | `FUN_140696c00` | 7 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
-| `Game.HousingPlot:GetUpkeepType` | `FUN_1406a6090` | 7 | Housing |
-| `Game.Contract:GetQuality` | `FUN_1406a3140` | 6 | Contracts |
-| `Game.Guild:Demote` | `FUN_140696df0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| `Game.Guild:IsUnitMember` | `FUN_14069aae0` | 6 | Nameplates |
-| `Game.Guild:Promote` | `FUN_140696cd0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| `Game.ItemAuction:GetCurrentBid` | `FUN_1406a1ce0` | 6 | MarketplaceAuction, MarketplaceListings |
-| `Game.PublicEvent:GetLiveStats` | `FUN_14068afb0` | 6 | MatchTracker, PublicEventStats, PubliceventTracker |
-| `Game.Residence:GetPropertyName` | `FUN_1406a9550` | 6 | Housing |
-| `Game.SoldierImprovement:Build` | `FUN_140682a10` | 6 | BankViewer, RealmBankViewer |
-| `Game.Contract:IsAvailable` | `FUN_1406a34e0` | 5 | Contracts |
-| `Game.Contract:IsCompleted` | `FUN_1406a3670` | 5 | Contracts |
-| `Game.Guild:Disband` | `FUN_140697390` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
-| `Game.Guild:GetPerks` | `FUN_14069b140` | 5 | GuildBank, GuildContentPerks, WarpartyBank |
-| `Game.Guild:PromoteMaster` | `FUN_140696d60` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
-| `Game.ItemAuction:GetMinBid` | `FUN_1406a1ae0` | 5 | MarketplaceAuction, MarketplaceListings |
-| `Game.PublicEventObjective:GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
-| `Game.Guild:AddRank` | `FUN_140696e80` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| `Game.Guild:BeginBankItemTransfer` | `FUN_1406990b0` | 4 | GuildBank, WarpartyBank |
-| `Game.Guild:EndBankItemTransfer` | `FUN_140699230` | 4 | GuildBank, WarpartyBank |
-| `Game.Guild:GetMessageOfTheDay` | `FUN_14069b690` | 4 | GuildAlerts, GuildContentInfo |
-| `Game.Guild:GetPvpRatings` | `FUN_14069ac50` | 4 | ArenaTeam, MatchMaker, Warparty |
-| `Game.Guild:GetWarCoins` | `FUN_140699030` | 4 | Housing, WarpartyBank |
-| `Game.Guild:ModifyRank` | `FUN_140696f30` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| `Game.Guild:RemoveRank` | `FUN_140697200` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| `Game.Guild:RenameRank` | `FUN_140697150` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| `Game.Guild:SetFlags` | `FUN_14069c540` | 4 | GuildContentInfo, Warparty |
-| `Game.ItemAuction:GetBuyoutPrice` | `FUN_1406a1be0` | 4 | MarketplaceAuction, MarketplaceListings |
-| `Game.MailSystem:GetSenderType` | `FUN_1406b4550` | 4 | Mail |
-| `Game.MatchMakingEntry:IsQueuedAsGroup` | `FUN_14073be50` | 4 | MatchMaker |
-| `Game.PathMission:GetExplorerClueRatio` | `FUN_14067f1e0` | 4 | PathExplorerContent, PathTracker |
-| `Game.PublicEvent:GetJoinedTeam` | `FUN_140689f20` | 4 | MatchTracker, Sabotage, Warplots |
-| `Game.Residence:GetCurrentMaxPlacedDecorExterior` | `FUN_1406a9f10` | 4 | Housing |
-| `Game.Residence:GetCurrentMaxPlacedDecorInterior` | `FUN_1406a9e20` | 4 | Housing |
-| `Game.Residence:PreviewResidenceBakedDecor` | `FUN_1406ac730` | 4 | Housing |
-| `Game.ScientistScanBotProfile:GetCustomization` | `FUN_140684850` | 4 | PathScientistContent |
-| `Game.CustomerSurvey:GetQuestions` | `FUN_14073cee0` | 3 | CustomerSurvey, WelcomeWindow |
-| `Game.Guild:GetStandard` | `FUN_140698750` | 3 | GuildContentInfo, GuildDesigner |
-| `Game.Guild:PurchasePerk` | `FUN_14069b520` | 3 | GuildBank, GuildContentPerks, WarpartyBank |
-| `Game.Guild:SetMemberNoteSelf` | `FUN_14069b8f0` | 3 | Circles, Communities, GuildContentRoster |
-| `Game.HousingPlot:IsBuilding` | `FUN_1406a5860` | 3 | Housing |
-| `Game.MatchMakingEntry:GetRotationRewards` | `FUN_14073c340` | 3 | MatchMaker |
-| `Game.PetFlair:GetIconPath` | `FUN_1406b67a0` | 3 | PathScientistContent |
-| `Game.PublicEvent:RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
-| `Game.Residence:CanDeleteDecor` | `FUN_1406a94a0` | 3 | Housing |
-| `Game.Residence:GetBakedDecorDetails` | `FUN_1406a9890` | 3 | Housing |
-| `Game.Residence:GetCustomizationMode` | `FUN_1406acf70` | 3 | Housing |
-| `Game.Residence:GetMaxPlacedDecorFromCategory` | `FUN_1406aa880` | 3 | Housing |
-| `Game.Residence:GetNumPlacedDecorExterior` | `FUN_1406a9d90` | 3 | Housing |
-| `Game.Residence:GetNumPlacedDecorFromCategory` | `FUN_1406aa740` | 3 | Housing |
-| `Game.Residence:GetNumPlacedDecorInterior` | `FUN_1406a9d00` | 3 | Housing |
-| `Game.RewardTrack:ClaimRewardPoint` | `FUN_1406bb960` | 3 | Challenges, Contracts, ZoneMap |
-| `Game.Unit:UnlockInventorySlot` | `FUN_14065ca30` | 3 | Mail |
-| `Game.Achievement:GetDateCompleted` | `FUN_140694400` | 2 | Achievements |
-| `Game.Achievement:GetTradeskillRewards` | `FUN_140694fe0` | 2 | Tradeskills |
-| `Game.CustomerSurvey:SendResult` | `FUN_14073d730` | 2 | CustomerSurvey, WelcomeWindow |
-| `Game.CustomerSurvey:SetComment` | `FUN_14073d640` | 2 | CustomerSurvey, WelcomeWindow |
-| `Game.CustomerSurvey:SetResults` | `FUN_14073d480` | 2 | CustomerSurvey, WelcomeWindow |
-| `Game.GalacticArchiveEntry:GetScientistText` | `FUN_14066ce50` | 2 | GalacticArchive |
-| `Game.Guild:GetBankTab` | `FUN_140699470` | 2 | GuildBank, WarpartyBank |
-| `Game.Guild:GetBankTabItemWithdrawnToday` | `FUN_140698f50` | 2 | GuildBank |
-| `Game.Guild:GetBonusInfluenceRemaining` | `FUN_140698b00` | 2 | GuildContentPerks |
-| `Game.Guild:GetInfoMessage` | `FUN_14069b840` | 2 | GuildContentInfo |
-| `Game.Guild:OpenBankTab` | `FUN_1406993a0` | 2 | GuildBank, WarpartyBank |
-| `Game.Guild:RenameBankTab` | `FUN_1406999c0` | 2 | GuildBank, WarpartyBank |
-| `Game.Guild:RequestMoneyLogs` | `FUN_14069c4a0` | 2 | GuildBank |
-| `Game.Guild:SetBankTabPermissions` | `FUN_140699e60` | 2 | GuildBank, WarpartyBank |
-| `Game.Guild:SetInfoMessage` | `FUN_14069b740` | 2 | GuildContentInfo |
-| `Game.Guild:SetMessageOfTheDay` | `FUN_14069b600` | 2 | GuildContentInfo |
-| `Game.HousingPlot:CanBeRotated` | `FUN_1406a5cd0` | 2 | Housing |
-| `Game.HousingPlot:GetPlotType` | `FUN_1406a5710` | 2 | Housing |
-| `Game.HousingPlot:GetPlugFacing` | `FUN_1406a57a0` | 2 | Housing |
-| `Game.HousingPlot:GetPlugName` | `FUN_1406a51d0` | 2 | Housing |
-| `Game.HousingPlot:NeedsRepair` | `FUN_1406a5ba0` | 2 | Housing |
-| `Game.ItemAuction:IsTopBidder` | `FUN_1406a2040` | 2 | MarketplaceAuction |
-| `Game.ItemData:CanMoveToSupplySatchel` | `FUN_140419e70` | 2 | SupplySatchel |
-| `Game.ItemData:GetAdditiveInfo` | `FUN_14041a270` | 2 | CraftingGrid |
-| `Game.ItemData:GetItemFlavor` | `FUN_1404191e0` | 2 | CraftingGrid |
-| `Game.ItemData:GetSetBonuses` | `FUN_14041b190` | 2 | Runecrafting |
-| `Game.ItemData:IsSoulbound` | `FUN_140418cb0` | 2 | MarketplaceCommodity, Runecrafting |
-| `Game.MailSystem:ReturnToSender` | `FUN_1406b4810` | 2 | Mail |
-| `Game.MatchMakingEntry:GetReward` | `FUN_14073b390` | 2 | MatchMaker |
-| `Game.MatchMakingEntry:IsQueued` | `FUN_14073bc90` | 2 | MatchMaker |
-| `Game.PathMission:GetExplorerClueStatus` | `FUN_14067f0e0` | 2 | PathExplorerContent |
-| `Game.PathMission:GetExplorerClueString` | `FUN_14067f2f0` | 2 | PathExplorerContent |
-| `Game.PathMission:GetScientistExperimentationInfo` | `FUN_14067de30` | 2 | PathScientistContent |
-| `Game.PathMission:GetScientistFieldStudy` | `FUN_14067d660` | 2 | PathTracker, RewardIcons |
-| `Game.PathMission:GetScientistIcon` | `FUN_14067d4e0` | 2 | PathTracker |
-| `Game.PathMission:IsExplorerPowerMapReady` | `FUN_14067fcb0` | 2 | PathExplorerContent, PathTracker |
-| `Game.PathMission:ShowPathChecklistHintArrow` | `FUN_14067dca0` | 2 | PathSettlerContent, PathTracker |
-| `Game.PetCustomization:GetSlotsByFlairType` | `FUN_1406b7200` | 2 | PathScientistContent |
-| `Game.Residence:AreSkyplotsHidden` | `FUN_1406ad4b0` | 2 | Housing |
-| `Game.Residence:CanDonateDecorToCommunity` | `FUN_1406acda0` | 2 | Housing |
-| `Game.Residence:IsGroundClutterHidden` | `FUN_1406ad370` | 2 | Housing |
-| `Game.Residence:ModifyResidenceDecor` | `FUN_1406ac5e0` | 2 | Housing |
-| `Game.Residence:PreviewResidenceSectorDecor` | `FUN_1406ac8a0` | 2 | Housing |
-| `Game.Residence:SetCustomizationMode` | `FUN_1406acfd0` | 2 | Housing |
-| `Game.RewardTrack:GetNumRewards` | `FUN_1406ba020` | 2 | Challenges, Contracts |
-| `Game.SettlerImprovement:GetContributionValue` | `FUN_140681390` | 2 | BuildMap |
-| `Game.Unit:IsOccluded` | `FUN_140653660` | 2 | Nameplates |
-| `Game.Unit:SetTargetMarker` | `FUN_140661620` | 2 | ContextMenuPlayer |
-| `Game.Challenges:GetStartLocationRestrictionId` | `FUN_140686240` | 1 | Challenges |
-| `Game.Challenges:ShouldDisplayPercentProgress` | `FUN_140687610` | 1 | RewardIcons |
-| `Game.ChatChannel:GetMembers` | `FUN_140692610` | 1 | ChatLog |
-| `Game.Contract:Accept` | `FUN_1406a3760` | 1 | Contracts |
-| `Game.Contract:Complete` | `FUN_1406a3ba0` | 1 | Contracts |
-| `Game.CustomerSurvey:GetComment` | `FUN_14073d3c0` | 1 | CustomerSurvey |
-| `Game.CustomerSurvey:GetResults` | `FUN_14073d240` | 1 | CustomerSurvey |
-| `Game.GalacticArchiveArticle:GetLinks` | `FUN_14066c250` | 1 | GalacticArchive |
-| `Game.GalacticArchiveEntry:GetHeaderStyle` | `FUN_14066d430` | 1 | GalacticArchive |
-| `Game.Guild:ActivatePerk` | `FUN_14069b590` | 1 | GuildContentPerks |
-| `Game.Guild:CloseBankTab` | `FUN_140699420` | 1 | GuildBank |
-| `Game.Guild:DepositMoney` | `FUN_14069a980` | 1 | GuildBank |
-| `Game.Guild:GetBossTokens` | `FUN_140699ae0` | 1 | Warparty |
-| `Game.Guild:GetCreationDate` | `FUN_14069b980` | 1 | GuildContentInfo |
-| `Game.Guild:GetEventLogs` | `FUN_14069ba90` | 1 | GuildContentInfo |
-| `Game.Guild:GetMyPvpRatings` | `FUN_14069ae80` | 1 | MatchMaker |
-| `Game.Guild:GetPerk` | `FUN_14069b3b0` | 1 | GuildContentPerks |
-| `Game.Guild:IsArenaTeam` | `FUN_140699dd0` | 1 | ArenaTeam |
-| `Game.Guild:ListBossTokens` | `FUN_140699aa0` | 1 | Warparty |
-| `Game.Guild:Modify` | `FUN_140696a00` | 1 | GuildDesigner |
-| `Game.Guild:MoveBankItemToInventory` | `FUN_1406992d0` | 1 | GuildBank |
-| `Game.Guild:Rename` | `FUN_14069c7a0` | 1 | GuildRegistration |
-| `Game.Guild:RequestBankLogs` | `FUN_14069c420` | 1 | GuildBank |
-| `Game.Guild:RequestEventLogList` | `FUN_14069ba10` | 1 | GuildContentInfo |
-| `Game.Guild:RequestRepairLogs` | `FUN_14069c4f0` | 1 | GuildBank |
-| `Game.Guild:SetAsNameplate` | `FUN_140698550` | 1 | Character |
-| `Game.Guild:SetRankBankMoneyLimit` | `FUN_14069a780` | 1 | GuildBank |
-| `Game.Guild:SetRankBankMoneyLimitToAll` | `FUN_14069a810` | 1 | GuildBank |
-| `Game.Guild:SetRankBankRepairLimit` | `FUN_14069a880` | 1 | GuildBank |
-| `Game.Guild:SetRankBankRepairLimitToAll` | `FUN_14069a910` | 1 | GuildBank |
-| `Game.Guild:WithdrawMoney` | `FUN_14069aa30` | 1 | GuildBank |
-| `Game.HexGroups:GetHexes` | `FUN_14069fb20` | 1 | ZoneMap |
-| `Game.HousingPlot:GetBuildTimeRemaining` | `FUN_1406a5db0` | 1 | Housing |
-| `Game.HousingPlot:GetChargesRemaining` | `FUN_1406a5e70` | 1 | Housing |
-| `Game.HousingPlot:GetPlugItemUpgrade` | `FUN_1406a6ba0` | 1 | Housing |
-| `Game.HousingPlot:GetPlugTooltip` | `FUN_1406a52f0` | 1 | Housing |
-| `Game.HousingPlot:GetRepairCosts` | `FUN_1406a64b0` | 1 | Housing |
-| `Game.HousingPlot:GetTimeRemaining` | `FUN_1406a5f20` | 1 | Housing |
-| `Game.HousingPlot:HasUpgrade` | `FUN_1406a5ad0` | 1 | Housing |
-| `Game.HousingPlot:PlacePlug` | `FUN_1406a5520` | 1 | Housing |
-| `Game.HousingPlot:RemovePlug` | `FUN_1406a54f0` | 1 | Housing |
-| `Game.HousingPlot:RepairPlug` | `FUN_1406a5630` | 1 | Housing |
-| `Game.ItemAuction:GetTimeRemainingEnum` | `FUN_1406a1e80` | 1 | MarketplaceAuction |
-| `Game.ItemData:GetGlobalCatalystInfo` | `FUN_14041aa90` | 1 | CraftingGrid |
-| `Game.ItemData:GetHousingDecorInfoId` | `FUN_14041ca00` | 1 | ContextMenuItem |
-| `Game.ItemData:IsCommodity` | `FUN_14041cbf0` | 1 | MarketplaceCommodity |
-| `Game.ItemData:IsTradeableTo` | `FUN_14041cb40` | 1 | Trading |
-| `Game.ItemData:MoveToSupplySatchel` | `FUN_140419ef0` | 1 | SupplySatchel |
-| `Game.ItemData:TakeFromSupplySatchel` | `FUN_14041a050` | 1 | SupplySatchel |
-| `Game.ItemData:isInstance` | `FUN_1404175f0` | 1 | MarketplaceAuction |
-| `Game.MailSystem:DeleteMessage` | `FUN_1406b4de0` | 1 | Mail |
-| `Game.MailSystem:PayCoD` | `FUN_1406b4ba0` | 1 | Mail |
-| `Game.MailSystem:TakeAllAttachments` | `FUN_1406b4770` | 1 | Mail |
-| `Game.MailSystem:TakeAttachment` | `FUN_1406b4ad0` | 1 | Mail |
-| `Game.MailSystem:TakeMoney` | `FUN_1406b4b60` | 1 | Mail |
-| `Game.MatchMakingEntry:CanQueue` | `FUN_14073c570` | 1 | MatchMaker |
-| `Game.MatchMakingEntry:CanQueueAsGroup` | `FUN_14073c670` | 1 | MatchMaker |
-| `Game.MatchMakingEntry:GetAverageWaitTime` | `FUN_14073a9c0` | 1 | MatchMaker |
-| `Game.MatchMakingEntry:GetMatchHash` | `FUN_14073c0b0` | 1 | MatchMaker |
-| `Game.MatchMakingEntry:GetTimeInQueue` | `FUN_14073b8f0` | 1 | MatchMaker |
-| `Game.MatchMakingEntry:LeaveQueue` | `FUN_14073bf80` | 1 | MatchMaker |
-| `Game.MatchMakingEntry:LeaveQueueAsGroup` | `FUN_14073c040` | 1 | MatchMaker |
-| `Game.PathMission:AttemptScientistExperimentation` | `FUN_14067e670` | 1 | PathScientistContent |
-| `Game.PathMission:GetExplorerClueType` | `FUN_14067f4b0` | 1 | PathExplorerContent |
-| `Game.PathMission:GetExplorerHuntStartCreature` | `FUN_14067edd0` | 1 | PathExplorerContent |
-| `Game.PathMission:GetExplorerHuntStartText` | `FUN_14067ee70` | 1 | PathExplorerContent |
-| `Game.PathMission:GetExplorerPowerMapInfo` | `FUN_14067f780` | 1 | PathExplorerContent |
-| `Game.PathMission:GetExplorerPowerMapReadyText` | `FUN_14067f670` | 1 | PathExplorerContent |
-| `Game.PathMission:GetScientistExperimentationCurrentPatterns` | `FUN_14067e2d0` | 1 | PathScientistContent |
-| `Game.PathMission:GetScientistSpecimenSurvey` | `FUN_14067d9a0` | 1 | PathTracker |
-| `Game.PathMission:IsExplorerPowerMapActive` | `FUN_14067fbf0` | 1 | PathTracker |
-| `Game.PathMission:IsInArea` | `FUN_14067c190` | 1 | PathTracker |
-| `Game.PathMission:RefreshScientistExperimentation` | `FUN_14067e830` | 1 | PathScientistContent |
-| `Game.PathMission:ShowExplorerClueHintArrow` | `FUN_14067fd70` | 1 | PathExplorerContent |
-| `Game.PublicEvent:GetMapZone` | `FUN_14068a090` | 1 | ZoneMap |
-| `Game.PublicEvent:GetStatsToDisplay` | `FUN_14068b410` | 1 | PublicEventStats |
-| `Game.PublicEventObjective:GetContestedAreaOwningTeam` | `FUN_14068e420` | 1 | PubliceventTracker |
-| `Game.PublicEventObjective:GetContestedAreaRatio` | `FUN_14068e520` | 1 | PubliceventTracker |
-| `Game.Residence:DestroyDecorFromCrate` | `FUN_1406accd0` | 1 | Housing |
-| `Game.Residence:DonateDecorToCommunityFromCrate` | `FUN_1406acea0` | 1 | Housing |
-| `Game.Residence:GetDecorCrateList` | `FUN_1406aac10` | 1 | Housing |
-| `Game.Residence:GetDecorDetailsBySector` | `FUN_1406a9b20` | 1 | Housing |
-| `Game.Residence:GetMaxOwnedDecor` | `FUN_1406aa5a0` | 1 | Housing |
-| `Game.Residence:GetMaxPlacedDecorExterior` | `FUN_1406aa210` | 1 | Housing |
-| `Game.Residence:GetMaxPlacedDecorInterior` | `FUN_1406aa0c0` | 1 | Housing |
-| `Game.Residence:GetNeighborGardenSplit` | `FUN_1406ad310` | 1 | Housing |
-| `Game.Residence:GetNeighborHarvestSplit` | `FUN_1406ad200` | 1 | Housing |
-| `Game.Residence:GetNumOwnedDecor` | `FUN_1406aa4b0` | 1 | Housing |
-| `Game.Residence:GetPlacedDecorList` | `FUN_1406ac0f0` | 1 | Housing |
-| `Game.Residence:GetResidencePrivacyLevel` | `FUN_1406ad020` | 1 | Housing |
-| `Game.Residence:PurchaseInteriorWallpaper` | `FUN_1406aca10` | 1 | Housing |
-| `Game.Residence:RemoveInteriorWallpaper` | `FUN_1406acc30` | 1 | Housing |
-| `Game.Residence:RenameProperty` | `FUN_1406a9670` | 1 | Housing |
-| `Game.Residence:SetGroundClutterHidden` | `FUN_1406ad3e0` | 1 | Housing |
-| `Game.Residence:SetNeighborGardenSplit` | `FUN_1406ad260` | 1 | Housing |
-| `Game.Residence:SetNeighborHarvestSplit` | `FUN_1406ad160` | 1 | Housing |
-| `Game.Residence:SetResidencePrivacyLevel` | `FUN_1406ad0b0` | 1 | Housing |
-| `Game.Residence:SetSkyplotsHidden` | `FUN_1406ad520` | 1 | Housing |
-| `Game.SettlerImprovement:BuildTier` | `FUN_140682320` | 1 | BuildMap |
-| `Game.SettlerImprovement:GetRemainingTime` | `FUN_1406814c0` | 1 | BuildMap |
-| `Game.SettlerImprovement:IsInfiniteDuration` | `FUN_140681540` | 1 | BuildMap |
-| `Game.Unit:CanBeHarvestedBy` | `FUN_1406578c0` | 1 | MiniMap |
-| `Game.Unit:ClearTargetMarker` | `FUN_140661770` | 1 | ContextMenuPlayer |
-| `Game.Unit:GetResourceName` | `FUN_140660980` | 1 | CombatLog |
-| `Game.Unit:HasTextBubble` | `FUN_140658e50` | 1 | PathExplorerContent |
-| `Game.Unit:Inspect` | `FUN_140661cd0` | 1 | ContextMenuPlayer |
-| `Game.Unit:LockInventorySlot` | `FUN_14065c960` | 1 | Mail |
+| `Apollo.ModelWindow:SetDecorColor` | `FUN_14017fc30` | 4 | Housing |
+| `Apollo.ModelWindow:SetDecorInfo` | `FUN_14017fb70` | 4 | Housing |
+| `Apollo.Window:DetachAnim` | `FUN_1400d9550` | 1 | CommDisplay |
+| `Apollo.Window:PauseAnim` | `FUN_1400d9660` | 1 | CommDisplay |
+| `Apollo.Window:PlayAnim` | `FUN_1400d9590` | 1 | CommDisplay |
+| `Apollo.Window:SetAnimElapsedTime` | `FUN_1400d9780` | 1 | CommDisplay |
+| `Apollo.Window:UnpauseAnim` | `FUN_1400d9630` | 1 | CommDisplay |
 
 ### Object methods that several classes have
 
 | Native | Client | Uses | Addons |
 |---|---|---|---|
-| `Game.GenericMapNode:GetName` | `FUN_1406a2980` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | `Game.ICComm:GetName` | `FUN_1406a4690` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| `Game.ScientistScanBotProfile:GetName` | `FUN_1406841e0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| `Game.SoldierImprovement:GetName` | `FUN_1406825b0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| `Game.Contract:GetId` | `FUN_1406a3050` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| `Game.GenericMapNode:GetId` | `FUN_1406a2690` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| `Game.HexGroups:GetId` | `FUN_14069fa60` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| `Game.Contract:GetType` | `FUN_1406a31e0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
-| `Game.GenericMapNode:GetType` | `FUN_1406a2b00` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | `Game.ICComm:GetType` | `FUN_1406a4710` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
-| `Game.CustomerSurvey:GetTitle` | `FUN_14073cb30` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
-| `Game.GalacticArchiveArticle:GetIcon` | `FUN_14066b920` | 60 | AbilityVendor, ActionBarFrame, BuildMap, CommDisplay, Crafting, CraftingGrid, +25 |
-| `Game.Unit:GetInfo` | `FUN_140649da0` | 51 | Leaderboards, MatchMaker, WelcomeWindow |
-| `Game.GalacticArchiveArticle:IsComplete` | `FUN_14066bc80` | 39 | Achievements, FloatText, GuildContentPerks, MatchMaker, PathExplorerContent, PathSettlerContent, +3 |
-| `Game.ItemAuction:GetItem` | `FUN_1406a1530` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
-| `Game.Achievement:GetNumNeeded` | `FUN_1406948a0` | 33 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
-| `Game.ItemAuction:GetCount` | `FUN_1406a1a60` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
-| `Game.Achievement:GetNumCompleted` | `FUN_140694800` | 26 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
-| `Game.PathMission:ShowHintArrow` | `FUN_140680f60` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| `Game.PublicEvent:ShowHintArrow` | `FUN_14068ad40` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| `Game.PublicEventObjective:ShowHintArrow` | `FUN_14068fff0` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| `Game.Unit:ShowHintArrow` | `FUN_140660a90` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| `Game.ChatChannel:RequestMembers` | `FUN_1406928b0` | 16 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
-| `Game.Guild:RequestMembers` | `FUN_140698610` | 16 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
-| `Game.Contract:GetQuest` | `FUN_1406a30d0` | 15 | ContractTracker, Contracts |
-| `Game.Episode:GetQuest` | `FUN_14072e480` | 15 | ContractTracker, Contracts |
-| `Game.GalacticArchiveArticle:GetChatLinkString` | `FUN_14066c620` | 15 | ChatLog, MasterLoot, NeedVsGreed |
-| `Game.HousingPlot:IsActive` | `FUN_1406a5930` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
-| `Game.GenericMapNode:GetDescription` | `FUN_1406a2a40` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
-| `Game.PetFlair:GetDescription` | `FUN_1406b66c0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
-| `Game.Achievement:GetCategory` | `FUN_140693b00` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
-| `Game.GenericMapNode:GetPosition` | `FUN_1406a2790` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| `Game.SettlerImprovement:GetPosition` | `FUN_140681240` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| `Game.SoldierImprovement:GetPosition` | `FUN_1406826c0` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| `Game.CharacterTitle:GetSpell` | `FUN_14072cef0` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
-| `Game.PathMission:GetRewardData` | `FUN_14067be90` | 9 | CommDisplay, Contracts, Dialog, QuestLog |
-| `Game.ItemAuction:GetExpirationTime` | `FUN_1406a1de0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
-| `Game.MailSystem:GetExpirationTime` | `FUN_1406b44c0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
-| `Game.GalacticArchiveEntry:GetCompletionTitle` | `FUN_14066d9c0` | 7 | GalacticArchive |
-| `Game.GalacticArchiveEntry:GetHeaderCreature` | `FUN_14066d770` | 7 | GalacticArchive |
-| `Game.GalacticArchiveEntry:GetProgress` | `FUN_14066d280` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
-| `Game.SoldierImprovement:GetEvent` | `FUN_140682aa0` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
-| `Game.ChatChannel:Kick` | `FUN_140692c40` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| `Game.ChatChannel:Leave` | `FUN_140692bc0` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
-| `Game.Guild:Kick` | `FUN_140696b70` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| `Game.Guild:Leave` | `FUN_140696c90` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
-| `Game.HexGroups:GetTooltip` | `FUN_14069fe20` | 6 | MountCustomization, PathScientistContent, ZoneMap |
-| `Game.GalacticArchiveEntry:GetHeaderIcon` | `FUN_14066d610` | 5 | GalacticArchive |
-| `Game.Episode:GetCategories` | `FUN_14072e930` | 4 | GalacticArchive |
-| `Game.RewardTrack:IsUnlocked` | `FUN_1406ba240` | 4 | GalacticArchive |
-| `Game.SettlerImprovement:GetCurrentTier` | `FUN_1406815d0` | 4 | Challenges |
-| `Game.Achievement:GetRewards` | `FUN_140694ee0` | 3 | Achievements, PlayerPath |
-| `Game.CustomerSurvey:Cancel` | `FUN_14073d7a0` | 3 | CustomerSurvey, MarketplaceListings |
-| `Game.ItemAuction:Cancel` | `FUN_1406a20c0` | 3 | CustomerSurvey, MarketplaceListings |
-| `Game.MailSystem:PrepareInfractionReport` | `FUN_1406b4850` | 3 | PublicEventStats, ReportPlayer |
-| `Game.PublicEvent:PrepareInfractionReport` | `FUN_14068bb80` | 3 | PublicEventStats, ReportPlayer |
-| `Game.Unit:PrepareInfractionReport` | `FUN_140661db0` | 3 | PublicEventStats, ReportPlayer |
-| `Game.Unit:IsIgnored` | `FUN_140660da0` | 2 | QuestLog |
-| `Game.Achievement:GetTradeskillSchematicsRequired` | `FUN_140695720` | 1 | Tradeskills |
-| `Game.Quest:GetTradeskillSchematicsRequired` | `FUN_140669050` | 1 | Tradeskills |
-| `Game.SettlerImprovement:GetImprovements` | `FUN_140681700` | 1 | BuildMap |
-| `Game.Spell:GetPrice` | `FUN_1405eb290` | 1 | MarketplaceListings |
+| `Apollo.MannequinSlotWindow:GetItem` | `FUN_1406dd540` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| `Apollo.MannequinSlotWindow:SetContentId` | `FUN_140001ba0` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| `Apollo.ComboBox:DeleteAll` | `FUN_140178980` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| `Apollo.TreeControl:DeleteAll` | `FUN_140172130` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| `Apollo.ProtostarMapWindow:SetZone` | `FUN_140001ba0` | 18 | BuildMap, TaxiMap, ZoneMap |
+| `Apollo.ProtostarMapWindow:GetZoneInfo` | `FUN_1406dcea0` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
+| `Apollo.ModelWindow:ToggleLeftSpin` | `FUN_14017ff20` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| `Apollo.ModelWindow:ToggleRightSpin` | `FUN_14017ffd0` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| `Apollo.BuffWindow:SetUnit` | `FUN_1405ba240` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+| `Apollo.ComboBox:GetRowCount` | `FUN_140178ad0` | 7 | Communities, Housing, PublicEventStats, Who |
+| `Apollo.ModelWindow:SetCamera` | `FUN_14017f740` | 7 | CharacterCustomization, Costumes, MountCustomization |
+| `Apollo.Menu:SetWindowTemplate` | `FUN_140001ba0` | 3 | MatchMaker |
+| `Apollo.ModelWindow:SetAnimated` | `FUN_14017fd20` | 3 | CharacterCustomization, Housing |
+| `Apollo.ProtostarMapWindow:ShowLabels` | `FUN_140001ba0` | 2 | ZoneMap |
+| `Apollo.ModelWindow:ResetSpin` | `FUN_140180080` | 1 | Housing |
+| `Apollo.TreeControl:GetColumnWidth` | `FUN_140172340` | 1 | PublicEventStats |
 
 ---
 
 ## By library
 
-### AbilityBook  (21/24 built)
+### AbilityBook  (24/24 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -347,8 +82,8 @@ None.
 | [x] | `UpdateSpellTier` | `FUN_140748390` | 4 | Abilities |
 | [x] | `ClearCachedLASUpdates` | `FUN_140748630` | 2 | Abilities |
 | [x] | `IsLASChangeActive` | `FUN_1407486a0` |  |  |
-| [ ] | `GetTagsForSpell` | `FUN_1407486e0` |  |  |
-| [ ] | `GetSpellTierLevelRequirements` | `FUN_1407489d0` |  |  |
+| [x] | `GetTagsForSpell` | `FUN_1407486e0` |  |  |
+| [x] | `GetSpellTierLevelRequirements` | `FUN_1407489d0` |  |  |
 | [x] | `SetCurrentSpec` | `FUN_140748c40` |  |  |
 | [x] | `NextSpec` | `FUN_140748d40` | 1 | Abilities |
 | [x] | `PrevSpec` | `FUN_140748dd0` | 1 | Abilities |
@@ -357,7 +92,7 @@ None.
 | [x] | `GetTotalPower` | `FUN_140748f00` | 4 | Abilities, AbilityAMPs, AbilityVendor |
 | [x] | `GetAvailablePower` | `FUN_140748f40` | 5 | Abilities, AbilityAMPs, AbilityVendor |
 | [x] | `GetAvailableLockedInPower` | `FUN_140748f80` | 1 | AbilityAMPs |
-| [ ] | `GetEldanAugmentationResetData` | `FUN_140748fc0` |  |  |
+| [x] | `GetEldanAugmentationResetData` | `FUN_140748fc0` |  |  |
 | [x] | `GetEldanAugmentationData` | `FUN_1407490e0` | 1 | AbilityAMPs |
 | [x] | `CommitEldanAugmentationSpec` | `FUN_1407492b0` | 1 | AbilityVendor |
 | [x] | `RespecEldanAugmentations` | `FUN_140749330` | 4 | AbilityAMPs |
@@ -408,23 +143,23 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_140693150` |  |  |
 
-### AchievementsLib  (9/13 built)
+### AchievementsLib  (13/13 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetAchievements` | `FUN_14074ce20` |  |  |
+| [x] | `GetAchievements` | `FUN_14074ce20` |  |  |
 | [x] | `GetRecentCompletedAchievements` | `FUN_14074d090` | 1 | Achievements |
 | [x] | `GetCategoryParent` | `FUN_14074d350` | 1 | Achievements |
 | [x] | `GetAchievementsForCategory` | `FUN_14074d400` | 3 | Achievements, MatchMaker |
-| [ ] | `GetAchievementZones` | `FUN_14074d6e0` |  |  |
-| [ ] | `GetTradeskillAchievements` | `FUN_14074e150` |  |  |
+| [x] | `GetAchievementZones` | `FUN_14074d6e0` |  |  |
+| [x] | `GetTradeskillAchievements` | `FUN_14074e150` |  |  |
 | [x] | `GetAchievementCategoryTree` | `FUN_14074e4f0` | 2 | Achievements |
 | [x] | `GetTradeskillAchievementCategoryTree` | `FUN_14074f1e0` | 3 | Tradeskills |
 | [x] | `GetTradeskillAchievementLayout` | `FUN_14074fa90` | 2 | Tradeskills |
 | [x] | `GetAchievementPoints` | `FUN_14074fe60` | 3 | Achievements |
 | [x] | `GetGuildAchievementPoints` | `FUN_14074feb0` | 1 | Achievements |
 | [x] | `GetCategoryForMatchingGame` | `FUN_14074dd70` | 1 | MatchMaker |
-| [ ] | `GetCategoriesForZone` | `FUN_14074d930` |  |  |
+| [x] | `GetCategoriesForZone` | `FUN_14074d930` |  |  |
 
 ### ActionSetLib  (3/3 built)
 
@@ -450,11 +185,11 @@ None.
 | [ ] | `SetLightColor` | `FUN_1404e9dd0` |  |  |
 | [x] | `SetLocationColor` | `FUN_1404e9f70` | 2 | Integrations |
 
-### Apollo  (49/70 built)
+### Apollo  (50/70 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetAPIVersion` | `FUN_140119b30` |  |  |
+| [x] | `GetAPIVersion` | `FUN_140119b30` |  |  |
 | [x] | `RegisterEventHandler` | `FUN_140119b60` | 1879 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, Achievements, ActionBarFrame, +139 |
 | [x] | `RemoveEventHandler` | `FUN_140119ce0` | 46 | Challenges, ContractTracker, Costumes, Crafting, MatchTracker, MessageManager, +8 |
 | [x] | `GetAddon` | `FUN_14011a720` | 2 | PathFrame |
@@ -573,21 +308,21 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_140684d90` | 1 | ZoneMap |
 
-### ChallengesLib  (10/13 built)
+### ChallengesLib  (13/13 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetActiveChallengeList` | `FUN_1407109c0` | 11 | Challenges, HUDAlerts, RewardIcons, ToolTips, ZoneMap |
 | [x] | `ActivateChallenge` | `FUN_140710c10` | 3 | Challenges |
-| [ ] | `ShowAbandonChallenge` | `FUN_140710ce0` |  |  |
+| [x] | `ShowAbandonChallenge` | `FUN_140710ce0` |  |  |
 | [x] | `AbandonChallenge` | `FUN_140710d60` | 3 | Challenges |
 | [x] | `GetTimeRemaining` | `FUN_140710e00` | 1 | Challenges |
 | [x] | `ShowHintArrow` | `FUN_140710ec0` | 5 | Challenges |
-| [ ] | `AtChallengeStartLocation` | `FUN_140710f40` |  |  |
+| [x] | `AtChallengeStartLocation` | `FUN_140710f40` |  |  |
 | [x] | `GetRewardTrackPoints` | `FUN_140711110` | 3 | Challenges |
 | [x] | `GetRewardTrackInfo` | `FUN_140711220` | 2 | Challenges |
 | [x] | `GetRewardTrackByZone` | `FUN_140711010` | 1 | Challenges |
-| [ ] | `GetTierName` | `FUN_140711dc0` |  |  |
+| [x] | `GetTierName` | `FUN_140711dc0` |  |  |
 | [x] | `AcceptSharedChallenge` | `FUN_140711ea0` | 1 | Challenges |
 | [x] | `RejectSharedChallenge` | `FUN_140711f10` | 1 | Challenges |
 
@@ -726,7 +461,7 @@ None.
 | [x] | `GetUnlockItemCount` | `FUN_140763690` | 7 | Costumes |
 | [x] | `GetActiveMannequinCostume` | `FUN_140763b90` | 2 | Costumes |
 
-### CraftingLib  (37/39 built)
+### CraftingLib  (39/39 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -754,8 +489,8 @@ None.
 | [x] | `AddAdditive` | `FUN_14059b7c0` | 1 | CraftingGrid |
 | [x] | `CompleteCraft` | `FUN_14059bb60` | 2 | Crafting, CraftingGrid |
 | [x] | `ShowTradeskillTutorial` | `FUN_1405926d0` | 1 | Crafting |
-| [ ] | `GetAchievementCategoryForTier` | `FUN_140599e60` |  |  |
-| [ ] | `GetTierForAchievementCategory` | `FUN_140599f50` |  |  |
+| [x] | `GetAchievementCategoryForTier` | `FUN_140599e60` |  |  |
+| [x] | `GetTierForAchievementCategory` | `FUN_140599f50` |  |  |
 | [x] | `IsAtMasterCraftsman` | `FUN_14059b230` | 1 | Crafting |
 | [x] | `IsAtCraftingStation` | `FUN_14059b270` | 5 | Crafting, CraftingGrid, CraftingSummaryScreen, Tradeskills |
 | [x] | `IsAtEngravingStation` | `FUN_14059b2b0` | 1 | Runecrafting |
@@ -777,7 +512,7 @@ None.
 | [x] | `GetPending` | `FUN_14073db00` | 3 | CustomerSurvey, WelcomeWindow |
 | [x] | `GetPendingCount` | `FUN_14073dc80` | 1 | CustomerSurvey |
 
-### DatacubeLib  (17/18 built)
+### DatacubeLib  (18/18 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -795,7 +530,7 @@ None.
 | [x] | `GetZonesWithDatacubes` | `FUN_140756ae0` | 2 | LoreWindow |
 | [x] | `GetZonesWithJournals` | `FUN_140756d80` | 2 | LoreWindow |
 | [x] | `GetZonesWithTales` | `FUN_140757020` | 2 | LoreWindow |
-| [ ] | `GetTotalCollectionSize` | `FUN_1407572c0` |  |  |
+| [x] | `GetTotalCollectionSize` | `FUN_1407572c0` |  |  |
 | [x] | `GetTotalVolumeCount` | `FUN_140757330` |  |  |
 | [x] | `PlayDatacubeSound` | `FUN_1407573d0` | 2 | HUDAlerts, LoreWindow |
 | [x] | `StopDatacubeSound` | `FUN_140757420` | 3 | HUDAlerts, LoreWindow |
@@ -907,14 +642,14 @@ None.
 | [x] | `NeighborInvite` | `FUN_14070f530` |  |  |
 | [x] | `PrepareInfractionReportInvite` | `FUN_14070f5d0` | 1 | ReportPlayer |
 
-### GalacticArchiveArticle  (3/4 built)
+### GalacticArchiveArticle  (4/4 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `is` | `FUN_14066a570` |  |  |
 | [x] | `GetArticles` | `FUN_14066ad50` | 4 | GalacticArchive, LoreWindow |
 | [x] | `GetAllCategories` | `FUN_14066af40` | 2 | GalacticArchive |
-| [ ] | `GetZonesWithArticles` | `FUN_14066b140` |  |  |
+| [x] | `GetZonesWithArticles` | `FUN_14066b140` |  |  |
 
 ### GalacticArchiveEntry  (1/1 built)
 
@@ -922,17 +657,17 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_14066a7f0` |  |  |
 
-### GameLib  (219/241 built)
+### GameLib  (240/241 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetCredits` | `FUN_14002d4b0` |  |  |
+| [x] | `GetCredits` | `FUN_14002d4b0` |  |  |
 | [x] | `GetEmptyInventorySlots` | `FUN_1406d6a40` | 1 | Runecrafting |
 | [x] | `GetTotalInventorySlots` | `FUN_1406d69a0` | 1 | XPBar |
 | [x] | `DoAnyItemsBeginQuest` | `FUN_1406d6f10` | 1 | XPBar |
 | [x] | `AreAnyItemsNew` | `FUN_1406d6ea0` |  |  |
 | [x] | `GetControlledUnit` | `FUN_1406f6700` | 26 | CombatLog, FloatText |
-| [ ] | `GetAccountRealmCharacter` | `FUN_1406f6380` |  |  |
+| [x] | `GetAccountRealmCharacter` | `FUN_1406f6380` |  |  |
 | [x] | `GetPlayerUnit` | `FUN_1406f6560` | 192 | Abilities, AbilityAMPs, Achievements, ActionBarFrame, ArenaTeam, CastBar, +60 |
 | [x] | `GetPlayerCharacterName` | `FUN_1406f6590` | 7 | Housing |
 | [x] | `GetPlayerLevel` | `FUN_1406f6610` | 19 | Abilities, AbilityVendor, ContractTracker, Contracts, GuildRegistration, LevelUpUnlocks, +5 |
@@ -958,12 +693,12 @@ None.
 | [x] | `IsCurrentInnateAbilityActive` | `FUN_1406f6f00` | 4 | ClassResources |
 | [x] | `IsSpellSurgeActive` | `FUN_1406f6f70` | 1 | ClassResources |
 | [x] | `IsOverdriveActive` | `FUN_1406f6fd0` | 1 | ClassResources |
-| [ ] | `GetGadgetAbility` | `FUN_1406f7110` |  |  |
+| [x] | `GetGadgetAbility` | `FUN_1406f7110` |  |  |
 | [x] | `CanVacuum` | `FUN_1406f8850` | 3 | HUDAlerts, LootConfirm |
 | [x] | `GetSpell` | `FUN_1406f8880` | 6 | Abilities, CastBar, NonCombatSpellbook, ServiceTokenConfirmation |
 | [x] | `GetRealmName` | `FUN_1406f6830` | 4 | Mail, SuggestedMenu |
-| [ ] | `GetPlayerUnitByName` | `FUN_1406f7480` |  |  |
-| [ ] | `GetVersionInfo` | `FUN_1406f8360` |  |  |
+| [x] | `GetPlayerUnitByName` | `FUN_1406f7480` |  |  |
+| [x] | `GetVersionInfo` | `FUN_1406f8360` |  |  |
 | [x] | `GetGameTime` | `FUN_1406f74f0` | 24 | ChatLog, FloatText, LootNotificationWindow, MiniMap, NCCB |
 | [x] | `GetLocalTime` | `FUN_1406f7920` | 2 | ChatLog, MiniMap |
 | [x] | `GetServerTime` | `FUN_1406f78b0` | 3 | ChatLog, MiniMap |
@@ -974,7 +709,7 @@ None.
 | [x] | `CurrencyCap` | `FUN_1406f7a40` |  |  |
 | [x] | `GetPlayerPets` | `FUN_1406f80e0` | 3 | CombatLog, TargetFrame, VanityPets |
 | [x] | `GetPetDismissCommand` | `FUN_1406f8230` | 2 | ContextMenuPlayer |
-| [ ] | `GetPlayerBuffWindowProperties` | `FUN_1406f7e40` |  |  |
+| [x] | `GetPlayerBuffWindowProperties` | `FUN_1406f7e40` |  |  |
 | [x] | `IsMouseLockOn` | `FUN_140702c10` |  |  |
 | [x] | `IsKeyBindable` | `FUN_1406f5d00` | 2 | Keybinding |
 | [x] | `GetKeyBindings` | `FUN_1406f5d80` | 4 | Abilities, Keybinding |
@@ -991,8 +726,8 @@ None.
 | [x] | `GetPendingRemovalWarningRemaining` | `FUN_1406f5690` | 1 | InstanceSettings |
 | [x] | `LeavePendingRemovalInstance` | `FUN_1406f56f0` | 1 | InstanceSettings |
 | [x] | `GetFrameRate` | `FUN_1406f6110` | 1 | FloatText |
-| [ ] | `GetLatency` | `FUN_1406f6150` |  |  |
-| [ ] | `GetPingTime` | `FUN_1406f61c0` |  |  |
+| [x] | `GetLatency` | `FUN_1406f6150` |  |  |
+| [x] | `GetPingTime` | `FUN_1406f61c0` |  |  |
 | [x] | `ToggleQuestUnitCallouts` | `FUN_1406f6230` | 3 | OptionsInterface |
 | [x] | `AreQuestUnitCalloutsVisible` | `FUN_1406f6260` | 3 | OptionsInterface |
 | [x] | `ToggleSettlerStructureCallouts` | `FUN_1406f62c0` | 2 | OptionsInterface |
@@ -1013,7 +748,7 @@ None.
 | [x] | `GetDyeUnlockLevel` | `FUN_1406f9b60` |  |  |
 | [x] | `CanDye` | `FUN_1406f9ba0` |  |  |
 | [x] | `GetKnownDyes` | `FUN_1406f8f90` | 1 | Costumes |
-| [ ] | `GetUnknownDyes` | `FUN_1406f9320` |  |  |
+| [x] | `GetUnknownDyes` | `FUN_1406f9320` |  |  |
 | [x] | `GetDyeCost` | `FUN_1406f96c0` |  |  |
 | [x] | `GetGearScore` | `FUN_1406f9c10` |  |  |
 | [x] | `ShowGuildHolomark` | `FUN_1406f9c40` | 1 | Character |
@@ -1021,7 +756,7 @@ None.
 | [x] | `GetGuildHolomarkVisible` | `FUN_1406f9e90` | 3 | Character |
 | [x] | `GetGuildHolomarkDistance` | `FUN_1406f9fb0` | 1 | Character |
 | [x] | `SearchRelationshipStatusByCharacterName` | `FUN_1406f9fe0` | 3 | ContextMenuPlayer |
-| [ ] | `WorldLocToScreenPoint` | `FUN_1406fdf20` |  |  |
+| [x] | `WorldLocToScreenPoint` | `FUN_1406fdf20` |  |  |
 | [x] | `IsInWorldZone` | `FUN_1406fae20` | 2 | Challenges, LoreWindow |
 | [x] | `IsInLocation` | `FUN_1406faec0` | 1 | Challenges |
 | [x] | `IsZoneInZone` | `FUN_1406faf60` | 1 | Challenges |
@@ -1039,7 +774,7 @@ None.
 | [x] | `GetTeleportIlliumSpell` | `FUN_1406fbf40` | 3 | RecallFrame |
 | [x] | `GetTeleportThaydSpell` | `FUN_1406fbf90` | 3 | RecallFrame |
 | [x] | `GetTutorial` | `FUN_1406fbfe0` | 6 | Tutorial |
-| [ ] | `GetTutorialPopupContext` | `FUN_1406fced0` |  |  |
+| [x] | `GetTutorialPopupContext` | `FUN_1406fced0` |  |  |
 | [x] | `GetPendingTutorials` | `FUN_1406fd0b0` | 1 | Tutorial |
 | [x] | `GetTutorialLayouts` | `FUN_1406fd3b0` | 1 | Tutorial |
 | [x] | `DisableTutorialType` | `FUN_1406fd6b0` |  |  |
@@ -1062,7 +797,7 @@ None.
 | [x] | `GetTotalAbilityPoints` | `FUN_1406feb90` | 1 | Abilities |
 | [x] | `GetAttributePoints` | `FUN_1406febc0` |  |  |
 | [ ] | `SpendAttributePoints` | `FUN_1406febf0` |  |  |
-| [ ] | `ResetAttributePoints` | `FUN_1406fed20` |  |  |
+| [x] | `ResetAttributePoints` | `FUN_1406fed20` |  |  |
 | [x] | `GetLootRolls` | `FUN_1406ff290` | 2 | NeedVsGreed |
 | [x] | `IsNeedRollAllowed` | `FUN_1406ff510` | 1 | NeedVsGreed |
 | [x] | `RollOnLoot` | `FUN_1406ff680` | 2 | NeedVsGreed |
@@ -1099,7 +834,7 @@ None.
 | [x] | `ClearAllTargetMarkers` | `FUN_140701950` |  |  |
 | [x] | `GetAvailableTargetMarkers` | `FUN_140701a20` | 1 | ContextMenuPlayer |
 | [x] | `CanDisembarkVehicle` | `FUN_140702890` |  |  |
-| [ ] | `GetUnitScreenPosition` | `FUN_140702900` |  |  |
+| [x] | `GetUnitScreenPosition` | `FUN_140702900` |  |  |
 | [x] | `GetGameCommand` | `FUN_140702c60` | 2 | NonCombatSpellbook |
 | [x] | `GetLevelUpUnlockTypes` | `FUN_140702f30` |  |  |
 | [x] | `GetLevelUpUnlock` | `FUN_1407032b0` | 5 | Abilities, Contracts, Runecrafting, ZoneMap |
@@ -1123,7 +858,7 @@ None.
 | [x] | `SetNavPoint` | `FUN_140704e90` | 5 | ChatLog, MatchMaker, WelcomeWindow, ZoneMap |
 | [x] | `ClearNavPoint` | `FUN_140705210` | 2 | ObjectiveTracker, ZoneMap |
 | [x] | `GetNavPoint` | `FUN_1407053b0` | 9 | MatchMaker, MiniMap, ObjectiveTracker, WelcomeWindow, ZoneMap |
-| [ ] | `GetNavPointChatLinkString` | `FUN_1407054a0` |  |  |
+| [x] | `GetNavPointChatLinkString` | `FUN_1407054a0` |  |  |
 | [x] | `ShowNavPointHintArrow` | `FUN_140705590` | 4 | ChatLog, MatchMaker, ObjectiveTracker, WelcomeWindow |
 | [x] | `SetSharedChallengePreference` | `FUN_1407055b0` | 3 | OptionsInterface |
 | [x] | `SetShortcutMount` | `FUN_1407056b0` | 2 | ActionBarFrame |
@@ -1134,16 +869,16 @@ None.
 | [x] | `GetUnlockedLevelCap` | `FUN_140705830` |  |  |
 | [x] | `PrepareInfractionReport` | `FUN_1407058b0` | 1 | ReportPlayer |
 | [x] | `GetLastTargetedPlayerName` | `FUN_140705bd0` | 1 | ReportPlayer |
-| [ ] | `GetBagItem` | `FUN_140705c70` |  |  |
-| [ ] | `EquipBagItem` | `FUN_140705e20` |  |  |
-| [ ] | `CanEquipBagItem` | `FUN_140705e10` |  |  |
-| [ ] | `SwapBagItems` | `FUN_140705e30` |  |  |
+| [x] | `GetBagItem` | `FUN_140705c70` |  |  |
+| [x] | `EquipBagItem` | `FUN_140705e20` |  |  |
+| [x] | `CanEquipBagItem` | `FUN_140705e10` |  |  |
+| [x] | `SwapBagItems` | `FUN_140705e30` |  |  |
 | [x] | `RefreshCustomTelegraphColors` | `FUN_140705f70` |  |  |
 | [x] | `SummonVanityPet` | `FUN_140705f90` | 1 | VanityPets |
 | [x] | `GetGameMode` | `FUN_140027fc0` | 2 | ChatLog, ToolTips |
-| [ ] | `GetHealthyGamingStatus` | `FUN_140707830` |  |  |
-| [ ] | `GetDisabledGameplaySystems` | `FUN_140707c60` |  |  |
-| [ ] | `InitiatePTRCharacterCopy` | `FUN_140707d80` |  |  |
+| [x] | `GetHealthyGamingStatus` | `FUN_140707830` |  |  |
+| [x] | `GetDisabledGameplaySystems` | `FUN_140707c60` |  |  |
+| [x] | `InitiatePTRCharacterCopy` | `FUN_140707d80` |  |  |
 | [x] | `SetInteractHintArrowObject` | `FUN_140707eb0` | 14 | Challenges, ContractTracker, ObjectiveTracker, PathTracker, PubliceventTracker, QuestTracker, +1 |
 | [x] | `GetInteractHintArrowObject` | `FUN_140708120` | 7 | Challenges, ContractTracker, PathTracker, PubliceventTracker, QuestTracker |
 | [x] | `OpenStore` | `FUN_140708680` | 3 | InterfaceMenuList |
@@ -1248,7 +983,7 @@ None.
 | [x] | `PrepareInfractionReportInvite` | `FUN_140744b40` | 1 | ReportPlayer |
 | [x] | `GetPrimeLevelAchieved` | `FUN_140744d00` | 2 | MatchMaker |
 
-### GuildLib  (19/23 built)
+### GuildLib  (22/23 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1259,7 +994,7 @@ None.
 | [x] | `IsLoading` | `FUN_14075c270` |  |  |
 | [x] | `CanCreate` | `FUN_14075c2a0` | 8 | Circles, GuildRegistration, MatchMaker, SocialPanel |
 | [x] | `CanInvite` | `FUN_14075c2a0` | 7 | Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `GetDyes` | `FUN_14075c370` |  |  |
+| [x] | `GetDyes` | `FUN_14075c370` |  |  |
 | [x] | `GetBannerScanLines` | `FUN_14075c950` | 1 | GuildDesigner |
 | [x] | `GetBannerBackgroundIcons` | `FUN_14075c960` | 2 | GuildDesigner, GuildRegistration |
 | [x] | `GetBannerForegroundIcons` | `FUN_14075c970` | 2 | GuildDesigner, GuildRegistration |
@@ -1273,8 +1008,8 @@ None.
 | [x] | `GetGuildInfluenceDailyBonus` | `FUN_14075d5f0` | 1 | GuildContentPerks |
 | [x] | `PrepareInfractionReportInvite` | `FUN_14075d640` | 1 | ReportPlayer |
 | [ ] | `RecruitmentGetActiveGuilds` | `FUN_14075d6f0` |  |  |
-| [ ] | `RecruitmentSubscribe` | `FUN_14075dab0` |  |  |
-| [ ] | `RecruitmentUnsubscribe` | `FUN_14075db20` |  |  |
+| [x] | `RecruitmentSubscribe` | `FUN_14075dab0` |  |  |
+| [x] | `RecruitmentUnsubscribe` | `FUN_14075db20` |  |  |
 
 ### HazardsLib  (2/2 built)
 
@@ -1289,7 +1024,7 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_14069f710` | 1 | ZoneMap |
 
-### HousingLib  (71/76 built)
+### HousingLib  (76/76 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1300,7 +1035,7 @@ None.
 | [x] | `IsMyResidenceOnCommunity` | `FUN_140731be0` | 2 | Housing |
 | [x] | `HasCommunity` | `FUN_140731c90` | 3 | Housing |
 | [x] | `RequestTakeMeHome` | `FUN_140736370` | 1 | Housing |
-| [ ] | `GetResidenceCount` | `FUN_140731cf0` |  |  |
+| [x] | `GetResidenceCount` | `FUN_140731cf0` |  |  |
 | [x] | `GetResidence` | `FUN_140736230` | 77 | Housing, HousingAlerts |
 | [x] | `GetPlot` | `FUN_140736270` | 25 | Housing |
 | [x] | `GetPlugItem` | `FUN_140736310` | 11 | Housing |
@@ -1338,23 +1073,23 @@ None.
 | [x] | `VisitNeighborResidence` | `FUN_140736180` | 1 | NeighborList |
 | [x] | `PrepareInfractionReport` | `FUN_140737ce0` | 1 | ReportPlayer |
 | [x] | `PreviewVendorDecor` | `FUN_140731eb0` | 2 | Housing |
-| [ ] | `PreviewVendorDecorAtLocation` | `FUN_140731f40` |  |  |
+| [x] | `PreviewVendorDecorAtLocation` | `FUN_140731f40` |  |  |
 | [x] | `PreviewCrateDecor` | `FUN_140732d70` | 2 | Housing |
-| [ ] | `PreviewCrateDecorAtLocation` | `FUN_140732e20` |  |  |
+| [x] | `PreviewCrateDecorAtLocation` | `FUN_140732e20` |  |  |
 | [x] | `PurchaseDecorIntoCrate` | `FUN_140732390` | 1 | Housing |
 | [x] | `CanCrateAllDecor` | `FUN_140732410` | 1 | Housing |
 | [x] | `CrateAllDecor` | `FUN_140732450` | 1 | Housing |
 | [x] | `AddItemToCrate` | `FUN_140733280` | 1 | Housing |
 | [x] | `RefreshUI` | `FUN_140733330` | 4 | Housing |
 | [x] | `SetEditMode` | `FUN_140736a50` | 9 | Housing, Warparty |
-| [ ] | `IsInEditMode` | `FUN_140736ad0` |  |  |
+| [x] | `IsInEditMode` | `FUN_140736ad0` |  |  |
 | [x] | `GetMannequinPose` | `FUN_140736b00` | 1 | Costumes |
 | [x] | `SetMannequinPose` | `FUN_140736b40` | 1 | Costumes |
 | [x] | `ShowMoveControls` | `FUN_140736bb0` | 2 | Housing |
 | [x] | `ShowRotateControls` | `FUN_140736c30` | 2 | Housing |
 | [x] | `GetControlMode` | `FUN_140736cb0` | 3 | Housing |
 | [x] | `SetControlMode` | `FUN_140736d30` | 2 | Housing |
-| [ ] | `GetWarplotValue` | `FUN_140736de0` |  |  |
+| [x] | `GetWarplotValue` | `FUN_140736de0` |  |  |
 | [x] | `GetWarplotMaintenanceCost` | `FUN_140737060` | 4 | Housing |
 | [x] | `ReserveCommunityPlot` | `FUN_140737350` | 2 | Housing |
 | [x] | `RemoveCommunityPlotReservation` | `FUN_140737400` | 1 | Housing |
@@ -1382,11 +1117,11 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_1406a3ea0` |  |  |
 
-### ICCommLib  (0/3 built)
+### ICCommLib  (1/3 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `JoinChannel` | `FUN_140764050` |  |  |
+| [x] | `JoinChannel` | `FUN_140764050` |  |  |
 | [ ] | `GetUploadCapacityByType` | `FUN_1407641f0` |  |  |
 | [ ] | `GetDownloadCapacityByType` | `FUN_140764260` |  |  |
 
@@ -1415,16 +1150,16 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_1406b92d0` |  |  |
 
-### LiveEventsLib  (1/4 built)
+### LiveEventsLib  (4/4 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetVisibleLiveEventList` | `FUN_1406f33f0` |  |  |
-| [ ] | `GetActiveLiveEvents` | `FUN_1406f35e0` |  |  |
+| [x] | `GetVisibleLiveEventList` | `FUN_1406f33f0` |  |  |
+| [x] | `GetActiveLiveEvents` | `FUN_1406f35e0` |  |  |
 | [x] | `GetBonusLiveEventList` | `FUN_1406f37f0` | 1 | WelcomeWindow |
-| [ ] | `GetLiveEvent` | `FUN_1406f3a90` |  |  |
+| [x] | `GetLiveEvent` | `FUN_1406f3a90` |  |  |
 
-### MacrosLib  (7/8 built)
+### MacrosLib  (8/8 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1435,7 +1170,7 @@ None.
 | [x] | `GetMacro` | `FUN_140746de0` | 2 | Macros |
 | [x] | `DoMacro` | `FUN_1407476f0` | 1 | Macros |
 | [x] | `DeleteMacro` | `FUN_1407476c0` | 1 | Macros |
-| [ ] | `SaveMacros` | `FUN_140747720` |  |  |
+| [x] | `SaveMacros` | `FUN_140747720` |  |  |
 
 ### MailSystemLib  (14/14 built)
 
@@ -1610,7 +1345,7 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_1406b7990` |  |  |
 
-### PlayerPathLib  (33/34 built)
+### PlayerPathLib  (34/34 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1627,7 +1362,7 @@ None.
 | [x] | `GetCurrentEpisode` | `FUN_1406eda40` | 8 | Challenges, MiniMap, PathSoldierContent, PathTracker, PlayerPath, ZoneMap |
 | [x] | `ExplorerShowHint` | `FUN_1406ef710` | 2 | PathExplorerContent, PathSettlerContent |
 | [x] | `CanExplorerShowHint` | `FUN_1406ef590` | 1 | PathExplorerContent |
-| [ ] | `ExplorerApplyRelicSpell` | `FUN_1406ef7e0` |  |  |
+| [x] | `ExplorerApplyRelicSpell` | `FUN_1406ef7e0` |  |  |
 | [x] | `ScientistToggleScanBot` | `FUN_1406ef1f0` | 5 | PathScientistContent, PathTracker |
 | [x] | `ScientistHasScanBot` | `FUN_1406ef240` | 7 | PathScientistContent, PathTracker, TargetFrame |
 | [x] | `ScientistAllGetScanBotProfiles` | `FUN_1406ef2b0` | 1 | PathScientistContent |
@@ -1691,7 +1426,7 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_140741400` | 1 | WelcomeWindow |
 
-### QuestLib  (9/10 built)
+### QuestLib  (10/10 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1700,7 +1435,7 @@ None.
 | [x] | `GetTrackedEpisodes` | `FUN_14074a270` | 6 | HUDAlerts, MiniMap, QuestTracker, ZoneMap |
 | [x] | `GetCount` | `FUN_14074a670` | 1 | QuestLog |
 | [x] | `GetMaxCount` | `FUN_14074a700` | 1 | QuestLog |
-| [ ] | `GetQuest` | `FUN_14074a750` |  |  |
+| [x] | `GetQuest` | `FUN_14074a750` |  |  |
 | [x] | `GetKnownCategories` | `FUN_14074a7e0` | 5 | QuestLog |
 | [x] | `AbandonAllPvPQuests` | `FUN_14074a960` | 1 | ContextMenuPlayer |
 | [x] | `GetActivePvPQuestCount` | `FUN_14074a980` | 1 | ContextMenuPlayer |
@@ -1718,11 +1453,11 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_1406bbcf0` |  |  |
 
-### RewardTrackLib  (2/4 built)
+### RewardTrackLib  (3/4 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetAllRewardTracks` | `FUN_1406f2d50` |  |  |
+| [x] | `GetAllRewardTracks` | `FUN_1406f2d50` |  |  |
 | [x] | `GetActiveRewardTracks` | `FUN_1406f2e90` | 1 | Challenges |
 | [x] | `GetActiveRewardTrackByType` | `FUN_1406f2fd0` | 2 | Contracts |
 | [ ] | `ChooseRewardTrack` | `FUN_1406f3050` |  |  |
@@ -1801,7 +1536,7 @@ None.
 
 ## In-game globals
 
-### _G  (87/106 built)
+### _G  (101/106 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1817,11 +1552,11 @@ None.
 | [x] | `IsRepairVendor` | `FUN_14050ce90` | 4 | Vendor |
 | [x] | `RepairItemVendor` | `FUN_14050cf00` | 1 | Vendor |
 | [x] | `RepairAllItemsVendor` | `FUN_14050d070` | 1 | Vendor |
-| [ ] | `IsRechargeVendor` | `FUN_14050d090` |  |  |
-| [ ] | `RechargeItemVendor` | `FUN_14001d310` |  |  |
+| [x] | `IsRechargeVendor` | `FUN_14050d090` |  |  |
+| [x] | `RechargeItemVendor` | `FUN_14001d310` |  |  |
 | [x] | `Chat_PostDatachronMsg` | `FUN_14050d0b0` | 1 | Datachron |
 | [x] | `IsGameValid` | `FUN_140044a40` |  |  |
-| [ ] | `IsInVehicle` | `FUN_14050c260` |  |  |
+| [x] | `IsInVehicle` | `FUN_14050c260` |  |  |
 | [x] | `IsActionBarSetVisible` | `FUN_14050c310` | 2 | ActionBarShortcut, ClassResources |
 | [x] | `IsDemo` | `FUN_140019200` | 3 | TargetFrame |
 | [x] | `GetDemoType` | `FUN_140019230` |  |  |
@@ -1830,10 +1565,10 @@ None.
 | [x] | `ConfirmCamp` | `FUN_14050c3f0` | 1 | WelcomeWindow |
 | [x] | `ExitNow` | `FUN_14050c430` |  |  |
 | [x] | `CancelExit` | `FUN_14050c480` | 1 | WelcomeWindow |
-| [ ] | `ReportError` | `FUN_14050c4b0` |  |  |
+| [x] | `ReportError` | `FUN_14050c4b0` |  |  |
 | [x] | `ShowInventory` | `FUN_14050c790` | 2 | Inventory, WelcomeWindow |
 | [x] | `ToggleInventory` | `FUN_14050c500` | 1 | Inventory |
-| [ ] | `GetItemInfo` | `FUN_14050c530` |  |  |
+| [x] | `GetItemInfo` | `FUN_14050c530` |  |  |
 | [x] | `ToggleTradeSkillsInventory` | `FUN_14050c7f0` | 1 | SupplySatchel |
 | [x] | `ToggleAbilitiesWindow` | `FUN_14050c820` | 3 | Abilities, AbilityVendor |
 | [x] | `ToggleCharacterWindow` | `FUN_140001ba0` | 5 | Character, HUDAlerts, RuneSets, XPBar |
@@ -1852,27 +1587,27 @@ None.
 | [x] | `GetRestXpKillCreaturePool` | `FUN_14050cbf0` | 4 | XPBar |
 | [x] | `GetElderPoints` | `FUN_14050ccb0` | 1 | XPBar |
 | [x] | `GetPeriodicElderPoints` | `FUN_14050cce0` | 2 | XPBar |
-| [ ] | `ExitGame` | `FUN_14050c4e0` |  |  |
+| [x] | `ExitGame` | `FUN_14050c4e0` |  |  |
 | [x] | `GetCurrentSubZoneName` | `FUN_14050bcd0` |  |  |
 | [x] | `GetCurrentZoneName` | `FUN_14050bcd0` | 1 | MiniMap |
-| [ ] | `GetConColor` | `FUN_14050be00` |  |  |
+| [x] | `GetConColor` | `FUN_14050be00` |  |  |
 | [x] | `RequestReloadUI` | `FUN_14050bd50` | 1 | Macros |
-| [ ] | `GetDemoTimeRemaining` | `FUN_140019260` |  |  |
-| [ ] | `GetResolutionCount` | `FUN_14050bb80` |  |  |
-| [ ] | `GetNthResolution` | `FUN_14050bbf0` |  |  |
-| [ ] | `String_GetString` | `FUN_14050d220` |  |  |
+| [x] | `GetDemoTimeRemaining` | `FUN_140019260` |  |  |
+| [x] | `GetResolutionCount` | `FUN_14050bb80` |  |  |
+| [x] | `GetNthResolution` | `FUN_14050bbf0` |  |  |
+| [x] | `String_GetString` | `FUN_14050d220` |  |  |
 | [x] | `String_GetWeaselString` | `FUN_14050da00` | 1463 | Abilities, AbilityAMPs, AbilityVendor, Achievements, AdventureMalgrave, AdventureNorthernWilds, +97 |
-| [ ] | `Interaction_Result` | `FUN_14050a350` | 3 | NCCB |
+| [x] | `Interaction_Result` | `FUN_14050a350` | 3 | NCCB |
 | [x] | `GetResourceCooldownPercent` | `FUN_140001ba0` |  |  |
 | [x] | `Creature_GetName` | `FUN_14050dfb0` | 6 | CommDisplay, Datachron, PathExplorerContent |
 | [x] | `PlayerTicket_GetSubtype` | `FUN_14050e4b0` | 1 | PlayerTicket |
 | [x] | `PlayerTicket_GetErrorTypeList` | `FUN_14050e160` | 2 | PlayerTicket |
 | [x] | `Pet_GetValidStances` | `FUN_14050a030` |  |  |
 | [x] | `Pet_GetStance` | `FUN_14050a130` | 8 | ClassResources |
-| [ ] | `Pet_SetStance` | `FUN_14050a270` | 1 | ClassResources |
+| [x] | `Pet_SetStance` | `FUN_14050a270` | 1 | ClassResources |
 | [x] | `Cinematics_Play` | `FUN_14050bd70` | 1 | Cinematics |
 | [x] | `Cinematics_Cancel` | `FUN_14050a350` | 1 | Cinematics |
-| [ ] | `GetMapTrackedUnitData` | `FUN_140511c80` | 1 | ZoneMap |
+| [x] | `GetMapTrackedUnitData` | `FUN_140511c80` | 1 | ZoneMap |
 | [x] | `Event_FireGenericEvent` | `FUN_14042e320` | 787 | Abilities, AbilityAMPs, AccountInventory, Achievements, ActionBarFrame, ActionBarShortcut, +110 |
 | [x] | `Event_ToggleQuestLog` | `FUN_14042e380` |  |  |
 | [x] | `Event_ToggleCodex` | `FUN_14042e350` |  |  |
@@ -1916,7 +1651,894 @@ None.
 
 ## By object class
 
-### Game.Achievement  (14/27 built)
+### Apollo.AbilityItemWindow  (5/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetAbilityId` | `FUN_1406daa90` | 12 | Abilities |
+| [x] | `GetAbilityTierId` | `FUN_1406daae0` | 3 | Abilities |
+| [x] | `SetAbilityId` | `FUN_1406daa20` | 13 | Abilities |
+| [x] | `GetAbilityDescription` | `FUN_1406dac50` |  |  |
+| [x] | `GetAbilityName` | `FUN_1406dab50` |  |  |
+| [ ] | `SetSelected` | `FUN_1406dae70` |  |  |
+
+### Apollo.ActionBarButton  (3/8 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetContent` | `FUN_1406ca170` | 6 | ActionBarShortcut, Housing, RecallFrame |
+| [x] | `SetContentId` | `FUN_1406ca350` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| [ ] | `NextActionBar` | `FUN_1406ca820` |  |  |
+| [ ] | `PreviousActionBar` | `FUN_1406ca8e0` |  |  |
+| [ ] | `AreButtonsLocked` | `FUN_1406ca9a0` |  |  |
+| [ ] | `LockButtons` | `FUN_1406ca9e0` |  |  |
+| [ ] | `DisableRemoval` | `FUN_1406caa40` |  |  |
+| [x] | `Enable` | `FUN_1406caaa0` | 905 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ArenaTeam, +86 |
+
+### Apollo.ActionConfirmButton  (1/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetActionData` | `FUN_140526610` | 49 | Character, CharacterCustomization, Costumes, CraftingResume, Death, ErrorDialog, +17 |
+
+### Apollo.ActorFixedWindow  (4/5 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `IsOnScreen` | `FUN_1400013d0` | 2 | Nameplates |
+| [x] | `GetUnit` | `FUN_140001580` |  |  |
+| [x] | `SetNowhere` | `FUN_140001420` |  |  |
+| [x] | `SetUnit` | `FUN_140001470` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+| [ ] | `SetWorldLocation` | `FUN_1400015e0` |  |  |
+
+### Apollo.ApolloColor  (4/4 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `IsSameColorAs` | `FUN_140143e00` |  |  |
+| [x] | `ToTable` | `FUN_140143eb0` | 30 | AbilityAMPs, AbilityVendor, Achievements, BuildMap, CSI, CharacterCustomization, +12 |
+| [x] | `IsLinked` | `FUN_140144200` |  |  |
+| [x] | `GetColorString` | `FUN_140144490` | 3 | ContextMenuPlayer, Dialog, FloatText |
+
+### Apollo.ApolloTimer  (3/3 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `Start` | `FUN_1401337b0` | 174 | Abilities, AbilityAMPs, ActionBarShortcut, AdventureMalgrave, ArenaTeam, BankViewer, +45 |
+| [x] | `Stop` | `FUN_1401337e0` | 202 | Abilities, AbilityAMPs, ActionBarFrame, ActionBarShortcut, AdventureMalgrave, ArenaTeam, +52 |
+| [x] | `Set` | `FUN_140133810` | 15 | AbilityAMPs, CastBar, Challenges, FloatText, Leaderboards, MatchMaker, +3 |
+
+### Apollo.BagWindow  (28/28 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AreAnyItemsNew` | `FUN_1406d6ea0` |  |  |
+| [x] | `AssignBag` | `FUN_1406d6420` |  |  |
+| [x] | `CanAssignBag` | `FUN_1406d6600` |  |  |
+| [x] | `CanRemoveBag` | `FUN_1406d6580` |  |  |
+| [x] | `CanDropItemInBag` | `FUN_1406d6b00` |  |  |
+| [x] | `DoAnyItemsBeginQuest` | `FUN_1406d6f10` |  |  |
+| [x] | `GetItem` | `FUN_1406d6160` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [x] | `DropItemInBag` | `FUN_1406d6bf0` |  |  |
+| [x] | `StartSplitStack` | `FUN_1406d6ca0` | 1 | Inventory |
+| [x] | `GetBagCapacity` | `FUN_1406d67b0` |  |  |
+| [x] | `GetBagId` | `FUN_1406d6030` |  |  |
+| [x] | `GetTotalBagSlots` | `FUN_1406d69a0` |  |  |
+| [x] | `GetTotalEmptyBagSlots` | `FUN_1406d6a40` | 4 | Crafting, CraftingGrid, HUDAlerts |
+| [x] | `GetInventoryIdForBag` | `FUN_1406d64f0` |  |  |
+| [x] | `IsBagEquipped` | `FUN_1406d6370` |  |  |
+| [x] | `IsItemABag` | `FUN_1406d61f0` |  |  |
+| [x] | `GetBagItem` | `FUN_1406d62d0` | 1 | Inventory |
+| [x] | `MarkAllItemsAsSeen` | `FUN_1406d6e80` | 1 | Inventory |
+| [x] | `SetBagId` | `FUN_1406d6090` |  |  |
+| [x] | `SetCannotUseSprite` | `FUN_1406d7080` |  |  |
+| [x] | `SetCannotUseColor` | `FUN_1406d7160` |  |  |
+| [x] | `SetBoxesPerRow` | `FUN_1406d6800` | 2 | BankViewer, RealmBankViewer |
+| [x] | `SetSquareSize` | `FUN_1406d6880` | 1 | Inventory |
+| [x] | `SetNewQuestOverlaySprite` | `FUN_1406d6f80` |  |  |
+| [x] | `SetNewItemOverlaySprite` | `FUN_1406d7000` |  |  |
+| [x] | `SwapBagItems` | `FUN_140001ba0` |  |  |
+| [x] | `SetItemSortComparer` | `FUN_1406d71d0` | 13 | BankViewer, Inventory, RealmBankViewer |
+| [x] | `SetSort` | `FUN_1406d74a0` | 16 | BankViewer, Inventory, RealmBankViewer |
+
+### Apollo.BinkWindow  (15/15 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetMovie` | `FUN_1405098a0` |  |  |
+| [x] | `SetOverlay` | `FUN_140509910` |  |  |
+| [x] | `SetMask` | `FUN_140509980` |  |  |
+| [x] | `SetExpectedMovieWidth` | `FUN_1405099f0` |  |  |
+| [x] | `SetExpectedMovieHeight` | `FUN_1405099f0` |  |  |
+| [x] | `SetAudioTrack` | `FUN_140509a80` |  |  |
+| [x] | `SetLooping` | `FUN_140509af0` |  |  |
+| [x] | `SetHoldLastFrame` | `FUN_140509b50` |  |  |
+| [x] | `SetDefaultLanguageAudioTrack` | `FUN_140509bb0` |  |  |
+| [x] | `SetMaintainAspectRatio` | `FUN_140509c10` |  |  |
+| [x] | `Play` | `FUN_140509c70` |  |  |
+| [x] | `Pause` | `FUN_140509c90` |  |  |
+| [x] | `Resume` | `FUN_140509cb0` |  |  |
+| [x] | `IsPlaying` | `FUN_140509cd0` |  |  |
+| [x] | `Finish` | `FUN_140509d10` |  |  |
+
+### Apollo.BuffContainerWindow  (1/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetUnit` | `FUN_1405baf70` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+
+### Apollo.BuffWindow  (1/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetBuffTooltip` | `FUN_1405ba2f0` | 1 | ToolTips |
+| [ ] | `SetUnit` | `FUN_1405ba240` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+
+### Apollo.Button  (13/14 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `ChangeArt` | `FUN_140131da0` | 42 | AbilityAMPs, Achievements, BuildMap, Collectables, Contracts, Costumes, +9 |
+| [x] | `GetContentType` | `FUN_1401316d0` |  |  |
+| [x] | `SetContentType` | `FUN_140131740` |  |  |
+| [x] | `GetContentId` | `FUN_1401317d0` | 1 | Keybinding |
+| [x] | `SetContentId` | `FUN_140131810` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| [x] | `SetCheck` | `FUN_140131880` | 765 | Abilities, AbilityVendor, Achievements, ActionBarShortcut, ArenaTeam, BankViewer, +81 |
+| [x] | `IsChecked` | `FUN_140131910` | 488 | Abilities, AbilityVendor, Achievements, ArenaTeam, BuildMap, Challenges, +60 |
+| [x] | `SetNormalTextColor` | `FUN_140131960` | 4 | Costumes, Leaderboards, MatchMaker |
+| [x] | `SetPressedTextColor` | `FUN_140131a10` | 1 | MatchMaker |
+| [x] | `SetFlybyTextColor` | `FUN_140131ac0` | 1 | MatchMaker |
+| [x] | `SetPressedFlybyTextColor` | `FUN_140131b70` | 1 | MatchMaker |
+| [x] | `SetDisabledTextColor` | `FUN_140131c20` | 3 | Leaderboards, MatchMaker |
+| [x] | `AttachWindow` | `FUN_140131e90` | 143 | Abilities, AbilityAMPs, ActionBarFrame, BankViewer, BuildMap, Challenges, +48 |
+| [ ] | `SetInnerMargin` | `FUN_140131cd0` |  |  |
+
+### Apollo.CashInput  (5/5 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetAmount` | `FUN_1406df230` | 218 | AbilityAMPs, AbilityVendor, Achievements, Challenges, CharacterCustomization, ChatLog, +32 |
+| [x] | `GetAmount` | `FUN_1406df310` | 271 | AbilityAMPs, AbilityVendor, Challenges, CharacterCustomization, ChatLog, Contracts, +27 |
+| [x] | `SetAmountLimit` | `FUN_1406df3d0` | 10 | GuildBank, Mail, MarketplaceAuction, MarketplaceCREDD, Trading |
+| [x] | `GetAmountLimit` | `FUN_1406df4a0` |  |  |
+| [x] | `SetMoneySystem` | `FUN_1406df560` | 57 | Achievements, CommDisplay, Dialog, GuildRegistration, Housing, Mail, +7 |
+
+### Apollo.CashWindow  (10/10 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetAmount` | `FUN_1405075a0` | 271 | AbilityAMPs, AbilityVendor, Challenges, CharacterCustomization, ChatLog, Contracts, +27 |
+| [x] | `GetCurrency` | `FUN_1405078f0` | 7 | CommDisplay, Housing, MarketplaceCREDD |
+| [x] | `SetAmount` | `FUN_1405071c0` | 218 | AbilityAMPs, AbilityVendor, Achievements, Challenges, CharacterCustomization, ChatLog, +32 |
+| [x] | `SetAmountLimit` | `FUN_140507640` | 10 | GuildBank, Mail, MarketplaceAuction, MarketplaceCREDD, Trading |
+| [x] | `GetAmountLimit` | `FUN_140507850` |  |  |
+| [x] | `SetMoneySystem` | `FUN_140506f50` | 57 | Achievements, CommDisplay, Dialog, GuildRegistration, Housing, Mail, +7 |
+| [x] | `SetExchangeItem` | `FUN_1405070d0` |  |  |
+| [x] | `GetAMLDocForAmount` | `FUN_1405079b0` | 10 | Housing, MarketplaceCREDD, MarketplaceCommodity |
+| [x] | `GetAMLDocForPrice` | `FUN_140507c60` |  |  |
+| [x] | `GetDisplayWidth` | `FUN_140508000` | 3 | Housing, PrimalMatrix, XPBar |
+
+### Apollo.ColorPicker  (2/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetColor` | `FUN_1401820b0` | 4 | Housing |
+| [x] | `GetColor` | `FUN_140182160` |  |  |
+
+### Apollo.ComboBox  (0/17 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddItem` | `FUN_140177b70` |  |  |
+| [ ] | `HasItem` | `FUN_140177e50` |  |  |
+| [ ] | `GetButton` | `FUN_140178a70` |  |  |
+| [ ] | `GetIndexFromData` | `FUN_140177f80` |  |  |
+| [ ] | `GetDataFromIndex` | `FUN_1401780e0` |  |  |
+| [ ] | `GetGrid` | `FUN_140178aa0` |  |  |
+| [ ] | `GetRowCount` | `FUN_140178ad0` | 7 | Communities, Housing, PublicEventStats, Who |
+| [ ] | `GetEditBox` | `FUN_140178a40` |  |  |
+| [ ] | `SelectItemByIndex` | `FUN_140178190` |  |  |
+| [ ] | `SelectItemByText` | `FUN_1401782d0` |  |  |
+| [ ] | `SelectItemByData` | `FUN_1401784c0` |  |  |
+| [ ] | `Unselect` | `FUN_1401786b0` |  |  |
+| [ ] | `GetSelectedIndex` | `FUN_1401787a0` |  |  |
+| [ ] | `GetSelectedData` | `FUN_1401787f0` |  |  |
+| [ ] | `GetSelectedText` | `FUN_140178890` |  |  |
+| [ ] | `DeleteAll` | `FUN_140178980` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| [ ] | `SetCellTextColor` | `FUN_140177cc0` |  |  |
+
+### Apollo.CostumeWindow  (52/55 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetRaceSliderId` | `FUN_1404fac10` | 1 | CharacterCustomization |
+| [x] | `IsDirty` | `FUN_1404fac70` | 2 | CharacterCustomization |
+| [x] | `SetCamera` | `FUN_1404f8870` | 7 | CharacterCustomization, Costumes, MountCustomization |
+| [ ] | `SetOverlay` | `FUN_1404f89d0` |  |  |
+| [x] | `SetCostume` | `FUN_1404f8a40` | 10 | Character, CharacterCustomization, Costumes, Inventory, PathScientistContent, TargetFrame, +1 |
+| [x] | `SetCostumeToActor` | `FUN_1404f9500` |  |  |
+| [x] | `SetCostumeToCreatureId` | `FUN_1404f8b00` | 15 | AdventureMalgrave, AdventureNorthernWilds, CommDisplay, Costumes, GalacticArchive, LoreWindow, +3 |
+| [x] | `SetCostumeToRaceGender` | `FUN_1404f9390` |  |  |
+| [x] | `SetCostumeToGuildStandard` | `FUN_1404f9580` | 5 | GuildContentInfo, GuildDesigner, GuildRegistration |
+| [x] | `SetCostumeFromCostumeWindow` | `FUN_1404f9970` | 1 | CharacterCustomization |
+| [x] | `SetGuildStandardPart` | `FUN_1404f9ca0` |  |  |
+| [x] | `SetItemsByCreationId` | `FUN_1404f9ee0` |  |  |
+| [x] | `SetItem` | `FUN_1404fa0b0` | 53 | Challenges, Character, CharacterCustomization, Contracts, Costumes, Crafting, +17 |
+| [ ] | `SetVisualFromItem` | `FUN_1404f9ff0` |  |  |
+| [x] | `RemoveItem` | `FUN_1404fa200` | 12 | Character, CharacterCustomization, Costumes, LootNotificationWindow |
+| [x] | `SetItemDye` | `FUN_1404fa280` | 4 | Character, Costumes |
+| [x] | `SetAttachment` | `FUN_1404fa760` | 4 | MountCustomization |
+| [x] | `SetMask` | `FUN_1404f8b40` |  |  |
+| [x] | `SetAnimated` | `FUN_1404f8bb0` | 3 | CharacterCustomization, Housing |
+| [ ] | `SetQuality` | `FUN_1404f8c10` |  |  |
+| [x] | `SetFrame` | `FUN_1404f8c60` |  |  |
+| [x] | `SetSpeed` | `FUN_1404f8cb0` |  |  |
+| [x] | `SetToolEquipped` | `FUN_1404f8e00` |  |  |
+| [x] | `SetSheathed` | `FUN_1404f8ea0` | 10 | Character, CharacterCustomization, Costumes, Inventory |
+| [x] | `IsSheathed` | `FUN_1404f8f60` |  |  |
+| [x] | `PlayTalkSequence` | `FUN_1404f8d90` | 4 | CommDisplay |
+| [x] | `StopTalkSequence` | `FUN_1404f8dc0` | 4 | CommDisplay |
+| [x] | `SetModelSequence` | `FUN_1404f8d00` | 11 | AdventureMalgrave, AdventureNorthernWilds, CharacterCustomization, Costumes, LoreWindow, MountCustomization, +3 |
+| [x] | `SetSpin` | `FUN_1404f9000` |  |  |
+| [x] | `ToggleLeftSpin` | `FUN_1404f90c0` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [x] | `ToggleRightSpin` | `FUN_1404f9190` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [x] | `ResetSpin` | `FUN_1404f9260` | 1 | Housing |
+| [x] | `SetZoom` | `FUN_1404f92a0` |  |  |
+| [x] | `ResetZoom` | `FUN_1404f9360` | 1 | PrimalMatrix |
+| [x] | `GetBones` | `FUN_1404face0` | 1 | CharacterCustomization |
+| [x] | `GetBoneValue` | `FUN_1404fa860` |  |  |
+| [x] | `SetBone` | `FUN_1404fa930` | 3 | CharacterCustomization |
+| [x] | `ResetBone` | `FUN_1404faa40` |  |  |
+| [x] | `ResetAllBones` | `FUN_1404fab20` | 2 | CharacterCustomization |
+| [x] | `ResetLook` | `FUN_1404fad60` | 1 | CharacterCustomization |
+| [x] | `ResetAllLooks` | `FUN_1404faf40` | 1 | CharacterCustomization |
+| [x] | `SetLook` | `FUN_1404fb070` | 2 | CharacterCustomization |
+| [x] | `GetLooks` | `FUN_1404fb1d0` | 1 | CharacterCustomization |
+| [x] | `GetLookIndexes` | `FUN_1404fb250` |  |  |
+| [x] | `GetSliderCodes` | `FUN_1404fb2d0` | 1 | CharacterCustomization |
+| [x] | `SetBySliderCodes` | `FUN_1404fb3d0` | 1 | CharacterCustomization |
+| [x] | `GetPresetSliderCodes` | `FUN_1404fbab0` |  |  |
+| [x] | `GetTotalCustomizationCost` | `FUN_1404fd910` | 4 | CharacterCustomization |
+| [x] | `GetItemizedCustomizationCost` | `FUN_1404fdb50` | 2 | CharacterCustomization |
+| [x] | `GetCostForCustomizationSelection` | `FUN_1404fe250` |  |  |
+| [x] | `GetCostForBoneChanges` | `FUN_1404fe380` |  |  |
+| [x] | `GetAvailableRaces` | `FUN_1404fbbe0` | 4 | CharacterCustomization |
+| [x] | `SetRaceAndGender` | `FUN_1404fd050` | 1 | CharacterCustomization |
+| [x] | `GetAppearanceValues` | `FUN_1404fc390` | 3 | CharacterCustomization |
+| [x] | `GetBonesInfo` | `FUN_1404fc930` | 4 | CharacterCustomization |
+
+### Apollo.DragDropFrame  (0/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `GetFrameType` | `FUN_140511c60` |  |  |
+
+### Apollo.EditBox  (16/18 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `ClearText` | `FUN_140115030` | 2 | MountCustomization, VanityPets |
+| [x] | `SetText` | `FUN_140114d80` | 1921 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureClueTracker, +122 |
+| [x] | `GetText` | `FUN_140114fc0` | 293 | Achievements, ArenaTeam, Challenges, Character, CharacterCustomization, ChatLog, +52 |
+| [x] | `SetSel` | `FUN_140114cd0` | 26 | ArenaTeam, ChatLog, FriendsList, GuildBank, Macros, Mail, +3 |
+| [x] | `SetPrompt` | `FUN_140114de0` | 22 | ChatLog, PlayerTicket, RaidFrameBase |
+| [x] | `SetPromptColor` | `FUN_140114e50` | 11 | ChatLog |
+| [x] | `GetSel` | `FUN_140114ae0` | 1 | ChatLog |
+| [x] | `InsertText` | `FUN_140115070` | 2 | ErrorDialog |
+| [x] | `AddHistoryString` | `FUN_1401150e0` | 1 | ChatLog |
+| [x] | `GetHistoryStrings` | `FUN_140115170` | 1 | ChatLog |
+| [x] | `ClearHistoryStrings` | `FUN_1401152f0` |  |  |
+| [ ] | `PasteTextFromClipboard` | `FUN_140115050` |  |  |
+| [ ] | `HitTest` | `FUN_140115500` |  |  |
+| [x] | `AddLink` | `FUN_140115320` | 1 | ChatLog |
+| [x] | `GetAllLinks` | `FUN_140115690` | 1 | ChatLog |
+| [x] | `RemoveLinks` | `FUN_1401155e0` |  |  |
+| [x] | `SetMaxTextLength` | `FUN_140114f00` | 17 | ArenaTeam, Circles, Communities, FriendsList, GuildContentRoster, GuildRegistration, +3 |
+| [x] | `GetMaxTextLength` | `FUN_140114f80` |  |  |
+
+### Apollo.GridWindow  (34/40 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AddRow` | `FUN_140166af0` | 30 | Achievements, ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, +8 |
+| [x] | `AddCol` | `FUN_140166c30` | 1 | PublicEventStats |
+| [x] | `DeleteAllRowsAndColumns` | `FUN_140166eb0` | 1 | PublicEventStats |
+| [x] | `DeleteAll` | `FUN_1401673e0` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| [x] | `DeleteRow` | `FUN_1401673a0` | 1 | Who |
+| [x] | `DeleteRowsByData` | `FUN_140167610` | 1 | Who |
+| [ ] | `EnableCell` | `FUN_140166900` |  |  |
+| [x] | `EnableRow` | `FUN_140166870` | 8 | ArenaTeam, Housing, Warparty |
+| [x] | `EnsureCellVisible` | `FUN_1401677a0` | 5 | GuildContentRoster, Housing |
+| [x] | `GetColumnCount` | `FUN_1401658c0` | 1 | PublicEventStats |
+| [x] | `GetColumnWidth` | `FUN_140166030` | 1 | PublicEventStats |
+| [x] | `GetCurrentColumn` | `FUN_1401660e0` |  |  |
+| [x] | `GetCurrentRow` | `FUN_140165fd0` | 42 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentRoster, Housing, +3 |
+| [x] | `GetSortColumn` | `FUN_140166140` | 7 | PublicEventStats, Who |
+| [x] | `GetFocusColumn` | `FUN_140166200` |  |  |
+| [x] | `GetFocusRow` | `FUN_1401661a0` |  |  |
+| [x] | `GetCellData` | `FUN_140167540` | 42 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentRoster, Housing, +3 |
+| [x] | `GetCellText` | `FUN_140167400` | 1 | ErrorDialog |
+| [x] | `GetRowCount` | `FUN_140165880` | 7 | Communities, Housing, PublicEventStats, Who |
+| [ ] | `HitTest` | `FUN_140165900` |  |  |
+| [x] | `IsCellSelected` | `FUN_140165ac0` |  |  |
+| [x] | `IsSortAscending` | `FUN_140165b80` | 10 | Housing, PlayerTicket, PublicEventStats, Who |
+| [x] | `SelectCell` | `FUN_140165bc0` |  |  |
+| [ ] | `SelectCellByData` | `FUN_140165ca0` |  |  |
+| [x] | `SetColumnText` | `FUN_140166260` | 10 | Housing, PlayerTicket |
+| [x] | `SetColumnWidth` | `FUN_1401662e0` |  |  |
+| [x] | `SetCellData` | `FUN_140166f40` | 4 | Housing, PlayerTicket |
+| [ ] | `SetCellIconOverlays` | `FUN_140167270` |  |  |
+| [x] | `SetCellLuaData` | `FUN_1401670c0` | 12 | Achievements, ArenaTeam, Circles, Communities, GuildContentRoster, Warparty, +1 |
+| [x] | `GetCellLuaData` | `FUN_1401671a0` | 5 | Achievements, Communities, PublicEventStats, Who |
+| [x] | `SetCellDoc` | `FUN_140166730` | 39 | Achievements, ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, +5 |
+| [x] | `SetCellImage` | `FUN_140166520` | 16 | Achievements, ArenaTeam, Circles, Communities, GuildContentRoster, Housing, +2 |
+| [x] | `SetCellImageColor` | `FUN_140166610` |  |  |
+| [x] | `SetCellText` | `FUN_140166360` | 4 | Who |
+| [x] | `SetCellSortText` | `FUN_140166430` | 10 | Housing, PublicEventStats, Who |
+| [x] | `SetCurrentColumn` | `FUN_140166a10` |  |  |
+| [x] | `SetCurrentRow` | `FUN_1401669b0` | 47 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentRoster, Housing, +2 |
+| [ ] | `SetCellBGBase` | `FUN_140167800` |  |  |
+| [x] | `SetSortColumn` | `FUN_140166a70` | 10 | Housing, PublicEventStats, Who |
+| [ ] | `SetHeaderBGBase` | `FUN_1401678d0` |  |  |
+
+### Apollo.IconButton  (6/13 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `ClearInfo` | `FUN_1406cfbe0` |  |  |
+| [x] | `SetItemInfo` | `FUN_1406cfc90` | 4 | Housing, PlayerPath |
+| [ ] | `SetReputationInfo` | `FUN_1406cfe50` |  |  |
+| [x] | `SetMoneyInfo` | `FUN_1406cff10` | 9 | Housing |
+| [x] | `SetSpellInfo` | `FUN_1406d0020` | 1 | PlayerPath |
+| [ ] | `SetXpInfo` | `FUN_1406d00b0` |  |  |
+| [ ] | `SetTradeSkillXpInfo` | `FUN_1406d0150` |  |  |
+| [ ] | `SetTradeSkillInfo` | `FUN_1406d0210` |  |  |
+| [x] | `SetIcon` | `FUN_1406cfdc0` |  |  |
+| [x] | `SetStockCnt` | `FUN_1406d02a0` |  |  |
+| [ ] | `ShowBuyPrice` | `FUN_1406d02f0` |  |  |
+| [ ] | `ShowSellPrice` | `FUN_1406d0350` |  |  |
+| [ ] | `ShowBuybackPrice` | `FUN_1406d03b0` |  |  |
+
+### Apollo.IconListBox  (0/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddEntry` | `FUN_140184dd0` |  |  |
+| [ ] | `Clear` | `FUN_140185010` |  |  |
+
+### Apollo.ItemSlotWindow  (3/3 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetItem` | `FUN_1406d9410` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [x] | `SetContentId` | `FUN_140001ba0` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| [x] | `GetSprWhenEmpty` | `FUN_1406d96e0` |  |  |
+
+### Apollo.MLWindow  (8/8 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetContentSize` | `FUN_140117b90` | 6 | Challenges, CommDisplay, PrimalMatrix |
+| [x] | `SetAML` | `FUN_140117ae0` | 172 | AbilityAMPs, Achievements, AdventureClueTracker, CSI, Challenges, Character, +40 |
+| [x] | `SetDoc` | `FUN_140117b40` | 9 | ChatLog, GuildBank, ToolTips |
+| [x] | `SetHeightToContentHeight` | `FUN_140117c00` | 169 | AbilityAMPs, Achievements, AdventureClueTracker, Challenges, ChatLog, CommDisplay, +40 |
+| [x] | `BeginDoogie` | `FUN_140117cc0` | 2 | CSI, StoryPanel |
+| [x] | `PauseDoogie` | `FUN_140117dc0` |  |  |
+| [x] | `StopDoogie` | `FUN_140117e40` |  |  |
+| [x] | `IsReadyToDraw` | `FUN_140117e60` |  |  |
+
+### Apollo.MannequinSlotWindow  (0/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `GetItem` | `FUN_1406dd540` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [ ] | `SetContentId` | `FUN_140001ba0` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+
+### Apollo.MatrixWindow  (27/27 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetNodeAtHexCoord` | `FUN_1406e99b0` | 1 | PrimalMatrix |
+| [x] | `GetStarterNode` | `FUN_1406e9b70` | 2 | PrimalMatrix |
+| [x] | `GetHexCoordToPoint` | `FUN_1406e9c80` |  |  |
+| [x] | `GetPointToHexCoord` | `FUN_1406e9f80` |  |  |
+| [x] | `GetMousePointToHexCoord` | `FUN_1406ea2b0` | 1 | PrimalMatrix |
+| [x] | `GetZoom` | `FUN_1406ea5f0` |  |  |
+| [x] | `SetZoom` | `FUN_1406ea630` |  |  |
+| [x] | `ResetZoom` | `FUN_1406ea6f0` | 1 | PrimalMatrix |
+| [x] | `GetPan` | `FUN_1406ea730` |  |  |
+| [x] | `SetPan` | `FUN_1406ea9b0` |  |  |
+| [x] | `SetNodeButtonTemplate` | `FUN_1406eaad0` | 20 | PrimalMatrix |
+| [x] | `SetNodeConnectorSprite` | `FUN_1406ead80` |  |  |
+| [x] | `GetNodeConnectorSprite` | `FUN_1406eae90` |  |  |
+| [x] | `SetNodePathSprite` | `FUN_1406eaf60` |  |  |
+| [x] | `GetNodePathSprite` | `FUN_1406eb070` |  |  |
+| [x] | `Revert` | `FUN_1406eb140` | 3 | PrimalMatrix |
+| [x] | `GetAllocationCount` | `FUN_1406eb160` | 1 | PrimalMatrix |
+| [x] | `GetPendingAllocationCount` | `FUN_1406eb230` | 1 | PrimalMatrix |
+| [x] | `GetTotalAllocationCount` | `FUN_1406eb2c0` | 1 | PrimalMatrix |
+| [x] | `GetTotalPendingCosts` | `FUN_1406eb390` | 2 | PrimalMatrix |
+| [x] | `HasPendingChanges` | `FUN_1406eb570` | 2 | PrimalMatrix |
+| [x] | `GetAllRewards` | `FUN_1406eb610` | 8 | Challenges, Contracts, PrimalMatrix, ZoneMap |
+| [x] | `GetResourceConversions` | `FUN_1406ecd40` | 3 | PrimalMatrix, ResourceConversion |
+| [x] | `AttachWindowToNode` | `FUN_1406ed830` | 1 | PrimalMatrix |
+| [x] | `DetachWindowFromNode` | `FUN_1406ed8e0` | 1 | PrimalMatrix |
+| [x] | `HighlightRewardNodes` | `FUN_1406ed970` | 1 | PrimalMatrix |
+| [x] | `UnhighlightRewardNodes` | `FUN_1406eda20` | 1 | PrimalMatrix |
+
+### Apollo.Menu  (0/4 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `DoPopupMenu` | `FUN_14015b6e0` |  |  |
+| [ ] | `EnableMenuItem` | `FUN_14015b820` |  |  |
+| [ ] | `SetItemImage` | `FUN_14015b900` |  |  |
+| [ ] | `SetWindowTemplate` | `FUN_140001ba0` | 3 | MatchMaker |
+
+### Apollo.MenuBarWindow  (0/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `LoadMenu` | `FUN_14015c3e0` |  |  |
+
+### Apollo.MiniMapWindow  (25/25 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AddObject` | `FUN_1406c0540` | 19 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddUnit` | `FUN_1406c02d0` | 4 | MiniMap, ZoneMap |
+| [x] | `CreateOverlayType` | `FUN_1406c0270` | 94 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddQuestIndicator` | `FUN_1406c1640` | 2 | MiniMap |
+| [x] | `AddPathIndicator` | `FUN_1406c1040` | 1 | MiniMap |
+| [x] | `ZoomIn` | `FUN_1406c2140` | 1 | MiniMap |
+| [x] | `ZoomOut` | `FUN_1406c21a0` | 1 | MiniMap |
+| [x] | `SetZoomLevel` | `FUN_1406c2020` | 1 | MiniMap |
+| [x] | `GetZoomLevel` | `FUN_1406c20f0` | 1 | MiniMap |
+| [x] | `GetObjectsAtPoint` | `FUN_1406c0ed0` | 1 | MiniMap |
+| [x] | `RemoveObject` | `FUN_1406c0b80` | 23 | BuildMap, MiniMap, ZoneMap |
+| [x] | `RemoveUnit` | `FUN_1406c0c10` | 8 | MiniMap, ZoneMap |
+| [x] | `RemoveObjectsByType` | `FUN_1406c0c70` | 5 | MiniMap, ZoneMap |
+| [x] | `RemoveAllObjects` | `FUN_1406c0d00` | 2 | BuildMap, TaxiMap |
+| [x] | `RemoveObjectsByUserData` | `FUN_1406c0d30` | 17 | MiniMap, TaxiMap, ZoneMap |
+| [x] | `ClientPointToWorldLoc` | `FUN_1406c2200` |  |  |
+| [x] | `SetMapOrientation` | `FUN_1406c24e0` | 3 | MiniMap |
+| [x] | `AddLine` | `FUN_1406c2550` | 53 | ActionBarFrame, ActionBarShortcut, Challenges, ChatLog, ClassResources, CommDisplay, +16 |
+| [x] | `RemoveLine` | `FUN_1406c2880` |  |  |
+| [x] | `GetLineInfo` | `FUN_1406c28f0` |  |  |
+| [x] | `RemoveAllLines` | `FUN_1406c29c0` | 2 | TaxiMap |
+| [x] | `HideObjectsByType` | `FUN_1406c29f0` | 10 | MiniMap, ZoneMap |
+| [x] | `HideObjectsByUserData` | `FUN_1406c2ac0` |  |  |
+| [x] | `ShowObjectsByType` | `FUN_1406c2bf0` | 6 | MiniMap, ZoneMap |
+| [x] | `ShowObjectsByUserData` | `FUN_1406c2cd0` |  |  |
+
+### Apollo.ModelWindow  (0/15 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `SetCamera` | `FUN_14017f740` | 7 | CharacterCustomization, Costumes, MountCustomization |
+| [ ] | `SetFallbackCamera` | `FUN_14017f8f0` |  |  |
+| [ ] | `SetOverlay` | `FUN_14017fab0` |  |  |
+| [ ] | `SetModel` | `FUN_14017fb10` |  |  |
+| [ ] | `SetDecorInfo` | `FUN_14017fb70` | 4 | Housing |
+| [ ] | `SetDecorColor` | `FUN_14017fc30` | 4 | Housing |
+| [ ] | `SetMask` | `FUN_14017fcc0` |  |  |
+| [ ] | `SetAnimated` | `FUN_14017fd20` | 3 | CharacterCustomization, Housing |
+| [ ] | `SetQuality` | `FUN_14017fd80` |  |  |
+| [ ] | `SetFrame` | `FUN_14017fdd0` |  |  |
+| [ ] | `SetSpeed` | `FUN_14017fe20` |  |  |
+| [ ] | `SetSpin` | `FUN_14017fe70` |  |  |
+| [ ] | `ToggleLeftSpin` | `FUN_14017ff20` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [ ] | `ToggleRightSpin` | `FUN_14017ffd0` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [ ] | `ResetSpin` | `FUN_140180080` | 1 | Housing |
+
+### Apollo.MovieWindow  (0/15 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `MovieWindowSetMovie` | `FUN_1401836b0` |  |  |
+| [ ] | `MovieWindowSetOverlay` | `FUN_140183720` |  |  |
+| [ ] | `MovieWindowSetMask` | `FUN_140183790` |  |  |
+| [ ] | `MovieWindowSetExpectedMovieWidth` | `FUN_140183800` |  |  |
+| [ ] | `MovieWindowSetExpectedMovieHeight` | `FUN_140183800` |  |  |
+| [ ] | `MovieWindowSetAudioTrack` | `FUN_140183890` |  |  |
+| [ ] | `MovieWindowSetLooping` | `FUN_140183900` |  |  |
+| [ ] | `MovieWindowSetHoldLastFrame` | `FUN_140183960` |  |  |
+| [ ] | `MovieWindowSetDefaultLanguageAudioTrack` | `FUN_1401839c0` |  |  |
+| [ ] | `MovieWindowSetMaintainAspectRatio` | `FUN_140183a20` |  |  |
+| [ ] | `MovieWindowPlay` | `FUN_140183a80` |  |  |
+| [ ] | `MovieWindowPause` | `FUN_140183aa0` |  |  |
+| [ ] | `MovieWindowResume` | `FUN_140183ac0` |  |  |
+| [ ] | `MovieWindowIsPlaying` | `FUN_140183ae0` |  |  |
+| [ ] | `MovieWindowFinish` | `FUN_140183b20` |  |  |
+
+### Apollo.ProgressBar  (18/18 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetFloor` | `FUN_14016af00` | 9 | AdventureWhitevale, CSI, Crafting, CrowdControlGameplay, GroupFrame, Nameplates, +2 |
+| [x] | `GetFloor` | `FUN_14016afc0` |  |  |
+| [x] | `SetRadialMin` | `FUN_14016b070` |  |  |
+| [x] | `SetRadialMax` | `FUN_14016b140` |  |  |
+| [x] | `SetMax` | `FUN_14016b210` | 138 | AbilityAMPs, Achievements, AdventureMalgrave, AdventureNorthernWilds, AdventureWhitevale, BuildMap, +39 |
+| [x] | `GetMax` | `FUN_14016b2d0` | 10 | Contracts |
+| [x] | `SetProgress` | `FUN_14016b380` | 189 | AbilityAMPs, Achievements, AdventureMalgrave, AdventureNorthernWilds, AdventureWhitevale, BuildMap, +40 |
+| [x] | `GetProgress` | `FUN_14016b4f0` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
+| [x] | `SetEmptySprite` | `FUN_14016b5a0` | 2 | Challenges |
+| [x] | `SetFullSprite` | `FUN_14016b6d0` | 35 | CastBar, Challenges, ClassResources, GuildContentPerks, Nameplates, PathExplorerContent, +4 |
+| [x] | `SetFillSprite` | `FUN_14016b800` | 4 | CastBar, Challenges, Hazards |
+| [x] | `SetGlowSprite` | `FUN_14016b930` | 11 | CSI, CastBar, ClassResources, Hazards |
+| [x] | `EnableGlow` | `FUN_14016ba60` | 24 | Achievements, CastBar, ContractTracker, CraftingSummaryScreen, GalacticArchive, GroupFrame, +10 |
+| [x] | `SetTickSprites` | `FUN_14016bb20` |  |  |
+| [x] | `SetTickLocations` | `FUN_14016bcc0` | 5 | CastBar, NCCB |
+| [x] | `SetBarColor` | `FUN_14016be80` | 12 | Character, DungeonMedals, NCCB, Reputation |
+| [x] | `GetClipPoints` | `FUN_14016c0c0` |  |  |
+| [x] | `SetClipPoints` | `FUN_14016c430` | 2 | TargetFrame |
+
+### Apollo.ProtostarMapWindow  (0/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `IsShowLabelsOn` | `FUN_14050d090` |  |  |
+| [ ] | `SetZone` | `FUN_140001ba0` | 18 | BuildMap, TaxiMap, ZoneMap |
+| [ ] | `ShowLabels` | `FUN_140001ba0` | 2 | ZoneMap |
+| [ ] | `GetZoneCount` | `FUN_140511c60` |  |  |
+| [ ] | `GetZoneInfo` | `FUN_1406dcea0` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
+| [ ] | `GetCurrentZoneIndex` | `FUN_1406dcec0` |  |  |
+
+### Apollo.SendEmailButton  (0/3 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `SetMessageInfo` | `FUN_1406cd2f0` |  |  |
+| [ ] | `SetMessageAttachments` | `FUN_1406cd460` |  |  |
+| [ ] | `SetMessageGift` | `FUN_1406cd6a0` |  |  |
+
+### Apollo.SliderBar  (6/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetValue` | `FUN_1401769c0` | 12 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +3 |
+| [x] | `GetMin` | `FUN_140176ad0` | 1 | Vendor |
+| [x] | `GetMax` | `FUN_140176b10` | 10 | Contracts |
+| [x] | `SetMinMax` | `FUN_140176a00` | 11 | Crafting, GuildBank, Housing, Inventory, PrimalMatrix, ResourceConversion, +1 |
+| [x] | `SetValue` | `FUN_140176980` | 25 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +7 |
+| [x] | `IsThumbDragging` | `FUN_140176b50` |  |  |
+
+### Apollo.Spinner  (5/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetMinMax` | `FUN_1401741c0` | 11 | Crafting, GuildBank, Housing, Inventory, PrimalMatrix, ResourceConversion, +1 |
+| [ ] | `SetIncRates` | `FUN_140174270` |  |  |
+| [x] | `SetValue` | `FUN_140174540` | 25 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +7 |
+| [x] | `GetValue` | `FUN_140174580` | 12 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +3 |
+| [x] | `GetMin` | `FUN_1401745e0` | 1 | Vendor |
+| [x] | `GetMax` | `FUN_140174620` | 10 | Contracts |
+
+### Apollo.TabWindow  (6/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AttachTab` | `FUN_14017ad90` | 5 | ChatLog |
+| [x] | `Detach` | `FUN_14017ae80` | 2 | ChatLog |
+| [x] | `IsAttached` | `FUN_14017abb0` |  |  |
+| [x] | `IsAttachedToTab` | `FUN_14017ac60` | 2 | ChatLog |
+| [x] | `IsLocked` | `FUN_14017af90` | 1 | OptionsInterface |
+| [x] | `Lock` | `FUN_14017aee0` | 2 | OptionsInterface |
+
+### Apollo.TickerWnd  (0/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddTickerForm` | `FUN_14017c520` |  |  |
+| [ ] | `SetTickerSpeed` | `FUN_14017c6c0` |  |  |
+
+### Apollo.TreeControl  (0/26 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddNode` | `FUN_140171f50` |  |  |
+| [ ] | `CollapseNode` | `FUN_1401725c0` |  |  |
+| [ ] | `DeleteAll` | `FUN_140172130` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| [ ] | `DeleteChildren` | `FUN_1401720f0` |  |  |
+| [ ] | `DeleteNode` | `FUN_1401720b0` |  |  |
+| [ ] | `ExpandNode` | `FUN_140172600` |  |  |
+| [ ] | `GetParentNode` | `FUN_140172210` |  |  |
+| [ ] | `GetColumnWidth` | `FUN_140172340` | 1 | PublicEventStats |
+| [ ] | `GetFirstChildNode` | `FUN_1401722a0` |  |  |
+| [ ] | `GetFirstVisibleNode` | `FUN_1401723e0` |  |  |
+| [ ] | `GetNextSibling` | `FUN_1401724e0` |  |  |
+| [ ] | `GetNextVisibleNode` | `FUN_140172440` |  |  |
+| [ ] | `GetNodeText` | `FUN_140172a30` |  |  |
+| [ ] | `GetSelectedNode` | `FUN_1401721d0` |  |  |
+| [ ] | `GetNodeData` | `FUN_140172640` |  |  |
+| [ ] | `HitTest` | `FUN_140172be0` |  |  |
+| [ ] | `NodeHasChildren` | `FUN_140172b40` |  |  |
+| [ ] | `SelectNode` | `FUN_140172160` |  |  |
+| [ ] | `SetColumnWidth` | `FUN_1401729d0` |  |  |
+| [ ] | `SetMinimumNodeHeight` | `FUN_140172880` |  |  |
+| [ ] | `SetNodeImage` | `FUN_140172910` |  |  |
+| [ ] | `SetNodeText` | `FUN_1401727c0` |  |  |
+| [ ] | `SetNodeTextColor` | `FUN_1401726e0` |  |  |
+| [ ] | `SetHeaderImage` | `FUN_140172c90` |  |  |
+| [ ] | `SetHeaderText` | `FUN_140172e20` |  |  |
+| [ ] | `SetHeaderTextColor` | `FUN_140172d40` |  |  |
+
+### Apollo.Window  (132/149 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AddEventHandler` | `FUN_1400d9ea0` | 6 | Challenges, Contracts, Leaderboards, Util |
+| [x] | `RemoveEventHandler` | `FUN_1400d9ff0` | 1 | MatchMaker |
+| [x] | `BringChildToTop` | `FUN_1400d9860` |  |  |
+| [x] | `BringDescendantToTop` | `FUN_1400d98f0` | 2 | InstanceSettings |
+| [x] | `SendChildToBottom` | `FUN_1400d9990` | 1 | ChatLog |
+| [x] | `ClearInterrupt` | `FUN_1400dfc70` | 1 | PublicEventVote |
+| [x] | `Close` | `FUN_1400d7b40` | 323 | Abilities, AbilityVendor, AdventureWhitevale, ArenaTeam, BankViewer, BuildMap, +71 |
+| [x] | `Invoke` | `FUN_1400d7ab0` | 205 | Abilities, AdventureWhitevale, ArenaTeam, BuildMap, CSI, Challenges, +75 |
+| [x] | `Contains` | `FUN_1400d6950` |  |  |
+| [x] | `ContainsMouse` | `FUN_1400d68c0` | 23 | Challenges, ChatLog, ContextMenuPlayer, ContractTracker, Crafting, GuildContentPerks, +5 |
+| [x] | `Destroy` | `FUN_1400d7bd0` | 425 | AbilityAMPs, AbilityVendor, Achievements, AdventureClueTracker, AdventureMalgrave, AdventureNorthernWilds, +103 |
+| [x] | `DestroyChildren` | `FUN_1400d7c30` | 252 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +77 |
+| [x] | `Enable` | `FUN_1400da0c0` | 905 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ArenaTeam, +86 |
+| [x] | `FindChild` | `FUN_1400d6bc0` | 11550 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +134 |
+| [x] | `FindChildByUserData` | `FUN_1400d7340` | 62 | Abilities, Achievements, BuildMap, Challenges, ContextMenuPlayer, Costumes, +19 |
+| [x] | `GetChildren` | `FUN_1400d7460` | 339 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +71 |
+| [x] | `GetBGColor` | `FUN_1400daf20` | 2 | PubliceventTracker, QuestTracker |
+| [x] | `GetData` | `FUN_1400dd750` | 1657 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +110 |
+| [x] | `GetHeight` | `FUN_1400de010` | 347 | AbilityAMPs, AccountInventory, Achievements, ActionBarShortcut, Challenges, Character, +55 |
+| [x] | `GetId` | `FUN_1400de820` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
+| [x] | `GetMouse` | `FUN_1400d6780` | 2 | PrimalMatrix, ZoneMap |
+| [x] | `GetName` | `FUN_1400de870` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
+| [x] | `SetName` | `FUN_1400de900` | 28 | Achievements, Challenges, Character, ContractTracker, Costumes, CraftingGrid, +11 |
+| [x] | `GetClientRect` | `FUN_1400dd7f0` |  |  |
+| [x] | `GetRect` | `FUN_1400dda80` | 34 | CSI, CastBar, ClassResources, GuildContentPerks, Housing, Inventory, +7 |
+| [x] | `GetPos` | `FUN_1400ddf30` | 5 | AbilityAMPs, ErrorDialog, OptionsInterface |
+| [x] | `GetOriginalLocation` | `FUN_1400d8f50` | 81 | AbilityAMPs, AccountInventory, Achievements, BankViewer, Challenges, Character, +24 |
+| [x] | `GetLocation` | `FUN_1400d8eb0` | 57 | AbilityVendor, AdventureNorthernWilds, BuildMap, CSI, ChatLog, CombatLog, +17 |
+| [x] | `GetTransLocation` | `FUN_1400d8e40` |  |  |
+| [x] | `GetParent` | `FUN_1400da1f0` | 339 | AbilityAMPs, Achievements, ArenaTeam, Challenges, Character, ChatLog, +48 |
+| [ ] | `GetFrame` | `FUN_1400da250` |  |  |
+| [x] | `GetRadioSel` | `FUN_1400def30` | 50 | Character, ChatLog, CustomerSurvey, Guild, Housing, InstanceSettings, +3 |
+| [x] | `GetRadioSelButton` | `FUN_1400df080` | 8 | Housing, Leaderboards, MarketplaceCommodity |
+| [x] | `GetGlobalRadioSel` | `FUN_1400def30` |  |  |
+| [x] | `GetGlobalRadioSelButton` | `FUN_1400df080` |  |  |
+| [x] | `GetScale` | `FUN_1400de6c0` |  |  |
+| [x] | `SetScale` | `FUN_1400de710` | 4 | Housing, TargetFrame |
+| [x] | `GetRotation` | `FUN_1400de760` |  |  |
+| [x] | `SetRotation` | `FUN_1400de7c0` | 2 | Housing |
+| [x] | `GetText` | `FUN_1400da2c0` | 293 | Achievements, ArenaTeam, Challenges, Character, CharacterCustomization, ChatLog, +52 |
+| [x] | `GetWidth` | `FUN_1400ddfb0` | 102 | AbilityAMPs, ActionBarFrame, ActionBarShortcut, AdventureLevianBay, BankViewer, Challenges, +36 |
+| [x] | `IsEnabled` | `FUN_1400da130` | 10 | Contracts, Costumes, GuildBank, Keybinding, Mail, MatchMaker, +2 |
+| [x] | `IsShown` | `FUN_1400d7930` | 418 | Abilities, AbilityAMPs, AccountInventory, Achievements, ActionBarFrame, ActionBarShortcut, +91 |
+| [x] | `IsMouseTarget` | `FUN_1400d7980` | 2 | Mail |
+| [x] | `IsChildOfMouseTarget` | `FUN_1400d79d0` |  |  |
+| [x] | `IsParentOfMouseTarget` | `FUN_1400d7a40` |  |  |
+| [x] | `IsValid` | `FUN_1400d6730` | 912 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, ActionBarFrame, AdventureClueTracker, +112 |
+| [x] | `IsVisible` | `FUN_1400da180` | 130 | Abilities, AbilityAMPs, ActionBarShortcut, BuildMap, CSI, Character, +39 |
+| [x] | `SetSizingMinimum` | `FUN_1400d7e50` | 23 | BankViewer, BuildMap, ChatLog, Housing, Inventory, MarketplaceCommodity, +14 |
+| [x] | `GetSizingMinimum` | `FUN_1400d7f00` |  |  |
+| [x] | `SetSizingMaximum` | `FUN_1400d7ce0` | 14 | BuildMap, Housing, Inventory, MarketplaceCommodity, MarketplaceListings, MatchMaker, +6 |
+| [x] | `GetSizingMaximum` | `FUN_1400d7d90` | 1 | OptionsInterface |
+| [x] | `Move` | `FUN_1400d7fc0` | 29 | CSI, Challenges, ContextMenuItem, ContextMenuPlayer, Costumes, GuildContentPerks, +12 |
+| [x] | `MoveToLoc` | `FUN_1400d8bf0` |  |  |
+| [x] | `MoveToLocation` | `FUN_1400d8fd0` | 44 | AbilityVendor, AdventureNorthernWilds, BuildMap, CSI, CombatLog, CraftingResume, +22 |
+| [ ] | `SetSelfAnchor` | `FUN_1400d9060` |  |  |
+| [x] | `SetTooltipDoc` | `FUN_1400d8990` | 77 | ActionBarFrame, ActionBarShortcut, BankViewer, BuildMap, Challenges, ChatLog, +33 |
+| [x] | `SetTooltipDocSecondary` | `FUN_1400d8ac0` | 4 | BuildMap, NeedVsGreed, ResourceConversion, ToolTips |
+| [x] | `LoadTooltipForm` | `FUN_1400d80e0` | 13 | AbilityAMPs, MarketplaceCREDD, MarketplaceCommodity, PrimalMatrix, ToolTips |
+| [x] | `LoadTooltipFormSecondary` | `FUN_1400d86c0` | 1 | ToolTips |
+| [x] | `SetTooltipForm` | `FUN_1400d84d0` | 11 | Abilities, Costumes, TaxiMap, ToolTips, WelcomeWindow |
+| [x] | `SetTooltipFormSecondary` | `FUN_1400d8550` | 3 | ToolTips |
+| [x] | `HasTooltip` | `FUN_1400d85d0` |  |  |
+| [x] | `HasTooltipSecondary` | `FUN_1400d8630` |  |  |
+| [x] | `TransitionMove` | `FUN_1400d9100` | 13 | Contracts, CraftingGrid, DungeonMedals, PopupText, Protogames, Tutorial |
+| [x] | `TransitionMoveFrom` | `FUN_1400d92a0` |  |  |
+| [ ] | `AttachAnim` | `FUN_1400d9420` |  |  |
+| [ ] | `DetachAnim` | `FUN_1400d9550` | 1 | CommDisplay |
+| [ ] | `PlayAnim` | `FUN_1400d9590` | 1 | CommDisplay |
+| [ ] | `UnpauseAnim` | `FUN_1400d9630` | 1 | CommDisplay |
+| [ ] | `PauseAnim` | `FUN_1400d9660` | 1 | CommDisplay |
+| [x] | `IsAnimPlaying` | `FUN_1400d96c0` |  |  |
+| [x] | `GetAnimElapsedTime` | `FUN_1400d9720` |  |  |
+| [ ] | `SetAnimElapsedTime` | `FUN_1400d9780` | 1 | CommDisplay |
+| [ ] | `SetAnimPlaybackRate` | `FUN_1400d97e0` |  |  |
+| [x] | `SetBGColor` | `FUN_1400dafb0` | 107 | ChatLog, ClassResources, Costumes, Death, DungeonMedals, FriendsList, +22 |
+| [x] | `SetClientSprite` | `FUN_1400de970` |  |  |
+| [x] | `SetData` | `FUN_1400dd620` | 1096 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +115 |
+| [x] | `SetInterrupt` | `FUN_1400dfca0` |  |  |
+| [x] | `WindowPointToClientPoint` | `FUN_1400ddb30` | 4 | TaxiMap, ZoneMap |
+| [x] | `ClientPointToWindowPoint` | `FUN_1400ddd20` |  |  |
+| [x] | `EnsureChildVisible` | `FUN_1400dea00` | 8 | Achievements, Challenges, Character, Contracts, Housing, Keybinding, +2 |
+| [x] | `GetVScrollPos` | `FUN_1400debf0` | 34 | Abilities, AbilityAMPs, AbilityVendor, Achievements, Challenges, ChatLog, +18 |
+| [x] | `GetVScrollRange` | `FUN_1400dec60` | 7 | CharacterCustomization, ChatLog, MatchMaker, PvPKillBoard |
+| [x] | `SetVScrollPos` | `FUN_1400deb70` | 78 | Abilities, AbilityAMPs, AbilityVendor, Achievements, Challenges, CharacterCustomization, +33 |
+| [ ] | `SetVScrollInfo` | `FUN_1400decd0` |  |  |
+| [x] | `GetHScrollPos` | `FUN_1400dedd0` | 1 | BuildMap |
+| [x] | `GetHScrollRange` | `FUN_1400dee40` |  |  |
+| [x] | `SetHScrollPos` | `FUN_1400ded50` | 1 | BuildMap |
+| [ ] | `SetHScrollInfo` | `FUN_1400deeb0` |  |  |
+| [x] | `SetOpacity` | `FUN_1400db060` | 18 | ActionBarFrame, ChatLog, GuildRegistration, ObjectiveTracker, TargetFrame, WelcomeWindow |
+| [x] | `GetOpacity` | `FUN_1400db180` |  |  |
+| [x] | `SetBGOpacity` | `FUN_1400db3e0` | 11 | CharacterCustomization, ChatLog, ObjectiveTracker |
+| [x] | `GetBGOpacity` | `FUN_1400db500` |  |  |
+| [x] | `SetNCOpacity` | `FUN_1400db220` | 2 | ChatLog |
+| [x] | `GetNCOpacity` | `FUN_1400db340` |  |  |
+| [x] | `GetAnchorOffsets` | `FUN_1400de070` | 447 | Abilities, AbilityAMPs, Achievements, ActionBarFrame, ActionBarShortcut, AdventureClueTracker, +85 |
+| [x] | `SetAnchorOffsets` | `FUN_1400de160` | 484 | Abilities, AbilityAMPs, AccountInventory, Achievements, ActionBarFrame, ActionBarShortcut, +82 |
+| [x] | `GetAnchorPoints` | `FUN_1400de2c0` | 15 | CraftingGrid, Leaderboards, RaidFrameBase |
+| [x] | `SetAnchorPoints` | `FUN_1400de3e0` | 47 | Collectables, CraftingGrid, GroupFrame, Leaderboards, MatchMaker, Nameplates, +2 |
+| [ ] | `SetNamedAnchor` | `FUN_1400de560` |  |  |
+| [x] | `ArrangeChildrenVert` | `FUN_1400d9a20` | 375 | Abilities, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, AdventureClueTracker, +91 |
+| [x] | `ArrangeChildrenHorz` | `FUN_1400d9bc0` | 118 | Abilities, Achievements, ActionBarFrame, ActionBarShortcut, ArenaTeam, BankViewer, +42 |
+| [x] | `ArrangeChildrenTiles` | `FUN_1400d9d60` | 25 | Achievements, CharacterCustomization, ContextMenuPlayer, Contracts, Costumes, GalacticArchive, +11 |
+| [x] | `RecalculateContentExtents` | `FUN_1400d9e70` | 42 | AbilityAMPs, Achievements, BuildMap, Challenges, ChatLog, Contracts, +21 |
+| [x] | `SetFocus` | `FUN_1400db5a0` | 69 | ArenaTeam, ChatLog, Circles, Communities, ErrorDialog, FriendsList, +20 |
+| [x] | `ClearFocus` | `FUN_1400db5d0` | 70 | Achievements, ArenaTeam, Challenges, GuildRegistration, Housing, Mail, +3 |
+| [x] | `SetSprite` | `FUN_1400db610` | 589 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +84 |
+| [ ] | `SetSpriteRate` | `FUN_1400db840` |  |  |
+| [ ] | `SetSpriteProgress` | `FUN_1400db960` |  |  |
+| [ ] | `SetSpriteTime` | `FUN_1400db710` |  |  |
+| [ ] | `SetSpriteTargetDuration` | `FUN_1400db710` |  |  |
+| [x] | `GetSprite` | `FUN_1400dbaa0` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
+| [x] | `AddPixie` | `FUN_1400dc830` | 7 | AbilityAMPs, CharacterCustomization, CraftingGrid, Util |
+| [x] | `UpdatePixie` | `FUN_1400dcba0` | 9 | Crafting, Util |
+| [ ] | `RestartPixieSprite` | `FUN_1400dcab0` |  |  |
+| [x] | `GetPixieInfo` | `FUN_1400dcf90` | 8 | Crafting |
+| [x] | `DestroyPixie` | `FUN_1400dd350` |  |  |
+| [x] | `DestroyAllPixies` | `FUN_1400dd460` |  |  |
+| [x] | `SetStyle` | `FUN_1400da570` | 21 | ChatLog, LootNotificationWindow, MatchMaker, ObjectiveTracker, OptionsInterface, RaidFrameBase, +1 |
+| [x] | `AddStyle` | `FUN_1400da830` |  |  |
+| [x] | `RemoveStyle` | `FUN_1400da930` |  |  |
+| [x] | `IsStyleOn` | `FUN_1400daa30` | 6 | LootNotificationWindow, ObjectiveTracker, OptionsInterface, SprintMeter |
+| [x] | `SetStyleEx` | `FUN_1400da6d0` | 13 | ChatLog, ClassResources, MarketplaceAuction, Sabotage, TargetFrame, Warplots |
+| [x] | `AddStyleEx` | `FUN_1400da8b0` |  |  |
+| [x] | `RemoveStyleEx` | `FUN_1400da9b0` |  |  |
+| [x] | `IsStyleExOn` | `FUN_1400daaf0` |  |  |
+| [x] | `SetRadioSel` | `FUN_1400df1a0` | 65 | Character, ChatLog, CustomerSurvey, Guild, Housing, InstanceSettings, +3 |
+| [x] | `SetRadioSelButton` | `FUN_1400df300` | 8 | MatchMaker, WelcomeWindow |
+| [x] | `SetGlobalRadioSel` | `FUN_1400df440` | 5 | CharacterCustomization, MarketplaceAuction, MarketplaceCommodity |
+| [x] | `SetText` | `FUN_1400da340` | 1921 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureClueTracker, +122 |
+| [x] | `SetTextRaw` | `FUN_1400da470` | 10 | MarketplaceAuction, MarketplaceListings, MatchMaker, Nameplates, ReportPlayer, ToolTips |
+| [x] | `GetTextColor` | `FUN_1400dae30` | 6 | ContextMenuPlayer, Dialog, FloatText, PubliceventTracker, QuestTracker |
+| [x] | `SetTextColor` | `FUN_1400dae70` | 487 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ArenaTeam, BuildMap, +76 |
+| [x] | `SetTextFlags` | `FUN_1400dacd0` |  |  |
+| [x] | `GetFont` | `FUN_1400dabb0` | 7 | ContextMenuPlayer, Dialog, FloatText, Leaderboards |
+| [x] | `SetFont` | `FUN_1400dac40` | 10 | AbilityAMPs, Dialog, Housing |
+| [x] | `SetTooltip` | `FUN_1400dd490` | 380 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, BankViewer, +67 |
+| [x] | `SetTooltipToWindow` | `FUN_1400dd550` |  |  |
+| [x] | `SetTooltipType` | `FUN_1400dd5e0` | 4 | ActionBarFrame, PrimalMatrix, ZoneMap |
+| [x] | `Show` | `FUN_1400d75b0` | 3633 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, Achievements, ActionBarFrame, +131 |
+| [x] | `SetLoaded` | `FUN_1400d7810` |  |  |
+| [x] | `Reposition` | `FUN_1400d78d0` | 1 | MessageManager |
+| [x] | `ToFront` | `FUN_1400d9830` | 64 | AbilityAMPs, ActionBarShortcut, ArenaTeam, Character, Circles, ClassResources, +23 |
+| [x] | `ResetSubclass` | `FUN_1400df690` |  |  |
+| [x] | `SetWindowSubclass` | `FUN_1400df760` | 2 | SuggestedMenu, Util |
+| [x] | `GetWindowSubclass` | `FUN_1400df9e0` | 49 | Challenges, Character, ChatLog, Contracts, Costumes, Crafting, +16 |
+| [x] | `SetCanResize` | `FUN_1400dfa90` |  |  |
+| [x] | `SetWindowTemplate` | `FUN_1400dfb90` | 3 | MatchMaker |
+
+### Apollo.WindowLocation  (5/5 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetPoints` | `FUN_14014ee20` |  |  |
+| [x] | `GetPoints` | `FUN_14014ed50` | 2 | Achievements |
+| [x] | `SetOffsets` | `FUN_14014ef80` |  |  |
+| [x] | `GetOffsets` | `FUN_14014eee0` | 72 | AccountInventory, BankViewer, Challenges, Character, ContextMenuPlayer, ContractTracker, +19 |
+| [x] | `ToTable` | `FUN_14014f5b0` | 30 | AbilityAMPs, AbilityVendor, Achievements, BuildMap, CSI, CharacterCustomization, +12 |
+
+### Apollo.WorldFixedWindow  (5/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetUnit` | `FUN_1406c3700` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+| [x] | `GetUnit` | `FUN_1406c37a0` |  |  |
+| [ ] | `SetWorldLocation` | `FUN_1406c3800` |  |  |
+| [x] | `SetNowhere` | `FUN_1406c36b0` |  |  |
+| [x] | `IsOnScreen` | `FUN_1406c3610` | 2 | Nameplates |
+| [x] | `IsOccluded` | `FUN_1406c3660` | 2 | Nameplates |
+
+### Apollo.XmlDoc  (9/13 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `StartTooltip` | `FUN_14012ab80` | 11 | CommDisplay, Dialog, Housing, MatchMaker, PlayerPath, Tradeskills |
+| [x] | `AddLine` | `FUN_14012ac90` | 53 | ActionBarFrame, ActionBarShortcut, Challenges, ChatLog, ClassResources, CommDisplay, +16 |
+| [x] | `AppendText` | `FUN_14012b670` | 18 | ChatLog, GuildBank |
+| [x] | `AppendImage` | `FUN_14012bbd0` | 2 | ChatLog |
+| [ ] | `AppendDoc` | `FUN_14012bf70` |  |  |
+| [ ] | `AddTable` | `FUN_14012c140` |  |  |
+| [ ] | `AddTableRow` | `FUN_14012c5b0` |  |  |
+| [ ] | `AddTableData` | `FUN_14012c950` |  |  |
+| [x] | `ToTable` | `FUN_14012df30` | 30 | AbilityAMPs, AbilityVendor, Achievements, BuildMap, CSI, CharacterCustomization, +12 |
+| [x] | `ToTableGeneric` | `FUN_14012ef10` |  |  |
+| [x] | `ToString` | `FUN_14012f090` | 6 | Housing |
+| [x] | `RegisterCallback` | `FUN_14012f270` | 160 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +128 |
+| [x] | `IsLoaded` | `FUN_14012f200` | 14 | CharacterCustomization, Collectables, ContractTracker, Contracts, Death, HUDAlerts, +7 |
+
+### Apollo.ZoneMapWindow  (76/76 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `IsShowLabelsOn` | `FUN_14052ebc0` |  |  |
+| [x] | `IsShowPlayerOn` | `FUN_14052ec80` | 2 | BuildMap, ZoneMap |
+| [x] | `ShowLevelBandLabels` | `FUN_14052ecd0` | 2 | ZoneMap |
+| [x] | `CenterOnPlayer` | `FUN_14052ed40` | 2 | BuildMap, ZoneMap |
+| [x] | `SetZone` | `FUN_14052ea60` | 18 | BuildMap, TaxiMap, ZoneMap |
+| [x] | `IsZoneReady` | `FUN_14052eaf0` |  |  |
+| [x] | `ShowLabels` | `FUN_14052eb50` | 2 | ZoneMap |
+| [x] | `ShowPlayer` | `FUN_14052ec10` |  |  |
+| [x] | `GetZoneInfo` | `FUN_14052f370` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
+| [x] | `GetAllSubZoneInfo` | `FUN_14052f4e0` | 3 | TaxiMap, ZoneMap |
+| [x] | `GetAllZoneInfo` | `FUN_14052f7b0` |  |  |
+| [x] | `CanZoomZone` | `FUN_140530160` | 3 | ZoneMap |
+| [x] | `GetContinents` | `FUN_14052fa80` |  |  |
+| [x] | `GetContinentZoneInfo` | `FUN_14052feb0` | 3 | TaxiMap, ZoneMap |
+| [x] | `GetContinentInfo` | `FUN_14052fc40` | 4 | TaxiMap, ZoneMap |
+| [x] | `GetCurrentContinentIndex` | `FUN_14052fa00` |  |  |
+| [x] | `SetDisplayMode` | `FUN_140530dd0` | 24 | BuildMap, TaxiMap, ZoneMap |
+| [x] | `SetMinDisplayMode` | `FUN_140530ec0` | 11 | TaxiMap, ZoneMap |
+| [x] | `SetMaxDisplayMode` | `FUN_140530f60` | 1 | TaxiMap |
+| [x] | `GetDisplayMode` | `FUN_140531000` | 12 | ZoneMap |
+| [x] | `GetNecessaryHexCount` | `FUN_140531bf0` |  |  |
+| [x] | `GetRevealedHexCount` | `FUN_140531c50` |  |  |
+| [x] | `GetAllNemesisRegionInfo` | `FUN_140530210` | 1 | ZoneMap |
+| [x] | `GetNemesisRegionInfo` | `FUN_140530620` | 3 | ZoneMap |
+| [x] | `GetLevelBandRegionInfo` | `FUN_140530990` | 1 | ZoneMap |
+| [x] | `GetWorldLocAtPoint` | `FUN_140531360` | 2 | ZoneMap |
+| [x] | `GetHexAtPoint` | `FUN_140531050` | 1 | ZoneMap |
+| [x] | `AddLine` | `FUN_140536f30` | 53 | ActionBarFrame, ActionBarShortcut, Challenges, ChatLog, ClassResources, CommDisplay, +16 |
+| [x] | `RemoveLine` | `FUN_1405372e0` |  |  |
+| [x] | `GetLineInfo` | `FUN_1405373c0` |  |  |
+| [x] | `RemoveAllLines` | `FUN_140537500` | 2 | TaxiMap |
+| [x] | `SetLineColor` | `FUN_1405375a0` |  |  |
+| [x] | `GetLinesAt` | `FUN_140537710` |  |  |
+| [x] | `GetAllLines` | `FUN_140537910` |  |  |
+| [x] | `AddUnit` | `FUN_140535130` | 4 | MiniMap, ZoneMap |
+| [x] | `RemoveUnit` | `FUN_1405327b0` | 8 | MiniMap, ZoneMap |
+| [x] | `AddObject` | `FUN_140532e50` | 19 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddObjectByWorldLocId` | `FUN_140532880` | 1 | ZoneMap |
+| [x] | `GetObjectsAt` | `FUN_1405315d0` | 4 | TaxiMap, ZoneMap |
+| [x] | `RemoveObject` | `FUN_140532320` | 23 | BuildMap, MiniMap, ZoneMap |
+| [x] | `SetObjectRadius` | `FUN_140532420` | 1 | ZoneMap |
+| [x] | `GetObjectRadius` | `FUN_140532570` | 1 | ZoneMap |
+| [x] | `RemoveObjectsByType` | `FUN_1405326b0` | 5 | MiniMap, ZoneMap |
+| [x] | `RemoveAllObjects` | `FUN_1405364a0` | 2 | BuildMap, TaxiMap |
+| [x] | `RemoveObjectsByUserData` | `FUN_140534f20` | 17 | MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddRegion` | `FUN_140533770` | 9 | ZoneMap |
+| [x] | `GetRegionsAt` | `FUN_140531780` | 1 | ZoneMap |
+| [x] | `GetHexGroupHexes` | `FUN_1405318e0` | 2 | ZoneMap |
+| [x] | `RemoveRegionByType` | `FUN_1405341b0` | 6 | ZoneMap |
+| [x] | `RemoveAllRegions` | `FUN_140536540` |  |  |
+| [x] | `RemoveRegionByUserData` | `FUN_1405342c0` | 7 | ZoneMap |
+| [x] | `ShowRegionsByUserData` | `FUN_1405344e0` |  |  |
+| [x] | `HideRegionsByUserData` | `FUN_140534630` |  |  |
+| [x] | `ShowRegionsByType` | `FUN_140534780` | 5 | ZoneMap |
+| [x] | `HideRegionsByType` | `FUN_1405348c0` | 5 | ZoneMap |
+| [x] | `HighlightRegionsByUserData` | `FUN_140534c80` | 8 | PathTracker, ZoneMap |
+| [x] | `UnhighlightRegionsByUserData` | `FUN_140534dd0` | 6 | PathTracker, ZoneMap |
+| [x] | `HighlightRegionsByType` | `FUN_140534a00` | 2 | ZoneMap |
+| [x] | `UnhighlightRegionsByType` | `FUN_140534b40` |  |  |
+| [x] | `HideObjectsByType` | `FUN_140535480` | 10 | MiniMap, ZoneMap |
+| [x] | `HideObjectsByUserData` | `FUN_1405355c0` |  |  |
+| [x] | `ShowObjectsByType` | `FUN_140535770` | 6 | MiniMap, ZoneMap |
+| [x] | `ShowObjectsByUserData` | `FUN_1405358b0` |  |  |
+| [x] | `SetObjectsVisibility` | `FUN_140535a60` | 5 | ZoneMap |
+| [x] | `CreateOverlayType` | `FUN_140531cb0` | 94 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `SetOverlayTypeInfo` | `FUN_140531fb0` | 4 | ZoneMap |
+| [x] | `SetGhostWindow` | `FUN_140536e00` | 5 | ZoneMap |
+| [x] | `IsShowingGhostWindow` | `FUN_140536e80` | 1 | ZoneMap |
+| [x] | `TogglePOIs` | `FUN_140536ec0` | 1 | TaxiMap |
+| [x] | `SetPlayerArrowSprite` | `FUN_1405365e0` | 2 | BuildMap, ZoneMap |
+| [x] | `SetActiveHexSprite` | `FUN_1405366b0` | 1 | ZoneMap |
+| [x] | `SetInactiveHexSprite` | `FUN_1405367f0` | 1 | ZoneMap |
+| [x] | `SetActiveHexEdgeSprite` | `FUN_140536a50` | 1 | ZoneMap |
+| [x] | `SetInactiveHexEdgeSprite` | `FUN_140536c20` | 1 | ZoneMap |
+| [x] | `SetLabelBackerSprite` | `FUN_140536930` |  |  |
+| [x] | `SetLabelTextColor` | `FUN_140536a00` | 1 | ZoneMap |
+
+### Game.Achievement  (27/27 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1924,27 +2546,27 @@ None.
 | [x] | `GetName` | `FUN_140693520` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | [x] | `GetDescription` | `FUN_140693740` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
 | [x] | `GetProgressText` | `FUN_140693920` | 2 | Achievements, Tradeskills |
-| [ ] | `GetCategory` | `FUN_140693b00` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
-| [ ] | `GetCategoryFullName` | `FUN_140693c00` |  |  |
+| [x] | `GetCategory` | `FUN_140693b00` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
+| [x] | `GetCategoryFullName` | `FUN_140693c00` |  |  |
 | [x] | `GetCategoryId` | `FUN_140693d00` | 5 | Achievements, Tradeskills |
-| [ ] | `GetGroup` | `FUN_140693d70` |  |  |
-| [ ] | `GetSubGroupId` | `FUN_140693e70` |  |  |
-| [ ] | `GetSubGroup` | `FUN_140693ef0` |  |  |
+| [x] | `GetGroup` | `FUN_140693d70` |  |  |
+| [x] | `GetSubGroupId` | `FUN_140693e70` |  |  |
+| [x] | `GetSubGroup` | `FUN_140693ef0` |  |  |
 | [x] | `GetTradeskillLayout` | `FUN_140693ff0` | 3 | FloatText, Tradeskills |
 | [x] | `IsComplete` | `FUN_140694370` | 39 | Achievements, FloatText, GuildContentPerks, MatchMaker, PathExplorerContent, PathSettlerContent, +3 |
-| [ ] | `GetDateCompleted` | `FUN_140694400` | 2 | Achievements |
+| [x] | `GetDateCompleted` | `FUN_140694400` | 2 | Achievements |
 | [x] | `GetPoints` | `FUN_140694530` | 2 | Achievements |
 | [x] | `GetParentTier` | `FUN_1406945e0` | 11 | Achievements |
 | [x] | `GetChildTier` | `FUN_140694670` | 6 | Achievements |
-| [ ] | `GetWorldZoneId` | `FUN_140694700` |  |  |
+| [x] | `GetWorldZoneId` | `FUN_140694700` |  |  |
 | [x] | `IsGuildAchievement` | `FUN_140694780` | 3 | Achievements |
-| [ ] | `GetNumCompleted` | `FUN_140694800` | 26 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
-| [ ] | `GetNumNeeded` | `FUN_1406948a0` | 33 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
+| [x] | `GetNumCompleted` | `FUN_140694800` | 26 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
+| [x] | `GetNumNeeded` | `FUN_1406948a0` | 33 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
 | [x] | `IsChecklist` | `FUN_140694940` | 7 | Achievements, Tradeskills |
-| [ ] | `GetChecklistItems` | `FUN_140694a00` | 7 | Achievements, Tradeskills |
-| [ ] | `GetRewards` | `FUN_140694ee0` | 3 | Achievements, PlayerPath |
-| [ ] | `GetTradeskillRewards` | `FUN_140694fe0` | 2 | Tradeskills |
-| [ ] | `GetTradeskillSchematicsRequired` | `FUN_140695720` | 1 | Tradeskills |
+| [x] | `GetChecklistItems` | `FUN_140694a00` | 7 | Achievements, Tradeskills |
+| [x] | `GetRewards` | `FUN_140694ee0` | 3 | Achievements, PlayerPath |
+| [x] | `GetTradeskillRewards` | `FUN_140694fe0` | 2 | Tradeskills |
+| [x] | `GetTradeskillSchematicsRequired` | `FUN_140695720` | 1 | Tradeskills |
 | [x] | `IsCurrencyShown` | `FUN_1406958a0` | 2 | Achievements |
 | [x] | `GetCurrencySystem` | `FUN_140695940` | 2 | Achievements |
 
@@ -1962,7 +2584,7 @@ None.
 | [x] | `Post` | `FUN_1406f2330` | 10 | GuildAlerts, GuildContentInfo |
 | [x] | `Cancel` | `FUN_1406f23c0` | 3 | CustomerSurvey, MarketplaceListings |
 
-### Game.Challenges  (21/29 built)
+### Game.Challenges  (29/29 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1974,40 +2596,40 @@ None.
 | [x] | `GetDisplayTier` | `FUN_140685540` | 2 | Challenges |
 | [x] | `GetCompletionCount` | `FUN_140685640` | 4 | Challenges |
 | [x] | `GetCompletionTotal` | `FUN_140685740` | 2 | Challenges |
-| [ ] | `GetLastRewardTier` | `FUN_1406857d0` |  |  |
+| [x] | `GetLastRewardTier` | `FUN_1406857d0` |  |  |
 | [x] | `GetRewardTrack` | `FUN_1406858d0` | 1 | Challenges |
 | [x] | `IsTimeTiered` | `FUN_140685950` | 3 | Challenges |
 | [x] | `IsActivated` | `FUN_1406859e0` | 22 | Challenges, HUDAlerts, RewardIcons, ToolTips, ZoneMap |
 | [x] | `IsInCooldown` | `FUN_140685ad0` | 11 | Challenges, RewardIcons, ToolTips |
-| [ ] | `IsFullyComplete` | `FUN_140685be0` |  |  |
+| [x] | `IsFullyComplete` | `FUN_140685be0` |  |  |
 | [x] | `GetName` | `FUN_140685cf0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | [x] | `GetDescription` | `FUN_140685db0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
 | [x] | `GetZoneInfo` | `FUN_140685f70` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
 | [x] | `GetZoneRestrictionInfo` | `FUN_1406860c0` | 7 | Challenges |
-| [ ] | `GetStartLocationRestrictionId` | `FUN_140686240` | 1 | Challenges |
+| [x] | `GetStartLocationRestrictionId` | `FUN_140686240` | 1 | Challenges |
 | [x] | `GetTimer` | `FUN_1406862d0` | 15 | Challenges |
 | [x] | `GetDuration` | `FUN_1406863e0` | 2 | Challenges |
 | [x] | `GetAllTierCounts` | `FUN_1406864e0` | 8 | Challenges |
-| [ ] | `NeedsHintArrow` | `FUN_140686730` |  |  |
-| [ ] | `GetMapStartLocation` | `FUN_1406867d0` |  |  |
-| [ ] | `GetMapStartRegions` | `FUN_140686b50` |  |  |
-| [ ] | `GetMapLocation` | `FUN_140686e20` |  |  |
+| [x] | `NeedsHintArrow` | `FUN_140686730` |  |  |
+| [x] | `GetMapStartLocation` | `FUN_1406867d0` |  |  |
+| [x] | `GetMapStartRegions` | `FUN_140686b50` |  |  |
+| [x] | `GetMapLocation` | `FUN_140686e20` |  |  |
 | [x] | `GetMapRegions` | `FUN_1406871a0` | 7 | ZoneMap |
-| [ ] | `ShouldDisplayPercentProgress` | `FUN_140687610` | 1 | RewardIcons |
+| [x] | `ShouldDisplayPercentProgress` | `FUN_140687610` | 1 | RewardIcons |
 | [x] | `GetDistance` | `FUN_1406876b0` | 13 | Challenges, PathTracker, QuestTracker |
 
-### Game.CharacterTitle  (2/6 built)
+### Game.CharacterTitle  (6/6 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetTitle` | `FUN_14072caf0` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
 | [x] | `GetCategory` | `FUN_14072cc20` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
-| [ ] | `GetForUnit` | `FUN_14072cd30` |  |  |
-| [ ] | `GetSpell` | `FUN_14072cef0` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
-| [ ] | `GetLifetime` | `FUN_14072cf70` |  |  |
-| [ ] | `CannotRemove` | `FUN_14072d010` |  |  |
+| [x] | `GetForUnit` | `FUN_14072cd30` |  |  |
+| [x] | `GetSpell` | `FUN_14072cef0` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
+| [x] | `GetLifetime` | `FUN_14072cf70` |  |  |
+| [x] | `CannotRemove` | `FUN_14072d010` |  |  |
 
-### Game.ChatChannel  (17/27 built)
+### Game.ChatChannel  (27/27 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2027,16 +2649,16 @@ None.
 | [x] | `GetData` | `FUN_140692020` | 1657 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +110 |
 | [x] | `SetProfanity` | `FUN_1406920a0` | 2 | ChatLog |
 | [x] | `GetProfanity` | `FUN_140692130` |  |  |
-| [ ] | `GetMembers` | `FUN_140692610` | 1 | ChatLog |
-| [ ] | `GetBans` | `FUN_140692760` |  |  |
-| [ ] | `RequestMembers` | `FUN_1406928b0` | 16 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
-| [ ] | `SetModerator` | `FUN_1406921c0` |  |  |
-| [ ] | `SetMute` | `FUN_140692930` |  |  |
-| [ ] | `PassOwner` | `FUN_140692a60` |  |  |
-| [ ] | `Leave` | `FUN_140692bc0` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `CanLeave` | `FUN_140692b40` |  |  |
-| [ ] | `Kick` | `FUN_140692c40` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| [ ] | `SetPassword` | `FUN_140692d20` |  |  |
+| [x] | `GetMembers` | `FUN_140692610` | 1 | ChatLog |
+| [x] | `GetBans` | `FUN_140692760` |  |  |
+| [x] | `RequestMembers` | `FUN_1406928b0` | 16 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
+| [x] | `SetModerator` | `FUN_1406921c0` |  |  |
+| [x] | `SetMute` | `FUN_140692930` |  |  |
+| [x] | `PassOwner` | `FUN_140692a60` |  |  |
+| [x] | `Leave` | `FUN_140692bc0` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `CanLeave` | `FUN_140692b40` |  |  |
+| [x] | `Kick` | `FUN_140692c40` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
+| [x] | `SetPassword` | `FUN_140692d20` |  |  |
 | [x] | `Post` | `FUN_140692df0` | 10 | GuildAlerts, GuildContentInfo |
 
 ### Game.CommDialog  (3/3 built)
@@ -2066,22 +2688,22 @@ None.
 | [x] | `CanPost` | `FUN_1406a1200` | 2 | MarketplaceCommodity |
 | [x] | `Cancel` | `FUN_1406a1270` | 3 | CustomerSurvey, MarketplaceListings |
 
-### Game.Contract  (0/12 built)
+### Game.Contract  (12/12 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetId` | `FUN_1406a3050` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| [ ] | `GetQuest` | `FUN_1406a30d0` | 15 | ContractTracker, Contracts |
-| [ ] | `GetQuality` | `FUN_1406a3140` | 6 | Contracts |
-| [ ] | `GetType` | `FUN_1406a31e0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
-| [ ] | `GetRewardTrackType` | `FUN_1406a3280` |  |  |
-| [ ] | `GetRewardTrackValue` | `FUN_1406a3340` | 7 | Contracts |
-| [ ] | `IsAvailable` | `FUN_1406a34e0` | 5 | Contracts |
-| [ ] | `IsAccepted` | `FUN_1406a3550` | 7 | Contracts |
-| [ ] | `IsAchieved` | `FUN_1406a35e0` | 12 | Contracts |
-| [ ] | `IsCompleted` | `FUN_1406a3670` | 5 | Contracts |
-| [ ] | `Accept` | `FUN_1406a3760` | 1 | Contracts |
-| [ ] | `Complete` | `FUN_1406a3ba0` | 1 | Contracts |
+| [x] | `GetId` | `FUN_1406a3050` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
+| [x] | `GetQuest` | `FUN_1406a30d0` | 15 | ContractTracker, Contracts |
+| [x] | `GetQuality` | `FUN_1406a3140` | 6 | Contracts |
+| [x] | `GetType` | `FUN_1406a31e0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
+| [x] | `GetRewardTrackType` | `FUN_1406a3280` |  |  |
+| [x] | `GetRewardTrackValue` | `FUN_1406a3340` | 7 | Contracts |
+| [x] | `IsAvailable` | `FUN_1406a34e0` | 5 | Contracts |
+| [x] | `IsAccepted` | `FUN_1406a3550` | 7 | Contracts |
+| [x] | `IsAchieved` | `FUN_1406a35e0` | 12 | Contracts |
+| [x] | `IsCompleted` | `FUN_1406a3670` | 5 | Contracts |
+| [x] | `Accept` | `FUN_1406a3760` | 1 | Contracts |
+| [x] | `Complete` | `FUN_1406a3ba0` | 1 | Contracts |
 
 ### Game.Costume  (12/12 built)
 
@@ -2100,22 +2722,22 @@ None.
 | [x] | `SaveChanges` | `FUN_140740f60` |  |  |
 | [x] | `GetCostOfChanges` | `FUN_140741000` | 2 | Costumes |
 
-### Game.CustomerSurvey  (4/12 built)
+### Game.CustomerSurvey  (12/12 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `isCustomerSurvey` | `FUN_14073c9f0` |  |  |
-| [ ] | `GetTitle` | `FUN_14073cb30` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
+| [x] | `GetTitle` | `FUN_14073cb30` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
 | [x] | `GetObjectId` | `FUN_14073d0e0` |  |  |
 | [x] | `GetSurveyId` | `FUN_14073d150` | 3 | CustomerSurvey, WelcomeWindow |
 | [x] | `GetSurveyType` | `FUN_14073d1c0` |  |  |
-| [ ] | `GetQuestions` | `FUN_14073cee0` | 3 | CustomerSurvey, WelcomeWindow |
-| [ ] | `GetResults` | `FUN_14073d240` | 1 | CustomerSurvey |
-| [ ] | `GetComment` | `FUN_14073d3c0` | 1 | CustomerSurvey |
-| [ ] | `SetResults` | `FUN_14073d480` | 2 | CustomerSurvey, WelcomeWindow |
-| [ ] | `SetComment` | `FUN_14073d640` | 2 | CustomerSurvey, WelcomeWindow |
-| [ ] | `SendResult` | `FUN_14073d730` | 2 | CustomerSurvey, WelcomeWindow |
-| [ ] | `Cancel` | `FUN_14073d7a0` | 3 | CustomerSurvey, MarketplaceListings |
+| [x] | `GetQuestions` | `FUN_14073cee0` | 3 | CustomerSurvey, WelcomeWindow |
+| [x] | `GetResults` | `FUN_14073d240` | 1 | CustomerSurvey |
+| [x] | `GetComment` | `FUN_14073d3c0` | 1 | CustomerSurvey |
+| [x] | `SetResults` | `FUN_14073d480` | 2 | CustomerSurvey, WelcomeWindow |
+| [x] | `SetComment` | `FUN_14073d640` | 2 | CustomerSurvey, WelcomeWindow |
+| [x] | `SendResult` | `FUN_14073d730` | 2 | CustomerSurvey, WelcomeWindow |
+| [x] | `Cancel` | `FUN_14073d7a0` | 3 | CustomerSurvey, MarketplaceListings |
 
 ### Game.Decor  (36/36 built)
 
@@ -2169,7 +2791,7 @@ None.
 | [x] | `GetRewardId` | `FUN_14072fa60` | 6 | Dialog |
 | [x] | `Select` | `FUN_14072fab0` | 4 | Dialog, Housing |
 
-### Game.Episode  (16/20 built)
+### Game.Episode  (20/20 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2181,200 +2803,200 @@ None.
 | [x] | `GetConLevel` | `FUN_14072d9f0` | 12 | ContractTracker, Dialog, MatchMaker, MiniMap, QuestLog, QuestTracker, +1 |
 | [x] | `GetColoredDifficulty` | `FUN_14072da50` | 5 | ContractTracker, MatchMaker, MiniMap, QuestTracker, ZoneMap |
 | [x] | `IsTaskOnly` | `FUN_14072db10` | 1 | FloatText |
-| [ ] | `GetZoneId` | `FUN_14072db70` |  |  |
-| [ ] | `GetZoneName` | `FUN_14072dbd0` |  |  |
+| [x] | `GetZoneId` | `FUN_14072db70` |  |  |
+| [x] | `GetZoneName` | `FUN_14072dbd0` |  |  |
 | [x] | `GetVisibleQuests` | `FUN_14072dc90` | 1 | ErrorDialog |
 | [x] | `GetTrackedQuests` | `FUN_14072e210` | 8 | HUDAlerts, MiniMap, QuestTracker, ZoneMap |
-| [ ] | `GetQuest` | `FUN_14072e480` | 15 | ContractTracker, Contracts |
+| [x] | `GetQuest` | `FUN_14072e480` | 15 | ContractTracker, Contracts |
 | [x] | `GetProgress` | `FUN_14072e500` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
-| [ ] | `GetCategories` | `FUN_14072e930` | 4 | GalacticArchive |
+| [x] | `GetCategories` | `FUN_14072e930` | 4 | GalacticArchive |
 | [x] | `GetAllQuests` | `FUN_14072ea40` | 5 | QuestLog |
 | [x] | `IsWorldStory` | `FUN_14072ec40` | 17 | QuestLog, QuestTracker |
 | [x] | `IsZoneStory` | `FUN_14072eca0` | 8 | QuestLog, QuestTracker |
 | [x] | `IsRegionalStory` | `FUN_14072ed00` | 8 | QuestLog, QuestTracker |
 | [x] | `GetHub` | `FUN_14072ed60` | 3 | MatchMaker, WelcomeWindow |
 
-### Game.GalacticArchiveArticle  (10/16 built)
+### Game.GalacticArchiveArticle  (16/16 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetTitle` | `FUN_14066b300` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
 | [x] | `GetText` | `FUN_14066b3e0` | 293 | Achievements, ArenaTeam, Challenges, Character, CharacterCustomization, ChatLog, +52 |
-| [ ] | `GetLinkName` | `FUN_14066b5b0` |  |  |
+| [x] | `GetLinkName` | `FUN_14066b5b0` |  |  |
 | [x] | `GetEntries` | `FUN_14066b6f0` | 3 | GalacticArchive |
-| [ ] | `GetIcon` | `FUN_14066b920` | 60 | AbilityVendor, ActionBarFrame, BuildMap, CommDisplay, Crafting, CraftingGrid, +25 |
-| [ ] | `GetCreaturePortrait` | `FUN_14066ba60` |  |  |
+| [x] | `GetIcon` | `FUN_14066b920` | 60 | AbilityVendor, ActionBarFrame, BuildMap, CommDisplay, Crafting, CraftingGrid, +25 |
+| [x] | `GetCreaturePortrait` | `FUN_14066ba60` |  |  |
 | [x] | `GetWorldZone` | `FUN_14066bb20` | 9 | GalacticArchive, PlayerPath |
-| [ ] | `IsComplete` | `FUN_14066bc80` | 39 | Achievements, FloatText, GuildContentPerks, MatchMaker, PathExplorerContent, PathSettlerContent, +3 |
+| [x] | `IsComplete` | `FUN_14066bc80` | 39 | Achievements, FloatText, GuildContentPerks, MatchMaker, PathExplorerContent, PathSettlerContent, +3 |
 | [x] | `GetCategories` | `FUN_14066bd30` | 4 | GalacticArchive |
 | [x] | `GetHeaderIcon` | `FUN_14066bf10` | 5 | GalacticArchive |
 | [x] | `GetHeaderCreature` | `FUN_14066c040` | 7 | GalacticArchive |
 | [x] | `IsViewed` | `FUN_14066c0f0` | 2 | GalacticArchive |
 | [x] | `SetViewed` | `FUN_14066c1a0` | 1 | GalacticArchive |
-| [ ] | `GetLinks` | `FUN_14066c250` | 1 | GalacticArchive |
+| [x] | `GetLinks` | `FUN_14066c250` | 1 | GalacticArchive |
 | [x] | `GetCompletionTitle` | `FUN_14066c540` | 7 | GalacticArchive |
-| [ ] | `GetChatLinkString` | `FUN_14066c620` | 15 | ChatLog, MasterLoot, NeedVsGreed |
+| [x] | `GetChatLinkString` | `FUN_14066c620` | 15 | ChatLog, MasterLoot, NeedVsGreed |
 
-### Game.GalacticArchiveEntry  (4/13 built)
+### Game.GalacticArchiveEntry  (13/13 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetTitle` | `FUN_14066cb20` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
 | [x] | `GetText` | `FUN_14066cc50` | 293 | Achievements, ArenaTeam, Challenges, Character, CharacterCustomization, ChatLog, +52 |
-| [ ] | `GetScientistText` | `FUN_14066ce50` | 2 | GalacticArchive |
+| [x] | `GetScientistText` | `FUN_14066ce50` | 2 | GalacticArchive |
 | [x] | `IsUnlocked` | `FUN_14066d0c0` | 4 | GalacticArchive |
 | [x] | `IsViewed` | `FUN_14066d1a0` | 2 | GalacticArchive |
-| [ ] | `GetProgress` | `FUN_14066d280` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
-| [ ] | `GetArticle` | `FUN_14066d360` |  |  |
-| [ ] | `GetHeaderStyle` | `FUN_14066d430` | 1 | GalacticArchive |
-| [ ] | `GetBodyStyle` | `FUN_14066d520` |  |  |
-| [ ] | `GetHeaderIcon` | `FUN_14066d610` | 5 | GalacticArchive |
-| [ ] | `GetHeaderCreature` | `FUN_14066d770` | 7 | GalacticArchive |
-| [ ] | `GetBodyImage` | `FUN_14066d860` |  |  |
-| [ ] | `GetCompletionTitle` | `FUN_14066d9c0` | 7 | GalacticArchive |
+| [x] | `GetProgress` | `FUN_14066d280` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
+| [x] | `GetArticle` | `FUN_14066d360` |  |  |
+| [x] | `GetHeaderStyle` | `FUN_14066d430` | 1 | GalacticArchive |
+| [x] | `GetBodyStyle` | `FUN_14066d520` |  |  |
+| [x] | `GetHeaderIcon` | `FUN_14066d610` | 5 | GalacticArchive |
+| [x] | `GetHeaderCreature` | `FUN_14066d770` | 7 | GalacticArchive |
+| [x] | `GetBodyImage` | `FUN_14066d860` |  |  |
+| [x] | `GetCompletionTitle` | `FUN_14066d9c0` | 7 | GalacticArchive |
 
-### Game.GenericMapNode  (0/7 built)
+### Game.GenericMapNode  (7/7 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetId` | `FUN_1406a2690` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| [ ] | `GetMapId` | `FUN_1406a2710` |  |  |
-| [ ] | `GetPosition` | `FUN_1406a2790` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| [ ] | `GetName` | `FUN_1406a2980` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetDescription` | `FUN_1406a2a40` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
-| [ ] | `GetSprite` | `FUN_1406a2890` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
-| [ ] | `GetType` | `FUN_1406a2b00` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
+| [x] | `GetId` | `FUN_1406a2690` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
+| [x] | `GetMapId` | `FUN_1406a2710` |  |  |
+| [x] | `GetPosition` | `FUN_1406a2790` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
+| [x] | `GetName` | `FUN_1406a2980` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
+| [x] | `GetDescription` | `FUN_1406a2a40` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
+| [x] | `GetSprite` | `FUN_1406a2890` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
+| [x] | `GetType` | `FUN_1406a2b00` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 
-### Game.Guild  (13/89 built)
+### Game.Guild  (89/89 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetType` | `FUN_1406968d0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | [x] | `GetName` | `FUN_140696950` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `Modify` | `FUN_140696a00` | 1 | GuildDesigner |
-| [ ] | `Kick` | `FUN_140696b70` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| [ ] | `Invite` | `FUN_140696c00` | 7 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `Leave` | `FUN_140696c90` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `Promote` | `FUN_140696cd0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| [ ] | `PromoteMaster` | `FUN_140696d60` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `Demote` | `FUN_140696df0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
-| [ ] | `AddRank` | `FUN_140696e80` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `ModifyRank` | `FUN_140696f30` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `RenameRank` | `FUN_140697150` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `RemoveRank` | `FUN_140697200` | 4 | Circles, Communities, GuildContentRoster, Warparty |
-| [ ] | `Vote` | `FUN_140697270` |  |  |
-| [ ] | `Nominate` | `FUN_140697300` |  |  |
-| [ ] | `Disband` | `FUN_140697390` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `Modify` | `FUN_140696a00` | 1 | GuildDesigner |
+| [x] | `Kick` | `FUN_140696b70` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
+| [x] | `Invite` | `FUN_140696c00` | 7 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `Leave` | `FUN_140696c90` | 6 | ArenaTeam, ChatLog, Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `Promote` | `FUN_140696cd0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
+| [x] | `PromoteMaster` | `FUN_140696d60` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `Demote` | `FUN_140696df0` | 6 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildContentRoster, Warparty |
+| [x] | `AddRank` | `FUN_140696e80` | 4 | Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `ModifyRank` | `FUN_140696f30` | 4 | Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `RenameRank` | `FUN_140697150` | 4 | Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `RemoveRank` | `FUN_140697200` | 4 | Circles, Communities, GuildContentRoster, Warparty |
+| [x] | `Vote` | `FUN_140697270` |  |  |
+| [x] | `Nominate` | `FUN_140697300` |  |  |
+| [x] | `Disband` | `FUN_140697390` | 5 | ArenaTeam, Circles, Communities, GuildContentRoster, Warparty |
 | [x] | `GetRanks` | `FUN_1406973d0` | 50 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildAlerts, GuildBank, +9 |
-| [ ] | `GetFlags` | `FUN_140698310` | 7 | GuildContentInfo, GuildRegistration, Warparty |
-| [ ] | `SetFlags` | `FUN_14069c540` | 4 | GuildContentInfo, Warparty |
-| [ ] | `GetChannel` | `FUN_140698440` | 14 | GuildAlerts, GuildContentInfo, SocialPanel |
-| [ ] | `RequestMembers` | `FUN_140698610` | 16 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
+| [x] | `GetFlags` | `FUN_140698310` | 7 | GuildContentInfo, GuildRegistration, Warparty |
+| [x] | `SetFlags` | `FUN_14069c540` | 4 | GuildContentInfo, Warparty |
+| [x] | `GetChannel` | `FUN_140698440` | 14 | GuildAlerts, GuildContentInfo, SocialPanel |
+| [x] | `RequestMembers` | `FUN_140698610` | 16 | ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, Housing, +1 |
 | [x] | `GetMyRank` | `FUN_1406984d0` | 49 | ArenaTeam, Circles, Communities, ContextMenuPlayer, GuildBank, GuildContentInfo, +8 |
-| [ ] | `SetAsNameplate` | `FUN_140698550` | 1 | Character |
+| [x] | `SetAsNameplate` | `FUN_140698550` | 1 | Character |
 | [x] | `IsNameplate` | `FUN_140698590` |  |  |
 | [x] | `GetMemberCount` | `FUN_140698650` | 2 | AdventureNorthernWilds, GuildContentInfo |
 | [x] | `GetOnlineMemberCount` | `FUN_1406986d0` | 1 | GuildContentInfo |
-| [ ] | `GetStandard` | `FUN_140698750` | 3 | GuildContentInfo, GuildDesigner |
-| [ ] | `SetStandard` | `FUN_140698880` |  |  |
-| [ ] | `GetInfluence` | `FUN_140698a80` | 20 | GuildBank, GuildContentPerks, GuildDesigner, WarpartyBank |
-| [ ] | `GetBonusInfluenceRemaining` | `FUN_140698b00` | 2 | GuildContentPerks |
-| [ ] | `BeginBankItemTransfer` | `FUN_1406990b0` | 4 | GuildBank, WarpartyBank |
-| [ ] | `EndBankItemTransfer` | `FUN_140699230` | 4 | GuildBank, WarpartyBank |
-| [ ] | `MoveBankItemToInventory` | `FUN_1406992d0` | 1 | GuildBank |
-| [ ] | `OpenBankTab` | `FUN_1406993a0` | 2 | GuildBank, WarpartyBank |
-| [ ] | `CloseBankTab` | `FUN_140699420` | 1 | GuildBank |
-| [ ] | `GetBankTab` | `FUN_140699470` | 2 | GuildBank, WarpartyBank |
-| [ ] | `RenameBankTab` | `FUN_1406999c0` | 2 | GuildBank, WarpartyBank |
-| [ ] | `GetBankTabName` | `FUN_140699770` | 7 | GuildBank, WarpartyBank |
-| [ ] | `GetBankTabCount` | `FUN_1406998a0` | 7 | GuildBank, WarpartyBank |
-| [ ] | `GetBankTabSlots` | `FUN_140699920` |  |  |
-| [ ] | `ListBossTokens` | `FUN_140699aa0` | 1 | Warparty |
-| [ ] | `GetBossTokens` | `FUN_140699ae0` | 1 | Warparty |
-| [ ] | `UseBossToken` | `FUN_140699d40` |  |  |
-| [ ] | `IsArenaTeam` | `FUN_140699dd0` | 1 | ArenaTeam |
+| [x] | `GetStandard` | `FUN_140698750` | 3 | GuildContentInfo, GuildDesigner |
+| [x] | `SetStandard` | `FUN_140698880` |  |  |
+| [x] | `GetInfluence` | `FUN_140698a80` | 20 | GuildBank, GuildContentPerks, GuildDesigner, WarpartyBank |
+| [x] | `GetBonusInfluenceRemaining` | `FUN_140698b00` | 2 | GuildContentPerks |
+| [x] | `BeginBankItemTransfer` | `FUN_1406990b0` | 4 | GuildBank, WarpartyBank |
+| [x] | `EndBankItemTransfer` | `FUN_140699230` | 4 | GuildBank, WarpartyBank |
+| [x] | `MoveBankItemToInventory` | `FUN_1406992d0` | 1 | GuildBank |
+| [x] | `OpenBankTab` | `FUN_1406993a0` | 2 | GuildBank, WarpartyBank |
+| [x] | `CloseBankTab` | `FUN_140699420` | 1 | GuildBank |
+| [x] | `GetBankTab` | `FUN_140699470` | 2 | GuildBank, WarpartyBank |
+| [x] | `RenameBankTab` | `FUN_1406999c0` | 2 | GuildBank, WarpartyBank |
+| [x] | `GetBankTabName` | `FUN_140699770` | 7 | GuildBank, WarpartyBank |
+| [x] | `GetBankTabCount` | `FUN_1406998a0` | 7 | GuildBank, WarpartyBank |
+| [x] | `GetBankTabSlots` | `FUN_140699920` |  |  |
+| [x] | `ListBossTokens` | `FUN_140699aa0` | 1 | Warparty |
+| [x] | `GetBossTokens` | `FUN_140699ae0` | 1 | Warparty |
+| [x] | `UseBossToken` | `FUN_140699d40` |  |  |
+| [x] | `IsArenaTeam` | `FUN_140699dd0` | 1 | ArenaTeam |
 | [x] | `GetMoney` | `FUN_140698b80` | 4 | GuildBank, Vendor |
 | [x] | `GetBankMoneyWithdrawnToday` | `FUN_140698c80` | 1 | GuildBank |
 | [x] | `GetBankMoneyRepairToday` | `FUN_140698d80` | 1 | Vendor |
 | [x] | `GetBankMoneyRepairRemaining` | `FUN_140698e80` |  |  |
-| [ ] | `GetBankTabItemWithdrawnToday` | `FUN_140698f50` | 2 | GuildBank |
-| [ ] | `DepositMoney` | `FUN_14069a980` | 1 | GuildBank |
-| [ ] | `WithdrawMoney` | `FUN_14069aa30` | 1 | GuildBank |
-| [ ] | `GetWarCoins` | `FUN_140699030` | 4 | Housing, WarpartyBank |
-| [ ] | `SetBankTabPermissions` | `FUN_140699e60` | 2 | GuildBank, WarpartyBank |
-| [ ] | `SetRankBankMoneyLimit` | `FUN_14069a780` | 1 | GuildBank |
-| [ ] | `SetRankBankMoneyLimitToAll` | `FUN_14069a810` | 1 | GuildBank |
-| [ ] | `SetRankBankRepairLimit` | `FUN_14069a880` | 1 | GuildBank |
-| [ ] | `SetRankBankRepairLimitToAll` | `FUN_14069a910` | 1 | GuildBank |
-| [ ] | `IsUnitMember` | `FUN_14069aae0` | 6 | Nameplates |
-| [ ] | `GetPvpRatings` | `FUN_14069ac50` | 4 | ArenaTeam, MatchMaker, Warparty |
-| [ ] | `GetMyPvpRatings` | `FUN_14069ae80` | 1 | MatchMaker |
-| [ ] | `GetQueueState` | `FUN_14069abd0` |  |  |
-| [ ] | `GetPerks` | `FUN_14069b140` | 5 | GuildBank, GuildContentPerks, WarpartyBank |
-| [ ] | `GetPerk` | `FUN_14069b3b0` | 1 | GuildContentPerks |
-| [ ] | `PurchasePerk` | `FUN_14069b520` | 3 | GuildBank, GuildContentPerks, WarpartyBank |
-| [ ] | `ActivatePerk` | `FUN_14069b590` | 1 | GuildContentPerks |
-| [ ] | `GetMessageOfTheDay` | `FUN_14069b690` | 4 | GuildAlerts, GuildContentInfo |
-| [ ] | `SetMessageOfTheDay` | `FUN_14069b600` | 2 | GuildContentInfo |
-| [ ] | `GetInfoMessage` | `FUN_14069b840` | 2 | GuildContentInfo |
-| [ ] | `SetInfoMessage` | `FUN_14069b740` | 2 | GuildContentInfo |
-| [ ] | `SetMemberNoteSelf` | `FUN_14069b8f0` | 3 | Circles, Communities, GuildContentRoster |
+| [x] | `GetBankTabItemWithdrawnToday` | `FUN_140698f50` | 2 | GuildBank |
+| [x] | `DepositMoney` | `FUN_14069a980` | 1 | GuildBank |
+| [x] | `WithdrawMoney` | `FUN_14069aa30` | 1 | GuildBank |
+| [x] | `GetWarCoins` | `FUN_140699030` | 4 | Housing, WarpartyBank |
+| [x] | `SetBankTabPermissions` | `FUN_140699e60` | 2 | GuildBank, WarpartyBank |
+| [x] | `SetRankBankMoneyLimit` | `FUN_14069a780` | 1 | GuildBank |
+| [x] | `SetRankBankMoneyLimitToAll` | `FUN_14069a810` | 1 | GuildBank |
+| [x] | `SetRankBankRepairLimit` | `FUN_14069a880` | 1 | GuildBank |
+| [x] | `SetRankBankRepairLimitToAll` | `FUN_14069a910` | 1 | GuildBank |
+| [x] | `IsUnitMember` | `FUN_14069aae0` | 6 | Nameplates |
+| [x] | `GetPvpRatings` | `FUN_14069ac50` | 4 | ArenaTeam, MatchMaker, Warparty |
+| [x] | `GetMyPvpRatings` | `FUN_14069ae80` | 1 | MatchMaker |
+| [x] | `GetQueueState` | `FUN_14069abd0` |  |  |
+| [x] | `GetPerks` | `FUN_14069b140` | 5 | GuildBank, GuildContentPerks, WarpartyBank |
+| [x] | `GetPerk` | `FUN_14069b3b0` | 1 | GuildContentPerks |
+| [x] | `PurchasePerk` | `FUN_14069b520` | 3 | GuildBank, GuildContentPerks, WarpartyBank |
+| [x] | `ActivatePerk` | `FUN_14069b590` | 1 | GuildContentPerks |
+| [x] | `GetMessageOfTheDay` | `FUN_14069b690` | 4 | GuildAlerts, GuildContentInfo |
+| [x] | `SetMessageOfTheDay` | `FUN_14069b600` | 2 | GuildContentInfo |
+| [x] | `GetInfoMessage` | `FUN_14069b840` | 2 | GuildContentInfo |
+| [x] | `SetInfoMessage` | `FUN_14069b740` | 2 | GuildContentInfo |
+| [x] | `SetMemberNoteSelf` | `FUN_14069b8f0` | 3 | Circles, Communities, GuildContentRoster |
 | [x] | `RepairItemVendor` | `FUN_14069c6d0` | 1 | Vendor |
 | [x] | `RepairAllItemsVendor` | `FUN_14069c760` | 1 | Vendor |
-| [ ] | `GetCreationDate` | `FUN_14069b980` | 1 | GuildContentInfo |
-| [ ] | `RequestEventLogList` | `FUN_14069ba10` | 1 | GuildContentInfo |
-| [ ] | `GetEventLogs` | `FUN_14069ba90` | 1 | GuildContentInfo |
-| [ ] | `RequestRepairLogs` | `FUN_14069c4f0` | 1 | GuildBank |
-| [ ] | `RequestMoneyLogs` | `FUN_14069c4a0` | 2 | GuildBank |
-| [ ] | `RequestBankLogs` | `FUN_14069c420` | 1 | GuildBank |
-| [ ] | `Rename` | `FUN_14069c7a0` | 1 | GuildRegistration |
-| [ ] | `SetRecruitmentDescription` | `FUN_14069c8a0` |  |  |
-| [ ] | `GetRecruitmentDescription` | `FUN_14069c9a0` |  |  |
-| [ ] | `SetRecruitmentDemand` | `FUN_14069ca50` |  |  |
-| [ ] | `GetRecruitmentDemands` | `FUN_14069cb10` |  |  |
-| [ ] | `SetGuildClassification` | `FUN_14069cf90` |  |  |
-| [ ] | `GetGuildClassification` | `FUN_14069d070` |  |  |
-| [ ] | `SetRecruitmentMinLevel` | `FUN_14069d0f0` |  |  |
-| [ ] | `GetRecruitmentMinLevel` | `FUN_14069d1d0` |  |  |
-| [ ] | `SetMyRecruitmentAvailability` | `FUN_14069d250` |  |  |
-| [ ] | `GetMyRecruitmentAvailability` | `FUN_14069d350` |  |  |
+| [x] | `GetCreationDate` | `FUN_14069b980` | 1 | GuildContentInfo |
+| [x] | `RequestEventLogList` | `FUN_14069ba10` | 1 | GuildContentInfo |
+| [x] | `GetEventLogs` | `FUN_14069ba90` | 1 | GuildContentInfo |
+| [x] | `RequestRepairLogs` | `FUN_14069c4f0` | 1 | GuildBank |
+| [x] | `RequestMoneyLogs` | `FUN_14069c4a0` | 2 | GuildBank |
+| [x] | `RequestBankLogs` | `FUN_14069c420` | 1 | GuildBank |
+| [x] | `Rename` | `FUN_14069c7a0` | 1 | GuildRegistration |
+| [x] | `SetRecruitmentDescription` | `FUN_14069c8a0` |  |  |
+| [x] | `GetRecruitmentDescription` | `FUN_14069c9a0` |  |  |
+| [x] | `SetRecruitmentDemand` | `FUN_14069ca50` |  |  |
+| [x] | `GetRecruitmentDemands` | `FUN_14069cb10` |  |  |
+| [x] | `SetGuildClassification` | `FUN_14069cf90` |  |  |
+| [x] | `GetGuildClassification` | `FUN_14069d070` |  |  |
+| [x] | `SetRecruitmentMinLevel` | `FUN_14069d0f0` |  |  |
+| [x] | `GetRecruitmentMinLevel` | `FUN_14069d1d0` |  |  |
+| [x] | `SetMyRecruitmentAvailability` | `FUN_14069d250` |  |  |
+| [x] | `GetMyRecruitmentAvailability` | `FUN_14069d350` |  |  |
 
-### Game.HexGroups  (0/5 built)
-
-| | Native | Client | Uses | Addons |
-|---|---|---|---|---|
-| [ ] | `GetId` | `FUN_14069fa60` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
-| [ ] | `IsVisible` | `FUN_14069fac0` | 130 | Abilities, AbilityAMPs, ActionBarShortcut, BuildMap, CSI, Character, +39 |
-| [ ] | `GetHexes` | `FUN_14069fb20` | 1 | ZoneMap |
-| [ ] | `GetTooltip` | `FUN_14069fe20` | 6 | MountCustomization, PathScientistContent, ZoneMap |
-| [ ] | `GetColor` | `FUN_14069feb0` |  |  |
-
-### Game.HousingPlot  (0/22 built)
+### Game.HexGroups  (5/5 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetPlugName` | `FUN_1406a51d0` | 2 | Housing |
-| [ ] | `GetPlugTooltip` | `FUN_1406a52f0` | 1 | Housing |
-| [ ] | `GetIndex` | `FUN_1406a5410` |  |  |
-| [ ] | `GetPlugItemId` | `FUN_1406a5480` | 21 | Housing |
-| [ ] | `GetPlotType` | `FUN_1406a5710` | 2 | Housing |
-| [ ] | `GetPlugFacing` | `FUN_1406a57a0` | 2 | Housing |
-| [ ] | `IsBuilding` | `FUN_1406a5860` | 3 | Housing |
-| [ ] | `IsActive` | `FUN_1406a5930` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
-| [ ] | `HasUpgrade` | `FUN_1406a5ad0` | 1 | Housing |
-| [ ] | `NeedsRepair` | `FUN_1406a5ba0` | 2 | Housing |
-| [ ] | `CanBeRotated` | `FUN_1406a5cd0` | 2 | Housing |
-| [ ] | `GetBuildTimeRemaining` | `FUN_1406a5db0` | 1 | Housing |
-| [ ] | `GetChargesRemaining` | `FUN_1406a5e70` | 1 | Housing |
-| [ ] | `GetTimeRemaining` | `FUN_1406a5f20` | 1 | Housing |
-| [ ] | `GetUpkeepType` | `FUN_1406a6090` | 7 | Housing |
-| [ ] | `GetWarplotPlugInfo` | `FUN_1406a6160` |  |  |
-| [ ] | `GetRepairCosts` | `FUN_1406a64b0` | 1 | Housing |
-| [ ] | `GetPlugItemUpgrade` | `FUN_1406a6ba0` | 1 | Housing |
-| [ ] | `RemovePlug` | `FUN_1406a54f0` | 1 | Housing |
-| [ ] | `PlacePlug` | `FUN_1406a5520` | 1 | Housing |
-| [ ] | `RepairPlug` | `FUN_1406a5630` | 1 | Housing |
-| [ ] | `SetPlugRotation` | `FUN_1406a5660` |  |  |
+| [x] | `GetId` | `FUN_14069fa60` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
+| [x] | `IsVisible` | `FUN_14069fac0` | 130 | Abilities, AbilityAMPs, ActionBarShortcut, BuildMap, CSI, Character, +39 |
+| [x] | `GetHexes` | `FUN_14069fb20` | 1 | ZoneMap |
+| [x] | `GetTooltip` | `FUN_14069fe20` | 6 | MountCustomization, PathScientistContent, ZoneMap |
+| [x] | `GetColor` | `FUN_14069feb0` |  |  |
+
+### Game.HousingPlot  (22/22 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetPlugName` | `FUN_1406a51d0` | 2 | Housing |
+| [x] | `GetPlugTooltip` | `FUN_1406a52f0` | 1 | Housing |
+| [x] | `GetIndex` | `FUN_1406a5410` |  |  |
+| [x] | `GetPlugItemId` | `FUN_1406a5480` | 21 | Housing |
+| [x] | `GetPlotType` | `FUN_1406a5710` | 2 | Housing |
+| [x] | `GetPlugFacing` | `FUN_1406a57a0` | 2 | Housing |
+| [x] | `IsBuilding` | `FUN_1406a5860` | 3 | Housing |
+| [x] | `IsActive` | `FUN_1406a5930` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
+| [x] | `HasUpgrade` | `FUN_1406a5ad0` | 1 | Housing |
+| [x] | `NeedsRepair` | `FUN_1406a5ba0` | 2 | Housing |
+| [x] | `CanBeRotated` | `FUN_1406a5cd0` | 2 | Housing |
+| [x] | `GetBuildTimeRemaining` | `FUN_1406a5db0` | 1 | Housing |
+| [x] | `GetChargesRemaining` | `FUN_1406a5e70` | 1 | Housing |
+| [x] | `GetTimeRemaining` | `FUN_1406a5f20` | 1 | Housing |
+| [x] | `GetUpkeepType` | `FUN_1406a6090` | 7 | Housing |
+| [x] | `GetWarplotPlugInfo` | `FUN_1406a6160` |  |  |
+| [x] | `GetRepairCosts` | `FUN_1406a64b0` | 1 | Housing |
+| [x] | `GetPlugItemUpgrade` | `FUN_1406a6ba0` | 1 | Housing |
+| [x] | `RemovePlug` | `FUN_1406a54f0` | 1 | Housing |
+| [x] | `PlacePlug` | `FUN_1406a5520` | 1 | Housing |
+| [x] | `RepairPlug` | `FUN_1406a5630` | 1 | Housing |
+| [x] | `SetPlugRotation` | `FUN_1406a5660` |  |  |
 
 ### Game.ICComm  (0/9 built)
 
@@ -2404,54 +3026,54 @@ None.
 | [x] | `SetPermanentIgnore` | `FUN_14073f1c0` | 2 | ReportPlayer |
 | [x] | `GetPermanentIgnore` | `FUN_14073f150` |  |  |
 
-### Game.ItemAuction  (0/10 built)
+### Game.ItemAuction  (10/10 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetItem` | `FUN_1406a1530` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
-| [ ] | `GetCount` | `FUN_1406a1a60` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
-| [ ] | `GetMinBid` | `FUN_1406a1ae0` | 5 | MarketplaceAuction, MarketplaceListings |
-| [ ] | `GetBuyoutPrice` | `FUN_1406a1be0` | 4 | MarketplaceAuction, MarketplaceListings |
-| [ ] | `GetCurrentBid` | `FUN_1406a1ce0` | 6 | MarketplaceAuction, MarketplaceListings |
-| [ ] | `GetExpirationTime` | `FUN_1406a1de0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
-| [ ] | `GetTimeRemainingEnum` | `FUN_1406a1e80` | 1 | MarketplaceAuction |
-| [ ] | `IsOwned` | `FUN_1406a1fc0` | 8 | MarketplaceAuction, MarketplaceListings |
-| [ ] | `IsTopBidder` | `FUN_1406a2040` | 2 | MarketplaceAuction |
-| [ ] | `Cancel` | `FUN_1406a20c0` | 3 | CustomerSurvey, MarketplaceListings |
+| [x] | `GetItem` | `FUN_1406a1530` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [x] | `GetCount` | `FUN_1406a1a60` | 29 | MarketplaceAuction, MarketplaceCommodity, MarketplaceListings, MatchTracker, Protogames, PubliceventTracker, +3 |
+| [x] | `GetMinBid` | `FUN_1406a1ae0` | 5 | MarketplaceAuction, MarketplaceListings |
+| [x] | `GetBuyoutPrice` | `FUN_1406a1be0` | 4 | MarketplaceAuction, MarketplaceListings |
+| [x] | `GetCurrentBid` | `FUN_1406a1ce0` | 6 | MarketplaceAuction, MarketplaceListings |
+| [x] | `GetExpirationTime` | `FUN_1406a1de0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
+| [x] | `GetTimeRemainingEnum` | `FUN_1406a1e80` | 1 | MarketplaceAuction |
+| [x] | `IsOwned` | `FUN_1406a1fc0` | 8 | MarketplaceAuction, MarketplaceListings |
+| [x] | `IsTopBidder` | `FUN_1406a2040` | 2 | MarketplaceAuction |
+| [x] | `Cancel` | `FUN_1406a20c0` | 3 | CustomerSurvey, MarketplaceListings |
 
-### Game.ItemData  (52/79 built)
+### Game.ItemData  (79/79 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetSetBonuses` | `FUN_14041b190` | 2 | Runecrafting |
+| [x] | `GetSetBonuses` | `FUN_14041b190` | 2 | Runecrafting |
 | [x] | `GetDetailedInfo` | `FUN_140417de0` | 3 | CraftingGrid, Runecrafting, Vendor |
 | [x] | `HasRestockingFee` | `FUN_140419b30` | 1 | Vendor |
 | [x] | `CanAutoSalvage` | `FUN_140419d40` | 2 | Inventory |
 | [x] | `CanEquip` | `FUN_140417fc0` | 17 | Challenges, CommDisplay, Contracts, Dialog, Inventory, LootConfirm, +4 |
 | [x] | `CanDelete` | `FUN_140419dd0` | 1 | Inventory |
-| [ ] | `CanMoveToSupplySatchel` | `FUN_140419e70` | 2 | SupplySatchel |
+| [x] | `CanMoveToSupplySatchel` | `FUN_140419e70` | 2 | SupplySatchel |
 | [x] | `CanSalvage` | `FUN_140419c20` | 3 | Inventory |
 | [x] | `IsAccountTradeable` | `FUN_140419cb0` | 8 | Mail, ToolTips |
 | [x] | `CanTakeFromSupplySatchel` | `FUN_140419fb0` | 1 | LootNotificationWindow |
-| [ ] | `GetAdditiveInfo` | `FUN_14041a270` | 2 | CraftingGrid |
+| [x] | `GetAdditiveInfo` | `FUN_14041a270` | 2 | CraftingGrid |
 | [x] | `GetBackpackCount` | `FUN_140418060` | 7 | BuildMap, MarketplaceCommodity, Tradeskills, Vendor |
 | [x] | `GetBagSlots` | `FUN_14041af50` | 3 | BankViewer, Inventory |
 | [x] | `GetBuyPrice` | `FUN_14041bf80` | 5 | CraftingGrid, Vendor |
 | [x] | `GetChatLinkString` | `FUN_14041d060` | 15 | ChatLog, MasterLoot, NeedVsGreed |
 | [x] | `GetCostumeUnlockInfo` | `FUN_14041c210` | 10 | ContextMenuItem, Costumes |
-| [ ] | `GetDurationTotal` | `FUN_14041ce30` |  |  |
+| [x] | `GetDurationTotal` | `FUN_14041ce30` |  |  |
 | [x] | `GetEffectiveLevel` | `FUN_1404193c0` |  |  |
-| [ ] | `GetEquippedCount` | `FUN_1404180e0` |  |  |
+| [x] | `GetEquippedCount` | `FUN_1404180e0` |  |  |
 | [x] | `GetEquippedItemForItemType` | `FUN_140417ed0` | 43 | ActionBarShortcut, BankViewer, BuildMap, Challenges, ChatLog, CommDisplay, +27 |
 | [x] | `GetGivenQuest` | `FUN_140419ac0` | 1 | LootNotificationWindow |
-| [ ] | `GetGlobalCatalystInfo` | `FUN_14041aa90` | 1 | CraftingGrid |
-| [ ] | `GetHousingDecorInfoId` | `FUN_14041ca00` | 1 | ContextMenuItem |
+| [x] | `GetGlobalCatalystInfo` | `FUN_14041aa90` | 1 | CraftingGrid |
+| [x] | `GetHousingDecorInfoId` | `FUN_14041ca00` | 1 | ContextMenuItem |
 | [x] | `GetIcon` | `FUN_14041c710` | 60 | AbilityVendor, ActionBarFrame, BuildMap, CommDisplay, Crafting, CraftingGrid, +25 |
 | [x] | `GetItemCategory` | `FUN_1404185a0` | 7 | ActionBarFrame, Costumes, MarketplaceCommodity, Vendor |
 | [x] | `GetItemCategoryName` | `FUN_140418600` | 12 | BankViewer, Dialog, Inventory, MarketplaceCommodity, RealmBankViewer |
 | [x] | `GetItemFamily` | `FUN_1404186c0` | 4 | Character, Costumes, MarketplaceCommodity |
 | [x] | `GetItemFamilyName` | `FUN_140418720` |  |  |
-| [ ] | `GetItemFlavor` | `FUN_1404191e0` | 2 | CraftingGrid |
+| [x] | `GetItemFlavor` | `FUN_1404191e0` | 2 | CraftingGrid |
 | [x] | `GetItemId` | `FUN_14041a190` | 38 | AccountInventory, ActionBarFrame, Costumes, Crafting, CraftingGrid, MarketplaceAuction, +6 |
 | [x] | `GetItemType` | `FUN_140418480` | 5 | ContextMenuItem, Housing, Inventory, MarketplaceCommodity, Vendor |
 | [x] | `GetItemTypeName` | `FUN_1404184e0` | 8 | CombatLog, Inventory, LootConfirm, MasterCraftsman, Runecrafting, ToolTips |
@@ -2460,34 +3082,34 @@ None.
 | [x] | `GetMaxStackCount` | `FUN_14041bab0` |  |  |
 | [x] | `GetMaxSupplySatchelStackCount` | `FUN_14041bb20` | 1 | ToolTips |
 | [x] | `GetName` | `FUN_14041c7a0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetProficiencyInfo` | `FUN_1404187e0` |  |  |
+| [x] | `GetProficiencyInfo` | `FUN_1404187e0` |  |  |
 | [x] | `GetPowerLevel` | `FUN_140419420` | 3 | Crafting, MarketplaceCommodity, Runecrafting |
 | [x] | `GetRequiredClass` | `FUN_140419480` | 1 | Costumes |
-| [ ] | `GetRequiredFaction` | `FUN_140419900` |  |  |
+| [x] | `GetRequiredFaction` | `FUN_140419900` |  |  |
 | [x] | `GetRequiredLevel` | `FUN_140419350` | 5 | Crafting, ToolTips, Tradeskills |
-| [ ] | `GetRequiredRace` | `FUN_140419770` |  |  |
+| [x] | `GetRequiredRace` | `FUN_140419770` |  |  |
 | [x] | `GetSellPrice` | `FUN_14041bcc0` | 10 | MarketplaceAuction, MarketplaceCommodity, Vendor |
 | [x] | `GetSlot` | `FUN_140418a50` | 10 | ActionBarFrame, Character, CharacterCustomization, ContextMenuItem, Costumes |
 | [x] | `GetSlotName` | `FUN_140418b40` | 2 | Character |
-| [ ] | `GetTradeskillSchematicId` | `FUN_140419a40` |  |  |
+| [x] | `GetTradeskillSchematicId` | `FUN_140419a40` |  |  |
 | [x] | `IsAuctionable` | `FUN_14041cc50` | 3 | MarketplaceAuction |
-| [ ] | `IsCommodity` | `FUN_14041cbf0` | 1 | MarketplaceCommodity |
+| [x] | `IsCommodity` | `FUN_14041cbf0` | 1 | MarketplaceCommodity |
 | [x] | `IsEquippable` | `FUN_140417f60` | 18 | Challenges, CommDisplay, Contracts, Dialog, Inventory, LootConfirm, +5 |
-| [ ] | `IsDestroyOnLogout` | `FUN_14041cfa0` |  |  |
-| [ ] | `IsDestroyOnZone` | `FUN_14041d000` |  |  |
+| [x] | `IsDestroyOnLogout` | `FUN_14041cfa0` |  |  |
+| [x] | `IsDestroyOnZone` | `FUN_14041d000` |  |  |
 | [x] | `IsDeprecated` | `FUN_14041ca70` | 2 | Costumes |
-| [ ] | `IsSoulbound` | `FUN_140418cb0` | 2 | MarketplaceCommodity, Runecrafting |
+| [x] | `IsSoulbound` | `FUN_140418cb0` | 2 | MarketplaceCommodity, Runecrafting |
 | [x] | `IsAlwaysTradeable` | `FUN_14041cad0` | 9 | GuildBank, Mail, ToolTips, Trading |
-| [ ] | `IsTradeableTo` | `FUN_14041cb40` | 1 | Trading |
+| [x] | `IsTradeableTo` | `FUN_14041cb40` | 1 | Trading |
 | [x] | `IsUnique` | `FUN_1404199c0` |  |  |
-| [ ] | `TakeFromSupplySatchel` | `FUN_14041a050` | 1 | SupplySatchel |
+| [x] | `TakeFromSupplySatchel` | `FUN_14041a050` | 1 | SupplySatchel |
 | [x] | `PlayEquipSound` | `FUN_14041a130` | 2 | Inventory |
 | [x] | `GetAvailableDyeChannel` | `FUN_140418d80` | 2 | Costumes |
-| [ ] | `GetBankCount` | `FUN_140418160` |  |  |
+| [x] | `GetBankCount` | `FUN_140418160` |  |  |
 | [x] | `IsSalvagedLootSoulbound` | `FUN_1404181e0` | 2 | ToolTips |
-| [ ] | `GetUnlocks` | `FUN_140418240` |  |  |
+| [x] | `GetUnlocks` | `FUN_140418240` |  |  |
 | [x] | `DoesSalvageRequireKey` | `FUN_140418350` | 2 | Inventory, ToolTips |
-| [ ] | `GetItemPower` | `FUN_140418400` |  |  |
+| [x] | `GetItemPower` | `FUN_140418400` |  |  |
 | [x] | `GetItemQuality` | `FUN_1404192a0` | 43 | BankViewer, ChatLog, CommDisplay, Costumes, Crafting, CraftingGrid, +16 |
 | [x] | `GetCharges` | `FUN_14041ba30` |  |  |
 | [x] | `GetStackCount` | `FUN_14041bbb0` | 20 | ActionBarFrame, ContextMenuItem, Crafting, GuildBank, Inventory, Mail, +6 |
@@ -2495,12 +3117,12 @@ None.
 | [x] | `GetDurability` | `FUN_14041b050` | 4 | Character, HUDAlerts, Vendor |
 | [x] | `GetRepairCost` | `FUN_14041b0f0` | 1 | Vendor |
 | [x] | `GetReturnTimeRemaining` | `FUN_14041cd30` |  |  |
-| [ ] | `GetDurationRemaining` | `FUN_14041ceb0` |  |  |
-| [ ] | `MoveToSupplySatchel` | `FUN_140419ef0` | 1 | SupplySatchel |
-| [ ] | `isInstance` | `FUN_1404175f0` | 1 | MarketplaceAuction |
-| [ ] | `isData` | `FUN_140417470` |  |  |
-| [ ] | `isRuneData` | `FUN_140417570` |  |  |
-| [ ] | `isModdableData` | `FUN_1404174f0` |  |  |
+| [x] | `GetDurationRemaining` | `FUN_14041ceb0` |  |  |
+| [x] | `MoveToSupplySatchel` | `FUN_140419ef0` | 1 | SupplySatchel |
+| [x] | `isInstance` | `FUN_1404175f0` | 1 | MarketplaceAuction |
+| [x] | `isData` | `FUN_140417470` |  |  |
+| [x] | `isRuneData` | `FUN_140417570` |  |  |
+| [x] | `isModdableData` | `FUN_1404174f0` |  |  |
 | [x] | `GetRuneSlots` | `FUN_14041b8d0` | 8 | ContextMenuItem, Runecrafting, ToolTips |
 
 ### Game.LiveEvent  (17/17 built)
@@ -2525,48 +3147,48 @@ None.
 | [x] | `GetActivePublicEvent` | `FUN_1406b8db0` | 1 | WelcomeWindow |
 | [x] | `GetStartLocation` | `FUN_1406b8f60` | 1 | WelcomeWindow |
 
-### Game.MailSystem  (1/12 built)
+### Game.MailSystem  (12/12 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetMessageInfo` | `FUN_1406b43c0` | 10 | Mail |
+| [x] | `GetMessageInfo` | `FUN_1406b43c0` | 10 | Mail |
 | [x] | `GetIdStr` | `FUN_1406b4420` | 6 | Mail |
-| [ ] | `GetExpirationTime` | `FUN_1406b44c0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
-| [ ] | `GetSenderType` | `FUN_1406b4550` | 4 | Mail |
-| [ ] | `TakeAllAttachments` | `FUN_1406b4770` | 1 | Mail |
-| [ ] | `TakeAttachment` | `FUN_1406b4ad0` | 1 | Mail |
-| [ ] | `MarkAsRead` | `FUN_1406b4be0` |  |  |
-| [ ] | `DeleteMessage` | `FUN_1406b4de0` | 1 | Mail |
-| [ ] | `ReturnToSender` | `FUN_1406b4810` | 2 | Mail |
-| [ ] | `TakeMoney` | `FUN_1406b4b60` | 1 | Mail |
-| [ ] | `PayCoD` | `FUN_1406b4ba0` | 1 | Mail |
-| [ ] | `PrepareInfractionReport` | `FUN_1406b4850` | 3 | PublicEventStats, ReportPlayer |
+| [x] | `GetExpirationTime` | `FUN_1406b44c0` | 8 | Mail, MarketplaceAuction, MarketplaceListings |
+| [x] | `GetSenderType` | `FUN_1406b4550` | 4 | Mail |
+| [x] | `TakeAllAttachments` | `FUN_1406b4770` | 1 | Mail |
+| [x] | `TakeAttachment` | `FUN_1406b4ad0` | 1 | Mail |
+| [x] | `MarkAsRead` | `FUN_1406b4be0` |  |  |
+| [x] | `DeleteMessage` | `FUN_1406b4de0` | 1 | Mail |
+| [x] | `ReturnToSender` | `FUN_1406b4810` | 2 | Mail |
+| [x] | `TakeMoney` | `FUN_1406b4b60` | 1 | Mail |
+| [x] | `PayCoD` | `FUN_1406b4ba0` | 1 | Mail |
+| [x] | `PrepareInfractionReport` | `FUN_1406b4850` | 3 | PublicEventStats, ReportPlayer |
 
-### Game.MatchMakingEntry  (5/21 built)
+### Game.MatchMakingEntry  (21/21 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `DoesGroupMeetRequirements` | `FUN_14073a930` |  |  |
-| [ ] | `GetAverageWaitTime` | `FUN_14073a9c0` | 1 | MatchMaker |
+| [x] | `DoesGroupMeetRequirements` | `FUN_14073a930` |  |  |
+| [x] | `GetAverageWaitTime` | `FUN_14073a9c0` | 1 | MatchMaker |
 | [x] | `GetInfo` | `FUN_14073aa80` | 51 | Leaderboards, MatchMaker, WelcomeWindow |
-| [ ] | `GetPvpRating` | `FUN_14073b2b0` |  |  |
-| [ ] | `GetReward` | `FUN_14073b390` | 2 | MatchMaker |
-| [ ] | `GetTimeInQueue` | `FUN_14073b8f0` | 1 | MatchMaker |
-| [ ] | `IsCurrentGame` | `FUN_14073b9c0` |  |  |
-| [ ] | `IsMatchTeamQueued` | `FUN_14073ba40` |  |  |
+| [x] | `GetPvpRating` | `FUN_14073b2b0` |  |  |
+| [x] | `GetReward` | `FUN_14073b390` | 2 | MatchMaker |
+| [x] | `GetTimeInQueue` | `FUN_14073b8f0` | 1 | MatchMaker |
+| [x] | `IsCurrentGame` | `FUN_14073b9c0` |  |  |
+| [x] | `IsMatchTeamQueued` | `FUN_14073ba40` |  |  |
 | [x] | `IsPveGame` | `FUN_14073bbb0` |  |  |
 | [x] | `IsPvpGame` | `FUN_14073bc20` | 4 | MatchTracker, Nameplates, Sabotage, Warplots |
-| [ ] | `IsQueued` | `FUN_14073bc90` | 2 | MatchMaker |
-| [ ] | `IsQueuedAsGroup` | `FUN_14073be50` | 4 | MatchMaker |
+| [x] | `IsQueued` | `FUN_14073bc90` | 2 | MatchMaker |
+| [x] | `IsQueuedAsGroup` | `FUN_14073be50` | 4 | MatchMaker |
 | [x] | `IsRandom` | `FUN_14073beb0` | 4 | MatchMaker |
 | [x] | `IsVeteran` | `FUN_14073bf20` | 5 | MatchMaker |
-| [ ] | `LeaveQueue` | `FUN_14073bf80` | 1 | MatchMaker |
-| [ ] | `LeaveQueueAsGroup` | `FUN_14073c040` | 1 | MatchMaker |
-| [ ] | `GetMatchHash` | `FUN_14073c0b0` | 1 | MatchMaker |
-| [ ] | `GetQueuedRoles` | `FUN_14073c150` |  |  |
-| [ ] | `GetRotationRewards` | `FUN_14073c340` | 3 | MatchMaker |
-| [ ] | `CanQueue` | `FUN_14073c570` | 1 | MatchMaker |
-| [ ] | `CanQueueAsGroup` | `FUN_14073c670` | 1 | MatchMaker |
+| [x] | `LeaveQueue` | `FUN_14073bf80` | 1 | MatchMaker |
+| [x] | `LeaveQueueAsGroup` | `FUN_14073c040` | 1 | MatchMaker |
+| [x] | `GetMatchHash` | `FUN_14073c0b0` | 1 | MatchMaker |
+| [x] | `GetQueuedRoles` | `FUN_14073c150` |  |  |
+| [x] | `GetRotationRewards` | `FUN_14073c340` | 3 | MatchMaker |
+| [x] | `CanQueue` | `FUN_14073c570` | 1 | MatchMaker |
+| [x] | `CanQueueAsGroup` | `FUN_14073c670` | 1 | MatchMaker |
 
 ### Game.Money  (22/22 built)
 
@@ -2608,7 +3230,7 @@ None.
 | [x] | `GetRewards` | `FUN_140679c10` | 3 | Achievements, PlayerPath |
 | [x] | `GetPathType` | `FUN_140679dc0` | 2 | PlayerPath |
 
-### Game.PathMission  (23/52 built)
+### Game.PathMission  (52/52 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2618,54 +3240,54 @@ None.
 | [x] | `GetType` | `FUN_14067bcb0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | [x] | `GetSubType` | `FUN_14067bd30` | 8 | ContractTracker, Contracts, PathTracker, PlayerPath |
 | [x] | `GetDisplayType` | `FUN_14067be10` | 2 | PathTracker |
-| [ ] | `GetRewardData` | `FUN_14067be90` | 9 | CommDisplay, Contracts, Dialog, QuestLog |
-| [ ] | `GetRewardXp` | `FUN_14067c010` |  |  |
+| [x] | `GetRewardData` | `FUN_14067be90` | 9 | CommDisplay, Contracts, Dialog, QuestLog |
+| [x] | `GetRewardXp` | `FUN_14067c010` |  |  |
 | [x] | `GetDistance` | `FUN_14067c090` | 13 | Challenges, PathTracker, QuestTracker |
-| [ ] | `IsInArea` | `FUN_14067c190` | 1 | PathTracker |
+| [x] | `IsInArea` | `FUN_14067c190` | 1 | PathTracker |
 | [x] | `IsComplete` | `FUN_14067c220` | 39 | Achievements, FloatText, GuildContentPerks, MatchMaker, PathExplorerContent, PathSettlerContent, +3 |
-| [ ] | `IsOptional` | `FUN_14067c290` |  |  |
+| [x] | `IsOptional` | `FUN_14067c290` |  |  |
 | [x] | `GetEpisode` | `FUN_14067c300` | 9 | PlayerPath, QuestLog, QuestTracker |
 | [x] | `GetNumCompleted` | `FUN_14067c370` | 26 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
 | [x] | `GetNumNeeded` | `FUN_14067c3f0` | 33 | Achievements, FloatText, PathExplorerContent, PathSettlerContent, PathTracker, PlayerPath, +2 |
 | [x] | `IsStarted` | `FUN_14067c4e0` | 6 | PathTracker |
 | [x] | `GetMissionState` | `FUN_14067c470` | 8 | Challenges, PathSoldierContent, PathTracker, PlayerPath, RewardIcons, ToolTips, +1 |
 | [x] | `GetMapIcon` | `FUN_14067c950` | 1 | MiniMap |
-| [ ] | `GetMapLocations` | `FUN_14067cb20` |  |  |
+| [x] | `GetMapLocations` | `FUN_14067cb20` |  |  |
 | [x] | `GetMapRegions` | `FUN_14067cfd0` | 7 | ZoneMap |
 | [x] | `GetUnlockString` | `FUN_14067c550` | 1 | PlayerPath |
 | [x] | `GetCompletedString` | `FUN_14067c750` | 2 | PlayerPath |
-| [ ] | `GetScientistIcon` | `FUN_14067d4e0` | 2 | PathTracker |
-| [ ] | `GetScientistFieldStudy` | `FUN_14067d660` | 2 | PathTracker, RewardIcons |
-| [ ] | `GetScientistSpecimenSurvey` | `FUN_14067d9a0` | 1 | PathTracker |
-| [ ] | `GetScientistDatacubeDiscoveryZone` | `FUN_14067dd40` |  |  |
-| [ ] | `GetScientistExperimentationInfo` | `FUN_14067de30` | 2 | PathScientistContent |
-| [ ] | `GetScientistExperimentationCurrentPatterns` | `FUN_14067e2d0` | 1 | PathScientistContent |
-| [ ] | `AttemptScientistExperimentation` | `FUN_14067e670` | 1 | PathScientistContent |
-| [ ] | `RefreshScientistExperimentation` | `FUN_14067e830` | 1 | PathScientistContent |
+| [x] | `GetScientistIcon` | `FUN_14067d4e0` | 2 | PathTracker |
+| [x] | `GetScientistFieldStudy` | `FUN_14067d660` | 2 | PathTracker, RewardIcons |
+| [x] | `GetScientistSpecimenSurvey` | `FUN_14067d9a0` | 1 | PathTracker |
+| [x] | `GetScientistDatacubeDiscoveryZone` | `FUN_14067dd40` |  |  |
+| [x] | `GetScientistExperimentationInfo` | `FUN_14067de30` | 2 | PathScientistContent |
+| [x] | `GetScientistExperimentationCurrentPatterns` | `FUN_14067e2d0` | 1 | PathScientistContent |
+| [x] | `AttemptScientistExperimentation` | `FUN_14067e670` | 1 | PathScientistContent |
+| [x] | `RefreshScientistExperimentation` | `FUN_14067e830` | 1 | PathScientistContent |
 | [x] | `GetExplorerNodeInfo` | `FUN_14067e870` | 21 | PathExplorerContent, PathTracker |
-| [ ] | `GetExplorerNodeCount` | `FUN_14067ed30` |  |  |
-| [ ] | `GetExplorerHuntStartCreature` | `FUN_14067edd0` | 1 | PathExplorerContent |
-| [ ] | `GetExplorerHuntStartText` | `FUN_14067ee70` | 1 | PathExplorerContent |
-| [ ] | `GetExplorerHuntSprite` | `FUN_14067ef90` |  |  |
-| [ ] | `GetExplorerClueStatus` | `FUN_14067f0e0` | 2 | PathExplorerContent |
-| [ ] | `GetExplorerClueRatio` | `FUN_14067f1e0` | 4 | PathExplorerContent, PathTracker |
-| [ ] | `GetExplorerClueString` | `FUN_14067f2f0` | 2 | PathExplorerContent |
-| [ ] | `GetExplorerClueType` | `FUN_14067f4b0` | 1 | PathExplorerContent |
-| [ ] | `GetExplorerPowerMapReadyText` | `FUN_14067f670` | 1 | PathExplorerContent |
-| [ ] | `GetExplorerPowerMapInfo` | `FUN_14067f780` | 1 | PathExplorerContent |
-| [ ] | `IsExplorerPowerMapActive` | `FUN_14067fbf0` | 1 | PathTracker |
-| [ ] | `IsExplorerPowerMapReady` | `FUN_14067fcb0` | 2 | PathExplorerContent, PathTracker |
-| [ ] | `ShowExplorerClueHintArrow` | `FUN_14067fd70` | 1 | PathExplorerContent |
+| [x] | `GetExplorerNodeCount` | `FUN_14067ed30` |  |  |
+| [x] | `GetExplorerHuntStartCreature` | `FUN_14067edd0` | 1 | PathExplorerContent |
+| [x] | `GetExplorerHuntStartText` | `FUN_14067ee70` | 1 | PathExplorerContent |
+| [x] | `GetExplorerHuntSprite` | `FUN_14067ef90` |  |  |
+| [x] | `GetExplorerClueStatus` | `FUN_14067f0e0` | 2 | PathExplorerContent |
+| [x] | `GetExplorerClueRatio` | `FUN_14067f1e0` | 4 | PathExplorerContent, PathTracker |
+| [x] | `GetExplorerClueString` | `FUN_14067f2f0` | 2 | PathExplorerContent |
+| [x] | `GetExplorerClueType` | `FUN_14067f4b0` | 1 | PathExplorerContent |
+| [x] | `GetExplorerPowerMapReadyText` | `FUN_14067f670` | 1 | PathExplorerContent |
+| [x] | `GetExplorerPowerMapInfo` | `FUN_14067f780` | 1 | PathExplorerContent |
+| [x] | `IsExplorerPowerMapActive` | `FUN_14067fbf0` | 1 | PathTracker |
+| [x] | `IsExplorerPowerMapReady` | `FUN_14067fcb0` | 2 | PathExplorerContent, PathTracker |
+| [x] | `ShowExplorerClueHintArrow` | `FUN_14067fd70` | 1 | PathExplorerContent |
 | [x] | `GetSettlerMayorInfo` | `FUN_14067fe10` | 3 | PathSettlerContent, PathTracker, PlayerPath |
 | [x] | `GetSettlerSheriffInfo` | `FUN_140680180` | 3 | PathSettlerContent, PathTracker, PlayerPath |
 | [x] | `GetSettlerScoutInfo` | `FUN_1406805b0` | 8 | PathSettlerContent, PathTracker |
-| [ ] | `GetSettlerResourceRegions` | `FUN_140680ad0` |  |  |
+| [x] | `GetSettlerResourceRegions` | `FUN_140680ad0` |  |  |
 | [x] | `GetSoldierHoldout` | `FUN_140680e30` | 7 | Challenges, PathSoldierContent, PathTracker, PlayerPath |
-| [ ] | `ShowHintArrow` | `FUN_140680f60` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| [ ] | `ShowPathChecklistHintArrow` | `FUN_14067dca0` | 2 | PathSettlerContent, PathTracker |
+| [x] | `ShowHintArrow` | `FUN_140680f60` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
+| [x] | `ShowPathChecklistHintArrow` | `FUN_14067dca0` | 2 | PathSettlerContent, PathTracker |
 | [x] | `GetSpell` | `FUN_140680ec0` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
 
-### Game.PetCustomization  (8/9 built)
+### Game.PetCustomization  (9/9 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2676,27 +3298,27 @@ None.
 | [x] | `CanSetFlairInSlot` | `FUN_1406b6f30` |  |  |
 | [x] | `SetFlairInSlot` | `FUN_1406b7040` | 2 | MountCustomization, PathScientistContent |
 | [x] | `ClearFlairInSlot` | `FUN_1406b7140` | 3 | MountCustomization, PathScientistContent |
-| [ ] | `GetSlotsByFlairType` | `FUN_1406b7200` | 2 | PathScientistContent |
+| [x] | `GetSlotsByFlairType` | `FUN_1406b7200` | 2 | PathScientistContent |
 | [x] | `GetPreviewAttachSlot` | `FUN_1406b7550` | 3 | MountCustomization |
 
-### Game.PetFlair  (6/8 built)
+### Game.PetFlair  (8/8 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetId` | `FUN_1406b6560` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `GetName` | `FUN_1406b65e0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetDescription` | `FUN_1406b66c0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
-| [ ] | `GetIconPath` | `FUN_1406b67a0` | 3 | PathScientistContent |
+| [x] | `GetDescription` | `FUN_1406b66c0` | 13 | Achievements, Challenges, PathScientistContent, PublicEventStats, PubliceventTracker, ReportPlayer, +2 |
+| [x] | `GetIconPath` | `FUN_1406b67a0` | 3 | PathScientistContent |
 | [x] | `GetFlairType` | `FUN_1406b6870` | 3 | MountCustomization, PathScientistContent |
 | [x] | `GetTooltip` | `FUN_1406b6900` | 6 | MountCustomization, PathScientistContent, ZoneMap |
 | [x] | `GetItemDisplay` | `FUN_1406b69b0` | 2 | MountCustomization |
 | [x] | `GetUnlockCount` | `FUN_1406b6ac0` | 5 | MountCustomization |
 
-### Game.PublicEvent  (20/32 built)
+### Game.PublicEvent  (32/32 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
+| [x] | `RequestScoreboard` | `FUN_140689580` | 3 | PublicEventStats |
 | [x] | `GetName` | `FUN_1406896f0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | [x] | `GetId` | `FUN_140689920` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `IsActive` | `FUN_1406899b0` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
@@ -2704,32 +3326,32 @@ None.
 | [x] | `GetObjective` | `FUN_140689c70` | 10 | MatchTracker, Protogames, Sabotage, Warplots |
 | [x] | `GetElapsedTime` | `FUN_140689da0` | 14 | DungeonMedals, PathSoldierContent, PathTracker, PublicEventStats, PubliceventTracker |
 | [x] | `GetTotalTime` | `FUN_140689e60` | 7 | PubliceventTracker |
-| [ ] | `GetJoinedTeam` | `FUN_140689f20` | 4 | MatchTracker, Sabotage, Warplots |
-| [ ] | `GetTeamCount` | `FUN_140689fd0` |  |  |
-| [ ] | `GetMapZone` | `FUN_14068a090` | 1 | ZoneMap |
+| [x] | `GetJoinedTeam` | `FUN_140689f20` | 4 | MatchTracker, Sabotage, Warplots |
+| [x] | `GetTeamCount` | `FUN_140689fd0` |  |  |
+| [x] | `GetMapZone` | `FUN_14068a090` | 1 | ZoneMap |
 | [x] | `GetLocations` | `FUN_14068a1a0` | 3 | MiniMap, ZoneMap |
 | [x] | `GetMapRegions` | `FUN_14068a500` | 7 | ZoneMap |
-| [ ] | `ShowHintArrow` | `FUN_14068ad40` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| [ ] | `GetTrackedUnits` | `FUN_14068adb0` |  |  |
-| [ ] | `GetLiveStats` | `FUN_14068afb0` | 6 | MatchTracker, PublicEventStats, PubliceventTracker |
+| [x] | `ShowHintArrow` | `FUN_14068ad40` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
+| [x] | `GetTrackedUnits` | `FUN_14068adb0` |  |  |
+| [x] | `GetLiveStats` | `FUN_14068afb0` | 6 | MatchTracker, PublicEventStats, PubliceventTracker |
 | [x] | `HasLiveStats` | `FUN_14068b140` | 4 | MatchTracker, PublicEventStats, PubliceventTracker |
 | [x] | `GetMyStats` | `FUN_14068b1f0` | 5 | MatchTracker, PublicEventStats, PubliceventTracker |
-| [ ] | `GetStatsToDisplay` | `FUN_14068b410` | 1 | PublicEventStats |
-| [ ] | `GetTrackedSpawns` | `FUN_14068b570` |  |  |
+| [x] | `GetStatsToDisplay` | `FUN_14068b410` | 1 | PublicEventStats |
+| [x] | `GetTrackedSpawns` | `FUN_14068b570` |  |  |
 | [x] | `GetEventType` | `FUN_14068b750` | 34 | AdventureClueTracker, AdventureMalgrave, AdventureNorthernWilds, AdventureWhitevale, DungeonMedals, MatchTracker, +6 |
-| [ ] | `GetParentEvent` | `FUN_14068b800` |  |  |
+| [x] | `GetParentEvent` | `FUN_14068b800` |  |  |
 | [x] | `GetRewardType` | `FUN_14068b8d0` | 3 | PrimalMatrix |
 | [x] | `GetRewardThreshold` | `FUN_14068b990` | 4 | DungeonMedals |
 | [x] | `ShouldShowOnMiniMapEdge` | `FUN_14050d090` | 1 | MiniMap |
-| [ ] | `GetLiveEvent` | `FUN_14068ba90` |  |  |
-| [ ] | `PrepareInfractionReport` | `FUN_14068bb80` | 3 | PublicEventStats, ReportPlayer |
+| [x] | `GetLiveEvent` | `FUN_14068ba90` |  |  |
+| [x] | `PrepareInfractionReport` | `FUN_14068bb80` | 3 | PublicEventStats, ReportPlayer |
 | [x] | `GetStat` | `FUN_14068bd60` | 2 | DungeonMedals |
 | [x] | `ShouldShowMedalsUI` | `FUN_14068be30` | 1 | DungeonMedals |
 | [x] | `IsPriorityDisplay` | `FUN_14068bf30` | 1 | PubliceventTracker |
 | [x] | `GetEndMessage` | `FUN_14068bff0` | 1 | FloatText |
 | [x] | `ShouldUseCustomTracker` | `FUN_14068c220` | 1 | PubliceventTracker |
 
-### Game.PublicEventObjective  (25/37 built)
+### Game.PublicEventObjective  (37/37 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2746,44 +3368,44 @@ None.
 | [x] | `ShowHealthBar` | `FUN_14068ee80` | 3 | PubliceventTracker |
 | [x] | `GetRequiredCount` | `FUN_14068ef30` | 9 | MatchTracker, Protogames, PubliceventTracker, RewardIcons, Sabotage, Warplots |
 | [x] | `GetTeam` | `FUN_14068f140` | 3 | MatchTracker, Sabotage, Warplots |
-| [ ] | `GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
+| [x] | `GetOwningTeam` | `FUN_14068f200` | 5 | MatchTracker, Sabotage, Warplots |
 | [x] | `GetLocations` | `FUN_14068f2f0` | 3 | MiniMap, ZoneMap |
 | [x] | `GetMapRegions` | `FUN_14068f700` | 7 | ZoneMap |
-| [ ] | `ShowHintArrow` | `FUN_14068fff0` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
+| [x] | `ShowHintArrow` | `FUN_14068fff0` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
 | [x] | `GetObjectiveType` | `FUN_1406900a0` | 7 | PubliceventTracker, RewardIcons |
 | [x] | `GetEvent` | `FUN_140690160` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
 | [x] | `IsBusy` | `FUN_140690250` | 1 | PubliceventTracker |
 | [x] | `ShouldShowOnMinimap` | `FUN_140690330` |  |  |
 | [x] | `ShouldShowOnMinimapEdge` | `FUN_140690410` | 1 | MiniMap |
-| [ ] | `GetTrackedUnits` | `FUN_140690500` |  |  |
+| [x] | `GetTrackedUnits` | `FUN_140690500` |  |  |
 | [x] | `IsHidden` | `FUN_140690730` | 4 | PublicEventStats, PubliceventTracker, WelcomeWindow |
 | [x] | `GetCategory` | `FUN_1406907f0` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
-| [ ] | `ShouldShowRequiredCount` | `FUN_1406908b0` |  |  |
-| [ ] | `GetParentObjective` | `FUN_140690990` |  |  |
-| [ ] | `GetLiveEventName` | `FUN_140690aa0` |  |  |
-| [ ] | `GetLiveEventSummary` | `FUN_140690c20` |  |  |
-| [ ] | `GetMedalPoints` | `FUN_140690e80` |  |  |
+| [x] | `ShouldShowRequiredCount` | `FUN_1406908b0` |  |  |
+| [x] | `GetParentObjective` | `FUN_140690990` |  |  |
+| [x] | `GetLiveEventName` | `FUN_140690aa0` |  |  |
+| [x] | `GetLiveEventSummary` | `FUN_140690c20` |  |  |
+| [x] | `GetMedalPoints` | `FUN_140690e80` |  |  |
 | [x] | `GetJoinMessage` | `FUN_140690f20` | 1 | FloatText |
 | [x] | `GetStartMessage` | `FUN_140691150` | 1 | FloatText |
 | [x] | `GetDisplayOrder` | `FUN_140691380` | 2 | PubliceventTracker |
-| [ ] | `GetContestedAreaOwningTeam` | `FUN_14068e420` | 1 | PubliceventTracker |
-| [ ] | `GetContestedAreaRatio` | `FUN_14068e520` | 1 | PubliceventTracker |
-| [ ] | `GetVirtualDepotItems` | `FUN_14068e6c0` |  |  |
-| [ ] | `GetWarplotLocation` | `FUN_14068e970` |  |  |
+| [x] | `GetContestedAreaOwningTeam` | `FUN_14068e420` | 1 | PubliceventTracker |
+| [x] | `GetContestedAreaRatio` | `FUN_14068e520` | 1 | PubliceventTracker |
+| [x] | `GetVirtualDepotItems` | `FUN_14068e6c0` |  |  |
+| [x] | `GetWarplotLocation` | `FUN_14068e970` |  |  |
 
-### Game.Quest  (59/81 built)
+### Game.Quest  (81/81 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetId` | `FUN_1406632c0` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `GetState` | `FUN_140663320` | 40 | ContractTracker, Contracts, Datachron, ErrorDialog, HUDAlerts, MatchMaker, +6 |
-| [ ] | `GetGroup` | `FUN_1406633a0` |  |  |
+| [x] | `GetGroup` | `FUN_1406633a0` |  |  |
 | [x] | `GetTitle` | `FUN_140663470` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
 | [x] | `GetSummary` | `FUN_1406636b0` | 18 | Contracts, MatchMaker, PathSettlerContent, PathTracker, PlayerPath, QuestLog, +1 |
 | [x] | `GetCompletedSummary` | `FUN_140663840` | 4 | QuestLog |
-| [ ] | `GetIntroductionText` | `FUN_140663930` |  |  |
+| [x] | `GetIntroductionText` | `FUN_140663930` |  |  |
 | [x] | `GetMoreInfoText` | `FUN_1406639f0` | 1 | QuestLog |
-| [ ] | `IsMoreInfoNonSequential` | `FUN_140663c50` |  |  |
+| [x] | `IsMoreInfoNonSequential` | `FUN_140663c50` |  |  |
 | [x] | `GetCompletionObjectiveShortText` | `FUN_140663cb0` | 2 | ContractTracker, QuestTracker |
 | [x] | `GetCompletionObjectiveText` | `FUN_140663db0` | 3 | ContractTracker, QuestLog, QuestTracker |
 | [x] | `IsKnown` | `FUN_140664200` | 1 | QuestLog |
@@ -2794,25 +3416,25 @@ None.
 | [x] | `IsInactive` | `FUN_140664560` |  |  |
 | [x] | `IsCommunicatorReceived` | `FUN_1406645d0` | 1 | QuestTracker |
 | [x] | `IsCommunicatorReceivedFromRec` | `FUN_140664620` | 1 | QuestTracker |
-| [ ] | `IsAbleToAdvanceInRaid` | `FUN_140664670` |  |  |
+| [x] | `IsAbleToAdvanceInRaid` | `FUN_140664670` |  |  |
 | [x] | `SetTracked` | `FUN_140664c70` | 2 | QuestLog |
 | [x] | `SetActiveQuest` | `FUN_1406646c0` | 12 | ContractTracker, QuestTracker, ZoneMap |
 | [x] | `ToggleActiveQuest` | `FUN_140664ad0` | 8 | ContractTracker, QuestTracker, ZoneMap |
 | [x] | `ToggleTracked` | `FUN_140664d80` | 1 | QuestTracker |
 | [x] | `ToggleIgnored` | `FUN_140664ea0` | 2 | Datachron, QuestLog |
-| [ ] | `GetTrackBlinkTime` | `FUN_140664f30` |  |  |
-| [ ] | `PulseTrackBlinkTime` | `FUN_140664fb0` |  |  |
+| [x] | `GetTrackBlinkTime` | `FUN_140664f30` |  |  |
+| [x] | `PulseTrackBlinkTime` | `FUN_140664fb0` |  |  |
 | [x] | `CanAbandon` | `FUN_140665060` | 3 | QuestLog, QuestTracker |
 | [x] | `IsInLog` | `FUN_1406650d0` | 1 | QuestLog |
-| [ ] | `IsSelectedInLog` | `FUN_140665170` |  |  |
-| [ ] | `GetObjectiveCount` | `FUN_140665270` |  |  |
+| [x] | `IsSelectedInLog` | `FUN_140665170` |  |  |
+| [x] | `GetObjectiveCount` | `FUN_140665270` |  |  |
 | [x] | `GetVisibleObjectiveData` | `FUN_1406652e0` | 13 | ContractTracker, Contracts, QuestLog, QuestTracker, ZoneMap |
-| [ ] | `GetObjectiveDescription` | `FUN_140668890` |  |  |
+| [x] | `GetObjectiveDescription` | `FUN_140668890` |  |  |
 | [x] | `GetObjectiveShortDescription` | `FUN_1406689f0` | 2 | ContractTracker, QuestTracker |
-| [ ] | `GetObjectiveNeeded` | `FUN_1406687a0` |  |  |
-| [ ] | `GetObjectiveCompleted` | `FUN_140665900` |  |  |
-| [ ] | `ObjectiveIsReward` | `FUN_1406659f0` |  |  |
-| [ ] | `ObjectiveIsVisible` | `FUN_140668b50` |  |  |
+| [x] | `GetObjectiveNeeded` | `FUN_1406687a0` |  |  |
+| [x] | `GetObjectiveCompleted` | `FUN_140665900` |  |  |
+| [x] | `ObjectiveIsReward` | `FUN_1406659f0` |  |  |
+| [x] | `ObjectiveIsVisible` | `FUN_140668b50` |  |  |
 | [x] | `CanCompleteObjective` | `FUN_140668c10` | 1 | ZoneMap |
 | [x] | `GetSpell` | `FUN_140668cc0` | 10 | ContractTracker, GalacticArchive, PathTracker, PubliceventTracker, QuestLog, QuestTracker |
 | [x] | `ShowHintArrow` | `FUN_140668e00` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
@@ -2821,20 +3443,20 @@ None.
 | [x] | `GetConLevel` | `FUN_140665b00` | 12 | ContractTracker, Dialog, MatchMaker, MiniMap, QuestLog, QuestTracker, +1 |
 | [x] | `GetMinLevel` | `FUN_140665b70` |  |  |
 | [x] | `GetColoredDifficulty` | `FUN_140665be0` | 5 | ContractTracker, MatchMaker, MiniMap, QuestTracker, ZoneMap |
-| [ ] | `GetQuestItemCount` | `FUN_140668570` |  |  |
-| [ ] | `GetQuestItemData` | `FUN_140668600` |  |  |
+| [x] | `GetQuestItemCount` | `FUN_140668570` |  |  |
+| [x] | `GetQuestItemData` | `FUN_140668600` |  |  |
 | [x] | `GetRewardData` | `FUN_140665c80` | 9 | CommDisplay, Contracts, Dialog, QuestLog |
 | [x] | `Abandon` | `FUN_140665210` | 4 | Contracts, QuestLog, QuestTracker |
-| [ ] | `SetSelectedInLog` | `FUN_1406681b0` |  |  |
-| [ ] | `IsPathQuest` | `FUN_140668200` |  |  |
-| [ ] | `GetPathQuestType` | `FUN_140668270` |  |  |
+| [x] | `SetSelectedInLog` | `FUN_1406681b0` |  |  |
+| [x] | `IsPathQuest` | `FUN_140668200` |  |  |
+| [x] | `GetPathQuestType` | `FUN_140668270` |  |  |
 | [x] | `GetType` | `FUN_1406682f0` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | [x] | `GetSubType` | `FUN_140668360` | 8 | ContractTracker, Contracts, PathTracker, PlayerPath |
 | [x] | `IsQuestTimed` | `FUN_140667ea0` | 2 | ContractTracker, QuestTracker |
 | [x] | `GetQuestTimeRemaining` | `FUN_140667f00` | 2 | ContractTracker, QuestTracker |
 | [x] | `IsObjectiveTimed` | `FUN_140667f70` | 5 | ContractTracker, QuestTracker, ZoneMap |
 | [x] | `GetObjectiveTimeRemaining` | `FUN_140668040` | 2 | ContractTracker, QuestTracker |
-| [ ] | `GetObjectiveMaxTime` | `FUN_1406680f0` |  |  |
+| [x] | `GetObjectiveMaxTime` | `FUN_1406680f0` |  |  |
 | [x] | `AcceptShare` | `FUN_1406683d0` | 1 | QuestLog |
 | [x] | `RejectShare` | `FUN_140668420` | 1 | QuestLog |
 | [x] | `CanShare` | `FUN_140668470` | 2 | QuestLog, QuestTracker |
@@ -2842,14 +3464,14 @@ None.
 | [x] | `GetEpisode` | `FUN_140668e70` | 9 | PlayerPath, QuestLog, QuestTracker |
 | [x] | `IsOptionalForEpisode` | `FUN_140668ed0` | 3 | QuestLog |
 | [x] | `GetCategory` | `FUN_140668ff0` | 12 | Character, PublicEventStats, PubliceventTracker, QuestLog |
-| [ ] | `GetTradeskillSchematicsRequired` | `FUN_140669050` | 1 | Tradeskills |
+| [x] | `GetTradeskillSchematicsRequired` | `FUN_140669050` | 1 | Tradeskills |
 | [x] | `DisplayObjectiveProgressBar` | `FUN_1406691b0` | 6 | ContractTracker, QuestLog, QuestTracker |
 | [x] | `GetChatLinkString` | `FUN_140669290` | 15 | ChatLog, MasterLoot, NeedVsGreed |
 | [x] | `GetMapRegions` | `FUN_140669350` | 7 | ZoneMap |
-| [ ] | `GetZoneId` | `FUN_140669e30` |  |  |
+| [x] | `GetZoneId` | `FUN_140669e30` |  |  |
 | [x] | `IsImbuementQuest` | `FUN_1406643e0` | 4 | QuestTracker |
 | [x] | `IsContract` | `FUN_140669ea0` |  |  |
-| [ ] | `IsOnlyAdvanceInPvp` | `FUN_140669ef0` |  |  |
+| [x] | `IsOnlyAdvanceInPvp` | `FUN_140669ef0` |  |  |
 | [x] | `IsBreadcrumb` | `FUN_140669f40` | 1 | QuestTracker |
 | [x] | `IgnoreProximityFilter` | `FUN_140669f90` | 1 | QuestTracker |
 | [x] | `IsPvPQuest` | `FUN_14066a200` | 1 | Dialog |
@@ -2877,58 +3499,58 @@ None.
 | [x] | `GetSubZoneName` | `FUN_140741a40` | 1 | MatchMaker |
 | [x] | `GetLocation` | `FUN_140741c40` | 57 | AbilityVendor, AdventureNorthernWilds, BuildMap, CSI, ChatLog, CombatLog, +17 |
 
-### Game.Residence  (0/46 built)
+### Game.Residence  (46/46 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetPropertyName` | `FUN_1406a9550` | 6 | Housing |
-| [ ] | `GetPropertyOwnerName` | `FUN_1406a95e0` |  |  |
-| [ ] | `RenameProperty` | `FUN_1406a9670` | 1 | Housing |
-| [ ] | `GetPlotCount` | `FUN_1406a9770` | 8 | Housing |
-| [ ] | `IsWarplotResidence` | `FUN_1406a97c0` | 17 | Housing, HousingAlerts |
-| [ ] | `IsCommunityResidence` | `FUN_1406a9830` | 12 | Housing |
-| [ ] | `GetResidencePrivileges` | `FUN_1406a9430` |  |  |
-| [ ] | `CanDeleteDecor` | `FUN_1406a94a0` | 3 | Housing |
-| [ ] | `GetBakedDecorDetails` | `FUN_1406a9890` | 3 | Housing |
-| [ ] | `GetDecorDetailsBySector` | `FUN_1406a9b20` | 1 | Housing |
-| [ ] | `GetNumPlacedDecorInterior` | `FUN_1406a9d00` | 3 | Housing |
-| [ ] | `GetNumPlacedDecorExterior` | `FUN_1406a9d90` | 3 | Housing |
-| [ ] | `GetCurrentMaxPlacedDecorInterior` | `FUN_1406a9e20` | 4 | Housing |
-| [ ] | `GetCurrentMaxPlacedDecorExterior` | `FUN_1406a9f10` | 4 | Housing |
-| [ ] | `GetMaxPlacedDecorInterior` | `FUN_1406aa0c0` | 1 | Housing |
-| [ ] | `GetMaxPlacedDecorExterior` | `FUN_1406aa210` | 1 | Housing |
-| [ ] | `GetNumOwnedDecor` | `FUN_1406aa4b0` | 1 | Housing |
-| [ ] | `GetMaxOwnedDecor` | `FUN_1406aa5a0` | 1 | Housing |
-| [ ] | `GetNumCratedDecor` | `FUN_1406aa430` |  |  |
-| [ ] | `GetNumPlacedDecorFromCategory` | `FUN_1406aa740` | 3 | Housing |
-| [ ] | `GetMaxPlacedDecorFromCategory` | `FUN_1406aa880` | 3 | Housing |
-| [ ] | `GetDecorById` | `FUN_1406aa960` |  |  |
-| [ ] | `GetDecorByHandle` | `FUN_1406aaa90` |  |  |
-| [ ] | `GetSelectedDecor` | `FUN_1406aab60` |  |  |
-| [ ] | `GetDecorCrateList` | `FUN_1406aac10` | 1 | Housing |
-| [ ] | `GetPlacedDecorList` | `FUN_1406ac0f0` | 1 | Housing |
-| [ ] | `PreviewResidenceBakedDecor` | `FUN_1406ac730` | 4 | Housing |
-| [ ] | `PreviewResidenceSectorDecor` | `FUN_1406ac8a0` | 2 | Housing |
-| [ ] | `ModifyResidenceDecor` | `FUN_1406ac5e0` | 2 | Housing |
-| [ ] | `PurchaseInteriorWallpaper` | `FUN_1406aca10` | 1 | Housing |
-| [ ] | `RemoveInteriorWallpaper` | `FUN_1406acc30` | 1 | Housing |
-| [ ] | `DestroyDecorFromCrate` | `FUN_1406accd0` | 1 | Housing |
-| [ ] | `CanDonateDecorToCommunity` | `FUN_1406acda0` | 2 | Housing |
-| [ ] | `DonateDecorToCommunityFromCrate` | `FUN_1406acea0` | 1 | Housing |
-| [ ] | `GetCustomizationMode` | `FUN_1406acf70` | 3 | Housing |
-| [ ] | `SetCustomizationMode` | `FUN_1406acfd0` | 2 | Housing |
-| [ ] | `GetResidencePrivacyLevel` | `FUN_1406ad020` | 1 | Housing |
-| [ ] | `SetResidencePrivacyLevel` | `FUN_1406ad0b0` | 1 | Housing |
-| [ ] | `SetNeighborHarvestSplit` | `FUN_1406ad160` | 1 | Housing |
-| [ ] | `GetNeighborHarvestSplit` | `FUN_1406ad200` | 1 | Housing |
-| [ ] | `SetNeighborGardenSplit` | `FUN_1406ad260` | 1 | Housing |
-| [ ] | `GetNeighborGardenSplit` | `FUN_1406ad310` | 1 | Housing |
-| [ ] | `IsGroundClutterHidden` | `FUN_1406ad370` | 2 | Housing |
-| [ ] | `SetGroundClutterHidden` | `FUN_1406ad3e0` | 1 | Housing |
-| [ ] | `AreSkyplotsHidden` | `FUN_1406ad4b0` | 2 | Housing |
-| [ ] | `SetSkyplotsHidden` | `FUN_1406ad520` | 1 | Housing |
+| [x] | `GetPropertyName` | `FUN_1406a9550` | 6 | Housing |
+| [x] | `GetPropertyOwnerName` | `FUN_1406a95e0` |  |  |
+| [x] | `RenameProperty` | `FUN_1406a9670` | 1 | Housing |
+| [x] | `GetPlotCount` | `FUN_1406a9770` | 8 | Housing |
+| [x] | `IsWarplotResidence` | `FUN_1406a97c0` | 17 | Housing, HousingAlerts |
+| [x] | `IsCommunityResidence` | `FUN_1406a9830` | 12 | Housing |
+| [x] | `GetResidencePrivileges` | `FUN_1406a9430` |  |  |
+| [x] | `CanDeleteDecor` | `FUN_1406a94a0` | 3 | Housing |
+| [x] | `GetBakedDecorDetails` | `FUN_1406a9890` | 3 | Housing |
+| [x] | `GetDecorDetailsBySector` | `FUN_1406a9b20` | 1 | Housing |
+| [x] | `GetNumPlacedDecorInterior` | `FUN_1406a9d00` | 3 | Housing |
+| [x] | `GetNumPlacedDecorExterior` | `FUN_1406a9d90` | 3 | Housing |
+| [x] | `GetCurrentMaxPlacedDecorInterior` | `FUN_1406a9e20` | 4 | Housing |
+| [x] | `GetCurrentMaxPlacedDecorExterior` | `FUN_1406a9f10` | 4 | Housing |
+| [x] | `GetMaxPlacedDecorInterior` | `FUN_1406aa0c0` | 1 | Housing |
+| [x] | `GetMaxPlacedDecorExterior` | `FUN_1406aa210` | 1 | Housing |
+| [x] | `GetNumOwnedDecor` | `FUN_1406aa4b0` | 1 | Housing |
+| [x] | `GetMaxOwnedDecor` | `FUN_1406aa5a0` | 1 | Housing |
+| [x] | `GetNumCratedDecor` | `FUN_1406aa430` |  |  |
+| [x] | `GetNumPlacedDecorFromCategory` | `FUN_1406aa740` | 3 | Housing |
+| [x] | `GetMaxPlacedDecorFromCategory` | `FUN_1406aa880` | 3 | Housing |
+| [x] | `GetDecorById` | `FUN_1406aa960` |  |  |
+| [x] | `GetDecorByHandle` | `FUN_1406aaa90` |  |  |
+| [x] | `GetSelectedDecor` | `FUN_1406aab60` |  |  |
+| [x] | `GetDecorCrateList` | `FUN_1406aac10` | 1 | Housing |
+| [x] | `GetPlacedDecorList` | `FUN_1406ac0f0` | 1 | Housing |
+| [x] | `PreviewResidenceBakedDecor` | `FUN_1406ac730` | 4 | Housing |
+| [x] | `PreviewResidenceSectorDecor` | `FUN_1406ac8a0` | 2 | Housing |
+| [x] | `ModifyResidenceDecor` | `FUN_1406ac5e0` | 2 | Housing |
+| [x] | `PurchaseInteriorWallpaper` | `FUN_1406aca10` | 1 | Housing |
+| [x] | `RemoveInteriorWallpaper` | `FUN_1406acc30` | 1 | Housing |
+| [x] | `DestroyDecorFromCrate` | `FUN_1406accd0` | 1 | Housing |
+| [x] | `CanDonateDecorToCommunity` | `FUN_1406acda0` | 2 | Housing |
+| [x] | `DonateDecorToCommunityFromCrate` | `FUN_1406acea0` | 1 | Housing |
+| [x] | `GetCustomizationMode` | `FUN_1406acf70` | 3 | Housing |
+| [x] | `SetCustomizationMode` | `FUN_1406acfd0` | 2 | Housing |
+| [x] | `GetResidencePrivacyLevel` | `FUN_1406ad020` | 1 | Housing |
+| [x] | `SetResidencePrivacyLevel` | `FUN_1406ad0b0` | 1 | Housing |
+| [x] | `SetNeighborHarvestSplit` | `FUN_1406ad160` | 1 | Housing |
+| [x] | `GetNeighborHarvestSplit` | `FUN_1406ad200` | 1 | Housing |
+| [x] | `SetNeighborGardenSplit` | `FUN_1406ad260` | 1 | Housing |
+| [x] | `GetNeighborGardenSplit` | `FUN_1406ad310` | 1 | Housing |
+| [x] | `IsGroundClutterHidden` | `FUN_1406ad370` | 2 | Housing |
+| [x] | `SetGroundClutterHidden` | `FUN_1406ad3e0` | 1 | Housing |
+| [x] | `AreSkyplotsHidden` | `FUN_1406ad4b0` | 2 | Housing |
+| [x] | `SetSkyplotsHidden` | `FUN_1406ad520` | 1 | Housing |
 
-### Game.RewardTrack  (12/17 built)
+### Game.RewardTrack  (17/17 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2938,47 +3560,47 @@ None.
 | [x] | `GetSummary` | `FUN_1406b9ba0` | 18 | Contracts, MatchMaker, PathSettlerContent, PathTracker, PlayerPath, QuestLog, +1 |
 | [x] | `GetImageAssetPath` | `FUN_1406b9de0` |  |  |
 | [x] | `GetButtonImageAssetPath` | `FUN_1406b9f00` |  |  |
-| [ ] | `GetNumRewards` | `FUN_1406ba020` | 2 | Challenges, Contracts |
-| [ ] | `GetRewardCost` | `FUN_1406ba0b0` |  |  |
+| [x] | `GetNumRewards` | `FUN_1406ba020` | 2 | Challenges, Contracts |
+| [x] | `GetRewardCost` | `FUN_1406ba0b0` |  |  |
 | [x] | `IsActive` | `FUN_1406ba190` | 15 | Housing, MiniMap, PublicEventStats, PubliceventTracker, ZoneMap |
-| [ ] | `IsUnlocked` | `FUN_1406ba240` | 4 | GalacticArchive |
-| [ ] | `IsLinear` | `FUN_1406ba2d0` |  |  |
+| [x] | `IsUnlocked` | `FUN_1406ba240` | 4 | GalacticArchive |
+| [x] | `IsLinear` | `FUN_1406ba2d0` |  |  |
 | [x] | `GetAllRewards` | `FUN_1406ba350` | 8 | Challenges, Contracts, PrimalMatrix, ZoneMap |
 | [x] | `GetRewardPointsEarned` | `FUN_1406bb870` | 8 | Challenges, Contracts, ZoneMap |
-| [ ] | `ClaimRewardPoint` | `FUN_1406bb960` | 3 | Challenges, Contracts, ZoneMap |
+| [x] | `ClaimRewardPoint` | `FUN_1406bb960` | 3 | Challenges, Contracts, ZoneMap |
 | [x] | `GetParent` | `FUN_1406bba80` | 339 | AbilityAMPs, Achievements, ArenaTeam, Challenges, Character, ChatLog, +48 |
 | [x] | `GetChild` | `FUN_1406bbb00` |  |  |
 | [x] | `GetChildren` | `FUN_1406bbb90` | 339 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +71 |
 
-### Game.ScientistScanBotProfile  (1/11 built)
+### Game.ScientistScanBotProfile  (11/11 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetName` | `FUN_1406841e0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
+| [x] | `GetName` | `FUN_1406841e0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | [x] | `GetScanTime` | `FUN_1406842b0` |  |  |
-| [ ] | `GetMinCooldown` | `FUN_140684350` |  |  |
-| [ ] | `GetMaxCooldown` | `FUN_1406843f0` |  |  |
-| [ ] | `GetSocketCount` | `FUN_140684490` |  |  |
-| [ ] | `GetAOERange` | `FUN_140684530` |  |  |
-| [ ] | `GetMaxSeekDistance` | `FUN_1406845d0` |  |  |
-| [ ] | `GetSpeedMultiplier` | `FUN_140684670` |  |  |
-| [ ] | `GetScanMultiplier` | `FUN_140684710` |  |  |
-| [ ] | `GetHealthMultiplier` | `FUN_1406847b0` |  |  |
-| [ ] | `GetCustomization` | `FUN_140684850` | 4 | PathScientistContent |
+| [x] | `GetMinCooldown` | `FUN_140684350` |  |  |
+| [x] | `GetMaxCooldown` | `FUN_1406843f0` |  |  |
+| [x] | `GetSocketCount` | `FUN_140684490` |  |  |
+| [x] | `GetAOERange` | `FUN_140684530` |  |  |
+| [x] | `GetMaxSeekDistance` | `FUN_1406845d0` |  |  |
+| [x] | `GetSpeedMultiplier` | `FUN_140684670` |  |  |
+| [x] | `GetScanMultiplier` | `FUN_140684710` |  |  |
+| [x] | `GetHealthMultiplier` | `FUN_1406847b0` |  |  |
+| [x] | `GetCustomization` | `FUN_140684850` | 4 | PathScientistContent |
 
-### Game.SettlerImprovement  (2/9 built)
+### Game.SettlerImprovement  (9/9 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetName` | `FUN_140681170` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetPosition` | `FUN_140681240` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| [ ] | `GetContributionValue` | `FUN_140681390` | 2 | BuildMap |
-| [ ] | `GetRemainingTime` | `FUN_1406814c0` | 1 | BuildMap |
-| [ ] | `IsInfiniteDuration` | `FUN_140681540` | 1 | BuildMap |
-| [ ] | `GetCurrentTier` | `FUN_1406815d0` | 4 | Challenges |
+| [x] | `GetPosition` | `FUN_140681240` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
+| [x] | `GetContributionValue` | `FUN_140681390` | 2 | BuildMap |
+| [x] | `GetRemainingTime` | `FUN_1406814c0` | 1 | BuildMap |
+| [x] | `IsInfiniteDuration` | `FUN_140681540` | 1 | BuildMap |
+| [x] | `GetCurrentTier` | `FUN_1406815d0` | 4 | Challenges |
 | [x] | `GetAvenueType` | `FUN_140681660` | 6 | BuildMap |
-| [ ] | `GetImprovements` | `FUN_140681700` | 1 | BuildMap |
-| [ ] | `BuildTier` | `FUN_140682320` | 1 | BuildMap |
+| [x] | `GetImprovements` | `FUN_140681700` | 1 | BuildMap |
+| [x] | `BuildTier` | `FUN_140682320` | 1 | BuildMap |
 
 ### Game.SoldierEvent  (18/18 built)
 
@@ -3003,25 +3625,25 @@ None.
 | [x] | `GetBuildCredits` | `FUN_140683d30` |  |  |
 | [x] | `GetImprovements` | `FUN_140683dd0` | 1 | BuildMap |
 
-### Game.SoldierImprovement  (0/7 built)
+### Game.SoldierImprovement  (7/7 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetName` | `FUN_1406825b0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetPosition` | `FUN_1406826c0` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| [ ] | `GetCost` | `FUN_140682840` |  |  |
-| [ ] | `IsBuilt` | `FUN_140682900` |  |  |
-| [ ] | `Build` | `FUN_140682a10` | 6 | BankViewer, RealmBankViewer |
-| [ ] | `GetEvent` | `FUN_140682aa0` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
-| [ ] | `GetImprovementType` | `FUN_140682b40` |  |  |
+| [x] | `GetName` | `FUN_1406825b0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
+| [x] | `GetPosition` | `FUN_1406826c0` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
+| [x] | `GetCost` | `FUN_140682840` |  |  |
+| [x] | `IsBuilt` | `FUN_140682900` |  |  |
+| [x] | `Build` | `FUN_140682a10` | 6 | BankViewer, RealmBankViewer |
+| [x] | `GetEvent` | `FUN_140682aa0` | 7 | FloatText, PubliceventTracker, RewardIcons, ToolTips |
+| [x] | `GetImprovementType` | `FUN_140682b40` |  |  |
 
-### Game.Spell  (32/44 built)
+### Game.Spell  (44/44 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetId` | `FUN_1405e95f0` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `GetBaseSpellId` | `FUN_1405e96a0` | 6 | RecallFrame |
-| [ ] | `GetAOETargetInfo` | `FUN_1405ecf20` |  |  |
+| [x] | `GetAOETargetInfo` | `FUN_1405ecf20` |  |  |
 | [x] | `GetCastMethod` | `FUN_1405ec060` | 1 | ToolTips |
 | [x] | `GetCastTime` | `FUN_1405e9d50` | 1 | ToolTips |
 | [x] | `GetCastTimeOverride` | `FUN_1405e9e30` | 1 | ToolTips |
@@ -3031,52 +3653,52 @@ None.
 | [x] | `GetCasterInnateRequirements` | `FUN_1405eb7d0` | 1 | ToolTips |
 | [x] | `GetCasterInnateCosts` | `FUN_1405ea980` | 1 | ToolTips |
 | [x] | `GetChannelData` | `FUN_1405ed640` | 1 | ToolTips |
-| [ ] | `GetProxyChannelData` | `FUN_1405eda10` |  |  |
+| [x] | `GetProxyChannelData` | `FUN_1405eda10` |  |  |
 | [x] | `GetClass` | `FUN_1405ec1c0` | 1 | ToolTips |
 | [x] | `GetCooldownTime` | `FUN_1405ea630` | 1 | ToolTips |
 | [x] | `GetCooldownRemaining` | `FUN_1405ea720` | 3 | RecallFrame, ServiceTokenConfirmation |
-| [ ] | `GetGCDTime` | `FUN_1405ea8a0` |  |  |
-| [ ] | `GetFlavor` | `FUN_1405eac30` |  |  |
+| [x] | `GetGCDTime` | `FUN_1405ea8a0` |  |  |
+| [x] | `GetFlavor` | `FUN_1405eac30` |  |  |
 | [x] | `GetTooltips` | `FUN_1405eaec0` | 6 | BuildMap, ClassResources, PrimalMatrix, RuneSets, ToolTips |
 | [x] | `GetIcon` | `FUN_1405edef0` | 60 | AbilityVendor, ActionBarFrame, BuildMap, CommDisplay, Crafting, CraftingGrid, +25 |
 | [x] | `GetMaximumRange` | `FUN_1405ea560` | 1 | ToolTips |
 | [x] | `GetMinimumRange` | `FUN_1405ea490` | 1 | ToolTips |
 | [x] | `GetName` | `FUN_1405e9750` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
-| [ ] | `GetPrerequisites` | `FUN_1405ec320` |  |  |
-| [ ] | `GetPrice` | `FUN_1405eb290` | 1 | MarketplaceListings |
-| [ ] | `GetReagents` | `FUN_1405ebd60` |  |  |
+| [x] | `GetPrerequisites` | `FUN_1405ec320` |  |  |
+| [x] | `GetPrice` | `FUN_1405eb290` | 1 | MarketplaceListings |
+| [x] | `GetReagents` | `FUN_1405ebd60` |  |  |
 | [x] | `GetRequiredLevel` | `FUN_1405eb3c0` | 5 | Crafting, ToolTips, Tradeskills |
-| [ ] | `GetRequiredWorldZone` | `FUN_1405ece10` |  |  |
+| [x] | `GetRequiredWorldZone` | `FUN_1405ece10` |  |  |
 | [x] | `GetSchool` | `FUN_1405ec110` |  |  |
-| [ ] | `GetTargetAngle` | `FUN_1405ec270` |  |  |
-| [ ] | `GetTargetInnateRequirements` | `FUN_1405ebab0` |  |  |
+| [x] | `GetTargetAngle` | `FUN_1405ec270` |  |  |
+| [x] | `GetTargetInnateRequirements` | `FUN_1405ebab0` |  |  |
 | [x] | `GetTier` | `FUN_1405e9840` | 1 | ToolTips |
 | [x] | `GetTradeskillRequirements` | `FUN_1405e9900` | 1 | Vendor |
 | [x] | `GetAbilityCharges` | `FUN_1405edff0` | 1 | ToolTips |
 | [x] | `IsSelfSpell` | `FUN_1405ee4a0` | 1 | ToolTips |
 | [x] | `IsFreeformTarget` | `FUN_1405ee640` | 1 | ToolTips |
 | [x] | `IsMovingInterrupted` | `FUN_1405ee7b0` | 1 | ToolTips |
-| [ ] | `IsNew` | `FUN_1405eb4e0` |  |  |
-| [ ] | `SetNewFlag` | `FUN_1405eb5f0` |  |  |
+| [x] | `IsNew` | `FUN_1405eb4e0` |  |  |
+| [x] | `SetNewFlag` | `FUN_1405eb5f0` |  |  |
 | [x] | `IsBeneficial` | `FUN_1405eb710` | 2 | CombatLog |
 | [x] | `GetLasTierDesc` | `FUN_1405ee870` | 4 | PrimalMatrix, ToolTips |
 | [x] | `GetLasBonusEachTierDesc` | `FUN_1405eeab0` | 1 | ToolTips |
 | [x] | `ShouldHideCooldownInTooltip` | `FUN_1405eecf0` | 1 | ToolTips |
 | [x] | `GetSpellServiceTokenCost` | `FUN_1405eedb0` | 3 | RecallFrame, ServiceTokenConfirmation, ToolTips |
 
-### Game.Unit  (216/275 built)
+### Game.Unit  (275/275 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
 | [x] | `GetId` | `FUN_140649d30` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
 | [x] | `IsValid` | `FUN_140649ad0` | 912 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, ActionBarFrame, AdventureClueTracker, +112 |
-| [ ] | `GetInfo` | `FUN_140649da0` | 51 | Leaderboards, MatchMaker, WelcomeWindow |
+| [x] | `GetInfo` | `FUN_140649da0` | 51 | Leaderboards, MatchMaker, WelcomeWindow |
 | [x] | `GetType` | `FUN_140649e20` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 | [x] | `GetRaceId` | `FUN_14064a080` | 4 | Character, CharacterCustomization, ContextMenuItem, ToolTips |
-| [ ] | `GetUnitRaceId` | `FUN_14064a100` |  |  |
+| [x] | `GetUnitRaceId` | `FUN_14064a100` |  |  |
 | [x] | `GetClassId` | `FUN_14064a1a0` | 13 | Character, ClassResources, Costumes, MasterLoot, Runecrafting, TargetFrame, +2 |
 | [x] | `GetGender` | `FUN_14064a200` | 4 | Character, CharacterCustomization, Costumes |
-| [ ] | `GetSpellMechanicId` | `FUN_14064a440` |  |  |
+| [x] | `GetSpellMechanicId` | `FUN_14064a440` |  |  |
 | [x] | `GetHealth` | `FUN_14064a4e0` | 21 | CastBar, ContextMenuPlayer, Integrations, Nameplates, PathSoldierContent, RaidFrameBase, +2 |
 | [x] | `GetMaxHealth` | `FUN_14064a6d0` | 12 | CastBar, Character, Integrations, Nameplates, PathSoldierContent, RaidFrameBase, +1 |
 | [x] | `GetHealthCeiling` | `FUN_14064a620` | 5 | GroupFrame, Nameplates, RaidFrameBase, TargetFrame |
@@ -3181,27 +3803,27 @@ None.
 | [x] | `GetAbsorptionValue` | `FUN_14064fb40` | 3 | Nameplates, RaidFrameBase, TargetFrame |
 | [x] | `GetAbsorptionMax` | `FUN_14064fbe0` | 3 | Nameplates, RaidFrameBase, TargetFrame |
 | [x] | `GetHealingAbsorptionValue` | `FUN_14064fc80` | 3 | Nameplates, RaidFrameBase, TargetFrame |
-| [ ] | `GetHealingAbsorptionMax` | `FUN_14064fd10` |  |  |
+| [x] | `GetHealingAbsorptionMax` | `FUN_14064fd10` |  |  |
 | [x] | `GetResource` | `FUN_14064fdb0` | 10 | ClassResources, SprintMeter |
-| [ ] | `GetSpellMechanicPercentage` | `FUN_14064fed0` |  |  |
-| [ ] | `GetResourceIcon` | `FUN_140650020` |  |  |
-| [ ] | `GetResourceTooltip` | `FUN_140650190` |  |  |
+| [x] | `GetSpellMechanicPercentage` | `FUN_14064fed0` |  |  |
+| [x] | `GetResourceIcon` | `FUN_140650020` |  |  |
+| [x] | `GetResourceTooltip` | `FUN_140650190` |  |  |
 | [x] | `GetMaxResource` | `FUN_140650300` | 9 | ClassResources, SprintMeter |
 | [x] | `GetMinResource` | `FUN_140650480` |  |  |
 | [x] | `GetBasicStats` | `FUN_1406505d0` | 4 | Character, MasterLoot, ToolTips, XPBar |
 | [x] | `GetUnitProperty` | `FUN_140651850` | 96 | Character |
-| [ ] | `GetUnitProperties` | `FUN_140651940` |  |  |
+| [x] | `GetUnitProperties` | `FUN_140651940` |  |  |
 | [x] | `GetName` | `FUN_140651bd0` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | [x] | `GetPosition` | `FUN_140651c90` | 11 | BuildMap, MiniMap, Nameplates, PathExplorerContent, TargetFrame, ZoneMap |
-| [ ] | `GetHeading` | `FUN_140652350` |  |  |
-| [ ] | `GetFacing` | `FUN_140652020` |  |  |
-| [ ] | `GetAttachmentPosition` | `FUN_1406523c0` |  |  |
+| [x] | `GetHeading` | `FUN_140652350` |  |  |
+| [x] | `GetFacing` | `FUN_140652020` |  |  |
+| [x] | `GetAttachmentPosition` | `FUN_1406523c0` |  |  |
 | [x] | `GetAffiliationName` | `FUN_140652910` | 3 | Nameplates, ToolTips |
-| [ ] | `HasTitle` | `FUN_1406529d0` |  |  |
+| [x] | `HasTitle` | `FUN_1406529d0` |  |  |
 | [x] | `GetTitle` | `FUN_140652a40` | 67 | Achievements, Character, ChatLog, ContractTracker, Contracts, CustomerSurvey, +12 |
 | [x] | `GetTitleOrName` | `FUN_140652b00` | 3 | Character, Nameplates |
 | [x] | `GetLevel` | `FUN_140653210` | 21 | Abilities, ActionBarFrame, MatchMaker, Nameplates, PathSoldierContent, TargetFrame, +3 |
-| [ ] | `GetLevelString` | `FUN_1406532b0` |  |  |
+| [x] | `GetLevelString` | `FUN_1406532b0` |  |  |
 | [x] | `GetFaction` | `FUN_1406533d0` | 8 | CharacterCustomization, ContextMenuPlayer, ReportPlayer, ToolTips |
 | [x] | `GetBaseFaction` | `FUN_140653480` | 4 | Character, ContextMenuPlayer, TargetFrame |
 | [x] | `GetTarget` | `FUN_140652bf0` | 9 | CastBar, ContextMenuPlayer, TargetFrame |
@@ -3209,39 +3831,39 @@ None.
 | [x] | `GetAlternateTarget` | `FUN_140652ce0` | 3 | ContextMenuPlayer, TargetFrame |
 | [x] | `SetAlternateTarget` | `FUN_140652d00` | 3 | ContextMenuPlayer, TargetFrame |
 | [x] | `GetClusterUnits` | `FUN_140652dd0` | 2 | Nameplates, TargetFrame |
-| [ ] | `GetClusterInformation` | `FUN_140652f30` |  |  |
+| [x] | `GetClusterInformation` | `FUN_140652f30` |  |  |
 | [x] | `GetArchetype` | `FUN_14064a260` | 2 | TargetFrame |
-| [ ] | `GetEliteness` | `FUN_140656960` |  |  |
+| [x] | `GetEliteness` | `FUN_140656960` |  |  |
 | [x] | `GetRank` | `FUN_1406569f0` | 5 | TargetFrame, ToolTips |
 | [x] | `GetGroupValue` | `FUN_140656a80` | 2 | TargetFrame, ToolTips |
-| [ ] | `GetClusterContributionValue` | `FUN_140656b30` |  |  |
+| [x] | `GetClusterContributionValue` | `FUN_140656b30` |  |  |
 | [x] | `GetActivationState` | `FUN_140656be0` | 4 | MiniMap, Nameplates, ZoneMap |
 | [x] | `GetMiniMapMarkers` | `FUN_1406586f0` | 2 | MiniMap, ZoneMap |
 | [x] | `GetPlayerPathType` | `FUN_140658f70` | 13 | Achievements, Character, Datachron, MiniMap, NonCombatSpellbook, PathExplorerContent, +5 |
-| [ ] | `IsVisibleInstancePortal` | `FUN_140657470` |  |  |
+| [x] | `IsVisibleInstancePortal` | `FUN_140657470` |  |  |
 | [x] | `GetInstancePortalLevelRange` | `FUN_140657550` | 1 | ToolTips |
 | [x] | `GetInstancePortalCompletionTime` | `FUN_140657730` | 1 | ToolTips |
 | [x] | `GetInstancePortalRemainingTime` | `FUN_1406577f0` | 1 | ToolTips |
-| [ ] | `HasTextBubble` | `FUN_140658e50` | 1 | PathExplorerContent |
+| [x] | `HasTextBubble` | `FUN_140658e50` | 1 | PathExplorerContent |
 | [x] | `AddTextBubble` | `FUN_140658ec0` | 1 | ChatLog |
 | [x] | `IsDead` | `FUN_1406535f0` | 16 | AbilityAMPs, Death, Nameplates, PathExplorerContent, PathSettlerContent, QuestTracker, +1 |
-| [ ] | `IsOccluded` | `FUN_140653660` | 2 | Nameplates |
+| [x] | `IsOccluded` | `FUN_140653660` | 2 | Nameplates |
 | [x] | `IsCasting` | `FUN_140653530` | 10 | CraftingResume, Tradeskills, VanityPets |
 | [x] | `IsThePlayer` | `FUN_140653700` | 7 | MiniMap, Nameplates, PrimalMatrix, TargetFrame, Who |
-| [ ] | `IsMyGhost` | `FUN_140653790` |  |  |
+| [x] | `IsMyGhost` | `FUN_140653790` |  |  |
 | [x] | `IsACharacter` | `FUN_140653820` | 7 | ContextMenuPlayer, TargetFrame |
 | [x] | `IsElite` | `FUN_1406567d0` | 2 | TargetFrame |
 | [x] | `IsRare` | `FUN_1406568b0` | 2 | TargetFrame |
 | [x] | `IsInCCState` | `FUN_140653e20` | 3 | FloatText, Nameplates, TargetFrame |
 | [x] | `IsInCombat` | `FUN_140653ed0` | 41 | Abilities, AbilityAMPs, ActionBarFrame, CastBar, ClassResources, PathFrame, +8 |
-| [ ] | `IsCurrentBindPoint` | `FUN_140654200` |  |  |
-| [ ] | `GetBindPointString` | `FUN_1406542a0` |  |  |
+| [x] | `IsCurrentBindPoint` | `FUN_140654200` |  |  |
+| [x] | `GetBindPointString` | `FUN_1406542a0` |  |  |
 | [x] | `GetCCStateTimeRemaining` | `FUN_140653cc0` | 3 | Nameplates, TargetFrame |
-| [ ] | `GetCCStateTotalTime` | `FUN_140653d70` |  |  |
+| [x] | `GetCCStateTotalTime` | `FUN_140653d70` |  |  |
 | [x] | `GetBuffs` | `FUN_1406538a0` | 1 | ClassResources |
 | [x] | `GetInterruptArmorValue` | `FUN_140653f40` | 4 | CombatLog, TargetFrame |
 | [x] | `GetInterruptArmorMax` | `FUN_140653fc0` | 2 | TargetFrame |
-| [ ] | `IsShieldOverloaded` | `FUN_140654050` |  |  |
+| [x] | `IsShieldOverloaded` | `FUN_140654050` |  |  |
 | [x] | `IsMentoring` | `FUN_1406540c0` | 4 | Character, GroupFrame, ToolTips |
 | [x] | `IsRallied` | `FUN_140654160` | 1 | XPBar |
 | [x] | `GetCastName` | `FUN_140654400` | 4 | CastBar, Nameplates, TargetFrame |
@@ -3249,46 +3871,46 @@ None.
 | [x] | `GetCastElapsed` | `FUN_140654650` | 3 | CastBar, Nameplates, TargetFrame |
 | [x] | `GetCastTotalPercent` | `FUN_140654740` |  |  |
 | [x] | `GetCastBarType` | `FUN_140656440` | 3 | CastBar, TargetFrame |
-| [ ] | `GetMouseOverType` | `FUN_1406566e0` |  |  |
-| [ ] | `GetStandState` | `FUN_140656560` |  |  |
-| [ ] | `GetNameplateColor` | `FUN_140656630` |  |  |
+| [x] | `GetMouseOverType` | `FUN_1406566e0` |  |  |
+| [x] | `GetStandState` | `FUN_140656560` |  |  |
+| [x] | `GetNameplateColor` | `FUN_140656630` |  |  |
 | [x] | `ShouldShowCastBar` | `FUN_140654380` | 4 | CastBar, Nameplates, TargetFrame |
-| [ ] | `ShouldShowBreathBar` | `FUN_140649b30` |  |  |
-| [ ] | `ShouldShowCraftingBar` | `FUN_140649bc0` |  |  |
+| [x] | `ShouldShowBreathBar` | `FUN_140649b30` |  |  |
+| [x] | `ShouldShowCraftingBar` | `FUN_140649bc0` |  |  |
 | [x] | `ShouldShowNamePlate` | `FUN_140649c40` | 4 | Nameplates, ToolTips |
 | [x] | `Resurrect` | `FUN_140659070` | 4 | Death |
 | [x] | `GetLoot` | `FUN_140659190` | 2 | HUDAlerts, ToolTips |
-| [ ] | `FloatLootText` | `FUN_140659b00` |  |  |
+| [x] | `FloatLootText` | `FUN_140659b00` |  |  |
 | [x] | `GetOverheadAnchor` | `FUN_140659ce0` | 1 | Dialog |
 | [x] | `GetVendorGroups` | `FUN_14065a310` | 1 | Vendor |
 | [x] | `GetVendorItems` | `FUN_14065a560` | 1 | Vendor |
 | [x] | `GetBuybackItems` | `FUN_14065b2b0` | 3 | Vendor |
-| [ ] | `GetRepTurninItems` | `FUN_14065c020` |  |  |
+| [x] | `GetRepTurninItems` | `FUN_14065c020` |  |  |
 | [x] | `GetRepairableItems` | `FUN_14065f740` | 4 | Vendor |
-| [ ] | `GetRechargeableItems` | `FUN_140001ba0` |  |  |
-| [ ] | `GetCommodityItems` | `FUN_14065fdc0` |  |  |
+| [x] | `GetRechargeableItems` | `FUN_140001ba0` |  |  |
+| [x] | `GetCommodityItems` | `FUN_14065fdc0` |  |  |
 | [x] | `GetAuctionableItems` | `FUN_14065ff90` | 1 | MarketplaceAuction |
 | [x] | `GetTrainerTradeskills` | `FUN_14065efc0` | 1 | TradeskillTrainer |
-| [ ] | `GetCraftingStationTradeskills` | `FUN_14065f3b0` |  |  |
-| [ ] | `GetConColor` | `FUN_140654900` |  |  |
+| [x] | `GetCraftingStationTradeskills` | `FUN_14065f3b0` |  |  |
+| [x] | `GetConColor` | `FUN_140654900` |  |  |
 | [x] | `GetLevelDifferential` | `FUN_140654a90` | 2 | Nameplates, TargetFrame |
-| [ ] | `GetConValue` | `FUN_140654b50` |  |  |
-| [ ] | `GetDifficulty` | `FUN_140654f40` |  |  |
+| [x] | `GetConValue` | `FUN_140654b50` |  |  |
+| [x] | `GetDifficulty` | `FUN_140654f40` |  |  |
 | [x] | `GetCreatureRisk` | `FUN_140654ff0` | 1 | ToolTips |
 | [x] | `GetRewardInfo` | `FUN_140655100` | 4 | Nameplates, RewardIcons, ToolTips |
 | [x] | `GetDispositionTo` | `FUN_140654830` | 11 | Character, MiniMap, Nameplates, TargetFrame, ToolTips, Who, +1 |
 | [x] | `GetEquippedItems` | `FUN_14065c780` | 7 | ActionBarFrame, Character, CharacterCustomization, Costumes, HUDAlerts |
 | [x] | `GetInventoryItems` | `FUN_14065ccd0` | 9 | ActionBarFrame, Costumes, Inventory, MarketplaceCommodity, Vendor, XPBar |
-| [ ] | `GetInventorySlotsInUseCount` | `FUN_14065cf80` |  |  |
-| [ ] | `GetBankItems` | `FUN_14065d040` |  |  |
+| [x] | `GetInventorySlotsInUseCount` | `FUN_14065cf80` |  |  |
+| [x] | `GetBankItems` | `FUN_14065d040` |  |  |
 | [x] | `GetEffectiveItemLevel` | `FUN_14065c700` | 2 | Character, MatchMaker |
 | [x] | `IsCertainDeath` | `FUN_140654c00` | 2 | Nameplates, TargetFrame |
-| [ ] | `LockInventorySlot` | `FUN_14065c960` | 1 | Mail |
-| [ ] | `UnlockInventorySlot` | `FUN_14065ca30` | 3 | Mail |
-| [ ] | `IsInventorySlotLocked` | `FUN_14065cb00` |  |  |
-| [ ] | `UnlockAllInventorySlots` | `FUN_14065cc80` |  |  |
+| [x] | `LockInventorySlot` | `FUN_14065c960` | 1 | Mail |
+| [x] | `UnlockInventorySlot` | `FUN_14065ca30` | 3 | Mail |
+| [x] | `IsInventorySlotLocked` | `FUN_14065cb00` |  |  |
+| [x] | `UnlockAllInventorySlots` | `FUN_14065cc80` |  |  |
 | [x] | `GetSupplySatchelItems` | `FUN_14065d2f0` | 3 | MarketplaceCommodity, SupplySatchel |
-| [ ] | `CanBeHarvestedBy` | `FUN_1406578c0` | 1 | MiniMap |
+| [x] | `CanBeHarvestedBy` | `FUN_1406578c0` | 1 | MiniMap |
 | [x] | `GetHarvestRequiredTradeskillName` | `FUN_140657a10` | 1 | ToolTips |
 | [x] | `GetHarvestRequiredTradeskillTier` | `FUN_140657b40` | 1 | ToolTips |
 | [x] | `IsSettlerImprovement` | `FUN_140657c10` | 1 | ToolTips |
@@ -3307,39 +3929,39 @@ None.
 | [x] | `GetTransferDestination` | `FUN_14065e760` | 1 | TaxiMap |
 | [x] | `GetResourceConversions` | `FUN_14065e860` | 3 | PrimalMatrix, ResourceConversion |
 | [x] | `ConvertResource` | `FUN_14065eec0` | 1 | ResourceConversion |
-| [ ] | `GetResourceName` | `FUN_140660980` | 1 | CombatLog |
-| [ ] | `InviteToGroup` | `FUN_140660130` |  |  |
+| [x] | `GetResourceName` | `FUN_140660980` | 1 | CombatLog |
+| [x] | `InviteToGroup` | `FUN_140660130` |  |  |
 | [x] | `GetPrereqInfo` | `FUN_140660290` | 1 | ToolTips |
-| [ ] | `ShowHintArrow` | `FUN_140660a90` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
-| [ ] | `IsPublicEventHub` | `FUN_140660b10` |  |  |
+| [x] | `ShowHintArrow` | `FUN_140660a90` | 17 | ContextMenuPlayer, ContractTracker, GroupFrame, MatchTracker, PathExplorerContent, PathSettlerContent, +4 |
+| [x] | `IsPublicEventHub` | `FUN_140660b10` |  |  |
 | [x] | `GetGuildName` | `FUN_140660bd0` | 3 | Character, ToolTips |
 | [x] | `GetGuildType` | `FUN_140660c80` | 3 | Character |
 | [x] | `IsInYourGroup` | `FUN_140660d00` | 14 | ContextMenuPlayer, MatchMaker, MiniMap, Nameplates, RaidFrameBase, TargetFrame, +3 |
-| [ ] | `IsIgnored` | `FUN_140660da0` | 2 | QuestLog |
+| [x] | `IsIgnored` | `FUN_140660da0` | 2 | QuestLog |
 | [x] | `IsRival` | `FUN_140660ed0` | 2 | RewardIcons, ToolTips |
 | [x] | `IsFriend` | `FUN_140661000` | 2 | RewardIcons, ToolTips |
-| [ ] | `IsAccountFriend` | `FUN_140661130` |  |  |
+| [x] | `IsAccountFriend` | `FUN_140661130` |  |  |
 | [x] | `IsPvpFlagged` | `FUN_140661240` | 12 | ContextMenuPlayer, Nameplates, TargetFrame, ToolTips |
 | [x] | `IsTagged` | `FUN_1406612c0` | 2 | Nameplates, TargetFrame |
 | [x] | `IsTaggedByMe` | `FUN_140661360` | 2 | Nameplates, TargetFrame |
 | [x] | `IsSoftKill` | `FUN_140661420` | 2 | Nameplates, TargetFrame |
 | [x] | `IsScaled` | `FUN_1406614b0` | 3 | Nameplates, TargetFrame |
-| [ ] | `CanGrantXp` | `FUN_140661520` |  |  |
+| [x] | `CanGrantXp` | `FUN_140661520` |  |  |
 | [x] | `IsVisibleOnCurrentZoneMinimap` | `FUN_140661590` | 2 | MiniMap, ZoneMap |
-| [ ] | `SetTargetMarker` | `FUN_140661620` | 2 | ContextMenuPlayer |
+| [x] | `SetTargetMarker` | `FUN_140661620` | 2 | ContextMenuPlayer |
 | [x] | `GetTargetMarker` | `FUN_1406616c0` | 3 | ContextMenuPlayer, TargetFrame |
-| [ ] | `ClearTargetMarker` | `FUN_140661770` | 1 | ContextMenuPlayer |
+| [x] | `ClearTargetMarker` | `FUN_140661770` | 1 | ContextMenuPlayer |
 | [x] | `IsInVehicle` | `FUN_140661880` | 7 | ActionBarFrame, TargetFrame |
 | [x] | `IsMounted` | `FUN_140661900` | 7 | CombatLog, PathTracker, TargetFrame |
-| [ ] | `GetMountMaxHealth` | `FUN_140661980` |  |  |
-| [ ] | `GetMountHealth` | `FUN_140661a30` |  |  |
-| [ ] | `ShouldDisplayMountHealth` | `FUN_140661ae0` |  |  |
+| [x] | `GetMountMaxHealth` | `FUN_140661980` |  |  |
+| [x] | `GetMountHealth` | `FUN_140661a30` |  |  |
+| [x] | `ShouldDisplayMountHealth` | `FUN_140661ae0` |  |  |
 | [x] | `GetUnitMount` | `FUN_140661b90` | 1 | TargetFrame |
 | [x] | `GetPlayerMovementSpeed` | `FUN_140661c40` | 2 | SprintMeter |
-| [ ] | `Inspect` | `FUN_140661cd0` | 1 | ContextMenuPlayer |
+| [x] | `Inspect` | `FUN_140661cd0` | 1 | ContextMenuPlayer |
 | [x] | `GetUnitOwner` | `FUN_140661d20` | 5 | FloatText, Nameplates, TargetFrame |
-| [ ] | `PrepareInfractionReport` | `FUN_140661db0` | 3 | PublicEventStats, ReportPlayer |
-| [ ] | `RequestRealmName` | `FUN_140661f00` |  |  |
+| [x] | `PrepareInfractionReport` | `FUN_140661db0` | 3 | PublicEventStats, ReportPlayer |
+| [x] | `RequestRealmName` | `FUN_140661f00` |  |  |
 | [x] | `IsInstanceLockbox` | `FUN_140662030` | 1 | ToolTips |
 | [x] | `IsWorldLockbox` | `FUN_1406620a0` | 2 | ToolTips |
 | [x] | `GetPremiumTier` | `FUN_140662110` | 2 | Challenges, CraftingGrid |

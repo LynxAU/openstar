@@ -30,8 +30,10 @@
 //! player unit they fire nothing here; 0x08BD's flagging alert (`FUN_140051af0(0, 0xae)`) and sound
 //! (`FUN_140437a10(.., 0x18e, ..)`) are not raised.
 //!
-//! **PROVISIONAL / not modelled:** the housing case (world type 2 or 5, names from the residence,
-//! `FUN_1405b16c0`), the per-zone name overrides at `world + 0x7560` (phasing, `spec/rules/phasing.md`), the
+//! On a neighborhood or skyplot map (`World.tbl` type 2 or 5) the name is the residence's the player stands in, else the
+//! neighborhood's (`crate::residence`).
+//!
+//! **PROVISIONAL / not modelled:** the per-zone name overrides at `world + 0x7560` (phasing, `spec/rules/phasing.md`), the
 //! cinematic gate on the delayed event (`world + 0x71a8` / `+0x7198`, `spec/protocol/0x0219`), the forced
 //! refresh flag `world + 0x7580`, and the 0x063A ZoneChanged report the movement timer sends.
 
@@ -106,6 +108,11 @@ impl Units {
         String::new()
     }
 
+    /// The name shown for being in `zone`: on a housing map the residence's or the neighborhood's, else the zone's.
+    pub(crate) fn shown_zone_name(&self, zone: u32) -> String {
+        self.residence_zone_name(zone).unwrap_or_else(|| self.zone_name(zone))
+    }
+
     /// The current zone's PvP rules (`FUN_1403c9210`): the first non-zero `zonePvpRulesEnum` from the current zone
     /// (`world + 0x74ec`) up its parent chain; failing that, `Pvp` (4) when the player is flagged (`unit + 0x15a8`
     /// bit 0, `FUN_1403b48b0`) and forced (bit 1), else `None` (0).
@@ -175,11 +182,11 @@ impl Units {
         {
             let mut st = self.zone.borrow_mut();
             if zone != st.current {
-                let old_name = self.zone_name(st.current);
+                let old_name = self.shown_zone_name(st.current);
                 st.current = zone;
                 st.pending = zone;
                 st.changed_ms = clock;
-                if old_name == self.zone_name(zone) {
+                if old_name == self.shown_zone_name(zone) {
                     if st.pending != 0 {
                         events.push((st.pending, String::new()));
                     }
@@ -187,7 +194,7 @@ impl Units {
                 }
             }
             if st.pending != 0 && (clock.wrapping_sub(st.changed_ms) as i32) - SUBZONE_DELAY_MS > 0 {
-                events.push((st.pending, self.zone_name(st.current)));
+                events.push((st.pending, self.shown_zone_name(st.current)));
                 st.pending = 0;
             }
         }
@@ -198,13 +205,30 @@ impl Units {
         if changed {
             self.communicator_zone_changed(zone);
         }
+        self.housing_player_moved(changed);
     }
 }
 
 /// `GetCurrentZoneName` / `GetCurrentSubZoneName` (both `FUN_14050bcd0`): the current zone's name, `""` with no
 /// store attached.
 pub(crate) fn current_zone_name(lua: &Lua) -> String {
-    units(lua).map(|u| u.zone_name(u.zone_state().current)).unwrap_or_default()
+    units(lua).map(|u| u.shown_zone_name(u.zone_state().current)).unwrap_or_default()
+}
+
+impl Units {
+    /// `FUN_1403b5ef0`: with a player out of combat and not forced into PvP, 0x0173 asks to unflag (false) when the player
+    /// is flagged and no unflag countdown runs, and to flag (or cancel the countdown) otherwise.
+    /// An active PvP quest (type 3) that is not Achieved keeps it from being asked (`FUN_1405fd420`).
+    pub(crate) fn toggle_pvp_flags(&self) {
+        let Some(player) = self.player().and_then(|id| self.get(id)).map(|p| (p.pvp_flags, p.in_combat)) else { return };
+        let (flags, in_combat) = player;
+        if in_combat || flags & PVP_FORCED != 0 || self.on_pvp_quest() {
+            return;
+        }
+        let unflag = flags & PVP_FLAGGED != 0 && self.pvp_cooldown_remaining_ms() == 0;
+        let m = openstar_wire::TogglePvpFlags { enable_pvp: !unflag };
+        self.push_request(crate::unit::ClientRequest::TogglePvpFlags(m));
+    }
 }
 
 /// Adds the zone natives to `GameLib`.
@@ -262,21 +286,13 @@ pub(crate) fn add_zone_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
         "IsPvpFlagged",
         lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.player().is_some_and(|p| u.is_pvp_flagged(p)))))?,
     )?;
-    // FUN_140701090: with a player not forced into PvP, 0x0173 asks to unflag (false) when the player is flagged
-    // and no unflag countdown runs, and to flag (or cancel the countdown) otherwise.
-    // **PROVISIONAL:** two more gates are not modelled and taken as passing: the player unit's `+0x2ac` being 0,
-    // and `FUN_1405fd420` (a count over `DAT_140c65b80`'s entries) being 0.
+    // FUN_140701090 -> FUN_1403b5ef0.
     t.set(
         "TogglePvpFlags",
         lua.create_function(|lua, ()| {
-            let Some(u) = units(lua) else { return Ok(()) };
-            let Some(flags) = u.player().and_then(|id| u.get(id)).map(|p| p.pvp_flags) else { return Ok(()) };
-            if flags & PVP_FORCED != 0 {
-                return Ok(());
+            if let Some(u) = units(lua) {
+                u.toggle_pvp_flags();
             }
-            let unflag = flags & PVP_FLAGGED != 0 && u.pvp_cooldown_remaining_ms() == 0;
-            let m = openstar_wire::TogglePvpFlags { enable_pvp: !unflag };
-            u.push_request(crate::unit::ClientRequest::TogglePvpFlags(m));
             Ok(())
         })?,
     )?;

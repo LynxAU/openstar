@@ -231,7 +231,7 @@ fn the_stock_is_listed_with_its_prices() {
                 p.nAmount1, tostring(p.eCurrencyType1), p.nAmount2, tostring(p.eCurrencyType2) }, ' ') end \
         return table.concat(out, '; ')";
     // The potion costs its own value times 1.5, the sword its row's price in its own currency.
-    assert_eq!(text(&rt, code), "1 0 100 5 4 3 30 1 0 nil; 2 0 101 1 0 0 7 5 0 nil; 3 0 101 1 0 0 2 nil 6 nil; 4 5 2 1 0 0 50 1 0 nil");
+    assert_eq!(text(&rt, code), "1 0 100 5 4 3 30 1 0 0; 2 0 101 1 0 0 7 5 0 0; 3 0 101 1 0 0 2 nil 6 nil; 4 5 2 1 0 0 50 1 0 0");
     let code = "local i, g = V:GetVendorItems(), V:GetVendorGroups()[1] \
         return table.concat({ i[1].strName, i[1].itemData:GetItemId(), tostring(i[1].bMeetsPreq), \
             i[3].tPriceInfo.itemExchange1:GetItemId(), i[3].tPriceInfo.eAccountCurrencyType2, tostring(i[3].bIsSpecial), \
@@ -277,6 +277,34 @@ fn buying_and_selling_need_the_vendor_open() {
 }
 
 #[test]
+fn a_reputation_vendor_lists_what_counts() {
+    let row = ResourceConversionRow { id: 12, kind: 1, source_id: POTION, source_count: 1, target_id: 838, target_count: 25, ..Default::default() };
+    let asked = |flags| {
+        let store = store(CreatureActivation { conversion_group: 6, ..Default::default() });
+        let groups = ResourceConversions::new(vec![row.clone()], vec![(6, [12, 0, 0, 0, 0, 0])]);
+        let (rt, u) = runtime(store.with_resource_conversions(groups.with_flags(HashMap::from([(6, flags)]))));
+        u.apply(&item(77, POTION, 4, 1.0));
+        text(&rt, "local l = V:GetRepTurninItems() if not l then return 'nil' end \
+            return table.concat({ #l, l[1].idRep, tostring(l[1].nRepAmount), l[1].itemRequired:GetItemId() }, ' ')")
+    };
+    assert_eq!([asked(0), asked(4), asked(6)], ["nil", "1 838 25 100", "1 838 nil 100"]);
+}
+
+#[test]
+fn a_trainer_names_its_tradeskills() {
+    let tradeskill = |name: &str, flags| openstar_lua::tradeskill::TradeskillDef { name: name.into(), flags, ..Default::default() };
+    let taught = |trainer: i32| {
+        let mut crafting = openstar_lua::crafting::CraftingTables::default();
+        crafting.tradeskill.tradeskills = HashMap::from([(1, tradeskill("Smith", 0)), (2, tradeskill("Cook", 1)), (16, tradeskill("Tech", 4))]);
+        let store = store(CreatureActivation { tradeskill_trainer: trainer as u32, ..Default::default() });
+        let (rt, _) = runtime(store.with_crafting_tables(crafting));
+        text(&rt, "local s, l = '', V:GetTrainerTradeskills() if not l then return 'nil' end \
+            for _, t in ipairs(l) do s = s .. t.eTradeskillId .. t.strName .. ' ' end return s")
+    };
+    assert_eq!([0, 2, 9, -1].map(taught), ["nil", "2Cook ", "nil", "1Smith 16Tech "]);
+}
+
+#[test]
 fn a_conversion_vendor_takes_the_item_as_a_conversion() {
     let row = ResourceConversionRow {
         id: 12,
@@ -314,8 +342,9 @@ fn what_was_sold_can_be_bought_back() {
     assert_eq!(names(&u), ["BuybackItemsUpdated"]);
     let code = "local l = V:GetBuybackItems() local i = l[1] \
         return table.concat({ #l, i.idUnique, i.idItem, i.nStackSize, i.strName, i.tPriceInfo.nAmount1, \
-            i.tPriceInfo.monPrice1:GetAmount(), i.itemData:GetStackCount(), i.nStockCount }, ' ')";
-    assert_eq!(text(&rt, code), "1 8 100 3 Potion 15 15 3 0");
+            i.tPriceInfo.monPrice1:GetAmount(), i.itemData:GetStackCount(), i.nStockCount, i.tPriceInfo.eCurrencyType2, i.tPriceInfo.eAltType1, tostring(i.eType), \
+            tostring(i.idGroup) }, ' ')";
+    assert_eq!(text(&rt, code), "1 8 100 3 Potion 15 15 3 1 0 0 nil nil");
 }
 
 #[test]
@@ -326,8 +355,9 @@ fn a_vendor_mends_for_less_than_the_players_cash() {
     open(&u);
     let code = "local l = V:GetRepairableItems() local i = l[1] \
         return table.concat({ tostring(IsRepairVendor(V)), #l, i.idLocation, i.tPriceInfo.nAmount1, \
-            i.tPriceInfo.nAmount2, i.itemData:GetRepairCost() }, ' ')";
-    assert_eq!(text(&rt, code), "true 1 258 5 0 5");
+            i.tPriceInfo.nAmount2, i.itemData:GetRepairCost(), i.tPriceInfo.eCurrencyType2, i.tPriceInfo.eAltType2, \
+            i.nStockCount, tostring(i.eType), tostring(i.idGroup) }, ' ')";
+    assert_eq!(text(&rt, code), "true 1 258 5 0 5 1 0 1 nil nil");
     credits(&u, 5);
     rt.eval("t", "RepairItemVendor(258) RepairAllItemsVendor()").unwrap();
     assert_eq!(u.drain_requests(), []);
@@ -351,9 +381,18 @@ fn a_vendor_mends_for_less_than_the_players_cash() {
     let code = "G = GuildLib.GetGuilds()[1] local r = G:GetRanks()[G:GetMyRank()] \
         G:RepairItemVendor(258) G:RepairAllItemsVendor() \
         return table.concat({ tostring(r.bValid), r.strName, r.monBankRepairLimit:GetAmount(), \
-            G:GetBankMoneyRepairToday():GetAmount(), G:GetMoney():GetAmount() }, ' ')";
-    assert_eq!(text(&rt, code), "true Smith 100 40 1000");
+            G:GetBankMoneyRepairToday():GetAmount(), G:GetMoney():GetAmount(), \
+            G:GetBankMoneyRepairRemaining():GetAmount() }, ' ')";
+    assert_eq!(text(&rt, code), "true Smith 100 40 1000 60");
     assert_eq!(u.drain_requests(), [repair(90, 55, 0), repair(0, 55, 60)]);
+    u.drain_ui_events();
+    // More used than there is, as for a rank without a limit (-1).
+    let over = GuildBankWithdrawLimits { repair_money_used_today: 101, ..Default::default() };
+    u.apply(&AnyMessage::GuildBankWithdrawUpdate(GuildBankWithdrawUpdate {
+        guild: GuildIdentity { guild_id: 55, ..Default::default() },
+        withdraw_limits: over,
+    }));
+    assert_eq!(text(&rt, "return tostring(G:GetBankMoneyRepairRemaining())"), "nil");
     u.drain_ui_events();
     let used = GuildBankWithdrawLimits { repair_money_used_today: 98, ..Default::default() };
     u.apply(&AnyMessage::GuildBankWithdrawUpdate(GuildBankWithdrawUpdate {

@@ -27,6 +27,11 @@ Broadcasts a PvP kill-feed entry (`killer`, `victim`, `victim_team`, `death_reas
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 
+## Names (`FUN_1405c2530`)
+
+A player's name comes from the name cache with requester kind `10` (a missing one is asked for with [0x0597](0x0597-CharacterNameLookupRequest.md)), a creature's from its unit or else its `Creature2.tbl` row. Whoever ends up without a name, such as the environment, is given a `LocalizedText` string `[code]`.
+
 ## Confidence and open questions
 
+- `[unproven]`: which text that is: the decompilation loses the id (`0x1405c266f`). Openstar takes `0x6c`, "Unknown".
 - Wire layout (two `PvpKillParticipant` unions + `2` bits + `3` bits via `FUN_140099440`), `killer` vs `victim` argument order in `FUN_1405c26a0`, enum table `0x140c374c0` (`PvpDeathReason`), and `PvPKillBoard.lua:79` are `[code][lua][table]`-proven.

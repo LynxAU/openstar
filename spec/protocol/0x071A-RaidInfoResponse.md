@@ -27,4 +27,5 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Confidence and open questions
 
+- `strDateExpireUTC` is local time in spite of its name: `FileTimeToLocalFileTime`, then the user's `GetDateFormatW` + " " + `GetTimeFormatW` (`FUN_14034bfc0`) `[code]`.
 - Wire layout (`u32 count` + `count x RaidLockoutEntry` via `FUN_14008c010` / `FUN_14008bf80`), `World.tbl` name lookup, `FILETIME` formatting (`strDateExpireUTC`), and Lua keys (`strSavedInstanceId`, `nWorldId`, `strWorldName`, `strDateExpireUTC`, `fDaysFromNow`, `nPrimeLevel`) in `FUN_1406042b0` are `[code][table][lua]`-proven.

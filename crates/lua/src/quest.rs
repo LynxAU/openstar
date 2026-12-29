@@ -104,6 +104,22 @@ impl Units {
         Some(Arg { keys: vec!["player".into()], sex: p.sex as usize, faction: p.initial_faction, props, ..Arg::text(&p.name) })
     }
 
+    /// The player or another unit as the argument `key`, a blank one for a unit that is not there.
+    pub(crate) fn unit_text_arg(&self, unit: u32, key: &str) -> Arg {
+        let arg = if self.player() == Some(unit) { self.player_arg() } else { self.other_unit_arg(unit) };
+        let mut arg = arg.unwrap_or_default();
+        arg.keys.push(key.into());
+        arg
+    }
+
+    /// `FUN_1404db7e0` for a unit that is not the player. PROVISIONAL: with its name, level, sex and faction only.
+    fn other_unit_arg(&self, unit: u32) -> Option<Arg> {
+        let u = self.get(unit)?;
+        let mut props = self.faction_props(u.initial_faction);
+        props.push(("level".into(), (if u.scaled_level != 0 { u.scaled_level } else { u.level }).to_string()));
+        Some(Arg { sex: u.sex as usize, faction: u.initial_faction, props, ..Arg::text(&u.name) })
+    }
+
     /// `FUN_14054f9e0`'s first two arguments: the creature as `self` and, when there is one, the player as `target`.
     fn quest_text_args(&self, creature: u32) -> Vec<Arg> {
         let keyed = |mut a: Arg, key: &str| {
@@ -175,6 +191,17 @@ fn summary(lua: &Lua, quest: u32, pick: impl Fn(&crate::quest_log::QuestText) ->
     quest_text(lua, &u, &text(lua, quest, pick), u.first_contact(quest, true))
 }
 
+/// `FUN_140550550`: what the giver said of the quest (`+0x90`), with the first giver as `self`, once it is active or
+/// Completed.
+pub(crate) fn introduction(lua: &Lua, quest: u32) -> String {
+    let Some(u) = units(lua) else { return String::new() };
+    if !u.quest_active(quest) && u.quest_state(quest) != 3 {
+        return String::new();
+    }
+    let text = u.dialog_text(u.giver_text(quest));
+    quest_text(lua, &u, &text, u.first_contact(quest, false))
+}
+
 /// `FUN_140550860`: the quest's own completion text, formatted with no arguments; without one, "Talk to" its first
 /// receiver, and nothing without receivers.
 fn completion_text(lua: &Lua, quest: u32, pick: impl Fn(&crate::quest_log::QuestText) -> &str) -> String {
@@ -229,6 +256,15 @@ fn objective_arg(lua: &Lua, u: &Units, quest: u32, index: u32) -> Option<Arg> {
     props.extend(name.map(|n| (key.to_owned(), n)));
     let text = u.quest_data.objective_texts.get(&id).map_or("", String::as_str);
     Some(Arg { keys: vec![format!("objective{index}")], count: needed as i32, props, ..Arg::text(text) })
+}
+
+/// `FUN_14063ebd0`'s text (`/strq`): formatted with creature 1 as `self`, the player as `target`, the quest and its
+/// objectives.
+pub(crate) fn debug_text(lua: &Lua, u: &Units, quest: u32, text: &str) -> String {
+    let mut args = u.quest_text_args(1);
+    args.push(quest_arg(u, quest));
+    args.extend((0..u.quest_objective_slots(quest)).map_while(|i| objective_arg(lua, u, quest, i)));
+    crate::spell_tokens::format(lua, text, &args)
 }
 
 /// The name of what an objective of type 4, 32 or 33 collects: an item, a virtual item or a schematic's output.
@@ -558,11 +594,7 @@ impl UserData for LuaQuest {
         }
         // FUN_140669290: "<Q%x>" with the id; nil for anything but a quest.
         m.add_function("GetChatLinkString", |_, this: Value| Ok(quest_of(&this).map(|q| format!("<Q{q:x}>"))));
-        for &(name, addr) in QUEST_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Quest:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        crate::quest_methods::add_methods(m);
         // FUN_140663470: "$1n$2n$3n" with text 0xb8529 ("[PvP] ") for a quest of `type` 3, then the title.
         m.add_method("GetTitle", |lua, q, ()| {
             let Some(u) = units(lua) else { return Ok(String::new()) };
@@ -652,6 +684,19 @@ const REWARD_CHOICE: u32 = 0x1;
 /// `Quest2Reward.flags` 0x2: offered whatever the player's class and race.
 const REWARD_ANYONE: u32 = 0x2;
 
+/// The reputation a quest gives with a faction (`faction2IdRewardReputation00` / `01`): `rewardReputationOverride` when
+/// set, else `XpPerLevel.baseRepRewardPerLevel` of the quest's `conLevel` times `Quest2Difficulty.repRewardMultiplier`,
+/// truncated. Checked against the real client on 2026-12-29 (four quests, none of which has an override:
+/// **PROVISIONAL** that it goes first, as the money's and the XP's do).
+fn quest_reputation(units: &crate::unit::Units, quest: &QuestRow, over: u32) -> u32 {
+    if over != 0 {
+        return over;
+    }
+    let data = &units.quest_data;
+    let base = data.quest_rep_per_level.get(&quest.con_level).copied().unwrap_or(0);
+    data.difficulties.get(&quest.difficulty).map_or(0, |d| (base as f32 * d.rep) as u32)
+}
+
 /// The quest's money reward (`FUN_140665c80` around `FUN_1405542b0`): `reward_cashOverride` when positive, else
 /// `pow(conLevel, GameFormula[0x212].datafloat0) * Quest2Difficulty.cashRewardMultiplier + 0.5`, truncated; the
 /// override as it is when the difficulty has no row.
@@ -671,8 +716,8 @@ pub fn quest_cash(units: &crate::unit::Units, quest: &QuestRow) -> i64 {
 
 /// `FUN_140551c60`: whether a reward is offered to the player. Rewards that are not choices, choices flagged 0x2 and
 /// choices that are not items are; an item is when it exists and its `classRequired` / `raceRequired` masks are 0
-/// or hold the player's class / race. PROVISIONAL: the client first checks the item category's proficiency against
-/// the player's (world `+0x1b40`, from 0x025E); that mask is not kept, so every item passes it.
+/// or hold the player's class / race, and the player has the proficiency of its category (world `+0x1b40`, from 0x025E;
+/// checked against the real client on 2026-12-29 with quest 9764, whose twelve choices are two to an Engineer).
 fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> bool {
     if r.flags & REWARD_CHOICE == 0 || r.flags & REWARD_ANYONE != 0 || r.kind != 1 {
         return true;
@@ -682,7 +727,9 @@ fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> 
     let player = units.player().and_then(|p| units.get(p));
     let (class, race) = player.map_or((0, 0), |p| (p.class_id, p.race));
     let has = |mask: u32, id: u32| mask == 0 || ((1..=32).contains(&id) && mask & (1 << (id - 1)) != 0);
-    has(def.class_required, class) && has(def.race_required, race)
+    let proficiency = items.proficiencies.get(&def.proficiency).copied().unwrap_or(0);
+    let proficient = proficiency == 0 || units.item_proficiencies() & proficiency != 0;
+    proficient && has(def.class_required, class) && has(def.race_required, race)
 }
 
 /// `Quest:GetRewardData` (`FUN_140665c80`): `{arRewardChoices, arFixedRewards}`.
@@ -699,8 +746,9 @@ fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> 
 /// PROVISIONAL, as the client does without the data: types 4 and 5 (tradeskill XP and tradeskills) need the
 /// tradeskill manager's entry (`DAT_140c65b90 + 0x10`, `FUN_1405be150`), and 8 / 9 (unlocks) the unlock table at
 /// `DAT_140c65910`. Neither is kept, so those rewards are left out. Type 10 is moved to a bonus list, as are the
-/// zone's bonus account currencies (`FUN_140667790`) and the quest's own reputation (`faction2IdRewardReputation00`
-/// / `01`, through the player's faction object at `+0x118`), none of which is built.
+/// zone's bonus account currencies (`FUN_140667790`), neither of which is built. The quest's own reputation
+/// ([`quest_reputation`]) is summed with the rows'; the client goes through the player's faction object (`+0x118`),
+/// which was not read.
 fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
     let out = lua.create_table()?;
     let choices = lua.create_table()?;
@@ -764,6 +812,9 @@ fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
             fixed.raw_push(e)?;
         }
     }
+    for &(faction, over) in row.reputation.iter().filter(|r| r.0 != 0) {
+        *reputation.entry(faction).or_default() += quest_reputation(&u, row, over);
+    }
     for (faction, amount) in reputation {
         let Some(f) = data.factions.get(&faction).filter(|f| f.flags & 1 == 0) else { continue };
         let e = lua.create_table()?;
@@ -775,32 +826,6 @@ fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
     }
     Ok(out)
 }
-
-/// The `Game.Quest` methods the client registers (table `0x140c5b8c0`) that are not built here.
-const QUEST_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetGroup", 0x1406633a0),
-    ("GetIntroductionText", 0x140663930),
-    ("IsMoreInfoNonSequential", 0x140663c50),
-    ("IsAbleToAdvanceInRaid", 0x140664670),
-    ("GetTrackBlinkTime", 0x140664f30),
-    ("PulseTrackBlinkTime", 0x140664fb0),
-    ("IsSelectedInLog", 0x140665170),
-    ("GetObjectiveCount", 0x140665270),
-    ("GetObjectiveDescription", 0x140668890),
-    ("GetObjectiveNeeded", 0x1406687a0),
-    ("GetObjectiveCompleted", 0x140665900),
-    ("ObjectiveIsReward", 0x1406659f0),
-    ("ObjectiveIsVisible", 0x140668b50),
-    ("GetQuestItemCount", 0x140668570),
-    ("GetQuestItemData", 0x140668600),
-    ("SetSelectedInLog", 0x1406681b0),
-    ("IsPathQuest", 0x140668200),
-    ("GetPathQuestType", 0x140668270),
-    ("GetObjectiveMaxTime", 0x1406680f0),
-    ("GetTradeskillSchematicsRequired", 0x140669050),
-    ("GetZoneId", 0x140669e30),
-    ("IsOnlyAdvanceInPvp", 0x140669ef0),
-];
 
 /// `Quest`.
 #[derive(Default)]

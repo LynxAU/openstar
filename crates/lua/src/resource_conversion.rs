@@ -24,7 +24,15 @@
 //! (`spec/protocol/0x00D7-ConvertResource.md`). **PROVISIONAL**: the first native was not read; its keys are the ones
 //! `ResourceConversion.lua` reads, with `idTtarget` as it spells it.
 
-use std::collections::BTreeMap;
+//! **`Unit:GetRepTurninItems()`** (`FUN_14065c020`): nil unless the group of the unit's creature has flag 4
+//! ([`FLAG_REP_TURN_IN`]); else `{ idRep, nRepAmount, itemRequired }` for each of the player's items (worn, carried and in
+//! locations 8 and 9) an item conversion of the group takes, in the group's order. The decompilation loses the first
+//! two names, which are Carbine's own (`UI/LuaDocData/data.xml`). **PROVISIONAL**: `idRep` and `nRepAmount` are taken
+//! to be the conversion's target and `targetCount`. **Not built**: the group's flag 2, which has the amount worked out
+//! from the item (`FUN_140648120`, not read), so it is left out; and type 2, any item that meets the prerequisite
+//! `sourceId`. In build 16042 only group 14 has flag 4, and no `Creature2.tbl` row names it, so the answer is always nil.
+
+use std::collections::{BTreeMap, HashMap};
 
 use mlua::{Lua, Table, UserDataMethods};
 
@@ -39,8 +47,13 @@ const MATRIX_GROUPS_FORMULA: u32 = 0x955;
 const TYPE_ITEM_TO_ITEM: u32 = 0;
 const TYPE_ITEM_TO_REP: u32 = 1;
 const TYPE_ACCOUNT_CURRENCY_TO_REP: u32 = 3;
+/// `ResourceConversionGroup.flags`: the group is of items that count as reputation, and each item is worth its own.
+const FLAG_REP_TURN_IN: u32 = 0x4;
+const FLAG_REP_BY_ITEM: u32 = 0x2;
 /// The containers a conversion takes its items from: the inventory and the supply satchel ([`Units::item_count`]).
 const SOURCE_CONTAINERS: u32 = 0x2;
+/// `ResourceConversion.flags`: made on the `ResourceConversion` confirm button, away from a creature.
+const FLAG_ANYWHERE: u32 = 0x1;
 /// `resourceConversionTypeEnum` of a currency-to-currency conversion.
 const TYPE_CURRENCY: u32 = 4;
 
@@ -63,12 +76,18 @@ pub struct ResourceConversionRow {
     pub surcharge_id: u32,
     /// `surchargeCount` (`+0x1c`).
     pub surcharge_count: u32,
+    /// `flags` (`+0x20`): bit 0, it needs no creature ([`FLAG_ANYWHERE`]).
+    pub flags: u32,
 }
 
 /// The conversion store: groups by id, each its conversions by id.
 #[derive(Debug, Clone, Default)]
 pub struct ResourceConversions {
+    /// Every conversion by id (`DAT_140c659c8 + 0x30`).
+    rows: BTreeMap<u32, ResourceConversionRow>,
     groups: BTreeMap<u32, BTreeMap<u32, ResourceConversionRow>>,
+    /// `ResourceConversionGroup.flags` (`+0x04`) by group.
+    flags: HashMap<u32, u32>,
 }
 
 impl ResourceConversions {
@@ -96,7 +115,17 @@ impl ResourceConversions {
                 out.insert(id, group);
             }
         }
-        ResourceConversions { groups: out }
+        ResourceConversions { rows: by_id, groups: out, flags: HashMap::new() }
+    }
+
+    /// The same store with the groups' `flags`.
+    pub fn with_flags(self, flags: HashMap<u32, u32>) -> ResourceConversions {
+        ResourceConversions { flags, ..self }
+    }
+
+    /// `FUN_140527630`: a conversion by its id.
+    pub fn get(&self, id: u32) -> Option<&ResourceConversionRow> {
+        self.rows.get(&id)
     }
 
     /// A group's conversions in id order.
@@ -124,6 +153,38 @@ impl Units {
         if n > 0 { n as i32 } else { 0 }
     }
 
+    /// What `SetActionData` refuses a `ResourceConversion` confirm button's conversion for (`FUN_140523050`).
+    pub(crate) fn exchange_refused(&self, id: u32) -> Option<&'static str> {
+        match self.resource_conversions.get(id) {
+            None => Some("Must be a valid conversion"),
+            Some(r) if r.flags & FLAG_ANYWHERE == 0 => Some("Provided conversion must be done with a creature"),
+            Some(_) => None,
+        }
+    }
+
+    /// The `ResourceConversion` confirm button's click (`FUN_1405231a0` -> `FUN_1404ab3b0`): 0x00D7 for `times` the
+    /// conversion's source, when the player has that and the surcharge. Whether it was sent.
+    pub(crate) fn exchange_resource(&self, id: u32, times: u32) -> bool {
+        let Some(r) = self.resource_conversions.get(id).filter(|r| r.flags & FLAG_ANYWHERE != 0) else { return false };
+        let count = times.wrapping_mul(r.source_count);
+        if !self.can_convert(r, count) {
+            return false;
+        }
+        let m = openstar_wire::ConvertResource { conversion_id: r.id as _, count, item_guid: 0 };
+        self.push_request(ClientRequest::ConvertResource(m));
+        true
+    }
+
+    /// `FUN_1404ab150`: whether the player can convert `count` of a conversion's source: at least its `sourceCount`, no more
+    /// than they have once what is left over is taken off, and with the surcharge in its account currency for each time.
+    fn can_convert(&self, r: &ResourceConversionRow, count: u32) -> bool {
+        let count = count - count % r.source_count.max(1);
+        let surcharge = u64::from((count / r.source_count.max(1)).wrapping_mul(r.surcharge_count));
+        count as i32 > 0
+            && i64::from(count) <= i64::from(self.available_count(r))
+            && (r.surcharge_id == 0 || self.wallet().account_currency(r.surcharge_id as i32) >= surcharge)
+    }
+
     /// `FUN_1404ab040` for an item sold to a conversion NPC: 0x00D7 for `count` of it, by the conversion of the NPC's
     /// group that takes the item.
     pub(crate) fn convert_item(&self, unit: u32, item: &crate::item::ItemInstance, count: u32) {
@@ -132,7 +193,7 @@ impl Units {
             matches!(r.kind, TYPE_ITEM_TO_ITEM | TYPE_ITEM_TO_REP) && r.source_id == item.item_id
         };
         let Some(r) = self.resource_conversions.group(group).find(takes) else { return };
-        if count == 0 || i64::from(count) > i64::from(self.available_count(r)) {
+        if !self.can_convert(r, count) {
             return;
         }
         let m = openstar_wire::ConvertResource { conversion_id: r.id as _, count, item_guid: item.guid };
@@ -176,13 +237,14 @@ pub(crate) fn add_conversion_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         }
         Ok(Some(list))
     });
+    m.add_method("GetRepTurninItems", |lua, this, ()| rep_turnin_items(lua, this.0));
     // FUN_1404ab040 for the item conversions, FUN_1404ab3b0 for the rest.
     m.add_method("ConvertResource", |lua, this, (id, count): (Option<f64>, Option<f64>)| {
         let Some(u) = units(lua) else { return Ok(()) };
         let (id, count) = (id.unwrap_or(0.0) as i64 as u32, count.unwrap_or(0.0) as i64 as u32);
         let group = u.creature_activation(this.0).conversion_group;
         let Some(r) = u.resource_conversions.group(group).find(|r| group != 0 && r.id == id) else { return Ok(()) };
-        if count == 0 || i64::from(count) > i64::from(u.available_count(r)) {
+        if !u.can_convert(r, count) {
             return Ok(());
         }
         let of_item = matches!(r.kind, TYPE_ITEM_TO_ITEM | TYPE_ITEM_TO_REP);
@@ -191,6 +253,31 @@ pub(crate) fn add_conversion_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         u.push_request(ClientRequest::ConvertResource(m));
         Ok(())
     });
+}
+
+/// `Unit:GetRepTurninItems` (module docs).
+fn rep_turnin_items(lua: &Lua, unit: u32) -> mlua::Result<Option<Table>> {
+    let Some(u) = units(lua).filter(|u| u.get(unit).is_some() && u.player().is_some()) else { return Ok(None) };
+    let group = u.creature_activation(unit).conversion_group;
+    let flags = u.resource_conversions.flags.get(&group).copied().unwrap_or(0);
+    if flags & FLAG_REP_TURN_IN == 0 {
+        return Ok(None);
+    }
+    let list = lua.create_table()?;
+    let mut held = u.items();
+    held.retain(|i| crate::repair::REPAIR_LOCATIONS.contains(&i.location));
+    for r in u.resource_conversions.group(group).filter(|r| r.kind <= TYPE_ITEM_TO_REP) {
+        for i in held.iter().filter(|i| i.item_id == r.source_id) {
+            let t = lua.create_table()?;
+            t.set("idRep", r.target_id)?;
+            if flags & FLAG_REP_BY_ITEM == 0 {
+                t.set("nRepAmount", r.target_count)?;
+            }
+            t.set("itemRequired", LuaItem::Instance(i.guid))?;
+            list.raw_push(t)?;
+        }
+    }
+    Ok(Some(list))
 }
 
 /// `MatrixWindow:GetResourceConversions` (`FUN_1406ecd40`).

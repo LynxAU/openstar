@@ -187,6 +187,8 @@ otherwise, and loads it into list 0 (`FUN_1404db630(world, set, _, 0)`, `0x1403b
 - `IsKeyBindable(nCode, eModifier)` (`FUN_1406f5d00`): false for codes below 0x39 in the mask `0x160040030000000`
   (28 Enter, 29 left Ctrl, 42 left Shift, 53 `/`, 54 right Shift, 56 left Alt; compared unsigned), 0x11d (285, right
   Ctrl), 0x138 (312, right Alt), and code 0x3e (62, F4) with modifier 4 (Alt); true otherwise `[code]`.
+  What Lua gets is not a boolean: for a key that can be bound the last argument, the modifier (0 counts as true in Lua),
+  and nothing for one that cannot (checked against the real client on 2026-12-29).
 - `GetInputActionCategories()` (`FUN_1406f5d90`): for each `InputActionCategory.tbl` row in table order (record
   `+0x00` `ID`, `+0x04` `localizedTextId`) whose `ID` is neither 1 nor 9 (`(id - 1) & ~8 != 0`), a table
   `{nCategoryId = ID, strName = text}` at consecutive indices from 1 `[code]`. In the shipped data that leaves 2 UI,

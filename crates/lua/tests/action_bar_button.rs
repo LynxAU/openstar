@@ -13,7 +13,7 @@ use openstar_lua::gc_bar::DEFAULT_ICON;
 use openstar_lua::innate::ClassInnate;
 use openstar_lua::keybinding::{InputAction, Key, KeyBindings, KeyTexts, SavedBinding, DEVICE_KEYBOARD, MOD_CTRL};
 use openstar_lua::openstar_wire::{
-    ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, ItemAdd, ItemLocation,
+    ActionSet, ActionSetEntry, AnyMessage, CharacterInitialize, CharacterInitializeItem, GuildInfo, GuildSnapshot, ItemAdd, ItemLocation,
     ItemRecord, RegisterWorldUnit, SpellCooldown, StanceChanged,
 };
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
@@ -468,6 +468,27 @@ fn laid_out() -> (LuaRuntime, Rc<RefCell<WindowTree>>, Rc<Units>) {
 fn tick(units: &Units, now: u64) {
     units.action_bar_tick(ActionBarSettings::default(), now);
     sent(units);
+}
+
+/// The warplot boss tokens' built-in opens their window with the player's first War Party.
+#[test]
+fn the_boss_token_button_names_the_war_party() {
+    let (rt, tree, units) = laid_out();
+    let code = "O = {} function O:Open(g) Opened = g and g:GetName() or 'none' end \
+        Apollo.RegisterEventHandler('WarPartyBattleOpen', 'Open', O) W:FindChild('Innate'):SetContentId(23)";
+    rt.eval("t", code).unwrap();
+    let opened = || {
+        click(&rt, &tree, &units, INNATE_AT, INNATE_AT);
+        rt.fire_unit_events();
+        eval(&rt, "return Opened")
+    };
+    assert_eq!(opened(), "none");
+    let guild = |guild_id, guild_type, name: &str| GuildInfo { guild_id, guild_type, name: name.into(), ..Default::default() };
+    units.apply(&AnyMessage::GuildSnapshot(GuildSnapshot {
+        guilds: vec![guild(5, 1, "Keepers"), guild(4, 3, "Raiders")],
+        ..Default::default()
+    }));
+    assert_eq!(opened(), "Raiders");
 }
 
 #[test]

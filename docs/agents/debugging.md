@@ -80,7 +80,7 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `--dump-particles <m3 path> [<seconds>]` runs a model's particle emitters and ribbons at
   the origin through its first sequence and prints the live counts and boxes, and the ribbons' two ends.
 - `openstar --gen-natives-todo <out.md>` regenerates `docs/LUA_NATIVES_TODO.md` (the libraries' natives, the in-game
-  globals and the object classes' methods); it needs the game data.
+  globals and the methods of the object and window classes); it needs the game data.
 - `openstar --gen-events-todo <out.md>` regenerates `docs/LUA_EVENTS_TODO.md` (the events the addons wait for, and
   which Openstar fires); it needs the game data. The headless `unfired` command lists those of a session's handlers.
 - Frame profiling (`crates/client/src/frame_profile.rs`, log target `perf`):
@@ -173,6 +173,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   with no window (`crates/client/src/ui_bench.rs`): the stock addons, their nameplates moving, up to the draw list. It prints the frame
   that made the units, the second after it and the steady frames; `OPENSTAR_FRAME_PROFILE` adds the phases, and an
   `OPENSTAR_LUA_SCRIPT` can turn on nameplates the options hold back, or call the part of an addon to be timed each frame.
+  A gated test on the same stage has the stock addons take the messages about hazards, the maps, friends, speech, titles and
+  `/who` and fails on a Lua error: `OPENSTAR_DATA_PATH=<Patch> cargo test -p openstar-client -- --ignored stock_addons_take`.
 - `openstar --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [look <x> <y> <z>]...
   [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [force <effect id> <x> <y> <z> <yaw>]... [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the
@@ -185,6 +187,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `Spell4Effects` (179795 is Urgency's blink, 113704 the warrior's Leap) from a place and tells its way, how far each point is over the ground, and where it rests. `open` and `shut` take a prop for a door unit in that state
   (`spec/rules/doors-and-barriers.md` §2.3 has the guid). `save` writes the grid for the examples of `crates/nav`
   (`navstats`, `navbench`).
+- The gated tests and `--ui-bench` have no user folder but the one `OPENSTAR_USER_DIR` names, and tests refuse the user's own
+  even then (`user_data.rs`, `choose_user_dir`), so they neither load its addons nor save into it.
 - `openstar --headless [<email> <password>] [--host <h>] [--roster "a; b"] [--char <i|name>]
   [--cmd "a; b"] [--script <file>] [--verify [<m>]] [--no-ui] [--interactive]`
   enters the world with no window, loads the in-game addons and takes movement
@@ -216,7 +220,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `click <x> <y> [<x2> <y2>]` presses and releases the left mouse button on the in-game UI (laid out at 1920x1080
   only for this command), through the same window tree as the window client; `click` alone lists the ActionBarButtons
   showing, where each is and whether the mouse reaches it. `click bag <slot>` right-clicks an inventory slot, with the
-  Inventory window open.
+  Inventory window open. `type <text>` types into the window with the focus (after a `click` on it, or a script's `SetFocus`);
+  `\t` in the text is the Tab key and `\b` the Backspace.
 - `OPENSTAR_WORLD=<world> <x> <y> <z> [<yaw>]` enters that world with no
   server (loading screen, then the world); `OPENSTAR_WORLD_CAMERA=<distance>
   <pitch> [<yaw>]` sets its starting camera orbit (radians; the yaw turns it
@@ -301,6 +306,10 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `cast <ability index> [<unit id>]` (the index as the headless `abilities` lists it) and
   `csi <casting id> <Spell4Base id>` (0x0805: a client-side interaction that went well). With `OPENSTAR_DRIVEN=1` for the keys and clicks a
   script can play a session through.
+- `OPENSTAR_DATA_PATH=<Patch dir> OPENSTAR_USER_DIR=<an empty folder> cargo test -p openstar-client -- --ignored group_addons
+  --nocapture --test-threads=1` runs the stock group and matchmaking addons with no window and no server: it walks them through a group,
+  a queue with its ready window, an Arena and the portal dialogs by the messages a server would send, and fails on any Lua error
+  (`crates/client/src/group_addons.rs`; its `Ui` serves to drive other addons the same way).
 - `RUST_LOG=info,messages=trace` prints every world message whole, both ways.
 - `OPENSTAR_DATA_PATH=<Patch dir>` overrides `data_path` (e.g. on a Linux box
   next to the Windows config).

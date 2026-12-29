@@ -253,6 +253,49 @@ impl Wire for VisualEffectInstance {
     }
 }
 
+/// Nested structure CREDDExchangeOrderRecord.
+///
+/// Spec: `spec/protocol/_STRUCTS.md` (`## CREDDExchangeOrderRecord`); read FUN_14009ff00.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CREDDExchangeOrderRecord {
+    /// `+0x00`: the order's id, which [0x0267](0x0267-CancelCREDDOrder.md) names
+    /// Wire: 64 bits.
+    pub order_id: u64,
+    /// `+0x08`: credits (`GetPrice`)
+    /// Wire: 64 bits.
+    pub price: u64,
+    /// `+0x10` (`IsBuy`)
+    pub is_buy: bool,
+    /// `+0x18`: `FILETIME` (`GetListTime`)
+    /// Wire: 64 bits.
+    pub list_time_filetime: u64,
+    /// `+0x20`: `FILETIME` (`GetExpirationTime`)
+    /// Wire: 64 bits.
+    pub expiration_filetime: u64,
+}
+
+impl Wire for CREDDExchangeOrderRecord {
+    const MIN_BITS: usize = 64 + 64 + 1 + 64 + 64;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.order_id, 64);
+        w.put(self.price, 64);
+        w.write_bool(self.is_buy);
+        w.put(self.list_time_filetime, 64);
+        w.put(self.expiration_filetime, 64);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_order_id = r.read_bits(64)?;
+        let f_price = r.read_bits(64)?;
+        let f_is_buy = r.read_bool()?;
+        let f_list_time_filetime = r.read_bits(64)?;
+        let f_expiration_filetime = r.read_bits(64)?;
+        Ok(Self { order_id: f_order_id, price: f_price, is_buy: f_is_buy, list_time_filetime: f_list_time_filetime, expiration_filetime: f_expiration_filetime })
+    }
+}
+
 /// Nested structure AccountFriendCharacter.
 ///
 /// Spec: `spec/protocol/_STRUCTS.md` (`## AccountFriendCharacter`); read FUN_14009c460.
@@ -457,6 +500,35 @@ impl Wire for AccountFriendLocationEntry {
     }
 }
 
+/// Nested structure GroupMarkEntry.
+///
+/// Spec: `spec/protocol/_STRUCTS.md` (`## GroupMarkEntry`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMarkEntry {
+    /// `TargetMarker.tbl` row ID (`+0x00`, `1..8`) ``
+    /// Wire: 32 bits.
+    pub marker_id: u32,
+    /// marked world unit ID, or `0` when unassigned (`+0x04`)
+    /// Wire: 32 bits.
+    pub unit_id: u32,
+}
+
+impl Wire for GroupMarkEntry {
+    const MIN_BITS: usize = 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.marker_id as u64, 32);
+        w.put(self.unit_id as u64, 32);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_marker_id = r.read_bits(32)? as u32;
+        let f_unit_id = r.read_bits(32)? as u32;
+        Ok(Self { marker_id: f_marker_id, unit_id: f_unit_id })
+    }
+}
+
 /// Nested structure GuildStandardPartGroup.
 ///
 /// Spec: `spec/protocol/_STRUCTS.md` (`## GuildStandardPartGroup`); read FUN_140090470 / write FUN_140090230.
@@ -627,7 +699,7 @@ pub struct GuildRankData {
     /// rank title (`+0x00`, `FUN_140336a40`, Lua `strName`; empty string marks `bValid = false`)
     /// Wire: a wide string.
     pub name: WString,
-    /// `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`)
+    /// `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`); bit 0 is set for a rank that is not in use (`Guild:GetRanks`, `FUN_1406973d0`, turns it round into `bValid`, the first name of that list, `0x1406967b4`)
     /// Wire: 32 bits.
     pub permissions: u32,
     /// packed per-tab view/deposit/withdraw-limit bitfield across up to 10 tabs (`+0x10`)
@@ -898,7 +970,7 @@ pub struct GuildMemberEntry {
     /// character level (`+0x2c`, Lua `nLevel`)
     /// Wire: 32 bits.
     pub level: u32,
-    /// `0.0` while online, else days elapsed/offset (`+0x30`, `FUN_14006c1c0`, Lua `fLastOnline`)
+    /// `0.0` while online, else the days from now to when they last were, negative for the past (`+0x30`, kept as a `FILETIME` by `FUN_140580d70`; Lua `fLastOnline` is `0`, `1e-6` for a time not in the past, else the days since, `FUN_1405808c0`)
     /// Wire: 32 bits.
     pub last_online_days: f32,
     /// personal team PvP wins (`+0x34`, Lua `nPvPWins` and `GetMyPvpRatings().nWins`)
@@ -2761,5 +2833,56 @@ impl Wire for AccountItemCooldown {
         let f_cooldown_group_id = r.read_bits(32)? as u32;
         let f_remaining_seconds = r.read_bits(32)? as u32;
         Ok(Self { cooldown_group_id: f_cooldown_group_id, remaining_seconds: f_remaining_seconds })
+    }
+}
+
+/// Nested structure CREDDHistoryEntry.
+///
+/// Spec: `spec/protocol/_STRUCTS.md` (`## CREDDHistoryEntry`); read FUN_1400a00b0.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CREDDHistoryEntry {
+    /// `+0x00`: `AccountItemLib.CodeEnumAccountOperation` (`eOperation`)
+    /// Wire: 32 bits.
+    pub operation: u32,
+    /// `+0x04` (`bInitiator`)
+    pub is_initiator: bool,
+    /// `+0x08`: minutes between the operation and now (`FUN_140005350` adds them to the clock)
+    /// Wire: 32 bits.
+    pub age_minutes: u32,
+    /// `+0x10` (`FUN_1400852f0`): kept, not shown
+    pub unknown_10: ItemCharacterIdentity,
+    /// `+0x20` (`FUN_1400852f0`): kept, not shown
+    pub unknown_20: ItemCharacterIdentity,
+    /// `+0x30`: looked up among the account friends by `friend_uuid` (`FUN_1405e2120`)
+    /// Wire: 64 bits.
+    pub account_uuid: u64,
+    /// `+0x38`: credits (`monAmount`)
+    /// Wire: 64 bits.
+    pub amount: u64,
+}
+
+impl Wire for CREDDHistoryEntry {
+    const MIN_BITS: usize = 32 + 1 + 32 + <ItemCharacterIdentity as Wire>::MIN_BITS + <ItemCharacterIdentity as Wire>::MIN_BITS + 64 + 64;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.operation as u64, 32);
+        w.write_bool(self.is_initiator);
+        w.put(self.age_minutes as u64, 32);
+        self.unknown_10.encode(w)?;
+        self.unknown_20.encode(w)?;
+        w.put(self.account_uuid, 64);
+        w.put(self.amount, 64);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_operation = r.read_bits(32)? as u32;
+        let f_is_initiator = r.read_bool()?;
+        let f_age_minutes = r.read_bits(32)? as u32;
+        let f_unknown_10 = ItemCharacterIdentity::decode(r)?;
+        let f_unknown_20 = ItemCharacterIdentity::decode(r)?;
+        let f_account_uuid = r.read_bits(64)?;
+        let f_amount = r.read_bits(64)?;
+        Ok(Self { operation: f_operation, is_initiator: f_is_initiator, age_minutes: f_age_minutes, unknown_10: f_unknown_10, unknown_20: f_unknown_20, account_uuid: f_account_uuid, amount: f_amount })
     }
 }

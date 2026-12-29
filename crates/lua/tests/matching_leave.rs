@@ -158,7 +158,7 @@ fn member_penalty(units: &Units, group: u64, id: u64, kind: usize, ms: u32) {
 }
 
 const PENALIZED: &str = "local t = MatchMakingLib.GetPenalizedPartyMembers(1) \
-     return tostring(t.bSelfPenalized), table.concat(t.arPenalized, ','), t.fPenaltyDuration";
+     return tostring(t.bSelfPenalized), table.concat(t.arPenalized or {}, ','), t.fPenaltyDuration";
 
 #[test]
 fn penalized_party_members() {

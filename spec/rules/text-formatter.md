@@ -129,6 +129,9 @@ other gets an `s`. An insertion drops the `{...}` notes (`FUN_1400b8980`): `Vita
 `Suit Power{p:Suit Power}` and shows as "35 Suit Power". Inserted names and tokens are formatted themselves, seven
 levels deep at most, except a literal argument's (section 1).
 
+`Unit:GetName` (`FUN_14045b030`) and `Creature_GetName` give a name formatted this way, so without the notes: creature
+"Bench{p:Benches}" is "Bench" (checked against the real client on 2026-12-29). `GetVitalTable` gives the raw text, notes and all.
+
 ## 3. Choices: `$?x/a/b/c;` (`FUN_1400b86f0`)
 
 The condition picks a part from 0; past the end, the last one.
@@ -139,7 +142,7 @@ The condition picks a part from 0; past the end, the last one.
 | `e(arg)` | 0 when the argument exists, else 1 |
 | `f` | 0 for faction 166, 1 for 167, else 2 |
 | `g`, `g(arg)` | the argument's sex |
-| `p` | 0 in a group, 1 in an instance group, 2 in none |
+| `p` | 0 in a group, 1 in an instance group, 2 in none ("You join a party.", checked against the real client on 2026-12-29) |
 | `q` | 1 when the count is not 0 |
 | `c` | 0 while the communicator's dialog is open (`0x140c7dc68`, the creature it shows, which `FUN_140554580` sets and an NPC's dialog clears) or the text of a 0x073A is being made (`0x140c7cd68`, `FUN_14043b880`), else 1 (the context's vtable `+0x88`, `0x1404de690`) `[code]` |
 
@@ -243,7 +246,12 @@ empty; the start of a `<P>` breaks none `[code]`. It moves by no less than the h
 blank one.
 
 A click on a link (`FUN_140431a00`) reads its kind: `Location:<WorldLocation2 id>` (`FUN_140426630`), `Schematic:<id>`
-(the event `WorkOrderLocate`) and `Archive:<title>`. The quest texts use `Location` and `Schematic`.
+(the event `WorkOrderLocate`) and `Archive:<title>`, the value taken without the blanks, `\r` and `\n` around it. The quest texts
+use `Location` and `Schematic`. An archive link looks the article up by its whole title, asks for it (`FUN_14049aa10`, 0x0103)
+and fires `GalacticArchiveLinkClick(article)`; no stock addon listens. A location with a map zone
+fires `ShowLocOnWorldMap({ zoneMap, worldLoc })`: the zone the search of `GetCurrentZoneMap` finds there, as
+`ZoneMapWindow:GetZoneInfo` describes it, and the place `[code]`. Openstar builds them in `crates/lua/src/window.rs`
+(`link_click`), on the release of the left button **(PROVISIONAL)**.
 
 ## 7. Verified against live data
 
@@ -259,7 +267,7 @@ compared with the real client's.
 - The columns a creature argument's sex (`+0x15b & 3`) and race (`+0x15a`) come from; Openstar leaves both out, along
   with the player's `title` and the properties named after its race and path.
 - How the client reads the malformed closings some quest texts have (`< /text>`); Openstar takes them as `</text>`.
-- Openstar finds no group for `$?p`, reads only the name of a unit or item argument from Lua, prints nothing for a row
+- Openstar reads only the name of a unit or item argument from Lua, prints nothing for a row
   without a text, and does not act on a click on a link.
 - The player's modified copy of an effect (`world + 0x7d38`) and the factor `FUN_1402479c0` gives effect type 11's item
   budget are not modelled.

@@ -193,6 +193,9 @@ pub enum NetEvent {
     /// the realm server (`FUN_140038120`; the login server's is ignored, `FUN_140037b70`), and 0x0117 CharacterList's
     /// `realm_id`, which the client copies there when a character is selected (`FUN_140023400`).
     RealmId(u16),
+    /// The mean round trip of the realm connection's transport pings changed, in ms (`FUN_140333790`), for
+    /// `GameLib.GetLatency`.
+    Latency(u32),
     /// 0x00AD WorldEntryPrepare: load this `World.tbl` world, the player at
     /// this position. Sent at login and on every world change. The net thread
     /// has already answered with 0x00F2 WorldLoaded.
@@ -764,8 +767,13 @@ fn run_realm(
     emit(tx, NetEvent::Progress(Progress::RetrievingCharacters));
     emit(tx, NetEvent::Log("-> CharacterListRequest (0x07E0)".into()));
 
+    let mut latency = 0;
     loop {
         conn.ping_if_due()?;
+        if conn.latency_ms() != latency {
+            latency = conn.latency_ms();
+            emit(tx, NetEvent::Latency(latency));
+        }
         // Everything asked for goes out before the next read: one message a turn left the rest waiting on the
         // socket, so a burst (a dash's movement every frame) held what followed it back for seconds.
         loop {

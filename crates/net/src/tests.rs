@@ -305,6 +305,8 @@ fn transport_ping_pong() {
     let pong = server_frame(&FrameCipher::startup(), ConnState::World, &Pong { index: 0 });
     c.push(&pong);
     assert!(c.poll().unwrap().is_none());
+    // One round trip of 0 ms or so, the other 19 slots still 0.
+    assert!(c.latency_ms() < 5);
     // Answered, but the 500 ms interval still holds.
     c.ping_if_due().unwrap();
     assert!(c.stream_mut().output.is_empty());

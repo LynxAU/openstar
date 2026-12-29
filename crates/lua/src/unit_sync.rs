@@ -16,6 +16,7 @@ use openstar_wire::{
 
 use crate::activation::UI_FLAG_UNTARGETABLE;
 use crate::cast::CombatEvent;
+use crate::housing::PLAYER_UNIT_KIND;
 use crate::ui_event::EventArg;
 use crate::unit::{stat, UnitState, Units};
 
@@ -25,6 +26,8 @@ const HEALTH_SUFFOCATES: u32 = 0x200;
 /// `GameLib.CodeEnumDamageType` `Fall` and `Suffocate`.
 const DAMAGE_FALL: i64 = 6;
 const DAMAGE_SUFFOCATE: i64 = 7;
+/// The kind of the props and bystanders nothing fights (`Simple`).
+const KIND_SIMPLE: u32 = 10;
 
 impl Units {
     /// Applies `msg` if it is a unit, spell or combat message; returns whether it was one. The Apollo events the
@@ -62,6 +65,9 @@ impl Units {
                 self.remove(m.unit_id);
                 self.loot_owner_gone(m.unit_id);
             }
+            AnyMessage::UnitItemVisuals(_) | AnyMessage::UnitIdListUpdate(_) | AnyMessage::UnitModelUpdate(_) => {
+                self.player_looks(msg);
+            }
             AnyMessage::UnitStealth(m) => self.unit_stealth(m.unit_id, m.stealthed),
             AnyMessage::UnitMiniMapMarkerChanged(m) => self.minimap_marker_changed(m),
             AnyMessage::UnitVisibility(m) => self.unit_visibility(m),
@@ -95,7 +101,10 @@ impl Units {
             }
             // FUN_1403dede0.
             AnyMessage::UnitDisplayFlags(m) => {
-                self.update(m.unit_id, |u| set_ui_flags(u, m.flags_28));
+                self.update(m.unit_id, |u| {
+                    set_ui_flags(u, m.flags_28);
+                    u.flags = Some(m.flags_24);
+                });
                 if m.flags_28 & UI_FLAG_UNTARGETABLE != 0 && m.unit_id != 0 && self.player_target() == m.unit_id {
                     self.target_unit(0);
                 }
@@ -190,6 +199,11 @@ impl Units {
                     self.generic_error(m.error.into());
                 }
             }
+            AnyMessage::StunBreakoutDirection(m) => self.stun_breakout_direction(m.required_mask),
+            AnyMessage::InspectUnitResponse(m) => self.unit_inspected(m),
+            AnyMessage::UnitEvaded(m) => self.unit_evaded(m),
+            AnyMessage::MountUnlocked(m) => self.mount_unlocked(m.spell_id),
+            AnyMessage::ElderPointsLimitReached(_) => self.elder_points_limit_reached(),
             AnyMessage::TutorialPopup(m) => self.show_tutorial(m.tutorial_page_id),
             AnyMessage::DialogStart(m) => self.dialog_start(m),
             AnyMessage::DialogEnd(_) => self.dialog_ended(),
@@ -210,6 +224,7 @@ impl Units {
             AnyMessage::ScanBotState(m) => self.scan_bot_state(m),
             AnyMessage::PetCustomizationSnapshot(m) => self.pet_customization_snapshot(m),
             AnyMessage::PetCustomizationUpdate(m) => self.pet_customization_update(m),
+            AnyMessage::PetCustomizationFailed(m) => self.pet_customization_failed(m),
             AnyMessage::PetFlairUnlocked(m) => self.pet_flair_unlocked(u32::from(m.flair_id)),
             AnyMessage::PetFlairCleared(_) => self.pet_flairs_cleared(),
             AnyMessage::P2PTradeInvite(m) => self.trade_invite(m.initiator_unit_id),
@@ -217,7 +232,11 @@ impl Units {
             AnyMessage::P2PTradeItemAdded(m) => self.trade_item_added(m),
             AnyMessage::P2PTradeItemRemoved(m) => self.trade_item_removed(m.item_unique_id),
             AnyMessage::P2PTradeMoneyChange(m) => self.trade_money_change(m.unit_id, m.amount),
-            AnyMessage::MailList(_) | AnyMessage::MailRemoved(_) => {
+            AnyMessage::MailList(_)
+            | AnyMessage::MailRemoved(_)
+            | AnyMessage::MailActionResult(_)
+            | AnyMessage::MailAttachmentTaken(_)
+            | AnyMessage::MailItemDeprecationAlert(_) => {
                 self.apply_mail(msg);
             }
             AnyMessage::PvpLeaderboardData(_) => {
@@ -226,6 +245,17 @@ impl Units {
             AnyMessage::PathEpisodeSnapshot(m) => self.path_episode_snapshot(m),
             AnyMessage::PathSetCurrentEpisode(m) => self.path_set_current_episode(m),
             AnyMessage::PathMissionUpdate(m) => self.path_mission_update(m),
+            AnyMessage::PathMissionsUnlocked(m) => self.path_missions_unlocked(m),
+            AnyMessage::PowerMapEntered(m) => self.power_map_entered(m),
+            AnyMessage::PowerMapExited(m) => self.power_map_exited(m),
+            AnyMessage::PowerMapStarted(m) => self.power_map_started(m),
+            AnyMessage::PowerMapCollected(m) => self.power_map_collected(m),
+            AnyMessage::PowerMapWaiting(m) => self.power_map_waiting(m),
+            AnyMessage::PowerMapFailed(m) => self.power_map_failed(m),
+            AnyMessage::ScavengerClueUnits(m) => self.clue_units_added(m),
+            AnyMessage::ScavengerClueUnitRemove(m) => self.clue_unit_removed(m),
+            AnyMessage::ScavengerClueRemove(m) => self.clue_removed(m),
+            AnyMessage::ScavengerClueLocation(m) => self.clue_location(m),
             AnyMessage::SoldierHoldoutStatus(m) => self.soldier_holdout_status(m),
             AnyMessage::SoldierHoldoutNextWave(m) => self.soldier_holdout_next_wave(m),
             AnyMessage::SoldierHoldoutEnd(m) => self.soldier_holdout_end(m),
@@ -233,6 +263,13 @@ impl Units {
             AnyMessage::SoldierHoldoutUnitRemove(m) => self.soldier_holdout_unit_remove(m),
             AnyMessage::SoldierBuildCredits(m) => self.soldier_build_credits(m),
             AnyMessage::SoldierBuildOpen(m) => self.soldier_build_open(m),
+            AnyMessage::SettlerHubStatus(m) => self.settler_hub_status(m),
+            AnyMessage::SettlerGroupStatus(m) => self.settler_group_status(m),
+            AnyMessage::SettlerBuildResult(m) => self.settler_build_result(m),
+            AnyMessage::SettlerHubReward(m) => self.settler_hub_reward(m),
+            AnyMessage::SettlerImprovementUsed(m) => self.settler_improvement_used(m),
+            AnyMessage::SettlerInfrastructureComplete(_) => self.fire("SettlerInfrastructureComplete", Vec::new()),
+            AnyMessage::SoldierWhackAMoleBurrows(m) => self.soldier_burrows(m),
             AnyMessage::SettlerDepotOpen(m) => self.settler_depot_open(m),
             AnyMessage::ExperimentationOpen(m) => self.experimentation_open(m),
             AnyMessage::SoldierTowerBuilt(m) => self.soldier_tower_built(m),
@@ -249,6 +286,8 @@ impl Units {
             AnyMessage::SettlerInfrastructureStarted(_) => self.settler_infrastructure_started(),
             AnyMessage::QuestInit(m) => self.quest_init(m),
             AnyMessage::QuestPeriodicReset(m) => self.quest_periodic_reset(m),
+            AnyMessage::QuestShareOffer(m) => self.quest_share_offer(m),
+            AnyMessage::QuestShareResult(m) => self.quest_share_result(m),
             AnyMessage::ContractGoodQualityChanged(m) => self.contract_good_quality_changed(m),
             AnyMessage::QuestState(m) => {
                 self.quest_state_message(m);
@@ -279,7 +318,19 @@ impl Units {
             AnyMessage::MatchExited(_) => self.match_exited(),
             AnyMessage::MatchFinished(_) => self.match_finished(),
             AnyMessage::PvpDeathmatchPoolUpdate(m) => self.deathmatch_pool_update(m),
+            AnyMessage::PvpMatchStateInit(m) => self.pvp_match_state_init(m),
+            AnyMessage::PvpMatchStateUpdate(m) => self.pvp_match_state(m),
+            AnyMessage::PvpMatchFinished(m) => self.pvp_match_finished(m),
+            AnyMessage::PvpMatchTeamInfo(m) => self.pvp_match_team_info(m),
+            AnyMessage::MatchingPvpInactivityAlert(m) => self.pvp_inactivity_alert(m),
+            AnyMessage::PvpKillNotification(m) => self.pvp_kill(m),
             AnyMessage::MatchLeft(_) => self.match_left(),
+            // Inline at 0x1403f12bf.
+            AnyMessage::MatchingRatedPvpState(m) => self.matching.borrow_mut().unknown_1b0 = m.enabled,
+            AnyMessage::MatchingEligibilityUpdate(m) => self.eligibility_update(m),
+            AnyMessage::RoleCheckStarted(m) => self.role_check_started(m),
+            AnyMessage::MatchRoleCheckMemberNotice(m) => self.role_check_notice(m),
+            AnyMessage::MatchingAverageWaitTimeUpdate(m) => self.average_wait_update(m),
             AnyMessage::QueueState(m) => self.queue_state(m),
             AnyMessage::CharacterFlagsUpdate(m) => self.character_flags_update(m),
             AnyMessage::BindPointSet(m) => self.bind_point.set(u32::from(m.bind_point_id)),
@@ -296,9 +347,10 @@ impl Units {
             AnyMessage::MatchLookingForReplacements(_) => self.looking_for_replacements(),
             AnyMessage::MatchStoppedLookingForReplacements(_) => self.stopped_looking_for_replacements(),
             AnyMessage::MatchVoteKickBegin(m) => self.vote_kick_begin(m),
-            AnyMessage::MatchVoteKickCanceled(_)
-            | AnyMessage::MatchVoteKickFailed(_)
-            | AnyMessage::MatchVoteKickSucceeded(_) => self.vote_kick_end(),
+            AnyMessage::MatchVoteKickCanceled(_) => self.vote_kick_end(0x60350),
+            AnyMessage::MatchVoteKickFailed(_) => self.vote_kick_end(0x6034f),
+            AnyMessage::MatchVoteKickSucceeded(_) => self.vote_kick_end(0x60351),
+            AnyMessage::MatchVoteKickResult(m) => self.vote_kick_result(m),
             AnyMessage::WarplotBattleStateUpdate(m) => self.warplot_battle_state(m),
             AnyMessage::MatchingPenaltyUpdate(m) => self.matching_penalty_update(m),
             AnyMessage::GroupMemberMatchPenalties(m) => self.group_member_match_penalties(m),
@@ -310,14 +362,19 @@ impl Units {
             AnyMessage::PublicEventObjectiveSecondaryUpdate(m) => self.public_event_objective_notification(m),
             AnyMessage::PublicEventObjectiveStartNotify(m) => self.public_event_objective_start(m),
             AnyMessage::PublicEventLocationUpdate(m) => self.public_event_location(m),
+            AnyMessage::PublicEventObjectiveRegionUpdate(m) => self.public_event_region(m),
             AnyMessage::PublicEventSelfStatsUpdate(m) => self.public_event_stats(m),
             AnyMessage::PublicEventSingleStatUpdate(m) => self.public_event_stat(m),
             AnyMessage::PublicEventAuxValueUpdate(m) => self.public_event_team_size(m),
             AnyMessage::PublicEventTimerUpdate(m) => self.public_event_timer(m),
+            AnyMessage::PublicEventLiveStatsUpdate(m) => self.public_event_live_stats(m),
             AnyMessage::PublicEventTeamChange(m) => self.public_event_team(m),
             AnyMessage::PublicEventUnitSnapshot(m) => self.public_event_unit(m),
             AnyMessage::PublicEventUnitDelta(m) => self.public_event_unit_delta(m),
             AnyMessage::ActivePublicEventState(m) => self.active_public_event_state(m),
+            AnyMessage::ServerLuaEvent(m) => self.server_lua_event(m),
+            AnyMessage::PublicEventBombDropped(m) => self.public_event_bomb_dropped(m),
+            AnyMessage::PublicEventBombStatus(m) => self.public_event_bomb_status(m),
             AnyMessage::PublicEventVoteStart(m) => self.public_event_vote_start(m),
             AnyMessage::PublicEventVoteSync(m) => self.public_event_vote_sync(m),
             AnyMessage::PublicEventVoteTallied(m) => self.public_event_vote_tallied(m),
@@ -337,6 +394,13 @@ impl Units {
             AnyMessage::GroupJoinRequested(m) => self.group_join_requested(m),
             AnyMessage::GroupReferral(m) => self.group_referral(m),
             AnyMessage::GroupRequestResult(m) => self.group_request_result(m),
+            AnyMessage::GroupMemberFlagsChanged(m) => self.group_member_flags_changed(m),
+            AnyMessage::GroupMemberPositions(m) => self.group_member_positions(m),
+            AnyMessage::GroupTargetMarkerList(m) => self.group_target_marker_list(m),
+            AnyMessage::GroupMemberOrder(m) => self.group_member_order(m),
+            AnyMessage::GroupMentorChanged(m) => self.group_mentor_changed(m),
+            AnyMessage::GroupMentorLeftArea(m) => self.group_mentor_left_area(m),
+            AnyMessage::RaidInfoResponse(m) => self.raid_info(m),
             AnyMessage::GroupMemberStats(m) => self.group_member_stats(m),
             AnyMessage::GroupMemberPlace(m) => self.group_member_place(m),
             AnyMessage::GroupMemberPrimeLevels(m) => self.group_member_prime_levels(m),
@@ -349,21 +413,77 @@ impl Units {
             AnyMessage::StanceChanged(m) => self.stance_changed(m.stance_index),
             AnyMessage::PendingWorldRemovalWarning(m) => self.pending_world_removal(m),
             AnyMessage::InstanceSettingsDialog(m) => self.instance_settings_dialog(m),
+            // Inline at 0x1403ef850 and 0x1403ef82c; neither reads the message's portal. The second's false tells the
+            // window not to answer with 0x00D2.
+            AnyMessage::ShowInstanceRestrictedDialog(_) => self.fire("ShowInstanceRestrictedDialog", Vec::new()),
+            AnyMessage::HideInstanceGameModeDialog(_) => {
+                self.fire("HideInstanceGameModeDialog", vec![EventArg::Bool(false)])
+            }
             AnyMessage::OwnedCommodityOrders(m) => self.owned_commodity_orders(&m.orders),
+            // FUN_140402ec0: with the System channel.
+            AnyMessage::AccountSupportTicketResult(m) => {
+                self.fire("AccountSupportTicketResult", vec![EventArg::ChatChannel(2, 0), EventArg::Bool(m.success)]);
+            }
+            AnyMessage::CREDDExchangeInfoResults(m) => self.credd_info(m),
+            AnyMessage::CREDDOperationHistoryResults(m) => self.credd_history(m),
+            AnyMessage::CommodityInfoResults(m) => self.commodity_info(m),
+            AnyMessage::PostCommodityOrderResult(m) => self.commodity_order_posted(m),
+            AnyMessage::CommodityOrderFilledPartial(m) => self.commodity_order_filled(m),
+            AnyMessage::CommodityOrderRemoved(m) => self.commodity_order_removed(m),
+            AnyMessage::OwnedItemAuctions(_)
+            | AnyMessage::ItemAuctionSearchResults(_)
+            | AnyMessage::ItemAuctionBidPosted(_)
+            | AnyMessage::ItemAuctionExpired(_)
+            | AnyMessage::ItemAuctionOutbid(_)
+            | AnyMessage::ItemAuctionWon(_)
+            | AnyMessage::ItemAuctionBidResult(_)
+            | AnyMessage::ItemAuctionCancelResult(_)
+            | AnyMessage::PostItemAuctionResult(_) => {
+                self.apply_item_auction(msg);
+            }
             AnyMessage::ReputationChange(m) => self.reputation_change(m),
             AnyMessage::InstanceResetSingleResult(m) => self.instance_reset_result(m.succeeded),
             AnyMessage::InstanceResetError(_) => self.instance_reset_result(false),
             AnyMessage::CancelPendingWorldRemoval0687(_) | AnyMessage::CancelPendingWorldRemoval0688(_) => {
                 self.cancel_world_removal()
             }
+            other if self.apply_name_lookup(other) => {}
+            other if self.apply_map_overlay(other) => {}
+            other if self.apply_who(other) => {}
+            other if self.apply_speech(other) => {}
             other if self.apply_chat(other) => {}
             other if self.apply_account_inventory(other, true) => {}
             other if self.apply_entitlement(other, true) => {}
             other if self.apply_unlocks(other) => {}
             other if self.apply_spell_threshold(other) => {}
-            other => return self.apply_spell(other),
+            other => {
+                let taken = self.apply_spell(other);
+                if taken {
+                    self.note_worn_effects();
+                }
+                return taken;
+            }
         }
         true
+    }
+
+    /// What a player shows and is: 0x0933 its displays, 0x0931 its face's bones and 0x0905 (`FUN_1403dbb70`) its race, sex and
+    /// displays. The drawing side reads the messages itself.
+    fn player_looks(&self, msg: &AnyMessage) {
+        let player = |id: u32, f: &dyn Fn(&mut UnitState)| {
+            self.update(id, |u| if u.kind == PLAYER_UNIT_KIND { f(u) });
+        };
+        match msg {
+            AnyMessage::UnitItemVisuals(m) => player(m.unit_id, &|u| {
+                u.displays.extend(m.visuals.iter().map(|v| (u32::from(v.value_0), u32::from(v.value_1))));
+            }),
+            AnyMessage::UnitIdListUpdate(m) => player(m.unit_id, &|u| u.face_bones = m.bones.clone()),
+            AnyMessage::UnitModelUpdate(m) => player(m.unit_id, &|u| {
+                (u.race, u.sex) = (m.race_id.into(), m.gender.into());
+                u.displays = m.visuals.iter().map(|v| (v.unknown_0 as u32, v.unknown_4 as u32)).collect();
+            }),
+            _ => {}
+        }
     }
 
     /// 0x0262 (`FUN_1403d9760` -> `FUN_140456960`): the server's stats first (`FUN_140458140`), then the unit's
@@ -400,13 +520,16 @@ impl Units {
         u.checklist_index = checklist_index(&m.kind_body_08);
         // `0x14045787b`: `unit + 0x360c`.
         u.minimap_marker = m.field_114.into();
+        if u.kind == PLAYER_UNIT_KIND {
+            u.displays = m.entries_b8.iter().map(|v| (v.value_0.into(), v.value_1.into())).collect();
+        }
         register_stats(&mut u, m);
         // 0x140457bc5: no health at the spawn is a corpse. `0x140457ca2`: so it looks with the flag, too.
         let no_health = u.health == 0;
         set_dead(&mut u, no_health);
         let ui_flags = self.creatures.as_ref().and_then(|c| c.ui_flags(u.creature_id)).unwrap_or(0);
         set_ui_flags(&mut u, ui_flags);
-        self.set_identity(&mut u, &m.kind_body_08);
+        self.set_identity(&mut u, m.field_118, &m.kind_body_08);
         u.props = self.base_props(u.creature_id, u.kind, effective_level(u.level, u.scaled_level));
         // FUN_1400961d0 entries, applied by FUN_140466a90 after the base values.
         for p in &m.entries_a8 {
@@ -414,6 +537,11 @@ impl Units {
                 u.props.set(p.property.into(), p.value);
                 u.prop_bases.insert(p.property.into(), p.base);
             }
+        }
+        // 0x140457669: a `Simple` unit goes by its creature's least level, whatever the server said, but has the
+        // properties of the level it said (checked against the real client on 2026-12-29).
+        if u.kind == KIND_SIMPLE {
+            u.level = self.creatures.as_ref().and_then(|c| c.min_level(u.creature_id)).unwrap_or(u.level);
         }
         let known = self.get(m.unit_id).is_some();
         self.leave_cluster(m.unit_id);
@@ -438,16 +566,30 @@ impl Units {
 impl Units {
     /// `FUN_1403d9a60`: sets a stat of 0x0938 / 0x0935 and fires what the client fires for its own player:
     /// `SprintEnergyUpdated` (stat 2) and `DashEnergyUpdated` (stat 9) with the amount and its maximum, and
-    /// `UI_EffectiveLevelChanged` with the scaled level (all in `FUN_140429cb0`), and `PlayerLevelChange`
-    /// ([`Units::level_changed`]).
+    /// `UI_LevelChanged` or `UI_EffectiveLevelChanged` with the level or the scaled one (all in `FUN_140429cb0`), and
+    /// `PlayerLevelChange` ([`Units::level_changed`]). Either level tells `UnitLevelChanged(unit)` of any unit
+    /// (`FUN_14045ffd0`, `FUN_140460070`), the player's own after a `StanceChanged`.
     fn stat_changed(&self, id: u32, s: u8, int: u32, float: f32) {
         let mut old_level = 0;
         let known = self.update(id, |u| {
             old_level = u.level;
             set_stat(u, s, int, float);
         });
-        if !known || Some(id) != self.player() {
+        if !known {
             return;
+        }
+        let is_level = matches!(s, stat::LEVEL | stat::SCALED_LEVEL);
+        if Some(id) != self.player() {
+            if is_level {
+                self.fire("UnitLevelChanged", vec![EventArg::Unit(id)]);
+            }
+            return;
+        }
+        if s == stat::LEVEL && self.player_mechanic().is_some() {
+            self.fire("StanceChanged", Vec::new());
+        }
+        if is_level {
+            self.fire("UnitLevelChanged", vec![EventArg::Unit(id)]);
         }
         let energy = |i: usize| {
             let (now, max) =
@@ -458,7 +600,10 @@ impl Units {
             2 => self.fire("SprintEnergyUpdated", energy(0)),
             9 => self.fire("DashEnergyUpdated", energy(7)),
             stat::SCALED_LEVEL => self.fire("UI_EffectiveLevelChanged", vec![EventArg::Int(int.into())]),
-            stat::LEVEL => self.level_changed(old_level, int),
+            stat::LEVEL => {
+                self.fire("UI_LevelChanged", vec![EventArg::Int(int.into())]);
+                self.level_changed(old_level, int);
+            }
             // `FUN_140466490`: the server says how much is left, and the client's own most is 100 (vtable `+0x60`).
             stat::BREATH => self.fire("BreathChanged", vec![EventArg::Int(float as i64), EventArg::Float(100.0)]),
             _ => {}
@@ -580,8 +725,9 @@ fn register_stats(u: &mut UnitState, m: &RegisterWorldUnit) {
             stat::ABSORPTION => u.absorption = int,
             s @ 23..=25 => u.resources[usize::from(s - 15)] = float,
             stat::SHEATHED => u.told_sheathed(int != 0),
-            // 13 (current posture only), 14 (a timer), 19 (`unit + 0x44`): not kept.
-            13 | 14 | 19 => {}
+            stat::BREATH => u.breath = Some(float),
+            // 13 (current posture only), 14 (a timer): not kept.
+            13 | 14 => {}
             s => log::debug!("RegisterWorldUnit {}: stat {s} not handled by the client", m.unit_id),
         }
     }
@@ -611,7 +757,9 @@ fn set_stat(u: &mut UnitState, s: u8, int: u32, float: f32) {
         stat::HEALING_ABSORPTION => u.healing_absorption = int,
         // FUN_140470650(unit, value, 0).
         stat::SHEATHED => u.told_sheathed(int != 0),
-        // 17 (`unit + 0x138`), 19 (breath, vtable + 0x68) and the rest: not kept.
+        // vtable + 0x68 (`unit + 0x44`).
+        stat::BREATH => u.breath = Some(float),
+        // 17 (`unit + 0x138`) and the rest: not kept.
         _ => {}
     }
 }

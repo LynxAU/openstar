@@ -488,6 +488,11 @@ impl Units {
         self.close_dialog();
     }
 
+    /// `Quest2.localizedTextIdGiverTextUnknown`, 0 for none.
+    pub(crate) fn giver_text(&self, quest: u32) -> u32 {
+        self.dialog_data.quests.get(&quest).map_or(0, |q| q.vo_texts[0])
+    }
+
     /// A `LocalizedText`'s text, "" for none.
     pub(crate) fn dialog_text(&self, id: u32) -> String {
         if id == 0 {
@@ -1032,18 +1037,38 @@ impl Units {
         }
     }
 
+    /// `GenericFloater` over the player with the text `id`.
+    pub(crate) fn show_floater_text(&self, id: u32) {
+        if let Some(p) = self.player() {
+            self.fire("GenericFloater", vec![self.unit_arg(p), EventArg::Str(self.dialog_text(id))]);
+        }
+    }
+
+    /// The floater that says why [`Units::quest_accept_check`] refused a quest with `code`.
+    pub(crate) fn show_quest_refusal(&self, code: u32) {
+        self.show_floater_text(match code {
+            3 => TEXT_REFUSE_LEVEL,
+            0xf => TEXT_REFUSE_CAP,
+            _ => TEXT_REFUSE,
+        });
+    }
+
+    /// Asks the server for a quest that no item gives: 0x0365 for a Botched one, else 0x035B.
+    pub(crate) fn request_quest(&self, quest: u32) {
+        let quest_id = quest as u16;
+        self.push_request(if self.quest_state(quest) == 4 {
+            ClientRequest::QuestRetry(QuestRetry { quest_id })
+        } else {
+            let giver_item = ItemLocation { location: 300, slot: 0xFFFF_FFFF };
+            ClientRequest::QuestAccept(QuestAccept { giver_item, quest_id })
+        });
+    }
+
     /// `FUN_140556b20(quest)`: accepts the quest, or refuses with a floater.
     fn dialog_accept(&self, quest: u32) {
         let code = self.quest_accept_check(quest, !0);
         if code != 0 {
-            let text = match code {
-                3 => TEXT_REFUSE_LEVEL,
-                0xf => TEXT_REFUSE_CAP,
-                _ => TEXT_REFUSE,
-            };
-            if let Some(p) = self.player() {
-                self.fire("GenericFloater", vec![self.unit_arg(p), EventArg::Str(self.dialog_text(text))]);
-            }
+            self.show_quest_refusal(code);
             return;
         }
         {
@@ -1052,12 +1077,7 @@ impl Units {
                 d.quest_filter = 0;
             }
         }
-        if self.quest_state(quest) == 4 {
-            self.push_request(ClientRequest::QuestRetry(QuestRetry { quest_id: quest as u16 }));
-        } else {
-            let giver_item = ItemLocation { location: 300, slot: 0xFFFF_FFFF };
-            self.push_request(ClientRequest::QuestAccept(QuestAccept { giver_item, quest_id: quest as u16 }));
-        }
+        self.request_quest(quest);
         self.set_quest_npc_text(quest, 1, 0);
         self.play_context_sound(SOUND_ACCEPT);
     }
@@ -1162,17 +1182,18 @@ impl Units {
         self.dialog.borrow().lists_quest(quest, QUEST_TYPES)
     }
 
-    /// `GetNPCText([quest])`: the NPC text formatted for the quest and its VO, `None` without one.
-    pub fn dialog_npc_text(&self, quest: u32) -> Option<(String, u32)> {
+    /// `GetNPCText(quest)`: the NPC text formatted for the quest and its VO, "" and 0 without one: a text the client does
+    /// not have reads as an empty one (`FUN_14034bdd0`).
+    pub fn dialog_npc_text(&self, quest: u32) -> (String, u32) {
         let (text, vo_text) = {
             let d = self.dialog.borrow();
             (d.npc_text, d.vo_text)
         };
         if text == 0 {
-            return None;
+            return Default::default();
         }
         // FUN_1406132e0: the VO of `+0x3c`.
-        Some((self.format_dialog_text(text, quest), self.text_vo(vo_text)))
+        (self.format_dialog_text(text, quest), self.text_vo(vo_text))
     }
 }
 
@@ -1328,19 +1349,22 @@ impl ApiModule for DialogSysLib {
                 Ok(MultiValue::from_vec(vec![v]))
             })?,
         )?;
-        // FUN_14050f8f0: `GetNPCText([idQuest])`, a `CommDialog` of the NPC text formatted for the quest, nil
-        // without one.
+        // FUN_14050f8f0: `GetNPCText(idQuest)`, a `CommDialog` of the NPC text formatted for the quest, one without a text
+        // when there is none.
         t.set(
             "GetNPCText",
             lua.create_function(|lua, v: Value| {
-                let text = units(lua).and_then(|u| u.dialog_npc_text(int_arg(&v)));
-                Ok(text.map(|(text, vo)| LuaCommDialog { text, vo }))
+                let quest = crate::chat::check_integer(&v, 1, "GetNPCText")? as u32;
+                Ok(units(lua).map(|u| u.dialog_npc_text(quest)).map(|(text, vo)| LuaCommDialog { text, vo }))
             })?,
         )?;
         // FUN_14050fa10: the response text, nil before the client first allocates it.
         t.set(
             "GetResponseText",
-            lua.create_function(|lua, ()| Ok(units(lua).and_then(|u| u.dialog.borrow().response_text.clone())))?,
+            lua.create_function(|lua, ()| {
+                // "" with no dialog (checked against the real client on 2026-12-29).
+                Ok(units(lua).and_then(|u| u.dialog.borrow().response_text.clone()).unwrap_or_default())
+            })?,
         )?;
         // FUN_14050fa60: with an NPC the client has, bit 9 of its flags (`unit + 0x28`); otherwise nothing.
         // **PROVISIONAL**: that flag is not kept on the units yet, so it reads false.

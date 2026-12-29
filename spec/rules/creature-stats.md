@@ -42,7 +42,7 @@ If the server's creature stat calculation diverges from `FUN_1404585c0` without 
 - If `CCreatureDef == NULL` (e.g., `Player` `unit_kind == 20`, `Ghost` `unit_kind == 23` passing `creature2Id = 0`) **or** `unit_kind == 24` (`0x18`, `"Pet"`), `FUN_1404584b0` initializes `fBase = fValue = UnitProperty2[propId].defaultValue` (`1.0` on `prop[0..4, 7, 40]`, `0.0` on `prop[35, 36]`) `[code][table]`.
 - For all other `Creature2`-backed units (`NonPlayer` `0`, `Vehicle` `3`, `Esper Pet` `25`, etc.), `FUN_1404584b0` calls `FUN_1404585c0(unit, creatureDef, propId)` (`0x1404585c0..0x1404586d6`) to compute baseline `fBase` (`unit + 0x5c0 + propId * 8`) and initial `fValue` (`unit + 0x5c4 + propId * 8`) `[code]`.
 
-**When it runs `[code]`**: `FUN_1404584b0`'s only caller is the unit-creation routine `FUN_140456960` (called from the 0x0262 handler `FUN_1403d9760` and from `FUN_14047f770`), right after the 0x0262 stat list (`FUN_140458140`), so the unit's level is already set. Nothing calls it on a later level change. The creature id is the kind body's `creature_record_id` (`param_2[2]`) for every kind that carries one; kinds 15, 20, 22 and 23 pass 0 and get the defaults.
+**When it runs `[code]`**: `FUN_1404584b0`'s only caller is the unit-creation routine `FUN_140456960` (called from the 0x0262 handler `FUN_1403d9760` and from `FUN_14047f770`), right after the 0x0262 stat list (`FUN_140458140`), so the unit's level is already set. Nothing calls it on a later level change. The creature id is the kind body's `creature_record_id` (`param_2[2]`) for every kind that carries one; kinds 15, 20, 22 and 23 pass 0 and get the defaults. A `Simple` unit (kind 10) has its level (`unit + 0x38`) replaced by its creature's `minLevel` after this (`0x140457669`), so its Armor is of the level the server sent and its power softcap and mitigation curve are of the least level (the order is inferred from the values the client gives): an Illium Janitor (`53870`, `minLevel` 12) sent as level 32 has a softcap of 940 (`12 × 70 + 100`) and mitigations at the 75% cap (checked against the real client on 2026-12-29).
 
 For a creature referencing `Creature2.tbl` row `C` at effective level $L$ (`unit + 0x3c`, the scaled level, when non-zero, else `unit + 0x38`), `FUN_1404585c0` resolves `propId` in strict precedence order. **$L$ is not clamped `[code]`**: `FUN_1401f9c20(L)` is a plain row lookup, and when `CreatureLevel` has no row for $L$ (level 0, or past the table) the property keeps `UnitProperty2.defaultValue` with no multipliers. A `propId` with no `UnitProperty2` row is 0.
 
@@ -134,6 +134,11 @@ Row `101` of `CreatureLevel.tbl` supplies `prop[100 + col]`:
 ## 3. Difficulty, Archetype, Tier, and Resist Multipliers `[table][lua]`
 
 ### 3.1 `Creature2Difficulty.tbl` (24 Rows: Solo, 5-Player, 20-Player) `[table][lua]`
+
+**A cluster's difficulty** (`FUN_140625e00`, `Unit:GetDifficulty` `FUN_140654f40` and `GetClusterInformation().eDifficulty`) `[code]`:
+the sum of `clusterContributionValueDifficulty` over its units (the difficulty row's at `unit + 0x100`, else the creature record's
+`+0x30`), as 0 up to `0.6`, 1 up to `1.3`, 2 up to `1.75`, 3 up to `2.5`, 4 up to `10`, 5 up to `20`, 6 up to `40`, then 7. Worked out
+again when a unit joins or leaves; 0 for a unit without a cluster.
 
 `Creature2Difficulty.tbl` controls both target-frame classification (`rankValue` at `+0x10`, `groupValue` at `+0x14`, `clusterContributionValueDifficulty` at `+0x0c`) and per-property stat multipliers (`+0x18` onward):
 

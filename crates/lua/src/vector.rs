@@ -7,7 +7,7 @@
 //! **PROVISIONAL**: the client's vectors are userdata; the remaining
 //! interpolation functions are not provided yet.
 
-use mlua::{Lua, Table};
+use mlua::{Function, Lua, Table, Value};
 
 use crate::ApiModule;
 
@@ -67,6 +67,11 @@ impl ApiModule for Vector3Lib {
     fn build(&self, lua: &Lua) -> mlua::Result<Table> {
         lua.load(SOURCE).set_name("=Vector3").eval()
     }
+}
+
+/// A `Vector3` of the global library.
+pub(crate) fn new_vector3(lua: &Lua, [x, y, z]: [f32; 3]) -> mlua::Result<Value> {
+    lua.globals().get::<Table>("Vector3")?.get::<Function>("New")?.call((x, y, z))
 }
 
 #[cfg(test)]

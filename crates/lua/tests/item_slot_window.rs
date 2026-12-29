@@ -246,3 +246,22 @@ fn an_item_dropped_on_nothing_stays_on_the_mouse() {
     assert!(s.tree.borrow().drag().is_none());
     assert!(s.units.drain_requests().is_empty());
 }
+
+#[test]
+fn a_bag_item_is_equipped_by_its_slot() {
+    let s = Setup::new();
+    s.add(20, 1, 3);
+    let ask = |s: &Setup, e: &str| format!("{:?}", s.rt.eval("t", &format!("local G = require 'GameLib' return {e}")).unwrap());
+    // Four asks and no move; an empty slot and one there is not are invalid.
+    assert_eq!(
+        ask(&s, "G.CanEquipBagItem(4), G.CanEquipBagItem(3), G.CanEquipBagItem(0), G.CanEquipBagItem(99)"),
+        "MultiValue([Integer(0), Integer(5), Integer(5), Integer(5)])"
+    );
+    assert!(s.units.drain_requests().is_empty());
+    assert_eq!(ask(&s, "G.EquipBagItem(4)"), "MultiValue([Integer(0)])");
+    let sent = s.units.drain_requests();
+    let to = ItemLocation { location: 0, slot: 2 };
+    assert!(matches!(&sent[..], [ClientRequest::ItemMove(ItemMoveRequest { destination, .. })] if *destination == to), "{sent:?}");
+    // No gadget worn: a spell all the same, of no spell.
+    assert_eq!(ask(&s, "type(G.GetGadgetAbility()), G.GetGadgetAbility():GetName()"), "MultiValue([String(\"userdata\"), Nil])");
+}

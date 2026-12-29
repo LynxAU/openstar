@@ -6,11 +6,12 @@ use std::rc::Rc;
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
     AccountTier, AnyMessage, RegisterUnitCreature, RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit,
+    UnitModelUpdate,
 };
 use openstar_lua::{LuaRuntime, LuaUnit, UnitState, Units, UNKNOWN_NAME_TEXT};
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
-    let names = HashMap::from([(100, "Bloodwing Swooper".to_string()), (101, String::new())]);
+    let names = HashMap::from([(100, "Bloodwing Swooper".to_string()), (101, String::new()), (102, "Bench{p:Benches}".to_string())]);
     let texts = HashMap::from([(UNKNOWN_NAME_TEXT, "Unknown".to_string())]);
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_creature_names(names).with_ui_texts(texts));
     let mut rt = LuaRuntime::new().unwrap();
@@ -58,6 +59,24 @@ fn a_player_is_who_its_body_says() {
     assert_eq!(units.get(0x10).unwrap().title, 42);
 }
 
+/// 0x0905 (`FUN_1403dbb70`) makes a player another race and sex, for the scripts too. PROVISIONAL: another unit keeps its own
+/// here, though the client sets those of any unit.
+#[test]
+fn a_new_model_has_its_own_race_and_sex() {
+    let (rt, units) = runtime();
+    let body = RegisterUnitKind20 { name_18: "Tessa".into(), race: 3, class: 7, sex: 1, ..Default::default() };
+    register(&units, 0x10, RegisterUnitKindBody::PlayerCandidate(body));
+    register(&units, 0x20, creature(100));
+    let who = |id| identity(&rt, id)[1..4].to_vec();
+    let swooper = who(0x20);
+    for unit_id in [0x10, 0x20] {
+        let m = UnitModelUpdate { unit_id, race_id: 16, gender: 0, ..Default::default() };
+        assert!(units.apply(&AnyMessage::UnitModelUpdate(m)));
+    }
+    assert_eq!(who(0x10), ["Integer(16)", "Integer(7)", "Integer(0)"], "the class stays");
+    assert_eq!(who(0x20), swooper);
+}
+
 #[test]
 fn a_premium_tier_of_255_is_stored_as_0_and_account_tier_updates_the_player() {
     let (rt, units) = runtime();
@@ -73,16 +92,19 @@ fn a_premium_tier_of_255_is_stored_as_0_and_account_tier_updates_the_player() {
 fn a_creature_takes_its_creature2_name() {
     let (rt, units) = runtime();
     register(&units, 0x20, creature(100));
-    // No display info is resolved: race 0, sex 2, class 0 (module docs).
+    // No display info is resolved: race 0, sex 2; and a creature has no class.
     assert_eq!(
         identity(&rt, 0x20),
-        ["String(\"Bloodwing Swooper\")", "Integer(0)", "Integer(0)", "Integer(2)", "String(\"NonPlayer\")", "Integer(0)"]
+        ["String(\"Bloodwing Swooper\")", "Integer(0)", "Integer(23)", "Integer(2)", "String(\"NonPlayer\")", "Integer(0)"]
     );
     // A row with no name is "Unknown"; a creature the tables do not have keeps no name.
     register(&units, 0x21, creature(101));
     register(&units, 0x22, creature(999));
     assert_eq!(identity(&rt, 0x21)[0], "String(\"Unknown\")");
     assert_eq!(identity(&rt, 0x22)[..2], ["String(\"\")", "Integer(1)"]);
+    // The plural of a name is not part of it.
+    register(&units, 0x23, creature(102));
+    assert_eq!(identity(&rt, 0x23)[0], "String(\"Bench\")");
 }
 
 #[test]
@@ -90,8 +112,8 @@ fn creature_get_name_reads_the_row_without_a_unit() {
     let (rt, _) = runtime();
     openstar_lua::ingame::install_ingame_globals(rt.lua()).unwrap();
     assert_eq!(
-        eval(&rt, "return Creature_GetName(100), Creature_GetName('100'), Creature_GetName(101)"),
-        ["String(\"Bloodwing Swooper\")", "String(\"Bloodwing Swooper\")", "String(\"\")"]
+        eval(&rt, "return Creature_GetName(100), Creature_GetName('100'), Creature_GetName(101), Creature_GetName(102)"),
+        ["String(\"Bloodwing Swooper\")", "String(\"Bloodwing Swooper\")", "String(\"\")", "String(\"Bench\")"]
     );
     // An unknown row, 0 and a non-number return no values.
     assert_eq!(

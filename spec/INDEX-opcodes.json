@@ -1,24 +1,25 @@
 {
   "summary": {
-    "generated_at": "2026-12-22",
+    "generated_at": "2026-12-29",
     "total_opcodes": 1135,
     "registry_opcodes": 1132,
-    "reversed_total": 970,
-    "reversed_pct": 85.5,
+    "reversed_total": 993,
+    "reversed_pct": 87.5,
     "status_counts": {
-      "unreversed": 165,
-      "derived": 705,
-      "verified": 260,
+      "unreversed": 142,
+      "derived": 707,
+      "verified": 265,
       "partial": 1,
-      "complete": 4
+      "complete": 4,
+      "rig-verified": 16
     },
-    "zero_unknown_fields": 873,
-    "with_unknown_fields": 97,
-    "unreversed_total": 165,
-    "unreversed_with_world_or_lua_leads": 70,
-    "unreversed_other": 95,
+    "zero_unknown_fields": 892,
+    "with_unknown_fields": 101,
+    "unreversed_total": 142,
+    "unreversed_with_world_or_lua_leads": 51,
+    "unreversed_other": 91,
     "topic_docs_count": 20,
-    "rules_docs_count": 61,
+    "rules_docs_count": 95,
     "lua_bindings": {
       "total_bindings": 3492,
       "distinct_names": 2898,
@@ -330,10 +331,10 @@
     {
       "opcode": 114,
       "opcode_hex": "0x0072",
-      "spec_name": "",
+      "spec_name": "PrimalMatrixSave",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 24,
       "size_fn": "FUN_14008bdf0",
@@ -344,9 +345,9 @@
         "FUN_140523a60"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0072-PrimalMatrixSave.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_14008be20, size=FUN_14008bdf0; caller FUN_140523a60"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 115,
@@ -1211,10 +1212,10 @@
     {
       "opcode": 194,
       "opcode_hex": "0x00C2",
-      "spec_name": "",
+      "spec_name": "CastServiceTokenSpell",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 8,
       "size_fn": "FUN_140089560",
@@ -1225,9 +1226,9 @@
         "FUN_1403994f0"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x00C2-CastServiceTokenSpell.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140089570, size=FUN_140089560; caller FUN_1403994f0"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 195,
@@ -4044,10 +4045,10 @@
     {
       "opcode": 336,
       "opcode_hex": "0x0150",
-      "spec_name": "",
+      "spec_name": "ResetAttributePoints",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 1,
       "size_fn": "FUN_140001b70",
@@ -4060,9 +4061,9 @@
       "lua_bindings": [
         "ResetAttributePoints(0)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x0150-ResetAttributePoints.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140001ba0, size=FUN_140001b70; caller FUN_1406fed20 (Lua: ResetAttributePoints(0))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 337,
@@ -7009,7 +7010,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0210-CinematicTimelineReady.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 529,
@@ -7030,7 +7031,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0211-CinematicMessage0211.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 530,
@@ -7051,7 +7052,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0212-CinematicMessage0212.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 531,
@@ -7072,7 +7073,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0213-CinematicAttach.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 532,
@@ -7114,7 +7115,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0215-CinematicCameraSpline.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 534,
@@ -7135,7 +7136,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0216-CinematicMessage0216.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 535,
@@ -7177,7 +7178,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0218-CinematicTransition.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 537,
@@ -7345,7 +7346,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0220-CinematicActorVisibility.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 545,
@@ -7387,7 +7388,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0222-CinematicMessage0222.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 547,
@@ -7450,7 +7451,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0225-CinematicVisualEffectEnd.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 550,
@@ -7513,7 +7514,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0228-CinematicActor.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 553,
@@ -7555,7 +7556,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x022A-CinematicText.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 555,
@@ -7576,7 +7577,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x022B-CinematicMessage022B.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 556,
@@ -7643,7 +7644,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x022E-CinematicMessage022E.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 559,
@@ -7685,7 +7686,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0230-CinematicMessage0230.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 561,
@@ -7727,7 +7728,7 @@
       "lua_bindings": [],
       "spec_file": "protocol/0x0232-CinematicNotify.md",
       "topic_docs": [],
-      "provenance_next_step": "Verify against a real-client capture"
+      "provenance_next_step": ""
     },
     {
       "opcode": 563,
@@ -8538,21 +8539,23 @@
     {
       "opcode": 613,
       "opcode_hex": "0x0265",
-      "spec_name": "",
+      "spec_name": "PostCREDDBuyOrder",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 16,
       "size_fn": "FUN_140082c00",
       "write_fn": "FUN_140082c10",
       "read_fn": "",
       "world_handlers": [],
-      "world_senders": [],
+      "world_senders": [
+        "FUN_1405194b0"
+      ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0265-PostCREDDBuyOrder.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140082c10, size=FUN_140082c00"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 615,
@@ -8605,10 +8608,10 @@
     {
       "opcode": 618,
       "opcode_hex": "0x026A",
-      "spec_name": "",
+      "spec_name": "CREDDExchangeInfoResults",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 80,
       "size_fn": "",
@@ -8619,18 +8622,18 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x026A-CREDDExchangeInfoResults.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile read=FUN_14009ff80; inspect handler FUN_14042b9a0"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 619,
       "opcode_hex": "0x026B",
-      "spec_name": "",
+      "spec_name": "PostCREDDSellOrder",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-29",
+      "unknown_fields": 2,
       "struct_size": 32,
       "size_fn": "FUN_14009fb40",
       "write_fn": "FUN_14009fb50",
@@ -8640,9 +8643,9 @@
         "FUN_1405194b0"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x026B-PostCREDDSellOrder.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_14009fb50, size=FUN_14009fb40; caller FUN_1405194b0"
+      "provenance_next_step": "Resolve 2 unproven/unknown field(s)"
     },
     {
       "opcode": 829,
@@ -11700,10 +11703,10 @@
     {
       "opcode": 1073,
       "opcode_hex": "0x0431",
-      "spec_name": "",
+      "spec_name": "GroupTargetMarkerList",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 24,
       "size_fn": "",
@@ -11714,11 +11717,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0431-GroupTargetMarkerList.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140084740; inspect handler FUN_140607310"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1074,
@@ -11800,11 +11803,11 @@
     {
       "opcode": 1080,
       "opcode_hex": "0x0438",
-      "spec_name": "",
+      "spec_name": "GroupMemberOrder",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-28",
+      "unknown_fields": 2,
       "struct_size": 40,
       "size_fn": "",
       "write_fn": "",
@@ -11814,11 +11817,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0438-GroupMemberOrder.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140083990; inspect handler FUN_140602ed0"
+      "provenance_next_step": "Resolve 2 unproven/unknown field(s) via FUN_140602ed0"
     },
     {
       "opcode": 1081,
@@ -11848,10 +11851,10 @@
     {
       "opcode": 1082,
       "opcode_hex": "0x043A",
-      "spec_name": "",
+      "spec_name": "GroupMentorLeftArea",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 8,
       "size_fn": "",
@@ -11862,18 +11865,18 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x043A-GroupMentorLeftArea.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_14007c340; inspect handler FUN_1403cc420"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1083,
       "opcode_hex": "0x043B",
-      "spec_name": "",
+      "spec_name": "GroupCancelMentoring",
       "direction": "C2S",
-      "spec_status": "unreversed",
+      "spec_status": "derived",
       "date": "",
       "unknown_fields": 0,
       "struct_size": 8,
@@ -11887,18 +11890,18 @@
       "lua_bindings": [
         "CancelMentoring(1)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x043B-GroupCancelMentoring.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile write=FUN_14007d840, size=FUN_14007d830; caller FUN_140605210 (Lua: CancelMentoring(1))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1086,
       "opcode_hex": "0x043E",
-      "spec_name": "",
+      "spec_name": "GroupAcceptMentoring",
       "direction": "C2S",
-      "spec_status": "unreversed",
+      "spec_status": "derived",
       "date": "",
       "unknown_fields": 0,
       "struct_size": 24,
@@ -11912,20 +11915,20 @@
       "lua_bindings": [
         "AcceptMentoring(1)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x043E-GroupAcceptMentoring.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile write=FUN_140083320, size=FUN_140083310; caller FUN_1406050e0 (Lua: AcceptMentoring(1))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1089,
       "opcode_hex": "0x0441",
-      "spec_name": "",
+      "spec_name": "GroupMentorChanged",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-28",
+      "unknown_fields": 2,
       "struct_size": 56,
       "size_fn": "",
       "write_fn": "",
@@ -11935,11 +11938,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0441-GroupMentorChanged.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140083c60; inspect handler FUN_140603a60"
+      "provenance_next_step": "Read FUN_140605020"
     },
     {
       "opcode": 1091,
@@ -12164,10 +12167,10 @@
     {
       "opcode": 1113,
       "opcode_hex": "0x0459",
-      "spec_name": "",
+      "spec_name": "MapPingRequest",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 32,
       "size_fn": "FUN_140083180",
@@ -12178,19 +12181,19 @@
         "FUN_1406bfa00"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0459-MapPingRequest.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile write=FUN_140084f80, size=FUN_140083180; caller FUN_1406bfa00"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1114,
       "opcode_hex": "0x045A",
-      "spec_name": "",
+      "spec_name": "ZoneMapPing",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 32,
       "size_fn": "",
@@ -12202,11 +12205,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x045A-ZoneMapPing.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140085060; inspect handler FUN_1403d9500, FUN_1400ea3e0"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1115,
@@ -15967,10 +15970,10 @@
     {
       "opcode": 1436,
       "opcode_hex": "0x059C",
-      "spec_name": "",
+      "spec_name": "RealmNameLookupRequest",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 4,
       "size_fn": "FUN_14007a600",
@@ -15984,19 +15987,19 @@
       "lua_bindings": [
         "RequestRealmName(1)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x059C-RealmNameLookupRequest.md",
       "topic_docs": [
         "protocol/_WORLD-ENTRY.md"
       ],
-      "provenance_next_step": "Decompile write=FUN_14007a610, size=FUN_14007a600; caller FUN_1403f87b0, FUN_1403f8940 (Lua: RequestRealmName(1))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1437,
       "opcode_hex": "0x059D",
-      "spec_name": "",
+      "spec_name": "RealmNameLookupResponse",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 16,
       "size_fn": "",
@@ -16007,9 +16010,9 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x059D-RealmNameLookupResponse.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile read=FUN_14007a6c0; inspect handler FUN_1403f3e60"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1439,
@@ -20399,10 +20402,10 @@
     {
       "opcode": 1903,
       "opcode_hex": "0x076F",
-      "spec_name": "",
+      "spec_name": "GuildRecruitmentSubscribe",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 4,
       "size_fn": "FUN_14007e600",
@@ -20418,9 +20421,9 @@
         "RecruitmentSubscribe(0)",
         "RecruitmentUnsubscribe(0)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x076F-GuildRecruitmentSubscribe.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_14007e610, size=FUN_14007e600; caller FUN_1405847a0, FUN_14075dab0 (Lua: RecruitmentSubscribe(0), RecruitmentUnsubscribe(0))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1904,
@@ -25073,7 +25076,7 @@
     {
       "opcode": 2383,
       "opcode_hex": "0x094F",
-      "spec_name": "SpellCastWithServiceToken",
+      "spec_name": "WarPartyUseBossToken",
       "direction": "C2S",
       "spec_status": "derived",
       "date": "2026-11-18",
@@ -25086,8 +25089,10 @@
       "world_senders": [
         "FUN_1403991b0"
       ],
-      "lua_bindings": [],
-      "spec_file": "protocol/0x094F-SpellCastWithServiceToken.md",
+      "lua_bindings": [
+        "UseBossToken(1)"
+      ],
+      "spec_file": "protocol/0x094F-WarPartyUseBossToken.md",
       "topic_docs": [
         "protocol/_ITEM-USE-ACTION-BARS.md",
         "protocol/_LEVEL-1-20-MISSING.md"
@@ -25666,11 +25671,11 @@
     {
       "opcode": 2424,
       "opcode_hex": "0x0978",
-      "spec_name": "",
+      "spec_name": "CREDDOperationHistoryResults",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-29",
+      "unknown_fields": 2,
       "struct_size": 16,
       "size_fn": "",
       "write_fn": "",
@@ -25678,11 +25683,11 @@
       "world_handlers": [],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0978-CREDDOperationHistoryResults.md",
       "topic_docs": [
         "protocol/_STORE.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_1400a0160"
+      "provenance_next_step": "Resolve 2 unproven/unknown field(s)"
     },
     {
       "opcode": 2425,

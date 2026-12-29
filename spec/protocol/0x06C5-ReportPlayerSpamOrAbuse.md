@@ -26,7 +26,7 @@ Submits an in-game player incident report (chat spam, harassment, cheating, inap
 | 2 | 4 | bits | `report_source` | where the report was made, `CodeEnumReportPlayerSource` 0..12 (`+0x14`, `*(report + 0x4c)`: the field `GetSource` `FUN_14073ecb0` reads, nil above 11) |
 | 3 | str | wstring | `comment` | player-entered report comment or captured chat excerpt (`+0x18`, `FUN_140336040`, `*(report + 0x30)`) |
 | 4 | 64 | u64 | `context_id` | 64-bit context/chat-line/mail identifier (`+0x20`, `FUN_1400a7160`, `*(report + 0x50)`) |
-| 5 | 32 | f32 | `context_timestamp_or_value` | 32-bit float computed from `*(report + 0x58)` via `FUN_1401e83a0` (`+0x28`, written via `FUN_14006bd80`) |
+| 5 | 32 | f32 | `context_timestamp_or_value` | when the report was made (`*(report + 0x58)`) in days from now, so negative, via `FUN_1401e83a0`, which the mail, guild and friend dates are read with too (`+0x28`, written via `FUN_14006bd80`) |
 | 6 | 1 | bool | `permanent_ignore` | also ignore the player (`+0x2c`, `*(report + 0x64) != 0`, set by `SetPermanentIgnore` `FUN_14073f1c0`; written via `FUN_1400a7250`) |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
@@ -35,4 +35,4 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 - Wire layout (`78 + 3 + 4 + wstring + 64 + 32 + 1` = `182` fixed bits + `wstring` in `FUN_14009fce0` / `FUN_14009fd30`, note `0x55 + 0x61 = 0xb6 = 182` bits + `wstring`), one-shot guard in `FUN_14073e640`, and `ReportPlayerComplete` in `FUN_14051c9d0` are `[code]`-proven.
 - Fields 1 and 2 were named the other way round before; `FUN_14073e640` copies `report + 0x48` (reason) into `+0x10` and `report + 0x4c` (source) into `+0x14`, and the source enum's 13 values need the 4 bits. The enum labels are `IncidentReportLib`'s (`CodeEnumReportPlayerReason`, `CodeEnumReportPlayerSource`). `permanent_ignore` is from the report's `SetPermanentIgnore` / `GetPermanentIgnore` (`FUN_14073f1c0` / `FUN_14073f150`).
-- Unproven: the exact meaning of `context_timestamp_or_value`.
+- `ReportPlayerComplete` is fired on every click, also without a report and for one already sent (`FUN_14051c9d0`) `[code]`.

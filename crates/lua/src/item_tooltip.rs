@@ -25,7 +25,7 @@ use openstar_rules::item::{
 
 use crate::buff::LuaSpell;
 use crate::item::{
-    data, def_of, durability, instance_of, item_id_of, item_of, with_def, ItemData, ItemDef,
+    data, def_of, durability, instance_of, item_id_of, item_of, record_of, with_def, ItemData, ItemDef,
     ItemInstance, ItemLevels, LuaItem, RuneLayout, EQUIPPED_LOCATION, SLOT_NAMES,
 };
 use crate::money::{currency_type, Money};
@@ -120,6 +120,8 @@ struct Side {
     data: Rc<ItemData>,
     id: u32,
     instance: Option<ItemInstance>,
+    /// What is set in the item: the instance's, or an inspected item's without one.
+    record: Option<ItemInstance>,
     runes: [u32; 8],
     maker: Option<String>,
     levels: ItemLevels,
@@ -153,12 +155,16 @@ impl Side {
     fn of_item(lua: &Lua, u: &Units, v: &Value, runes: Option<[u32; 8]>, maker: Option<String>) -> Option<Side> {
         let (data, id) = def_of(lua, v)?;
         let instance = instance_of(lua, v);
-        let layout = instance.map_or_else(RuneLayout::default, |i| RuneLayout::unpack(i.rune_layout));
+        let record = record_of(lua, v);
         let def = &data.items[&id];
-        let levels = data.levels(def, &layout, u.formulas());
+        let levels = data.levels_of(def, record.as_ref(), u.formulas());
         let stats = stats_of(u, &data, def, &levels);
-        let runes = runes.or(instance.map(|i| i.runes)).unwrap_or_default();
-        Some(Side { id, instance, runes, maker, levels, stats, data })
+        let runes = runes.or(record.map(|i| i.runes)).unwrap_or_default();
+        let maker = maker.or_else(|| match item_of(v)? {
+            crate::item::LuaItem::Linked(guid) => u.linked_maker(guid),
+            _ => None,
+        });
+        Some(Side { id, instance, record, runes, maker, levels, stats, data })
     }
 
     fn def(&self) -> &ItemDef {
@@ -368,10 +374,18 @@ pub(crate) fn can_sell(def: &ItemDef, i: &ItemInstance) -> bool {
 /// Whether it can be salvaged: not with `flags & 0x100`, and only with a `Salvage` row of its type for its level or a
 /// `SalvageException` row, from the player level of `GameFormula` 0x40a on.
 fn salvagable(u: &Units, d: &ItemData, def: &ItemDef, levels: &ItemLevels) -> bool {
-    let listed = d.salvage.get(&def.item_type).is_some_and(|l| l.iter().any(|&l| l <= levels.level));
-    def.flags & 0x100 == 0
-        && (listed || d.salvage_exceptions.contains_key(&def.id))
-        && u.player_level() >= u.formulas().int(SALVAGE_LEVEL_FORMULA, 0, 0)
+    salvage_listed(d, def, levels.level) && salvage_known(u)
+}
+
+/// The part of [`salvagable`] that is the item's own, at item level `level`.
+pub(crate) fn salvage_listed(d: &ItemData, def: &ItemDef, level: u32) -> bool {
+    let listed = d.salvage.get(&def.item_type).is_some_and(|l| l.iter().any(|&l| l <= level));
+    def.flags & 0x100 == 0 && (listed || d.salvage_exceptions.contains_key(&def.id))
+}
+
+/// And the player's.
+pub(crate) fn salvage_known(u: &Units) -> bool {
+    u.player_level() >= u.formulas().int(SALVAGE_LEVEL_FORMULA, 0, 0)
 }
 
 /// [`salvagable`] for an item, `FUN_1403d67d0` as 0x015E and `CanSalvage` ask it.
@@ -528,7 +542,7 @@ fn rune_slots(lua: &Lua, u: &Units, side: &Side) -> mlua::Result<Option<Table>> 
         }
     }
     let slots = lua.create_table()?;
-    if let Some(i) = side.instance.filter(|_| side.levels.rune_slots != 0) {
+    if let Some(i) = side.record.filter(|_| side.levels.rune_slots != 0) {
         let layout = RuneLayout::unpack(i.rune_layout);
         for (&kind, &rune) in layout.types.iter().zip(&side.runes).take(side.levels.rune_slots as usize) {
             slots.raw_push(rune_slot(lua, u, side, socket_element(kind), rune)?)?;
@@ -611,6 +625,21 @@ fn socketed_sets(lua: &Lua, u: &Units, side: &Side) -> mlua::Result<Option<Table
     Ok((list.raw_len() != 0).then_some(list))
 }
 
+/// The sets of the runes in an item, as [`socketed_sets`]; none for one without runes.
+pub(crate) fn item_sets(lua: &Lua, u: &Units, item: LuaItem) -> mlua::Result<Vec<Table>> {
+    let item = Value::UserData(lua.create_userdata(item)?);
+    let Some(side) = Side::of_item(lua, u, &item, None, None) else { return Ok(Vec::new()) };
+    match socketed_sets(lua, u, &side)? {
+        Some(list) => list.sequence_values().collect(),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The item's power (levels block `+0x14`).
+pub(crate) fn item_power(lua: &Lua, u: &Units, item: &Value) -> Option<f32> {
+    Side::of_item(lua, u, item, None, None).map(|s| s.stats.power)
+}
+
 /// `FUN_140674210`: a rune's elements, the bits 0..5 of its mask as `Item.CodeEnumRuneType` 7..12, and its set.
 fn rune_info(lua: &Lua, u: &Units, t: &Table, side: &Side) -> mlua::Result<()> {
     if side.def().family != FAMILY_RUNE {
@@ -639,6 +668,11 @@ fn unlocks(lua: &Lua, u: &Units, t: &Table, side: &Side) -> mlua::Result<()> {
     t.set("arUnlocks", list)
 }
 
+/// `Item:IsAccountTradeable` (`0x140419cb0`): bound to the account rather than to the character.
+pub(crate) fn account_tradeable(lua: &Lua, i: &ItemInstance) -> bool {
+    i.flags & 0x40 != 0 || data(lua).items.get(&i.item_id).is_some_and(|d| d.flags & 0x4_0000 != 0)
+}
+
 /// The `Game.ItemData` methods; they take self as a plain value, as the `Item` library has them too.
 pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
     // FUN_140419c20 and FUN_140419d40, false for no item.
@@ -665,8 +699,9 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
     });
     m.add_function("GetRuneSlots", |lua, this: Value| {
         let Some(u) = units(lua) else { return Ok(None) };
+        // An empty table for an item with no runes (checked against the real client on 2026-12-29).
         match Side::resolve(lua, &u, &this)? {
-            Some(side) => rune_slots(lua, &u, &side),
+            Some(side) => rune_slots(lua, &u, &side)?.map_or_else(|| lua.create_table(), Ok).map(Some),
             None => Ok(None),
         }
     });
@@ -693,12 +728,15 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
         let known = quest != 0 && units(lua).is_some_and(|u| u.quest_known(quest));
         Ok(known.then_some(crate::quest::LuaQuest(quest)))
     });
-    // 0x14041d060, PROVISIONAL (not read): the link's name in brackets, as the chat log shows a link's segment. The
-    // client's string is a link the chat turns back into the item; ours is only text.
+    // 0x14041d060: the link the chat's input parse turns back into the item (`crate::chat_text`): `<I` and the guid of one of
+    // the player's items, else `<i` and the item's id, in hexadecimal; nil for no item. A drop's is `<l` and its loot id
+    // (item `+0x418`), which the chat finds only as long as the drop lies there. **PROVISIONAL**: ours do not know that they
+    // are drops, and have the id's.
     m.add_function("GetChatLinkString", |lua, this: Value| {
-        Ok(with_def(lua, &this, String::new(), |d, i| {
-            format!("[{}]", crate::weasel::plain_name(d.text(i.name_text)))
-        }))
+        Ok(match instance_of(lua, &this) {
+            Some(i) => Some(format!("<I{:x}>", i.guid)),
+            None => with_def(lua, &this, None, |_, i| Some(format!("<i{:x}>", i.id))),
+        })
     });
     // 0x140419480: the classes of `Item2.classRequired`, none for an item any class may use; nil for no item.
     // **PROVISIONAL**: not read. The stock Costumes addon takes the length and each entry's `idClassReq`, a class id; what
@@ -713,15 +751,14 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
         }
         Ok(Some(list))
     });
-    // 0x14041cad0: nil for anything but one of the player's items. PROVISIONAL: the trade checks it makes were not
-    // traced; an item is taken to be tradeable while it is neither bound nor marked as not for trade.
+    // 0x14041cad0 -> FUN_14056a2b0: nil for anything but one of the player's items.
     m.add_function("IsAlwaysTradeable", |lua, this: Value| {
-        Ok(instance_of(lua, &this).map(|i| i.flags & 0x81 == 0))
+        let Some((u, i)) = units(lua).zip(instance_of(lua, &this)) else { return Ok(None) };
+        Ok(data(lua).items.get(&i.item_id).map(|def| u.is_tradeable(def, &i)))
     });
     // 0x140419cb0.
     m.add_function("IsAccountTradeable", |lua, this: Value| {
-        let Some(i) = instance_of(lua, &this) else { return Ok(false) };
-        Ok(i.flags & 0x40 != 0 || with_def(lua, &this, false, |_, d| d.flags & 0x4_0000 != 0))
+        Ok(instance_of(lua, &this).is_some_and(|i| account_tradeable(lua, &i)))
     });
     // 0x1404181e0.
     m.add_function("IsSalvagedLootSoulbound", |lua, this: Value| {

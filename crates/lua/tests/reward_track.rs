@@ -5,13 +5,20 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
-    AnyMessage, RewardTrackEntry, RewardTrackEntryUpdate, RewardTrackProgressUpdate, RewardTracksSnapshot,
+    AnyMessage, ClaimRewardTrackPoint, RewardTrackEntry, RewardTrackEntryUpdate, RewardTrackProgressUpdate,
+    RewardTracksSnapshot,
 };
 use openstar_lua::reward_track::{RewardRow, RewardTrackTables, RewardTrackTexts};
-use openstar_lua::{LuaRuntime, RewardTrackLib, RewardTrackTypeLib, Units};
+use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
+use openstar_lua::ui_event::EventArg;
+use openstar_lua::{ClientRequest, LuaRuntime, RewardTrackLib, RewardTrackTypeLib, Units};
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
-    let tables = RewardTrackTables {
+    runtime_with(|_| ())
+}
+
+fn runtime_with(change: impl Fn(&mut RewardTrackTables)) -> (LuaRuntime, Rc<Units>) {
+    let mut tables = RewardTrackTables {
         // Loyalty (2), two Challenge (3) tracks, a ContractPvE (1) one and one of type 6.
         kinds: [(10, 2), (20, 3), (21, 3), (30, 1), (40, 6)].into_iter().collect(),
         rewards: [1, 2, 3].into_iter().collect(),
@@ -20,10 +27,10 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
             1,
             RewardRow { id: 1, track: 30, flags: 2, currency_type: 1, currency_amount: 500, choices: vec![(1, 77, 1)] },
         )]
-        .into_iter()
-        .collect(),
+        .into(),
         ..Default::default()
     };
+    change(&mut tables);
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_reward_track_tables(tables));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
@@ -198,4 +205,84 @@ fn a_reward_s_choices_follow_the_template_rules() {
     assert_eq!(reward_choices(0, &[(1, 6, 2)]), None, "an account item counts once");
     assert_eq!(reward_choices(4, &[(0, 5, 1), (0, 6, 1)]), None, "flag 4 takes one choice");
     assert_eq!(reward_choices(0, &[(2, 5, 1)]), None, "no choices");
+}
+
+#[test]
+fn a_milestone_reached_is_claimed_once() {
+    let (rt, units) = runtime_with(|tables| {
+        let choices = vec![(0, 5, 1), (0, 6, 1)];
+        tables.reward_rows.insert(2, RewardRow { id: 2, track: 30, choices, ..Default::default() });
+    });
+    units.apply(&AnyMessage::RewardTrackEntryUpdate(RewardTrackEntryUpdate { track: entry(30, 1500, &[1, 2, 3], true) }));
+    units.drain_ui_events();
+    let track = "local t = RewardTrackLib.GetActiveRewardTrackByType(1) ";
+    assert_eq!(
+        eval(&rt, &format!("{track} return t:GetNumRewards(), t:GetRewardCost(1), t:GetRewardCost(3), t:GetRewardCost()")),
+        "Integer(3) Integer(2000) Nil Nil"
+    );
+    assert_eq!(eval(&rt, &format!("{track} return t:GetAllRewards()[1].tRewardChoices[1].nChoiceIdx")), "Integer(0)");
+    // Not reached, and past the milestones: the generic error.
+    let refused = |milestone: &str, code: i64| {
+        eval(&rt, &format!("{track} t:ClaimRewardPoint({milestone})"));
+        let events = units.drain_ui_events();
+        assert_eq!((events[0].name, &events[0].args[0]), ("GenericError", &EventArg::Int(code)), "{milestone}");
+        assert!(units.drain_requests().is_empty());
+    };
+    refused("1, 0", 0x8b);
+    refused("3, 0", 0x8b);
+    // The only choice is taken whatever is asked.
+    let claims = |milestone: &str, reward_id, choice_index| {
+        eval(&rt, &format!("{track} t:ClaimRewardPoint({milestone})"));
+        let claim = ClaimRewardTrackPoint { reward_id, choice_index };
+        assert_eq!(units.drain_requests(), [ClientRequest::ClaimRewardTrackPoint(claim)]);
+    };
+    claims("0", 1, 0);
+    claims("0, 5", 1, 0);
+    let progress = RewardTrackProgressUpdate { reward_track_id: 30, claimed_reward_mask: 1, progress_points: 3000, ..Default::default() };
+    units.apply(&AnyMessage::RewardTrackProgressUpdate(progress));
+    units.drain_ui_events();
+    refused("0, 0", 0x8b);
+    // Reward 2 has two choices, reward 3 none.
+    claims("1, 1", 2, 1);
+    refused("1, 2", 0x8c);
+    refused("1", 0x8c);
+    claims("2, 1", 3, u32::MAX);
+}
+
+#[test]
+fn a_child_track_opens_with_its_parent() {
+    let mut tables = RewardTrackTables::default();
+    for id in [9, 10, 20, 21, 30] {
+        tables.add_track(id, 2, &[100]);
+    }
+    // Only a child with flag 1 waits for its parent. Track 30 asks for level 50, which nobody here has.
+    tables.link_parents(&[(9, 0, 1), (10, 9, 1), (20, 0, 0), (21, 20, 0), (30, 0, 0)]);
+    tables.prerequisites = [(30, 77)].into();
+    let level = PrerequisiteEntry { kind: 1, comparison: 4, object: 0, value: 50 };
+    let row = PrerequisiteRow { flags: 0, entries: [level, Default::default(), Default::default()] };
+    let units = Units::new(Formulas::from_rows([])).with_reward_track_tables(tables).with_prerequisites([(77, row)].into());
+    let units = Rc::new(units);
+    assert_eq!([20, 21, 30, 99].map(|id| units.reward_track_unlocked(id)), [true, true, false, false]);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(RewardTrackLib).unwrap();
+    units.apply(&AnyMessage::RewardTrackEntryUpdate(RewardTrackEntryUpdate { track: entry(9, 0, &[], true) }));
+    let get = "local t = require('RewardTrackLib').GetActiveRewardTrackByType(2) local c = t:GetChild() \
+        return t:IsUnlocked(), t:IsLinear(), c:IsUnlocked(), c:IsLinear()";
+    assert_eq!(eval(&rt, get), "Boolean(true) Boolean(true) Boolean(false) Boolean(true)");
+    let done = RewardTrackProgressUpdate { reward_track_id: 9, completion_count: 1, ..Default::default() };
+    units.apply(&AnyMessage::RewardTrackProgressUpdate(done));
+    assert_eq!(eval(&rt, get), "Boolean(true) Boolean(true) Boolean(true) Boolean(true)");
+}
+
+/// `GetAllRewardTracks` (`FUN_1404d1b80`): the templates by ID, an entry or none, less those whose prerequisite fails.
+#[test]
+fn every_track_open_to_the_player_is_listed() {
+    let ids = "local t = RewardTrackLib.GetAllRewardTracks() if not t then return 'nil' end \
+        local s = '' for _, r in ipairs(t) do s = s .. r:GetId() .. ' ' end return s";
+    let all = |rt: &LuaRuntime| rt.eval("t", ids).unwrap()[0].to_string().unwrap();
+    assert_eq!(all(&runtime().0), "10 20 21 30 40 ");
+    // Track 20 asks what no player here meets.
+    assert_eq!(all(&runtime_with(|t| t.prerequisites = [(20, 9)].into()).0), "10 21 30 40 ");
+    assert_eq!(all(&runtime_with(|t| t.kinds.clear()).0), "nil");
 }

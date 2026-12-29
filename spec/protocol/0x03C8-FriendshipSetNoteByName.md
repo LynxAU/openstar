@@ -14,7 +14,7 @@ date: 2026-11-18
 
 Sets the note on a character friend by character name and optional realm name. Sent through `FUN_1403f4740`: `0x0244{0x038C{frame}}` with `0x038C` selector `11`.
 
-**Where in the flow:** in world (Level 1+): sent by `/friendNote <name> <note>` (`FUN_1405e3940`, `LocalizedText` `0xbc071` -> `FUN_1405de650`). Confirmed by [0x03C9 FriendshipNoteUpdated](0x03C9-FriendshipNoteUpdated.md).
+**Where in the flow:** in world (Level 1+): sent by `/friendNote <name> <note>` (`FUN_1405e3940`, `LocalizedText` `0x5b630` -> `FUN_1405de650`). Confirmed by [0x03C9 FriendshipNoteUpdated](0x03C9-FriendshipNoteUpdated.md).
 
 ## Fields in wire order
 

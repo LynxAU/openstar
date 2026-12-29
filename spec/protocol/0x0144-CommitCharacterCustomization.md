@@ -14,7 +14,7 @@ date: 2026-11-18
 
 Commits in-world character appearance customization changes (race, gender, `CharacterCustomizationLabel` / `CharacterCustomizationSelection` pairs, and facial bone slider weights) from the Chop-Shop / Holo-Wardrobe appearance editor. Sent through `FUN_1403f4900`: `0x0244{0x038C{frame}}` with `0x038C` selector `3`.
 
-**Where in the flow:** in world (Holo-Wardrobe / Appearance Customization): sent when clicking the customization confirm button (`FUN_140520280` -> `FUN_1404fd1c0`), firing window event `CommitCustomizationChangesResult`.
+**Where in the flow:** in world (Holo-Wardrobe / Appearance Customization): sent when clicking the customization confirm button (`FUN_140520280` -> `FUN_1404fd1c0`), firing window event `CommitCustomizationChangesResult`. The button sends it whether or not anything was changed, unless the player lacks the price ([character-customization.md](../rules/character-customization.md) §7).
 
 ## Fields in wire order
 

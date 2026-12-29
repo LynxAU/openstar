@@ -11,7 +11,7 @@ date: 2026-11-21
 
 # 0x0132 PublicEventObjectiveSnapshot (S2C)
 
-Delivers a complete `PublicEventObjectiveEntry` snapshot (state, timer, locations, and hex-group regions) for a single `PublicEventObjective.tbl` row, firing `PublicEventObjectiveUpdate` (unless suppressed by `LiveEvent.flags & 0x08` in `FUN_1405f7c80`) and sweeping world unit overhead/interact icons (`FUN_1405f5670`).
+Delivers a complete `PublicEventObjectiveEntry` snapshot (state, timer, locations, and locations with a world socket) for a single `PublicEventObjective.tbl` row, firing `PublicEventObjectiveUpdate` (unless suppressed by `LiveEvent.flags & 0x08` in `FUN_1405f7c80`) and sweeping world unit overhead/interact icons (`FUN_1405f5670`).
 
 **Where in the flow:** in world (Level 1+ Public Events): sent when a new stage/objective activates or resets during an ongoing Public Event. Sending `N` `0x0132` packets after an empty [0x0112 PublicEventJoin](0x0112-PublicEventJoin.md) populates the same objective fields as packing `objectives[N]` into `0x0112`, except `0x0132` never fires `PublicEventObjectiveJoinedMessage`, runs after `PublicEventStart` has already fired (breaking addons like `Protogames.lua` that query `GetObjective` inside `OnPublicEventStart`), and executes `N` extra `PublicEventObjectiveUpdate` + `FUN_1405f5670` passes.
 

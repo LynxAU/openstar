@@ -922,10 +922,13 @@ fn add_key_set_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             Ok(mlua::MultiValue::from_iter([mlua::Value::Table(binding_list(lua, &u.key_bindings, &map)?)]))
         })?,
     )?;
+    // For a key that can be bound the client answers without pushing a value, so Lua gets the last argument back, the
+    // modifier (0 is true in Lua), and nil for one that cannot (checked against the real client on 2026-12-29).
     t.set(
         "IsKeyBindable",
         lua.create_function(|_, (code, modifier): (f64, f64)| {
-            Ok(is_key_bindable(check_int(code) as u32, check_int(modifier)))
+            let (code, modifier) = (check_int(code), check_int(modifier));
+            Ok(is_key_bindable(code as u32, modifier).then_some(modifier))
         })?,
     )?;
     t.set("GetInputActionCategories", lua.create_function(get_input_action_categories)?)?;

@@ -7,16 +7,15 @@
 //! item onto another cell (0x0182) or part of a stack (0x017D); equipping, using and putting away by right click
 //! (0x0182, 0x0943, 0x012A, 0x00B6, 0x015E, 0x04E7).
 //!
-//! A right click with another window open does what that window does with an item: sells it, puts it in the bank,
+//! A right click with another window open does what that window does with an item: sells it, puts it in the (guild) bank,
 //! attaches it to a mail, offers it in the trade or asks to unlock it for the wardrobe ([`service_click`]). A move the
 //! client refuses says why ([`move_error`]), and no other goes out until the server answered (cooldown 0x309).
 //!
 //! **PROVISIONAL**, not built:
-//! - what a right click does with a guild bank open (0x0473, `FUN_14057f0b0`): the open tab is not kept, so it does
-//!   nothing; the quest-start and generic unlock items (`FUN_1403998e0`);
+//! - the quest-start and generic unlock items (`FUN_1403998e0`);
 //! - the click-stick for an activation spell that needs a unit when the target is not one (`DDUseItemWithTarget`);
 //!   the item is used on the current target instead, for the server to refuse;
-//! - drops from the supply satchel (0x0184) and the guild banks.
+//! - drops from the supply satchel (0x0184).
 
 use std::cell::Cell;
 
@@ -44,6 +43,9 @@ const REALM_BANK_LOCATION: u16 = 10;
 const FIRST_BAG_SLOT: u32 = 17;
 /// The type of an item to be used on another one.
 const USE_WITH_INVENTORY: &str = "DDUseItemWithInventory";
+/// The drags of a guild's and a War Party's bank item (`FUN_1406990b0`).
+pub(crate) const GUILD_BANK_ITEM: &str = "DDGuildBankItem";
+pub(crate) const WAR_PARTY_BANK_ITEM: &str = "DDWarPartyBankItem";
 /// `Spell4TargetMechanics.targetType` of a spell cast on an item.
 const TARGET_ITEM: u32 = 6;
 /// `item2 + 0x150` (`bindFlags`): bound once equipped.
@@ -416,12 +418,17 @@ fn service_click(lua: &Lua, u: &Units, def: &ItemDef, item: &ItemInstance) -> bo
                 u.fire("MailAddAttachment", vec![EventArg::Int(data)]);
             }
         }
-        // Module docs.
-        rows::GUILD_BANK | rows::WAR_PARTY_BANK => {}
+        // Into the open tab (0x0473, `crate::guild_bank`).
+        kind @ (rows::GUILD_BANK | rows::WAR_PARTY_BANK) => {
+            let guild = if kind == rows::GUILD_BANK { 1 } else { 3 };
+            if trading() {
+                u.deposit_in_open_tab(guild, realm_id(lua), item.guid);
+            }
+        }
         _ => {
             if let Some(trade) = u.trade() {
                 if trade.accepted && (u.is_tradeable(def, item) || soulbound_tradeable(def)) {
-                    u.add_trade_item(place as u32);
+                    u.add_trade_item(&crate::item::data(lua), place as u32);
                 }
                 return true;
             }
@@ -434,6 +441,11 @@ fn service_click(lua: &Lua, u: &Units, def: &ItemDef, item: &ItemInstance) -> bo
         }
     }
     true
+}
+
+/// The realm the guild messages carry.
+fn realm_id(lua: &Lua) -> u16 {
+    crate::gamelib::game_info(lua).map_or(0, |i| i.realm_id.get())
 }
 
 /// `FUN_140569a20`: an item that binds when picked up, which its owner may still trade to those who were there.
@@ -498,6 +510,7 @@ pub(crate) fn query(lua: &Lua, window: WindowId, d: &DragDrop) -> Option<DragRes
             accept_if(slot.is_some() && (on.is_none() || same))
         }
         USE_WITH_INVENTORY => accept_if(on.is_some()),
+        GUILD_BANK_ITEM | WAR_PARTY_BANK_ITEM => accept_if(slot.is_some()),
         _ => DragResult::Ignore,
     })
 }
@@ -511,6 +524,11 @@ pub(crate) fn drop_on(lua: &Lua, window: WindowId, d: &DragDrop) -> mlua::Result
     let (Some(loc), Some(u)) = (location(lua, window), units(lua)) else { return Ok(()) };
     let Some(slot) = ui(lua)?.tree.borrow().bag_cell(window).map(|c| c.slot) else { return Ok(()) };
     let to = (loc, slot);
+    // The item `Guild:BeginBankItemTransfer` picked.
+    if let Some(guild) = [(GUILD_BANK_ITEM, 1), (WAR_PARTY_BANK_ITEM, 3)].iter().find(|b| b.0 == d.kind).map(|b| b.1) {
+        u.take_picked_bank_item(guild, realm_id(lua), wire(to));
+        return Ok(());
+    }
     let from = unpacked(d.data);
     let Some(item) = u.item_at(from.0, from.1) else { return Ok(()) };
     let on = u.item_at(loc, slot);
@@ -737,6 +755,46 @@ pub(crate) fn equip_slot(lua: &Lua, u: &Units, item: &ItemInstance, def: &ItemDe
     Some((EQUIPPED_LOCATION, slot))
 }
 
+/// `GameLib.EquipBagItem(nSlot)` and, only to ask, `CanEquipBagItem(nSlot)` (`FUN_140705d10` -> `FUN_140399de0`): the item in
+/// the inventory's slot goes where it fits; the answer is a `CodeEnumEquipItemResult`, `Invalid` for an empty slot too. The
+/// client tells the global cooldown (`CodeEnumCastResult` 0xe), a level too low (0x1a) and the wrong class (0x13f) and race
+/// (0x13e) apart. **PROVISIONAL**: that these are [`use_error`]'s, as `FUN_140399de0` itself is not read; nothing here gives
+/// `Cooldown`.
+pub(crate) fn equip_bag_item(lua: &Lua, slot: u32, only_ask: bool) -> i64 {
+    const OK: i64 = 0;
+    const LEVEL_TOO_LOW: i64 = 2;
+    const WRONG_CLASS: i64 = 3;
+    const WRONG_RACE: i64 = 4;
+    const INVALID: i64 = 5;
+    let Some(u) = units(lua).filter(|_| slot < active_slots(lua, INVENTORY_LOCATION)) else { return INVALID };
+    let Some(item) = u.item_at(INVENTORY_LOCATION, slot) else { return INVALID };
+    let d = data(lua);
+    let Some(def) = d.items.get(&item.item_id).filter(|def| def.is_equippable()) else { return INVALID };
+    match use_error(&u, &d, def) {
+        0 => {}
+        0x27 => return WRONG_RACE,
+        0x28 => return WRONG_CLASS,
+        0x2a => return LEVEL_TOO_LOW,
+        _ => return INVALID,
+    }
+    let Some(to) = equip_slot(lua, &u, &item, def) else { return INVALID };
+    let goes = if only_ask {
+        move_error(lua, &u, &d, &item, u.item_at(to.0, to.1).as_ref(), to) == 0
+    } else {
+        move_item(lua, &u, (INVENTORY_LOCATION, slot), to, false)
+    };
+    if goes { OK } else { INVALID }
+}
+
+/// The spell of the gadget worn (equipped slot 11, `FUN_1403ca1d0`), as the player casts it.
+pub(crate) fn gadget_spell(lua: &Lua) -> Option<u32> {
+    const GADGET_SLOT: u32 = 11;
+    let u = units(lua)?;
+    let item = u.item_at(EQUIPPED_LOCATION, GADGET_SLOT)?;
+    let d = data(lua);
+    use_spell(&u, &d, d.items.get(&item.item_id)?)
+}
+
 /// The `EquipItem` confirm button's click (`FUN_140516320`): the item goes where the button was told, or where it
 /// fits, without asking again.
 pub(crate) fn equip_confirmed(lua: &Lua, item: i64, destination: i64) {
@@ -751,6 +809,36 @@ pub(crate) fn equip_confirmed(lua: &Lua, item: i64, destination: i64) {
     if let Some(to) = to {
         move_item(lua, &u, from, to, true);
     }
+}
+
+/// The `EldanForge` confirm button's click (`FUN_140515fe0` -> `FUN_1403c1580`): 0x059F for the four places, when there is
+/// four the forge takes there ([`can_forge`]), else generic error 0x88 (`LootForge_InvalidItem`). Whether it was sent.
+pub(crate) fn forge_confirmed(lua: &Lua, items: [i64; 4]) -> bool {
+    let Some(u) = units(lua) else { return false };
+    if !can_forge(lua, items) {
+        u.generic_error(0x88);
+        return false;
+    }
+    let locations = items.map(|item| wire(unpacked(item)));
+    u.push_request(ClientRequest::EldanForge(openstar_wire::EldanForgeRequest { locations }));
+    true
+}
+
+/// Whether the Eldan Forge takes the items at the four places together (`FUN_1403d3800`): single items of a kind it takes
+/// (flag 0x20000), all of one quality from 3 to 6. **PROVISIONAL**: the quality is the `Item2` row's
+/// ([`crate::item::ItemLevels`]).
+pub(crate) fn can_forge(lua: &Lua, items: [i64; 4]) -> bool {
+    const FORGEABLE: u32 = 0x20000;
+    let Some(u) = units(lua) else { return false };
+    let d = data(lua);
+    let quality = |item: i64| {
+        let (location, slot) = unpacked(item);
+        let i = u.item_at(location, slot).filter(|i| i.stack_count <= 1)?;
+        let def = d.items.get(&i.item_id).filter(|def| def.kind_flags & FORGEABLE != 0)?;
+        Some(def.quality).filter(|q| (3..=6).contains(q))
+    };
+    let first = quality(items[0]);
+    first.is_some() && items.into_iter().all(|item| quality(item) == first)
 }
 
 /// The `DeleteItem` confirm button's click (`FUN_1403c1360`): 0x0149, but not for an item that cannot be deleted
@@ -813,6 +901,11 @@ fn use_item(lua: &Lua, u: &Units, item: &ItemInstance) -> bool {
     }
     let player = u.player().unwrap_or(0);
     if def.prerequisite != 0 && u.check_prerequisite(player, def.prerequisite) == Some(false) {
+        // Without a failure text the client says it with a `SpellCastFailed`, which is not built.
+        let text = u.prerequisite_failure_text(def.prerequisite);
+        if !text.is_empty() {
+            u.fire("PrereqFailureMessage", vec![EventArg::Str(text.to_string())]);
+        }
         return false;
     }
     if let Some(spell) = use_spell(u, &d, def) {

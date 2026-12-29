@@ -98,8 +98,7 @@ fn joined_and_left_update_the_list() {
     assert_eq!(log(&rt), r#"String("change")"#);
     // A held object of a guild that has gone answers nothing.
     assert_eq!(eval(&rt, "return Held:GetName(), Held:GetRanks(), Held:IsNameplate()"), "Nil Nil Boolean(false)");
-    let err = rt.eval("t", "return Held:GetPerks()").unwrap_err().to_string();
-    assert!(err.contains("Guild:GetPerks is not implemented"), "{err}");
+    assert_eq!(eval(&rt, "return Held:GetRecruitmentMinLevel(), Held:GetRecruitmentDemands()"), "Nil Nil");
 }
 
 mod natives {
@@ -135,8 +134,9 @@ mod natives {
             standard_parts: [4, 9].into_iter().collect(),
             standard_part_rows: [(9, 4, "Star"), (4, 3, "Plain"), (12, 3, "Stripes"), (7, 1, "Cloth")]
                 .into_iter()
-                .map(|(id, part_type, name)| GuildStandardPartRow { id, part_type, name: name.into() })
+                .map(|(id, part_type, name)| GuildStandardPartRow { id, part_type, name: name.into(), display: 0 })
                 .collect(),
+            ..Default::default()
         };
         let texts: HashMap<u32, String> =
             CREATE_RANK_TEXTS[0].1.iter().zip(["Master", "Council", "Member"]).map(|(&id, s)| (id, s.to_string())).collect();
@@ -323,5 +323,19 @@ mod natives {
         assert_eq!((sent[1].charter.guild_type, sent[1].charter.use_alternate_cost), (2, true));
         rt.fire_unit_events();
         assert_eq!(eval(&rt, "return table.concat(Results, ';')"), r#"String("nil::0:3")"#);
+    }
+
+    #[test]
+    fn dyes_are_the_rows_a_holomark_may_use() {
+        use openstar_lua::costume::{CostumeTables, DyeRampRow};
+        let row = |name: &str, flags| DyeRampRow { name: name.into(), flags, ..Default::default() };
+        let ramps = HashMap::from([(9, row("Red", 1)), (2, row("Blue", 3)), (5, row("Hidden", 2))]);
+        let units = Units::new(Formulas::from_rows([])).with_costume_tables(CostumeTables::new(ramps, HashMap::new()));
+        let mut rt = LuaRuntime::new().unwrap();
+        rt.attach_units(Rc::new(units));
+        rt.register(GuildLib).unwrap();
+        let code = "local s = '' for _, d in ipairs(require('GuildLib').GetDyes()) do \
+            s = s .. d.idDye .. d.strName .. ' ' end return s";
+        assert_eq!(eval(&rt, code), "String(\"2Blue 9Red \")");
     }
 }

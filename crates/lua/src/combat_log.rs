@@ -284,12 +284,7 @@ impl Units {
             B::BuildSwitch(b) => {
                 self.log_unit(32, "CombatLogBuildSwitch", b.unit_id, vec![("nNewSpecIndex", int(b.spec_index))])
             }
-            B::Datacube(b) => self.log_unit(
-                33,
-                "CombatLogDatacube",
-                b.unit_id,
-                vec![("eDatacubeType", int(b.datacube_type)), ("bHasPieces", EventArg::Bool(b.has_pieces))],
-            ),
+            B::Datacube(b) => self.log_datacube(b.unit_id, b.datacube_type.into(), b.has_pieces),
             // The handler's jump table sends 34 to its exit.
             B::Unused34(_) => {}
             B::HealingAbsorption(b) => self.log_amount(35, "CombatLogHealingAbsorption", b),
@@ -303,10 +298,31 @@ impl Units {
         self.log_unit(kind, name, unit, Vec::new());
     }
 
+    /// Kind 33, from 0x0247 or made by the client itself for a datacube the player gets.
+    pub(crate) fn log_datacube(&self, unit: u32, kind: u32, has_pieces: bool) {
+        let fields = vec![("eDatacubeType", EventArg::Int(kind.into())), ("bHasPieces", EventArg::Bool(has_pieces))];
+        self.log_unit(33, "CombatLogDatacube", unit, fields);
+    }
+
     /// The record 0x18 the client makes when the local player goes into or out of stealth (`FUN_14047dcf0` ->
     /// `FUN_14060fcc0`).
     pub(crate) fn log_stealth(&self, unit: u32, exiting: bool) {
         self.log_unit(24, "CombatLogStealth", unit, vec![("bExiting", EventArg::Bool(exiting))]);
+    }
+
+    /// A kill streak the client logs itself (`FUN_1403c7ac0`), as 0x0247's kind 20 does.
+    pub(crate) fn log_kill_streak(&self, stat_type: u8, streak: i32) {
+        let Some(player) = self.player() else { return };
+        self.log_unit(20, "CombatLogKillStreak", player, vec![
+            ("eStatType", int(stat_type)),
+            ("nStreakAmount", EventArg::Int(streak.into())),
+        ]);
+    }
+
+    /// Kind 34, which only 0x00EE makes (`FUN_140610530`): `{ unitCaster, [unitCasterOwner] }` of the local player.
+    pub(crate) fn log_elder_points_limit(&self) {
+        let Some(player) = self.player() else { return };
+        self.log_unit(34, "CombatLogElderPointsLimitReached", player, Vec::new());
     }
 
     /// `FUN_1403c2ee0`: whether the options let a kind through for `unit`.
