@@ -50,9 +50,9 @@
 //! 0x035A QuestAbandon for each one `Quest:CanAbandon` (`FUN_140552930`) allows, as `Quest:Abandon`
 //! (`FUN_140665210`) does for its quest. Nothing changes until the server's 0x035C.
 //!
-//! **PROVISIONAL**: the known episodes are derived when asked, not kept, so a quest whose state changes without its
-//! category state changing counts at once (the client waits for the next category change); the client lists the
-//! categories in its hash set's order and the episodes in the order they became known, here both by ID.
+//! The categories come out in the order of the hash set `FUN_1405a94b0` fills ([`hash_set_order`], checked against the
+//! real client on 2026-12-29), a category's episodes in the order they became known. **PROVISIONAL**: an episode that
+//! stays known through a change of its category state keeps its place.
 //!
 //! 0x035C fires `QuestStateChanged`; 0x0361 keeps an objective's counter and completion bit, announces it
 //! ([`Units::announce_progress`]) and fires `QuestObjectiveUpdated`. Both raise the quests' tutorials
@@ -515,8 +515,8 @@ pub struct QuestLog {
     /// The episode list of each state (`FUN_140724340`): 0 `mgr + 0x68`, 1 `+0x58`, 2 `+0x38` (the active episodes, in
     /// the order they became active), 3 `+0x48`.
     state_lists: [Vec<u32>; 4],
-    /// Each category's episodes (`category + 0x10`), in the order `FUN_140723ce0` linked them.
-    category_episodes: BTreeMap<u32, Vec<u32>>,
+    /// Each category's known episodes (`category + 0x20`), in the order they became known.
+    known_episodes: BTreeMap<u32, Vec<u32>>,
     /// The highlighted ("active") quest (`DAT_140c65c38`), 0 for none, and the character that set it
     /// (`DAT_140c7e820`, a copy of `world + 0x88`). Only the `Quest` natives set them.
     active_quest: u32,
@@ -562,13 +562,6 @@ impl QuestLog {
                 continue;
             }
             log.quest_episodes.entry(row.quest).or_default().insert(row.episode);
-            let category = category_of(data, row.quest);
-            if data.categories.contains_key(&category) {
-                let list = log.category_episodes.entry(category).or_default();
-                if !list.contains(&row.episode) {
-                    list.push(row.episode);
-                }
-            }
             log.add_to_episode(row.episode, EpisodeQuest { quest: row.quest, link: Some(*row) });
         }
         log
@@ -723,8 +716,8 @@ fn episode_state(log: &QuestLog, episode: u32) -> u32 {
 /// `FUN_140787d10`: recompute the episode's category states from its quests.
 fn recompute_episode(data: &QuestData, log: &mut QuestLog, episode: u32) {
     let quests = log.episode_quests.get(&episode).cloned().unwrap_or_default();
-    let mut states = log.categories.remove(&episode).unwrap_or_default();
-    states.values_mut().for_each(|s| *s = 0);
+    let before = log.categories.remove(&episode).unwrap_or_default();
+    let mut states: BTreeMap<u32, u32> = before.keys().map(|&c| (c, 0)).collect();
     // Whether every required quest of the category is complete.
     let mut done: BTreeMap<u32, bool> = BTreeMap::new();
     for q in &quests {
@@ -752,7 +745,31 @@ fn recompute_episode(data: &QuestData, log: &mut QuestLog, episode: u32) {
             states.insert(category, 3);
         }
     }
+    // FUN_14077d8b0, for each category the episode's state changed in.
+    for (&category, &state) in states.iter().filter(|(c, s)| before.get(c) != Some(s)) {
+        let known = state != 0
+            && data.categories.contains_key(&category)
+            && !stated_quests(data, log, episode, category).is_empty();
+        let list = log.known_episodes.entry(category).or_default();
+        if !known {
+            list.retain(|&e| e != episode);
+        } else if !list.contains(&episode) {
+            list.push(episode);
+        }
+    }
     log.categories.insert(episode, states);
+}
+
+/// The buckets of the hash set `QuestLib.GetKnownCategories` puts the categories in: the fewest its table has, enough
+/// for every row of `QuestCategory.tbl`, so it never grows.
+const CATEGORY_BUCKETS: u32 = 53;
+
+/// The order `FUN_14074a7e0` walks its hash set in: by bucket, the ID modulo their number. **PROVISIONAL**: two IDs in
+/// one bucket come out last put in first.
+fn hash_set_order(mut ids: Vec<u32>) -> Vec<u32> {
+    ids.reverse();
+    ids.sort_by_key(|id| id % CATEGORY_BUCKETS);
+    ids
 }
 
 impl Units {
@@ -1325,15 +1342,6 @@ impl Units {
         }
         log.quest_episodes.entry(quest).or_default().insert(TASK_EPISODE);
         log.add_to_episode(TASK_EPISODE, EpisodeQuest { quest, link: None });
-        // The quest's category lists the episode too (`QuestLib.GetKnownCategories` checked against the real client on
-        // 2026-12-29).
-        let category = category_of(&self.quest_data, quest);
-        if self.quest_data.categories.contains_key(&category) {
-            let list = log.category_episodes.entry(category).or_default();
-            if !list.contains(&TASK_EPISODE) {
-                list.push(TASK_EPISODE);
-            }
-        }
     }
 
     /// `FUN_140552d80`: whether the quest's lowest-ID episode lets it be taken (`quests.md` §1.3.3): it does unless
@@ -2094,19 +2102,9 @@ impl Units {
 }
 
 impl Units {
-    /// The category's known episodes (module docs), by ID.
+    /// The category's known episodes (module docs), in the order they became known.
     pub fn known_category_episodes(&self, category: u32) -> Vec<u32> {
-        let log = self.quest_log.borrow();
-        let data = &self.quest_data;
-        let Some(episodes) = log.category_episodes.get(&category) else { return Vec::new() };
-        let mut known: Vec<u32> = episodes
-            .iter()
-            .copied()
-            .filter(|ep| log.categories.get(ep).and_then(|c| c.get(&category)).is_some_and(|&s| s != 0))
-            .filter(|&ep| !stated_quests(data, &log, ep, category).is_empty())
-            .collect();
-        known.sort_unstable();
-        known
+        self.quest_log.borrow().known_episodes.get(&category).cloned().unwrap_or_default()
     }
 
     /// `Episode:GetAllQuests(category)` (`FUN_14072ea40`): the stated quests (vtable `+0xa0`) less the abandoned
@@ -2120,18 +2118,23 @@ impl Units {
             .collect()
     }
 
-    /// The episode's con level (`CEpisode + 0x14`, vtable `+0x18`), set as `FUN_140723ce0` links each
-    /// `EpisodeQuest.tbl` row whose episode and quest exist (`FUN_140787bd0`): the first quest's `conLevel`, then
-    /// the lowest one (a 0 so far is replaced by the next).
+    /// The episode's con level (`CEpisode + 0x14`, vtable `+0x18`), set as each quest goes on its list
+    /// (`FUN_140787bd0`): the first quest's `conLevel`, then the lowest one (a 0 so far is replaced by the next). The
+    /// quests of the `EpisodeQuest.tbl` rows whose episode and quest exist come first (`FUN_140723ce0`), then those no
+    /// row links, which make up episode 1 (`FUN_1407241f0`; 10 for eight of them in the real client on 2026-12-29).
     pub fn episode_con_level(&self, episode: u32) -> u32 {
         let data = &self.quest_data;
         if !data.episodes.contains(&episode) {
             return 0;
         }
-        data.episode_quests
-            .iter()
-            .filter(|r| r.episode == episode)
-            .filter_map(|r| data.quests.get(&r.quest))
+        let log = self.quest_log.borrow();
+        let list = log.episode_quests.get(&episode).map_or(&[][..], Vec::as_slice);
+        // The newest of the unlinked quests is first on the list.
+        let unlinked = list.iter().rev().filter(|q| q.link.is_none()).map(|q| q.quest);
+        let linked = data.episode_quests.iter().filter(|r| r.episode == episode).map(|r| r.quest);
+        linked
+            .chain(unlinked)
+            .filter_map(|q| data.quests.get(&q))
             .fold(0, |level, q| if level == 0 { q.con_level } else { level.min(q.con_level) })
     }
 
@@ -2155,32 +2158,34 @@ impl Units {
         Some((zone, self.world_zones.get(&zone)?))
     }
 
-    /// `Episode.tbl` `worldZoneId`, 0 without a row.
+    /// The episode's zone (vtable `+0x10`): the root of the `parentZoneId` chain of its `Episode.tbl` `worldZoneId`, 0
+    /// without one (checked on the 111 episodes whose own zone has a parent against the real client on
+    /// 2026-12-29). **PROVISIONAL**: the last zone there is when the chain breaks.
     fn episode_zone(&self, episode: u32) -> u32 {
-        self.quest_data.episode_zones.get(&episode).copied().unwrap_or(0)
+        let zone = self.quest_data.episode_zones.get(&episode).copied().unwrap_or(0);
+        self.root_zone(zone).unwrap_or_else(|last| last)
     }
 
-    /// The categories of an episode's quests that `QuestCategory.tbl` has, each once.
-    pub fn episode_categories(&self, episode: u32) -> Vec<u32> {
-        let mut out = Vec::new();
-        for quest in self.quests_of_episode(episode) {
-            let category = category_of(&self.quest_data, quest);
-            if self.quest_data.categories.contains_key(&category) && !out.contains(&category) {
-                out.push(category);
+    /// `parentZoneId` followed from `zone` to a zone with none, or as an error the last zone before one
+    /// `WorldZone.tbl` lacks.
+    fn root_zone(&self, mut zone: u32) -> Result<u32, u32> {
+        while let Some(row) = self.world_zones.get(&zone) {
+            if row.parent == 0 {
+                return Ok(zone);
             }
+            if !self.world_zones.contains_key(&row.parent) {
+                break;
+            }
+            zone = row.parent;
         }
-        out
+        Err(zone)
     }
 
     /// The root of a hub's zone chain (`FUN_140741940` / `FUN_140741800`): `parentZoneId` followed to a zone with
     /// none; `None` when the hub, its location or a zone on the way is missing.
     fn hub_root_zone(&self, hub: u32) -> Option<(u32, &crate::zone::ZoneRow)> {
-        let (mut id, mut row) = self.hub_zone(hub)?;
-        while row.parent != 0 {
-            id = row.parent;
-            row = self.world_zones.get(&id)?;
-        }
-        Some((id, row))
+        let root = self.root_zone(self.hub_zone(hub)?.0).ok()?;
+        Some((root, self.world_zones.get(&root)?))
     }
 
     /// `QuestLib.GetAllEpisodes`' episodes (module docs).
@@ -2217,10 +2222,10 @@ impl Units {
         log.episode_quests.get(&episode).map(|l| l.iter().map(|q| q.quest).collect()).unwrap_or_default()
     }
 
-    /// The categories with a known episode (`FUN_1405a94b0`), by ID.
+    /// The categories with a known episode (`FUN_1405a94b0`), in the client's order.
     pub fn known_quest_categories(&self) -> Vec<u32> {
-        let categories: Vec<u32> = self.quest_log.borrow().category_episodes.keys().copied().collect();
-        categories.into_iter().filter(|&c| !self.known_category_episodes(c).is_empty()).collect()
+        let log = self.quest_log.borrow();
+        hash_set_order(log.known_episodes.iter().filter(|(_, list)| !list.is_empty()).map(|(&c, _)| c).collect())
     }
 }
 
@@ -2372,15 +2377,15 @@ impl UserData for LuaEpisode {
             let Some(id) = episode_of(&this) else { return Ok(None) };
             Ok(units(lua).and_then(|u| u.colored_difficulty(u.episode_con_level(id))))
         });
-        // FUN_14072db70 / FUN_14072dbd0: the zone (vtable `+0x10`) and its name, nil for a zone without a row.
-        // PROVISIONAL: the row's `worldZoneId`.
+        // FUN_14072db70 / FUN_14072dbd0: the zone (vtable `+0x10`) and its name, "" for a zone without a row.
         m.add_function("GetZoneId", |lua, this: Value| {
             let Some(id) = episode_of(&this) else { return Ok(None) };
             Ok(Some(units(lua).map_or(0, |u| u.episode_zone(id))))
         });
         m.add_function("GetZoneName", |lua, this: Value| {
             let Some(id) = episode_of(&this) else { return Ok(None) };
-            Ok(units(lua).and_then(|u| u.world_zones.get(&u.episode_zone(id)).map(|z| z.name.clone())))
+            let name = units(lua).and_then(|u| u.world_zones.get(&u.episode_zone(id)).map(|z| z.name.clone()));
+            Ok(Some(name.unwrap_or_default()))
         });
         // FUN_14072e480: the quest with the ID in argument 2, when it is the episode's (vtable `+0x88`); else nothing.
         m.add_function("GetQuest", |lua, (this, quest): (Value, Value)| {
@@ -2388,12 +2393,10 @@ impl UserData for LuaEpisode {
             let own = units(lua).is_some_and(|u| u.quests_of_episode(id).contains(&quest));
             Ok(own.then_some(crate::quest::LuaQuest(quest)))
         });
-        // FUN_14072e930: the categories of its quests (vtable `+0xd0`). PROVISIONAL: in the quests' order.
-        m.add_function("GetCategories", |lua, this: Value| {
-            let Some(id) = episode_of(&this) else { return Ok(None) };
-            let list = units(lua).map(|u| u.episode_categories(id)).unwrap_or_default();
-            lua.create_sequence_from(list.into_iter().map(LuaQuestCategory)).map(Some)
-        });
+        // FUN_14072e930: a table of the categories on a list of the episode's (vtable `+0xd0`), which is not the one of
+        // its quests' categories: the real client gave an empty table for each of the 122 episodes asked, those with
+        // quests in the log among them (2026-12-29). PROVISIONAL: always empty; what fills the list is not traced.
+        m.add_function("GetCategories", |lua, this: Value| episode_of(&this).map(|_| lua.create_table()).transpose());
         // FUN_14072ed60: the hub for the player's faction (vtable `+0x80`) when `QuestHub.tbl` has it, else nil.
         m.add_function("GetHub", |lua, this: Value| {
             let Some(id) = episode_of(&this) else { return Ok(None) };
@@ -2476,13 +2479,7 @@ impl UserData for LuaQuestHub {
         // the hub's row.
         m.add_function("GetLocation", |lua, this: Value| {
             let Some(u) = units(lua) else { return Ok(None) };
-            let Some(row) = hub_of(&this).and_then(|h| u.quest_data.hubs.get(&h)) else { return Ok(None) };
-            let p = u.path_data.world_locations.get(&row.location).map_or([0.0; 3], |l| l.position);
-            let t = lua.create_table()?;
-            t.set("x", p[0])?;
-            t.set("y", p[1])?;
-            t.set("z", p[2])?;
-            Ok(Some(t))
+            hub_of(&this).filter(|h| u.quest_data.hubs.contains_key(h)).map(|h| hub_location(lua, &u, h)).transpose()
         });
         // FUN_140741b30: a map zone from the map zone search (`FUN_140448be0`, `DAT_140c658f8`). `SuggestedContent.lua`
         // and `MatchMaker.lua` pass it to `GameLib.SetNavPoint` as its map zone id. **PROVISIONAL**: that the search
@@ -2493,6 +2490,13 @@ impl UserData for LuaQuestHub {
             Ok(Some(u.location_map_zone(hub.location)))
         });
     }
+}
+
+/// A hub's position as `{ x, y, z }`, zeros without its location.
+pub(crate) fn hub_location(lua: &Lua, u: &Units, hub: u32) -> mlua::Result<mlua::Table> {
+    let location = u.quest_data.hubs.get(&hub).and_then(|h| u.path_data.world_locations.get(&h.location));
+    let [x, y, z] = location.map_or([0.0; 3], |l| l.position);
+    lua.create_table_from([("x", x), ("y", y), ("z", z)])
 }
 
 /// A Lua value as the client's boolean test (`nil` and `false` are false).
@@ -2642,5 +2646,17 @@ impl ApiModule for EpisodeLib {
         t.set("is", lua.create_function(|_, v: Value| Ok(episode_of(&v).is_some()))?)?;
         crate::catalog::set_library_constants(lua, &t, "Episode")?;
         Ok(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn known_categories_come_out_as_the_clients_hash_set_has_them() {
+        // `QuestLib.GetKnownCategories` in the real client on 2026-12-29.
+        let order = [53, 60, 65, 77, 33, 45, 48, 49, 50, 52];
+        let mut ids = order.to_vec();
+        ids.sort_unstable();
+        assert_eq!(super::hash_set_order(ids), order);
     }
 }

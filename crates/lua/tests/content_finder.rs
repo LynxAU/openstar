@@ -424,9 +424,9 @@ fn the_suggested_quest_reaches_lua() {
             &rt,
             "local t = ContentFinderLib.GetSuggestedContent().tQuestInfo \
              return t.hubSuggested:GetName(), t.epiSuggested:GetId(), t.queSuggested:GetId(), t.bInProgress, \
-             t.nRecommendedGroupSize",
+             t.nRecommendedGroupSize, t.tLocation.x == t.hubSuggested:GetLocation().x and t.tLocation.y ~= nil",
         ),
-        [r#"String("Hub1")"#, "Integer(10)", "Integer(1)", "Boolean(false)", "Integer(5)"]
+        [r#"String("Hub1")"#, "Integer(10)", "Integer(1)", "Boolean(false)", "Integer(5)", "Boolean(true)"]
     );
     // `QuestHub:GetSubZoneId`: the map zone at the hub, for `GameLib.SetNavPoint`.
     assert_eq!(

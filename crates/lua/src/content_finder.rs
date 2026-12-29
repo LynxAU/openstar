@@ -26,14 +26,12 @@
 //! - The shuffle runs on an MSVC-style `rand()` state seeded with 1 (the CRT's default); the client shares that
 //!   state with every other `rand()` call and may seed it, so which of several equal rows comes first differs.
 //! - A prerequisite whose condition the checker here cannot evaluate ([`Units::check_prerequisite`] `None`) fails.
-//! - `tQuestInfo` (`FUN_140764a20`): the first quest of the episode that passes [`Units::quest_accept_check`] is
-//!   taken. Of its keys
-//!   `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize`
-//!   (`Quest2.groupSize`) are set; the client always sets `bCanCall`, `tLocation` and `tFactionInfo` too, from what
-//!   `FUN_140764640` works out, which was not read for them. No stock addon reads them. `FindQuests` waits for the same
-//!   (`spec/rules/quests.md` §1.4).
-//!   Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
-//!   `FUN_140765b00`, but both do the same.
+//! - `tQuestInfo` (`FUN_140764a20`): the first quest of the episode that passes [`Units::quest_accept_check`] is taken.
+//!   Of its keys `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted),
+//!   `nRecommendedGroupSize` (`Quest2.groupSize`) and `tLocation` (the hub's) are set; the client always sets
+//!   `bCanCall` and `tFactionInfo` too, from what `FUN_140764640` works out, which was not read for them. No stock
+//!   addon reads them. `FindQuests` waits for the same (`spec/rules/quests.md` §1.4). Whether the player is at the
+//!   `GameFormula` 0x91 level cap (default 50) picks one of two branches in `FUN_140765b00`, but both do the same.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -735,6 +733,8 @@ impl ApiModule for ContentFinderLib {
                         info.set("bInProgress", u.quest_state(s.quest) == 1)?;
                         let group = u.quest_data.quests.get(&s.quest).map_or(0, |r| r.group_size);
                         info.set("nRecommendedGroupSize", group)?;
+                        // The hub's in the real client on 2026-12-29.
+                        info.set("tLocation", crate::quest_log::hub_location(lua, &u, s.hub)?)?;
                         t.set("tQuestInfo", info)?;
                     }
                 }

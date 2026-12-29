@@ -33,9 +33,11 @@ fn goals(episode: u32, challenge: u32) -> [u32; 7] {
 /// with missions 40 and 41 and the uncounted 42 (`pathMissionFlags` 0x40).
 fn units() -> Units {
     let mut zones = MapZones::new(
-        vec![map_zone(1, 100, 0), map_zone(2, 200, 1), map_zone(3, 300, 0), MapZoneRow { parent: 1, ..map_zone(4, 999, 0) }],
+        vec![map_zone(1, 100, 0), map_zone(2, 200, 1), map_zone(3, 300, 0), MapZoneRow { parent: 1, ..map_zone(4, 999, 0) },
+            // Joined to an arena's world alone (`World.tbl` type 6).
+            MapZoneRow { worlds: vec![1149], ..map_zone(5, 100, 0) }],
         HashMap::from([(1, 0)]),
-        HashMap::from([(WORLD, 0)]),
+        HashMap::from([(WORLD, 0), (1149, 6)]),
     );
     zones.completion = vec![
         ZoneCompletionRow { map_zone: 1, faction: 0, goals: goals(0, 2) },
@@ -170,6 +172,12 @@ fn a_zone_lists_its_categories_path_exploration_and_overall() {
             "map zone {id}"
         );
     }
+    // A map zone that displays no world asks for the path missions of the world the player is in.
+    let missions = |units: &Units, world: u32| -> u32 {
+        units.set_current_world(world);
+        rt.lua().load("return GameLib.GetZoneCompletion(5).tPathValues.nGoal").eval().unwrap()
+    };
+    assert_eq!([missions(&units, 0), missions(&units, 51), missions(&units, WORLD)], [0, 0, 2]);
     // Map zone 2 does not show exploration.
     let hidden: String = rt
         .lua()

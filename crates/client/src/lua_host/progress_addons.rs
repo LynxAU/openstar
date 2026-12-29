@@ -17,16 +17,23 @@ use super::LuaHost;
 use crate::ingame_ui::{GameState, GameTablesLoad};
 use crate::play::OFFLINE_PLAYER;
 
-/// The in-game screen for a level 50 Exile with a period's contracts, every achievement and article, two professions,
-/// three challenges and the first reward tracks.
+/// The in-game screen for an Exile ([`world_as`]).
 pub(super) fn world() -> (GameState, LuaHost) {
+    world_as(167)
+}
+
+/// The in-game screen for a level 50 player of `faction` with a period's contracts, every achievement and article, two
+/// professions, three challenges and the first reward tracks.
+fn world_as(faction: u32) -> (GameState, LuaHost) {
+    // Not into the files of whoever runs the test.
+    std::env::set_var("OPENSTAR_NO_ADDON_SAVE", "1");
     let fs = FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap();
     let fs = Arc::new(fs);
     let game = GameState::new(Some(&fs), GameTablesLoad::new(Some(Arc::clone(&fs))).take());
     game.info.world_id.set(51);
     game.units.set_current_world(51);
     game.info.loaded.set(true);
-    let (name, level, faction) = ("Offline Player".to_string(), 50, 167);
+    let (name, level) = ("Offline Player".to_string(), 50);
     let player = UnitState {
         kind: 20,
         name,
@@ -135,7 +142,7 @@ fn stock_progress_addons_show_what_the_server_sent() {
     run(&host, "Apollo.GetAddon('Contracts'):OpenContracts()");
     assert_eq!(run(&host, cards), "4 4 ");
     // One is taken: it moves to the active ones and to the tracker.
-    let quest: u16 = run(&host, "return tostring(require('ContractsLib').GetPeriodicContracts()[2][1]:GetId())").parse().unwrap();
+    let quest: u16 = run(&host, "return tostring(require('ContractsLib').GetPeriodicContracts()[2][2]:GetId())").parse().unwrap();
     game.units.apply(&AnyMessage::QuestState(QuestState { quest_id: quest, state: 1, dynamic_objective_id: 0 }));
     frames(&mut game, &mut host, 10);
     let active = "return tostring(#require('ContractsLib').GetActiveContracts()[2])";
@@ -163,6 +170,58 @@ fn stock_progress_addons_show_what_the_server_sent() {
     frames(&mut game, &mut host, 30);
     let after = errors(&host);
     assert_eq!(after, before, "{after:#?}");
+}
+
+/// The ids of the unlocks of each path level that has any, as the real client gave them for a Dominion Scientist.
+const SCIENTIST_UNLOCKS: &str = "268435853 1073741916 536871005 536871006 1073741919,268435551 1073741920 1073741921 \
+    1073741922 1073741923,536871011,268435555,67109172 1073741924 1073741925 1073741926 536871015 1073741928,268435560 \
+    1073741929 1073741930 536871019 1073741932 1073741933,268435565 1073741934 1073741935 536871024 1073741937 \
+    1073741938,268435570 1073741939 536871028,67109232 1073741941 1073741942,536871030 1073741943,536871031,268435575";
+
+/// What the real client answered over the same tables on 2026-12-29, for a level 50 Dominion Scientist in world 22. Needs
+/// game data, as the tests above: `-- --ignored progress_natives_answer`.
+#[test]
+#[ignore]
+fn progress_natives_answer_as_the_real_client_did() {
+    let (game, host) = world_as(166);
+    let world = 22;
+    game.info.world_id.set(world);
+    game.units.set_current_world(world);
+    game.units.update(OFFLINE_PLAYER, |u| u.path = 2);
+    let paths = PathInitialization { active_path: 2, path_xp: [0; 4], unlocked_paths: 4, last_change_days: 0.0 };
+    game.units.apply(&AnyMessage::PathInitialization(paths));
+
+    let unlocks = "local s = {} for i = 1, 30 do local l = {}
+            for _, u in ipairs(GameLib.GetUnlocksForLevel(i, GameLib.LevelUpUnlockSystem.Path, true)) do
+                assert(u.strDescription ~= '' and u.strHeader ~= '' and u.strIcon ~= '', u.nId)
+                l[#l + 1] = u.nId
+            end
+            if #l > 0 then s[#s + 1] = table.concat(l, ',') end
+        end return table.concat(s, ' ')";
+    assert_eq!(run(&host, unlocks), SCIENTIST_UNLOCKS);
+    let texts = "local s = {} for _, u in ipairs(GameLib.GetUnlocksForLevel(10, 1, true)) do
+            s[#s + 1] = u.strHeader .. '/' .. u.strDescription .. '/' .. u.strIcon end return table.concat(s, ' ')";
+    assert!(run(&host, texts).starts_with("New Item!/Book Stack (Medium)/Icon_ItemMisc_Generic_tech_book New Ability!/"));
+
+    let modifiers = |args: &str| {
+        let code = format!(
+            "local s = {{}} for _, m in ipairs(require('AccountItemLib').GetStaticRewardPropertyForTier({args}).tModifiers) do
+                s[#s + 1] = m.eOwnerType .. ':' .. m.nOwnerId .. '=' .. m.nValue end return table.concat(s, ' ')"
+        );
+        run(&host, &code)
+    };
+    assert_eq!(modifiers("1, 16"), "6:49=30 5:23=150 5:43=10");
+    assert_eq!(modifiers("0, 16, nil, true"), "6:46=3");
+    assert_eq!(modifiers("1, 27"), "6:120=0.5");
+
+    // Map zones 33 and 35 display no world: the one the player is in has path missions in Auroria, not in Whitevale.
+    let missions = "local function n(i) return GameLib.GetZoneCompletion(i).tPathValues.nGoal end
+        return n(6) .. ' ' .. n(33) .. ' ' .. n(35)";
+    assert_eq!(run(&host, missions), "20 20 0");
+
+    let zone = "local e = require('QuestLib').GetAllEpisodes(true, true) local s = {}
+        for _, e in ipairs(e) do s[e:GetId()] = e:GetZoneId() .. ' ' .. e:GetZoneName() end return s[303] .. ', ' .. s[454]";
+    assert_eq!(run(&host, zone), "483 Deradune, 137 Whitevale");
 }
 
 /// The errors of the addons, but for natives not built.

@@ -385,8 +385,13 @@ fn categories_are_known_through_their_stated_episodes() {
     state(&units, 101, 5);
     state(&units, 102, 1);
     assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/5");
-    // A quest of no episode is a world task (episode 1), which its category lists.
+    // A quest of no episode is a world task (episode 1), which its category lists after the episode it knew before.
     state(&units, 900, 5);
+    assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/5,1");
+    // The last quest of the category that has a state takes the episode off, and it comes back at the end.
+    state(&units, 101, 0);
+    assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/1");
+    state(&units, 101, 1);
     assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/1,5");
     assert_eq!(
         eval(&rt, "local c = QuestLib.GetKnownCategories() return QC.is(c[1]), QC.is(1), c[1] == QuestLib.GetKnownCategories()[1], c[1] == c[2]"),
@@ -799,6 +804,7 @@ fn an_episode_hub_reads_its_location_and_zones() {
     path.world_locations.insert(70, WorldLocation { position: [1.0, 2.0, 3.0], zone: 12, ..Default::default() });
     let zone = |name: &str, parent: u32| ZoneRow { name: name.into(), parent, ..Default::default() };
     let zones = [(12, zone("Hollow", 11)), (11, zone("Glade", 10)), (10, zone("Algoroc", 0))].into_iter().collect();
+    d.episode_zones = [(5, 12), (6, 0)].into_iter().collect();
     let units = Rc::new(
         Units::new(Formulas::from_rows([])).with_quest_data(d).with_path_data(path).with_world_zones(zones),
     );
@@ -808,7 +814,7 @@ fn an_episode_hub_reads_its_location_and_zones() {
     rt.attach_units(Rc::clone(&units));
     rt.register(QuestLogLib).unwrap();
     rt.register(EpisodeLib).unwrap();
-    init(&units, &[], &[], vec![]);
+    init(&units, &[], &[], vec![active(102, 1, 0)]);
     rt.eval("t", "require 'QuestLib' E = {} for _, e in ipairs(QuestLib.GetAllEpisodes(true, true)) do E[e:GetId()] = e end")
         .unwrap();
     assert_eq!(
@@ -826,6 +832,11 @@ fn an_episode_hub_reads_its_location_and_zones() {
             "Boolean(true)"
         ]
     );
+    // An episode's own zone is the root of its row's zone, "" by name without one; its categories are never told.
+    assert_eq!(
+        eval(&rt, "return E[5]:GetZoneId(), E[5]:GetZoneName(), E[6]:GetZoneId(), E[6]:GetZoneName(), #E[5]:GetCategories()"),
+        ["Integer(10)", "String(\"Algoroc\")", "Integer(0)", "String(\"\")", "Integer(0)"]
+    );
     // An Exile player gets hub 4, which has no row: nil.
     units.update(1, |u| u.initial_faction = 167);
     assert_eq!(eval(&rt, "return E[5]:GetHub()"), ["Nil"]);
@@ -838,6 +849,8 @@ fn an_episodes_con_level_is_the_lowest_of_its_quests() {
     d.quests.insert(103, QuestRow { con_level: 12, ..quest(&[], 0) });
     d.quests.insert(106, QuestRow { con_level: 9, repeat_period: 1, ..quest(&[], 0) });
     d.quests.insert(107, QuestRow { con_level: 15, ..quest(&[900, 903], 0) });
+    d.quests.insert(105, QuestRow { con_level: 14, ..quest(&[], 0) });
+    d.quests.insert(200, QuestRow { con_level: 10, ..quest(&[], 0) });
     let (rt, units) = runtime_with(d);
     assert_eq!(units.episode_con_level(6), 9);
     assert_eq!(units.episode_con_level(9), 0);
@@ -845,6 +858,12 @@ fn an_episodes_con_level_is_the_lowest_of_its_quests() {
     rt.eval("t", "for _, e in ipairs(QuestLib.GetAllEpisodes(true, true)) do if e:GetId() == 6 then E6 = e end end")
         .unwrap();
     assert_eq!(eval(&rt, "return E6:GetConLevel()"), ["Integer(9)"]);
+    // Episode 1 has only the quests no row links, as the log names them.
+    assert_eq!(units.episode_con_level(1), 0);
+    for quest in [105, 200] {
+        state(&units, quest, 1);
+    }
+    assert_eq!(units.episode_con_level(1), 10);
 }
 
 #[test]

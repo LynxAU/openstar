@@ -140,7 +140,8 @@ fn the_board_lists_what_was_rolled_and_the_named_good_contract() {
     let (units, rt) = world(2.0);
     let lists = "local p, a = L.GetPeriodicContracts(), L.GetActiveContracts() \
         return ids(p[1]), ids(p[2]), ids(a[1]), ids(a[2])";
-    assert_eq!(eval(&rt, lists), "7 |2 3 ||");
+    // Each starts with the good one, 0 while there is none.
+    assert_eq!(eval(&rt, lists), "0 7 |0 2 3 ||");
     let good = ContractGoodQualityChanged { pve_contract_id: 5, ..Default::default() };
     units.apply(&AnyMessage::ContractGoodQualityChanged(good));
     let fired = units.drain_ui_events();
@@ -148,7 +149,7 @@ fn the_board_lists_what_was_rolled_and_the_named_good_contract() {
     assert_eq!(*args, [EventArg::Nil, EventArg::Contract(5)]);
     set_state(&units, 2, 1);
     // The good one first; the one of quality 4 is not on the board.
-    assert_eq!(eval(&rt, lists), "7 |5 2 3 ||2 ");
+    assert_eq!(eval(&rt, lists), "0 7 |5 2 3 ||2 ");
 }
 
 #[test]
@@ -158,11 +159,14 @@ fn a_contract_tells_its_group_and_its_state() {
         eval(&rt, &format!("local c = L.GetPeriodicContracts()[{kind}][{i}] return {get}"))
     };
     let all = "Contract.is(c), c:GetType(), c:GetQuality(), c:GetRewardTrackType(), c:GetRewardTrackValue()";
-    assert_eq!(of(2, 1, all), "true|2|2|1|101");
-    assert_eq!(of(1, 1, all), "true|1|3|0|201");
-    assert_eq!(of(2, 1, "c == L.GetPeriodicContracts()[2][1], c == L.GetPeriodicContracts()[2][2]"), "true|false");
-    assert_eq!(of(2, 1, "c:GetQuest():GetId(), c.GetId(nil), c.GetType(nil)"), "2|0|nil");
-    let state = || of(2, 1, "c:IsAvailable(), c:IsAccepted(), c:IsAchieved(), c:IsCompleted()");
+    assert_eq!(of(2, 2, all), "true|2|2|1|101");
+    assert_eq!(of(1, 2, all), "true|1|3|0|201");
+    assert_eq!(of(2, 2, "c == L.GetPeriodicContracts()[2][2], c == L.GetPeriodicContracts()[2][3]"), "true|false");
+    // The good one there is not: a contract without a quest or a group.
+    let none = "Contract.is(c), c:GetId(), c:GetQuest(), c:GetType(), c:GetQuality(), c:IsAvailable(), c:IsAccepted(), c:IsAchieved()";
+    assert_eq!(of(1, 1, none), "true|0|nil|nil|nil|false|false|false");
+    assert_eq!(of(2, 2, "c:GetQuest():GetId(), c.GetId(nil), c.GetType(nil)"), "2|0|nil");
+    let state = || of(2, 2, "c:IsAvailable(), c:IsAccepted(), c:IsAchieved(), c:IsCompleted()");
     assert_eq!(state(), "true|false|false|false");
     // Without objectives an accepted quest is achieved at once.
     set_state(&units, 2, 1);
@@ -174,7 +178,7 @@ fn a_contract_tells_its_group_and_its_state() {
 #[test]
 fn accept_and_complete_need_a_board_in_range() {
     let (units, rt) = world(20.0);
-    let call = |rt: &LuaRuntime, m: &str| eval(rt, &format!("return tostring(L.GetPeriodicContracts()[2][1]:{m})"));
+    let call = |rt: &LuaRuntime, m: &str| eval(rt, &format!("return tostring(L.GetPeriodicContracts()[2][2]:{m})"));
     let floaters = |units: &Units| {
         let events = units.drain_ui_events();
         events.into_iter().filter(|e| e.name == "GenericFloater").map(|e| e.args[1].clone()).collect::<Vec<_>>()

@@ -307,15 +307,16 @@ impl Units {
     }
 
     /// The contracts of `kind` the board lists (`FUN_140762620`), whatever the player has done with them: the good one
-    /// 0x0252 named for the type, rolled or not, then for the qualities 2 and 3 the draw of their group, in the order
-    /// drawn (`FUN_14048ae40` draws it again). Quality 4 is never listed.
+    /// 0x0252 named for the type, rolled or not and 0 without one (as in the real client on 2026-12-29), then for the
+    /// qualities 2 and 3 the draw of their group, in the order drawn (`FUN_14048ae40` draws it again). Quality 4 is never
+    /// listed.
     pub fn periodic_contracts(&self, kind: u32) -> Vec<u32> {
         let (stamp, good) = {
             let log = self.quest_log.borrow();
-            (log.periodic.stamp, log.periodic.good.get(kind as usize).copied())
+            (log.periodic.stamp, log.periodic.good.get(kind as usize).copied().unwrap_or(0))
         };
         let data = &self.quest_data;
-        let mut out: Vec<u32> = good.into_iter().collect();
+        let mut out = Vec::new();
         for quality in LISTED_QUALITIES {
             // The table holds one group per type and quality, the last row's.
             let group = data.periodic.offerable().filter(|g| g.contract_type == kind && g.quality == quality).last();
@@ -330,6 +331,7 @@ impl Units {
             out.extend(draw(group.id, stamp, group.offered, &members));
         }
         out.retain(|&q| self.quest_known(q));
+        out.insert(0, good);
         out
     }
 
