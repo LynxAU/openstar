@@ -6,7 +6,6 @@
 //! instead of being moved about on every state change; only the completed ones are remembered.
 //!
 //! **PROVISIONAL:** the quests of a group are rolled in `Quest2` ID order, taken to be its table order.
-//! `ContractGoodQualityChanged` is not fired (there is no contract object).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -295,9 +294,35 @@ impl Units {
         self.fire("QuestPeriodicReset", args);
     }
 
-    /// 0x0252 (`FUN_14048a460`): the good contract of each type.
+    /// The periodic group of a contract, by its own column whether it was rolled or not (`FUN_140489580`).
+    pub(crate) fn contract_group(&self, quest: u32) -> Option<PeriodicGroupRow> {
+        self.quest_data.periodic.group(self.quest_data.quests.get(&quest)?.periodic_group).copied()
+    }
+
+    /// Whether the quest is in its group's completed set (`+0x48`).
+    pub(crate) fn periodic_done(&self, quest: u32) -> bool {
+        self.quest_log.borrow().periodic.done.contains(&quest)
+    }
+
+    /// The rolled quests the contract board lists (`FUN_140762620`): of the good ones, only what 0x0252 named for the
+    /// type.
+    pub(crate) fn offered_contracts(&self) -> Vec<u32> {
+        let log = self.quest_log.borrow();
+        let PeriodicPools { offered, good, .. } = &log.periodic;
+        let listed = |&(&quest, &group): &(&u32, &u32)| {
+            self.quest_data.periodic.group(group).is_some_and(|g| {
+                g.quality != QUALITY_GOOD || good.get(g.contract_type as usize) == Some(&quest)
+            })
+        };
+        offered.iter().filter(listed).map(|(&quest, _)| quest).collect()
+    }
+
+    /// 0x0252 (`FUN_14048a460`): the good contract of each type, then `ContractGoodQualityChanged(contractPvp,
+    /// contractPve)` (`"BB"`). **PROVISIONAL**: nil for a type without one.
     pub(crate) fn contract_good_quality_changed(&self, m: &ContractGoodQualityChanged) {
         self.quest_log.borrow_mut().periodic.good = [m.none_contract_id, m.pvp_contract_id, m.pve_contract_id];
+        let contract = |id: u32| if self.quest_known(id) { EventArg::Contract(id) } else { EventArg::Nil };
+        self.fire("ContractGoodQualityChanged", vec![contract(m.pvp_contract_id), contract(m.pve_contract_id)]);
     }
 }
 

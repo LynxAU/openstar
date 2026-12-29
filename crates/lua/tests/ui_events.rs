@@ -478,7 +478,10 @@ fn a_quest_says_its_new_state() {
     assert_eq!(events[0].0, "QuestFloater");
     assert_eq!(events[1..], changed("QuestStateChanged", 101, 4, true));
     // A contract has events of its own, and an unknown quest none.
-    assert_eq!(quest_fired(&units, quest_state(104, 1)), []);
+    assert_eq!(
+        quest_fired(&units, quest_state(104, 1)),
+        [("ContractStateChanged", vec![EventArg::Contract(104), int(1)])]
+    );
     assert_eq!(quest_fired(&units, quest_state(999, 1)), []);
 }
 
@@ -502,9 +505,10 @@ fn objectives_count_and_complete() {
         assert_eq!(units.quest_state(100), state, "objective {index} at {count}");
     }
     assert_eq!(quest_fired(&units, progress(100, 3, 1)), []);
-    // A contract's has a floater of its own and no event.
+    // A contract has a floater and an event of its own.
     let events = quest_fired(&units, progress(104, 0, 1));
-    assert_eq!(events.iter().map(|e| e.0).collect::<Vec<_>>(), ["ContractFloater"]);
+    assert_eq!(events.iter().map(|e| e.0).collect::<Vec<_>>(), ["ContractFloater", "ContractObjectiveUpdated"]);
+    assert_eq!(events[1].1, [EventArg::Contract(104), EventArg::Int(0)]);
 }
 
 #[test]

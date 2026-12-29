@@ -68,6 +68,10 @@ pub enum EventArg {
     Challenge(u32),
     /// A `Game.Quest` (`Quest2.tbl` id), queued only for a quest the client has a record for.
     Quest(u32),
+    /// A `Game.Achievement` (`Achievement.tbl` id).
+    Achievement(u32),
+    /// A `Game.Contract` (`Quest2.tbl` id).
+    Contract(u32),
     /// A `Game.ChatChannel` handle: (type, unique id).
     ChatChannel(u32, u64),
     /// A `Game.PetCustomization`: (pet type, pet id).
@@ -136,6 +140,8 @@ impl EventArg {
             }
             EventArg::Challenge(id) => Value::UserData(lua.create_userdata(crate::challenge::LuaChallenge(id))?),
             EventArg::Quest(id) => Value::UserData(lua.create_userdata(crate::quest::LuaQuest(id))?),
+            EventArg::Achievement(id) => Value::UserData(lua.create_userdata(crate::achievement::Achievement(id))?),
+            EventArg::Contract(id) => Value::UserData(lua.create_userdata(crate::contracts::LuaContract(id))?),
             EventArg::ArchiveEntry(id) => Value::UserData(lua.create_userdata(crate::galactic_archive::LuaArchiveEntry(id))?),
             EventArg::ChatChannel(kind, unique_id) => {
                 Value::UserData(lua.create_userdata(crate::chat::LuaChatChannel { kind, unique_id })?)

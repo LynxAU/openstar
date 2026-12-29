@@ -140,7 +140,9 @@ seen.
 The integer is the quest's state or the objective's index. The boolean of `QuestStateChanged` is whether the quest's
 `subMissionPathType` (`Quest2 + 0x12c`) is below 4 (`0x140426208`), and `QuestObjectiveUpdated`'s is the same (`0x140426268`)
 `[code]`. A contract (`Quest2.flags` 0x80000) fires
-`ContractStateChanged` / `ContractObjectiveUpdated` instead.
+`ContractStateChanged` / `ContractObjectiveUpdated` instead (`"Bi"`, `0x1405fb788` / `0x1405fb8a0`, and `FUN_1403b9fb0` for
+0x0176): the `Game.Contract` and the same integer, without the boolean `[code]`. `ContractGoodQualityChanged` (`"BB"`) is
+[0x0252](../protocol/0x0252-ContractGoodQualityChanged.md)'s.
 
 ## 6. World entry
 

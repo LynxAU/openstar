@@ -372,6 +372,20 @@ quests with `flags & 0x80000` whose periodic group has this contract type, `limi
 (`FUN_1403abfe0`, 0 when absent). When `count >= limit` and `type < 3`, the accepted count of the type's quality 4 group
 (table `mgr + 0x88`, type by quality) is subtracted. It passes when `count < limit`.
 
+#### 1.3.6 The contract object (`Game.Contract`, `0x1406a3050` .. `0x1406a3ba0`) `[code]`
+
+It holds the `Quest2` ID (`+0x08`). `GetQuality` and `GetType` are the periodic group's (`FUN_140489580`, by the quest's own
+`periodicQuestGroupId`, rolled or not); `GetRewardTrackType` 0 for PvP, 1 for PvE, else 5; `GetRewardTrackValue`
+`GameFormula 1193` (`0x4a9`) `dataint0..03` for the qualities 1 to 4 (20, 100, 200, 500 without the row), nil without a type
+or a quality. `IsAvailable` is §1.3.5, `IsAccepted` / `IsAchieved` the quest's state 1 / 2, `IsCompleted` whether the group's
+completed set (`+0x48`) has it.
+
+`Accept()` and `Complete([idReward])` first want a contract board in range (the station map's `0x55`,
+[interaction.md](interaction.md) §1.4): without one, `GenericFloater` with text `0x9ef9e` and nil. `Accept` then runs
+`FUN_140552550(quest, 0xffffffff)`: 3 shows text `0x1860c`, 15 `0x54007`, any other `0x1860d`; 0 sends 0x0365 for a Botched
+quest, else 0x035B with the giver item `{300, 0xffffffff}`. `Complete` checks nothing more and sends 0x035D, not by
+communicator. Both return true once they sent.
+
 Callers mask out specific bits when appropriate: e.g. `Quest:GetContactInfo` (`FUN_140663eb0`) passes `0xffffdfff` (skips `bit 13` quest-log-full check), overhead low-level quest icons (`FUN_1405a8e40`) pass `0xfffffffd` (skips `bit 1` `preq_level`), and communicator quest-offer validation (`FUN_14043d650`) passes `0xfffffdff` (skips `bit 9`) `[code]`.
 
 `Quest:GetContactInfo` (`FUN_140663eb0`), the Quest Log's "Contact" panel with its "Call Now" button, returns

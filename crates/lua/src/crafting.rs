@@ -12,11 +12,7 @@
 //!   schematics.
 //! - `IsAtCraftingStation()` / `IsAtEngravingStation()` (`FUN_14059b270` / `FUN_14059b2b0`): whether the game's
 //!   station map (game `+0x66c8`, `std::map<int, int>`, created empty by `FUN_1403e1400`) holds a non-zero value
-//!   for key 0x2c / 0x4f (`FUN_1405a4850`). Its only writer, `FUN_1404824c0`, is called from a unit's frame update
-//!   (`FUN_14045a640`) for the five station components a unit may carry (flag bytes at `+0x2574`, `+0x318c`,
-//!   `+0x2f4c`, `+0x30fc`, `+0x2bec`, each with a range at `+0xc` past it, 5 when not positive) once the player is
-//!   in range (`FUN_1403ad690`). **PROVISIONAL**: no unit in the store carries those components yet, so the map
-//!   stays empty and both are false.
+//!   for key 0x2c / 0x4f ([`Units::at_station`]).
 //!
 //! The professions and the tradeskill database are in [`crate::tradeskill`]. Built on them:
 //! - `GetKnownTradeskills()` (`FUN_1405926f0`): `{ eId, strName }` per profession with a static entry, in the
@@ -45,8 +41,8 @@
 //! - `GetPreviewInfo(schematic, tSocketInfo)` (`FUN_14059ada0`): the output's `Game.ItemData`; nil for a circuit
 //!   board, whose stat simulation is not built.
 //! - `CraftItem(id, itemCatalyst, nCount)` (`FUN_14059bb20` -> `FUN_1405a1970`): returns nothing and fires
-//!   `CraftingInterrupted` when the craft cannot start; the station check always fails here (see `at_station`),
-//!   so it never sends.
+//!   `CraftingInterrupted` when the craft cannot start; what follows the station check is not built, so it
+//!   never sends.
 //!
 //! - `GetAvailableAdditives(eTradeskill, schematic)` / `GetAvailableCatalysts(eTradeskill, schematic)`
 //!   (`FUN_14059bc00` / `FUN_14059be70`): the tradeskill's additive or catalyst items (`spec/rules/tradeskills.md`
@@ -131,7 +127,7 @@ impl ApiModule for CraftingLib {
         )?;
         t.set("GetKnownTradeskills", lua.create_function(|lua, ()| known_tradeskills(lua))?)?;
         // FUN_14059b230: the station check for key 0x57, the Master Craftsman (see `at_station`).
-        t.set("IsAtMasterCraftsman", lua.create_function(|_, ()| Ok(at_station(0x57)))?)?;
+        t.set("IsAtMasterCraftsman", lua.create_function(|lua, ()| Ok(at_station(lua, 0x57)))?)?;
         // FUN_1405926d0 -> FUN_1405e69e0: for each active profession, the tutorial manager shows its tradeskill's
         // `tutorialId` (`def + 0x14`, `FUN_140437a10(.., id, 0, 0, 0, 0, 1)`). **PROVISIONAL**: the
         // column is not loaded, so nothing is raised.
@@ -265,25 +261,24 @@ impl ApiModule for CraftingLib {
                 Ok(())
             })?,
         )?;
-        // FUN_14059b270 / FUN_14059b2b0: the station map's entries for 0x2c and 0x4f; it is never filled here.
-        t.set("IsAtCraftingStation", lua.create_function(|_, _: mlua::MultiValue| Ok(at_station(STATION_CRAFTING)))?)?;
-        t.set("IsAtEngravingStation", lua.create_function(|_, _: mlua::MultiValue| Ok(at_station(STATION_ENGRAVING)))?)?;
+        // FUN_14059b270 / FUN_14059b2b0: the station map's entries for 0x2c and 0x4f.
+        t.set("IsAtCraftingStation", lua.create_function(|lua, _: MultiValue| Ok(at_station(lua, STATION_CRAFTING)))?)?;
+        t.set("IsAtEngravingStation", lua.create_function(|lua, _: MultiValue| Ok(at_station(lua, STATION_ENGRAVING)))?)?;
         crate::runecrafting::register(lua, &t)?;
         Ok(t)
     }
 }
 
 /// The station map's key for a crafting station (`FUN_14059b270`, `FUN_1403a0d80`).
-const STATION_CRAFTING: i32 = 0x2c;
+const STATION_CRAFTING: u32 = 0x2c;
 /// The station map's key for an engraving (runecrafting) station (`FUN_14059b2b0`).
-const STATION_ENGRAVING: i32 = 0x4f;
+const STATION_ENGRAVING: u32 = 0x4f;
 /// The station map's key for a Master Craftsman station (`FUN_1405a1970`, universal schematics).
-const STATION_MASTER_CRAFTSMAN: i32 = 0x57;
+const STATION_MASTER_CRAFTSMAN: u32 = 0x57;
 
-/// `FUN_1405a4850`: whether the station map holds a non-zero value for `key`. **PROVISIONAL**: the units' station
-/// components that fill it are not modelled, so it holds nothing.
-pub(crate) fn at_station(_key: i32) -> bool {
-    false
+/// `FUN_1405a4850`: whether the station map holds a non-zero value for `key` ([`Units::at_station`]).
+fn at_station(lua: &Lua, key: u32) -> bool {
+    units(lua).is_some_and(|u| u.at_station(key))
 }
 
 /// A Lua number argument as the client reads it (`lua_tointeger`): 0 for anything else.
@@ -520,8 +515,7 @@ fn available_catalysts(lua: &Lua, tradeskill: u32, schematic: u32) -> mlua::Resu
 /// `FUN_14059b7c0`: `CraftingLib.AddAdditive(itemAdditive[, itemCatalyst])`, no results. It needs an item with a
 /// `tradeskillAdditiveId` (record `+0x1c0`), its `TradeskillAdditive` row, the current craft's schematic (world
 /// `+0x1ad0`) and its tradeskill's static entry with `flags & 8` (coordinate crafting), then the schematic's
-/// station in range (`FUN_1403a0d20`), which never is here (see [`at_station`]), so it stops there. **Not built**:
-/// what follows (`spec/protocol/0x084A-AddCraftingAdditive.md`): the additive's tradeskill against the schematic's,
+/// station in range (`FUN_1403a0d20`). **Not built**: what follows (`spec/protocol/0x084A-AddCraftingAdditive.md`): the additive's tradeskill against the schematic's,
 /// the additive limit (`Craft_TooManyAdditives` 0x55 past it), the price (record `+0x30`, the base value for an
 /// item without buy currencies) against the credits, the tier, the optional catalyst's checks, then 0x084A.
 fn add_additive(lua: &Lua, item: Option<&Value>) {
@@ -537,7 +531,7 @@ fn add_additive(lua: &Lua, item: Option<&Value>) {
     if !tables.tradeskills.get(&row.tradeskill).is_some_and(|t| t.flags & TRADESKILL_COORDINATE != 0) {
         return;
     }
-    if !at_station(station_for(row)) {
+    if !u.at_station(station_for(row)) {
         return;
     }
     // Past the station: the checks and 0x084A (not built).
@@ -914,7 +908,7 @@ fn current_craft(lua: &Lua) -> mlua::Result<Option<Table>> {
 /// `FUN_1405a1970`, in its order: false while a craft runs (world `+0x1ad0`), for schematic 0 or one without a
 /// `TradeskillSchematic2.tbl` row, and when the station the schematic needs is not in range: an engraving station
 /// (0x4f) for runecrafting (tradeskill 22), a Master Craftsman (0x57) for a one-use `tier` 0 schematic, else a
-/// crafting station (0x2c). The station map is never filled here (see [`at_station`]), so it stops there.
+/// crafting station (0x2c).
 /// **Not built**: what follows the station check (the output item, the profession, the craft count against
 /// `FUN_1405e47c0`, the materials over scan mask 0x406, the catalyst of a coordinate schematic, then 0x0851 /
 /// 0x0852 or the auto-craft cast, `spec/rules/tradeskills.md` §5.1).
@@ -924,12 +918,16 @@ fn craft_item(lua: &Lua, id: u32, _count: u32) -> bool {
         return false;
     }
     let Some(row) = u.tradeskill_tables().schematics.get(&id).copied() else { return false };
-    at_station(station_for(&row))
+    if !u.at_station(station_for(&row)) {
+        return false;
+    }
+    // Past the station: not built, so the craft cannot start.
+    false
 }
 
 /// The station a schematic is crafted at: engraving for Runecrafting, the Master Craftsman's for a universal
 /// (one-use, tier 0) schematic, else a crafting station.
-fn station_for(row: &SchematicRow) -> i32 {
+fn station_for(row: &SchematicRow) -> u32 {
     if row.tradeskill == TRADESKILL_RUNECRAFTING {
         STATION_ENGRAVING
     } else if row.flags & SCHEMATIC_ONE_USE != 0 && row.tier == 0 {
@@ -942,8 +940,7 @@ fn station_for(row: &SchematicRow) -> i32 {
 /// `FUN_14059bb60`: `CraftingLib.CompleteCraft(tSocketInfo)`. False without a current craft or a `Tradeskill.tbl`
 /// row; a circuit board tradeskill (`flags & 4`) goes through `FUN_1405a1ee0` (the socket choices read by
 /// `FUN_14059d660`, then the station), a coordinate one (`flags & 8`) through `FUN_1405a1df0` (the station), any
-/// other gives false. Both stop at the current schematic's station check, which never passes here (see
-/// [`at_station`]), so this is false. **Not built**: the socket parsing and the cast and 0x0850 CompleteCraftRequest /
+/// other gives false. **Not built**: the socket parsing and the cast and 0x0850 CompleteCraftRequest /
 /// 0x084F CompleteCraftExtendedRequest past the station (`spec/rules/tradeskills.md`).
 fn complete_craft(lua: &Lua) -> bool {
     let Some(u) = units(lua) else { return false };
@@ -957,7 +954,7 @@ fn complete_craft(lua: &Lua) -> bool {
     if def.flags & (TRADESKILL_CIRCUIT | TRADESKILL_COORDINATE) == 0 {
         return false;
     }
-    if !at_station(station_for(row)) {
+    if !u.at_station(station_for(row)) {
         return false;
     }
     // Past the station the client casts spell 70386 and sends 0x0850 / 0x084F (not built).

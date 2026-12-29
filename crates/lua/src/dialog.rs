@@ -1032,18 +1032,38 @@ impl Units {
         }
     }
 
+    /// `GenericFloater` over the player with the text `id`.
+    pub(crate) fn show_floater_text(&self, id: u32) {
+        if let Some(p) = self.player() {
+            self.fire("GenericFloater", vec![self.unit_arg(p), EventArg::Str(self.dialog_text(id))]);
+        }
+    }
+
+    /// The floater that says why [`Units::quest_accept_check`] refused a quest with `code`.
+    pub(crate) fn show_quest_refusal(&self, code: u32) {
+        self.show_floater_text(match code {
+            3 => TEXT_REFUSE_LEVEL,
+            0xf => TEXT_REFUSE_CAP,
+            _ => TEXT_REFUSE,
+        });
+    }
+
+    /// Asks the server for a quest that no item gives: 0x0365 for a Botched one, else 0x035B.
+    pub(crate) fn request_quest(&self, quest: u32) {
+        let quest_id = quest as u16;
+        self.push_request(if self.quest_state(quest) == 4 {
+            ClientRequest::QuestRetry(QuestRetry { quest_id })
+        } else {
+            let giver_item = ItemLocation { location: 300, slot: 0xFFFF_FFFF };
+            ClientRequest::QuestAccept(QuestAccept { giver_item, quest_id })
+        });
+    }
+
     /// `FUN_140556b20(quest)`: accepts the quest, or refuses with a floater.
     fn dialog_accept(&self, quest: u32) {
         let code = self.quest_accept_check(quest, !0);
         if code != 0 {
-            let text = match code {
-                3 => TEXT_REFUSE_LEVEL,
-                0xf => TEXT_REFUSE_CAP,
-                _ => TEXT_REFUSE,
-            };
-            if let Some(p) = self.player() {
-                self.fire("GenericFloater", vec![self.unit_arg(p), EventArg::Str(self.dialog_text(text))]);
-            }
+            self.show_quest_refusal(code);
             return;
         }
         {
@@ -1052,12 +1072,7 @@ impl Units {
                 d.quest_filter = 0;
             }
         }
-        if self.quest_state(quest) == 4 {
-            self.push_request(ClientRequest::QuestRetry(QuestRetry { quest_id: quest as u16 }));
-        } else {
-            let giver_item = ItemLocation { location: 300, slot: 0xFFFF_FFFF };
-            self.push_request(ClientRequest::QuestAccept(QuestAccept { giver_item, quest_id: quest as u16 }));
-        }
+        self.request_quest(quest);
         self.set_quest_npc_text(quest, 1, 0);
         self.play_context_sound(SOUND_ACCEPT);
     }

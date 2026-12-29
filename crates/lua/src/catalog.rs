@@ -91,6 +91,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.ChatChannel": crate::chat::LuaChatChannel,
         "Game.CommDialog": crate::dialog::LuaCommDialog,
         "Game.CommodityOrder": crate::commodity_order::LuaCommodityOrder,
+        "Game.Contract": crate::contracts::LuaContract,
         "Game.Costume": crate::costume::Costume,
         "Game.CustomerSurvey": crate::customer_survey::CustomerSurvey,
         "Game.Decor": crate::decor::LuaDecor,
@@ -321,7 +322,9 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "LiveEvent" => Some(|ud: &AnyUserData| ud.is::<crate::live_event::LuaLiveEvent>()),
         "PublicEventObjective" => Some(|ud: &AnyUserData| ud.is::<crate::public_event::LuaPublicEventObjective>()),
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
-        "Achievement" | "ApolloCursor" | "Contract"
+        "Achievement" => Some(|ud: &AnyUserData| ud.is::<crate::achievement::Achievement>()),
+        "Contract" => Some(|ud: &AnyUserData| ud.is::<crate::contracts::LuaContract>()),
+        "ApolloCursor"
         | "GenericMapNode" | "HexGroups" | "HousingPlot" | "ICComm"
         | "ItemAuction" | "Residence"
         | "ScientistScanBotProfile" | "SoldierImprovement" => None,

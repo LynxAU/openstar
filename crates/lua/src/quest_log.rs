@@ -1540,7 +1540,7 @@ impl Units {
             1 => self.fire_quest_state(m.owner_id, self.quest_state(m.owner_id)),
             2 => {
                 if let Some((quest, index)) = self.active_objective(m.owner_id) {
-                    self.fire_quest_event("QuestObjectiveUpdated", quest, index);
+                    self.fire_objective_updated(quest, index);
                 }
             }
             _ => {}
@@ -1615,23 +1615,36 @@ impl Units {
     }
 
     /// `QuestStateChanged(queQuest, eState, bFromPath)` (`FUN_1404261e0`, `"Qib"`), the last whether `subMissionPathType` is
-    /// below 4. **PROVISIONAL**: a contract's `ContractStateChanged` is not fired, as there is no contract object.
+    /// below 4. For a contract `ContractStateChanged(contract, eState)` (`0x1405fb788`, `"Bi"`).
     fn fire_quest_state(&self, quest: u32, state: u32) {
-        self.fire_quest_event("QuestStateChanged", quest, state);
+        self.fire_quest_event(["QuestStateChanged", "ContractStateChanged"], quest, state);
     }
 
-    fn fire_quest_event(&self, name: &'static str, quest: u32, value: u32) {
+    /// `QuestObjectiveUpdated(queQuest, nObjective, bFromPath)` (`FUN_140426240`, `"Qib"`), for a contract
+    /// `ContractObjectiveUpdated(contract, nObjective)` (`0x1405fb8a0`, `"Bi"`).
+    fn fire_objective_updated(&self, quest: u32, index: u32) {
+        self.fire_quest_event(["QuestObjectiveUpdated", "ContractObjectiveUpdated"], quest, index);
+    }
+
+    /// The first event for a quest, the second for a contract.
+    fn fire_quest_event(&self, [name, contract]: [&'static str; 2], quest: u32, value: u32) {
         let Some(row) = self.quest_data.quests.get(&quest) else { return };
+        let value = EventArg::Int(value.into());
         if row.flags & QUEST_CONTRACT == 0 {
-            let args = vec![EventArg::Quest(quest), EventArg::Int(value.into()), EventArg::Bool(row.gates.path < 4)];
-            self.fire(name, args);
+            self.fire(name, vec![EventArg::Quest(quest), value, EventArg::Bool(row.gates.path < 4)]);
+        } else {
+            self.fire(contract, vec![EventArg::Contract(quest), value]);
         }
     }
 
+    /// Whether the quest is a contract (`Quest2.flags` 0x80000).
+    pub(crate) fn is_contract(&self, quest: u32) -> bool {
+        self.quest_data.quests.get(&quest).is_some_and(|r| r.flags & QUEST_CONTRACT != 0)
+    }
+
     /// 0x0361 (`FUN_1405fb830` -> `FUN_1406115a0`): an active quest's objective counter and its completion bit, the
-    /// timers of the ones that a completed objective opened, then
-    /// `QuestObjectiveUpdated(queQuest, nObjective, bFromPath)` (`FUN_140426240`, `"Qib"`; the last argument and the
-    /// contracts as [`Units::fire_quest_state`]). **PROVISIONAL**: an index past the quest's objectives is ignored.
+    /// timers of the ones that a completed objective opened, then [`Units::fire_objective_updated`]. **PROVISIONAL**: an
+    /// index past the quest's objectives is ignored.
     pub(crate) fn quest_objective_progress(&self, m: &QuestObjectiveProgress) {
         let quest = u32::from(m.quest_id);
         let index = m.objective_index as usize;
@@ -1654,7 +1667,7 @@ impl Units {
         if self.quest_state(quest) == 2 {
             self.show_achieved_tutorials(quest);
         }
-        self.fire_quest_event("QuestObjectiveUpdated", quest, m.objective_index);
+        self.fire_objective_updated(quest, m.objective_index);
     }
 
     /// `FUN_140551170`: the floater of a quest that failed (4) or was abandoned (6), its title in the text.
