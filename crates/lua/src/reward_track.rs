@@ -24,7 +24,7 @@
 //! choice the reward does not have.
 //!
 //! **PROVISIONAL / not built:** the points-gained notice `FUN_1404d13a0` raises through `FUN_1404283d0`,
-//! `GetAllRewardTracks`, `ChooseRewardTrack`.
+//! `ChooseRewardTrack`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -257,6 +257,12 @@ impl Units {
         }
     }
 
+    /// Whether the track's `prerequisiteId` is 0 or passes for the player.
+    fn reward_track_prerequisite_met(&self, id: u32) -> bool {
+        let preq = self.reward_track_tables.prerequisites.get(&id);
+        preq.is_none_or(|&p| self.check_prerequisite(self.player().unwrap_or(0), p) == Some(true))
+    }
+
     /// `FUN_1404d1d50`: whether a track is open to the player: it has a template, its `prerequisiteId` is 0 or passes and,
     /// for a track with [`TRACK_LINEAR`] and a parent, they completed the parent (`completion_count` not 0).
     pub fn reward_track_unlocked(&self, id: u32) -> bool {
@@ -264,10 +270,8 @@ impl Units {
         if !tables.costs.contains_key(&id) {
             return false;
         }
-        if let Some(&preq) = tables.prerequisites.get(&id) {
-            if self.check_prerequisite(self.player().unwrap_or(0), preq) != Some(true) {
-                return false;
-            }
+        if !self.reward_track_prerequisite_met(id) {
+            return false;
         }
         let linear = tables.flags.get(&id).is_some_and(|f| f & TRACK_LINEAR != 0);
         let Some(parent) = tables.parents.get(&id).filter(|_| linear) else { return true };
@@ -562,6 +566,20 @@ impl ApiModule for RewardTrackLib {
                     out.push(LuaRewardTrack(id))?;
                 }
                 Ok(Value::Table(out))
+            })?,
+        )?;
+        // FUN_1406f2d50 -> FUN_1404d1b80: every track with a template, by ID, whose `prerequisiteId` is 0 or passes for the
+        // player, whether they have an entry for it or not; nil with none. PROVISIONAL: a prerequisite the checker cannot
+        // evaluate fails (no shipped track has one).
+        t.set(
+            "GetAllRewardTracks",
+            lua.create_function(|lua, ()| {
+                let Some(u) = units(lua) else { return Ok(Value::Nil) };
+                let out = lua.create_table()?;
+                for &id in u.reward_track_tables.kinds.keys().filter(|id| u.reward_track_prerequisite_met(**id)) {
+                    out.push(LuaRewardTrack(id))?;
+                }
+                Ok(if out.raw_len() == 0 { Value::Nil } else { Value::Table(out) })
             })?,
         )?;
         // FUN_1406f2fd0: the active track of type `n` (below 5), else nil.

@@ -350,6 +350,19 @@ fn the_count_leaves_out_contracts_and_quests_without_a_row() {
     assert_eq!(eval(&rt, "return QuestLib.GetCount()"), ["Integer(2)"]);
 }
 
+/// `QuestLib.GetQuest(nIndex)`: a place among the active quests, not a quest ID.
+#[test]
+fn an_active_quest_by_its_place() {
+    let (rt, units) = runtime();
+    init(&units, &[(101, false)], &[(102, 5)], vec![active(105, 1, 0), active(100, 1, 0), active(555, 1, 0)]);
+    let at = |n: &str| eval(&rt, &format!("local q = QuestLib.GetQuest({n}) return q and q:GetId() or 'none'"));
+    let quest = |id: u32| vec![format!("Integer({id})")];
+    let none = vec!["String(\"none\")".to_string()];
+    assert_eq!([at("0"), at("1"), at("1.9")], [quest(100), quest(105), quest(105)]);
+    // Quest 555 has no row; then the end, a quest's ID and what is before the first.
+    assert_eq!([at("2"), at("3"), at("100"), at("-1"), at("-0.5")], [(); 5].map(|()| none.clone()));
+}
+
 #[test]
 fn categories_are_known_through_their_stated_episodes() {
     use openstar_lua::quest_log::QuestCategoryRow;

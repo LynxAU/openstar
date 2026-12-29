@@ -1,10 +1,11 @@
 //! The world's built-in shortcuts (`GCBar`): the 36 slots at `DAT_140c89d80` that an ActionBarButton with content
 //! type `GCBar` shows (`FUN_1406c5440`: id below 36, `DAT_140c89d80[id]`).
 //!
-//! `FUN_1405b3270` (from the world's set-up, `FUN_1403e1400`) builds them once, each a shortcut with its own vtable,
-//! sets its index (`+0x210`) and copies its default icon (vtable `+0xb0`) into its icon string (`+0x10`). Slots 7,
-//! 22, 24 and 25 are never built. Each frame an ActionBarButton update (`FUN_1406c7e60`) runs the shortcut's
-//! refresh (vtable `+0x30`), and the button draws the icon string as it is then.
+//! `FUN_1405b3270` (from the world's constructor, `FUN_1403e1400`, so with every login) drops those there are and
+//! builds them anew, each a shortcut with its own vtable and no spell bound but Sprint's (`FUN_1403982a0(world, 1)`),
+//! sets its index (`+0x210`) and copies its default icon (vtable `+0xb0`) into its icon string (`+0x10`). Slots 7, 22,
+//! 24 and 25 are never built. Each frame an ActionBarButton update (`FUN_1406c7e60`) runs the shortcut's refresh
+//! (vtable `+0x30`), and the button draws the icon string as it is then.
 //!
 //! The refresh of most built-ins binds a spell when none is bound (`+0x114`, the `Spell4` id, and `+0x118`, its
 //! `Spell4Base` id, through `FUN_1405c7620`), then may stop (the button is disabled, `+0xf0` cleared) or run the

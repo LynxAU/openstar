@@ -114,5 +114,8 @@ A character with nothing pending is `<Character ID="77"/>`. So a player who has 
 character.
 
 `GetAllTutorials` and `GetTutorialsForCategory` (`FUN_140438080`) leave out tutorial 306 ("C.R.E.D.D.", category 0) in the real
-client (2026-12-29), so the C.R.E.D.D. window's Tutorial menu has none there. Its `Tutorial.tbl` row is like that of 307, which is
-listed, but for the level, and what leaves it out is not found `[unproven]`; Openstar still lists it.
+client (2026-12-29), so the C.R.E.D.D. window's Tutorial menu has none there. The lists
+themselves leave out only a tutorial with `flags & 8` and one without pages `[code]`, so 306 is not in the manager's map there
+(`+0x08`) or has no pages in it. Its rows of `Tutorial.tbl` (`flags` 3, level 0) and `TutorialPage.tbl` (370, 372, 373: pages 0 to
+2) have nothing that listed ones lack, so it is the code that fills the map, not read, that knows it `[unproven]`; Openstar
+still lists it.

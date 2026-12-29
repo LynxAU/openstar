@@ -51,8 +51,8 @@
 //! (`FUN_140665210`) does for its quest. Nothing changes until the server's 0x035C.
 //!
 //! The categories come out in the order of the hash set `FUN_1405a94b0` fills ([`hash_set_order`], checked against the
-//! real client on 2026-12-29), a category's episodes in the order they became known. **PROVISIONAL**: an episode that
-//! stays known through a change of its category state keeps its place.
+//! real client on 2026-12-29), a category's episodes in the order they became known: one goes to the end, keeps
+//! its place while it stays known and is taken off otherwise (`FUN_14077d8b0`).
 //!
 //! 0x035C fires `QuestStateChanged`; 0x0361 keeps an objective's counter and completion bit, announces it
 //! ([`Units::announce_progress`]) and fires `QuestObjectiveUpdated`. Both raise the quests' tutorials
@@ -764,8 +764,8 @@ fn recompute_episode(data: &QuestData, log: &mut QuestLog, episode: u32) {
 /// for every row of `QuestCategory.tbl`, so it never grows.
 const CATEGORY_BUCKETS: u32 = 53;
 
-/// The order `FUN_14074a7e0` walks its hash set in: by bucket, the ID modulo their number. **PROVISIONAL**: two IDs in
-/// one bucket come out last put in first.
+/// The order `FUN_14074a7e0` walks its hash set in: by bucket, the ID modulo their number. `FUN_1405a94b0` puts each ID, in
+/// row order, at the front of its bucket.
 fn hash_set_order(mut ids: Vec<u32>) -> Vec<u32> {
     ids.reverse();
     ids.sort_by_key(|id| id % CATEGORY_BUCKETS);
@@ -2393,9 +2393,10 @@ impl UserData for LuaEpisode {
             let own = units(lua).is_some_and(|u| u.quests_of_episode(id).contains(&quest));
             Ok(own.then_some(crate::quest::LuaQuest(quest)))
         });
-        // FUN_14072e930: a table of the categories on a list of the episode's (vtable `+0xd0`), which is not the one of
-        // its quests' categories: the real client gave an empty table for each of the 122 episodes asked, those with
-        // quests in the log among them (2026-12-29). PROVISIONAL: always empty; what fills the list is not traced.
+        // FUN_14072e930: a table of the categories on a list of the episode's (`+0x38`, vtable `+0xd0`). The constructor
+        // (`FUN_140787970`) makes it empty and putting a quest on the episode (`FUN_140787bd0`) leaves it so; the real
+        // client gave an empty table for each of the 122 episodes asked, those with quests in the log among them
+        // (2026-12-29). PROVISIONAL: always empty, as the recompute (`FUN_140787d10`) was not read for it.
         m.add_function("GetCategories", |lua, this: Value| episode_of(&this).map(|_| lua.create_table()).transpose());
         // FUN_14072ed60: the hub for the player's faction (vtable `+0x80`) when `QuestHub.tbl` has it, else nil.
         m.add_function("GetHub", |lua, this: Value| {
@@ -2576,6 +2577,18 @@ impl ApiModule for QuestLogLib {
                     t.raw_push(LuaQuestCategory(c))?;
                 }
                 Ok(t)
+            })?,
+        )?;
+        // FUN_14074a750 -> FUN_1405fc730: the active quest (`mgr + 0x08`, by ID) at a place counted from 0, contracts among
+        // them; no value past the last one, before the first or for one without a `Quest2` row, given here as nil. A
+        // fraction is rounded down (`FUN_1400f26a0`). PROVISIONAL: 0 without an argument.
+        t.set(
+            "GetQuest",
+            lua.create_function(|lua, at: Option<f64>| {
+                let at = at.unwrap_or(0.0).floor();
+                let Some(u) = units(lua).filter(|_| at >= 0.0) else { return Ok(None) };
+                let quest = u.quest_log.borrow().active.keys().nth(at as usize).copied();
+                Ok(quest.filter(|&q| u.quest_known(q)).map(crate::quest::LuaQuest))
             })?,
         )?;
         // 0x140749de0: `mgr + 0x94`, set once 0x035F has been handled; false without a store.

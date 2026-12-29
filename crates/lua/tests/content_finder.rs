@@ -363,6 +363,45 @@ fn suggests_the_nearest_hub_with_a_quest_for_the_player() {
     assert_eq!(picked(&units), None);
     units.update(PLAYER, |u| (u.initial_faction, u.level) = (EXILE, 20));
     assert_eq!(picked(&units), None);
+    // The margin is taken off unsigned, so a level 1 player has none though an episode of level 1 is there.
+    let units = quest_units(&[(1, at_level(1))]);
+    assert_eq!(picked(&units), Some((1, 10, 1)));
+    units.update(PLAYER, |u| u.level = 2);
+    assert_eq!(picked(&units), Some((1, 10, 1)));
+    units.update(PLAYER, |u| u.level = 1);
+    assert_eq!(picked(&units), None);
+}
+
+/// `FUN_140764640`: `bInProgress` is the episode's, `bCanCall` a quest offered by call (flag 0x4) whose call came, and an
+/// episode in state 2 is not suggested for its optional quests.
+#[test]
+fn a_suggested_quest_tells_whether_it_can_be_called_for() {
+    let by_call = QuestRow { flags: 4, ..at_level(3) };
+    let set = |units: &Units, quest_id: u16, state: u32| {
+        let m = openstar_lua::openstar_wire::QuestState { quest_id, state, dynamic_objective_id: 0 };
+        units.apply(&AnyMessage::QuestState(m));
+    };
+    let told = |units: &Units| units.suggested_quest(7).map(|s| (s.quest, s.can_call, s.in_progress));
+    let units = quest_units(&[(1, by_call)]);
+    assert_eq!(told(&units), Some((1, false, false)), "no call yet");
+    set(&units, 1, 5);
+    assert_eq!(told(&units), Some((1, true, true)));
+    let units = quest_units(&[(1, at_level(3))]);
+    set(&units, 1, 5);
+    assert_eq!(told(&units), Some((1, false, true)), "not one that calls");
+
+    // Quest 2 is optional, and all that is left once quest 1 is done.
+    let (mut d, path) = quest_data(&[(1, at_level(3))]);
+    d.quests.insert(2, at_level(3));
+    d.episode_quests.push(EpisodeQuestRow { episode: 10, quest: 2, order: 1, flags: 1 });
+    d.quests.insert(3, QuestRow { content_finder_type: 1, ..at_level(3) });
+    d.episode_quests.push(EpisodeQuestRow { episode: 10, quest: 3, order: 2, flags: 0 });
+    let units = Units::new(Formulas::from_rows([])).with_quest_data(d).with_path_data(path);
+    units.insert(PLAYER, UnitState { kind: 20, level: 3, initial_faction: EXILE, ..Default::default() });
+    units.set_player(Some(PLAYER));
+    assert_eq!(told(&units), Some((1, false, false)));
+    set(&units, 1, 3);
+    assert_eq!((units.episode_state(10), told(&units)), (2, None));
 }
 
 /// `FUN_140766060`'s order (`spec/rules/quests.md` §1.4): the level before the hub's world, the world before the
@@ -424,9 +463,19 @@ fn the_suggested_quest_reaches_lua() {
             &rt,
             "local t = ContentFinderLib.GetSuggestedContent().tQuestInfo \
              return t.hubSuggested:GetName(), t.epiSuggested:GetId(), t.queSuggested:GetId(), t.bInProgress, \
-             t.nRecommendedGroupSize, t.tLocation.x == t.hubSuggested:GetLocation().x and t.tLocation.y ~= nil",
+             t.nRecommendedGroupSize, t.tLocation.x == t.hubSuggested:GetLocation().x and t.tLocation.y ~= nil, \
+             t.bCanCall, t.tFactionInfo.strName .. ':' .. t.tFactionInfo.nLevel .. ':' .. t.tFactionInfo.nCurrent",
         ),
-        [r#"String("Hub1")"#, "Integer(10)", "Integer(1)", "Boolean(false)", "Integer(5)", "Boolean(true)"]
+        [
+            r#"String("Hub1")"#,
+            "Integer(10)",
+            "Integer(1)",
+            "Boolean(false)",
+            "Integer(5)",
+            "Boolean(true)",
+            "Boolean(false)",
+            r#"String(":5:0")"#
+        ]
     );
     // `QuestHub:GetSubZoneId`: the map zone at the hub, for `GameLib.SetNavPoint`.
     assert_eq!(

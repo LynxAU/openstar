@@ -274,3 +274,15 @@ fn a_child_track_opens_with_its_parent() {
     units.apply(&AnyMessage::RewardTrackProgressUpdate(done));
     assert_eq!(eval(&rt, get), "Boolean(true) Boolean(true) Boolean(true) Boolean(true)");
 }
+
+/// `GetAllRewardTracks` (`FUN_1404d1b80`): the templates by ID, an entry or none, less those whose prerequisite fails.
+#[test]
+fn every_track_open_to_the_player_is_listed() {
+    let ids = "local t = RewardTrackLib.GetAllRewardTracks() if not t then return 'nil' end \
+        local s = '' for _, r in ipairs(t) do s = s .. r:GetId() .. ' ' end return s";
+    let all = |rt: &LuaRuntime| rt.eval("t", ids).unwrap()[0].to_string().unwrap();
+    assert_eq!(all(&runtime().0), "10 20 21 30 40 ");
+    // Track 20 asks what no player here meets.
+    assert_eq!(all(&runtime_with(|t| t.prerequisites = [(20, 9)].into()).0), "10 21 30 40 ");
+    assert_eq!(all(&runtime_with(|t| t.kinds.clear()).0), "nil");
+}

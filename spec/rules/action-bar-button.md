@@ -347,10 +347,12 @@ A `GCBar` button's signal reaches the built-in's own vtable `+0x40` (read from t
 The other built-ins have their own handlers, which were not read.
 
 `GameLib.GetGameCommand` (`FUN_140702c60`) gives such an object's bound spell (`+0x114`) as `splAbility` `[code]`, so it is there
-once the object's refresh (vtable `+0x30`) has bound one, which a button that shows it runs. The objects are built once
-(`FUN_1405b3270`) and keep what was bound: in the real client on 2026-12-29 the commands 1 (the class's default attack), 19,
-28 and 29 had none at first and theirs at a later login. 20 and 21 bind before they ask for a player and had theirs from the
-start; what refreshed those is not read `[unproven]`.
+once the object's refresh (vtable `+0x30`) has bound one, which a button that shows it runs. `FUN_1405b3270`, from the world's
+constructor (`FUN_1403e1400`), drops the objects there are and builds them anew with no spell but Sprint's (5,
+`FUN_1403982a0(world, 1)`), so what was bound goes with the world `[code]`. In the real client on 2026-12-29 the commands 1 (the
+class's default attack), 19, 28 and 29 had none in one session and theirs in another, 20 and 21 in both. The refreshes of 20 and
+21 bind before they ask for a player, but the constructor does not bind them, and what runs those early is not read
+`[unproven]`.
 
 ### 5.3 The stock buttons `[table]`
 

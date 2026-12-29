@@ -19,13 +19,14 @@
 //!
 //! An object holds a spell only once its refresh has bound one ([`crate::gc_bar`]), which an ActionBarButton that shows
 //! the command runs. So the default attack (1), the recalls (18, 19, 28, 29) and the mount (26) have no `splAbility`
-//! until such a button was up: the recalls' menu or the Non-Combat Spellbook. The objects are built once
-//! (`FUN_1405b3270`), so in the client what was bound stays into the next login: it gave 1, 19, 28 and 29 no spell at
-//! first and theirs at a later login (2026-12-29).
+//! until such a button was up: the recalls' menu or the Non-Combat Spellbook. The objects are built anew with the world
+//! (`FUN_1405b3270`), so what was bound goes with it: whether the real client had theirs hung on what had been open since
+//! the login (it had none for 1, 19, 28 and 29 in one session of 2026-12-29 and all four in another).
 //!
 //! **PROVISIONAL / not modelled:** the gadget's item and spell and the potion's item (`FUN_1405c7ad0`), so those two
 //! have neither `itemAbility` nor `splAbility`. The recalls 20 and 21 bind theirs before they ask for a player, and had
-//! them in the client with no button up; what refreshed them is not traced, and here they are bound when asked for.
+//! them in the client in both. `FUN_1405b3270` does not bind them; what refreshed them is not traced, and here they are
+//! bound when asked for.
 
 use mlua::{Lua, Table, Value};
 

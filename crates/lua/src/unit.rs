@@ -728,7 +728,7 @@ pub struct Units {
     pub(crate) class_innates: HashMap<u32, crate::innate::ClassInnate>,
     /// The innate record's current index (`world + 0x6d90` `+0x30`), [`crate::innate::UNSELECTED`] until 0x019F.
     pub(crate) innate_index: Cell<usize>,
-    /// The world's built-in shortcuts (`GCBar`, `DAT_140c89d80`), which outlive the player's records (`gc_bar`).
+    /// The world's built-in shortcuts (`GCBar`, `DAT_140c89d80`), made with the world (`gc_bar`).
     pub(crate) gc_bar: RefCell<crate::gc_bar::GcBar>,
     pub(crate) mounts: crate::collectibles::MountData,
     /// `UnitVehicle.tbl` and the riders' postures, and the wish to get off one ([`crate::vehicle`]).
