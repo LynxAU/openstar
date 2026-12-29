@@ -540,6 +540,12 @@ impl LuaHost {
         }
     }
 
+    /// The errors of every addon so far.
+    #[cfg(test)]
+    pub(crate) fn addon_errors(&self) -> Vec<String> {
+        self.runtime.iter().flat_map(|r| r.addons()).flat_map(|a| a.errors).collect()
+    }
+
     /// `PreGameLib`, which every PreGame screen has.
     fn register_pregame(&self, runtime: &mut LuaRuntime) -> mlua::Result<()> {
         runtime.register(PreGameLib {

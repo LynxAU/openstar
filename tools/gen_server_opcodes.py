@@ -229,6 +229,13 @@ DONE = {
     0x0857,  # TradeskillLearn
     0x0858,  # TradeskillResetTalents
     0x085B,  # RuneInstall
+    0x0459,  # MapPingRequest
+    0x0597,  # CharacterNameLookupRequest: the friend lists' characters
+    0x059C,  # RealmNameLookupRequest
+    0x068E,  # PetSetStance
+    0x0693,  # PlayedTimeRequest
+    0x06E8,  # InitiatePTRCharacterCopyInWorld
+    0x03BF,  # FriendshipGetLocationsRequest
 }
 PARTIAL = {
     0x0000,  # Ping: sent as an in-world keepalive
@@ -236,7 +243,7 @@ PARTIAL = {
     0x012B,  # SetPlayerPreferenceOption: option 1 (GameLib.SetSharedChallengePreference) only
     0x0943,  # ItemUseRequest: from a bag, without the ground reticle and world-target modes
     0x07EA,  # SetInteraction: only {0, 0x65} from GameLib.OnClosedInstanceSettings
-    0x03BF,  # FriendshipGetLocationsRequest: character friends only, no account friends
+    0x0959,  # WhoRequest: levels and words, without the keywords before a word
 }
 
 # Topic groups, first match wins: (title, regex on the spec name).
@@ -247,7 +254,7 @@ TOPICS = [
     ("Items, inventory, vendors and loot", r"Item|Bank|Vendor|Buyback|Loot|Costume|Salvage|SupplySatchel|ConvertResource|Corpse|EldanForge|Rune|PendingItem|PendingGift|AccountItem|ConfirmPartialUnlock|SummonVanityPet|PetSetFlair"),
     ("Quests, paths, challenges and events", r"Quest|Path|Challenge|Achievement|GalacticArchive|PublicEvent|Explorer|Scientist|Settler|Holdout|ScannerName|Fortunes|RewardTrack|RewardRotation|Cinematic|GenericMapNode|PlayerLevelUp"),
     ("Chat and social", r"Chat|Friendship|Guild|Mail|Who|ICComm|Inspect|P2PTrade|RandomRoll|PlayedTime|Report|Support|Suggestion|Survey|Bug|SetCharacterTitle|SetIgnoreDuel"),
-    ("Groups, matching and instances", r"Group|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
+    ("Groups, matching and instances", r"Group|MapPing|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
     ("Housing", r"Housing|Residence|Decor|Neighbor|Community|Plug|Wallpaper|Holomark|ReturnHome"),
     ("Tradeskills and crafting", r"Tradeskill|Craft"),
     ("Marketplace, store and account", r"Commodity|Auction|Storefront|CREDD|Entitlement|TakeAccountItem"),

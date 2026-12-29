@@ -169,6 +169,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   with no window (`crates/client/src/ui_bench.rs`): the stock addons, their nameplates moving, up to the draw list. It prints the frame
   that made the units, the second after it and the steady frames; `OPENSTAR_FRAME_PROFILE` adds the phases, and an
   `OPENSTAR_LUA_SCRIPT` can turn on nameplates the options hold back, or call the part of an addon to be timed each frame.
+  A gated test on the same stage has the stock addons take the messages about hazards, the maps, friends, speech, titles and
+  `/who` and fails on a Lua error: `OPENSTAR_DATA_PATH=<Patch> cargo test -p openstar-client -- --ignored stock_addons_take`.
 - `openstar --nav-walk <world id> <x> <y> <z> [to <x> <y> <z>]... [random <pairs> <radius>] [look <x> <y> <z>]...
   [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [force <effect id> <x> <y> <z> <yaw>]... [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the

@@ -220,7 +220,8 @@ addon shows on the map only (`bNeverShowOnEdge`) `[lua]`. A public event's place
 ## 8. The mouse
 
 Vtable `+0x140` (`FUN_1406bfa00`): button 1 in the window sends client message 0x459 with the world place under it and
-fires `ZoneMapPing`.
+fires `ZoneMapPing` ([0x0459](../protocol/0x0459-MapPingRequest.md)). The place is taken with north up, whatever way the map is
+turned.
 
 Vtable `+0x150` (`FUN_1406bfb80`), the wheel: with the mouse outside the client rect (`FUN_140001d30`) it is the plain
 window's (`FUN_1400d2660`). Inside, a turn up (above 0) takes 0.25 off the zoom level `+0x754`, at least -1
