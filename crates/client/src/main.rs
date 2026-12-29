@@ -1092,6 +1092,9 @@ impl App {
                     if self.sound.as_mut().is_some_and(|s| s.take_spam_over()) {
                         game.units.spam_voice_ended();
                     }
+                    if self.sound.as_mut().is_some_and(|s| s.take_datacube_over()) {
+                        game.units.datacube_sound_ended();
+                    }
                 }
                 if let Some(game) = &self.game {
                     // The action bar's debounce timers (`openstar_lua::action_bar`).

@@ -11,8 +11,6 @@
 //!
 //! **PROVISIONAL**: the object's getters are not read. They answer the `LiveEvent.tbl` columns their names and
 //! `LiveEvents.lua`'s use of them say.
-//!
-//! Not yet: `GetVisibleLiveEventList`, `GetActiveLiveEvents` and `GetLiveEvent`, which no stock addon calls.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -204,6 +202,43 @@ impl ApiModule for LiveEventsLib {
                     list.raw_push(LuaLiveEvent(id))?;
                 }
                 Ok(list)
+            })?,
+        )?;
+        // `FUN_1406f33f0`: every `LiveEvent.tbl` row without flag 0x8, in table order (that of the ids).
+        t.set(
+            "GetVisibleLiveEventList",
+            lua.create_function(|lua, ()| {
+                let list = lua.create_table()?;
+                let Some(u) = units(lua) else { return Ok(list) };
+                for &id in u.live_event_tables.rows.keys().filter(|&&id| u.live_event_told(id)) {
+                    list.raw_push(LuaLiveEvent(id))?;
+                }
+                Ok(list)
+            })?,
+        )?;
+        // `FUN_1406f35e0`: the `Game.PublicEvent`s of type 16 the player is in whose live event has no flag 0x8. The client
+        // also asks for a 0 at the event's `+0x1d4`, which is not known.
+        t.set(
+            "GetActiveLiveEvents",
+            lua.create_function(|lua, ()| {
+                let list = lua.create_table()?;
+                let Some(u) = units(lua) else { return Ok(list) };
+                let tables = &u.public_event_tables;
+                for (&id, _) in u.public_events().iter().filter(|(_, e)| e.result.is_none()) {
+                    let told = tables.live_events.get(&id).is_none_or(|&live| u.live_event_told(live));
+                    if told && tables.types.get(&id) == Some(&PUBLIC_EVENT_TYPE_LIVE) {
+                        list.raw_push(LuaPublicEvent(id))?;
+                    }
+                }
+                Ok(list)
+            })?,
+        )?;
+        // `FUN_1406f3a90`: the live event of that id, but for one with flag 0x8.
+        t.set(
+            "GetLiveEvent",
+            lua.create_function(|lua, id: Value| {
+                let id = crate::costume::int_arg(lua, id, 0, "GetLiveEvent")? as u32;
+                Ok(units(lua).filter(|u| u.live_event_told(id)).map(|_| LuaLiveEvent(id)))
             })?,
         )?;
         crate::catalog::set_library_constants(lua, &t, "LiveEventsLib")?;

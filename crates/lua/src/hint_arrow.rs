@@ -17,7 +17,23 @@
 //!
 //! The nav point's (`FUN_1403aa1e0`) ends with the nav point and gives way to the destination's the same way.
 //!
-//! **PROVISIONAL**: a challenge's ([`crate::challenge`]) is not shown: its place is not known here.
+//! **The places' arrows** ([`PlaceArrow`]) are those of a path mission (`FUN_14056f370`), its slot (`FUN_140571400`), a
+//! scavenger clue (`FUN_14077d240`), a public event (`FUN_1405f4290`) and its objective (vtable `+0x1f8`, `0x1405f1b60`).
+//! An arrow has a kind and an id (`+0x38`, `+0x3c`) and takes the place of the one with the same alone, so there can be
+//! several: 0 and the mission's for a mission and its slots, 0 and the hunt's row for a clue, 4 and the event's. One asked
+//! for without a place leaves the one before be. A mission of the node engine's has the explorer's arrow even where it leads,
+//! and placing a node ends every arrow of kind 0 (`FUN_14056fbe0`). An objective's (`FUN_1405f2130`) stays while the
+//! objective has no place.
+//!
+//! **PROVISIONAL**:
+//! - what a mission's, a slot's, a clue's and an event's arrow asks each frame (`FUN_14056f850`, `FUN_140571790`,
+//!   `FUN_14077d440`, `FUN_1405f4a80`) and how an objective's begins (`0x1405f1b60`) are not read: they are taken to go as
+//!   the quests';
+//! - a node's arrow has one of five colours (`FUN_14077cf00`, not read) and is always blue here;
+//! - an event leads to one of its units (`FUN_1405f48b0`, `FUN_14047ea60`) when that is nearer than its places, and an
+//!   objective also to what its vtable `+0x138` lists; neither is done.
+//!
+//! A challenge's ([`crate::challenge`]) is not shown: its place is not known here.
 
 use crate::ui_event::EventArg;
 use crate::unit::Units;
@@ -28,11 +44,38 @@ pub const SHOW_DISTANCE: &str = "ui.showHintArrowDistance";
 /// How far above the unit's feet the explorer's arrow is (`0x140b7a4e0`), and how far toward the place.
 pub const ARROW_HEIGHT: f32 = 1.2;
 
+/// The kinds of the paths' and the public events' arrows.
+const MISSION_ARROW: u32 = 0;
+const EVENT_ARROW: u32 = 4;
+
 /// What an arrow is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArrowOf {
     Quest,
     NavPoint,
+}
+
+/// What the arrow to a mission's or event's place is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlaceOf {
+    Mission(u32),
+    /// A mission's slot, from 0: a study's or survey's entry, a mayor's or a sheriff's.
+    Slot(u32, u32),
+    /// The clue of a hunt, from 0.
+    Clue(u32, u32),
+    Event(u32),
+    Objective(u32),
+}
+
+/// That arrow, with the `WorldLocation2` row it leads to.
+#[derive(Debug, Clone, Copy)]
+struct PlaceArrow {
+    key: u64,
+    /// Its kind and id (module docs).
+    tag: (u32, u32),
+    of: PlaceOf,
+    location: u32,
+    model: NavArrow,
 }
 
 /// The arrows' numbers.
@@ -41,6 +84,7 @@ pub struct HintArrows {
     last: u64,
     quest: u64,
     nav_point: u64,
+    places: Vec<PlaceArrow>,
     /// The ones the host was told of last.
     told: Vec<u64>,
 }
@@ -70,7 +114,8 @@ impl Units {
     /// The arrow `key` played to its end.
     pub fn hint_arrow_ended(&self, key: u64) {
         let (quest, nav_point) = {
-            let a = self.hint_arrows.borrow();
+            let mut a = self.hint_arrows.borrow_mut();
+            a.places.retain(|p| p.key != key);
             (a.quest, a.nav_point)
         };
         if key == quest {
@@ -85,15 +130,21 @@ impl Units {
     pub fn hint_arrow_views(&self) -> Vec<HintArrowView> {
         self.move_quest_arrow();
         self.move_nav_arrow();
+        self.move_place_arrows();
         let mut views = Vec::new();
-        let (quest_key, nav_key) = {
+        let (quest_key, nav_key, places) = {
             let a = self.hint_arrows.borrow();
-            (a.quest, a.nav_point)
+            (a.quest, a.nav_point, a.places.clone())
         };
         let arrow = self.quest_log.borrow().hint_arrow;
         if let Some((a, place)) = arrow.and_then(|a| Some((a, self.path_data.world_locations.get(&a.location)?))) {
             let view = HintArrowView { key: quest_key, model: a.model, target: place.position };
             views.push((view, place.radius));
+        }
+        for a in places {
+            if let Some(place) = self.path_data.world_locations.get(&a.location) {
+                views.push((HintArrowView { key: a.key, model: a.model, target: place.position }, place.radius));
+            }
         }
         let world = self.world_state();
         if let Some(model) = world.nav_arrow {
@@ -135,6 +186,76 @@ impl Units {
         };
         self.quest_log.borrow_mut().hint_arrow = next;
         self.arrow_made(ArrowOf::Quest);
+    }
+
+    /// Shows the way to `of`'s place, in place of the arrow with the same kind and id; whether there is one.
+    pub(crate) fn show_place_arrow(&self, of: PlaceOf) -> bool {
+        let location = self.controlled_unit().map_or(0, |_| self.place_of(of));
+        if location == 0 {
+            return false;
+        }
+        let there = self.player_at_location(location) && !self.of_node_mission(of);
+        self.make_place_arrow(of, location, if there { NavArrow::Destination } else { NavArrow::Explorer });
+        true
+    }
+
+    fn make_place_arrow(&self, of: PlaceOf, location: u32, model: NavArrow) {
+        let tag = self.arrow_tag(of);
+        let mut a = self.hint_arrows.borrow_mut();
+        a.last += 1;
+        let arrow = PlaceArrow { key: a.last, tag, of, location, model };
+        a.places.retain(|p| p.tag != tag);
+        a.places.push(arrow);
+    }
+
+    fn arrow_tag(&self, of: PlaceOf) -> (u32, u32) {
+        /// An objective keeps its arrow itself (`objective + 0x90`); this is a kind the client does not have.
+        const OBJECTIVE: u32 = u32::MAX;
+        match of {
+            PlaceOf::Mission(mission) | PlaceOf::Slot(mission, _) => (MISSION_ARROW, mission),
+            PlaceOf::Clue(mission, _) => (MISSION_ARROW, self.path_data.mission(mission).map_or(0, |r| r.object_id)),
+            PlaceOf::Event(event) => (EVENT_ARROW, event),
+            PlaceOf::Objective(objective) => (OBJECTIVE, objective),
+        }
+    }
+
+    fn of_node_mission(&self, of: PlaceOf) -> bool {
+        let PlaceOf::Mission(mission) = of else { return false };
+        self.path_data.mission(mission).is_some_and(|r| crate::path_episode::is_node_mission(r.mission_type))
+    }
+
+    /// Ends the arrows of the path missions (`FUN_14056fbe0`).
+    pub(crate) fn end_mission_arrows(&self) {
+        self.hint_arrows.borrow_mut().places.retain(|p| p.tag.0 != MISSION_ARROW);
+    }
+
+    fn move_place_arrows(&self) {
+        let arrows = self.hint_arrows.borrow().places.clone();
+        for arrow in arrows.into_iter().filter(|a| a.model == NavArrow::Explorer) {
+            let location = self.place_of(arrow.of);
+            if location == 0 {
+                if !matches!(arrow.of, PlaceOf::Objective(_)) {
+                    self.hint_arrows.borrow_mut().places.retain(|p| p.key != arrow.key);
+                }
+            } else if location != arrow.location {
+                self.make_place_arrow(arrow.of, location, NavArrow::Explorer);
+            } else if self.player_at_location(location) && !self.of_node_mission(arrow.of) {
+                self.make_place_arrow(arrow.of, location, NavArrow::Destination);
+            }
+        }
+    }
+
+    /// The `WorldLocation2` row nearest to the player of those `of` is at, 0 for none.
+    fn place_of(&self, of: PlaceOf) -> u32 {
+        let world = self.current_world();
+        match of {
+            PlaceOf::Mission(mission) => self.mission_place(mission, world).map_or(0, |(location, _)| location),
+            PlaceOf::Slot(mission, slot) => self.mission_slot_place(mission, slot, world),
+            PlaceOf::Clue(mission, clue) => self.clue_place(mission, clue),
+            // For an event the player is not in too, which has its row's.
+            PlaceOf::Event(event) => self.nearest_location(world, &self.event_locations(world, event)),
+            PlaceOf::Objective(id) => self.nearest_location(world, &self.objective_locations(world, id)),
+        }
     }
 
     fn move_nav_arrow(&self) {

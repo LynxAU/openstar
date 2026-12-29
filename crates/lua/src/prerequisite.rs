@@ -353,7 +353,7 @@ impl Units {
                 Some(equality(e.comparison, self.checklist_unit(ctx).is_some_and(bit)))
             }
             // FUN_1404a0360 (`+0x508`): the state of the player's mission (its vtable `+0xd0`), 0 without a record.
-            155 => Some(compare(e.comparison, self.mission_state(e.object).ok()?.unwrap_or(0), e.value)),
+            155 => Some(compare(e.comparison, self.mission_state(e.object).unwrap_or(0), e.value)),
             // FUN_14049fe80 (`+0x498`): the mission's progress bit `value` (its vtable `+0x50`); no unit fails.
             220 => Some(self.get(unit).is_some() && {
                 let progress = self.mission_record(e.object).map_or(0, |r| r.progress);

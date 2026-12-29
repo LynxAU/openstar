@@ -627,9 +627,12 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 names: public_event_texts.names,
                 end_texts: public_event_texts.end_texts,
                 objective_texts: public_event_texts.objective_texts,
+                team_names: public_event_texts.team_names,
+                custom_stats: public_event_texts.custom_stats,
                 ..fs.map(public_event_tables).unwrap_or_default()
             })
             .with_live_event_tables(live_events)
+            .with_lua_events(fs.map(lua_events).unwrap_or_default())
             .with_prerequisites(fs.map(prerequisites).unwrap_or_default())
             .with_prerequisite_failure_texts(prerequisite_failures)
             .with_class_innates(fs.map(class_innates).unwrap_or_default())
@@ -2146,12 +2149,20 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
             .map(|r| (t.u32(r, id), t.u32(r, failure)))
             .collect();
     }
+    if let Some([parent]) = columns(&t, PUBLIC_EVENT, ["publicEventIdParent"]) {
+        out.parents =
+            (0..t.row_count).filter(|&r| t.u32(r, parent) != 0).map(|r| (t.u32(r, id), t.u32(r, parent))).collect();
+    }
+    out.stat_displays = public_event_stat_displays(fs);
     let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };
     let names = [
         "ID", "publicEventId", "publicEventObjectiveFlags", "publicEventObjectiveTypeSpecificFlags", "publicEventTeamId",
         "publicEventObjectiveTypeEnum", "count", "objectId", "targetGroupIdRewardPane", "liveEventIdCounter",
     ];
-    let shown = ["worldLocation2Id", "failureTimeMs", "publicEventObjectiveCategoryEnum", "displayOrder"];
+    let shown = [
+        "worldLocation2Id", "failureTimeMs", "publicEventObjectiveCategoryEnum", "displayOrder", "publicEventObjectiveIdParent",
+        "medalPointValue",
+    ];
     let (Some(cols), Some(shown)) =
         (columns(&t, PUBLIC_EVENT_OBJECTIVE, names), columns(&t, PUBLIC_EVENT_OBJECTIVE, shown))
     else {
@@ -2159,17 +2170,51 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
     };
     for r in 0..t.row_count {
         let [id, event, flags, type_flags, team, kind, count, object, marked_group, live_event] = cols.map(|c| t.u32(r, c));
-        let [location, failure_time_ms, category, display_order] = shown.map(|c| t.u32(r, c));
+        let [location, failure_time_ms, category, display_order, parent, medal_points] = shown.map(|c| t.u32(r, c));
         let row = openstar_lua::public_event::PublicEventObjectiveRow {
             event, flags, type_flags, team, kind, count, object, marked_group, live_event, location, failure_time_ms,
-            category, display_order,
+            category, display_order, parent, medal_points,
         };
         out.objectives.insert(id, row);
     }
     out
 }
 
-/// The texts of `PublicEvent.tbl` (name, end) and `PublicEventObjective.tbl`, by id.
+/// `PublicEventStatDisplay.tbl`: the columns of the events' stats windows.
+fn public_event_stat_displays(fs: &FileSystem) -> Vec<openstar_lua::public_event_stats::StatDisplayRow> {
+    let path = "ClientData://DB/PublicEventStatDisplay.tbl";
+    let Some(t) = table(fs, path) else { return Vec::new() };
+    let Some([event_type, event, flags]) = columns(&t, path, ["publicEventTypeEnum", "publicEventId", "flags"]) else {
+        return Vec::new();
+    };
+    let row = |r| openstar_lua::public_event_stats::StatDisplayRow {
+        event_type: t.u32(r, event_type),
+        event: t.u32(r, event),
+        flags: t.u32(r, flags),
+    };
+    (0..t.row_count).map(row).collect()
+}
+
+/// `PublicEventCustomStat.tbl` with the stats' names.
+fn public_event_custom_stats(
+    fs: &FileSystem,
+    text: &dyn Fn(u32) -> String,
+) -> Vec<openstar_lua::public_event_stats::CustomStatRow> {
+    let path = "ClientData://DB/PublicEventCustomStat.tbl";
+    let Some(t) = table(fs, path) else { return Vec::new() };
+    let cols = ["publicEventTypeEnum", "publicEventId", "statIndex", "localizedTextIdStatName", "iconPath"];
+    let Some([event_type, event, index, name, icon]) = columns(&t, path, cols) else { return Vec::new() };
+    let row = |r| openstar_lua::public_event_stats::CustomStatRow {
+        event_type: t.u32(r, event_type),
+        event: t.u32(r, event),
+        index: t.u32(r, index),
+        name: text(t.u32(r, name)),
+        icon: t.str(r, icon),
+    };
+    (0..t.row_count).map(row).collect()
+}
+
+/// The texts of `PublicEvent.tbl` (name, end), its teams and custom stats and `PublicEventObjective.tbl`, by id.
 fn public_event_text_rows(
     fs: &FileSystem,
     text: &dyn Fn(u32) -> String,
@@ -2178,6 +2223,8 @@ fn public_event_text_rows(
     let mut out = PublicEventTables {
         names: text_column(fs, PUBLIC_EVENT, "localizedTextIdName", text),
         end_texts: text_column(fs, PUBLIC_EVENT, "localizedTextIdEnd", text),
+        team_names: text_column(fs, "ClientData://DB/PublicEventTeam.tbl", "localizedTextIdName", text),
+        custom_stats: public_event_custom_stats(fs, text),
         ..Default::default()
     };
     let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };
@@ -2199,6 +2246,18 @@ fn public_event_text_rows(
         out.objective_texts.insert(id, row);
     }
     out
+}
+
+/// `LuaEvent.tbl`: the events the server fires by name (0x0359, `openstar_lua::server_event`).
+pub(crate) fn lua_events(fs: &FileSystem) -> openstar_lua::server_event::LuaEvents {
+    use openstar_lua::server_event::LuaEventRow;
+    let path = "ClientData://DB/LuaEvent.tbl";
+    let Some(t) = table(fs, path) else { return Default::default() };
+    let Some([id, name, parameters]) = columns(&t, path, ["ID", "eventName", "parameters"]) else {
+        return Default::default();
+    };
+    let row = |r| (t.u32(r, id), LuaEventRow::new(t.str(r, name), t.str(r, parameters)));
+    (0..t.row_count).map(row).collect()
 }
 
 /// `LiveEvent.tbl` with its texts, and each event's `LiveEventDisplayItem.tbl` items.
@@ -3737,18 +3796,29 @@ fn path_levels(fs: &FileSystem) -> openstar_lua::path::PathLevels {
     levels
 }
 
-/// `PathScientistScanBotProfile.tbl` by `ID`: `scanTimeMS`, `processingTimeMS` and `socketCount` (`openstar_lua::path`).
+/// `PathScientistScanBotProfile.tbl` by `ID` (`openstar_lua::path`).
 fn scanbot_profiles(fs: &FileSystem) -> openstar_lua::path::ScanBotProfiles {
     use openstar_lua::path::ScanBotProfileRow;
     let Some(t) = table(fs, SCANBOT_PROFILE) else { return Default::default() };
-    let Some([id, scan, processing, sockets]) =
-        columns(&t, SCANBOT_PROFILE, ["ID", "scanTimeMS", "processingTimeMS", "socketCount"])
+    let numbers = [
+        "ID", "scanTimeMS", "processingTimeMS", "socketCount", "localizedTextId", "minCooldownTimeMs", "maxCooldownTimeMs",
+    ];
+    let factors = ["scanAOERange", "maxSeekDistance", "speedMultiplier", "thoroughnessMultiplier", "healthMultiplier"];
+    let (Some([id, scan, processing, sockets, name, min, max]), Some([aoe, seek, speed, thoroughness, health])) =
+        (columns(&t, SCANBOT_PROFILE, numbers), columns(&t, SCANBOT_PROFILE, factors))
     else {
         return Default::default();
     };
     (0..t.row_count)
         .map(|r| {
             let row = ScanBotProfileRow {
+                name_text: t.u32(r, name),
+                aoe_range: t.f32(r, aoe),
+                max_seek: t.f32(r, seek),
+                speed: t.f32(r, speed),
+                thoroughness: t.f32(r, thoroughness),
+                health: t.f32(r, health),
+                cooldowns_ms: [t.u32(r, min), t.u32(r, max)],
                 scan_time_ms: t.u32(r, scan),
                 processing_time_ms: t.u32(r, processing),
                 socket_count: t.u32(r, sockets),
@@ -4006,7 +4076,154 @@ fn path_tables(
     path_locations(fs, &mut data);
     explorer_areas(fs, text, &mut data);
     settler_tables(fs, text, &mut data);
+    explorer_tables(fs, text, &mut data);
+    data.scientist = scientist_tables(fs, text);
+    data.tower_defenses = tower_defense_rows(fs, text);
     data
+}
+
+/// What the Explorer's scavenger hunts, power maps and doors read (`openstar_lua::path_explorer`).
+fn explorer_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut openstar_lua::path_episode::PathData) {
+    use openstar_lua::path_explorer::{ExplorerDoorRow, PowerMapRow, ScavengerClueRow, ScavengerHuntRow};
+    let path = "ClientData://DB/PathExplorerScavengerClue.tbl";
+    if let Some(t) = table(fs, path) {
+        let cols = ["ID", "localizedTextIdClue", "explorerScavengerClueTypeEnum", "activeRadius", "worldLocation2IdMiniMap"];
+        if let Some([id, clue, kind, radius, location]) = columns(&t, path, cols) {
+            for r in 0..t.row_count {
+                let row = ScavengerClueRow {
+                    text: text(t.u32(r, clue)),
+                    kind: t.u32(r, kind),
+                    radius: t.f32(r, radius),
+                    location: t.u32(r, location),
+                };
+                data.scavenger_clues.insert(t.u32(r, id), row);
+            }
+        }
+    }
+    let path = "ClientData://DB/PathExplorerScavengerHunt.tbl";
+    if let Some(t) = table(fs, path) {
+        let cols = ["ID", "creature2IdStart", "localizedTextIdStart", "spell4IdRelic", "assetPathSprite"];
+        let clues = numbered_columns::<7>(&t, path, "pathExplorerScavengerClueId");
+        if let (Some([id, creature, start, relic, sprite]), Some(clues)) = (columns(&t, path, cols), clues) {
+            for r in 0..t.row_count {
+                let row = ScavengerHuntRow {
+                    start_creature: t.u32(r, creature),
+                    clues: clues.map(|c| t.u32(r, c)).into_iter().filter(|c| data.scavenger_clues.contains_key(c)).collect(),
+                    start_text: text(t.u32(r, start)),
+                    relic_spell: t.u32(r, relic),
+                    sprite: t.str(r, sprite),
+                };
+                data.scavenger_hunts.insert(t.u32(r, id), row);
+            }
+        }
+    }
+    let path = "ClientData://DB/PathExplorerPowerMap.tbl";
+    if let Some(t) = table(fs, path) {
+        let cols = ["ID", "distanceThreshold", "collectQuantity", "victoryPauseMS", "localizedTextIdInfo"];
+        if let Some([id, distance, needed, pause, info]) = columns(&t, path, cols) {
+            for r in 0..t.row_count {
+                let row = PowerMapRow {
+                    distance: t.u32(r, distance),
+                    needed: t.u32(r, needed),
+                    pause_ms: t.u32(r, pause),
+                    info: text(t.u32(r, info)),
+                };
+                data.power_maps.insert(t.u32(r, id), row);
+            }
+        }
+    }
+    let path = "ClientData://DB/PathExplorerDoor.tbl";
+    if let Some(t) = table(fs, path) {
+        if let Some([id, inside]) = columns(&t, path, ["ID", "worldZoneIdInsideMicro"]) {
+            let door = |r| ExplorerDoorRow { inside_zone: t.u32(r, inside), entrances: Vec::new() };
+            data.explorer_doors = (0..t.row_count).map(|r| (t.u32(r, id), door(r))).collect();
+        }
+    }
+    let path = "ClientData://DB/PathExplorerDoorEntrance.tbl";
+    if let Some(t) = table(fs, path) {
+        if let Some([door, location]) = columns(&t, path, ["pathExplorerDoorId", "worldLocation2IdSurfaceRevealed"]) {
+            for r in 0..t.row_count {
+                if let Some(d) = data.explorer_doors.get_mut(&t.u32(r, door)) {
+                    d.entrances.push(t.u32(r, location));
+                }
+            }
+        }
+    }
+}
+
+/// What the Scientist's missions read (`openstar_lua::path_scientist`).
+fn scientist_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::path_scientist::ScientistData {
+    use openstar_lua::path_scientist::{ExperimentRow, PatternRow, ScientistData};
+    let mut data = ScientistData::default();
+    if let Some(t) = table(fs, PATH_SCIENTIST_CREATURE_INFO) {
+        if let Some([id, icon]) = columns(&t, PATH_SCIENTIST_CREATURE_INFO, ["ID", "displayIcon"]) {
+            data.icons = (0..t.row_count).map(|r| (t.u32(r, id), t.str(r, icon))).collect();
+        }
+    }
+    let path = "ClientData://DB/PathScientistFieldStudy.tbl";
+    if let Some(t) = table(fs, path) {
+        let slots = numbered_columns::<8>(&t, path, "localizedTextIdChecklist").zip(numbered_columns::<8>(&t, path, "behaviorType"));
+        if let (Some([id]), Some((names, behaviors))) = (columns(&t, path, ["ID"]), slots) {
+            let study = |r| names.iter().zip(behaviors).map(|(&n, b)| (text(t.u32(r, n)), t.u32(r, b))).collect();
+            data.field_studies = (0..t.row_count).map(|r| (t.u32(r, id), study(r))).collect();
+        }
+    }
+    let path = "ClientData://DB/PathScientistSpecimenSurvey.tbl";
+    if let Some(t) = table(fs, path) {
+        let names = numbered_columns::<10>(&t, path, "localizedTextIdObjective");
+        if let (Some([id]), Some(names)) = (columns(&t, path, ["ID"]), names) {
+            let survey = |r| names.iter().map(|&n| text(t.u32(r, n))).collect();
+            data.surveys = (0..t.row_count).map(|r| (t.u32(r, id), survey(r))).collect();
+        }
+    }
+    let path = "ClientData://DB/PathScientistExperimentation.tbl";
+    if let Some(t) = table(fs, path) {
+        if let Some([id, attempts]) = columns(&t, path, ["ID", "numAttempts"]) {
+            let row = |r| ExperimentRow { attempts: t.u32(r, attempts), patterns: Vec::new() };
+            data.experiments = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
+    let path = "ClientData://DB/PathScientistExperimentationPattern.tbl";
+    if let Some(t) = table(fs, path) {
+        let cols =
+            ["ID", "localizedTextIdName", "localizedTextIdDescription", "pathScientistExperimentationId", "iconAssetPath"];
+        if let Some([id, name, description, experiment, icon]) = columns(&t, path, cols) {
+            for r in 0..t.row_count {
+                let row = PatternRow {
+                    name: text(t.u32(r, name)),
+                    description: text(t.u32(r, description)),
+                    icon: t.str(r, icon),
+                };
+                data.patterns.insert(t.u32(r, id), row);
+                if let Some(e) = data.experiments.get_mut(&t.u32(r, experiment)) {
+                    e.patterns.push(t.u32(r, id));
+                }
+            }
+        }
+    }
+    data
+}
+
+/// `PathSoldierTowerDefense.tbl` by ID: what a tower defense's events let build (`openstar_lua::soldier_event`).
+fn tower_defense_rows(
+    fs: &FileSystem,
+    text: &dyn Fn(u32) -> String,
+) -> BTreeMap<u32, openstar_lua::soldier_event::TowerDefenseRow> {
+    let path = "ClientData://DB/PathSoldierTowerDefense.tbl";
+    let Some(t) = table(fs, path) else { return BTreeMap::new() };
+    let cols = [
+        "ID", "pathSoldierEventId", "buildCost", "localizedTextIdName", "worldLocation2IdDisplay",
+        "soldierTowerDefenseImprovementType",
+    ];
+    let Some([id, event, cost, name, location, kind]) = columns(&t, path, cols) else { return BTreeMap::new() };
+    let row = |r| openstar_lua::soldier_event::TowerDefenseRow {
+        event: t.u32(r, event),
+        cost: t.u32(r, cost),
+        name: text(t.u32(r, name)),
+        location: t.u32(r, location),
+        kind: t.u32(r, kind),
+    };
+    (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect()
 }
 
 /// `PathSettlerMayor.tbl` and `PathSettlerSheriff.tbl`: their missions' slots and the title they give.
@@ -4034,7 +4251,7 @@ fn settler_boards(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut open
 /// `PathSettlerHub.tbl`, `PathSettlerInfrastructure.tbl` and `PathSettlerImprovementGroup.tbl`: the settler hub
 /// manager's hubs, infrastructures and depots (`DAT_140c65960`, `FUN_1404931c0`; `openstar_lua::settler_hub`).
 fn settler_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut openstar_lua::path_episode::PathData) {
-    use openstar_lua::settler_hub::{SettlerHubRow, SettlerImprovementGroupRow, SettlerInfrastructureRow};
+    use openstar_lua::settler_hub::{SettlerHubRow, SettlerImprovementGroupRow, SettlerImprovementRow, SettlerInfrastructureRow};
     let path = "ClientData://DB/PathSettlerHub.tbl";
     if let Some(t) = table(fs, path) {
         let cols = [
@@ -4051,6 +4268,9 @@ fn settler_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut open
             "item2IdResource01",
             "item2IdResource02",
         ];
+        let reward = columns(&t, path, ["localizedTextIdRewardNotify"]);
+        let places: [Option<[usize; 4]>; 3] =
+            std::array::from_fn(|i| numbered_columns::<4>(&t, path, &format!("worldLocation2IdMapResource{i:02}Loc")));
         if let Some([id, m0, m1, m2, t0, t1, t2, zone, flags, r0, r1, r2]) = columns(&t, path, cols) {
             for r in 0..t.row_count {
                 let row = SettlerHubRow {
@@ -4059,6 +4279,8 @@ fn settler_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut open
                     world_zone: t.u32(r, zone),
                     flags: t.u32(r, flags),
                     resources: [t.u32(r, r0), t.u32(r, r1), t.u32(r, r2)],
+                    resource_locations: places.map(|p| p.map_or([0; 4], |p| p.map(|c| t.u32(r, c)))),
+                    reward_text: reward.map_or_else(String::new, |[c]| text(t.u32(r, c))),
                 };
                 data.settler_hubs.insert(t.u32(r, id), row);
             }
@@ -4103,18 +4325,46 @@ fn settler_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut open
             }
         }
     }
+    let path = "ClientData://DB/PathSettlerImprovement.tbl";
+    if let Some(t) = table(fs, path) {
+        let costs = numbered_columns::<3>(&t, path, "countResource");
+        let recontribution = numbered_columns::<3>(&t, path, "countRecontributionResource");
+        if let (Some([id, spell]), Some(costs), Some(again)) = (columns(&t, path, ["ID", "spell4IdDisplay"]), costs, recontribution) {
+            let row = |r| SettlerImprovementRow {
+                cost: costs.map(|c| t.u32(r, c)),
+                recontribution: again.map(|c| t.u32(r, c)),
+                spell: t.u32(r, spell),
+            };
+            data.settler_improvements = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
     let path = "ClientData://DB/PathSettlerImprovementGroup.tbl";
     if let Some(t) = table(fs, path) {
         let cols = [
             "ID", "pathSettlerHubId", "pathSettlerImprovementGroupFlags", "creature2IdDepot", "localizedTextIdName",
             "settlerAvenueTypeEnum",
         ];
+        let built = [
+            "contributionValue", "perTierBonusContributionValue", "durationPerBundleMs",
+            "pathSettlerImprovementGroupIdOutpostRequired", "worldLocation2IdDisplayPoint",
+        ];
+        let built = columns(&t, path, built);
+        let tiers = numbered_columns::<4>(&t, path, "pathSettlerImprovementIdTier");
         if let Some([id, hub, flags, depot, name, avenue]) = columns(&t, path, cols) {
             for r in 0..t.row_count {
+                let [contribution, tier_bonus, duration_ms, outpost, location] = built.map_or([0; 5], |c| c.map(|c| t.u32(r, c)));
+                let tiers = tiers.into_iter().flatten().map(|c| t.u32(r, c));
                 let row = SettlerImprovementGroupRow {
                     hub: t.u32(r, hub),
                     name: text(t.u32(r, name)),
                     avenue: t.u32(r, avenue),
+                    depot: t.u32(r, depot),
+                    contribution,
+                    tier_bonus,
+                    duration_ms,
+                    outpost,
+                    tiers: tiers.filter(|i| data.settler_improvements.contains_key(i)).collect(),
+                    location,
                 };
                 data.settler_groups.insert(t.u32(r, id), row);
                 let depot = t.u32(r, depot);

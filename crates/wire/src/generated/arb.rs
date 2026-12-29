@@ -1947,7 +1947,7 @@ impl Arb for LuaEventInt {
 
 impl Arb for LuaEventString {
     fn arb(g: &mut Gen) -> Self {
-        let f_value = g.wstring();
+        let f_value = AsciiString::arb(g);
         Self { value: f_value }
     }
 }

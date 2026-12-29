@@ -274,9 +274,22 @@ fn scientist_runtime() -> (LuaRuntime, Rc<Units>) {
     let e = PrerequisiteEntry { kind: 240, comparison: 2, object: 3, value: 1888 };
     let prereqs =
         HashMap::from([(35491, PrerequisiteRow { flags: 0, entries: [e, Default::default(), Default::default()] })]);
-    let row = ScanBotProfileRow { scan_time_ms: 3200, processing_time_ms: 2600, socket_count: 1 };
+    let row = ScanBotProfileRow {
+        name_text: 5,
+        scan_time_ms: 3200,
+        processing_time_ms: 2600,
+        socket_count: 1,
+        aoe_range: 6.0,
+        max_seek: 30.0,
+        speed: 1.0,
+        thoroughness: 0.5,
+        health: 2.0,
+        cooldowns_ms: [5000, 15000],
+    };
     let profiles = HashMap::from([(1, row), (3, row)]);
-    let units = Rc::new(Units::new(formulas).with_prerequisites(prereqs).with_scanbot_profiles(profiles));
+    let text: openstar_lua::communicator::TextLookup = std::sync::Arc::new(|id| (id == 5).then(|| "Mark I".to_string()));
+    let units = Units::new(formulas).with_prerequisites(prereqs).with_scanbot_profiles(profiles).with_chat_text_opt(Some(text));
+    let units = Rc::new(units);
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
     rt.register(PlayerPathLib).unwrap();
@@ -314,6 +327,22 @@ fn the_scanbot_profile_is_the_console_variables_row() {
     assert_eq!(eval(&rt, "return PlayerPathLib.ScientistGetScanBotProfile():GetScanTime()"), ["Integer(5800)"]);
     rt.eval("t", "Apollo.SetConsoleVariable('path.scientistScanbotProfile', 2)").unwrap();
     assert_eq!(eval(&rt, get), ["Integer(0)"]);
+}
+
+/// The profile's own methods (`FUN_1406841e0`, `FUN_140684350..FUN_140684850`).
+#[test]
+fn a_scanbot_profile_tells_its_row() {
+    let (rt, units) = scientist_runtime();
+    player(&units);
+    scientist(&units);
+    let numbers = "local p = PlayerPathLib.ScientistGetScanBotProfile() return p:GetName(), p:GetMinCooldown(), \
+                   p:GetMaxCooldown(), p:GetSocketCount(), p:GetAOERange(), p:GetMaxSeekDistance(), \
+                   p:GetSpeedMultiplier(), p:GetScanMultiplier(), p:GetHealthMultiplier()";
+    let text = rt.eval("t", numbers).unwrap().iter().map(|v| v.to_string().unwrap()).collect::<Vec<_>>().join(" ");
+    assert_eq!(text, "Mark I 5000 15000 1 6 30 1 0.5 2");
+    let same = "local p = PlayerPathLib.ScientistGetScanBotProfile() \
+                return p == PlayerPathLib.ScientistGetScanBotProfile(), p:GetCustomization() ~= nil";
+    assert_eq!(eval(&rt, same), ["Boolean(true)", "Boolean(true)"]);
 }
 
 /// `ScientistToggleScanBot` (`FUN_1406ef1f0` -> `FUN_1405712a0`): a nonzero id becomes the profile; with the

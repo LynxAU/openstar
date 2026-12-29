@@ -19,7 +19,7 @@ Notifies UI addons that a Public Event bomb/carry object was dropped, firing Apo
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 32 | u32 | `bomb_or_unit_id` | 32-bit ID passed as arg 1 (`'i'`) to `PublicEventBombDropped` (`+0x00`) |
+| 0 | 32 | u32 | `carrier_unit_id` | unit ID of who carried it, passed as arg 1 (`'i'`) to `PublicEventBombDropped` (`+0x00`): `Sabotage.lua` takes it as `idCarrier` and looks up the carrier it kept from `PublicEventBombStatus` by it `[lua]` |
 | 1 | 1 | bool | `flag` | 1-bit boolean passed as arg 2 (`'b'`) to `PublicEventBombDropped` (`+0x04`) |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
@@ -27,4 +27,4 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 ## Confidence and open questions
 
 - Wire layout (`32 + 1 = 33` bits) and `PublicEventBombDropped` (`"ib"` at `0x1409ed424`) emission at `0x1403ef5f6` are `[code]`-proven.
-- Unproven: exact server meaning of `bomb_or_unit_id` and `flag`; marked `[inferred]`.
+- Unproven: the server meaning of `flag`, which no stock addon reads.

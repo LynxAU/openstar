@@ -1,12 +1,14 @@
 //! The `Game.PublicEvent` and `Game.PublicEventObjective` objects, over the joined events of
-//! [`crate::public_event`] (`spec/rules/public-events.md`). What the trackers, the maps, the medal bar, the banners and
-//! the stats window call is built; the rest raise the catalogue's errors.
+//! [`crate::public_event`] (`spec/rules/public-events.md`).
 
 use std::collections::BTreeSet;
 
 use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
 
-use crate::public_event::{stats_table, PublicEventObjectiveRow};
+use crate::hint_arrow::PlaceOf;
+use crate::live_event::LuaLiveEvent;
+use crate::public_event::PublicEventObjectiveRow;
+use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
 
 /// A `Game.PublicEvent` object: a `PublicEvent.tbl` id.
@@ -32,6 +34,12 @@ const EVENT_CUSTOM_TRACKER: u32 = 0x8000;
 /// `publicEventObjectiveFlags`: on the minimap, and on its edge.
 const OBJECTIVE_ON_MINIMAP: u32 = 0x400;
 const OBJECTIVE_ON_MINIMAP_EDGE: u32 = 0x10000;
+/// `publicEventObjectiveTypeSpecificFlags` of a warplot's points and pools: where they are.
+const WARPLOT_NORTH: u32 = 0x80;
+const WARPLOT_RED: u32 = 0x100;
+const WARPLOT_CENTER: u32 = 0x200;
+/// `LiveEvent.flags` 0x8: told nobody of.
+const SILENT_LIVE_EVENT: u32 = 0x8;
 /// `MedalPoints` of `PublicEventStatType`.
 const STAT_MEDAL_POINTS: u32 = 13;
 
@@ -42,7 +50,7 @@ impl Units {
 
     /// The `WorldLocation2` ids of an event (`vtable + 0x158`): its row's and, for one the player joined, the
     /// server's; those of this world and phase.
-    fn event_locations(&self, world: u32, id: u32) -> Vec<u32> {
+    pub(crate) fn event_locations(&self, world: u32, id: u32) -> Vec<u32> {
         let mut locations: BTreeSet<u32> = self.public_event_tables.locations.get(&id).copied().into_iter().collect();
         if let Some(e) = self.public_events().get(&id) {
             locations.extend(&e.locations);
@@ -51,13 +59,52 @@ impl Units {
     }
 
     /// An objective's: the server's and its row's (`FUN_1405f1830`), of this world and phase.
-    fn objective_locations(&self, world: u32, id: u32) -> Vec<u32> {
+    pub(crate) fn objective_locations(&self, world: u32, id: u32) -> Vec<u32> {
         let Some(row) = self.public_event_tables.objectives.get(&id) else { return Vec::new() };
         let mut locations: BTreeSet<u32> = [row.location].into_iter().filter(|&l| l != 0).collect();
         if let Some(e) = self.public_events().get(&row.event) {
             locations.extend(e.objective_locations.get(&id).into_iter().flatten());
         }
         locations.into_iter().filter(|&l| self.location_in_world(world, l)).collect()
+    }
+
+    /// Whether the live event has a row the player is told of.
+    pub(crate) fn live_event_told(&self, live: u32) -> bool {
+        self.live_event_tables.rows.get(&live).is_some_and(|r| r.flags & SILENT_LIVE_EVENT == 0)
+    }
+
+    /// The live event an objective under way counts for.
+    fn objective_live_event(&self, id: u32, row: &PublicEventObjectiveRow) -> Option<&crate::live_event::LiveEventRow> {
+        self.live_event_tables.rows.get(&row.live_event).filter(|_| self.event_objective_active(id))
+    }
+
+    /// `GetContestedAreaRatio` (`FUN_14068e520`), in percent: how far the point is from the player's team's side, below 0 when
+    /// no team has it and the objective is not of that team (its row's, vtable `+0x170`, `FUN_1405f6c40`).
+    fn contested_ratio(&self, id: u32, row: &PublicEventObjectiveRow) -> f32 {
+        let (state, mine) = (self.event_objective(id), self.public_events().get(&row.event).map_or(0, |e| e.team));
+        let ratio = match state.count {
+            0 if mine == row.team => state.ratio,
+            0 => -state.ratio,
+            owner if owner == mine => 1.0 - state.ratio,
+            _ => state.ratio,
+        };
+        ratio * 100.0
+    }
+
+    /// How many teams the event has (`event + 0xa8`), 1 when it lists none. **PROVISIONAL**: what fills that list is not read.
+    /// It is taken to be the teams of the event's objectives: two for the shipped PvP events, and one or none for the others.
+    fn event_team_count(&self, id: u32) -> usize {
+        let of_event = self.public_event_tables.objectives.values().filter(|r| r.event == id && r.team != 0);
+        of_event.map(|r| r.team).collect::<BTreeSet<_>>().len().max(1)
+    }
+
+    /// The units the event (0x08BB, 0x08BC) or, with `objective`, the objective marks, in id order.
+    fn marked_units(&self, id: u32, objective: bool) -> Vec<u32> {
+        let marks = |u: &crate::unit::UnitState| if objective { &u.event_objectives } else { &u.events }.contains(&id);
+        let units = self.units.borrow();
+        let mut marked: Vec<u32> = units.iter().filter(|(_, u)| marks(u)).map(|(&id, _)| id).collect();
+        marked.sort_unstable();
+        marked
     }
 
     /// The objective's text for the player's team or, for another team, the other one (`FUN_14068d5b0`,
@@ -93,6 +140,14 @@ fn position_list(lua: &Lua, u: &Units, locations: Vec<u32>) -> mlua::Result<Tabl
         }
     }
     Ok(t)
+}
+
+fn unit_list(lua: &Lua, u: &Units, units: Vec<u32>) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    for id in units {
+        list.raw_push(crate::unit::push_unit(lua, u, id)?)?;
+    }
+    Ok(list)
 }
 
 /// The event `this` names, with the units; `None` for anything else or without a player.
@@ -219,37 +274,84 @@ impl UserData for LuaPublicEvent {
         m.add_function("GetMyStats", |lua, this: Value| {
             let Some((id, u)) = with_player(lua, &this) else { return Ok(Value::Nil) };
             let Some(stats) = u.public_events().get(&id).map(|e| e.stats.clone()) else { return Ok(Value::Nil) };
-            let name = u.player().and_then(|p| u.get(p)).map_or(String::new(), |p| p.name.clone());
-            stats_table(&stats, name).into_value(lua)
+            u.my_stats_table(id, &stats).into_value(lua)
         });
         // 0x14068bff0: `localizedTextIdEnd`'s text.
         m.add_function("GetEndMessage", |lua, this: Value| {
             let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(None) };
             Ok(Some(u.public_event_tables.end_texts.get(&e.0).cloned().unwrap_or_default()))
         });
-        for &(name, addr) in PUBLIC_EVENT_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("PublicEvent:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        // FUN_140689580: `(bOn)`, any value but nil and false (`crate::public_event_stats`).
+        m.add_function("RequestScoreboard", |lua, (this, on): (Value, Value)| {
+            if let Some((id, u)) = with_player(lua, &this) {
+                u.request_scoreboard(id, !matches!(on, Value::Nil | Value::Boolean(false)));
+            }
+            Ok(Value::Nil)
+        });
+        // FUN_140689f20: the player's team (`+0x170`), 0 for an event never joined.
+        m.add_function("GetJoinedTeam", |lua, this: Value| {
+            Ok(with_player(lua, &this).and_then(|(id, u)| u.public_events().get(&id).map(|e| e.team)).unwrap_or(0))
+        });
+        // FUN_140689fd0 (vtable `+0x178`, `0x1405f4210`), 0 for an event the player is not in.
+        m.add_function("GetTeamCount", |lua, this: Value| {
+            let joined = with_player(lua, &this).filter(|(id, u)| u.in_public_event(*id));
+            Ok(joined.map_or(0, |(id, u)| u.event_team_count(id)))
+        });
+        // FUN_14068a090: the map zone at the row's `worldLocation2Id` (`FUN_140448be0`), 0 for none.
+        m.add_function("GetMapZone", |lua, this: Value| {
+            let zone = |(id, u): (u32, std::rc::Rc<Units>)| Some(u.location_map_zone(*u.public_event_tables.locations.get(&id)?));
+            Ok(with_player(lua, &this).and_then(zone).unwrap_or(0))
+        });
+        // FUN_14068ad40 (vtable `+0x188`).
+        m.add_function("ShowHintArrow", |lua, this: Value| {
+            if let Some((id, u)) = with_player(lua, &this) {
+                u.show_place_arrow(PlaceOf::Event(id));
+            }
+            Ok(())
+        });
+        // FUN_14068adb0, FUN_14068b570: the units here of the event's own (`+0xd0`), for one the player is in; else an empty
+        // table and nil.
+        m.add_function("GetTrackedUnits", |lua, this: Value| {
+            let joined = with_player(lua, &this).filter(|(id, u)| u.in_public_event(*id));
+            joined.map_or_else(|| lua.create_table(), |(id, u)| unit_list(lua, &u, u.marked_units(id, false)))
+        });
+        m.add_function("GetTrackedSpawns", |lua, this: Value| {
+            let joined = with_player(lua, &this).filter(|(id, u)| u.in_public_event(*id));
+            joined.map(|(id, u)| unit_list(lua, &u, u.marked_units(id, false))).transpose()
+        });
+        // FUN_14068afb0: nil for an event the player is not in.
+        m.add_function("GetLiveStats", |lua, this: Value| {
+            let Some((id, u)) = with_player(lua, &this).filter(|(id, u)| u.in_public_event(*id)) else {
+                return Ok(Value::Nil);
+            };
+            let Some((board, team)) = u.public_events().get(&id).map(|e| (e.scoreboard.clone(), e.team)) else {
+                return Ok(Value::Nil);
+            };
+            EventArg::Table(u.scoreboard_fields(id, &board, team, false).into()).into_value(lua)
+        });
+        // FUN_14068b410: the names of the stats' fields.
+        m.add_function("GetStatsToDisplay", |lua, this: Value| {
+            Ok(with_player(lua, &this).map(|(id, u)| u.stats_to_display(id)))
+        });
+        // FUN_14068b800, FUN_14068ba90: `publicEventIdParent`, nil without one; `liveEventIdLifetime` of an event the player
+        // is in, but for one with flag 0x8.
+        m.add_function("GetParentEvent", |lua, this: Value| {
+            let parent = |(id, u): (u32, std::rc::Rc<Units>)| u.public_event_tables.parents.get(&id).copied();
+            Ok(with_player(lua, &this).and_then(parent).map(LuaPublicEvent))
+        });
+        m.add_function("GetLiveEvent", |lua, this: Value| {
+            let live = |(id, u): (u32, std::rc::Rc<Units>)| {
+                let live = *u.public_event_tables.live_events.get(&id).filter(|_| u.in_public_event(id))?;
+                u.live_event_told(live).then_some(LuaLiveEvent(live))
+            };
+            Ok(with_player(lua, &this).and_then(live))
+        });
+        m.add_function("PrepareInfractionReport", |lua, (this, place, reason): (Value, Value, Value)| {
+            let Some((id, u)) = with_player(lua, &this) else { return Ok(None) };
+            crate::public_event_stats::prepare_report(lua, &u, id, place, reason)
+        });
     }
 }
-
-/// The `Game.PublicEvent` methods not built here.
-const PUBLIC_EVENT_NOT_BUILT: &[(&str, u64)] = &[
-    ("RequestScoreboard", 0x140689580),
-    ("GetJoinedTeam", 0x140689f20),
-    ("GetTeamCount", 0x140689fd0),
-    ("GetMapZone", 0x14068a090),
-    ("ShowHintArrow", 0x14068ad40),
-    ("GetTrackedUnits", 0x14068adb0),
-    ("GetLiveStats", 0x14068afb0),
-    ("GetStatsToDisplay", 0x14068b410),
-    ("GetTrackedSpawns", 0x14068b570),
-    ("GetParentEvent", 0x14068b800),
-    ("GetLiveEvent", 0x14068ba90),
-    ("PrepareInfractionReport", 0x14068bb80),
-];
 
 /// A `Game.PublicEventObjective` object: a `PublicEventObjective.tbl` id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,9 +421,11 @@ impl UserData for LuaPublicEventObjective {
         // 0x140690330, 0x140690410.
         getter(m, "ShouldShowOnMinimap", |_, _, r| r.flags & OBJECTIVE_ON_MINIMAP != 0);
         getter(m, "ShouldShowOnMinimapEdge", |_, _, r| r.flags & OBJECTIVE_ON_MINIMAP_EDGE != 0);
-        // 0x14068dc10. **PROVISIONAL**: where an objective's spell comes from is not read; none is given, so the
-        // tracker shows no shortcut.
-        m.add_function("GetSpell", |_, _: MultiValue| Ok(Value::Nil));
+        // 0x14068dc10: the spell of the objective's 0x0176 shortcut (owner type 3), nil without one. **PROVISIONAL**: that it
+        // asks nothing of the objective's status.
+        getter(m, "GetSpell", |u, id, _| {
+            Some(u.context_spell(3, id)).filter(|&spell| spell != 0).map(crate::buff::LuaSpell)
+        });
         // 0x14068f2f0.
         m.add_function("GetLocations", |lua, this: Value| {
             let (Some(o), Some(u)) = (objective_of(&this), units(lua)) else { return lua.create_table() };
@@ -341,26 +445,72 @@ impl UserData for LuaPublicEventObjective {
             }
             Ok(t)
         });
-        for &(name, addr) in OBJECTIVE_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("PublicEventObjective:{name} is not implemented (client FUN_{addr:x})")))
+        // 0x14068f200 (vtable `+0x208`): the team that has a capture point, 0 for one nobody has or that is not under way.
+        getter(m, "GetOwningTeam", |u, id, _| if u.event_objective_active(id) { u.event_objective(id).owner } else { 0 });
+        // 0x14068fff0 (vtable `+0x1f8`, `0x1405f1b60`), of an objective under way.
+        getter(m, "ShowHintArrow", |u, id, _| {
+            if u.event_objective_active(id) {
+                u.show_place_arrow(PlaceOf::Objective(id));
+            }
+            Value::Nil
+        });
+        // 0x140690500: the units here of the objective's own (`+0xa0`).
+        m.add_function("GetTrackedUnits", |lua, this: Value| {
+            let (Some(o), Some(u)) = (objective_of(&this), units(lua)) else { return lua.create_table() };
+            let marked = if u.event_objective_active(o.0) { u.marked_units(o.0, true) } else { Vec::new() };
+            unit_list(lua, &u, marked)
+        });
+        // 0x1406908b0: not for a state, a script without a maximum and a bomb; true for anything else.
+        m.add_function("ShouldShowRequiredCount", |lua, this: Value| {
+            Ok(of_objective(lua, &this, |_, _, r| !matches!(r.kind, 24 | 25 | 31)).unwrap_or(true))
+        });
+        // 0x140690990: `publicEventObjectiveIdParent` of an objective under way, nil without one.
+        getter(m, "GetParentObjective", |u, id, r| {
+            (r.parent != 0 && u.event_objective_active(id)).then_some(LuaPublicEventObjective(r.parent))
+        });
+        // 0x140690aa0, 0x140690c20: the name and the summary, with the player as its argument, of the `liveEventIdCounter`
+        // of an objective under way; nil without one.
+        getter(m, "GetLiveEventName", |u, id, r| u.objective_live_event(id, r).map(|e| e.name.clone()));
+        getter(m, "GetLiveEventSummary", |u, id, r| {
+            u.objective_live_event(id, r).map(|e| u.format_args(&e.summary, u.player_arg().as_slice()))
+        });
+        // 0x140690e80.
+        getter(m, "GetMedalPoints", |_, _, r| r.medal_points);
+        // 0x14068e420, 0x14068e520: of a contested area (type 23) under way, else 0.
+        getter(m, "GetContestedAreaOwningTeam", |u, id, r| {
+            if r.kind == 23 && u.event_objective_active(id) { u.event_objective(id).count } else { 0 }
+        });
+        getter(m, "GetContestedAreaRatio", |u, id, r| {
+            f64::from(if r.kind == 23 && u.event_objective_active(id) { u.contested_ratio(id, r) } else { 0.0 })
+        });
+        // 0x14068e6c0: what a depot of virtual items (type 28) under way holds, each as `FUN_140416130` has a virtual item.
+        m.add_function("GetVirtualDepotItems", |lua, this: Value| {
+            let list = lua.create_table()?;
+            let held = of_objective(lua, &this, |u, id, r| {
+                let active = u.event_objective_active(id);
+                u.public_events().get(&r.event).filter(|_| active).and_then(|e| e.depots.get(&id)).cloned()
             });
-        }
+            let data = crate::item::data(lua);
+            for (item, count) in held.flatten().unwrap_or_default() {
+                if let Some(t) = crate::item::virtual_item_table(lua, &data, item, count)? {
+                    list.raw_push(t)?;
+                }
+            }
+            Ok(list)
+        });
+        // 0x14068e970: `{ bNorthSide }` of an objective under way, with `bRedSide` and `bCenter` for a resource pool (21) or
+        // a capture point (30), by `publicEventObjectiveTypeSpecificFlags` (the row's `+0x0c`); else an empty table.
+        m.add_function("GetWarplotLocation", |lua, this: Value| {
+            let t = lua.create_table()?;
+            let row = of_objective(lua, &this, |u, id, r| u.event_objective_active(id).then_some(*r)).flatten();
+            if let Some(row) = row {
+                t.set("bNorthSide", row.type_flags & WARPLOT_NORTH != 0)?;
+                if matches!(row.kind, 21 | 30) {
+                    t.set("bRedSide", row.type_flags & WARPLOT_RED != 0)?;
+                    t.set("bCenter", row.type_flags & WARPLOT_CENTER != 0)?;
+                }
+            }
+            Ok(t)
+        });
     }
 }
-
-/// The `Game.PublicEventObjective` methods not built here.
-const OBJECTIVE_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetOwningTeam", 0x14068f200),
-    ("ShowHintArrow", 0x14068fff0),
-    ("GetTrackedUnits", 0x140690500),
-    ("ShouldShowRequiredCount", 0x1406908b0),
-    ("GetParentObjective", 0x140690990),
-    ("GetLiveEventName", 0x140690aa0),
-    ("GetLiveEventSummary", 0x140690c20),
-    ("GetMedalPoints", 0x140690e80),
-    ("GetContestedAreaOwningTeam", 0x14068e420),
-    ("GetContestedAreaRatio", 0x14068e520),
-    ("GetVirtualDepotItems", 0x14068e6c0),
-    ("GetWarplotLocation", 0x14068e970),
-];

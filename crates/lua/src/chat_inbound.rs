@@ -226,7 +226,7 @@ impl Units {
     }
 
     /// `LocalizedText` `id`, empty for 0 or an id with no text (`FUN_14034bdd0`).
-    fn chat_text(&self, id: u32) -> String {
+    pub(crate) fn chat_text(&self, id: u32) -> String {
         if id == 0 {
             return String::new();
         }

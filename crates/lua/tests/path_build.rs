@@ -29,7 +29,7 @@ fn store(path: u8, mission_type: u32, object_id: u32, c: CreatureActivation) -> 
     d.soldier_events.insert(EVENT, SoldierEventRow { kind: 4, ..Default::default() });
     d.settler_hubs.insert(HUB, SettlerHubRow::default());
     d.settler_depots.insert(CREATURE, HUB);
-    d.settler_groups.insert(40, SettlerImprovementGroupRow { hub: HUB, name: "Taxi".into(), avenue: 2 });
+    d.settler_groups.insert(40, SettlerImprovementGroupRow { hub: HUB, name: "Taxi".into(), avenue: 2, ..Default::default() });
     d.settler_groups.insert(41, SettlerImprovementGroupRow { hub: 99, ..Default::default() });
     let tables = ActivationTables { creatures: HashMap::from([(CREATURE, c)]), ..Default::default() };
     let u = Units::new(Formulas::from_rows([])).with_path_data(d).with_activation_tables(tables);

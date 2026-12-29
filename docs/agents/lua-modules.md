@@ -128,7 +128,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `keybinding`: The input map's key bindings, `GameLib.GetKeyBinding`, the current keyset and the server's keysets from 0x056F laid over the base map, with their 0x0570 / 0x0571 requests, the rebinds saved and sent back as 0x056F, `IsKeyBindable`, `GetInputActionCategories` and `PauseGameActionInput`.
 - `leaderboard`: The PvP leaderboards from 0x057A, their 0x0799 requests and `LeaderboardLib.GetLeaderboard` / `GetNextUpdate`.
 - `level_up`: The level-up unlocks, `GameLib.GetLevelUpUnlock`, `GameLib.GetPendingLevelUpUnlocks`, the class abilities of `SpellLevel.tbl` among them, and the viewed set.
-- `live_event`: `LiveEvent.tbl`, the live events running for the active public events of 0x0700, `LiveEventsLib.GetBonusLiveEventList` with `BonusEventsChanged`, and the `Game.LiveEvent` object.
+- `live_event`: `LiveEvent.tbl`, the live events running for the active public events of 0x0700, `LiveEventsLib` with `BonusEventsChanged`, and the `Game.LiveEvent` object.
 - `loot`: The loot drops, roll set and master-loot map from 0x07F2 / 0x08A2 / 0x08A3, `GameLib.GetLootRolls`, `GameLib.CanVacuum`, `GameLib.IsNeedRollAllowed`, `GameLib.GetMasterLoot`, the roll choices of `RollOnLoot` / `PassOnLoot`, `AssignMasterLoot`'s 0x00B5, the loot units (their fountain, `burst_loot`, and their end), walking over them (0x014F) and the vacuum (`CanVacuum`, 0x01AD), the roll, loot-taken and bind-check events, and `ChannelUpdate_Loot`.
 - `macros`: The player's macros, `MacrosLib.GetMacrosList` / `GetMacro`, `CreateMacro`, `SetMacroData`, `DeleteMacro`, `DoMacro` through the chat commands and `GetMacroIconList` over the `IconSprites` skill folders.
 - `mail`: The mail inbox from 0x05A3 / 0x05A7, `MailSystemLib.GetInbox` / `IsThereUnreadMail`, its mark-read, take-all and delete requests (0x0122 / 0x0125 / 0x011E), `GetItemFromInventoryId` and the `Game.MailSystem` object.
@@ -136,8 +136,10 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `marketplace`: `MarketplaceLib`'s commodity and auctionable browse trees and searches, its auction and order limits, the auction deposit, `GetItemProperties`, and its 0x03ED / 0x03EC / 0x03E6 / 0x07DC requests.
 - `matching`: The current match, the matchmaking queues and pending game, `MatchingGameLib`'s getters, `MatchMakingLib.IsQueuedForMatching` and `MatchMakingLib.Queue` / `QueueAsGroup` with their 0x05EF / 0x05F3 / 0x05F8 / 0x05F9 requests over the per-`MatchType` capability table.
 - `money`: The `Money` library and `Game.Money` class; the local player's wallet.
-- `path_episode`: The local player's path episodes and the missions' updates (0x06BB), `PlayerPathLib.GetCurrentEpisode` / `GetEpisodes` and the `Game.PathEpisode` / `Game.PathMission` objects with a mission's subtype, completed and needed counts and map regions.
-- `path`, `settler_hub`: The local player's paths, their level caps and `PathLevel.tbl` / `PathReward.tbl` level rewards, the Scientist's scanbot from 0x0669, its unlocked profiles and the 0x068C scanner name, the Settler hubs' avenue totals from 0x08B7 and the infrastructures from 0x0674, and `PlayerPathLib`.
+- `path_episode`: The local player's path episodes and the missions' updates (0x06BA, 0x06BB), `PlayerPathLib.GetCurrentEpisode` / `GetEpisodes` and the `Game.PathEpisode` / `Game.PathMission` objects with a mission's subtype, completed and needed counts, rewards, locations and map regions.
+- `path_explorer`: The Explorer's power maps (0x00F4..0x00FA) and scavenger clues (0x06B6..0x06B9) with their `Game.PathMission` methods and events, the Explorer's and Settler's path action (0x00F3, 0x00F9, 0x0099) and `ExplorerApplyRelicSpell`.
+- `path_scientist`: The Scientist's field studies, specimen surveys, scans (`PlayerPathScientistScanData`) and experiments (0x0667, 0x066A), with their `Game.PathMission` methods.
+- `path`, `settler_hub`: The local player's paths, their level caps and `PathLevel.tbl` / `PathReward.tbl` level rewards, the path action, the Scientist's scanbot from 0x0669, its unlocked profiles and the 0x068C scanner name, the Settler hubs' avenue totals from 0x08B7 and the infrastructures from 0x0674, and `PlayerPathLib`; the hubs' improvement groups from 0x066E / 0x0671, the `Game.SettlerImprovement` object and its 0x0670, and the build and reward events of 0x066C, 0x066F, 0x0672 and 0x0673.
 - `pet`: The player's pets from 0x0068 / 0x077F, the pet bars' shortcuts from 0x016C / 0x016B, `GameLib.GetPlayerPets`, `GetPetDismissCommand` and `SummonVanityPet`.
 - `player_info`: The level caps, teleport spells, base faction and class names of `GameLib`.
 - `preference`: `GameLib.SetSharedChallengePreference`'s 0x012B request.
@@ -146,6 +148,8 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `privilege`: 0x0971's privilege restrictions and `GameLib.IsPrivilegeRestricted`.
 - `public_event`: The joined public events and what the server tells of their objectives, clocks, locations and stats (0x0112, 0x0113, 0x00D6, 0x0131..0x013B, 0x06F9) with the addon events they raise, `PublicEvent.GetActiveEvents`, the public event votes from 0x06F1 / 0x06FE / 0x06FF / 0x06FD with `PublicEvent.GetActiveVote` / `CanVote` / `CastVote`'s 0x06EE, the zone's active events from 0x0700 and `PublicEventsLib.GetActivePublicEventList`.
 - `public_event_object`: the `Game.PublicEvent` and `Game.PublicEventObjective` objects.
+- `public_event_stats`: the public events' live scoreboard (0x06FA, 0x0130), the stat tables of it and of 0x00D6, the custom stats and the stats windows' columns, and the reports on participants.
+- `server_event`: the events the server names: 0x0359 with a `LuaEvent.tbl` row (the adventures' windows and more), and the bomb events of 0x06F5 / 0x06F6.
 - `pvp_rating`: The personal PvP ratings from 0x0140 / 0x05ED with `PvpRatingUpdated` and `MatchMakingLib.GetPvpRatingByType` with its `PvPRatingFloor.tbl` floor.
 - `quest_direction`: The quest direction manager: where a quest direction points the map and the hint arrow (`spec/rules/quests.md` §11).
 - `quest_target`: The units that quests and public events are after: the `TargetGroup.tbl` test, and the activation rows that mark them or let the player talk to them (`spec/rules/quests.md` §2.4, `public-events.md` §5.1).
@@ -161,7 +165,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `reward_track`: The reward tracks from 0x07D3 / 0x07CD / 0x07D5, the active track per type, the track and reward templates, `RewardTrackLib.GetActiveRewardTracks` / `GetActiveRewardTrackByType` and the `Game.RewardTrack` object with `GetAllRewards`, its texts, sprites, parent and children.
 - `runecrafting`: The rune schematics, levels, sets and element masks with the runecrafting lists, filters and property ids, and the items' rune slots (layout and socketed runes from 0x056B / 0x056D, kept in `item`) with `GetItemsWithRuneSlots`, `GetValidRuneItems`, `GetEngravingInfo` and `InstallRuneIntoSlot`'s 0x085B.
 - `shortcut`: The mount and potion shortcuts.
-- `soldier_event`: The Soldier holdouts' statuses from 0x067B / 0x0679 / 0x067C / 0x0678 / 0x067A / 0x0680 / 0x0681, the active set behind a holdout mission's state and the `Game.SoldierEvent` object.
+- `soldier_event`: The Soldier holdouts' statuses from 0x067B / 0x0679 / 0x067C / 0x0678 / 0x067A / 0x0680 / 0x0681, the active set behind a holdout mission's state, the `Game.SoldierEvent` and `Game.SoldierImprovement` (0x067D) objects and 0x067E's burrows.
 - `sound`: The `Sound` library's play requests, which the window client plays (`crates/client/src/sound.rs`).
 - `spell_lib`: The `Spell` library and its enums.
 - `spell_threshold`: The player's tap, hold and charge-and-release spell stages, their events and `GameLib.GetSpellThresholdTimePrcntDone`.
@@ -173,7 +177,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `tooltip`: The `Tooltip` library's placeholder form natives.
 - `tradeskill`: The static tradeskill database, the professions from 0x0856..0x0861, the current craft from 0x0854 / 0x0853 and the supply satchel from 0x025E / 0x0199.
 - `trading`: `PathMission` and `P2PTrading` over the player-to-player trade from 0x0193 / 0x018E / 0x0195 / 0x0196 / 0x0198: both sides, commit flags, items and money, and the initiate, accept, add, remove, money and commit requests.
-- `hint_arrow`: the arrow that leads to a quest's next place or the nav point, moved on each frame, `HintArrowDistanceUpdate` (`spec/rules/quests.md` §4.3).
+- `hint_arrow`: the arrow that leads to a quest's next place, the nav point, or the place of a path mission or public event, moved on each frame, `HintArrowDistanceUpdate` (`spec/rules/quests.md` §4.3).
 - `tutorial`: raising a tutorial (0x0179, `Event_ShowTutorial` and the client's own for quests and calls), `ShowTutorial`, the viewed and pending sets and `Tutorials.xml` (`spec/rules/tutorials.md`); `TutorialLayout.tbl`, `GameLib.GetTutorialLayouts`, `GameLib.GetPendingTutorials`, the tutorials of `Tutorial.tbl` / `TutorialPage.tbl` with `GameLib.GetAllTutorials` / `GetTutorial`, the tutorial visibility flags, the tutorial sound and `TutorialAnchor.tbl` with `GameLib.GetTutorialAnchorInfo`.
 - `unit_identity`: A unit's name, race, class and sex.
 - `unit_lib`: The `Unit` library and its enums.

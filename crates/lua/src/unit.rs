@@ -584,6 +584,9 @@ pub struct Units {
     pub(crate) path_episodes: RefCell<crate::path_episode::Episodes>,
     /// The soldier holdouts' statuses and the active set (`soldier_event`).
     pub(crate) soldier_events: RefCell<crate::soldier_event::SoldierEvents>,
+    /// The Explorer's power maps and clues (`crate::path_explorer`), and the Scientist's experiment.
+    pub(crate) explorer: RefCell<crate::path_explorer::ExplorerState>,
+    pub(crate) experiment: RefCell<crate::path_scientist::Experiment>,
     /// The Settler hubs' avenue totals and the infrastructures' states (`settler_hub`).
     pub(crate) settler: RefCell<crate::settler_hub::SettlerState>,
     /// `Quest2.tbl`, `QuestObjective.tbl`, `Episode.tbl` and `EpisodeQuest.tbl` (`quest_log`).
@@ -600,6 +603,8 @@ pub struct Units {
     pub(crate) active_public_events: RefCell<std::collections::BTreeSet<u32>>,
     /// `PublicEvent.tbl` ids and their live events' flag 0x8 (`crate::public_event`).
     pub(crate) public_event_tables: crate::public_event::PublicEventTables,
+    /// `LuaEvent.tbl` (`crate::server_event`).
+    pub(crate) lua_events: crate::server_event::LuaEvents,
     /// `LiveEvent.tbl` (`crate::live_event`).
     pub(crate) live_event_tables: crate::live_event::LiveEventTables,
     /// The public event votes in arrival order (`DAT_140c65980 + 0x30`, `crate::public_event`).
@@ -1027,6 +1032,19 @@ pub enum ClientRequest {
     ScanBotAction(openstar_wire::ScanBotAction),
     /// 0x068C, from `PlayerPathLib.SetScannerName` (`FUN_1406f0800` -> `FUN_140398540`).
     ScanBotName(openstar_wire::ScanBotName),
+    /// 0x00F3, 0x00F9 and 0x0099: an Explorer's or Settler's path action ([`crate::path_explorer`]).
+    PathNodeActivate(openstar_wire::PathNodeActivate),
+    PowerMapStart(openstar_wire::PowerMapStartRequest),
+    CastTableSpell(openstar_wire::CastTableSpell),
+    CastSpell(openstar_wire::CastSpell),
+    /// 0x066A, a Scientist's experiment solved ([`crate::path_scientist`]).
+    ExperimentationSolved(openstar_wire::ExperimentationSolved),
+    /// 0x0670, from `SettlerImprovement:BuildTier` (`FUN_140682320`).
+    SettlerBuildTier(openstar_wire::SettlerBuildTier),
+    /// 0x067D, from `SoldierImprovement:Build` (`FUN_140682a10`).
+    SoldierBuild(openstar_wire::SoldierBuildRequest),
+    /// 0x06FA, from `PublicEvent:RequestScoreboard` (`FUN_140689580`).
+    PublicEventRequestScoreboard(openstar_wire::PublicEventRequestScoreboard),
     /// 0x0831, from `GameLib.SupportStuck` (`FUN_140700450` -> `FUN_14053bcc0`).
     SupportStuck(openstar_wire::SupportStuck),
     /// 0x05DA, from `MatchingGameLib.LeaveGame` (`FUN_14076a9f0`).
@@ -1276,6 +1294,8 @@ impl Units {
             race_names: HashMap::new(),
             path_episodes: RefCell::default(),
             soldier_events: RefCell::default(),
+            explorer: RefCell::default(),
+            experiment: RefCell::default(),
             settler: RefCell::default(),
             quest_data: Default::default(),
             quest_log: RefCell::default(),
@@ -1288,6 +1308,7 @@ impl Units {
             public_events: RefCell::new(std::collections::BTreeMap::new()),
             active_public_events: RefCell::default(),
             public_event_tables: Default::default(),
+            lua_events: Default::default(),
             live_event_tables: Default::default(),
             public_event_votes: RefCell::default(),
             premium_tier: Cell::new(crate::account_item::NO_PREMIUM_TIER),

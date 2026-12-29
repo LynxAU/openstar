@@ -2678,18 +2678,18 @@ impl Arb for InitiatePTRCharacterCopyInWorld {
 
 impl Arb for PublicEventBombDropped {
     fn arb(g: &mut Gen) -> Self {
-        let f_bomb_or_unit_id = g.uint(32) as u32;
+        let f_carrier_unit_id = g.uint(32) as u32;
         let f_flag = g.bool();
-        Self { bomb_or_unit_id: f_bomb_or_unit_id, flag: f_flag }
+        Self { carrier_unit_id: f_carrier_unit_id, flag: f_flag }
     }
 }
 
 impl Arb for PublicEventBombStatus {
     fn arb(g: &mut Gen) -> Self {
-        let f_public_event_id = g.uint(14) as u16;
+        let f_team_id = g.uint(14) as u16;
         let f_carrier_unit_id = g.uint(32) as u32;
-        let f_status = g.uint(32) as u32;
-        Self { public_event_id: f_public_event_id, carrier_unit_id: f_carrier_unit_id, status: f_status }
+        let f_time_ms = g.uint(32) as u32;
+        Self { team_id: f_team_id, carrier_unit_id: f_carrier_unit_id, time_ms: f_time_ms }
     }
 }
 

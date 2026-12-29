@@ -90,6 +90,8 @@ pub enum EventArg {
     List(Vec<EventArg>),
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
+    /// A `Game.IncidentReport`.
+    IncidentReport(Box<crate::incident_report::IncidentReport>),
     /// A `Game.Money`.
     Money(crate::money::Money),
     /// `"<objective> (<progress>)"`: the short text of the quest's objective in slot `index` with how far it is
@@ -162,6 +164,9 @@ impl EventArg {
                     }
                 }
                 Value::Table(t)
+            }
+            EventArg::IncidentReport(r) => {
+                Value::UserData(lua.create_userdata(crate::incident_report::LuaIncidentReport::new(*r))?)
             }
             EventArg::Money(m) => Value::UserData(lua.create_userdata(m)?),
             EventArg::ObjectiveProgress { quest, index, progress } => {
@@ -437,14 +442,15 @@ impl Units {
 
     /// `FUN_1403a12a0` for 0x07FC: nothing for reasons 0, 2, 3 and 317, without a local player or for a spell the
     /// tables lack; else `SpellCastFailed("iiUUSS")` = message type, reason, the player twice, the row's text and
-    /// the spell's name, when the text is not empty. **PROVISIONAL**: the `SpellCastWithServiceToken` branch
+    /// the spell's name, when the text is not empty. Spell 0 is none, which `FUN_14039b930` tells of the same way.
+    /// **PROVISIONAL**: the `SpellCastWithServiceToken` branch
     /// (reasons 15 / 16 on a service-token spell) and the extra test of reasons 0x43 / 0x45 on the player's state
     /// (`FUN_14047bfd0`) are not modelled.
-    fn cast_failed(&self, spell4_id: u32, reason: u16) {
+    pub(crate) fn cast_failed(&self, spell4_id: u32, reason: u16) {
         if matches!(reason, 0 | 2 | 3 | 0x13d) {
             return;
         }
-        let (Some(player), Some(_)) = (self.player(), self.spells.get(spell4_id)) else { return };
+        let Some(player) = self.player().filter(|_| spell4_id == 0 || self.spells.get(spell4_id).is_some()) else { return };
         let Some(row) = self.cast_results.get(&u32::from(reason)) else { return };
         // A cost the caster cannot pay in one of their class's resources (reasons 50..56 and 177, the eighth) is
         // told in the class's own words where it has them (`Class.localizedTextIdResourceAlert00..07`,

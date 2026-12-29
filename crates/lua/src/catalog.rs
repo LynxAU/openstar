@@ -118,6 +118,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.ScientistScanBotProfile": crate::path::ScientistScanBotProfile,
         "Game.SettlerImprovement": crate::settler_hub::LuaSettlerImprovement,
         "Game.SoldierEvent": crate::soldier_event::LuaSoldierEvent,
+        "Game.SoldierImprovement": crate::soldier_event::LuaSoldierImprovement,
         "Game.Spell": crate::buff::LuaSpell,
         "Game.Unit": crate::unit::LuaUnit,
     };
@@ -310,6 +311,8 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "ChatChannelLib" => Some(|ud: &AnyUserData| ud.is::<crate::chat::LuaChatChannel>()),
         "QuestHub" => Some(|ud: &AnyUserData| ud.is::<crate::quest_log::LuaQuestHub>()),
         "SoldierEvent" => Some(|ud: &AnyUserData| ud.is::<crate::soldier_event::LuaSoldierEvent>()),
+        "SoldierImprovement" => Some(|ud: &AnyUserData| ud.is::<crate::soldier_event::LuaSoldierImprovement>()),
+        "ScientistScanBotProfile" => Some(|ud: &AnyUserData| ud.is::<crate::path::ScientistScanBotProfile>()),
         "SettlerImprovement" => Some(|ud: &AnyUserData| ud.is::<crate::settler_hub::LuaSettlerImprovement>()),
         "CommDialog" => Some(|ud: &AnyUserData| ud.is::<crate::dialog::LuaCommDialog>()),
         "DialogResponse" => Some(|ud: &AnyUserData| ud.is::<crate::dialog::LuaDialogResponse>()),
@@ -323,8 +326,7 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
         "Achievement" | "ApolloCursor" | "Contract"
         | "GenericMapNode" | "HexGroups" | "HousingPlot" | "ICComm"
-        | "ItemAuction" | "Residence"
-        | "ScientistScanBotProfile" | "SoldierImprovement" => None,
+        | "ItemAuction" | "Residence" => None,
         _ => return None,
     })
 }

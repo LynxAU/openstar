@@ -31,22 +31,26 @@
 //! `PublicEventVoteEnded(nWinner)`) when that vote was the front one or the list was empty, not for a later vote or
 //! a vote not listed. `PublicEvent.GetActiveVote`, `CanVote` and `CastVote` read the front vote.
 //!
-//! Not yet: the live scoreboard (0x0130, 0x06FA), the map's hex group regions (0x0138) and the bomb carriers.
+//! The scoreboard and the stats' tables are in [`crate::public_event_stats`], the bomb carriers in
+//! [`crate::server_event`].
+//!
+//! Not yet: the map's hex group regions (0x0138).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use mlua::{Lua, Table, Value};
 use openstar_wire::{
     ActivePublicEventState, PublicEventAuxValueUpdate, PublicEventCastVote, PublicEventEnd, PublicEventJoin, PublicEventLeave,
-    PublicEventLocationUpdate, PublicEventObjectiveEntry, PublicEventObjectiveSecondaryUpdate,
+    PublicEventLocationUpdate, PublicEventObjectiveEntry, PublicEventObjectiveExtra, PublicEventObjectiveSecondaryUpdate,
     PublicEventObjectiveStartNotify, PublicEventObjectiveStateUpdate, PublicEventSelfStatsUpdate,
-    PublicEventSingleStatUpdate, PublicEventStatSet, PublicEventTeamChange, PublicEventTimerUpdate, PublicEventUnitDelta,
+    PublicEventSingleStatUpdate, PublicEventTeamChange, PublicEventTimerUpdate, PublicEventUnitDelta,
     PublicEventUnitSnapshot, PublicEventVoteEnd, PublicEventVoteStart, PublicEventVoteSync, PublicEventVoteTallied,
 };
 
 use crate::module::ApiModule;
 pub use crate::public_event_object::{LuaPublicEvent, LuaPublicEventObjective};
 use crate::public_event_object::event_of;
+use crate::public_event_stats::{stat_values, CustomStatRow, Scoreboard, StatDisplayRow};
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 
@@ -77,6 +81,9 @@ pub struct PublicEventState {
     pub team_size: u32,
     /// `event + 0x58`: its objectives by `PublicEventObjective.tbl` id, as far as the server told of them.
     pub objectives: BTreeMap<u32, PublicEventObjective>,
+    /// `objective + 0xe8` of a virtual item depot (type 28): how many it has of each `VirtualItem.tbl` item.
+    pub depots: BTreeMap<u32, BTreeMap<u32, u32>>,
+    pub scoreboard: Scoreboard,
 }
 
 /// An objective of a joined event.
@@ -98,6 +105,8 @@ pub struct PublicEventObjective {
     pub notification: u32,
     /// The clock when its timer stopped: it went busy, succeeded or failed.
     pub stopped_at: Option<u32>,
+    /// `objective + 0xe0`: the team that has a capture point (types 27 and 30), 0 for none.
+    pub owner: u32,
 }
 
 /// What [`crate::quest_target`] reads of a `PublicEventObjective.tbl` row.
@@ -129,6 +138,10 @@ pub struct PublicEventObjectiveRow {
     pub category: u32,
     /// `displayOrder` (`+0x58`).
     pub display_order: u32,
+    /// `publicEventObjectiveIdParent` (`+0x44`), 0 for none.
+    pub parent: u32,
+    /// `medalPointValue` (`+0x4c`).
+    pub medal_points: u32,
 }
 
 impl PublicEventObjectiveRow {
@@ -181,6 +194,13 @@ pub struct PublicEventTables {
     pub objectives: std::collections::HashMap<u32, PublicEventObjectiveRow>,
     /// Their texts by id.
     pub objective_texts: std::collections::HashMap<u32, ObjectiveText>,
+    /// `PublicEvent.tbl` `publicEventIdParent` (`row + 0x1c`) by id, for the rows that have one.
+    pub parents: std::collections::HashMap<u32, u32>,
+    /// `PublicEventTeam.tbl` `localizedTextIdName` as text by id.
+    pub team_names: std::collections::HashMap<u32, String>,
+    /// `PublicEventCustomStat.tbl` and `PublicEventStatDisplay.tbl`, in table order.
+    pub custom_stats: Vec<CustomStatRow>,
+    pub stat_displays: Vec<StatDisplayRow>,
     /// `PublicEventVote.tbl` rows by id.
     pub votes: std::collections::HashMap<u32, VoteRow>,
 }
@@ -338,6 +358,7 @@ impl Units {
                 (o.state.status, o.state.count, o.state.required_count, o.state.progress_ratio);
             let stopped_at = (o.is_busy || status >= STATUS_SUCCEEDED).then_some(now);
             *s = PublicEventObjective {
+                owner: s.owner,
                 status,
                 count,
                 required,
@@ -354,7 +375,31 @@ impl Units {
                 event.objective_locations.insert(id, o.location_ids.iter().copied().collect());
             }
         }
+        self.objective_extra(id, &o.state.extra);
         known
+    }
+
+    /// What an objective's state says for its type alone: the team that has a capture point (`FUN_1405f24c0`), what is in
+    /// a depot of virtual items (`FUN_1405f2510`). PROVISIONAL: the list is all there is.
+    fn objective_extra(&self, id: u32, extra: &PublicEventObjectiveExtra) {
+        let Some(row) = self.public_event_tables.objectives.get(&id) else { return };
+        let mut events = self.public_events.borrow_mut();
+        let Some(event) = events.get_mut(&row.event).filter(|e| e.result.is_none()) else { return };
+        match extra {
+            PublicEventObjectiveExtra::OwningTeamId(team) if matches!(row.kind, 27 | 30) => {
+                event.objectives.entry(id).or_default().owner = team.value;
+            }
+            PublicEventObjectiveExtra::VirtualDepotItems(items) if row.kind == 28 => {
+                event.depots.insert(id, items.entries.iter().map(|e| (e.virtual_item_id.into(), e.count)).collect());
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the objective is under way: the player is in its event, and it is active (its vtable `+0x68`, `0x1405f6b40`).
+    pub(crate) fn event_objective_active(&self, id: u32) -> bool {
+        let event = self.public_event_tables.objectives.get(&id).map_or(0, |r| r.event);
+        self.in_public_event(event) && self.event_objective(id).status == STATUS_ACTIVE
     }
 
     /// 0x0132 (`FUN_1405f3520`): an objective as it is.
@@ -373,6 +418,7 @@ impl Units {
             s.stopped_at = (s.busy || s.status >= STATUS_SUCCEEDED).then(|| s.stopped_at.unwrap_or(now));
         });
         if changed {
+            self.objective_extra(m.objective_id.into(), &m.state.extra);
             self.fire_objective_update(m.objective_id.into());
         }
     }
@@ -694,19 +740,18 @@ impl Units {
         if team == 0 {
             return;
         }
-        let name = |unit: u32| self.get(unit).map_or(String::new(), |u| u.name.clone());
-        let player = self.player().unwrap_or(0);
-        let participants = m.participants.iter().map(|p| stats_table(&stat_values(&p.stats), name(p.unit_id)));
-        let teams = m.teams.iter().map(|t| stats_table(&stat_values(&t.stats), String::new()));
+        let mut board = Scoreboard::default();
+        self.update_scoreboard(&mut board, &m.teams, &m.participants);
+        let [teams, participants] = self.scoreboard_fields(id, &board, team, true);
         let objectives = m.objectives.iter().map(|o| {
             let objective = EventArg::PublicEventObjective(o.objective_id.into());
             EventArg::Table(vec![("peoObjective", objective), ("eStatus", EventArg::Int(o.status.into()))])
         });
         let thresholds = m.reward_thresholds.iter().map(|&t| EventArg::Int(t.into()));
         let t = EventArg::Table(vec![
-            ("arPersonalStats", stats_table(&stats, name(player))),
-            ("arTeamStats", EventArg::List(teams.collect())),
-            ("arParticipantStats", EventArg::List(participants.collect())),
+            ("arPersonalStats", self.my_stats_table(id, &stats)),
+            teams,
+            participants,
             ("arObjectives", EventArg::List(objectives.collect())),
             ("nElapsedTime", EventArg::Int(m.elapsed_time_ms.into())),
             ("eRewardTier", EventArg::Int(m.reward_tier.into())),
@@ -715,50 +760,6 @@ impl Units {
         ]);
         self.fire("PublicEventEnd", vec![EventArg::PublicEvent(id), EventArg::Int(m.result.into()), t]);
     }
-}
-
-/// The stats of a `PublicEventStatSet` by `PublicEventStatType` (`FUN_1405f8c40`): the values are in the order of the
-/// mask's bits, 0 to 13 as they are, then 100 to 103 and the six custom ones from 200.
-fn stat_values(set: &PublicEventStatSet) -> BTreeMap<u32, u32> {
-    let kind = |bit: u32| match bit {
-        0..=13 => bit,
-        14..=17 => 100 + bit - 14,
-        _ => 200 + bit - 18,
-    };
-    let bits = (0..24).filter(|bit| set.stat_bitmask >> bit & 1 != 0);
-    bits.zip(&set.values).map(|(bit, &value)| (kind(bit), value)).collect()
-}
-
-/// The fields a stat table has for `PublicEventStatType` 0 to 13 and 100 to 103.
-const STAT_FIELDS: [(u32, &str); 18] = [
-    (0, "nDamage"),
-    (1, "nHits"),
-    (2, "nHaters"),
-    (3, "nKills"),
-    (4, "nDeaths"),
-    (5, "nHealed"),
-    (6, "nContributions"),
-    (7, "nDamageReceived"),
-    (8, "nHealingReceived"),
-    (9, "nAssists"),
-    (10, "nSaves"),
-    (11, "nOverhealed"),
-    (12, "nOverhealingReceived"),
-    (13, "nMedalPoints"),
-    (100, "nMaxMultiKills"),
-    (101, "nLongestImpulse"),
-    (102, "nLongestLife"),
-    (103, "nKillStreak"),
-];
-
-/// One participant's, team's or the player's stats as the addons read them. **PROVISIONAL**: the custom stats of
-/// `PublicEventCustomStat.tbl` are not read, so `arCustomStats` is empty (no dungeon has any).
-pub(crate) fn stats_table(stats: &BTreeMap<u32, u32>, name: String) -> EventArg {
-    let field = |&(kind, field): &(u32, &'static str)| (field, EventArg::Int(stats.get(&kind).map_or(0, |&v| v.into())));
-    let mut fields: Vec<_> = STAT_FIELDS.iter().map(field).collect();
-    fields.push(("strName", EventArg::Str(name)));
-    fields.push(("arCustomStats", EventArg::List(Vec::new())));
-    EventArg::Table(fields)
 }
 
 /// `PublicEventsLib` (`0x140b76100`): `GetActivePublicEventList`.

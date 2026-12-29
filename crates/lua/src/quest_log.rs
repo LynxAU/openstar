@@ -1556,6 +1556,13 @@ impl Units {
         })
     }
 
+    /// The shortcuts in the order of the client's tree: by spell, owner type and owner.
+    pub(crate) fn context_spells(&self) -> Vec<ContextSpell> {
+        let mut spells = self.quest_log.borrow().context_spells.clone();
+        spells.sort_by_key(|s| (s.spell, s.owner_type, s.owner_id));
+        spells
+    }
+
     /// The spell of the first shortcut the owner has (`FUN_1403ba420`), 0 for none.
     pub(crate) fn context_spell(&self, owner_type: u8, owner_id: u32) -> u32 {
         let log = self.quest_log.borrow();

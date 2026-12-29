@@ -46,6 +46,15 @@ key unchanged as the second argument of `PlayerPathAdd` at
 a mission table followed by the unsigned key `[code]`. There is no
 contact, quest, or communicator table lookup on this path, and no shipped Lua handles `PlayerPathAdd`; the server-side key namespace of `batch_key` remains unproven `[code][lua]`.
 
+For each record in turn (`FUN_14056ed20`) `[code]`:
+
+1. A mission without a `PathMission.tbl` row, or not of the current episode, ends the whole message there: neither the sound event nor `PlayerPathAdd` below comes.
+2. The first record shows the path's tutorial (`FUN_140437a10`): 78 for a Soldier, 95 for a Settler, 87 for an Explorer, none for a Scientist.
+3. A new mission that is complete runs its completion (vtable `+0x98`, `FUN_14056d690`: `PlayerPathMissionComplete`, its call and tutorial 75). One with a zero batch key makes its call and fires `PlayerPathMissionUnlocked`, but for a scan (types 2 and 14) without state bit 0.
+4. Whatever it was, it is then activated (`FUN_140570340`) and `PlayerPathMissionUpdate` fires.
+
+At the end `PlayerPathMissionUnlockedSound` (no arguments) fires if any `PlayerPathMissionUnlocked` did, then the `PlayerPathAdd`s.
+
 ## Second-reading verification
 
 Independent binary re-derivation (`FUN_14006c290` at `0x140071d86`, `FUN_14008d6b0`, `FUN_14008d600`, `FUN_14056ed20`) matched the `32 + count * 115` bit layout and handler behavior field-for-field. Promoted `status` from `partial` to `derived`; the server-side key namespace for nonzero `batch_key` values remains unproven.

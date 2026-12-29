@@ -16,7 +16,8 @@
 //! `path.scientistScanbotProfile` ([`crate::cvars`]), a `PathScientistScanBotProfile.tbl` row.
 //! `ScientistToggleScanBot` (`FUN_1406ef1f0` -> `FUN_1405712a0`) sends 0x00F0 to dismiss it or 0x0180 to deploy it,
 //! and `PathAction` (`FUN_1406f0780`) deploys it, then for a Scientist on foot sends 0x015F (scan) or 0x0180
-//! (`FUN_140571200`). The other paths' actions (`FUN_14056f9f0`) are not traced and send nothing.
+//! (`FUN_140571200`). An Explorer's and a Settler's are in [`crate::path_explorer`]; the Soldier's is not traced and
+//! sends nothing.
 //!
 //! The level natives (`GetPathLevelCap`, `GetUnlockedPathLevelCap`, `GetPathXPForLevel`, `GetPathXPForNextLevel`,
 //! `GetPathLevelData`) read `PathLevel.tbl` per path and the level rewards of `PathReward.tbl`; the Scientist's
@@ -25,8 +26,6 @@
 //!
 //! The Settler hub natives (`GetSettlerHubValues`, `GetCurrentSettlerHubMission`, `GetCurrentSettlerInfrastructure`,
 //! `GetInfrastructureStatusForMission`) and the hub and infrastructure state are in [`crate::settler_hub`].
-//!
-//! Not yet: `ExplorerApplyRelicSpell` (the explorer manager's relic spells, `DAT_140c65978 + 0xd0`).
 
 use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{
@@ -89,19 +88,33 @@ const PATH_SWAP_FORMULA: u32 = 0x93e;
 /// `AccountCurrencyType` 9, the Service Tokens the bypass costs.
 const SERVICE_TOKENS: i32 = 9;
 
-/// The Scientist path (`mgr + 0x08`).
+/// The paths (`mgr + 0x08`).
+const SOLDIER: u32 = 0;
+const SETTLER: u32 = 1;
 const SCIENTIST: u32 = 2;
+const EXPLORER: u32 = 3;
 
 /// `GameFormula.tbl` 1158: `dataint0` is the prerequisite deploying the scanbot needs (35491 in the shipped table).
 const SCANBOT_DEPLOY_FORMULA: u32 = 1158;
 
 /// What is kept of a `PathScientistScanBotProfile.tbl` row.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ScanBotProfileRow {
+    /// `localizedTextId` (`+0x04`).
+    pub name_text: u32,
     /// `scanTimeMS` (`+0x0c`).
     pub scan_time_ms: u32,
     /// `processingTimeMS` (`+0x10`).
     pub processing_time_ms: u32,
+    /// `scanAOERange` (`+0x18`), `maxSeekDistance` (`+0x1c`), `speedMultiplier` (`+0x20`), `thoroughnessMultiplier`
+    /// (`+0x24`) and `healthMultiplier` (`+0x28`).
+    pub aoe_range: f32,
+    pub max_seek: f32,
+    pub speed: f32,
+    pub thoroughness: f32,
+    pub health: f32,
+    /// `minCooldownTimeMs` (`+0x30`) and `maxCooldownTimeMs` (`+0x34`).
+    pub cooldowns_ms: [u32; 2],
     /// `socketCount` (`+0x40`): the flair slots `PetCustomization:GetNumSlots` gives a scanbot (`0x1406b6de0`).
     pub socket_count: u32,
 }
@@ -373,8 +386,8 @@ impl Units {
     /// The Scientist's action (`FUN_140571200`) sends 0x015F with the scanbot out, else 0x0180 with
     /// `from_action` 1. As in the client, a Scientist with no scanbot out sends 0x0180 twice: once from the toggle
     /// (`from_action` 0) and once from the action (`from_action` 1), since the scanbot only arrives later with
-    /// 0x0669. The Soldier (`FUN_14039b930(world, 1)`), Settler (`FUN_1405700f0`) and Explorer (`FUN_14056fbe0`)
-    /// actions are not traced and do nothing here (**PROVISIONAL**). The UI sound 0x6e the client then plays
+    /// 0x0669. The Explorer's (`FUN_14056fbe0`) and the Settler's (`FUN_1405700f0`) are in [`crate::path_explorer`], and the
+    /// Soldier casts what the missions offer ([`Units::cast_mission_spells`]). The UI sound 0x6e the client then plays
     /// (`FUN_1400518a0`) is not queued: there is no sound system to take it.
     pub fn path_action(&self, profile: u32) {
         let Some(p) = self.paths() else { return };
@@ -386,6 +399,11 @@ impl Units {
         let can_act = stands && self.player().and_then(|id| self.get(id)).is_some_and(|u| !u.dead);
         if !can_act {
             return;
+        }
+        match p.active {
+            SOLDIER => self.cast_mission_spells(),
+            SETTLER | EXPLORER => self.node_action(p.active == EXPLORER),
+            _ => {}
         }
         if p.active == SCIENTIST {
             // Re-read: the toggle does not change `+0xc0`.
@@ -467,7 +485,7 @@ impl Units {
     }
 
     /// 0x06B4 (`0x1403ecc74` → `FUN_14056e380`): with a local player and a manager, clears the episodes and
-    /// clues (no clues are kept yet) and fires `PlayerPathRefresh`.
+    /// clues ([`crate::path_explorer`]) and fires `PlayerPathRefresh`.
     pub(crate) fn path_refresh(&self) {
         if self.player().is_some() && self.paths.borrow().is_some() {
             self.clear_path_episodes();
@@ -510,42 +528,48 @@ fn scientist(lua: &Lua) -> Option<std::rc::Rc<Units>> {
     units(lua).filter(|u| u.player().is_some() && u.paths().is_some_and(|p| p.active == SCIENTIST))
 }
 
+/// The units store with a path manager and a local player.
+fn path_world(lua: &Lua) -> Option<std::rc::Rc<Units>> {
+    units(lua).filter(|u| u.paths().is_some() && u.player().is_some())
+}
+
 /// A `Game.ScientistScanBotProfile` (`FUN_1406f1a20`, userdata tag 0x3950) over a
 /// `PathScientistScanBotProfile.tbl` row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScientistScanBotProfile {
     pub id: u32,
     pub row: ScanBotProfileRow,
 }
 
-/// The `Game.ScientistScanBotProfile` methods not built here.
-const PROFILE_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetName", 0x1406841e0),
-    ("GetMinCooldown", 0x140684350),
-    ("GetMaxCooldown", 0x1406843f0),
-    ("GetSocketCount", 0x140684490),
-    ("GetAOERange", 0x140684530),
-    ("GetMaxSeekDistance", 0x1406845d0),
-    ("GetSpeedMultiplier", 0x140684670),
-    ("GetScanMultiplier", 0x140684710),
-    ("GetHealthMultiplier", 0x1406847b0),
-    ("GetCustomization", 0x140684850),
-];
-
 impl UserData for ScientistScanBotProfile {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         // FUN_1406842b0: `scanTimeMS + processingTimeMS`.
         m.add_method("GetScanTime", |_, this, ()| Ok(this.row.scan_time_ms.wrapping_add(this.row.processing_time_ms)));
-        for &(name, addr) in PROFILE_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!(
-                    "ScientistScanBotProfile:{name} is not implemented (client FUN_{addr:x})"
-                )))
-            });
+        // FUN_1406841e0, and FUN_140684350 to FUN_1406847b0: the row's name and numbers; "" and 0 without a path manager or
+        // a local player.
+        m.add_method("GetName", |lua, this, ()| {
+            Ok(path_world(lua).map_or_else(String::new, |u| u.chat_text(this.row.name_text)))
+        });
+        for (name, read) in [
+            ("GetMinCooldown", (|r| r.cooldowns_ms[0].into()) as fn(&ScanBotProfileRow) -> f64),
+            ("GetMaxCooldown", |r| r.cooldowns_ms[1].into()),
+            ("GetSocketCount", |r| r.socket_count.into()),
+            ("GetAOERange", |r| r.aoe_range.into()),
+            ("GetMaxSeekDistance", |r| r.max_seek.into()),
+            ("GetSpeedMultiplier", |r| r.speed.into()),
+            ("GetScanMultiplier", |r| r.thoroughness.into()),
+            ("GetHealthMultiplier", |r| r.health.into()),
+        ] {
+            m.add_method(name, move |lua, this, ()| Ok(path_world(lua).map_or(0.0, |_| read(&this.row))));
         }
-        // FUN_140678f90 is not traced.
-        m.add_meta_function(MetaMethod::Eq, |_, _: MultiValue| -> mlua::Result<()> {
-            Err(mlua::Error::runtime("ScientistScanBotProfile.__eq is not implemented (client FUN_140678f90)"))
+        // FUN_140684850: the `Game.PetCustomization` of pet type 0 with the profile's ID, nil without those.
+        m.add_method("GetCustomization", |lua, this, ()| {
+            Ok(path_world(lua).map(|_| crate::collectibles::LuaPetCustomization { pet_type: 0, pet_id: this.id }))
+        });
+        // FUN_140678f90. PROVISIONAL: equal when both name the same row, as the paths' other objects.
+        m.add_meta_function(MetaMethod::Eq, |_, (a, b): (Value, Value)| {
+            let id = |v: &Value| Some(v.as_userdata()?.borrow::<ScientistScanBotProfile>().ok()?.id);
+            Ok(id(&a).is_some() && id(&a) == id(&b))
         });
     }
 }
@@ -610,6 +634,11 @@ fn level_rewards(lua: &Lua, u: &Units, path: u32, level: u32) -> mlua::Result<Ta
 /// The same for an episode's rewards (type 2).
 pub(crate) fn episode_rewards(lua: &Lua, u: &Units, episode: u32) -> mlua::Result<Table> {
     rewards(lua, u, |r| r.reward_type == 2 && r.object_id == episode)
+}
+
+/// And for a mission's (type 1).
+pub(crate) fn mission_rewards(lua: &Lua, u: &Units, mission: u32) -> mlua::Result<Table> {
+    rewards(lua, u, |r| r.reward_type == 1 && r.object_id == mission)
 }
 
 fn rewards(lua: &Lua, u: &Units, listed: impl Fn(&PathRewardRow) -> bool) -> mlua::Result<Table> {
@@ -973,6 +1002,7 @@ impl ApiModule for PlayerPathLib {
         // FUN_1406ef590 / FUN_1406ef710: the explorer's node hint.
         t.set("CanExplorerShowHint", lua.create_function(crate::path_episode::can_explorer_show_hint)?)?;
         t.set("ExplorerShowHint", lua.create_function(crate::path_episode::explorer_show_hint)?)?;
+        t.set("ExplorerApplyRelicSpell", lua.create_function(crate::path_explorer::apply_relic_spell)?)?;
         // FUN_1406eda40: the current episode (`mgr + 0x58`), nil without a world player, manager or episode.
         t.set("GetCurrentEpisode", lua.create_function(|lua, ()| Ok(crate::path_episode::current_episode(lua)))?)?;
         // FUN_1406edaa0: `GetEpisodes([ePath])`, the path's episodes the player has under way.
