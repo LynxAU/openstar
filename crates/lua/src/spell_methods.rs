@@ -95,8 +95,9 @@ impl Units {
 
 /// `Spell:GetAOETargetInfo` (`FUN_1405ecf20`): what the spell's `Spell4AoeTargetConstraints` row picks its targets by; the
 /// selection alone for a spell without one, nil for an unknown spell. **PROVISIONAL**: `idTarget`, `bCanAffectDead`,
-/// `bClusterOnly` and `bMustBeInCombat` are left out, which the client's record has from elsewhere (`FUN_1405698c0`, not
-/// read); that a spell without a row selects by 0 is a guess.
+/// `bClusterOnly` and `bMustBeInCombat`, which the client's record has from elsewhere (`FUN_1405698c0`, not read), are 0
+/// and false, as all the spells checked against the real client on 2026-12-29 have them; that a spell without a row
+/// selects by 0 is what it gives too.
 fn aoe_info(lua: &Lua, u: &Units, spell: u32) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     let Some(a) = u.tooltip_data.spells.get(&spell).map(|s| s.aoe).filter(|a| a.id != 0) else {
@@ -108,6 +109,10 @@ fn aoe_info(lua: &Lua, u: &Units, spell: u32) -> mlua::Result<Table> {
     t.set("fMaximumRange", a.max_range)?;
     t.set("fAngle", a.angle)?;
     t.set("nTargetCount", a.target_count)?;
+    t.set("idTarget", 0)?;
+    for key in ["bCanAffectDead", "bClusterOnly", "bMustBeInCombat"] {
+        t.set(key, false)?;
+    }
     Ok(t)
 }
 

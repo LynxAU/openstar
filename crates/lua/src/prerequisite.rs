@@ -155,13 +155,16 @@ impl Units {
         let Some(row) = self.prerequisites.get(&id) else { return Some(false) };
         let all = row.flags & 1 == 0;
         // The entries stop at the first empty one; AND stops at a failure, OR at a pass.
+        // An entry with a condition not built here leaves the answer open only when no other entry settles it.
+        let mut open = false;
         for e in row.entries.iter().take_while(|e| e.kind != 0) {
-            let pass = self.check_entry(ctx, e, depth)?;
-            if pass != all {
-                return Some(pass);
+            match self.check_entry(ctx, e, depth) {
+                Some(pass) if pass != all => return Some(pass),
+                Some(_) => {}
+                None => open = true,
             }
         }
-        Some(all)
+        (!open).then_some(all)
     }
 
     /// `FUN_1404a2100`.

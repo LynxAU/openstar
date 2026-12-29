@@ -526,15 +526,17 @@ fn add_tooltip_methods<M: UserDataMethods<LuaSpell>>(m: &mut M) {
             u.spells.service_token_cost(this.0).into(),
         )))
     });
-    // 0x1405eaec0: the four tooltip texts, always all present.
+    // 0x1405eaec0: the four tooltip texts, always all present. A spell with a first text gives it for all four, whatever
+    // its others are; one without gives its own (785 and 126 spells checked against the real client on 2026-12-29).
     m.add_method("GetTooltips", |lua, this, ()| {
         let Some(u) = units(lua) else { return Ok(Value::Nil) };
         let Some(s) = u.spells.get(this.0) else { return Ok(Value::Nil) };
         let t = lua.create_table()?;
-        t.set("strLASTooltip", u.spell_text_formatted(s.description_text_id))?;
-        t.set("strCasterTooltip", u.spell_text_formatted(s.icon_text_ids[0]))?;
-        t.set("strPrimaryTargetTooltip", u.spell_text_formatted(s.icon_text_ids[1]))?;
-        t.set("strSecondaryTargetTooltip", u.spell_text_formatted(s.icon_text_ids[2]))?;
+        let first = u.spell_text_formatted(s.description_text_id);
+        for (key, id) in ["strCasterTooltip", "strPrimaryTargetTooltip", "strSecondaryTargetTooltip"].iter().zip(s.icon_text_ids) {
+            t.set(*key, if first.is_empty() { u.spell_text_formatted(id) } else { first.clone() })?;
+        }
+        t.set("strLASTooltip", first)?;
         Ok(Value::Table(t))
     });
     // 0x1405ee640: `propertyFlags` bit 26 (of the first threshold spell for `ChargeRelease`).

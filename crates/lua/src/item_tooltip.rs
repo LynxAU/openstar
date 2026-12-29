@@ -688,8 +688,9 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
     });
     m.add_function("GetRuneSlots", |lua, this: Value| {
         let Some(u) = units(lua) else { return Ok(None) };
+        // An empty table for an item with no runes (checked against the real client on 2026-12-29).
         match Side::resolve(lua, &u, &this)? {
-            Some(side) => rune_slots(lua, &u, &side),
+            Some(side) => rune_slots(lua, &u, &side)?.map_or_else(|| lua.create_table(), Ok).map(Some),
             None => Ok(None),
         }
     });

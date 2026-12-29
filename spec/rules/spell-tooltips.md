@@ -239,6 +239,10 @@ The null checks after `FUN_14034bdd0` never fail (it returns `""` for a missing 
 present (possibly `""`). Weasel `$` token evaluation: `spec/rules/text-formatter.md`.
 UI: `strLASTooltip` is the general description.
 
+Checked against the real client on 2026-12-29: for a spell whose `strLASTooltip` is not empty **all four strings are that
+one**, whatever the other three ids name (785 of 785 spells); one with an empty `strLASTooltip` gives its own three. What
+in the code does so was not found.
+
 ## 14. IsFreeformTarget — `0x1405ee640`
 
 Bool. `desc+0x108` bit 22 (0x400000) = **`Spell4.propertyFlags` bit 26 (0x4000000)**. If castMethod == 7, the flag

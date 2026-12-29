@@ -86,6 +86,11 @@ impl Units {
         self.player_innate().map(|i| i.mechanic)
     }
 
+    /// The active spell of the player's current innate, 0 without one.
+    pub(crate) fn current_innate_spell(&self) -> u32 {
+        self.player_innate().map_or(0, |i| i.slot(self.innate_index.get()))
+    }
+
     /// The local player's innate record, when there is one (a player whose class has innates).
     fn player_innate(&self) -> Option<&ClassInnate> {
         let class = self.get(self.player()?)?.class_id;

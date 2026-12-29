@@ -51,7 +51,10 @@ pub fn command_text_ids() -> impl Iterator<Item = u32> {
 pub(crate) const EMPTY_SLOTS: [u32; 4] = [7, 22, 24, 25];
 
 const GADGET: u32 = 0;
+const INNATE: u32 = 2;
 const SPRINT: u32 = 5;
+const RETURN_TO_TELEPORTER: u32 = 20;
+const RECALL_WARPLOT: u32 = 21;
 const PATH_ACTION: u32 = 10;
 const SCANBOT: u32 = 11;
 
@@ -92,9 +95,17 @@ fn sprint_spell(u: &Units) -> u32 {
     u.formulas().int(crate::cast::SPRINT_FORMULA, u.sprint_state_index(), 0)
 }
 
-/// The object's `+0x114`: Sprint's spell, 0 for the others modelled.
+/// The object's `+0x114`: Sprint's spell, the class innate's of the stance the player is in, and the two recalls'
+/// (`Return to Teleporter`, `Recall - Warplot`); 0 for the others modelled. The last three were checked against the real
+/// client on 2026-12-29 (`GameLib.GetGameCommand`).
 pub(crate) fn command_spell(u: &Units, id: u32) -> u32 {
-    if id == SPRINT { sprint_spell(u) } else { 0 }
+    match id {
+        SPRINT => sprint_spell(u),
+        INNATE => u.current_innate_spell(),
+        RETURN_TO_TELEPORTER => 41323,
+        RECALL_WARPLOT => 42408,
+        _ => 0,
+    }
 }
 
 /// Vtable `+0xb0` of each command's class.
