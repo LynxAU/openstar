@@ -568,8 +568,8 @@ flags into a move `[code]`:
   A step's `out` could give the same uphill, but not downhill: with `−P(A)` a run started 20° or 40° aslant down a gentle slope
   would turn down the fall line. The hold test speaks for the world's space too: the measured flag came on where the pull was 1.51
   times the push against a friction of 1.49, and in the ellipsoid's space that would be 0.90.
-  **PROVISIONAL**: the step's `out` was not read. Openstar takes the move's part along the step's way, for a step as far across as
-  one frame's move. **Two contacts or more**: both functions take the best direction among the contacts' edges and normals `[code]`.
+  The step's `out` is told below ("A step's reach and way"). **PROVISIONAL**: Openstar takes the move's part along the step's way, for a
+  step as far across as one frame's move. **Two contacts or more**: both functions take the best direction among the contacts' edges and normals `[code]`.
   Openstar has the one-contact rule only, on the face that holds the shape or on the slope of the crease between faces that hold
   it together only.
   **A climb slides sooner than a stand.** `A` in that test holds the drag `(0 - v) * k` as well as gravity and the push of
@@ -644,8 +644,34 @@ flags into a move `[code]`:
   §3.1, bit 4). Openstar clears it for the friction and still sends bit `0x10` at once; after 0.1 s the two are the same. `FUN_1407ba0d0` (the step up, which also refuses a step that would
   land on ground that slides, `docs/WORLD_LOADING.md` "The mover"; its `out`) and the first block of the ground branch (the vector at `+0x80`) were not worked
   through.
-  `FUN_1407ba850` steps it in up to 64 sub-steps a frame
-  (`FUN_1407bb5f0`, above). The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
+  **The step in time.** `FUN_1407ba850(controller, dt)` repeats the ground rule and the step until the frame's `dt` is used up, 64
+  times at most, each repetition as long as what is left, 0.1 s and the first contact ahead allow: on open ground one a frame, with
+  one acceleration `[code]`. Each begins with the velocity `v` (`+0x60`) less what points into the contacts, goes
+  `P(v + a * 0.05) dt`, or `(v + a * 0.05) dt` as it is in a step, and leaves `v + a dt` behind, with what presses into the ground still
+  in it. So a velocity read from memory holds `a dt` of the way ahead already: the 0.033 to 0.044 by which a climb's place outran it
+  above are 0.05 less a frame. Nothing cuts the velocity down to the way the place made; only a contact takes from it. A place that
+  gets nowhere (less than `DAT_140c3c7a8` squared in 0.1 s) has its velocity set to 0. `[measured]` 2026-12-29: in 6330 recorded steps
+  on one contact, not steps up, the acceleration was the rule's above to within 0.001 m/s^2, and the place's way that of the lead,
+  0.02 m/s off in the median.
+  **A step's reach and way** `[code]`: `FUN_1407ba0d0` tries it one horizontal radius (0.8 m for a player) along the heading, not a
+  frame's way, and its `out` is `|m| share` along the straight line from where the shape is to where it comes down, `share` being the part
+  of that line across the map; it is taken when that is at least the slide's `ratio`. Openstar still tries it as far as a frame's move goes.
+  **Swapping strafes on a slope.** At every swap the grip is used up, and what is left of the pull carries the unit down the slope until
+  it holds again; nothing carries it up. `[measured]` 2026-12-29, world 51 at (4239.60, -809.68, -2182.87), facing -139.93 degrees up
+  ground of 8 to 12 degrees, a move of 12 m/s, 6 s from a stand; the controller was called as often a frame as makes the steps a second:
+
+  | Swap every | Swaps | Back, at 24 to 43 steps a second | Back, at 144 |
+  |---|---|---|---|
+  | 0.5 s | 11 | 2.17, 1.70 m | 1.76, 1.18 m |
+  | 0.25 s | 23 | 2.32, 1.58 m | 1.82, 2.10 m |
+  | 0.1 s | 59 | 1.96, 1.81 m | 1.86, 1.86 m |
+
+  (starting to the right and to the left). That is 0.03 to 0.2 m a swap, the more the longer the unit has gathered speed. A steady strafe
+  goes back by 0.07 to 0.17 m in the first second and a start of 0.3 s by 0.07 to 0.09 m. With the steps of the runs at 144, Openstar
+  went 2.2 to 3.6 m forward, up the slope, when it started to the right, and between 0.9 m back and none to the left: it took the
+  millimetres its shape keeps off the ground's faces for a wall and cut one axis of the velocity, which turned it (`Body::stopped`). With
+  that for walls alone it goes back by 1.1 to 2.1 m on the same steps, and as far at 60 frames a second as at 240.
+  The directions' weights (`+0x78fc..+0x7908`) are not ramped in `FUN_1403a25c0`.
   The player's own shown position is the raw one: the easing of `FUN_140783690` is skipped for the controlled
   unit (`+0xd54`, [`locomotion.md`](locomotion.md) §1.1) `[code]`.
 - **Falls.** What a contact takes off the velocity at once is told to the server when it is more than the unit bears:

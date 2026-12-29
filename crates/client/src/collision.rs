@@ -957,7 +957,8 @@ const KINETIC_FRICTION: f32 = 1.0;
 /// How far ahead of its velocity a climb's place runs, as a share of the push into the slope (s). **PROVISIONAL**: by the
 /// reading it is the step's 0.05 ([`LEAD`]). `[measured]` 2026-12-27 on planar ramps of 48.4 to 54.0 degrees (world 1346)
 /// the real client's place went 0.42 to 0.55 m/s faster across than its controller's velocity, which is 0.033 to 0.044 of
-/// `gravity cos sin` (25.6 at a player's 0.8), 0.038 in the mean. Why it is less than 0.05 was not read.
+/// `gravity cos sin` (25.6 at a player's 0.8), 0.038 in the mean: the velocity read there already held a frame's share of it
+/// (`spec/rules/key-bindings.md` §6.7, "The step in time"), so against the velocity kept here it is 0.05 less a frame.
 const CLIMB_LEAD: f32 = 0.038;
 /// The steepest face a walk runs up as a slide rather than stops at as a wall (cosine of about 75°).
 /// **PROVISIONAL**: the controller has no such limit; it keeps a walk into a near-upright face from flickering
@@ -1067,8 +1068,8 @@ impl GroundRule {
         let laid = self.in_plane(m, -a);
         let share = laid.length() / len;
         if into < 0.0 {
-            // A step that gets at least as far across for its length. **PROVISIONAL**: what the client's step gives back
-            // was not read; this is the move's part along it, as on the ground.
+            // A step that gets at least as far across for its length: the move's part along it, as the client's step gives
+            // back (`FUN_1407ba0d0`).
             if let Some(way) = self.step.filter(|w| horizontal(*w).length() >= share.max(STEP_MIN_RATIO) * w.length()) {
                 let way = way.normalize_or_zero();
                 return way * m.dot(way);
@@ -1155,6 +1156,20 @@ pub struct Body {
     pub lift: f32,
     /// The vertical speed it had as it met something in the last [`Mover::advance`] off the ground, `None` when it met nothing.
     pub met: Option<f32>,
+    /// Whether something that does not hold it, a wall, was in the way of the last [`Mover::advance`] across.
+    pub walled: bool,
+}
+
+impl Body {
+    /// What is left of the level velocity `v` of a shape that got on at `moved` in its last move: a wall takes the speed
+    /// it stops, and nothing else does. The controller takes from its velocity only what points into a contact
+    /// (`FUN_1407b89b0`), never what the place fell short by. On ground of many faces it does fall short here, by the skin
+    /// it keeps off them, a few millimetres a move whatever the frame rate; taken for a wall, that cut one axis of the
+    /// velocity and turned it, and strafing to and fro on a slope went up it, the more so the more frames a second.
+    pub fn stopped(&self, v: Vec3, moved: Vec3) -> Vec3 {
+        let left = |v: f32, m: f32| if v.abs() > m.abs() { m } else { v };
+        if self.walled { Vec3::new(left(v.x, moved.x), v.y, left(v.z, moved.z)) } else { v }
+    }
 }
 
 impl Mover {
@@ -1199,7 +1214,7 @@ impl Mover {
         if !body.grounded {
             body.lift = 0.0;
         }
-        body.met = None;
+        (body.met, body.walled) = (None, false);
         let wanted = if body.grounded { across + Vec3::Y * along(body.ground) } else { across };
         let fall = body.fall_speed - self.gravity * dt;
         // A step goes by the velocity `LEAD` ahead, not by the one it ends with (`FUN_1407bb5f0`): a falling unit is
@@ -1222,11 +1237,12 @@ impl Mover {
         let wanted_e = space.to_dir(wanted);
         let (mut at, blocked) = space.slide(start, wanted_e, true);
         let wanted_len = horizontal(wanted_e).length();
+        body.walled = blocked.is_some_and(|n| !space.friction.holds(n.y, false));
         if body.grounded && wanted_len > 1e-6 {
             let slid = horizontal(at - start).length() / wanted_len;
             if slid < 0.99 {
                 if let Some(stepped) = self.try_step(&space, start, wanted_e, slid) {
-                    at = stepped;
+                    (at, body.walled) = (stepped, false);
                 } else if let Some(n) = blocked.filter(|n| self.runs_up(body, across, dt, *n)) {
                     // Ran into ground too steep to hold it: the controller does not stop it there, the ground
                     // under it is now that face and it slides (`FUN_1407ba940`), up it for as long as its speed
@@ -1517,7 +1533,8 @@ impl Mover {
 
     /// The way a step by the level move `m` would go from where `body` is on the ground at `velocity`, if it lands on what
     /// holds it, for the velocity that move asks for ([`GroundRule`]). None for a move that does not go up the ground.
-    /// **PROVISIONAL**: as far across as the move gets in this frame.
+    /// **PROVISIONAL**: as far across as the move gets in this frame, where the client tries one horizontal radius
+    /// (`FUN_1407ba0d0`).
     pub fn step_way(&self, body: &Body, m: Vec3, velocity: Vec3, dt: f32, world: &impl TriangleSource) -> Option<Vec3> {
         let n = if body.sliding { body.slope } else { body.ground };
         if n.y <= 0.0 || m.dot(n) >= -1e-3 * m.length() {
@@ -2465,6 +2482,77 @@ mod tests {
             top = top.max(body.position.y);
         }
         top
+    }
+
+    /// Uneven ground of 2 m quads, four faces to each, that rises a fifth toward -x, its heights in eighths of a metre as the
+    /// maps' are.
+    fn uneven() -> Tris {
+        let height = |i: i32, j: i32| {
+            let (x, z) = (i as f32, j as f32);
+            ((-0.4 * x + 0.15 * (x * 1.3).sin() + 0.2 * (z * 0.9 + x * 0.5).sin()) * 8.0).round() / 8.0
+        };
+        let at = |i: i32, j: i32| Vec3::new(i as f32 * 2.0, height(i, j), j as f32 * 2.0);
+        let quads = (-10..10).flat_map(|i| (-10..10).map(move |j| (i, j)));
+        Tris(quads.flat_map(|(i, j)| {
+            let [a, b, c, d] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            let m = (a + b + c + d) / 4.0;
+            [[m, b, a], [m, c, b], [m, d, c], [m, a, d]]
+        }).collect())
+    }
+
+    /// Strafe to and fro along z at 8 m/s, each way for `period` seconds, for 6 seconds at `rate` frames a second from the
+    /// origin of `world`, as the world session does on foot. Returns how far it got.
+    fn strafe(world: &Tris, period: f32, rate: f32) -> Vec3 {
+        let dt = 1.0 / rate;
+        let mut mover = Mover { gravity: 25.6, pull: 25.6, grip: 1.0 / 0.8, ..Mover::new(0.8, 2.6) };
+        let mut body = Body { position: Vec3::Y, ..Default::default() };
+        (0..120).for_each(|_| mover.advance(&mut body, Vec3::ZERO, 1.0 / 60.0, world));
+        let (from, mut velocity) = (body.position, Vec3::ZERO);
+        let rises = |v: Vec3, n: Vec3| -(n.x * v.x + n.z * v.z) / n.y;
+        for frame in 0..(6.0 * rate) as u32 {
+            assert!(body.grounded, "{body:?}");
+            let way = if ((frame as f32 * dt + 1e-4) / period) as u32 % 2 == 0 { -1.0 } else { 1.0 };
+            let target = Vec3::Z * 8.0 * way;
+            mover.pull = mover.gravity + PUSH * velocity.length();
+            let had = velocity + Vec3::Y * rises(velocity, body.ground);
+            let step = mover.step_way(&body, target, had, dt, world);
+            velocity = horizontal(GroundRule::new(body.ground, mover.grip, false, step).go(had, target, mover.gravity, SLIDE_DRAG, Vec3::ZERO, dt));
+            let (at, had) = (body.position, velocity + Vec3::Y * rises(velocity, body.ground));
+            mover.advance(&mut body, velocity * dt, dt, world);
+            velocity = horizontal(had - body.ground * had.dot(body.ground).min(0.0));
+            velocity = body.stopped(velocity, (body.position - at) / dt);
+        }
+        body.position - from
+    }
+
+    #[test]
+    fn strafing_to_and_fro_on_a_slope_does_not_climb_it() {
+        // The real client's unit slips down the slope, by as much at 30 steps a second as at 144 (`spec/rules/key-bindings.md`
+        // section 6.7, "Swapping strafes on a slope").
+        let world = uneven();
+        for period in [0.1, 0.25, 0.5] {
+            let down = [60.0, 144.0, 240.0].map(|rate| strafe(&world, period, rate).x);
+            assert!(down.iter().all(|&x| x > 0.4), "every {period} s: {down:?}");
+            assert!(down.iter().all(|x| (x - down[0]).abs() < 0.1), "every {period} s: {down:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_wall_takes_the_speed_it_stops() {
+        let (v, moved) = (Vec3::new(3.0, 0.0, -4.0), Vec3::new(2.8, 0.1, -3.9));
+        assert_eq!(Body::default().stopped(v, moved), v, "short of its way by the skin alone");
+        // Along a wall it keeps the part that goes along.
+        let mover = Mover::new(0.4, 1.8);
+        let mut tris = floor(0.0, 50.0);
+        tris.extend(wall(1.0, 4.0));
+        let (world, mut body) = (Tris(tris), standing(Vec3::ZERO));
+        let (dt, mut last) = (1.0 / 60.0, Vec3::ZERO);
+        for _ in 0..60 {
+            let at = body.position;
+            mover.advance(&mut body, v * dt, dt, &world);
+            last = body.stopped(v, (body.position - at) / dt);
+        }
+        assert!(body.walled && last.x.abs() < 0.1 && (last.z + 4.0).abs() < 0.01, "{last} {body:?}");
     }
 
     /// Floor up to x = 1, a face of `degrees` rising `rise` from there, then floor again at that height.
