@@ -203,5 +203,7 @@ The Vendor addon takes the vendor from `InvokeVendorWindow(unit)` and then asks 
 `idUnique` (0x090B's index, the buyback id), `idLocation` (repairs), `eType` (`Item.CodeEnumLootItemType`), `idItem`,
 `strName`, `strIcon`, `itemData` or `splData`, `nStackSize`, `nStockCount` (0 for no limit), `idGroup`, `idPrereq`,
 `bMeetsPreq`, `bIsSpecial`, `bFutureStock` and `tPriceInfo`: for each of two prices, `nAmount1`, `monPrice1` and one of
-`eCurrencyType1` (with `eAltType1`), `itemExchange1` or `eAccountCurrencyType1`. `GetVendorGroups` gives
+`eCurrencyType1` (with `eAltType1`), `itemExchange1` or `eAccountCurrencyType1`. `GetRepairableItems` (`FUN_14065f740`) has only
+`idLocation`, `idItem`, `nStackSize` and `nStockCount` (1), `bMeetsPreq` (true), `tPriceInfo` (the second price 0 credits),
+`itemData`, `strIcon` and `strName` (checked against the real client on 2026-12-29). `GetVendorGroups` gives
 `{ idGroup, strName }`.

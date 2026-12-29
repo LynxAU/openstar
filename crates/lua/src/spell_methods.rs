@@ -1,7 +1,7 @@
 //! The `Game.Spell` methods no other module has. Each resolves its spell (`FUN_1403acd90`) and answers nil for one the
 //! tables lack, or as it says.
 
-use mlua::{Lua, Table, UserDataMethods, Value};
+use mlua::{Lua, MultiValue, Table, UserDataMethods, Value};
 use openstar_rules::SpellCast;
 
 use crate::buff::LuaSpell;
@@ -9,22 +9,6 @@ use crate::item::{data, LuaItem};
 use crate::money::Money;
 use crate::unit::{units, Units};
 use crate::unit_extras::SpellRow;
-
-/// The keys of `GetPrerequisites`' flags, from bit 0 of `Spell4Prerequisites.flags`.
-const PREREQUISITE_KEYS: [&str; 12] = [
-    "bTargetAvoided",
-    "bTargetBlocked",
-    "bTargetGlancing",
-    "bTargetFierce",
-    "bNOTUSED",
-    "bCasterAvoided",
-    "bCasterBlocked",
-    "bCasterGlancing",
-    "bCasterFierce",
-    "bNOTUSED1",
-    "bCasterSpellSuccess",
-    "bLastCasterSpellSuccess",
-];
 
 fn secs(ms: u32) -> f64 {
     ms as f32 as f64 * 0.001
@@ -53,20 +37,6 @@ fn reagents(lua: &Lua, row: &SpellRow) -> mlua::Result<Table> {
         out.raw_push(t)?;
     }
     Ok(out)
-}
-
-/// `GetPrerequisites` (`FUN_1405ec320`): the spell that has to come before it, and what it must have done; an empty
-/// table for a spell without one.
-fn prerequisites(lua: &Lua, u: &Units, row: &SpellRow) -> mlua::Result<Table> {
-    let t = lua.create_table()?;
-    let Some(base) = u.spells.spell4_for(row.prerequisite_base, 1).filter(|_| row.prerequisite_base != 0) else {
-        return Ok(t);
-    };
-    t.set("splBase", LuaSpell(base))?;
-    for (bit, key) in PREREQUISITE_KEYS.into_iter().enumerate() {
-        t.set(key, row.prerequisite_flags >> bit & 1 != 0)?;
-    }
-    Ok(t)
 }
 
 /// `GetProxyChannelData` (`FUN_1405eda10`): for each of its effects that cast another spell (type 26), that spell's
@@ -176,7 +146,13 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaSpell>>(m: &mut M) {
     m.add_method("GetReagents", |lua, this, ()| known(lua, this.0, |_, _, r| reagents(lua, r)).transpose());
     // FUN_1405ec270.
     m.add_method("GetTargetAngle", |lua, this, ()| Ok(known(lua, this.0, |_, _, r| f64::from(r.target_angle))));
-    m.add_method("GetPrerequisites", |lua, this, ()| known(lua, this.0, |u, _, r| prerequisites(lua, u, r)).transpose());
+    // FUN_1405ec320 fills in a table (`splBase`, and a flag each for what that spell must have done) and drops it: it returns
+    // one value without pushing the table, so Lua gets the last argument, the spell itself (checked against the real client on
+    // 2026-12-29). Nil for an unknown spell.
+    m.add_function("GetPrerequisites", |lua, args: MultiValue| {
+        let spell = args.front().and_then(|v| v.as_userdata()).and_then(|u| u.borrow::<LuaSpell>().ok().map(|s| s.0));
+        Ok(spell.and_then(|s| known(lua, s, |_, _, _| ())).and_then(|_| args.back().cloned()))
+    });
     // FUN_1405ece10: the zone's name, nil for a spell cast anywhere.
     m.add_method("GetRequiredWorldZone", |lua, this, ()| {
         let zone = known(lua, this.0, |u, _, r| u.world_zones.get(&r.world_zone).map(|z| z.name.clone()));

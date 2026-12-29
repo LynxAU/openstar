@@ -899,8 +899,9 @@ fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
 
 /// `GetRecruitmentDescription` (`FUN_14069c9a0`), `GetRecruitmentMinLevel` (`FUN_14069d1d0`) and `GetRecruitmentDemands`
 /// (`FUN_14069cb10`): what a guild that has set nothing gives (a circle, checked against the real client on
-/// 2026-12-29). **PROVISIONAL**: no message with a spec carries them, so they are always that; a new guild's minimum level
-/// was 282 there, whose source is not known.
+/// 2026-12-29). **PROVISIONAL**: no message with a spec carries them, so they are always that. A new guild's (type 1) were
+/// other numbers there, a minimum level (`guild + 0x36c`) of 282 once and demands of 24, 63, 135 and 144 another time, which
+/// looks like memory nothing had set: what sets the record was not read.
 fn add_recruitment<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("GetRecruitmentDescription", |lua, this: Value| Ok(with_guild(lua, &this, |_| "")));
     m.add_function("GetRecruitmentMinLevel", |lua, this: Value| Ok(with_guild(lua, &this, |_| 0)));

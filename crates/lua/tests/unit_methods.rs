@@ -54,8 +54,6 @@ fn tables() -> UnitExtraTables {
         target_angle: 60.0,
         target_innate: (7, 30, 2),
         reagents: [(2, 1, CLOTH), (0, 0, 0), (1, 3, 999)],
-        prerequisite_base: 40,
-        prerequisite_flags: 0b1001,
         ..Default::default()
     };
     let quest = QuestExtraRow {
@@ -381,6 +379,20 @@ fn the_satchel_is_asked() {
 }
 
 #[test]
+fn a_units_level_has_a_colour() {
+    let (rt, units) = runtime();
+    // No level differential rows: id 1, the grey.
+    holds(
+        &rt,
+        r#"
+        terminal:GetConColor() == CColor.new(0.5, 0.5, 0.5, 1) and gone:GetConColor() == nil
+        "#,
+    );
+    units.set_player(None);
+    holds(&rt, "terminal:GetConColor() == nil");
+}
+
+#[test]
 fn spell_getters() {
     let (rt, _units) = runtime();
     rt.lua().globals().set("spell", openstar_lua::buff::LuaSpell(SPELL)).unwrap();
@@ -394,8 +406,7 @@ fn spell_getters() {
         spell:GetTargetInnateRequirements()[1].nValue == 30
         #spell:GetReagents() == 2 and spell:GetReagents()[1].itemReagent:GetItemId() == 1
         spell:GetReagents()[2].itemReagent == nil and spell:GetReagents()[2].eType == 3
-        spell:GetPrerequisites().splBase:GetId() == 501 and spell:GetPrerequisites().bTargetFierce
-        spell:GetPrerequisites().bTargetBlocked == false
+        spell:GetPrerequisites() == spell and spell:GetPrerequisites(3) == 3 and none:GetPrerequisites() == nil
         #spell:GetProxyChannelData() == 0 and spell:GetRequiredWorldZone() == nil
         spell:IsNew() == false
         spell:GetAOETargetInfo().nTargetCount == 5 and spell:GetAOETargetInfo().fAngle == 90

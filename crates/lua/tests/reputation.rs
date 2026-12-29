@@ -194,6 +194,16 @@ fn the_player_faction_asks_the_reputations_first() {
 }
 
 #[test]
+fn the_first_change_of_a_faction_tells_no_total() {
+    let units = units(Vec::new());
+    initialize(&units, &[]);
+    let told = |delta| change(&units, BONUS, delta).pop().unwrap();
+    assert_eq!(told(1500.0), ("ReputationChanged".into(), vec![str("Bonus"), EventArg::Int(0), EventArg::Float(1500.0)]));
+    let total = units.reputation(BONUS).unwrap() as i64 + 10;
+    assert_eq!(told(10.0), ("ReputationChanged".into(), vec![str("Bonus"), EventArg::Int(total), EventArg::Float(10.0)]));
+}
+
+#[test]
 fn the_communicator_checks_the_range_and_rescans_on_a_change() {
     let row = CommRow { id: 9, text: "Come see me".into(), reputation_faction: CHILD, reputation_min: 3000, ..Default::default() };
     let units = units(vec![row.clone()]);

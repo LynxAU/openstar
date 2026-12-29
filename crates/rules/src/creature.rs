@@ -232,6 +232,11 @@ impl CreatureStats {
         }
     }
 
+    /// `Creature2.minLevel` in 16 bits, `None` without a record.
+    pub fn min_level(&self, creature_id: u32) -> Option<u32> {
+        self.creatures.get(&creature_id).map(|c| c.min_level)
+    }
+
     /// The record's difficulty id: `creature2DifficultyId`, or 25 when 0 (`FUN_140482720`).
     fn difficulty_id(&self, creature_id: u32) -> Option<u32> {
         Some(match self.creatures.get(&creature_id)?.difficulty {
@@ -514,6 +519,7 @@ mod tests {
         s.creatures.insert(1, row(8, 3, 0));
         assert!(s.is_scaled(1, 10) && s.is_scaled(1, 20));
         assert!(!s.is_scaled(1, 9) && !s.is_scaled(1, 21) && !s.is_scaled(2, 15));
+        assert_eq!((s.min_level(1), s.min_level(2)), (Some(10), None));
         let f = Formulas::from_rows([]);
         // Difficulty 3 is at most 6 (no GameFormula 957): hard only for creation type 5.
         assert!(!s.is_hard_kill(1, &f));

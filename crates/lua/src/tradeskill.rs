@@ -688,28 +688,29 @@ pub(crate) fn add_satchel_methods<M: UserDataMethods<crate::unit::LuaUnit>>(m: &
     m.add_method("GetSupplySatchelItems", |lua, this, args: MultiValue| {
         supply_satchel_items(lua, this.0, args.front())
     });
-    // FUN_14065efc0: `{ { eTradeskillId } }`, the tradeskill `Creature2.tradeSkillIdTrainer` names, or for -1 every
-    // one that is neither a hobby nor learned by itself, in id order (`spec/rules/tradeskills.md` §1.3).
+    // FUN_14065efc0: `{ { eTradeskillId, strName } }`, the tradeskill `Creature2.tradeSkillIdTrainer` names, or for -1
+    // every one that is neither a hobby nor learned by itself, in id order (`spec/rules/tradeskills.md` §1.3). Nil for a
+    // unit that is no trainer, and for a tradeskill there is none of (where the client returns nothing).
     m.add_method("GetTrainerTradeskills", |lua, this, ()| {
-        const EVERY: u32 = u32::MAX;
         const HOBBY_OR_AUTO_LEARN: u32 = 0x11;
-        let list = lua.create_table()?;
-        let Some(u) = crate::unit::units(lua) else { return Ok(list) };
-        let mut taught: Vec<u32> = match u.creature_activation(this.0).tradeskill_trainer {
-            0 => Vec::new(),
-            EVERY => {
-                let all = &u.tradeskill_tables().tradeskills;
-                all.iter().filter(|(_, d)| d.flags & HOBBY_OR_AUTO_LEARN == 0).map(|(&id, _)| id).collect()
-            }
-            id => vec![id],
+        let Some(u) = crate::unit::units(lua) else { return Ok(None) };
+        let all = &u.tradeskill_tables().tradeskills;
+        let mut taught: Vec<u32> = match u.creature_activation(this.0).tradeskill_trainer as i32 {
+            0 => return Ok(None),
+            -1 => all.iter().filter(|(_, d)| d.flags & HOBBY_OR_AUTO_LEARN == 0).map(|(&id, _)| id).collect(),
+            id if id > 0 => vec![id as u32],
+            _ => Vec::new(),
         };
         taught.sort_unstable();
+        let list = lua.create_table()?;
         for id in taught {
+            let Some(row) = all.get(&id) else { return Ok(None) };
             let t = lua.create_table()?;
             t.set("eTradeskillId", id)?;
+            t.set("strName", row.name.as_str())?;
             list.raw_push(t)?;
         }
-        Ok(list)
+        Ok(Some(list))
     });
 }
 
