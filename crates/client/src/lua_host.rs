@@ -1681,6 +1681,8 @@ fn fire_resized(rt: &LuaRuntime, old: &DisplaySize, new: &DisplaySize) {
 }
 
 #[cfg(test)]
+mod confirm_addons;
+#[cfg(test)]
 mod market_addons;
 #[cfg(test)]
 mod progress_addons;

@@ -639,7 +639,7 @@ fn infraction_report(lua: &Lua, id: u64) -> Option<LuaIncidentReport> {
     let name = u.known_name(who).unwrap_or_default();
     let texts = crate::incident_report::texts(lua);
     let report = IncidentReport::new(&texts, Some(name), Some(text), 0, SOURCE_MAIL, id, who);
-    Some(LuaIncidentReport::new(report))
+    Some(LuaIncidentReport::new(lua, report))
 }
 
 fn inbox(lua: &Lua) -> mlua::Result<Table> {

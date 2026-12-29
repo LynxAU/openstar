@@ -291,5 +291,9 @@ Its camera moves with the pan and the zoom (`FUN_1406e2eb0`).
 
 ## 10. Not built in Openstar
 
-Saving the ranks: the stock addon gives an `ActionConfirmButton` the type `SavePrimalMatrix` (41). What it sends has no spec.
+Saving the ranks: the stock addon gives an `ActionConfirmButton` the type `SavePrimalMatrix` (41) and the window. `SetActionData`
+(`FUN_1405239b0`) has the window list its changes at once, a list of node ids and one of ranks among them (`FUN_1406e6910`).
+The click (`FUN_140523a60`), when there are any, sends 0x0072 (`{ u32 count, node ids, ranks }` in memory, `struct_size` 24)
+if the two lists are as long, plays the window's saving effect (`FUN_1406e6ad0`), fires `PrimalMatrixSaving` on the button and
+forgets the lists `[code]`. **PROVISIONAL**: how 0x0072 is written (`FUN_14008be20`) was not read, so it has no spec.
 Openstar does not have the action and sends nothing, so ranks given in the window are lost with it.

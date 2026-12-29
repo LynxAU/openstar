@@ -268,7 +268,7 @@ pub(crate) fn prepare_report(lua: &Lua, u: &Units, id: u32, place: Value, reason
     let events = u.public_events();
     let board = events.get(&id).map(|e| &e.scoreboard);
     let participant = board.and_then(|b| b.participants.get(usize::try_from(place - 1).ok()?));
-    Ok(crate::incident_report::push(participant.map(|p| u.participant_report(p, reason))))
+    Ok(crate::incident_report::push(lua, participant.map(|p| u.participant_report(p, reason))))
 }
 
 #[cfg(test)]

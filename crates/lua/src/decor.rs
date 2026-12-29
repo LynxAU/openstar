@@ -58,6 +58,7 @@ use mlua::{IntoLua, IntoLuaMulti, Lua, MetaMethod, MultiValue, UserData, UserDat
 use openstar_wire::{DecorEntry, UpdateHousingDecor};
 
 use crate::buff::LuaSpell;
+use crate::confirm::{bad_arg, truthy};
 use crate::housing::{int_arg, number_arg, DecorInfoRow};
 use crate::residence::{id_halves, Residence, ERROR_DECOR_PLACE};
 use crate::ui_event::EventArg;
@@ -569,61 +570,64 @@ impl Units {
 
 /// What `SetActionData` gave a confirm button about a decor and its colour.
 ///
-/// **PROVISIONAL**: the clicks' own functions (`FUN_140522520` / `FUN_140522600`, `FUN_140522a40` / `FUN_140522c10`)
-/// are known by what they send (`spec/protocol/0x050B-UpdateHousingDecor.md`), not read: which of their checks come
-/// first, and that the button then gets the `HousingColorShifted` the stock forms wait for. It does not here for a
-/// decor bought into the crate, where the stock handler would buy a second one without the colour.
+/// Read by `FUN_140522520` and `FUN_140522a40`, with an argument error for a decor or a `ColorShift.tbl` row that is not
+/// there. The clicks (`FUN_140522600`, `FUN_140522c10`) send 0x050B (`spec/protocol/0x050B-UpdateHousingDecor.md`) and fire
+/// `HousingColorShifted` on the button while the decor is there, and always for one bought into the crate. The stock
+/// handler of that one (`HousingDecorate:OnBuyToCrateBtn`) then buys another without the colour, as it does on the real
+/// client by its code. What the click buys into the crate is paid for in credits even with `bServiceTokens`, which it
+/// does not hand on (`FUN_1404b8f30`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DecorConfirm {
     /// `DecorColorShift, decor, bServiceTokens`: the colour of the decor being edited.
-    Color { service_tokens: bool },
+    Color { decor: LuaDecor, service_tokens: bool },
     /// `PurchaseDecorColorShift, false, decorPreview, bServiceTokens`.
     Preview { decor: LuaDecor, service_tokens: bool },
     /// `PurchaseDecorColorShift, true, idDecorInfo, idColorShift, bServiceTokens`.
-    Crate { info: u32, color: u32, service_tokens: bool },
-    /// A button that was given no decor.
-    Nothing,
+    Crate { info: u32, color: u32 },
 }
 
 impl DecorConfirm {
     /// Reads the arguments after `eType`, `None` for a type that is not one of the two.
-    pub(crate) fn read(kind: i64, args: &MultiValue) -> Option<DecorConfirm> {
+    pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Option<DecorConfirm>> {
         let arg = |i: usize| args.get(i).unwrap_or(&Value::Nil);
-        let on = |i: usize| !matches!(arg(i), Value::Nil | Value::Boolean(false));
-        Some(match kind {
-            CONFIRM_DECOR_COLOR if decor_of(arg(0)).is_some() => DecorConfirm::Color { service_tokens: on(1) },
+        let on = |i: usize| truthy(arg(i));
+        let decor = |i: usize| {
+            let there = |d: &LuaDecor| units(lua).is_some_and(|u| u.residences.borrow().decor(d.handle, d.decor_id).is_some());
+            decor_of(arg(i)).filter(there).ok_or_else(|| bad_arg(i, "not a valid decor"))
+        };
+        Ok(Some(match kind {
+            CONFIRM_DECOR_COLOR => DecorConfirm::Color { decor: decor(0)?, service_tokens: on(1) },
             CONFIRM_BUY_DECOR if on(0) => {
-                DecorConfirm::Crate { info: int_arg(arg(1)) as u32, color: int_arg(arg(2)) as u32, service_tokens: on(3) }
+                let color = int_arg(arg(2)) as u32;
+                if units(lua).is_none_or(|u| !u.housing_tables.color_shifts.contains_key(&color)) {
+                    return Err(bad_arg(2, "not a valid color shift id"));
+                }
+                DecorConfirm::Crate { info: int_arg(arg(1)) as u32, color }
             }
-            CONFIRM_BUY_DECOR => decor_of(arg(1))
-                .map_or(DecorConfirm::Nothing, |decor| DecorConfirm::Preview { decor, service_tokens: on(2) }),
-            CONFIRM_DECOR_COLOR => DecorConfirm::Nothing,
-            _ => return None,
-        })
+            CONFIRM_BUY_DECOR => DecorConfirm::Preview { decor: decor(1)?, service_tokens: on(2) },
+            _ => return Ok(None),
+        }))
     }
 }
 
 impl Units {
     /// A click on a decor's confirm button; whether the button is told.
     pub(crate) fn decor_confirmed(&self, action: DecorConfirm) -> bool {
+        let find = |d: LuaDecor| self.residences.borrow().decor(d.handle, d.decor_id).map(|(_, d)| d.handle);
         match action {
-            DecorConfirm::Color { service_tokens } => {
-                let edited = self.residences.borrow().selected != 0;
+            DecorConfirm::Color { decor, service_tokens } => {
+                if find(decor).is_none() {
+                    return false;
+                }
                 self.confirm_decor_color(service_tokens);
-                edited
             }
             DecorConfirm::Preview { decor, service_tokens } => {
-                let find = || self.residences.borrow().decor(decor.handle, decor.decor_id).map(|(_, d)| d.handle);
-                let Some(handle) = find() else { return false };
+                let Some(handle) = find(decor) else { return false };
                 self.buy_preview(handle, service_tokens);
-                find().is_none()
             }
-            DecorConfirm::Crate { info, color, service_tokens } => {
-                self.buy_into_crate(info, color, service_tokens);
-                false
-            }
-            DecorConfirm::Nothing => false,
+            DecorConfirm::Crate { info, color } => self.buy_into_crate(info, color),
         }
+        true
     }
 }
 

@@ -811,6 +811,25 @@ pub(crate) fn equip_confirmed(lua: &Lua, item: i64, destination: i64) {
     }
 }
 
+/// The `EldanForge` confirm button's click (`FUN_140515fe0` -> `FUN_1403c1580`): 0x059F for the four places, when there is
+/// an item at each ([`can_forge`]). Whether it was sent.
+pub(crate) fn forge_confirmed(lua: &Lua, items: [i64; 4]) -> bool {
+    let Some(u) = units(lua).filter(|_| can_forge(lua, items)) else { return false };
+    let locations = items.map(|item| wire(unpacked(item)));
+    u.push_request(ClientRequest::EldanForge(openstar_wire::EldanForgeRequest { locations }));
+    true
+}
+
+/// Whether the Eldan Forge can take the items at the four places. **PROVISIONAL**: which items go together
+/// (`FUN_1403d3800`, behind the `LootForge_*` errors) was not read, so there only has to be one at each.
+pub(crate) fn can_forge(lua: &Lua, items: [i64; 4]) -> bool {
+    let there = |item: i64| {
+        let (location, slot) = unpacked(item);
+        units(lua).is_some_and(|u| u.item_at(location, slot).is_some())
+    };
+    items.into_iter().all(there)
+}
+
 /// The `DeleteItem` confirm button's click (`FUN_1403c1360`): 0x0149, but not for an item that cannot be deleted
 /// (generic error 0x9c), a bag that is equipped or an item in the open trade (`FUN_1403a68e0`).
 pub(crate) fn delete_confirmed(lua: &Lua, item: i64) {

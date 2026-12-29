@@ -1008,7 +1008,7 @@ impl Message for PvpRatingSnapshot {
 ///
 /// Spec: `spec/protocol/0x0141-RapidTransportRequest.md` (status derived).
 ///
-/// Client functions: write `FUN_14007ab80`; sender `FUN_1403993c0 (ActionConfirmButton kind 0x10 `RapidTransport` handler FUN_140520710; queued stand-up executor FUN_14039eaf0 case 12)`.
+/// Client functions: write `FUN_14007ab80`; sender `FUN_1403993c0 (ActionConfirmButton kind 0x20 `RapidTransport` handler FUN_140520710; queued stand-up executor FUN_14039eaf0 case 12)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RapidTransportRequest {
     /// `TaxiNode.tbl` destination ID (`msg[0]`, stored at taxi manager `DAT_140c659d0 + 0x188` during local cast validation)
@@ -9380,7 +9380,7 @@ pub struct ReportPlayerSpamOrAbuse {
     /// 64-bit context/chat-line/mail identifier (`+0x20`, `FUN_1400a7160`, `*(report + 0x50)`)
     /// Wire: 64 bits.
     pub context_id: u64,
-    /// 32-bit float computed from `*(report + 0x58)` via `FUN_1401e83a0` (`+0x28`, written via `FUN_14006bd80`)
+    /// when the report was made (`*(report + 0x58)`) in days from now, so negative, via `FUN_1401e83a0`, which the mail, guild and friend dates are read with too (`+0x28`, written via `FUN_14006bd80`)
     /// Wire: 32 bits.
     pub context_timestamp_or_value: f32,
     /// also ignore the player (`+0x2c`, `*(report + 0x64) != 0`, set by `SetPermanentIgnore` `FUN_14073f1c0`; written via `FUN_1400a7250`)

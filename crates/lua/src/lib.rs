@@ -135,6 +135,7 @@ pub mod reward_track;
 pub mod mail;
 mod mail_text;
 mod market_confirm;
+mod feature_confirm;
 pub mod settler_hub;
 pub mod soldier_event;
 mod stored;

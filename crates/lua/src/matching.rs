@@ -660,9 +660,16 @@ impl Units {
         self.request_event(Throttled::MatchingEligibilityChanged);
     }
 
-    /// The ready window's answer, `CodeEnumConfirmButtonType.MatchingGameRespondToPending` (`FUN_1405c3500`): while the
-    /// ready timer runs, stops it and sends 0x05C8. A refusal ends the pending game with `MatchingCancelPendingGame`;
-    /// after an acceptance it stays while an ally is still to accept, else it ends silently. Whether it was sent.
+    /// Whether the click of the `MatchingGameRespondToPending` confirm button does anything (`FUN_14051c7d0`): while the
+    /// ready timer runs (`+0xd0`) or somebody has not accepted yet (`+0xac`, `+0xb4`).
+    pub(crate) fn has_pending_game(&self) -> bool {
+        let s = self.matching.borrow();
+        s.ready_timer.is_some() || s.pending.waiting_allies != 0 || s.pending.waiting_enemies != 0
+    }
+
+    /// The ready window's answer (`FUN_1405c3500`): while the ready timer runs, stops it and sends 0x05C8. A refusal ends
+    /// the pending game with `MatchingCancelPendingGame`; after an acceptance it stays while an ally is still to accept,
+    /// else it ends silently. Whether it was sent.
     pub fn respond_to_pending_game(&self, accept: bool) -> bool {
         {
             let mut s = self.matching.borrow_mut();

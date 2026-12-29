@@ -314,12 +314,13 @@ This document specifies the **client-side rules, mission state machines, distanc
 ### 1.2 Drop-6 Multi-Path Unlock & Swap Rules (`GF 2365`, `GF 2366`) `[code][table][lua]`
 
 1. **Unlocking an Additional Path (`PlayerPathLib.UnlockPath`, `FUN_14056f550` -> [0x06BD-RequestPathUnlock.md](../protocol/0x06BD-RequestPathUnlock.md)):**
-   - Rejects `pathType >= 4` (`161`), returns `162` (`0xA2`) if `(unlockedPathsMask & (1 << pathType)) != 0`, and checks that the player's Service Token balance (`AccountCurrency` enum) is at least **`GameFormula 2365.dataint0 = 60`** (returning `163` if insufficient) `[code][table]`.
+   - The confirm button's click (`UnlockPath`, `FUN_140521e00`) answers `1` (`Params`) for `pathType >= 4` or without a player or the path manager, and `63` (`Player_CannotWhileInCombat`) in combat; that of `ChangePath` (`FUN_1405221c0`) the same. What came of it is told to the button alone, with the window events `PathUnlockResult(eResult)` and `PathChangeResult(eResult)` `[code]`.
+   - Returns `162` (`0xA2`) if `(unlockedPathsMask & (1 << pathType)) != 0`, and checks that the player's Service Token balance (`AccountCurrency` enum) is at least **`GameFormula 2365.dataint0 = 60`** (returning `163` if insufficient) `[code][table]`.
    - Sends C2S `0x06BD` (`3`-bit `path_id`) and returns `168` (`Pending`); S2C [0x06BE-PathUnlockResult.md](../protocol/0x06BE-PathUnlockResult.md) updates `unlockedPathsMask` and fires `PathUnlockResult` `[code]`.
 2. **Swapping Active Path (`PlayerPathLib.SetPath`, `FUN_14056f650` -> [0x06B2-RequestPathChange.md](../protocol/0x06B2-RequestPathChange.md)):**
    - Rejects locked paths (`165`) and no-ops (`0`) if `pathType == activePathType` `[code]`.
    - Computes elapsed seconds since `lastPathSwapFileTime` (`(nowFileTime - lastPathSwapFileTime) / 10,000,000`) against **`GameFormula 2366.dataint0 = 1800`** (`30 minutes`) `[code][table]`.
-   - If still on cooldown (`elapsed < 1800`): returns `166` when `bypass_cooldown == false`; when `bypass_cooldown == true`, requires Service Tokens $\ge$ **`GameFormula 2366.dataint01 = 10`** (`PlayerPath.lua` prompts for token confirmation) `[code][table][lua]`.
+   - If still on cooldown (`elapsed < 1800`): returns `166` when `bypass_cooldown == false`; when `bypass_cooldown == true`, requires Service Tokens $\ge$ **`GameFormula 2366.dataint01 = 10`** (`PlayerPath.lua` prompts for token confirmation). The bypass is asked for when the cooldown ran as `SetActionData` was called (`FUN_140522130`, `FUN_140527540`) `[code][table][lua]`.
    - Stores `pendingSetPath = pathType` (`+0x120`), sends C2S `0x06B2` (`{ 3-bit path_id, 1-bit bypass_cooldown }`), and returns `167`; S2C [0x06B3-PathChangeResult.md](../protocol/0x06B3-PathChangeResult.md) (`FUN_14056f800`) applies the new path and fires `PathChangeResult` `[code]`.
 
 ### 1.3 Path Communicator Contacts (`GF 454..461`) & Movement Gate `[code][table]`

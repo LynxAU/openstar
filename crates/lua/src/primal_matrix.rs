@@ -14,7 +14,7 @@
 //!
 //! **PROVISIONAL:** the AMP power bonus 0x06DF carries (`world + 0x6e68`) is not kept, and AbilityUnlock (4) rewards are
 //! left out of a node's reward lists (`FUN_1406e8a60` checks them against the Ability Book, `FUN_1403acd90`). Saving
-//! the ranks (the `SavePrimalMatrix` confirm button) is not built: its message is not known.
+//! the ranks (the `SavePrimalMatrix` confirm button) is not built: how its message 0x0072 is written is not known.
 
 use std::collections::{BTreeMap, HashMap};
 

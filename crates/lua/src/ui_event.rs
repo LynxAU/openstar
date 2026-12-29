@@ -219,7 +219,7 @@ impl EventArg {
                 Value::Table(t)
             }
             EventArg::IncidentReport(r) => {
-                Value::UserData(lua.create_userdata(crate::incident_report::LuaIncidentReport::new(*r))?)
+                Value::UserData(lua.create_userdata(crate::incident_report::LuaIncidentReport::new(lua, *r))?)
             }
             EventArg::GroupMember(who) => crate::group::member_value(lua, who)?,
             EventArg::GroupPositions(rows) => crate::group_events::positions_table(lua, &rows)?,

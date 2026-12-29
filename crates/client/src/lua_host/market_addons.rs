@@ -24,7 +24,7 @@ fn check(host: &LuaHost, what: &str) {
 }
 
 /// Clicks the middle of the window `lua` gives.
-fn click(host: &mut LuaHost, lua: &str) {
+pub(super) fn click(host: &mut LuaHost, lua: &str) {
     run(host, &format!("if Clicked then Clicked:SetName(ClickedName) end
         Clicked = {lua} ClickedName = Clicked:GetName() Clicked:SetName('ClickedByTest')"));
     let mut tree = host.tree.borrow_mut();

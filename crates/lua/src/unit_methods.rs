@@ -511,7 +511,7 @@ fn add_social<M: UserDataMethods<LuaUnit>>(m: &mut M) {
             let (name, id) = (Some(s.name.clone()), u64::from(this.0));
             Some(IncidentReport::new(&u.ui_texts, name, None, reason, SOURCE_IN_WORLD, id, who))
         });
-        Ok(crate::incident_report::push(report))
+        Ok(crate::incident_report::push(lua, report))
     });
     // FUN_140661620: whether the player may.
     m.add_method("SetTargetMarker", |lua, this, marker: Value| {

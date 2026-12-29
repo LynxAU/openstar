@@ -52,6 +52,8 @@ const FLAG_REP_TURN_IN: u32 = 0x4;
 const FLAG_REP_BY_ITEM: u32 = 0x2;
 /// The containers a conversion takes its items from: the inventory and the supply satchel ([`Units::item_count`]).
 const SOURCE_CONTAINERS: u32 = 0x2;
+/// `ResourceConversion.flags`: made on the `ResourceConversion` confirm button, away from a creature.
+const FLAG_ANYWHERE: u32 = 0x1;
 /// `resourceConversionTypeEnum` of a currency-to-currency conversion.
 const TYPE_CURRENCY: u32 = 4;
 
@@ -74,11 +76,15 @@ pub struct ResourceConversionRow {
     pub surcharge_id: u32,
     /// `surchargeCount` (`+0x1c`).
     pub surcharge_count: u32,
+    /// `flags` (`+0x20`): bit 0, it needs no creature ([`FLAG_ANYWHERE`]).
+    pub flags: u32,
 }
 
 /// The conversion store: groups by id, each its conversions by id.
 #[derive(Debug, Clone, Default)]
 pub struct ResourceConversions {
+    /// Every conversion by id (`DAT_140c659c8 + 0x30`).
+    rows: BTreeMap<u32, ResourceConversionRow>,
     groups: BTreeMap<u32, BTreeMap<u32, ResourceConversionRow>>,
     /// `ResourceConversionGroup.flags` (`+0x04`) by group.
     flags: HashMap<u32, u32>,
@@ -109,12 +115,17 @@ impl ResourceConversions {
                 out.insert(id, group);
             }
         }
-        ResourceConversions { groups: out, flags: HashMap::new() }
+        ResourceConversions { rows: by_id, groups: out, flags: HashMap::new() }
     }
 
     /// The same store with the groups' `flags`.
     pub fn with_flags(self, flags: HashMap<u32, u32>) -> ResourceConversions {
         ResourceConversions { flags, ..self }
+    }
+
+    /// `FUN_140527630`: a conversion by its id.
+    pub fn get(&self, id: u32) -> Option<&ResourceConversionRow> {
+        self.rows.get(&id)
     }
 
     /// A group's conversions in id order.
@@ -140,6 +151,29 @@ impl Units {
         };
         let n = held - held % i64::from(r.source_count.max(1));
         if n > 0 { n as i32 } else { 0 }
+    }
+
+    /// What `SetActionData` refuses a `ResourceConversion` confirm button's conversion for (`FUN_140523050`).
+    pub(crate) fn exchange_refused(&self, id: u32) -> Option<&'static str> {
+        match self.resource_conversions.get(id) {
+            None => Some("Must be a valid conversion"),
+            Some(r) if r.flags & FLAG_ANYWHERE == 0 => Some("Provided conversion must be done with a creature"),
+            Some(_) => None,
+        }
+    }
+
+    /// The `ResourceConversion` confirm button's click (`FUN_1405231a0` -> `FUN_1404ab3b0`): 0x00D7 for `times` the
+    /// conversion's source, when the player has that much. Whether it was sent. **PROVISIONAL**: what else the client
+    /// asks (`FUN_1404ab150`, the surcharge perhaps) was not read; the server is left to refuse it.
+    pub(crate) fn exchange_resource(&self, id: u32, times: u32) -> bool {
+        let Some(r) = self.resource_conversions.get(id).filter(|r| r.flags & FLAG_ANYWHERE != 0) else { return false };
+        let count = times.wrapping_mul(r.source_count);
+        if count == 0 || i64::from(count) > i64::from(self.available_count(r)) {
+            return false;
+        }
+        let m = openstar_wire::ConvertResource { conversion_id: r.id as _, count, item_guid: 0 };
+        self.push_request(ClientRequest::ConvertResource(m));
+        true
     }
 
     /// `FUN_1404ab040` for an item sold to a conversion NPC: 0x00D7 for `count` of it, by the conversion of the NPC's

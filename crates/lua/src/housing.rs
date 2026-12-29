@@ -587,8 +587,9 @@ impl Units {
     }
 
     /// `FUN_1404b8f30`: 0x050B mode 0 for a decor bought into the crate. An unknown one, or of a hook type that cannot be
-    /// there, gives `GenericError` 0x67; one for a community is held back past 10 in a second.
-    pub(crate) fn buy_into_crate(&self, info: u32, color: u32, service_tokens: bool) {
+    /// there, gives `GenericError` 0x67; one for a community is held back past 10 in a second. It is never paid for in
+    /// Service Tokens: the function is not told of them and its flag (`local_98`) is 0.
+    pub(crate) fn buy_into_crate(&self, info: u32, color: u32) {
         let Some(community) = self.with_current_residence(|r| r.kind == crate::residence::KIND_COMMUNITY) else { return };
         if community && self.community_crate_limited() {
             return;
@@ -603,7 +604,7 @@ impl Units {
         let residence = self.with_current_residence(|r| (!self.decor_is_full(r)).then(|| r.wire_id()));
         if let Some(residence) = residence.flatten() {
             let entry = openstar_wire::DecorEntry { residence, info_id: row.id, color: color as u16, ..Default::default() };
-            self.send_decor(crate::decor::MODE_PLACE, entry, service_tokens);
+            self.send_decor(crate::decor::MODE_PLACE, entry, false);
         }
     }
 
@@ -1159,7 +1160,7 @@ fn add_decor_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set(
         "PurchaseDecorIntoCrate",
         lua.create_function(|lua, (info, color): (Value, Value)| {
-            units(lua).inspect(|u| u.buy_into_crate(int_arg(&info) as u32, int_arg(&color) as u32, false));
+            units(lua).inspect(|u| u.buy_into_crate(int_arg(&info) as u32, int_arg(&color) as u32));
             Ok(())
         })?,
     )?;
@@ -1634,6 +1635,24 @@ fn community_guild(lua: &Lua) -> Option<crate::guild::Guild> {
     let u = units(lua)?;
     let g = u.guilds();
     g.list().iter().find(|g| g.kind == 7).cloned()
+}
+
+/// `FUN_1404b87b0`, the `RenameCommunity` confirm button's request: 0x0788 for the player's community, which only its
+/// leader may rename. The `HousingLib.HousingResult_*` of the button's `CommunityRenameResult`: 0x40 when it was sent.
+pub(crate) fn rename_community(lua: &Lua, name: &str, use_alternate_cost: bool) -> i64 {
+    const INVALID_PERMISSIONS: i64 = 0xe;
+    const NO_COMMUNITY: i64 = 0x38;
+    const SENT: i64 = 0x40;
+    let (Some(u), Some(guild)) = (units(lua), community_guild(lua)) else { return NO_COMMUNITY };
+    if guild.my_rank != 0 {
+        return INVALID_PERMISSIONS;
+    }
+    u.push_request(ClientRequest::RenameCommunity(openstar_wire::RenameCommunity {
+        community: openstar_wire::GuildIdentity { realm_id: realm_id(lua), guild_id: guild.id },
+        name: name.into(),
+        use_alternate_cost,
+    }));
+    SENT
 }
 
 impl ApiModule for HousingLib {

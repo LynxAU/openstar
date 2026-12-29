@@ -137,12 +137,13 @@ impl AccountInventory {
 }
 
 impl Units {
-    /// `FUN_140006d00`: 0x0839 for the bound item at `index` (from 1), if there is one.
-    pub fn take_account_item(&self, index: usize) {
+    /// `FUN_140006d00`: 0x0839 for the bound item at `index` (from 1), if there is one, which is told.
+    pub fn take_account_item(&self, index: usize) -> bool {
         let guid = index.checked_sub(1).and_then(|i| self.account_inventory.borrow().bound.get(i).map(|b| b.guid));
         if let Some(guid) = guid {
             self.push_request(ClientRequest::TakeAccountItem(openstar_wire::TakeAccountItem { guid }));
         }
+        guid.is_some()
     }
 
     /// The id of the pending group at `index` (from 1), as it is sent.
@@ -156,6 +157,41 @@ impl Units {
         if let Some(group_id) = self.pending_group_id(index) {
             self.push_request(ClientRequest::ClaimPendingItemGroup(openstar_wire::ClaimPendingItemGroup { group_id }));
         }
+    }
+
+    /// `FUN_140006c50`: 0x07C6 for a pending group that was a gift.
+    pub(crate) fn return_pending_group(&self, index: usize) {
+        if let Some(group_id) = self.pending_group_id(index) {
+            self.push_request(ClientRequest::ReturnPendingGift(openstar_wire::ReturnPendingGift { group_id }));
+        }
+    }
+
+    /// Whether there is a pending group at `index` (from 1).
+    pub(crate) fn has_pending_group(&self, index: usize) -> bool {
+        self.pending_group_id(index).is_some()
+    }
+
+    /// Whether the bound item at `index` (from 1) may be taken, as `SetActionData` asks for `AccountTakeItem`
+    /// (`FUN_140519030`): a row that is no account currency and no instant event, whose entitlement the player does not
+    /// hold to the full and whose prerequisite the player meets. A prerequisite that needs what is not built counts as met.
+    pub(crate) fn may_take_account_item(&self, index: usize) -> bool {
+        let inv = self.account_inventory.borrow();
+        let Some(bound) = index.checked_sub(1).and_then(|i| inv.bound.get(i)) else { return false };
+        let Some(row) = self.account_item_tables.items.get(&bound.account_item_id) else { return false };
+        let entitlement = self.account_item_tables.entitlements.get(&row.entitlement_id).filter(|_| row.entitlement_id != 0);
+        let full = entitlement.is_some_and(|e| self.entitlement_count(row.entitlement_id) >= e.max_count);
+        let met = match self.player() {
+            Some(player) if row.prerequisite_id != 0 => {
+                self.check_prerequisite(player, row.prerequisite_id) != Some(false)
+            }
+            _ => true,
+        };
+        row.account_currency == 0 && row.instant_event == 0 && !full && met
+    }
+
+    /// Whether the account has a C.R.E.D.D. (`mgr + 0xd8`).
+    pub(crate) fn has_credd(&self) -> bool {
+        self.wallet().account_currency(CREDD) != 0
     }
 
     /// `FUN_140006d60`: 0x03F2, a pending group to the character friend with that `nId`.
@@ -195,7 +231,7 @@ impl Units {
 
     /// `FUN_140006f80`: 0x0770, when the account has a C.R.E.D.D.
     pub fn redeem_credd(&self) {
-        if self.wallet().account_currency(CREDD) != 0 {
+        if self.has_credd() {
             self.push_request(ClientRequest::RedeemCredd(openstar_wire::RedeemCREDD {}));
             self.credd_redeeming.set(true);
         }

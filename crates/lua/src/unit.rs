@@ -1302,6 +1302,19 @@ pub enum ClientRequest {
     TaxiTravel(openstar_wire::TaxiTravel),
     /// 0x00D7, from `Unit:ConvertResource` ([`crate::resource_conversion`]).
     ConvertResource(openstar_wire::ConvertResource),
+    /// 0x0141, 0x06B2, 0x06BD, 0x0859, 0x085A, 0x085C, 0x059F, 0x06C5, 0x0754, 0x0788 and 0x07C6, from the confirm buttons
+    /// ([`crate::feature_confirm`]).
+    RapidTransport(openstar_wire::RapidTransportRequest),
+    PathChange(openstar_wire::PathChangeRequest),
+    PathUnlock(openstar_wire::PathUnlockRequest),
+    RuneSlotAdd(openstar_wire::RuneSlotAdd),
+    RuneSlotClear(openstar_wire::RuneSlotClear),
+    RuneSlotReroll(openstar_wire::RuneSlotReroll),
+    EldanForge(openstar_wire::EldanForgeRequest),
+    ReportPlayer(Box<openstar_wire::ReportPlayerSpamOrAbuse>),
+    GenericMapNodeSelect(openstar_wire::GenericMapNodeSelect),
+    RenameCommunity(openstar_wire::RenameCommunity),
+    ReturnPendingGift(openstar_wire::ReturnPendingGift),
     /// 0x01B0, boarding a vehicle (`FUN_14039e260`).
     BoardVehicle(openstar_wire::VehicleBoardRequest),
     /// 0x01AF, getting off one (`FUN_14039e400`, [`crate::vehicle`]).

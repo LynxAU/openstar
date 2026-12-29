@@ -38,6 +38,7 @@ fn conversion(id: u32, kind: u32, source: (u32, u32), target: (u32, u32), surcha
         target_count: target.1,
         surcharge_id: surcharge.0,
         surcharge_count: surcharge.1,
+        flags: 1,
     }
 }
 
