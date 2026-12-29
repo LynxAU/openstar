@@ -3332,11 +3332,10 @@ fn add_edit_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
 }
 
 /// `ColorPicker` (table `0x140c58540`, [`openstar_ui::color_picker`]): `SetColor(cr)` (`FUN_1401820b0`), whose markers need
-/// the window's place, and `GetColor()` (`FUN_140182160`). **PROVISIONAL**: a value that is no colour changes nothing; the
-/// client takes its default colour (`DAT_140c777d0`), which is not read.
+/// the window's place, and `GetColor()` (`FUN_140182160`). A value that is no colour is black (`0x140c777d0`).
 fn add_color_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("SetColor", |lua, this, c: Value| {
-        let Some(c) = color_arg(lua, &c) else { return Ok(()) };
+        let c = color_arg(lua, &c).unwrap_or(Color::rgba(0.0, 0.0, 0.0, 1.0));
         with_tree(lua, |t, ui| {
             t.layout(&ui.res.borrow());
             let Some(w) = t.get_mut(this.0) else { return };

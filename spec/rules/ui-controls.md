@@ -112,8 +112,12 @@ in the form is not measured, and keeps the window's `TextColor` in Openstar.
 - A marker 4 high lies on each: `FieldLocationMarkerSprite`, 4 wide, and `HueLocationMarkerSprite`, as wide as the bar `[code]`.
 - A press on either, and each move while the button is held, picks a colour and raises `ColorChanged(crNew)` `[code]`.
 - `SetColor(cr)` (`FUN_1401820b0`) puts the markers on the colour, `GetColor()` (`FUN_140182160`) is what was picked last `[code]`.
-- **A bug of the client's.** The hue bar does not keep the shade: the two numbers a pick from the field leaves
+- `SetColor` with something that is no colour takes the default one, black (`0x140c777d0`) `[code]`.
+- **A bug of the client's.** The client's hue bar does not keep the shade: the two numbers a pick from the field leaves
   (`0x1401816fc`, `0x140181714`) and those `SetColor` leaves (`0x140181007`) are not what the pick of a hue takes them for
   (`0x140181234` to `0x14018125a`). After a pick from the field the value comes out upside down, and after `SetColor` the shade
-  near white. `SetColor` ends in that same pick (`0x1401810d4`), so `GetColor` right after it is near white too, not the colour
-  given (`0x140181269` writes over `+0x400`) `[code]`. Openstar does the same.
+  near white. `SetColor` ends in that same pick (`0x1401810d4`), so the client's `GetColor` right after it is near white too, not
+  the colour given (`0x140181269` writes over `+0x400`) `[code]`.
+- **DELIBERATE DEVIATION**, agreed with the owner on 2026-12-29: Openstar does not have that bug. The pick of a hue keeps the
+  saturation and value of the shade, and `GetColor` after `SetColor` is the colour given, its alpha too, in steps of 255. In
+  the client a player who changes only the hue of a telegraph's colour loses its shade. All else is as above.
