@@ -459,6 +459,21 @@ impl Units {
     }
 }
 
+impl Units {
+    /// What the store shows of a mount: the creature, whether it is a hoverboard and the board's item display, and its
+    /// customization. `base_id` is the summoning spell's `Spell4Base` id, as `StoreDisplayInfo.displayValue` has it (all 121
+    /// rows of its type 4 have a tier-1 `Spell4` with an `effectType` 36 effect).
+    pub(crate) fn mount_display(&self, t: &Table, base_id: u32) -> mlua::Result<()> {
+        let Some(spell_id) = self.spells.spell4_for(base_id, 1) else { return Ok(()) };
+        let effect = self.mounts.effects.get(&spell_id).copied().unwrap_or_default();
+        let hoverboard = self.mounts.vehicles.get(&effect.data0).is_some_and(|&(kind, _)| kind == VEHICLE_HOVERBOARD);
+        t.set("idCreature", if effect.data3 != 0 { effect.data3 } else { effect.data0 })?;
+        t.set("bIsHoverboard", hoverboard)?;
+        t.set("idPreviewHoverboardItemDisplay", effect.data4)?;
+        t.set("custPetCustomization", LuaPetCustomization { pet_type: u32::from(hoverboard) + 1, pet_id: spell_id })
+    }
+}
+
 /// `FUN_140766e20`.
 fn mount_list(lua: &Lua, u: &Units) -> mlua::Result<Table> {
     let list = lua.create_table()?;

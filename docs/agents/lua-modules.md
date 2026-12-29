@@ -167,7 +167,8 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `sound`: The `Sound` library's play requests, which the window client plays (`crates/client/src/sound.rs`).
 - `spell_lib`: The `Spell` library and its enums.
 - `spell_threshold`: The player's tap, hold and charge-and-release spell stages, their events and `GameLib.GetSpellThresholdTimePrcntDone`.
-- `storefront`: The store-link check, the catalog's header and ready flag from 0x0987..0x098A and the (empty) store banners in `StorefrontLib`.
+- `storefront`: The store links, the catalog's header and ready flag from 0x0987..0x098A and the (empty) store banners in `StorefrontLib`.
+- `store_offers`: The store's offers from 0x098B, their prices, items and display rows, the resolved `StoreLink.tbl` links, `PurchaseOffer`'s 0x082A / 0x0828 and the purchase history from 0x098E.
 - `store_ui`: The in-game store's own environment beside the in-game one: its state and requests (`StoreRequest`), which events reach it, its globals and its longer `StorefrontLib` and `AccountItemLib`, asking for the catalog (0x082D) and the purchase history (0x082E).
 - `target_marker`: `TargetMarker.tbl`, `GameLib.GetAvailableTargetMarkers`, `GetTargetMarkerIcon` and `ClearAllTargetMarkers` with its 0x0432 requests.
 - `targeting`: The player's targeting: `SetTarget`, the unit under the mouse, the input context bits and the targeting input actions (`spec/rules/key-bindings.md` §6.10).

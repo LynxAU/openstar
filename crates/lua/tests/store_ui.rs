@@ -197,5 +197,5 @@ fn only_the_store_has_the_longer_libraries() {
         eval(&store, "local was = S.ShouldShowStoreUiUpdateMessage() S.MarkStoreUiUpdateMessageSeen() return was, S.ShouldShowStoreUiUpdateMessage()"),
         "Boolean(true) Boolean(false)"
     );
-    assert!(store.eval("t", "S.PurchaseOffer(1)").is_err());
+    assert!(store.eval("t", "S.RedirectToLegalLink(1)").is_err());
 }

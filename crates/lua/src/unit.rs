@@ -528,6 +528,11 @@ pub struct Units {
     pub(crate) store: crate::storefront::StoreCell,
     /// The store's catalog header, from 0x0988 (`storefront`).
     pub(crate) store_catalog: RefCell<openstar_wire::StoreCatalogHeader>,
+    /// The store's offers and purchase history, from 0x098B and 0x098E, and its tables (`store_offers`).
+    pub(crate) store_offers: RefCell<crate::store_offers::Offers>,
+    pub(crate) store_tables: crate::store_offers::StoreTables,
+    /// 0x0770 was sent and 0x0970 has not answered it.
+    pub(crate) credd_redeeming: Cell<bool>,
     /// The store's window, its requests and the events its environment gets (`store_ui`).
     pub(crate) store_ui: crate::store_ui::StoreUi,
     /// The daily login counters (`daily_login`) and `DailyLoginReward.tbl`.
@@ -764,6 +769,20 @@ pub enum ClientRequest {
     PlayerPreference(openstar_wire::SetPlayerPreferenceOption),
     /// 0x082D, as the store's environment is built and from its `StorefrontLib.RequestCatalog` (`FUN_1404eae10`).
     StorefrontCatalog(openstar_wire::StorefrontCatalogRequest),
+    /// 0x082A, from the store's `StorefrontLib.PurchaseOffer` (`FUN_140450720`).
+    StorefrontPurchase(openstar_wire::StorefrontPurchaseOffer),
+    /// 0x0828, from the same for somebody else (`FUN_1404507e0`).
+    StorefrontGift(Box<openstar_wire::StorefrontGiftOffer>),
+    /// 0x0839, from the store's `AccountItemLib.TakeAccountItem` (`FUN_140006d00`).
+    TakeAccountItem(openstar_wire::TakeAccountItem),
+    /// 0x0233, from the store's `AccountItemLib.ClaimPendingItemGroup` (`FUN_140006ba0`).
+    ClaimPendingItemGroup(openstar_wire::ClaimPendingItemGroup),
+    /// 0x03F1, from the store's `AccountItemLib.GiftPendingItemGroupToAccount` (`FUN_140006e50`).
+    GiftPendingToAccount(openstar_wire::GiftPendingItemGroupToAccount),
+    /// 0x03F2, from the store's `AccountItemLib.GiftPendingItemGroupToCharacter` (`FUN_140006d60`).
+    GiftPendingToCharacter(openstar_wire::GiftPendingItemGroupToCharacter),
+    /// 0x0770, from the store's `AccountItemLib.RedeemCREDD` (`FUN_140006f80`).
+    RedeemCredd(openstar_wire::RedeemCREDD),
     /// 0x082E, from the store's `StorefrontLib.RequestHistory` (`FUN_1404f1d50`).
     StorefrontHistory(openstar_wire::StorefrontHistoryRequest),
     /// 0x0170, from `GameLib.SetIgnoreDuelRequests` (`FUN_140701290`).
@@ -1264,6 +1283,9 @@ impl Units {
             store: Default::default(),
             store_ui: Default::default(),
             store_catalog: Default::default(),
+            store_offers: Default::default(),
+            store_tables: Default::default(),
+            credd_redeeming: Cell::new(false),
             daily_login: Cell::default(),
             daily_login_rewards: Vec::new(),
             content_finder: Default::default(),

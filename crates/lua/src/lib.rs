@@ -48,6 +48,7 @@ pub mod pvp_rating;
 pub mod public_event;
 mod public_event_object;
 pub mod stage;
+pub mod store_offers;
 pub mod store_ui;
 pub mod storefront;
 pub mod alienfx;

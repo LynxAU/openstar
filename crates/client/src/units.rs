@@ -326,6 +326,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut bind_points = HashMap::new();
     let mut reward_property_names = HashMap::new();
     let mut account_items = openstar_lua::AccountItemTables::default();
+    let mut store = openstar_lua::store_offers::StoreTables::default();
     let mut key_bindings = openstar_lua::keybinding::KeyBindings::default();
     let mut map_zones = openstar_lua::map_zone::MapZones::default();
     let mut path_data = openstar_lua::path_episode::PathData::default();
@@ -406,6 +407,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 bind_points = bind_point_names(fs, &text);
                 reward_property_names = reward_property_name_rows(fs, &text);
                 account_items = account_item_tables(fs, &text);
+                store = store_tables(fs, &text);
                 key_bindings = input_map(fs, &text);
                 map_zones = map_zone_tables(fs, &text);
                 path_data = path_tables(fs, &text, &dialog.vo);
@@ -608,6 +610,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_city_directions(city_directions)
             .with_bind_points(bind_points)
             .with_account_item_tables(account_items)
+            .with_store_tables(store)
             .with_static_reward_tables(openstar_lua::reward_property::StaticRewardTables {
                 names: reward_property_names,
                 ..fs.map(static_reward_tables).unwrap_or_default()
@@ -1435,12 +1438,60 @@ fn mount_data(fs: &FileSystem, creature2: Option<&Tbl>) -> openstar_lua::MountDa
     out
 }
 
+/// `StoreDisplayInfo.tbl` with its cameras' names and its `StoreKeyword.tbl` rows, and `StoreLink.tbl`, for the store's
+/// offers.
+fn store_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::store_offers::StoreTables {
+    use openstar_lua::store_offers::{StoreDisplayRow, StoreLinkRow, StoreTables};
+    const DISPLAY: &str = "ClientData://DB/StoreDisplayInfo.tbl";
+    const CAMERA: &str = "ClientData://DB/ModelCamera.tbl";
+    const KEYWORD: &str = "ClientData://DB/StoreKeyword.tbl";
+    const LINK: &str = "ClientData://DB/StoreLink.tbl";
+    let mut out = StoreTables::default();
+    let mut cameras = HashMap::new();
+    if let Some(t) = table(fs, CAMERA) {
+        if let Some([id, name]) = columns(&t, CAMERA, ["ID", "EnumName"]) {
+            cameras = (0..t.row_count).map(|r| (t.u32(r, id), t.str(r, name))).collect();
+        }
+    }
+    if let Some(t) = table(fs, DISPLAY) {
+        let names = ["ID", "displayType", "displayValue", "modelCameraId", "localizedTextIdName"];
+        if let Some([id, kind, value, camera, name]) = columns(&t, DISPLAY, names) {
+            for r in 0..t.row_count {
+                let row = StoreDisplayRow {
+                    kind: t.u32(r, kind),
+                    value: t.u32(r, value),
+                    camera: cameras.get(&t.u32(r, camera)).cloned().unwrap_or_default(),
+                    name: text(t.u32(r, name)),
+                    keywords: Vec::new(),
+                };
+                out.displays.insert(t.u32(r, id), row);
+            }
+        }
+    }
+    if let Some(t) = table(fs, KEYWORD) {
+        if let Some([display, keyword]) = columns(&t, KEYWORD, ["storeDisplayInfoId", "keyword"]) {
+            for r in 0..t.row_count {
+                if let Some(row) = out.displays.get_mut(&t.u32(r, display)) {
+                    row.keywords.push(t.str(r, keyword).to_lowercase());
+                }
+            }
+        }
+    }
+    if let Some(t) = table(fs, LINK) {
+        if let Some([id, category, item]) = columns(&t, LINK, ["ID", "categoryData", "accountItemId"]) {
+            let link = |r| StoreLinkRow { category: t.u32(r, category), account_item: t.u32(r, item) };
+            out.links = (0..t.row_count).map(|r| (t.u32(r, id), link(r))).collect();
+        }
+    }
+    out
+}
+
 /// `AccountItem.tbl` and `Entitlement.tbl` by `ID`, for `AccountItemLib.GetPendingAccountItemGroups`.
 fn account_item_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::AccountItemTables {
     use openstar_lua::{AccountItemRow, AccountItemTables, EntitlementRow};
     let mut out = AccountItemTables::default();
     if let Some(t) = table(fs, ACCOUNT_ITEM) {
-        if let Some([id, flags, item, ent, count, scope, event, currency, amount, icon, prereq, cooldown]) = columns(
+        if let Some([id, flags, item, ent, count, scope, event, currency, amount, icon, prereq, cooldown, display, needs]) = columns(
             &t,
             ACCOUNT_ITEM,
             [
@@ -1456,6 +1507,8 @@ fn account_item_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opensta
                 "buttonIcon",
                 "prerequisiteId",
                 "accountItemCooldownGroupId",
+                "storeDisplayInfoId",
+                "entitlementIdPurchase",
             ],
         ) {
             out.items = (0..t.row_count)
@@ -1472,6 +1525,8 @@ fn account_item_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opensta
                         button_icon: t.str(r, icon),
                         prerequisite_id: t.u32(r, prereq),
                         cooldown_group: t.u32(r, cooldown),
+                        store_display: t.u32(r, display),
+                        purchase_entitlement: t.u32(r, needs),
                     };
                     (t.u32(r, id), row)
                 })

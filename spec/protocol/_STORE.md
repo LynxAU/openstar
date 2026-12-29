@@ -248,7 +248,7 @@ Several `AccountItem` rows share the same `storeDisplayInfoId` because retail so
 |---|---|
 | **Offer Group Name** | **You can send `StoreOfferGroup.name = L""` for all 1,760 items!** When `StoreOfferGroup.name` is empty, `FUN_1404ed920` automatically looks up `StoreDisplayInfo[sdi_id].localizedTextIdName` (`+0x10`) in the client's own active `<locale>.bin` (`'XETL'` v4)! Verified across `en-US.bin`: **1,760 / 1,760 (`100%`)** of `storeDisplayInfoId != 0` rows have a non-empty `StoreDisplayInfo.localizedTextIdName`! (If the server wants explicit localized names, look up `StoreDisplayInfo.localizedTextIdName` in `<locale>.bin` keyed by `0x082D.language_id`.) |
 | **Offer Description** | `FUN_1404ed920` does **not** auto-populate description from `.tbl` when `StoreOfferGroup.description == L""`. Populate `StoreOfferGroup.description` from:<br>1. If `AccountItem.item2Id != 0` and `Item2[item2Id].localizedTextIdTooltip != 0` (`+0x0b4`): string from `<locale>.bin` (`267` rows, e.g. bags, flasks, dyes, lockbox keys, toys).<br>2. Else if `AccountItem.entitlementId != 0` and `Entitlement[entitlementId].localizedTextIdDescription != 0`: string from `<locale>.bin` (`12` rows: bank/character/costume/decor/auction/commodity/satchel/realm-bank slot unlocks + Chua Warrior / Aurin Engineer).<br>3. Else if `AccountItem.genericUnlockSetId != 0` or `Item2.genericUnlockSetId != 0` (`+0x078`): `GenericUnlockEntry.localizedTextIdDescription` (`+0x04`).<br>4. Else `L""` (for pure cosmetics/decor/mounts, `Storefront.lua` renders the interactive 3D `ModelWindow` + item tooltip link cleanly with an empty description). |
-| **2D Icon & 3D Preview (`StoreDisplayInfo.tbl`)** | Driven **100% client-side** from `StoreDisplayInfo.tbl` (`FUN_1404ed920` + `Storefront.lua:UpdateModelWindow`):<br>• `displayType = 1` (`Item`, `345` SDI rows): `displayValue` = `Item2.tbl` ID -> 2D icon `Item2.buttonIcon` (`+0x0c0`) or `AccountItem.buttonIcon` (`+0x28`), plus item link tooltip.<br>• `displayType = 2` (`Decor`, `485` SDI rows): `displayValue` = `HousingDecorInfo.tbl` ID -> 3D asset via `HousingDecorInfo.creature2IdActiveProp` (`+0x20`) / `hookAssetId` (`+0x14`) / `altPreviewAsset` (`+0x30`).<br>• `displayType = 3` (`CostumeItem`, `65` SDI rows): `displayValue` = `Item2.tbl` ID -> 3D player paperdoll wearing `Item2.itemDisplayId` (`+0x028`).<br>• `displayType = 4` (`Mount`, `121` SDI rows): `displayValue` = `Item2.tbl` ID -> 3D mount model (`Spell4` effect `0x24`) or hoverboard/ground mount flair preview (`Item2Type` `368..374`).<br>• `displayType = 5` (`CostumeSet`, `6` SDI rows): `displayValue` = `GenericUnlockSet.tbl` ID -> full multi-piece costume set on 3D paperdoll (`GenericUnlockEntryId00..05`).<br>• Camera preset comes from `StoreDisplayInfo.modelCameraId` -> `ModelCamera.tbl` (`5 = Paperdoll`, `1 = Portrait`, `55 = Weapon_Sword2H`). |
+| **2D Icon & 3D Preview (`StoreDisplayInfo.tbl`)** | Driven **100% client-side** from `StoreDisplayInfo.tbl` (`FUN_1404ed920` + `Storefront.lua:UpdateModelWindow`):<br>• `displayType = 1` (`Creature`, `345` SDI rows): `displayValue` = `Creature2.tbl` ID, shown in a `CostumeWindow`: all `345` are there, most described `"... - MTX - StoreDisplayInfo"` (`72087` `Ground Remodel: Asteroid`, `72133` `Signature Status`), and only `192` happen to be `Item2` IDs `[table][lua]`.<br>• `displayType = 2` (`Decor`, `485` SDI rows): `displayValue` = `HousingDecorInfo.tbl` ID -> 3D asset via `HousingDecorInfo.creature2IdActiveProp` (`+0x20`) / `hookAssetId` (`+0x14`) / `altPreviewAsset` (`+0x30`).<br>• `displayType = 3` (`Mannequin`, `65` SDI rows): the mannequin of `GetMannequins` wearing the offer's items; `displayValue` is `0` in `34` rows and a `Creature2.tbl` ID in the other `31` `[table][lua]`.<br>• `displayType = 4` (`Mount`, `121` SDI rows): `displayValue` = `Spell4Base.tbl` ID of the summoning spell: all `121` have a tier-1 `Spell4` with an effect of type `36` (`0x24`), the mount effect (`55052` `The Hoverboard of Directors`), whose data give the creature and the hoverboard's item display `[table]`.<br>• `displayType = 5` (`CustomMannequin`, `6` SDI rows): `displayValue` = `Creature2.tbl` ID (`75319..75324`, e.g. `Beachwear Teal - MTX - StoreDisplayInfo`) `[table]`.<br>• Camera preset comes from `StoreDisplayInfo.modelCameraId` -> `ModelCamera.tbl` (`5 = Paperdoll`, `1 = Portrait`, `55 = Weapon_Sword2H`). |
 | **Search Keywords** | Driven **100% client-side** from `StoreKeyword.tbl` (`1,299` rows: `storeDisplayInfoId` -> `keyword` strings loaded into `mgr+0x20` by `FUN_14044ad50`, searched by `StorefrontLib.FindOffersBySearch` `FUN_1404ee980`). Zero wire data needed! |
 | **What Each `AccountItem` Grants (`AccountItem.tbl`)** | Across all `1,760` store `AccountItem` rows:<br>1. **`item2Id != 0` (`1,728` rows):** grants `Item2.tbl` item (`6` of these also have `creature2DisplayGroupIdGacha != 0` lockbox preview).<br>2. **`entitlementId != 0` (`12` rows):** grants `entitlementCount` (`+0x10`) of `Entitlement.tbl` ID (`+0x0c`):<br>   • **`entitlementScopeEnum == 2` (Account-wide, `10` rows):** `78` (`ent 3 x1` Costume Slot), `79` (`ent 23 x50` Auction Slots), `81` (`ent 25 x50` Commodity Orders), `86` (`ent 26 x500` Decor Slots), `133` (`ent 12 x1` Character Slot), `210` (`ent 36 x100` Holo-Wardrobe Slots), `2184` (`ent 61 x1` Chua Warrior), `2185` (`ent 62 x1` Aurin Engineer), `3084` (`ent 74 x1` Shared Realm Bank Unlock), `3085` (`ent 75 x1` Shared Realm Bank Slots).<br>   • **`entitlementScopeEnum == 1` (Character-scoped, `2` rows):** `93` (`ent 27 x1` Extra Bank Slot), `2584` (`ent 71 x250` Extra Supply Satchel Stack).<br>3. **`accountCurrencyEnum != 0` (`20` rows):** grants `accountCurrencyAmount` (`u64` at `+0x20`) of `AccountCurrencyType.tbl` ID (`+0x1c`): `30` (`2 RealmTransfer x1`), `31` (`3 CharacterRename x1`), `2186` (`13 CharacterBoost x1`), `249..251, 2119, 2146..2148, 2704` (`9 ServiceToken x30/140/300/500`), `432..434, 535, 770, 828, 2072, 2149, 2232` (`5 FortuneCoin x1/3/9/27`). |
 | **`AccountItem.flags` (`+0x04`)** | • **Bit 0 (`0x1`, `101` store rows):** `nonGiftable` (`FUN_1404e2a00` sets `canGift = (flags & 1) == 0`).<br>• **Bit 1 (`0x2`, `428` store rows):** `multiRedeem` (`FUN_1404e2a00` sets `multiRedeem = (flags >> 1) & 1`): once claimed to Bound Account Inventory (`mgr+0x68`), **every character on the account can `TakeAccountItem` (`0x0839`) once** (server keeps the `AccountItemRecord` in `mgr+0x68` instead of sending `0x097C`, and tracks per-character redemption!). |
@@ -356,9 +356,9 @@ In `StorefrontLib.GetOfferInfo` (`FUN_1404ed920`, `0x1404edba0..0x1404edd75`), e
    - Newly purchased giftable `GameItem` offers (and gifts received from friends) land here via **`0x0976 AccountPendingItemAdd`** (at purchase time) and **`0x0979 AccountPendingItemsList`** (at login/world entry).
    - **CRITICAL:** `AccountPendingItemRecord.group_id` (`wstring`) **MUST be non-empty** (e.g. `"1001"`). In `FUN_140005bf0`, an empty `group_id` routes the item into `mgr+0x28` (`GetPendingAccountSingleItems`), which `AccountInventory.lua` **never queries or displays**! Multiple `AccountPendingItemRecord`s sharing the same `group_id` appear as a single bundle box in Escrow.
    - From Escrow, the player can:
-     - **Claim to Account (`0x0233 ClaimPendingItemGroup {group_id}`):** binds the item(s) to the account (`0x097D` removes the pending group; then either grants account-wide entitlements/currencies immediately OR sends **`0x0975 AccountItemAdd`** to move item/character-granting `AccountItem`s into Bound Account Inventory `mgr+0x68`, followed by **`0x0970 {ClaimPendingItemGroup = 2, Ok = 0}`**).
+     - **Claim to Account (`0x0233 ClaimPendingItemGroup {group_id}`):** binds the item(s) to the account (`0x097D` removes the pending group; then either grants account-wide entitlements/currencies immediately OR sends **`0x0975 AccountItemAdd`** to move item/character-granting `AccountItem`s into Bound Account Inventory `mgr+0x68`, followed by **`0x0970 {ClaimPending = 1, Ok = 0}`**).
      - **Gift to Friend (`0x03F1` account friend / `0x03F2` character friend):** removes from sender via `0x097D` + `0x0970 {GiftItem = 4, Ok = 0}` and pushes `0x0976` to recipient (`can_return_flag = 1`).
-     - **Return Gift (`0x07C6 ReturnPendingGift {group_id}`):** when `can_return_flag != 0`, removes via `0x097D` + `0x0970 {ReturnPendingItemGroup = 3, Ok = 0}` and returns the pending group to the original gifter.
+     - **Return Gift (`0x07C6 ReturnPendingGift {group_id}`):** when `can_return_flag != 0`, removes via `0x097D` + `0x0970 {ReturnPending = 2, Ok = 0}` and returns the pending group to the original gifter.
 2. **Bound Account Items (`mgr+0x68`, read by `AccountItemLib.GetAccountItems()` `FUN_1404e3e10`):**
    - Populated at login/world entry by **`0x096D AccountItemList`** and incrementally by **`0x0975 AccountItemAdd`**.
    - Non-giftable purchases (`AccountItem.flags & 0x1 != 0`, or bought with `Omnibits = 6`) can either go straight to Bound `mgr+0x68` via `0x0975` (skipping Escrow) — or, if they only grant an account-wide currency (`5, 9, 11, 13`) or account-wide entitlement (`entitlementScopeEnum == 2`), be applied immediately (`0x0967` / `0x0973`) if `purchase_result_display_type == 1`, or placed in Escrow/Bound so the player sees and claims them in `AccountInventory`.
@@ -372,45 +372,50 @@ When the player sends **`0x0839 TakeAccountItem {guid}`** for a bound `AccountIt
    - Deliver the `Item2` item into the active character's inventory bag via **`0x0111 ItemAdd`** (which fires `"UpdateInventory"`, resolving `AccountInventory.lua`'s promise!).
    - If `(AccountItem.flags & 0x2) == 0` (single-redeem): remove the bound record via **`0x097C AccountItemRemove {guid}`**.
    - If `(AccountItem.flags & 0x2) != 0` (`multiRedeem`, `428` rows): **keep** the bound record on the account for alt characters, mark it redeemed for this character in the DB (and/or omit it from `0x096D` on characters that already took it if single-take-per-character, or start `accountItemCooldownGroupId` via **`0x0974 AccountItemCooldownUpdate`** if repeatable on cooldown!).
-   - Send **`0x0970 AccountOperationResults {operation_type = 5 (TakeItem), result_code = 0 (Ok)}`**.
+   - Send **`0x0970 AccountOperationResults {operation_type = 3 (TakeItem), result_code = 0 (Ok)}`**.
 2. **If `AccountItem.entitlementId != 0` (`12` store rows) or `accountCurrencyEnum != 0` (`20` store rows):**
-   - Apply the entitlement (`0x0973` if `entitlementScopeEnum == 2` account-wide; `0x0918` if `entitlementScopeEnum == 1` character-scoped, plus updated `0x092C RewardProperties` e.g. `13 BankBagSlots` for `AccountItem` `93`!) or account currency (`0x0967`), remove via `0x097C {guid}`, and send `0x0970 {5, 0}`.
-   - *(Tip: Applying `entitlementScopeEnum == 2` and `accountCurrencyEnum in {5, 9, 13}` directly when `0x0233 ClaimPendingItemGroup` is sent — rather than creating a bound `0x0975` intermediate step — matches `ClaimPendingItemGroup` (`eOperationType == 2`), so `AccountInventory.lua` calls `RefreshInventoryElements()` immediately without waiting for `"UpdateInventory"`!)*
+   - Apply the entitlement (`0x0973` if `entitlementScopeEnum == 2` account-wide; `0x0918` if `entitlementScopeEnum == 1` character-scoped, plus updated `0x092C RewardProperties` e.g. `13 BankBagSlots` for `AccountItem` `93`!) or account currency (`0x0967`), remove via `0x097C {guid}`, and send `0x0970 {3, 0}`.
+   - *(Tip: Applying `entitlementScopeEnum == 2` and `accountCurrencyEnum in {5, 9, 13}` directly when `0x0233 ClaimPendingItemGroup` is sent — rather than creating a bound `0x0975` intermediate step — matches `ClaimPending` (`eOperationType == 1`), so `AccountInventory.lua` calls `RefreshInventoryElements()` immediately without waiting for `"UpdateInventory"`!)*
 3. **If redeeming C.R.E.D.D. (`0x0770 RedeemCREDD`):**
-   - Consumes one bound `AccountItem` with `accountCurrencyEnum == 1` (`0x097C {guid}`), sends `0x097B` (`CREDDRedeemResult` `0`), sends `0x0970 {RedeemCREDD = 9, Ok = 0}`, and runs the same live Signature upgrade (`0x092C` + `0x097F {1}` + `0x0973 {22, 1}`).
+   - Consumes one bound `AccountItem` with `accountCurrencyEnum == 1` (`0x097C {guid}`), sends `0x097B` (`CREDDRedeemResult` `0`), sends `0x0970 {CREDDRedeem = 15, Ok = 0}`, and runs the same live Signature upgrade (`0x092C` + `0x097F {1}` + `0x0973 {22, 1}`).
 
 ### 6.3 `AccountItemLib.CodeEnumAccountOperation` & `CodeEnumAccountOperationResult` (`0x0970`)
 
 Registered by `FUN_1404e7160` (`0x140c34fb0` and `0x140c35070`):
 
-| `operation_type` | `CodeEnumAccountOperation` | `result_code` | `CodeEnumAccountOperationResult` |
-|---|---|---|---|
-| `0` | `MTXPurchase` | `0` | `Ok` |
-| `1` | `ClaimPendingSingleItem` | `1` | `GenericFail` |
-| `2` | `ClaimPendingItemGroup` | `2` | `DBError` |
-| `3` | `ReturnPendingItemGroup` | `3` | `InvalidOffer` |
-| `4` | `GiftItem` | `4` | `InvalidPrice` |
-| `5` | `TakeItem` | `5` | `NotEnoughCurrency` |
-| `6` | `SellCREDD` | `6` | `NeedTransaction` |
-| `7` | `BuyCREDD` | `7` | `InvalidAccountItem` |
-| `8` | `CancelCREDDOrder` | `8` | `InvalidPendingItem` |
-| `9` | `RedeemCREDD` | `9` | `InvalidInventoryItem` |
-| `10` | `RedeemCoupon` | `10` | `NoConnection` |
-| `11` | `PrimalMatrixUpgrade` | `11` | `NoCharacter` |
-| | | `12` | `AlreadyClaimed` |
-| | | `13` | `MaxEntitlementCount` |
-| | | `14` | `NoRegift` |
-| | | `15` | `NoGiftingOmniBits` |
-| | | `16` | `InvalidFriend` |
-| | | `17` | `InvalidCoupon` |
-| | | `18` | `CannotReturn` |
-| | | `19` | `Prereq` |
-| | | `20` | `CREDDExchangeNotLoaded` |
-| | | `21` | `NoCREDD` |
-| | | `22` | `NoMatchingOrder` |
-| | | `23` | `InvalidCREDDOrder` |
-| | | `24` | `Cooldown` |
-| | | `25` | `MissingEntitlement` |
+| value | `CodeEnumAccountOperation` | `CodeEnumAccountOperationResult` |
+|---|---|---|
+| `0` | `MTXPurchase` | `Ok` |
+| `1` | `ClaimPending` | `GenericFail` |
+| `2` | `ReturnPending` | `DBError` |
+| `3` | `TakeItem` | `MTXError` |
+| `4` | `GiftItem` | `InvalidOffer` |
+| `5` | `RedeemCoupon` | `InvalidPrice` |
+| `6` | `GetCREDDExchangeInfo` | `NotEnoughCurrency` |
+| `7` | `SellCREDD` | `NeedTransaction` |
+| `8` | `BuyCREDD` | `InvalidAccountItem` |
+| `9` | `CancelCREDDOrder` | `InvalidPendingItem` |
+| `10` | `ExpireCREDDOrder` | `InvalidInventoryItem` |
+| `11` | `SellCREDDComplete` | `NoConnection` |
+| `12` | `BuyCREDDComplete` | `NoCharacter` |
+| `13` |  | `AlreadyClaimed` |
+| `14` |  | `MaxEntitlementCount` |
+| `15` | `CREDDRedeem` | `NoRegift` |
+| `16` | `RequestDailyLoginRewards` | `NoGifting` |
+| `17` | `RequestPremiumLockboxKey` | `InvalidFriend` |
+| `18` |  | `InvalidCoupon` |
+| `19` |  | `CannotReturn` |
+| `20` |  | `Prereq` |
+| `21` |  | `CREDDExchangeNotLoaded` |
+| `22` |  | `NoCREDD` |
+| `23` |  | `NoMatchingOrder` |
+| `24` |  | `InvalidCREDDOrder` |
+| `25` |  | `Cooldown` |
+| `26` |  | `MissingEntitlement` |
+| `27` |  | `AlreadyClaimedMultiRedeem` |
+| `28` |  | `PremiumOnly` |
+
+The numbers are those the registration sets (`docs/lua_api_catalogue.md`) `[code]`.
 
 ---
 
