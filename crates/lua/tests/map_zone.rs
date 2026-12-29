@@ -314,11 +314,13 @@ fn entering_the_world_names_the_map_zone_the_player_stands_in() {
     units.set_player(Some(PLAYER));
     units.drain_ui_events();
     let zone = ("ZoneCompletionUpdated", vec![EventArg::Int(1)]);
-    assert_eq!(events(&units), [zone, ("PlayerEnteredWorld", vec![])]);
-    // A world with no map zone: only the entry.
+    // On a map without residences the housing panels close.
+    let closed = [("HousingPanelControlClose", vec![]), ("WarPartyBattleClose", vec![])];
+    assert_eq!(events(&units), [&[zone, ("PlayerEnteredWorld", vec![])], &closed[..]].concat());
+    // A world with no map zone: the entry without it.
     units.change_world(WORLD + 1);
     units.insert(PLAYER, UnitState::default());
     units.set_player(Some(PLAYER));
     units.drain_ui_events();
-    assert_eq!(events(&units), [("PlayerEnteredWorld", vec![])]);
+    assert_eq!(events(&units), [&[("PlayerEnteredWorld", vec![])], &closed[..]].concat());
 }

@@ -962,6 +962,8 @@ fn map_zone_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lu
                     z.worlds.push(j.u32(r, world));
                 }
             }
+            // A map zone no world has is none to the client: eleven rows (checked against the real client on 2026-12-29).
+            zones.retain(|_, z| !z.worlds.is_empty());
         }
     }
     if let Some(h) = table(fs, MAP_ZONE_HEX) {
@@ -3389,9 +3391,9 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
                     def.tiers.resize(tier, TierRow::default());
                 }
                 def.tiers[tier - 1] = TierRow {
+                    id: t.u32(r, id),
                     required_xp: t.u32(r, required),
                     learn_xp: t.u32(r, learn),
-                    id: t.u32(r, id),
                     craft_xp: t.u32(r, craft),
                     fail_xp: t.u32(r, fail),
                     max_additives: t.u32(r, additives),
