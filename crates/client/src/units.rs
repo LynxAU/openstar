@@ -2462,10 +2462,11 @@ fn static_reward_tables(fs: &FileSystem) -> openstar_lua::reward_property::Stati
         }
     }
     let Some(t) = table(fs, REWARD_PROPERTY_PREMIUM_MODIFIER) else { return out };
-    let Some([system, tier, property, object, int, float, entitlement, flags]) = columns(
+    let Some([id, system, tier, property, object, int, float, entitlement, flags]) = columns(
         &t,
         REWARD_PROPERTY_PREMIUM_MODIFIER,
         [
+            "ID",
             "premiumSystemEnum",
             "tier",
             "rewardPropertyId",
@@ -2480,6 +2481,7 @@ fn static_reward_tables(fs: &FileSystem) -> openstar_lua::reward_property::Stati
     };
     out.modifiers = (0..t.row_count)
         .map(|r| PremiumModifierRow {
+            id: t.u32(r, id),
             system: t.u32(r, system),
             tier: t.u32(r, tier),
             property: t.u32(r, property),

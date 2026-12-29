@@ -17,7 +17,8 @@ use openstar_lua::{AccountItemLib, ClientRequest, CostumesLib, Item2Row, ItemDat
 /// The West build's `CostumeSlots` rows (`RewardPropertyPremiumModifier.tbl` 21..23): a base of 4 and
 /// `Entitlement.tbl` 3's `maxCount` (8), both carried to tier 1, and a `VIP` row of another system.
 fn tables() -> (StaticRewardTables, AccountItemTables) {
-    let row = |system, value_int, entitlement| PremiumModifierRow {
+    let row = |id, system, value_int, entitlement| PremiumModifierRow {
+        id,
         system,
         tier: 0,
         property: 11,
@@ -28,7 +29,7 @@ fn tables() -> (StaticRewardTables, AccountItemTables) {
         flags: 1,
     };
     let statics = StaticRewardTables {
-        modifiers: vec![row(1, 4, 0), row(1, 0, 3), row(2, 12, 0)],
+        modifiers: vec![row(21, 1, 4, 0), row(22, 1, 0, 3), row(23, 2, 12, 0)],
         value_types: [(11, 1)].into_iter().collect(),
         ..Default::default()
     };
@@ -132,6 +133,16 @@ fn the_static_reward_property_of_a_tier_counts_entitlements_unless_told_not_to()
     // CostumeSlots at tier 0 and tier 1 (carried), with the entitlement's 8 unless the fourth argument is true.
     assert_eq!(read("0, 11"), r#"Integer(1) Integer(12) String("table")"#);
     assert_eq!(read("1, 11, nil, true"), r#"Integer(1) Integer(4) String("table")"#);
+    // What the value is made of: the premium row (its owner type is 6), then the entitlement (5).
+    let modifiers = |args: &str| {
+        let code = format!(
+            "local s = '' for i, m in ipairs(require('AccountItemLib').GetStaticRewardPropertyForTier({args}).tModifiers) do \
+             s = s .. m.eOwnerType .. ':' .. m.nOwnerId .. '=' .. m.nValue .. ' ' end return s"
+        );
+        eval(&rt, &code)
+    };
+    assert_eq!(modifiers("1, 11"), r#"String("6:21=4 5:3=8 ")"#);
+    assert_eq!(modifiers("1, 11, nil, true"), r#"String("6:21=4 ")"#);
     // Only the boolean true leaves the entitlements out; tiers above the highest are clamped.
     assert_eq!(read("5, 11, 0, 1"), r#"Integer(1) Integer(12) String("table")"#);
     // No modifier and no `RewardProperty.tbl` row (the default property is 40): an empty table.

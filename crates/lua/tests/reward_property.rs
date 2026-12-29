@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use openstar_lua::openstar_rules::{FormulaRow, Formulas};
-use openstar_lua::openstar_wire::{AccountWeeklyOmnibits, AnyMessage, RewardProperties, RewardPropertyEntry};
+use openstar_lua::openstar_wire::{AccountWeeklyOmnibits, AnyMessage, RewardProperties, RewardPropertyEntry, RewardPropertyModifier};
 use openstar_lua::{GameInfo, GameLib, LuaRuntime, Units};
 
 fn info(rt: &LuaRuntime) -> String {
@@ -64,6 +64,14 @@ fn a_player_reward_property_is_its_stored_value_or_its_rows_default() {
     units.apply(&AnyMessage::RewardProperties(m));
     assert_eq!(read("33"), r#"Integer(2) Number(1.5) String("table") Nil"#);
     assert_eq!(read("14"), r#"Integer(1) Integer(3) String("table") Nil"#);
+    // The modifiers behind it, their values read by the property's type.
+    let modifier = |owner_type, owner_id, value| RewardPropertyModifier { owner_type, owner_id, value_type: 0, value };
+    let mut entry = entry(33, 0, 1.75f32.to_bits());
+    entry.modifiers = vec![modifier(6, 217, 0.5f32.to_bits()), modifier(3, 9, 0.25f32.to_bits())];
+    units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![entry] }));
+    let list = "local s = '' for _, m in ipairs(require('AccountItemLib').GetPlayerRewardProperty(33).tModifiers) do \
+        s = s .. m.eOwnerType .. ':' .. m.nOwnerId .. '=' .. m.nValue .. ' ' end return s";
+    assert_eq!(rt.eval("t", list).unwrap()[0].to_string().unwrap(), "6:217=0.5 3:9=0.25 ");
 }
 
 #[test]

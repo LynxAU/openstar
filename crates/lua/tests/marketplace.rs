@@ -393,6 +393,7 @@ mod limits {
 
     fn runtime(formulas: Formulas) -> (LuaRuntime, Rc<Units>) {
         let row = |property, tier, value_int| PremiumModifierRow {
+            id: 0,
             system: 1,
             tier,
             property,

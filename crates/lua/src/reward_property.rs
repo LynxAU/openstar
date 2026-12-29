@@ -54,8 +54,11 @@
 //! answer is always `{ [0] = {} }`. **PROVISIONAL**: a writer through a computed address would not show as a
 //! reference.
 //!
-//! **PROVISIONAL / not modelled:** the modifier breakdowns in `tModifiers` (always empty; the client lists
-//! `{ eOwnerType, nOwnerId, nValue }` per modifier) and the integer readers.
+//! `tModifiers` lists the modifiers behind the value as `{ eOwnerType, nOwnerId, nValue }`, `nValue` read by the
+//! property's own value type (`FUN_1403aafe0`): 0x092C's list for the character's tree, and for a static one what built
+//! it: a premium modifier's row (`CodeEnumRewardModifierOwner.PremiumModifier`, 6, with the
+//! `RewardPropertyPremiumModifier.tbl` id) or an entitlement's (5, with the `Entitlement.tbl` id). A tier's own rows come
+//! before those carried up to it, each in row order (checked against the real client on 2026-12-29 for both tiers).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -90,10 +93,23 @@ pub type RewardModifierMap = BTreeMap<(u32, u32), Vec<RewardPropertyModifier>>;
 pub const XP_MULTIPLIER: u32 = 1;
 /// The modifier owner type `HasXPBonus` looks for (`FUN_1407088f0`).
 const XP_BONUS_OWNER_TYPE: u8 = 3;
+/// The owner types of a static property's modifiers: an entitlement and a `RewardPropertyPremiumModifier.tbl` row.
+const ENTITLEMENT_OWNER_TYPE: u8 = 5;
+const PREMIUM_OWNER_TYPE: u8 = 6;
+
+/// A property as a tree keeps it: its value type (`node + 0x08`), value (`+0x0c`) and modifiers (`+0x10`).
+#[derive(Debug, Clone, Default, PartialEq)]
+struct StoredProperty {
+    value_type: u32,
+    value: u32,
+    modifiers: Vec<RewardPropertyModifier>,
+}
 
 /// A `RewardPropertyPremiumModifier.tbl` row.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PremiumModifierRow {
+    /// `ID`.
+    pub id: u32,
     /// `premiumSystemEnum`.
     pub system: u32,
     /// `tier`.
@@ -150,19 +166,26 @@ impl Units {
         object: u32,
         entitlements: bool,
     ) -> Option<(u32, u32)> {
+        self.static_property(tier, property, object, entitlements).map(|p| (p.value_type, p.value))
+    }
+
+    fn static_property(&self, tier: u32, property: u32, object: u32, entitlements: bool) -> Option<StoredProperty> {
         let tables = &self.static_reward_tables;
         let tier = tier.min(crate::account_item::PREMIUM_TIER_MAX);
         let value_type = *tables.value_types.get(&property)?;
         let mut found = false;
-        let mut values = Vec::new();
-        for row in &tables.modifiers {
-            if row.system != crate::account_item::PREMIUM_SYSTEM || row.property != property || row.object != object {
-                continue;
-            }
-            let carried = row.flags & 1 != 0 && row.tier < tier;
-            if row.tier != tier && !carried {
-                continue;
-            }
+        let mut modifiers = Vec::new();
+        let mut add = |owner_type, owner_id, value| {
+            modifiers.push(RewardPropertyModifier { owner_type, owner_id, value_type: value_type as u8, value });
+        };
+        let rows = || {
+            let of = |r: &&PremiumModifierRow| {
+                r.system == crate::account_item::PREMIUM_SYSTEM && r.property == property && r.object == object
+            };
+            tables.modifiers.iter().filter(of)
+        };
+        let carried = |r: &&PremiumModifierRow| r.flags & 1 != 0 && r.tier < tier;
+        for row in rows().filter(|r| r.tier == tier).chain(rows().filter(carried)) {
             if row.entitlement != 0 {
                 // FUN_140436310: an entitlement modifier is kept for integer properties whose entitlement exists.
                 let Some(e) = self.account_item_tables.entitlements.get(&row.entitlement) else { continue };
@@ -171,7 +194,7 @@ impl Units {
                 }
                 found = true;
                 if entitlements {
-                    values.push(e.max_count);
+                    add(ENTITLEMENT_OWNER_TYPE, row.entitlement, e.max_count);
                 }
                 continue;
             }
@@ -187,18 +210,19 @@ impl Units {
                 _ => false,
             };
             if !zero {
-                values.push(value);
+                add(PREMIUM_OWNER_TYPE, row.id, value);
             }
         }
         if !found {
             return None;
         }
+        let values = modifiers.iter().map(|m| m.value);
         let value = match value_type {
-            1 => values.iter().fold(0i32, |a, v| a.wrapping_add(*v as i32)) as u32,
-            0 => values.iter().fold(1.0f32, |a, v| a + f32::from_bits(*v)).max(0.0).to_bits(),
-            _ => values.iter().fold(1.0f32, |a, v| a * f32::from_bits(*v)).max(0.0).to_bits(),
+            1 => values.fold(0i32, |a, v| a.wrapping_add(v as i32)) as u32,
+            0 => values.fold(1.0f32, |a, v| a + f32::from_bits(v)).max(0.0).to_bits(),
+            _ => values.fold(1.0f32, |a, v| a * f32::from_bits(v)).max(0.0).to_bits(),
         };
-        Some((value_type, value))
+        Some(StoredProperty { value_type, value, modifiers })
     }
 
     /// The keys of the static tree of `tier` (`FUN_1403abab0` over `FUN_140436d70` / `FUN_140020690`): every
@@ -243,6 +267,13 @@ impl Units {
             .into_iter()
             .map(|(property, object)| EventArg::Table(vec![("eRewardProperty", int(property)), ("nObjectId", int(object))]))
             .collect()
+    }
+
+    /// A property of the character's tree (`FUN_1403abb90`).
+    fn player_property(&self, property: u32, object: u32) -> Option<StoredProperty> {
+        let &(value_type, value) = self.reward_properties.borrow().get(&(property, object))?;
+        let modifiers = self.reward_property_modifiers(property, object);
+        Some(StoredProperty { value_type: value_type.into(), value, modifiers })
     }
 
     /// A stored property's modifier list (`FUN_1403abb90`'s node `+0x10` / `+0x18`); empty when not stored.
@@ -292,8 +323,7 @@ impl Units {
 
 /// `FUN_1403abc00` on the character's tree into a new table (module docs).
 pub(crate) fn player_reward_property(lua: &Lua, units: &Units, property: u32, object: u32) -> mlua::Result<Table> {
-    let stored = units.reward_properties.borrow().get(&(property, object)).map(|&(kind, value)| (u32::from(kind), value));
-    reward_property_table(lua, units, property, stored)
+    reward_property_table(lua, units, property, units.player_property(property, object))
 }
 
 /// `FUN_1403abc00` on the static tree of `tier` (`AccountItemLib.GetStaticRewardPropertyForTier`, `FUN_1404e7650`):
@@ -306,7 +336,7 @@ pub(crate) fn static_reward_property_table(
     object: u32,
     without_entitlements: bool,
 ) -> mlua::Result<Table> {
-    let stored = units.static_reward_property(tier, property, object, !without_entitlements);
+    let stored = units.static_property(tier, property, object, !without_entitlements);
     reward_property_table(lua, units, property, stored)
 }
 
@@ -316,7 +346,7 @@ fn reward_property_list(
     lua: &Lua,
     units: &Units,
     keys: Vec<(u32, u32)>,
-    stored: impl Fn(u32, u32) -> Option<(u32, u32)>,
+    stored: impl Fn(u32, u32) -> Option<StoredProperty>,
 ) -> mlua::Result<Table> {
     let out = lua.create_table()?;
     for (property, object) in keys {
@@ -331,9 +361,8 @@ fn reward_property_list(
 /// `AccountItemLib.GetPlayerRewardProperties()` (`FUN_1404e6b30`): every property in the character's tree (0x092C's
 /// entries, in key order), each with its `eRewardProperty` and `nObjectId`.
 pub(crate) fn player_reward_properties(lua: &Lua, units: &Units) -> mlua::Result<Table> {
-    let props = units.reward_properties.borrow().clone();
-    let keys = props.keys().copied().collect();
-    reward_property_list(lua, units, keys, |p, o| props.get(&(p, o)).map(|&(kind, value)| (u32::from(kind), value)))
+    let keys = units.reward_properties.borrow().keys().copied().collect();
+    reward_property_list(lua, units, keys, |p, o| units.player_property(p, o))
 }
 
 /// `AccountItemLib.GetStaticRewardPropertiesForTier(tier, bNoEntitlements)` (`FUN_1404e6f40`): every property in
@@ -345,7 +374,7 @@ pub(crate) fn static_reward_properties(
     without_entitlements: bool,
 ) -> mlua::Result<Table> {
     let keys = units.static_reward_property_keys(tier, !without_entitlements);
-    reward_property_list(lua, units, keys, |p, o| units.static_reward_property(tier, p, o, !without_entitlements))
+    reward_property_list(lua, units, keys, |p, o| units.static_property(tier, p, o, !without_entitlements))
 }
 
 /// `FUN_1403abf30` for a tree entry `stored` of `property`: a float for value types 0 and 2, an integer for 1, nil
@@ -389,22 +418,35 @@ pub(crate) fn static_reward_property_value(
 }
 
 /// `FUN_1403abc00`: `{ eValueType, nValue, tModifiers }` for a property whose tree entry is `stored`.
-fn reward_property_table(lua: &Lua, units: &Units, property: u32, stored: Option<(u32, u32)>) -> mlua::Result<Table> {
+fn reward_property_table(lua: &Lua, units: &Units, property: u32, stored: Option<StoredProperty>) -> mlua::Result<Table> {
     let t = lua.create_table()?;
-    let (value_type, value) = match stored {
-        Some(entry) => entry,
+    let stored = match stored {
+        Some(stored) => stored,
         None => match units.static_reward_tables.value_types.get(&property) {
-            Some(&value_type) => (value_type, if value_type == 1 { 0 } else { 1.0f32.to_bits() }),
+            Some(&value_type) => {
+                let value = if value_type == 1 { 0 } else { 1.0f32.to_bits() };
+                StoredProperty { value_type, value, modifiers: Vec::new() }
+            }
             None => return Ok(t),
         },
     };
-    t.set("eValueType", value_type)?;
-    match value_type {
-        0 | 2 => t.set("nValue", f64::from(f32::from_bits(value)))?,
-        1 => t.set("nValue", value)?,
-        _ => {}
+    // `nValue` by the property's value type, none for a type past 2.
+    let set_value = |t: &Table, value: u32| match stored.value_type {
+        0 | 2 => t.set("nValue", f64::from(f32::from_bits(value))),
+        1 => t.set("nValue", value as i32),
+        _ => Ok(()),
+    };
+    t.set("eValueType", stored.value_type)?;
+    set_value(&t, stored.value)?;
+    let modifiers = lua.create_table()?;
+    for m in &stored.modifiers {
+        let e = lua.create_table()?;
+        e.set("eOwnerType", m.owner_type)?;
+        e.set("nOwnerId", m.owner_id as i32)?;
+        set_value(&e, m.value)?;
+        modifiers.push(e)?;
     }
-    t.set("tModifiers", lua.create_table()?)?;
+    t.set("tModifiers", modifiers)?;
     Ok(t)
 }
 
