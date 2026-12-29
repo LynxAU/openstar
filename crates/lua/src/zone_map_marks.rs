@@ -948,15 +948,17 @@ fn unit_arg(u: &Units, v: Option<&Value>) -> Option<u32> {
 }
 
 /// The objects whose sprite is under the point, `{ eType, strName, strIcon, id, loc, ptMap, userData, unit }` each: the
-/// place twice (checked against the real client on 2026-12-29).
+/// place twice. Only the loaded zone's, also over a continent, which draws those of all its zones (both checked against the
+/// real client on 2026-12-29).
 fn objects_at(lua: &Lua, id: WindowId, x: i32, y: i32) -> mlua::Result<Option<Table>> {
     if !window::is_zone_map(lua, id)? {
         return Ok(None);
     }
-    let Some((u, map)) = units(lua).zip(crate::zone_map::shown_area(lua, id)?) else { return lua.create_table().map(Some) };
+    let (loaded, map) = (window::zone_map_row(lua, id)?.map(|z| z.id), crate::zone_map::shown_area(lua, id)?);
+    let Some((u, map)) = units(lua).zip(map) else { return lua.create_table().map(Some) };
     let place = |x: f32, z: f32| map.area.place(x, z);
     let plan = MapPlan { place: &place, level: None };
-    objects_under(lua, id, &u, &plan, |zone| map.zones.contains(&zone), (x, y)).map(Some)
+    objects_under(lua, id, &u, &plan, |zone| Some(zone) == loaded, (x, y)).map(Some)
 }
 
 /// The same for any map, of its objects in the zones `shows` accepts.

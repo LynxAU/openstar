@@ -3999,8 +3999,7 @@ pub(crate) fn world_loc_at(lua: &Lua, id: WindowId, px: i32, py: i32) -> mlua::R
     }
     let mode = zone_map_int(lua, id, "zone_map_mode", 3)?;
     if mode == 4 {
-        let area = crate::zone_map::shown_area(lua, id)?.map(|s| s.area);
-        return Ok(Some(area.map_or((-32768.0, -32768.0), |a| a.world_at(px, py))));
+        return Ok(Some(crate::zone_map::continent_world_at(lua, id, px, py)?.unwrap_or((-32768.0, -32768.0))));
     }
     Ok(Some(match zone_map_view(lua, id)?.filter(|_| mode < 4) {
         Some((row, client)) => zone_map_world_loc(&row, client, mode, zone_map_pan(lua, id)?, px, py),

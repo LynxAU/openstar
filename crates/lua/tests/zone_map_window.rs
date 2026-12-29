@@ -8,12 +8,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
-use openstar_lua::map_zone::{hex_corner, MapContinentRow, MapZonePoi, MapZoneRow, MapZones};
+use openstar_lua::map_zone::{hex_corner, hexes_within, MapContinentRow, MapZonePoi, MapZoneRow, MapZones};
 use openstar_lua::challenge::{ChallengeDef, ChallengeTables, LuaChallenge};
 use openstar_lua::path_episode::{PathData, WorldLocation};
 use openstar_lua::public_event::{LuaPublicEvent, PublicEventTables};
 use openstar_lua::map_overlay::{HexGroupRow, LevelBandRow, MapOverlayTables, NemesisRegionRow};
 use openstar_lua::openstar_rules::{Factions, Formulas};
+use openstar_lua::zone::ZoneRow;
 use openstar_lua::quest_log::{QuestData, RewardFaction};
 use openstar_lua::openstar_ui::zone_map::{MapPicture, ZoneMapData};
 use openstar_lua::openstar_wire::{AnyMessage, MapZoneExploreBitmap, ZoneMapUpdateHexGroup};
@@ -285,10 +286,15 @@ impl Drawn {
         units.set_player_position([x, 0.0, z]);
         units.set_player_yaw(0.5);
         units.set_player(Some(1));
+        Self::over(units, 426, 7)
+    }
+
+    /// A map of `zone` in the world `world`.
+    fn over(units: Rc<Units>, world: u32, zone: u32) -> Self {
         let mut rt = LuaRuntime::new().unwrap();
         rt.attach_units(Rc::clone(&units));
         let info = Rc::new(GameInfo::default());
-        info.world_id.set(426);
+        info.world_id.set(world);
         rt.register(GameLib::new(info)).unwrap();
         let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
         let files = Files(HashMap::from([("UI/Test/Test.xml".to_owned(), FORMS.to_owned())]));
@@ -296,8 +302,8 @@ impl Drawn {
         rt.exec("Test", "t.lua", br#"
             W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Main", nil, {})
             M = W:FindChild("Map")
-            M:SetZone(7)
         "#).unwrap();
+        rt.eval("t", &format!("M:SetZone({zone})")).unwrap();
         Self { rt, units, tree }
     }
 
@@ -592,6 +598,111 @@ fn neighbouring_regions_of_one_thing_grow_together() {
     let at = d.frame().marks[0].at;
     d.rt.eval("t", &format!("M:RemoveAllRegions() M:AddRegion(T, 0, {{{{x = 2, y = 0}}}}, 'q', {})", place((2, 0)))).unwrap();
     assert_eq!(d.frame().marks[0].at, at);
+}
+
+/// Where the real client has the numbers of three quests on Deradune's map, of the places `GetMapRegions` gives for them:
+/// `(quest, WorldZone, places with their radius, the shown ones)`, checked against it on 2026-12-29.
+#[test]
+fn a_quests_places_have_the_markers_the_real_client_shows() {
+    let quests: [(u32, u32, &[(f32, f32, f32)], &[usize]); 3] = [
+        (
+            3160,
+            490,
+            &[
+                (-5721.893, -97.17149, 10.0),
+                (-5679.859, 60.0153, 10.0),
+                (-5706.5366, 58.62815, 1.0),
+                (-5795.8994, 15.723755, 10.0),
+                (-5735.2744, 11.073806, 1.0),
+                (-5716.656, 109.14212, 1.0),
+            ],
+            &[0, 2],
+        ),
+        (5606, 490, &[(-5737.2295, 118.75937, 90.0), (-5734.4756, -36.39383, 75.0)], &[0]),
+        // In the catacombs, a map zone of their own.
+        (5501, 1286, &[(-5515.403, -1700.5034, 1.0)], &[]),
+    ];
+    let zone = |id, parent, world_zone, hex_min, hex_lim| MapZoneRow {
+        id,
+        continent: 8,
+        parent,
+        world_zone,
+        hex_min,
+        hex_lim,
+        worlds: vec![22],
+        ..Default::default()
+    };
+    let rows = vec![zone(15, 0, 483, (548, 553), (605, 603)), zone(374, 15, 1286, (566, 559), (571, 562))];
+    let below = |parent| ZoneRow { parent, ..Default::default() };
+    let world_zones = HashMap::from([(483, below(0)), (490, below(483)), (1286, below(483))]);
+    let units = Units::new(Formulas::from_rows([])).with_world_zones(world_zones);
+    let units = Rc::new(units.with_map_zones(MapZones::new(rows, HashMap::from([(8, 4)]), HashMap::new())));
+    let d = Drawn::over(units, 22, 15);
+    for (quest, world_zone, places, shown) in quests {
+        d.rt.eval("t", "M:RemoveAllRegions()").unwrap();
+        for &(x, z, radius) in places {
+            let hexes: Vec<String> =
+                hexes_within([x, 0.0, z], radius).into_iter().map(|(x, y)| format!("{{x = {x}, y = {y}}}")).collect();
+            d.rt.eval("t", &format!("M:AddRegion(6, {world_zone}, {{{}}}, {quest}, {{x = {x}, y = 0, z = {z}}})", hexes.join(", ")))
+                .unwrap();
+        }
+        let got: Vec<_> = d.frame().marks.iter().map(|m| (m.at.0.round(), m.at.1.round())).collect();
+        // The pixels of the places themselves, by objects put there.
+        let want: Vec<_> = shown
+            .iter()
+            .map(|&i| {
+                let (x, z, _) = places[i];
+                d.rt.eval("t", &format!("M:RemoveAllRegions() M:RemoveAllObjects() M:AddObject(6, {{x = {x}, y = 0, z = {z}}}, '', {{}})")).unwrap();
+                let at = d.frame().marks[0].at;
+                (at.0.round(), at.1.round())
+            })
+            .collect();
+        d.rt.eval("t", "M:RemoveAllObjects()").unwrap();
+        assert_eq!(got, want, "{quest}");
+    }
+}
+
+/// Olyssia in the stock map's window of 1000 by 562 pixels: the real client has (700, 400) at z 1170.77, as measured on
+/// 2026-12-29.
+#[test]
+fn a_continents_places_count_from_its_corner() {
+    let row = MapContinentRow {
+        id: 8,
+        image: "Western".into(),
+        image_size: (1000, 1000),
+        image_offset: (0, 100),
+        hex_min: (500, 460),
+        hex_lim: (788, 659),
+        flags: 4,
+        ..Default::default()
+    };
+    let zone = MapZoneRow { id: 15, continent: 8, hex_min: (548, 553), hex_lim: (605, 603), worlds: vec![22], ..Default::default() };
+    let mut zones = MapZones::new(vec![zone], HashMap::from([(8, 4)]), HashMap::new());
+    zones.continent_rows = vec![row];
+    let d = Drawn::over(Rc::new(Units::new(Formulas::from_rows([])).with_map_zones(zones)), 22, 15);
+    let code = "M:Move(0, 0, 1000, 562) M:SetDisplayMode(4) local p = M:GetWorldLocAtPoint(700, 400) \
+        return string.format('%.1f %.1f', p.x, p.z)";
+    assert_eq!(eval(&d.rt, code), r#"MultiValue([String("3068.8 1170.8")])"#);
+}
+
+#[test]
+fn over_a_continent_only_the_loaded_zones_objects_are_found() {
+    let d = Drawn::new();
+    // An object of the loaded zone 7 and one of zone 10, by its event, at the same place.
+    d.rt.lua().globals().set("East", LuaPublicEvent(50)).unwrap();
+    let at = place((9, 1));
+    d.rt.eval("t", &format!(
+        "for _, d in ipairs({{'here', East}}) do M:AddObject(6, {at}, tostring(d), {{}}, {{bFixedSizeLarge = true}}, false, d) end \
+         M:SetDisplayMode(4)"
+    )).unwrap();
+    let marks = d.frame().marks;
+    assert_eq!(marks.len(), 2);
+    let (x, y) = marks[0].at;
+    let found = |zone: u32| {
+        eval(&d.rt, &format!("M:SetZone({zone}) local t = M:GetObjectsAt({}, {}) return #t, t[1].strName == 'here'", x as i32, y as i32))
+    };
+    assert_eq!(found(7), "MultiValue([Integer(1), Boolean(true)])");
+    assert_eq!(found(10), "MultiValue([Integer(1), Boolean(false)])");
 }
 
 #[test]

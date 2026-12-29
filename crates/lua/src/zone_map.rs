@@ -51,11 +51,11 @@ impl Area {
         (((x - west) / self.scale + 0.5) as i32 + l, ((z - north) / self.scale + 0.5) as i32 + t)
     }
 
-    /// The world x and z under a pixel. **PROVISIONAL**: the client's way back over a continent is not read.
-    pub(crate) fn world_at(&self, px: i32, py: i32) -> (f32, f32) {
-        let [l, t, r, b] = self.rect;
-        let from = |p: i32, lo: i32, hi: i32, c: f32| c + (p as f32 - (lo + hi) as f32 * 0.5) * self.scale;
-        (from(px, l, r, self.centre.0), from(py, t, b, self.centre.1))
+    /// The world x and z under a pixel over a continent, the way back of [`Area::pixel`] (`FUN_14052af60`): from the
+    /// corner, not from the middle, which the rect's whole pixels put elsewhere.
+    fn world_at(&self, [west, north, ..]: [f32; 4], px: i32, py: i32) -> (f32, f32) {
+        let [l, t, ..] = self.rect;
+        (west + (px - l) as f32 * self.scale, north + (py - t) as f32 * self.scale)
     }
 }
 
@@ -92,6 +92,13 @@ pub(crate) fn shown_area(lua: &Lua, id: WindowId) -> mlua::Result<Option<Shown>>
         Area { rect, centre: (middle(west, pan.0, r - l), middle(north, pan.1, b - t)), scale }
     };
     Ok(Some(Shown { area, zones: vec![row.id] }))
+}
+
+/// The world x and z under a pixel of the map in the Continent mode ([`Area::world_at`]), `None` without a continent.
+pub(crate) fn continent_world_at(lua: &Lua, id: WindowId, px: i32, py: i32) -> mlua::Result<Option<(f32, f32)>> {
+    let Some((u, row)) = units(lua).zip(window::zone_map_row(lua, id)?) else { return Ok(None) };
+    let area = shown_area(lua, id)?.map(|s| s.area);
+    Ok(area.zip(u.map_zones().continent(row.continent)).map(|(a, c)| a.world_at(c.edges(), px, py)))
 }
 
 /// The picture of a zone and what it was made from.
