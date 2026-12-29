@@ -297,6 +297,10 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `cast <ability index> [<unit id>]` (the index as the headless `abilities` lists it) and
   `csi <casting id> <Spell4Base id>` (0x0805: a client-side interaction that went well). With `OPENSTAR_DRIVEN=1` for the keys and clicks a
   script can play a session through.
+- `OPENSTAR_DATA_PATH=<Patch dir> OPENSTAR_USER_DIR=<an empty folder> cargo test -p openstar-client -- --ignored group_addons
+  --nocapture --test-threads=1` runs the stock group and matchmaking addons with no window and no server: it walks them through a group,
+  a queue with its ready window, an Arena and the portal dialogs by the messages a server would send, and fails on any Lua error
+  (`crates/client/src/group_addons.rs`; its `Ui` serves to drive other addons the same way).
 - `RUST_LOG=info,messages=trace` prints every world message whole, both ways.
 - `OPENSTAR_DATA_PATH=<Patch dir>` overrides `data_path` (e.g. on a Linux box
   next to the Windows config).
