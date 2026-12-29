@@ -90,6 +90,12 @@ pub enum EventArg {
     List(Vec<EventArg>),
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
+    /// A `Game.ItemAuction` over its own copy of the record.
+    ItemAuction(Box<crate::item_auction::LuaItemAuction>),
+    /// A `Game.MailSystem` (mail id).
+    Mail(u64),
+    /// The table `Game.MailSystem:GetMessageInfo` gives for a mail, nil once the mail is gone.
+    MailInfo(u64),
     /// A `Game.Money`.
     Money(crate::money::Money),
     /// `"<objective> (<progress>)"`: the short text of the quest's objective in slot `index` with how far it is
@@ -153,6 +159,9 @@ impl EventArg {
                 Value::UserData(lua.create_userdata(crate::settler_hub::LuaSettlerImprovement(id))?)
             }
             EventArg::DeathState(d) => Value::Table(crate::gamelib::death_state_table(lua, &d)?),
+            EventArg::ItemAuction(a) => Value::UserData(lua.create_userdata(*a)?),
+            EventArg::Mail(id) => Value::UserData(lua.create_userdata(crate::mail::LuaMail(id))?),
+            EventArg::MailInfo(id) => crate::mail::message_info(lua, id)?.map_or(Value::Nil, Value::Table),
             EventArg::CommodityOrder(o) => crate::commodity_order::order_value(lua, *o)?,
             EventArg::Table(fields) => {
                 let t = lua.create_table()?;

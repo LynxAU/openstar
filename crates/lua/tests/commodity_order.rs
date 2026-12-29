@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::openstar_rules::{FormulaRow, Formulas};
-use openstar_lua::openstar_wire::{AnyMessage, CancelCommodityOrder, CommodityOrderRecord, OwnedCommodityOrders};
+use openstar_lua::openstar_wire::{
+    AnyMessage, CancelCommodityOrder, CommodityInfoResults, CommodityOrderFilledPartial, CommodityOrderRecord,
+    CommodityOrderRemoved, OwnedCommodityOrders, PostCommodityOrderResult,
+};
 use openstar_lua::{ClientRequest, Item2Row, ItemData, LuaRuntime, MoneyLib, Units};
 
 fn runtime(formulas: Formulas) -> (LuaRuntime, Rc<Units>) {
@@ -132,5 +135,45 @@ fn owned_orders_arrive_posted_and_cancel_sends_0x0093() {
     assert_eq!(
         units.drain_requests(),
         vec![ClientRequest::CancelCommodityOrder(CancelCommodityOrder { order_id: 12, item_id: 8, is_buy: false })]
+    );
+}
+
+#[test]
+fn the_exchanges_messages_fire_their_events() {
+    let (rt, units) = runtime(Formulas::from_rows([]));
+    rt.eval(
+        "t",
+        "Log = {} Obj = {} local function on(name, f) Obj[name] = function(self, ...) Log[#Log + 1] = f(...) end \
+             Apollo.RegisterEventHandler(name, name, Obj) end \
+         on('CommodityInfoResults', function(id, s, orders) \
+             local b, c = s.arBuyOrderPrices, s.arSellOrderPrices \
+             return table.concat({ id, s.nBuyOrderCount, s.nSellOrderCount, #b, b[1].monPrice:GetAmount(), b[1].nCount, \
+                 b[3].monPrice:GetAmount(), b[3].nCount, c[2].monPrice:GetAmount(), c[2].nCount, #orders }, ' ') end) \
+         on('PostCommodityOrderResult', function(e, order, mon) return e .. ' ' .. order:GetCount() .. ' ' .. mon:GetAmount() end) \
+         on('CommodityAuctionFilledPartial', function(order, n) return order:GetCount() .. ' ' .. n end) \
+         on('CommodityAuctionRemoved', function(e, order) return e .. ' ' .. order:GetCount() end)",
+    )
+    .unwrap();
+    let raw = |prices: [u64; 3]| -> [u8; 24] {
+        prices.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>().try_into().unwrap()
+    };
+    let order = CommodityOrderRecord { order_id: 5, item_id: 8, count: 4, ..Default::default() };
+    units.apply(&AnyMessage::CommodityInfoResults(CommodityInfoResults {
+        item_id: 8,
+        buy_order_count: 30,
+        top_buy_prices_raw: raw([100, 90, 80]),
+        sell_order_count: 40,
+        top_sell_prices_raw: raw([110, 120, 130]),
+        orders: vec![order.clone()],
+    }));
+    let posted = PostCommodityOrderResult { result_code: 0, order: order.clone(), actual_cost: 408 };
+    units.apply(&AnyMessage::PostCommodityOrderResult(posted));
+    let filled = CommodityOrderFilledPartial { order: order.clone(), filled_count: 3 };
+    units.apply(&AnyMessage::CommodityOrderFilledPartial(filled));
+    units.apply(&AnyMessage::CommodityOrderRemoved(CommodityOrderRemoved { order, event_type: 4 }));
+    rt.fire_unit_events();
+    assert_eq!(
+        eval(&rt, "return table.concat(Log, ' | ')"),
+        r#"String("8 30 40 3 100 1 80 50 120 10 1 | 0 4 408 | 4 3 | 4 4")"#
     );
 }

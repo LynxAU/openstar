@@ -639,6 +639,11 @@ fn unlocks(lua: &Lua, u: &Units, t: &Table, side: &Side) -> mlua::Result<()> {
     t.set("arUnlocks", list)
 }
 
+/// `Item:IsAccountTradeable` (`0x140419cb0`): bound to the account rather than to the character.
+pub(crate) fn account_tradeable(lua: &Lua, i: &ItemInstance) -> bool {
+    i.flags & 0x40 != 0 || data(lua).items.get(&i.item_id).is_some_and(|d| d.flags & 0x4_0000 != 0)
+}
+
 /// The `Game.ItemData` methods; they take self as a plain value, as the `Item` library has them too.
 pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
     // FUN_140419c20 and FUN_140419d40, false for no item.
@@ -720,8 +725,7 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaItem>>(m: &mut M) {
     });
     // 0x140419cb0.
     m.add_function("IsAccountTradeable", |lua, this: Value| {
-        let Some(i) = instance_of(lua, &this) else { return Ok(false) };
-        Ok(i.flags & 0x40 != 0 || with_def(lua, &this, false, |_, d| d.flags & 0x4_0000 != 0))
+        Ok(instance_of(lua, &this).is_some_and(|i| account_tradeable(lua, &i)))
     });
     // 0x1404181e0.
     m.add_function("IsSalvagedLootSoulbound", |lua, this: Value| {

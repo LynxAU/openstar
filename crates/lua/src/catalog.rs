@@ -100,6 +100,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.GalacticArchiveEntry": crate::galactic_archive::LuaArchiveEntry,
         "Game.Guild": crate::guild::LuaGuild,
         "Game.IncidentReport": crate::incident_report::LuaIncidentReport,
+        "Game.ItemAuction": crate::item_auction::LuaItemAuction,
         "Game.ItemData": crate::item::LuaItem,
         "Game.LiveEvent": crate::live_event::LuaLiveEvent,
         "Game.MailSystem": crate::mail::LuaMail,
@@ -317,13 +318,14 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "PetFlair" => Some(|ud: &AnyUserData| ud.is::<crate::collectibles::LuaPetFlair>()),
         "IncidentReportLib" => Some(|ud: &AnyUserData| ud.is::<crate::incident_report::LuaIncidentReport>()),
         "CommodityOrder" => Some(|ud: &AnyUserData| ud.is::<crate::commodity_order::LuaCommodityOrder>()),
+        "ItemAuction" => Some(|ud: &AnyUserData| ud.is::<crate::item_auction::LuaItemAuction>()),
         "CREDDExchangeOrder" => Some(|ud: &AnyUserData| ud.is::<crate::credd::LuaCreddOrder>()),
         "LiveEvent" => Some(|ud: &AnyUserData| ud.is::<crate::live_event::LuaLiveEvent>()),
         "PublicEventObjective" => Some(|ud: &AnyUserData| ud.is::<crate::public_event::LuaPublicEventObjective>()),
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
         "Achievement" | "ApolloCursor" | "Contract"
         | "GenericMapNode" | "HexGroups" | "HousingPlot" | "ICComm"
-        | "ItemAuction" | "Residence"
+        | "Residence"
         | "ScientistScanBotProfile" | "SoldierImprovement" => None,
         _ => return None,
     })

@@ -1252,6 +1252,13 @@ impl UserData for LuaItem {
             })
         });
 
+        // FUN_1404175f0.
+        m.add_function("isInstance", |_, this: Value| Ok(matches!(item_of(&this), Some(LuaItem::Instance(_)))));
+        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
+        m.add_function("isData", |_, this: Value| Ok(item_of(&this).is_some()));
+        m.add_function("isModdableData", |_, this: Value| Ok(item_of(&this).is_some()));
+        // FUN_140417570: rune data is not modelled.
+        m.add_function("isRuneData", |_, _: Value| Ok(false));
         // FUN_14041a190.
         m.add_function("GetItemId", |lua, this: Value| Ok(item_id_of(lua, &this)));
         // FUN_14041c7a0: "$1n" of an argument named by the item's name, so without its `{p:...}` plural.
@@ -1407,17 +1414,7 @@ impl ApiModule for ItemLib {
                 t.set(k, v)?;
             }
         }
-        // FUN_1404175f0.
-        t.set(
-            "isInstance",
-            lua.create_function(|_, v: Value| Ok(matches!(item_of(&v), Some(LuaItem::Instance(_)))))?,
-        )?;
-        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
-        t.set("isData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
         t.set("GetVirtualItems", lua.create_function(get_virtual_items)?)?;
-        t.set("isModdableData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
-        // FUN_140417570: rune data is not modelled.
-        t.set("isRuneData", lua.create_function(|_, _: Value| Ok(false))?)?;
         // FUN_140416000: nil for an unknown id.
         t.set(
             "GetDataFromId",

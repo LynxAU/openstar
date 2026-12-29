@@ -33,6 +33,8 @@
 //!   (source 8, `TradeRequest`).
 //! - `GuildLib.PrepareInfractionReportInvite()` (`FUN_14075d640`): the pending guild invite 0x0491 keeps (source 6,
 //!   `GuildRequest`).
+//! - `Game.MailSystem:PrepareInfractionReport()` (`FUN_1406b4850`): a character's mail (source 1, `Mail`), in
+//!   [`crate::mail`].
 //! - `HousingLib.PrepareInfractionReport()` (`FUN_140737ce0`): the inviter of the last neighbor invite 0x0514 kept
 //!   (source 10, `NeighborRequest`).
 //!
@@ -53,6 +55,8 @@ use crate::unit::{units, Units};
 
 /// `IncidentReportLib.CodeEnumReportPlayerSource.Default`.
 pub const SOURCE_DEFAULT: u32 = 0;
+/// `CodeEnumReportPlayerSource.Mail`.
+pub const SOURCE_MAIL: u32 = 1;
 /// `CodeEnumReportPlayerSource.FriendRequest`.
 pub const SOURCE_FRIEND_REQUEST: u32 = 2;
 /// `CodeEnumReportPlayerSource.PartyRequest`.
@@ -265,7 +269,7 @@ impl LuaIncidentReport {
     }
 }
 
-fn texts(lua: &Lua) -> HashMap<u32, String> {
+pub(crate) fn texts(lua: &Lua) -> HashMap<u32, String> {
     let Some(u) = units(lua) else { return HashMap::new() };
     REPORT_TEXTS.iter().filter_map(|&id| Some((id, u.ui_texts.get(&id)?.clone()))).collect()
 }

@@ -1,0 +1,293 @@
+//! The confirm buttons that send a mail, a bid, a sale and a commodity order, and `Game.ItemAuction` with the auction
+//! house's messages.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
+use openstar_lua::openstar_wire::{
+    AnyMessage, ItemAdd, ItemAuctionBidPosted, ItemAuctionBidResult, ItemAuctionCancelResult, ItemAuctionRecord,
+    ItemAuctionSearchResults, ItemAuctionWon, ItemLocation, ItemRecord, OwnedItemAuctions, PostItemAuctionResult,
+    RewardProperties, RewardPropertyEntry,
+};
+use openstar_lua::wall_clock::{CivilTime, WallClock};
+use openstar_lua::{
+    ClientRequest, EventArg, GameInfo, GameLib, Item2Row, ItemData, LuaRuntime, MailSystemLib, MoneyLib, UnitState, Units,
+};
+
+const NOW: u64 = 134_419_842_050_000_000;
+/// The player's character id.
+const ME: u64 = 42;
+
+#[derive(Debug)]
+struct FixedClock;
+
+impl WallClock for FixedClock {
+    fn local_now(&self) -> CivilTime {
+        CivilTime::default()
+    }
+    fn utc_now(&self) -> u64 {
+        NOW
+    }
+    fn format_time(&self, _: &CivilTime) -> Option<String> {
+        None
+    }
+}
+
+struct Files;
+
+impl UiFiles for Files {
+    fn read(&self, _path: &str) -> Option<Vec<u8>> {
+        Some(FORMS.as_bytes().to_vec())
+    }
+    fn list(&self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+const FORMS: &str = r#"<Forms>
+  <Form Class="Window" Name="Main" LAnchorPoint="0" TAnchorPoint="0" RAnchorPoint="1" BAnchorPoint="1">
+    <Control Class="ActionConfirmButton" Name="Button" RAnchorOffset="100" BAnchorOffset="50">
+      <Event Name="EmailSent" Function="OnSent"/>
+      <Event Name="ItemAuctionSellOrderSubmitted" Function="OnSold"/>
+      <Event Name="MarketplaceCommoditiesSubmitted" Function="OnOrdered"/>
+    </Control>
+  </Form>
+</Forms>"#;
+
+const SCRIPT: &[u8] = br#"
+    Money = require "Money" CommodityOrder = require "CommodityOrder" MailSystemLib = require "MailSystemLib"
+    ItemAuction = require "ItemAuction"
+    Log = {}
+    H = {}
+    function H:OnSent(wndHandler, wndControl, bSuccess) Log[#Log + 1] = "sent " .. tostring(bSuccess) end
+    function H:OnSold() Log[#Log + 1] = "sold" end
+    function H:OnOrdered() Log[#Log + 1] = "ordered" end
+    function Credits(n) local m = Money.new() m:SetAmount(n) return m end
+    for _, name in ipairs({ "OwnedItemAuctions", "ItemAuctionSearchResults", "ItemAuctionBidPosted", "ItemAuctionWon",
+        "ItemAuctionBidResult", "ItemCancelResult", "PostItemAuctionResult" }) do
+        H[name] = function(self, ...) Got = { ... } Log[#Log + 1] = name end
+        Apollo.RegisterEventHandler(name, name, H)
+    end
+    B = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Main", nil, H):FindChild("Button")
+"#;
+
+struct Setup {
+    rt: LuaRuntime,
+    units: Rc<Units>,
+    tree: Rc<RefCell<WindowTree>>,
+}
+
+impl Setup {
+    fn new() -> Setup {
+        let units = Rc::new(Units::new(Formulas::from_rows([])));
+        units.set_wall_clock(Arc::new(FixedClock));
+        units.insert(1, UnitState { kind: 20, level: 10, character: Some((1, ME)), ..UnitState::default() });
+        units.set_player(Some(1));
+        let mut rt = LuaRuntime::new().unwrap();
+        let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
+        let res = Rc::new(RefCell::new(UiResources::empty()));
+        rt.attach_ui(Rc::clone(&tree), Rc::clone(&res), Rc::new(Files));
+        rt.attach_units(Rc::clone(&units));
+        let rows: Vec<Item2Row> = [7, 8].into_iter().map(|id| Item2Row { id, ..Item2Row::default() }).collect();
+        rt.attach_items(Rc::new(ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())));
+        let info = GameInfo::default();
+        *info.character_names.borrow_mut() = vec!["Tess".into(), "Durek".into()];
+        rt.register(GameLib::new(Rc::new(info))).unwrap();
+        rt.register(MailSystemLib).unwrap();
+        rt.register(MoneyLib).unwrap();
+        rt.register_catalog().unwrap();
+        tree.borrow_mut().set_screen_size(800.0, 600.0);
+        rt.exec("Test", "t.lua", SCRIPT).unwrap();
+        tree.borrow_mut().layout(&res.borrow());
+        let _ = units.drain_requests();
+        Setup { rt, units, tree }
+    }
+
+    fn eval(&self, code: &str) -> String {
+        self.rt.eval("t", code).unwrap().iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Gives the button these arguments, clicks it, and returns what was sent and logged.
+    fn click(&self, args: &str) -> (Vec<ClientRequest>, String) {
+        self.eval(&format!("Log = {{}} B:SetActionData({args})"));
+        self.tree.borrow_mut().mouse_move(50.0, 20.0);
+        self.tree.borrow_mut().mouse_button(MouseButton::Left, true);
+        self.tree.borrow_mut().mouse_button(MouseButton::Left, false);
+        self.rt.dispatch_ui_events();
+        (self.units.drain_requests(), self.eval("return table.concat(Log, ',')"))
+    }
+
+    fn results(&self) -> Vec<Vec<EventArg>> {
+        self.units.drain_ui_events().into_iter().filter(|e| e.name == "MailResult").map(|e| e.args).collect()
+    }
+
+    fn add(&self, guid: u64, slot: u32, flags: u8) {
+        let location = ItemLocation { location: 1, slot };
+        let item = ItemRecord { item_guid: guid, item_id: 7, location, flags, ..Default::default() };
+        assert!(self.units.apply(&AnyMessage::ItemAdd(ItemAdd { item, reason: 49 })));
+    }
+}
+
+const NOTHING: &str = r#"String("")"#;
+
+#[test]
+fn a_mail_without_items() {
+    let s = Setup::new();
+    let (sent, log) = s.click("1, 'Someone Else', 'Realm', 'Hello', 'How are you', {}, 1, Credits(5), Credits(70)");
+    match sent.as_slice() {
+        [ClientRequest::MailSend(m)] => {
+            assert_eq!(m.recipient_name.to_string_lossy(), "Someone Else");
+            assert_eq!(m.recipient_realm.to_string_lossy(), "Realm");
+            assert_eq!((m.subject.to_string_lossy(), m.body.to_string_lossy()), ("Hello".into(), "How are you".into()));
+            // Money goes, a cash on delivery without items does not, and no mailbox is named.
+            assert_eq!((m.gift_amount, m.cod_amount, m.delivery_speed, m.mailbox_unit_id), (70, 0, 1, 0));
+            assert_eq!(m.attachment_item_ids, [0; 10]);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("sent true")"#);
+
+    // Not a first and a last name.
+    let (sent, log) = s.click("1, 'No 4ody!', 'Realm', 'Hello', 'How are you', {}, 1, 0, 0");
+    assert!(sent.is_empty());
+    assert_eq!(log, NOTHING);
+    assert_eq!(s.results(), [vec![EventArg::Int(53)]]);
+}
+
+#[test]
+fn a_mail_with_items() {
+    let s = Setup::new();
+    s.add(900, 3, 0);
+    s.add(901, 4, 0x41);
+    let to = |who: &str, items: &str| s.click(&format!("1, '{who}', 'Realm', 'Hello', 'Hi', {{ {items} }}, 0, Credits(5), 0"));
+    let refused = |code: i64| {
+        assert_eq!(s.results(), [vec![EventArg::Int(code)]]);
+    };
+    // The account may not trade.
+    assert!(to("Someone", "0x103").0.is_empty());
+    refused(158);
+    let entry = RewardPropertyEntry { property_id: 14, value_type: 1, value: 1, ..Default::default() };
+    s.units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![entry] }));
+    // No mailbox near.
+    assert!(to("Someone", "0x103").0.is_empty());
+    refused(65);
+    s.units.insert(50, UnitState { kind: 12, ..Default::default() });
+    s.units.set_unit_positions([(50, [3.0, 0.0, 0.0])].into_iter());
+    // An account-bound item goes to the account's own characters only.
+    assert!(to("Someone", "0x103, 0x104").0.is_empty());
+    refused(158);
+    let (sent, log) = to("durek", "0x103, 0x104");
+    match sent.as_slice() {
+        [ClientRequest::MailSend(m)] => {
+            assert_eq!((m.cod_amount, m.gift_amount, m.mailbox_unit_id), (5, 0, 50));
+            assert_eq!(m.attachment_item_ids, [900, 901, 0, 0, 0, 0, 0, 0, 0, 0]);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("sent true")"#);
+}
+
+fn auction(id: u64, owner: u64, seconds: u64) -> ItemAuctionRecord {
+    ItemAuctionRecord {
+        auction_id: id,
+        owner_character_id: owner,
+        min_bid: 10,
+        buyout_price: 500,
+        current_bid: 20,
+        top_bidder_character_id: 43,
+        time_remaining_sec: seconds,
+        item_id: 7,
+        stack_count: 3,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_auction_and_its_events() {
+    let s = Setup::new();
+    let fire = |m: AnyMessage| {
+        assert!(s.units.apply(&m));
+        s.rt.fire_unit_events();
+    };
+    let page = vec![auction(1, ME, 100), auction(2, 9, 3600)];
+    fire(AnyMessage::ItemAuctionSearchResults(ItemAuctionSearchResults { total_results: 62, page: 1, auctions: page }));
+    let code = "Mine, Other = Got[3][1], Got[3][2] return Got[1], Got[2], #Got[3], ItemAuction.is(Mine), \
+        Mine:GetItem():GetItemId(), Mine:GetCount(), Mine:GetMinBid():GetAmount(), Mine:GetBuyoutPrice():GetAmount(), \
+        Mine:GetCurrentBid():GetAmount(), Mine:IsOwned(), Other:IsOwned(), Mine:IsTopBidder()";
+    assert_eq!(
+        s.eval(code),
+        "Integer(1) Integer(62) Integer(2) Boolean(true) Integer(7) Integer(3) Integer(10) Integer(500) Integer(20) \
+         Boolean(true) Boolean(false) Boolean(false)"
+    );
+    // Without the formula: up to 300 s is the first, up to 7200 the third. Only the seller sees when it ends.
+    let code = "return Mine:GetTimeRemainingEnum(), Other:GetTimeRemainingEnum(), tostring(Mine:GetExpirationTime()), \
+        Other:GetExpirationTime()";
+    assert_eq!(s.eval(code), r#"Integer(0) Integer(2) String("12/17/2026 12:31:45") Nil"#);
+
+    s.eval("Mine:Cancel()");
+    match s.units.drain_requests().as_slice() {
+        [ClientRequest::CancelItemAuction(m)] => assert_eq!((m.item_id, m.auction_id), (7, 1)),
+        other => panic!("{other:?}"),
+    }
+    let e = s.rt.eval("t", "Other:Cancel()").unwrap_err().to_string();
+    assert!(e.contains("cannot cancel an order you do not own"), "{e}");
+
+    let one = || auction(5, 9, 100000);
+    s.eval("Log = {}");
+    fire(AnyMessage::OwnedItemAuctions(OwnedItemAuctions { auctions: vec![one()] }));
+    assert_eq!(s.eval("return #Got[1], Got[1][1]:GetTimeRemainingEnum()"), "Integer(1) Integer(4)");
+    fire(AnyMessage::ItemAuctionBidPosted(ItemAuctionBidPosted { auction: one() }));
+    fire(AnyMessage::ItemAuctionWon(ItemAuctionWon { auction: one() }));
+    assert_eq!(s.eval("return Got[1]:GetCount()"), "Integer(3)");
+    // The result comes first in each, wherever the message has it.
+    fire(AnyMessage::ItemAuctionBidResult(ItemAuctionBidResult { result_code: 97, auction: one() }));
+    assert_eq!(s.eval("return Got[1], Got[2]:GetCount()"), "Integer(97) Integer(3)");
+    fire(AnyMessage::ItemAuctionCancelResult(ItemAuctionCancelResult { auction: one(), result_code: 100 }));
+    assert_eq!(s.eval("return Got[1], Got[2]:GetCount()"), "Integer(100) Integer(3)");
+    fire(AnyMessage::PostItemAuctionResult(PostItemAuctionResult { result_code: 0, auction: one() }));
+    assert_eq!(
+        s.eval("return table.concat(Log, ' ')"),
+        r#"String("OwnedItemAuctions ItemAuctionBidPosted ItemAuctionWon ItemAuctionBidResult ItemCancelResult PostItemAuctionResult")"#
+    );
+}
+
+#[test]
+fn bids_sales_and_orders() {
+    let s = Setup::new();
+    s.add(900, 3, 0);
+    s.units.apply(&AnyMessage::OwnedItemAuctions(OwnedItemAuctions { auctions: vec![auction(5, 9, 100)] }));
+    s.rt.fire_unit_events();
+    s.eval("Auc = Got[1][1] Mine = MailSystemLib.GetItemFromInventoryId(0x103)");
+
+    let bid = |args: &str| match s.click(args).0.as_slice() {
+        [ClientRequest::PlaceItemAuctionBid(m)] => Some((m.item_id, m.auction_id, m.bid_amount)),
+        [] => None,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(bid("12, Auc, true"), Some((7, 5, 500)));
+    assert_eq!(bid("12, Auc, false, Credits(35)"), Some((7, 5, 35)));
+    assert_eq!(bid("12, Auc, false"), None);
+    assert_eq!(bid("12, nil, true"), None);
+
+    let (sent, log) = s.click("11, Mine, Credits(20), Credits(90)");
+    match sent.as_slice() {
+        [ClientRequest::PostItemAuction(m)] => assert_eq!((m.item_guid, m.min_bid, m.buyout_price), (900, 20, 90)),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("sold")"#);
+    assert_eq!(s.click("11, Mine, Credits(0), Credits(90)"), (Vec::new(), NOTHING.to_owned()));
+
+    s.eval("Order = CommodityOrder.newBuyOrder(8) Order:SetCount(12) Order:SetPrices(Credits(30))");
+    let (sent, log) = s.click("13, Order");
+    match sent.as_slice() {
+        [ClientRequest::PostCommodityOrder(m)] => {
+            assert_eq!((m.order.item_id, m.order.count, m.order.price_per_unit, m.order.is_buy), (8, 12, 30, true));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("ordered")"#);
+}

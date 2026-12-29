@@ -87,9 +87,9 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `escape`: The world's Escape (`FUN_1404d8a90`): the focused edit box, escapable windows, the player's cast, the target, then the Options screen (`spec/rules/key-bindings.md` §6.8).
 - `floater`: The text floaters being shown (`FloaterLayer`): their life, key frames, motion, collision and place on the
   screen, written into the UI's draw list. The host gives it the world through `FloaterStage`.
-- `commodity_order`: The `Game.CommodityOrder` object, its tax and count cap, the owned orders from 0x064C and the 0x0093 cancel request.
+- `commodity_order`: The `Game.CommodityOrder` object, its tax and count cap, the 0x0093 cancel request, and the exchange's messages (0x064C, 0x024C, 0x06DB, 0x024A, 0x024B) with their events.
 - `communicator`: The communicator's messages from 0x0757 and `CommunicatorLib`, with the triggers that offer them by zone, level, reputation and quests.
-- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types.
+- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types (`market_confirm` has more).
 - `content_finder`: `ContentFinderLib.GetSuggestedContent`'s PvE and PvP suggestions over `MatchingGameMap.tbl` / `MatchingGameType.tbl` and its suggested quest from the episodes, the `Game.MatchMakingEntry` object with `GetInfo`, and `MatchMakingEntry.is`.
 - `contracts`: `ContractsLib`'s contract limit from reward property 37, its per-type contract lists and the contract-board check.
 - `costume`: `CostumesLib`'s active slot, slot count and maximum, `SetCostumeIndex` with its 0x0256 request and cooldown, and the Holo-Wardrobe's unlocked items from 0x025A / 0x0259 / 0x0258.
@@ -122,6 +122,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `innate`: The class innate abilities, `GameLib.GetClassInnateAbilitySpells` and the current innate index with its 0x016F request.
 - `input_dispatch`: The input manager's dispatch from a key or button through the bindings to the input actions going down and up, and the Apollo events the world's listener fires for them.
 - `interface`: The hidden-interface flag of ToggleInterface and `GameLib.ShowUI`.
+- `item_auction`: The `Game.ItemAuction` object with its 0x0094 cancel request, and the auction house's messages (0x064D, 0x0563, 0x055F..0x0562, 0x0564, 0x0565, 0x06DD) with their events.
 - `item_slot_window`: The `ItemSlotWindow` class over the player's equipped items: its item each frame, natives, clicks, drags and drops, over `bag_window`'s moves (0x0182).
 - `item_tooltip`: The items' tooltip data, `GetDetailedInfo`, `GetRuneSlots` and the trade and salvage checks.
 - `item`: The `Item` library and `Game.ItemData` class; the local player's items, `Unit:GetInventoryItems` / `GetEquippedItems`, the containers' active slots, `GameLib.GetTotalInventorySlots` and `GameLib.DoAnyItemsBeginQuest`.
@@ -131,7 +132,8 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `live_event`: `LiveEvent.tbl`, the live events running for the active public events of 0x0700, `LiveEventsLib.GetBonusLiveEventList` with `BonusEventsChanged`, and the `Game.LiveEvent` object.
 - `loot`: The loot drops, roll set and master-loot map from 0x07F2 / 0x08A2 / 0x08A3, `GameLib.GetLootRolls`, `GameLib.CanVacuum`, `GameLib.IsNeedRollAllowed`, `GameLib.GetMasterLoot`, the roll choices of `RollOnLoot` / `PassOnLoot`, `AssignMasterLoot`'s 0x00B5, the loot units (their fountain, `burst_loot`, and their end), walking over them (0x014F) and the vacuum (`CanVacuum`, 0x01AD), the roll, loot-taken and bind-check events, and `ChannelUpdate_Loot`.
 - `macros`: The player's macros, `MacrosLib.GetMacrosList` / `GetMacro`, `CreateMacro`, `SetMacroData`, `DeleteMacro`, `DoMacro` through the chat commands and `GetMacroIconList` over the `IconSprites` skill folders.
-- `mail`: The mail inbox from 0x05A3 / 0x05A7, `MailSystemLib.GetInbox` / `IsThereUnreadMail`, its mark-read, take-all and delete requests (0x0122 / 0x0125 / 0x011E), `GetItemFromInventoryId` and the `Game.MailSystem` object.
+- `mail`: The mail inbox from 0x05A2 / 0x05A3 / 0x05A7 / 0x05A8 / 0x0566 with its events, `MailSystemLib`, the nearest mailbox, the `Game.MailSystem` object and the requests (0x011E, 0x0122..0x0127), and the senders' names asked for with 0x0597.
+- `market_confirm`: The confirm buttons of the mail (0x0168), the auction house (0x055E, 0x06DC), the commodity exchange (0x06DA) and the support ticket (0x06D1).
 - `map_zone`: The map zone under the player, `GameLib.GetCurrentZoneMap`, `GameLib.GetZoneMap`, `GameLib.IsTutorialZone`, `GameLib.IsInLocation` and the zones' explored hexes from 0x01B4 with `GameLib.GetZoneExplorationPercent`.
 - `marketplace`: `MarketplaceLib`'s commodity and auctionable browse trees and searches, its auction and order limits, the auction deposit, `GetItemProperties`, and its 0x03ED / 0x03EC / 0x03E6 / 0x07DC requests.
 - `matching`: The current match, the matchmaking queues and pending game, `MatchingGameLib`'s getters, `MatchMakingLib.IsQueuedForMatching` and `MatchMakingLib.Queue` / `QueueAsGroup` with their 0x05EF / 0x05F3 / 0x05F8 / 0x05F9 requests over the per-`MatchType` capability table.

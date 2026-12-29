@@ -27,18 +27,27 @@
 //! `Cancel` (`FUN_1406a1270`: 0x0093 with the order id, item and side; "Error canceling: commodity order is not
 //! posted" for an unposted one). `CommodityOrder.is` (`FUN_1406a00b0`) tells one apart.
 //!
-//! Not yet: posting (the `MarketplaceCommoditiesSubmit` action-confirm button sends 0x06DA), 0x06DB's result,
-//! 0x024A / 0x024B, and `GetReservePricePerUnit`, which the class table at `0x140c5d370` does not list.
+//! The exchange's other messages: 0x024C (`FUN_14042a7b0`) fires `CommodityInfoResults(nItemId, tStats, arOrders)`, the
+//! stats being `{ nBuyOrderCount, nSellOrderCount, arBuyOrderPrices, arSellOrderPrices }` with a `{ monPrice, nCount }`
+//! for 1, 10 and 50 of the item ([`price_table`]); 0x06DB (`FUN_14042b720`) `PostCommodityOrderResult(eResult, order,
+//! monActualCost)`; 0x024A `CommodityAuctionFilledPartial(order, nFilled)` and 0x024B `CommodityAuctionRemoved(eEvent,
+//! order)`. An order is posted by its confirm button ([`crate::market_confirm`]).
+//!
+//! `GetReservePricePerUnit` is not in the class table at `0x140c5d370`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{Lua, MetaMethod, UserData, UserDataMethods, Value};
-use openstar_wire::{CancelCommodityOrder, CommodityOrderRecord};
+use openstar_wire::{
+    CancelCommodityOrder, CommodityInfoResults, CommodityOrderFilledPartial, CommodityOrderRecord, CommodityOrderRemoved,
+    PostCommodityOrderResult,
+};
 
 use crate::catalog::CatalogLib;
 use crate::item::LuaItem;
 use crate::money::Money;
+use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 use crate::wall_clock::LuaTime;
 
@@ -68,7 +77,7 @@ pub fn new_order(item_id: u32, is_buy: bool) -> CommodityOrder {
 }
 
 /// The count cap (`FUN_1406a04f0`).
-fn max_count(u: Option<&Units>) -> u32 {
+pub(crate) fn max_count(u: Option<&Units>) -> u32 {
     u.map_or(MAX_COUNT_FALLBACK, |u| u.formulas().int(MAX_COUNT_FORMULA, 2, MAX_COUNT_FALLBACK))
 }
 
@@ -215,10 +224,60 @@ pub(crate) fn order_value(lua: &Lua, order: CommodityOrder) -> mlua::Result<Valu
     Ok(Value::UserData(lua.create_userdata(LuaCommodityOrder::new(order))?))
 }
 
+/// The counts the exchange gives prices for (`0x140afc8c0`).
+const PRICE_COUNTS: [i64; 3] = [1, 10, 50];
+
+/// One side's prices in an exchange's stats: `{ { monPrice, nCount }, ... }` for each of [`PRICE_COUNTS`], out of the
+/// message's three raw `u64`s.
+pub(crate) fn price_table(raw: &[u8; 24]) -> EventArg {
+    let prices = raw.chunks_exact(8).map(|b| b.try_into().map_or(0, i64::from_le_bytes));
+    let row = |(price, count)| {
+        EventArg::Table(vec![("monPrice", EventArg::Money(Money::credits(price))), ("nCount", EventArg::Int(count))])
+    };
+    EventArg::List(prices.zip(PRICE_COUNTS).map(row).collect())
+}
+
+fn order_arg(order: &CommodityOrderRecord) -> EventArg {
+    EventArg::CommodityOrder(Box::new(order.clone()))
+}
+
+/// The order a value names.
+pub(crate) fn order_of(v: &Value) -> Option<CommodityOrder> {
+    let Value::UserData(ud) = v else { return None };
+    ud.borrow::<LuaCommodityOrder>().ok().map(|o| o.0.borrow().clone())
+}
+
 impl Units {
+    /// 0x024C CommodityInfoResults (`FUN_14042a7b0`).
+    pub(crate) fn commodity_info(&self, m: &CommodityInfoResults) {
+        let stats = EventArg::Table(vec![
+            ("nBuyOrderCount", EventArg::Int(m.buy_order_count.into())),
+            ("nSellOrderCount", EventArg::Int(m.sell_order_count.into())),
+            ("arBuyOrderPrices", price_table(&m.top_buy_prices_raw)),
+            ("arSellOrderPrices", price_table(&m.top_sell_prices_raw)),
+        ]);
+        let orders = EventArg::List(m.orders.iter().map(order_arg).collect());
+        self.fire("CommodityInfoResults", vec![EventArg::Int(m.item_id.into()), stats, orders]);
+    }
+
+    /// 0x06DB PostCommodityOrderResult (`FUN_14042b720`).
+    pub(crate) fn commodity_order_posted(&self, m: &PostCommodityOrderResult) {
+        let cost = EventArg::Money(Money::credits(m.actual_cost as i64));
+        self.fire("PostCommodityOrderResult", vec![EventArg::Int(m.result_code.into()), order_arg(&m.order), cost]);
+    }
+
+    /// 0x024A CommodityOrderFilledPartial (`0x1403f0c74`).
+    pub(crate) fn commodity_order_filled(&self, m: &CommodityOrderFilledPartial) {
+        self.fire("CommodityAuctionFilledPartial", vec![order_arg(&m.order), EventArg::Int(m.filled_count.into())]);
+    }
+
+    /// 0x024B CommodityOrderRemoved (`0x1403f0c43`).
+    pub(crate) fn commodity_order_removed(&self, m: &CommodityOrderRemoved) {
+        self.fire("CommodityAuctionRemoved", vec![EventArg::Int(m.event_type.into()), order_arg(&m.order)]);
+    }
+
     /// 0x064C OwnedCommodityOrders (`FUN_14042b610`).
     pub(crate) fn owned_commodity_orders(&self, orders: &[CommodityOrderRecord]) {
-        let list = orders.iter().map(|o| crate::ui_event::EventArg::CommodityOrder(Box::new(o.clone()))).collect();
-        self.fire("OwnedCommodityOrders", vec![crate::ui_event::EventArg::List(list)]);
+        self.fire("OwnedCommodityOrders", vec![EventArg::List(orders.iter().map(order_arg).collect())]);
     }
 }
