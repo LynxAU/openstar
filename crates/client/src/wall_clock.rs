@@ -1,8 +1,9 @@
 //! The client's [`WallClock`] for `GameLib.GetLocalTime` / `GetServerTime` (`openstar_lua::wall_clock`).
 //!
 //! On Windows it calls the same Win32 functions the client does: `GetLocalTime`, `GetSystemTimeAsFileTime` and
-//! `GetTimeFormatW` with flags 0 and no format. The client's locale is `DAT_140c7aac0 + 0xc`; **PROVISIONAL**: where
-//! that LCID comes from is not traced, so this uses `LOCALE_USER_DEFAULT`.
+//! `GetTimeFormatW` (`GetDateFormatW` for `/played`) with flags 0 and no format. The client's locale is
+//! `DAT_140c7aac0 + 0xc`; **PROVISIONAL**: where that LCID comes from is not traced, so this uses
+//! `LOCALE_USER_DEFAULT`.
 //!
 //! Elsewhere the local time is UTC and there is no formatted time (**PROVISIONAL**, no time zone source in `std`).
 
@@ -49,9 +50,8 @@ mod win {
         (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)
     }
 
-    pub fn format_time(c: &CivilTime) -> Option<String> {
-        use windows_sys::Win32::Globalization::{GetTimeFormatW, LOCALE_USER_DEFAULT};
-        let t = SYSTEMTIME {
+    fn to_system(c: &CivilTime) -> SYSTEMTIME {
+        SYSTEMTIME {
             wYear: c.year,
             wMonth: c.month,
             wDayOfWeek: c.day_of_week,
@@ -60,7 +60,23 @@ mod win {
             wMinute: c.minute,
             wSecond: c.second,
             wMilliseconds: c.millis,
+        }
+    }
+
+    /// The short date, as `format_time` the time.
+    pub fn format_date(c: &CivilTime) -> Option<String> {
+        use windows_sys::Win32::Globalization::{GetDateFormatW, LOCALE_USER_DEFAULT};
+        let (t, mut buf) = (to_system(c), [0u16; 128]);
+        // SAFETY: `t` and `buf` outlive the call; the length passed is the buffer's.
+        let n = unsafe {
+            GetDateFormatW(LOCALE_USER_DEFAULT, 0, &t, std::ptr::null(), buf.as_mut_ptr(), buf.len() as i32)
         };
+        (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+    }
+
+    pub fn format_time(c: &CivilTime) -> Option<String> {
+        use windows_sys::Win32::Globalization::{GetTimeFormatW, LOCALE_USER_DEFAULT};
+        let t = to_system(c);
         let mut buf = [0u16; 128];
         // SAFETY: `t` and `buf` outlive the call; the length passed is the buffer's.
         let n = unsafe {
@@ -105,6 +121,11 @@ impl WallClock for SystemClock {
             let _ = time;
             None
         }
+    }
+
+    #[cfg(windows)]
+    fn format_date(&self, time: &CivilTime) -> Option<String> {
+        win::format_date(time)
     }
 }
 

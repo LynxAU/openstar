@@ -581,6 +581,18 @@ pub struct Units {
     pub(crate) taxi_unlocked: RefCell<std::collections::BTreeSet<u32>>,
     /// 0x01B4's explored hexes per map zone (`map_zone`).
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
+    /// The characters and realms the server was asked for (`name_lookup`).
+    pub(crate) name_lookups: RefCell<crate::name_lookup::NameLookups>,
+    /// `InitiatePTRCharacterCopy`'s send limit, once set up (`DAT_140dc4c80`).
+    pub(crate) ptr_copy_limit: RefCell<Option<crate::reward_rotation::SendLimit>>,
+    /// `Spell4Tag.tbl`'s names by id (`ability_book`).
+    pub(crate) spell_tag_names: HashMap<u32, String>,
+    /// The last `/who` (`who`).
+    pub(crate) who_search: RefCell<crate::who::WhoSearch>,
+    /// The speech bubbles, the countdown and the story panels' table (`speech`).
+    pub(crate) speech: RefCell<crate::speech::Speech>,
+    /// The tracked things, hex groups and generic map nodes (`map_overlay`).
+    pub(crate) map_overlays: RefCell<crate::map_overlay::MapOverlays>,
     /// The generic unlock manager (`DAT_140c65910`, `generic_unlock`).
     pub(crate) generic_unlocks: RefCell<crate::generic_unlock::GenericUnlocks>,
     /// `Class.tbl` name text ids by `ID` (`player_info`).
@@ -749,6 +761,8 @@ pub struct Units {
     pub(crate) hit_radii: RefCell<HashMap<u32, f32>>,
     /// Where the dialog's NPC has its speech bubble's point on the screen (`crate::world_window`).
     pub(crate) overhead_anchor: Cell<(u32, [f32; 2])>,
+    /// The world's camera of the last frame (`world + 0x71a0`, `crate::world_window`).
+    pub(crate) camera: Cell<Option<crate::world_window::ScreenCamera>>,
     /// `ClientSideInteraction.tbl` and the world's interaction (`world + 0x7188`, `crate::csi`).
     pub(crate) csi_tables: crate::csi::CsiTables,
     pub(crate) csi: RefCell<crate::csi::CsiState>,
@@ -1138,8 +1152,6 @@ pub enum ClientRequest {
     GuildRecruitmentSubscribe(openstar_wire::GuildRecruitmentSubscribe),
     /// 0x094F, from `Guild:UseBossToken` (`FUN_1403991b0`).
     WarPartyUseBossToken(openstar_wire::WarPartyUseBossToken),
-    /// 0x0597, for a character whose name the client does not have (`FUN_1403f82f0`).
-    CharacterInfo(openstar_wire::CharacterInfoRequest),
     /// 0x0546, from `ICCommLib.JoinChannel` (`FUN_140631010`; `iccomm`).
     ICCommJoin(openstar_wire::ICCommJoinChannelRequest),
     /// 0x0549, an addon channel nothing holds any more or the client does not know (`FUN_140630340`; `iccomm`).
@@ -1279,6 +1291,20 @@ pub enum ClientRequest {
     VendorRepair(openstar_wire::VendorRepair),
     /// 0x01AD: take the loot around ([`Units::vacuum_loot`]).
     LootVacuum(openstar_wire::LootVacuumRequest),
+    /// 0x0597 and 0x059C, who a character is and what a realm is called (`FUN_1403f8660`, `FUN_1403f87b0`; `name_lookup`).
+    CharacterInfo(openstar_wire::CharacterInfoRequest),
+    RealmName(openstar_wire::RealmNameLookupRequest),
+    /// 0x0959 and 0x0693, from `/who` and `/played` (`FUN_140409b60`, `FUN_14063d010`; `who`).
+    Who(openstar_wire::WhoRequest),
+    PlayedTime(openstar_wire::PlayedTimeRequest),
+    /// 0x068E, from `Pet_SetStance` (`FUN_14050a270`; `pet`).
+    PetSetStance(openstar_wire::PetSetStance),
+    /// 0x06E8, from `GameLib.InitiatePTRCharacterCopy` (`FUN_140707d80`).
+    PtrCharacterCopy(openstar_wire::InitiatePTRCharacterCopyInWorld),
+    /// 0x0150, from `GameLib.ResetAttributePoints` (`FUN_1406fed20`).
+    ResetAttributePoints(openstar_wire::ResetAttributePoints),
+    /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
+    MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
     SpellInteraction(openstar_wire::SpellInteractionResult),
 }
@@ -1443,6 +1469,12 @@ impl Units {
             taxi_nodes: Default::default(),
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
+            name_lookups: RefCell::default(),
+            ptr_copy_limit: RefCell::default(),
+            spell_tag_names: HashMap::new(),
+            who_search: RefCell::default(),
+            speech: RefCell::default(),
+            map_overlays: RefCell::default(),
             generic_unlocks: RefCell::default(),
             class_names: HashMap::new(),
             race_names: HashMap::new(),
@@ -1530,6 +1562,7 @@ impl Units {
             hit_radii: RefCell::default(),
             taxi_routes: Vec::new(),
             overhead_anchor: Cell::default(),
+            camera: Cell::default(),
             csi_tables: Default::default(),
             csi: RefCell::default(),
         }
@@ -1677,6 +1710,7 @@ impl Units {
         self.expire_spell_thresholds();
         self.expire_friendship_timers();
         self.expire_recruitment();
+        self.speech_tick();
         self.expire_level_change();
         self.fire_throttled();
         self.communicator_tick();
@@ -1819,6 +1853,13 @@ impl Units {
 
     pub fn get(&self, id: u32) -> Option<Ref<'_, UnitState>> {
         Ref::filter_map(self.units.borrow(), |m| m.get(&id)).ok()
+    }
+
+    /// `FUN_1403d9200`: the player's unit of that name.
+    pub(crate) fn player_named(&self, name: &str) -> Option<u32> {
+        let name = name.to_lowercase();
+        let of = |u: &UnitState| u.kind == 0x14 && u.name.to_lowercase() == name;
+        self.units.borrow().iter().filter(|(_, u)| of(u)).map(|(&id, _)| id).min()
     }
 
     /// The unit of the player with character `who` (`FUN_1403d9500`, the world's player-unit map).
@@ -2223,15 +2264,17 @@ impl UserData for LuaUnit {
             })
         });
         // FUN_140658ec0: for a unit the client knows, argument 2 is an `XmlDoc` (`FUN_1404760f0`) or else a string
-        // (`luaL_checkstring`, `FUN_140475ef0`) for the unit's speech bubble; returns nothing. **PROVISIONAL:** the
-        // bubble is not drawn yet, so the text goes nowhere.
+        // (`luaL_checkstring`, `FUN_140475ef0`) for the unit's speech bubble ([`crate::speech`]); returns nothing.
+        // `FUN_1404760f0` tells of a document's bubble with an empty text.
         m.add_method("AddTextBubble", |lua, this, bubble: Value| {
             if !units(lua).is_some_and(|u| u.get(this.0).is_some()) {
                 return Ok(());
             }
             let is_doc = matches!(&bubble, Value::UserData(ud) if ud.is::<crate::window::XmlDoc>());
-            if !is_doc {
-                crate::chat::check_string(lua, bubble, 2, "AddTextBubble")?;
+            let text = if is_doc { String::new() } else { crate::chat::check_string(lua, bubble, 2, "AddTextBubble")? };
+            if let Some(u) = units(lua) {
+                // A document replaces the bubbles there are, a text waits for its turn.
+                u.add_text_bubble(this.0, &text, is_doc, 0.0);
             }
             Ok(())
         });

@@ -11,7 +11,7 @@
 //! (alpha kept), `Saturate` as a clamp to 0..1 and component-wise arithmetic
 //! are assumptions.
 
-use mlua::{Lua, Table};
+use mlua::{Function, Lua, Table, Value};
 
 use crate::ApiModule;
 
@@ -55,6 +55,11 @@ impl ApiModule for CColorLib {
     fn build(&self, lua: &Lua) -> mlua::Result<Table> {
         lua.load(SOURCE).set_name("=CColor").eval()
     }
+}
+
+/// A `CColor` of the global library.
+pub(crate) fn new_color(lua: &Lua, [r, g, b, a]: [f32; 4]) -> mlua::Result<Value> {
+    lua.globals().get::<Table>("CColor")?.get::<Function>("new")?.call((r, g, b, a))
 }
 
 #[cfg(test)]

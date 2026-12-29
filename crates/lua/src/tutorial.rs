@@ -68,8 +68,11 @@
 //! `HasTutorialSound(id, page)` (`FUN_1406fdbb0`) is whether the page has a sound, nothing for an unknown tutorial.
 //! Both reach the host as a [`crate::SoundRequest::Tutorial`]. **PROVISIONAL**: that a new page's sound ends the one
 //! playing, the manager having one channel.
-//! **PROVISIONAL**: `HasTutorialSound` does not bound the page index; a page out of range gives false here, and
-//! the client's end-of-sound callback (`LAB_14043a2f0`) is not modelled, so the sound stays until stopped.
+//! When it comes to its end by itself the host tells it ([`Units::tutorial_voice_ended`], the client's end-of-sound callback
+//! `LAB_14043a2f0`): `TutorialPlaybackEnded()`, which the stock addon closes its see-through prompt on.
+//! **PROVISIONAL**: `HasTutorialSound` does not bound the page index; a page out of range gives false here. The callback is
+//! not read: the event is the one Carbine's documentation says fires "whenever the VO for a tutorial ends"; a stopped
+//! sound is taken not to fire it.
 //!
 //! **The tutorial anchors**: `GameLib.GetTutorialAnchorInfo(nAnchorId)` (`FUN_1406fdcd0`) reads argument 1 as an
 //! integer and looks the `TutorialAnchor.tbl` row up (`FUN_140246d00`); with no row it returns nothing, otherwise
@@ -267,6 +270,13 @@ impl Units {
     /// `soundEventId`.
     pub fn tutorial_sound(&self) -> Option<u32> {
         self.tutorial_sound.get()
+    }
+
+    /// What played on the tutorial's channel came to its end.
+    pub fn tutorial_voice_ended(&self) {
+        if self.tutorial_sound.take().is_some() {
+            self.fire("TutorialPlaybackEnded", Vec::new());
+        }
     }
 
     /// The tutorials by id.
@@ -475,6 +485,19 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             let Some(t) = u.tutorials.get(&(id as i64 as u32)) else { return Ok(None) };
             let p = usize::try_from(sound_page(page)).ok().and_then(|i| t.pages.get(i));
             Ok(Some(p.is_some_and(|p| p.sound != 0)))
+        })?,
+    )?;
+    // FUN_1406fced0: a tutorial's popup text (`FUN_140439fc0`) and anchor, nil for an unknown one. **PROVISIONAL**: the keys
+    // are taken from `GameLib`'s string constants.
+    t.set(
+        "GetTutorialPopupContext",
+        lua.create_function(|lua, id: mlua::Value| {
+            let Some(u) = units(lua) else { return Ok(None) };
+            let Some(row) = u.tutorials.get(&(crate::window::int_arg(Some(&id)) as u32)) else { return Ok(None) };
+            let t = lua.create_table()?;
+            t.set("strPopupText", row.popup.as_deref().map(|text| u.tutorial_text(text)))?;
+            t.set("eAnchor", row.anchor)?;
+            Ok(Some(t))
         })?,
     )?;
     t.set(

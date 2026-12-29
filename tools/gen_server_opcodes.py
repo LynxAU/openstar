@@ -152,7 +152,7 @@ DONE = {
     0x094F,  # WarPartyUseBossToken (Guild:UseBossToken)
     0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
     0x076F,  # GuildRecruitmentSubscribe (GuildLib.RecruitmentSubscribe / RecruitmentUnsubscribe)
-    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs, of a mail's sender and in the PvP kill feed)
+    0x0597,  # CharacterNameLookupRequest (the friend lists' characters, the names in a guild's logs, of a mail's sender and in the PvP kill feed)
     0x0546,  # ICCommJoinChannelRequest (ICCommLib.JoinChannel)
     0x0549,  # ICCommLeaveChannel (the last Game.ICComm of a channel gone, or an unknown channel)
     0x054B,  # ICCommSendMessage (ICComm:SendMessage / SendPrivateMessage)
@@ -193,6 +193,7 @@ DONE = {
     0x03F1,  # GiftPendingItemGroupToAccount
     0x03F2,  # GiftPendingItemGroupToCharacter
     0x0770,  # RedeemCREDD
+    0x0150,  # ResetAttributePoints
     0x0151,  # RespecAmps
     0x015F,  # ScanBotAction
     0x0099,  # CastTableSpell (PlayerPathLib.PathAction, digging for a scavenger clue)
@@ -304,6 +305,12 @@ DONE = {
     0x0529,  # RenameResidence
     0x052B,  # RequestCommunityPlacement
     0x053C,  # SetResidenceEditMode
+    0x0459,  # MapPingRequest
+    0x059C,  # RealmNameLookupRequest
+    0x068E,  # PetSetStance
+    0x0693,  # PlayedTimeRequest
+    0x06E8,  # InitiatePTRCharacterCopyInWorld
+    0x03BF,  # FriendshipGetLocationsRequest
 }
 PARTIAL = {
     0x0000,  # Ping: sent as an in-world keepalive
@@ -311,19 +318,19 @@ PARTIAL = {
     0x012B,  # SetPlayerPreferenceOption: option 1 (GameLib.SetSharedChallengePreference) only
     0x0943,  # ItemUseRequest: from a bag, without the ground reticle and world-target modes
     0x07EA,  # SetInteraction: only {0, 0x65} from GameLib.OnClosedInstanceSettings
-    0x03BF,  # FriendshipGetLocationsRequest: character friends only, no account friends
     0x0525,  # RequestPlugCatalog: the vendor list (kind 0), not a warplot's upkeep (kind 1)
+    0x0959,  # WhoRequest: levels and words, without the keywords before a word
 }
 
 # Topic groups, first match wins: (title, regex on the spec name).
 TOPICS = [
     ("Transport, login and session", r"^(Ping|Pong|NoOp)$|Envelope|^Login|^Session|Realm|^Character(List|Select|Create|Delete|Rename|NameLookup)|^CommitCharacterCustomization|^Logout|KeepAlive|^WorldLoaded$|SteamAuth|^PTR|InitiatePTR"),
     ("Movement and control", r"UnitCommands|^ControlAck$|^ZoneChanged$|^Dash$|Fall|BelowWorld|Knockdown|StunBreakout|Spline|SetWeaponSheathed|^Sprint$|^ClientOptionValue$|^Emote$|^SetInteraction$|^DialogOpened$"),
-    ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
+    ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|AttributePoints|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
     ("Items, inventory, vendors and loot", r"Item|Bank|Vendor|Buyback|Loot|Costume|Salvage|SupplySatchel|ConvertResource|Corpse|EldanForge|Rune|PendingItem|PendingGift|AccountItem|ConfirmPartialUnlock|SummonVanityPet|PetSetFlair"),
     ("Quests, paths, challenges and events", r"Quest|Path|Challenge|Achievement|GalacticArchive|PublicEvent|Explorer|Scientist|Settler|Holdout|ScannerName|Fortunes|RewardTrack|RewardRotation|Cinematic|GenericMapNode|PlayerLevelUp"),
     ("Chat and social", r"Chat|Friendship|Guild|Mail|Who|ICComm|Inspect|P2PTrade|RandomRoll|PlayedTime|Report|Support|Suggestion|Survey|Bug|SetCharacterTitle|SetIgnoreDuel"),
-    ("Groups, matching and instances", r"Group|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
+    ("Groups, matching and instances", r"Group|MapPing|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
     ("Housing", r"Housing|Residence|Decor|Neighbor|Community|Plug|Wallpaper|Holomark|ReturnHome"),
     ("Tradeskills and crafting", r"Tradeskill|Craft"),
     ("Marketplace, store and account", r"Commodity|Auction|Storefront|CREDD|Entitlement|TakeAccountItem"),

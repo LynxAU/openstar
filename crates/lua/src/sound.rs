@@ -30,6 +30,8 @@ pub enum SoundRequest {
     File(String),
     /// The client's own (`FUN_140051af0`): a `SoundContext` ID ([`Units::play_context_sound`]).
     Context(u32),
+    /// A `SoundEvent` ID, played as the UI's sounds are (`DAT_140c63628 + 0x2d8`, a story panel's).
+    Event(u32),
     /// A spoken line, a `SoundEvent` ID. It waits for the ones before it (`FUN_140712c00`).
     Voice { speaker: Speaker, event: u32 },
     /// The tutorial manager's one sound channel (`+0x60`, `crate::tutorial`): the `SoundEvent` to play on it, `None`

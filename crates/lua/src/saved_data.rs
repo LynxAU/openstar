@@ -219,7 +219,7 @@ pub fn format_number(n: f64) -> String {
 /// XML attribute escaping. The real files show `&quot;` and `&apos;`. **PROVISIONAL**: line breaks and tabs are
 /// written as character references so they survive attribute-value normalisation; the client's writer
 /// (`FUN_1401a7f50`) was not traced for them.
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {

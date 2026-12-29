@@ -1141,6 +1141,35 @@ impl Message for RepairItemCompleted {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0150 ResetAttributePoints (C2S).
+///
+/// Spec: `spec/protocol/0x0150-ResetAttributePoints.md` (status derived).
+///
+/// Client functions: write `FUN_140001ba0`; sender `FUN_1406fed20`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResetAttributePoints {
+}
+
+impl Wire for ResetAttributePoints {
+    const MIN_BITS: usize = 0;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        let _ = w;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let _ = r;
+        Ok(Self {  })
+    }
+}
+
+impl Message for ResetAttributePoints {
+    const OPCODE: u16 = 0x0150;
+    const NAME: &'static str = "ResetAttributePoints";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0153 ResetSingleInstance (C2S).
 ///
 /// Spec: `spec/protocol/0x0153-ResetSingleInstance.md` (status derived).
@@ -5088,6 +5117,98 @@ impl Message for GroupRequestResult {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0459 MapPingRequest (C2S).
+///
+/// Spec: `spec/protocol/0x0459-MapPingRequest.md` (status derived).
+///
+/// Client functions: write `FUN_140084f80`; sender `FUN_1406bfa00`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MapPingRequest {
+    /// the player's own `(realm_id, character_id)` (`+0x00..+0x0f`, copied from `unit + 0x1a0` / `+0x1a8`)
+    pub character: ItemCharacterIdentity,
+    /// world X of the point under the mouse (`+0x10`)
+    /// Wire: 32 bits.
+    pub pos_x: f32,
+    /// the map's own height, the player's (`+0x14`, `window + 0x764`)
+    /// Wire: 32 bits.
+    pub pos_y: f32,
+    /// world Z of the point under the mouse (`+0x18`)
+    /// Wire: 32 bits.
+    pub pos_z: f32,
+}
+
+impl Wire for MapPingRequest {
+    const MIN_BITS: usize = <ItemCharacterIdentity as Wire>::MIN_BITS + 32 + 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        self.character.encode(w)?;
+        w.write_f32(self.pos_x);
+        w.write_f32(self.pos_y);
+        w.write_f32(self.pos_z);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_character = ItemCharacterIdentity::decode(r)?;
+        let f_pos_x = r.read_f32()?;
+        let f_pos_y = r.read_f32()?;
+        let f_pos_z = r.read_f32()?;
+        Ok(Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z })
+    }
+}
+
+impl Message for MapPingRequest {
+    const OPCODE: u16 = 0x0459;
+    const NAME: &'static str = "MapPingRequest";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x045A ZoneMapPing (S2C).
+///
+/// Spec: `spec/protocol/0x045A-ZoneMapPing.md` (status derived).
+///
+/// Client functions: read `FUN_140085060`; handler `inline in FUN_1403ec6a0 (world dispatcher case 0x1403f07a3)`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ZoneMapPing {
+    /// who pinged, `(realm_id, character_id)` (`+0x00..+0x0f`), looked up among the units the client has (`FUN_1403d9500`)
+    pub character: ItemCharacterIdentity,
+    /// world X (`+0x10`)
+    /// Wire: 32 bits.
+    pub pos_x: f32,
+    /// world Y (`+0x14`)
+    /// Wire: 32 bits.
+    pub pos_y: f32,
+    /// world Z (`+0x18`)
+    /// Wire: 32 bits.
+    pub pos_z: f32,
+}
+
+impl Wire for ZoneMapPing {
+    const MIN_BITS: usize = <ItemCharacterIdentity as Wire>::MIN_BITS + 32 + 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        self.character.encode(w)?;
+        w.write_f32(self.pos_x);
+        w.write_f32(self.pos_y);
+        w.write_f32(self.pos_z);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_character = ItemCharacterIdentity::decode(r)?;
+        let f_pos_x = r.read_f32()?;
+        let f_pos_y = r.read_f32()?;
+        let f_pos_z = r.read_f32()?;
+        Ok(Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z })
+    }
+}
+
+impl Message for ZoneMapPing {
+    const OPCODE: u16 = 0x045A;
+    const NAME: &'static str = "ZoneMapPing";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
 /// 0x045C GroupSetMemberOrder (C2S).
 ///
 /// Spec: `spec/protocol/0x045C-GroupSetMemberOrder.md` (status derived).
@@ -8081,6 +8202,75 @@ impl Wire for PvpLeaderboardData {
 impl Message for PvpLeaderboardData {
     const OPCODE: u16 = 0x057A;
     const NAME: &'static str = "PvpLeaderboardData";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
+/// 0x059C RealmNameLookupRequest (C2S).
+///
+/// Spec: `spec/protocol/0x059C-RealmNameLookupRequest.md` (status derived).
+///
+/// Client functions: write `FUN_14007a610`; sender `FUN_1403f87b0, FUN_1403f8940`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RealmNameLookupRequest {
+    /// the realm asked for (`+0x00`; `FUN_140661f00` passes `unit + 0x1a0`, the character identity's realm)
+    /// Wire: 14 bits.
+    pub realm_id: u16,
+}
+
+impl Wire for RealmNameLookupRequest {
+    const MIN_BITS: usize = 14;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.realm_id as u64, 14, "RealmNameLookupRequest.realm_id")?;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_realm_id = r.read_bits(14)? as u16;
+        Ok(Self { realm_id: f_realm_id })
+    }
+}
+
+impl Message for RealmNameLookupRequest {
+    const OPCODE: u16 = 0x059C;
+    const NAME: &'static str = "RealmNameLookupRequest";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x059D RealmNameLookupResponse (S2C).
+///
+/// Spec: `spec/protocol/0x059D-RealmNameLookupResponse.md` (status derived).
+///
+/// Client functions: read `FUN_14007a6c0`; handler `FUN_1403f3e60`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RealmNameLookupResponse {
+    /// the realm asked for (`+0x00`) `[inferred]`
+    /// Wire: 14 bits.
+    pub realm_id: u16,
+    /// its name (`+0x08`) `[inferred]`
+    /// Wire: a wide string.
+    pub realm_name: WString,
+}
+
+impl Wire for RealmNameLookupResponse {
+    const MIN_BITS: usize = 14 + 8;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.write_uint(self.realm_id as u64, 14, "RealmNameLookupResponse.realm_id")?;
+        w.write_wstring(&self.realm_name, "RealmNameLookupResponse.realm_name")?;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_realm_id = r.read_bits(14)? as u16;
+        let f_realm_name = r.read_wstring("RealmNameLookupResponse.realm_name")?;
+        Ok(Self { realm_id: f_realm_id, realm_name: f_realm_name })
+    }
+}
+
+impl Message for RealmNameLookupResponse {
+    const OPCODE: u16 = 0x059D;
+    const NAME: &'static str = "RealmNameLookupResponse";
     const DIRECTION: Direction = Direction::S2c;
 }
 
@@ -11119,22 +11309,22 @@ impl Message for WorldSessionResetTrigger {
 /// Client functions: read `FUN_14007ab50`; handler `FUN_1403f4200 (world dispatcher case 0x1403f0bb9)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapTrackedUnitDisable {
-    /// world unit ID to stop tracking (`+0x00`, erased from `world + 0x7f30` and passed to `MapTrackedUnitDisable`)
+    /// `TrackingSlot.tbl` row ID to stop tracking (`+0x00`, erased from `world + 0x7f30` and passed to `MapTrackedUnitDisable`)
     /// Wire: 32 bits.
-    pub unit_id: u32,
+    pub tracking_slot_id: u32,
 }
 
 impl Wire for MapTrackedUnitDisable {
     const MIN_BITS: usize = 32;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.put(self.unit_id as u64, 32);
+        w.put(self.tracking_slot_id as u64, 32);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_unit_id = r.read_bits(32)? as u32;
-        Ok(Self { unit_id: f_unit_id })
+        let f_tracking_slot_id = r.read_bits(32)? as u32;
+        Ok(Self { tracking_slot_id: f_tracking_slot_id })
     }
 }
 
@@ -11151,9 +11341,9 @@ impl Message for MapTrackedUnitDisable {
 /// Client functions: read `FUN_1400a6c10`; handler `FUN_1403f4170 (world dispatcher case 0x1403f0ba7)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapTrackedUnitUpdate {
-    /// tracked world unit ID (`+0x00`, key in `world + 0x7f30`)
+    /// `TrackingSlot.tbl` row ID (`+0x00`, key in `world + 0x7f30`), which supplies `label` and `iconPath` in `GetMapTrackedUnitData` (`FUN_140511c80`)
     /// Wire: 32 bits.
-    pub unit_id: u32,
+    pub tracking_slot_id: u32,
     /// world X coordinate (`+0x04`, `FUN_14006c1c0`)
     /// Wire: 32 bits.
     pub pos_x: f32,
@@ -11163,30 +11353,30 @@ pub struct MapTrackedUnitUpdate {
     /// world Z coordinate (`+0x0c`, `FUN_14006c1c0`)
     /// Wire: 32 bits.
     pub pos_z: f32,
-    /// `TrackingSlot.tbl` row ID (`+0x10`, `maxid = 12`; supplies `label` and `iconPath` in `FUN_140511c80`)
+    /// `World.tbl` row ID (`+0x10`), the value `world + 0x7f30` keeps for the slot `[inferred]`
     /// Wire: 15 bits.
-    pub tracking_slot_id: u16,
+    pub world_id: u16,
 }
 
 impl Wire for MapTrackedUnitUpdate {
     const MIN_BITS: usize = 32 + 32 + 32 + 32 + 15;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.put(self.unit_id as u64, 32);
+        w.put(self.tracking_slot_id as u64, 32);
         w.write_f32(self.pos_x);
         w.write_f32(self.pos_y);
         w.write_f32(self.pos_z);
-        w.write_uint(self.tracking_slot_id as u64, 15, "MapTrackedUnitUpdate.tracking_slot_id")?;
+        w.write_uint(self.world_id as u64, 15, "MapTrackedUnitUpdate.world_id")?;
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_unit_id = r.read_bits(32)? as u32;
+        let f_tracking_slot_id = r.read_bits(32)? as u32;
         let f_pos_x = r.read_f32()?;
         let f_pos_y = r.read_f32()?;
         let f_pos_z = r.read_f32()?;
-        let f_tracking_slot_id = r.read_bits(15)? as u16;
-        Ok(Self { unit_id: f_unit_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, tracking_slot_id: f_tracking_slot_id })
+        let f_world_id = r.read_bits(15)? as u16;
+        Ok(Self { tracking_slot_id: f_tracking_slot_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, world_id: f_world_id })
     }
 }
 
@@ -12175,36 +12365,36 @@ impl Message for WhoResponse {
 /// Client functions: read `FUN_1400a4f60`; handler `FUN_1404b4400 (world dispatcher case 0x1403f0b98)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ZoneMapUpdateHexGroup {
-    /// 14-bit key in `DAT_140c659e8 + 0x08` (`+0x00`)
+    /// `MapZoneHexGroup.tbl` ID (`+0x00`, key in `DAT_140c659e8 + 0x08`; `maxid = 1712`; `HexGroups:GetId`) ``
     /// Wire: 14 bits.
-    pub overlay_id: u16,
-    /// `MapZoneHexGroup.tbl` ID (`+0x04`, `maxid = 1712`)
+    pub hex_group_id: u16,
+    /// `LocalizedText.tbl` ID of the area's tooltip (`+0x04`; `HexGroups:GetTooltip`) `[inferred]`
     /// Wire: 21 bits.
-    pub hex_group_id: u32,
-    /// 32-bit display attribute stored at `entry + 0x08` (`+0x08`)
+    pub tooltip_text_id: u32,
+    /// the area's colour, stored at `entry + 0x08` (`+0x08`; `HexGroups:GetColor`): `0` red, `1` blue, `2` grey, `3` teal, else the client's default `[inferred]`
     /// Wire: 32 bits.
-    pub style_or_color: u32,
-    /// `1` = insert/replace entry in `DAT_140c659e8`; `0` = remove existing entry (`+0x0c`)
-    pub active: bool,
+    pub color: u32,
+    /// `1` = insert/replace entry in `DAT_140c659e8`; `0` = remove existing entry (`+0x0c`; `HexGroups:IsVisible`)
+    pub visible: bool,
 }
 
 impl Wire for ZoneMapUpdateHexGroup {
     const MIN_BITS: usize = 14 + 21 + 32 + 1;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.write_uint(self.overlay_id as u64, 14, "ZoneMapUpdateHexGroup.overlay_id")?;
-        w.write_uint(self.hex_group_id as u64, 21, "ZoneMapUpdateHexGroup.hex_group_id")?;
-        w.put(self.style_or_color as u64, 32);
-        w.write_bool(self.active);
+        w.write_uint(self.hex_group_id as u64, 14, "ZoneMapUpdateHexGroup.hex_group_id")?;
+        w.write_uint(self.tooltip_text_id as u64, 21, "ZoneMapUpdateHexGroup.tooltip_text_id")?;
+        w.put(self.color as u64, 32);
+        w.write_bool(self.visible);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_overlay_id = r.read_bits(14)? as u16;
-        let f_hex_group_id = r.read_bits(21)? as u32;
-        let f_style_or_color = r.read_bits(32)? as u32;
-        let f_active = r.read_bool()?;
-        Ok(Self { overlay_id: f_overlay_id, hex_group_id: f_hex_group_id, style_or_color: f_style_or_color, active: f_active })
+        let f_hex_group_id = r.read_bits(14)? as u16;
+        let f_tooltip_text_id = r.read_bits(21)? as u32;
+        let f_color = r.read_bits(32)? as u32;
+        let f_visible = r.read_bool()?;
+        Ok(Self { hex_group_id: f_hex_group_id, tooltip_text_id: f_tooltip_text_id, color: f_color, visible: f_visible })
     }
 }
 

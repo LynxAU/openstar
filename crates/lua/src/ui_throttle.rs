@@ -15,6 +15,8 @@ use crate::unit::Units;
 pub(crate) enum Throttled {
     /// `+0xe88`.
     UpdateInventory,
+    /// `+0xf10`.
+    HazardUpdated,
     /// `+0x1020`.
     PlayerCurrencyChanged,
     /// `+0x10a8`.
@@ -39,6 +41,7 @@ impl Throttled {
     fn name(self) -> &'static str {
         match self {
             Throttled::UpdateInventory => "UpdateInventory",
+            Throttled::HazardUpdated => "HazardUpdated",
             Throttled::PlayerCurrencyChanged => "PlayerCurrencyChanged",
             Throttled::AccountCurrencyChanged => "AccountCurrencyChanged",
             Throttled::MoneyTradeLimitChanged => "MoneyTradeLimitChanged",
@@ -54,7 +57,8 @@ impl Throttled {
     /// The timer's `+0x10`.
     fn interval_ms(self) -> u32 {
         match self {
-            Throttled::PlayerCurrencyChanged
+            Throttled::HazardUpdated
+            | Throttled::PlayerCurrencyChanged
             | Throttled::MoneyTradeLimitChanged
             | Throttled::PersonaUpdateCharacterStats => 50,
             Throttled::UpdateInventory

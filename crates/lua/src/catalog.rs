@@ -99,7 +99,9 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.Episode": crate::quest_log::LuaEpisode,
         "Game.GalacticArchiveArticle": crate::galactic_archive::LuaArchiveArticle,
         "Game.GalacticArchiveEntry": crate::galactic_archive::LuaArchiveEntry,
+        "Game.GenericMapNode": crate::map_overlay::LuaGenericMapNode,
         "Game.Guild": crate::guild::LuaGuild,
+        "Game.HexGroups": crate::map_overlay::LuaHexGroup,
         "Game.HousingPlot": crate::residence::LuaPlot,
         "Game.IncidentReport": crate::incident_report::LuaIncidentReport,
         "Game.ItemAuction": crate::item_auction::LuaItemAuction,
@@ -331,10 +333,11 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "HousingPlot" => Some(|ud: &AnyUserData| ud.is::<crate::residence::LuaPlot>()),
         "Residence" => Some(|ud: &AnyUserData| ud.is::<crate::residence::LuaResidence>()),
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
+        "GenericMapNode" => Some(|ud: &AnyUserData| ud.is::<crate::map_overlay::LuaGenericMapNode>()),
+        "HexGroups" => Some(|ud: &AnyUserData| ud.is::<crate::map_overlay::LuaHexGroup>()),
         "Achievement" => Some(|ud: &AnyUserData| ud.is::<crate::achievement::Achievement>()),
         "Contract" => Some(|ud: &AnyUserData| ud.is::<crate::contracts::LuaContract>()),
-        "ApolloCursor"
-        | "GenericMapNode" | "HexGroups" | "ICComm" => None,
+        "ApolloCursor" | "ICComm" => None,
         _ => return None,
     })
 }

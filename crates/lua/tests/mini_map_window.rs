@@ -148,3 +148,26 @@ fn objects_lie_where_they_are_or_on_the_edge() {
     s.eval("M:RemoveAllObjects()");
     assert!(s.view().unwrap().marks.is_empty());
 }
+
+#[test]
+fn the_right_button_pings_the_place_under_it() {
+    let stage = Stage::new(true);
+    let me = openstar_lua::UnitState { character: Some((9, 77)), ..Default::default() };
+    stage.units.insert(7, me);
+    stage.view();
+    stage.rt.eval("t", "P = {} function P:OnPing(id, pos) self.id, self.x, self.y, self.z = id, pos.x, pos.y, pos.z end \
+         Apollo.RegisterEventHandler('ZoneMapPing', 'OnPing', P)").unwrap();
+    {
+        let mut t = stage.tree.borrow_mut();
+        t.mouse_move(110.0, 80.0);
+        t.mouse_button(openstar_lua::openstar_ui::MouseButton::Right, true);
+        t.mouse_button(openstar_lua::openstar_ui::MouseButton::Right, false);
+    }
+    stage.rt.dispatch_ui_events();
+    stage.rt.fire_unit_events();
+    // At zoom 0 a pixel is a world unit.
+    assert_eq!(stage.eval("return P.id, P.x, P.y, P.z"), "MultiValue([Integer(7), Integer(1010), Integer(50), Integer(-2020)])");
+    let sent = stage.units.drain_requests();
+    assert!(matches!(&sent[..], [openstar_lua::ClientRequest::MapPing(m)]
+        if (m.character.realm_id, m.character.character_id, m.pos_x, m.pos_y, m.pos_z) == (9, 77, 1010.0, 50.0, -2020.0)));
+}

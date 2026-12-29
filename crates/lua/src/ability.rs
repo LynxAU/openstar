@@ -80,6 +80,8 @@ pub(crate) struct Abilities {
     amp_bonus: i16,
     /// `world + 0x6E70 + spec * 0x10`: the committed AMPs (`EldanAugmentation` ids) per spec, from 0x01A3 AmpList.
     amps: [Vec<u16>; SPECS],
+    /// `world + 0x6EC0`: a spec's `CodeEnumLimitedActionSetResult` from the last 0x0152 AmpRespecResult.
+    pub(crate) amp_resets: BTreeMap<u8, u8>,
     /// `world + 0x6EB0` / `+0x6EB8`: the staged (uncommitted) AMPs of the current spec, from
     /// `AbilityBook.UpdateEldanAugmentationSpec`.
     pending_amps: Vec<u16>,
@@ -274,9 +276,10 @@ impl Units {
                 self.fire("CharacterEldanAugmentationsUpdated", Vec::new());
             }
             AnyMessage::AmpList(_) => {}
-            // FUN_1403d1ce0: empties the listed specs; 0x01A3 brings what is left. PROVISIONAL: the results are not
-            // kept (`world + 0x6ec0`, `AbilityBook.GetEldanAugmentationResetData`).
+            // FUN_1403d1ce0: empties the listed specs; 0x01A3 brings what is left. The results are kept for
+            // `AbilityBook.GetEldanAugmentationResetData` (`world + 0x6ec0`). **PROVISIONAL**: only the last message's.
             AnyMessage::AmpRespecResult(m) => {
+                a.amp_resets = m.spec_indexes.iter().copied().zip(m.results.iter().copied()).collect();
                 for &spec in &m.spec_indexes {
                     if let Some(list) = a.amps.get_mut(usize::from(spec)) {
                         list.clear();

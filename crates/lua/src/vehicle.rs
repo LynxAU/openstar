@@ -298,6 +298,12 @@ pub(crate) fn add_vehicle_methods<M: mlua::UserDataMethods<crate::unit::LuaUnit>
     });
 }
 
+/// `IsInVehicle()` (`FUN_14050c260`): whether the player rides something (`unit + 0xc0`) that is a vehicle by its vtable
+/// `+0x20`. **PROVISIONAL**: that is taken as true of the kinds `GetPlayerGenericVehicleUnit` gives.
+pub(crate) fn in_vehicle(u: &Units) -> bool {
+    u.player_ridden(&[KIND_VEHICLE, KIND_MOUNT, KIND_TAXI]).is_some()
+}
+
 /// Adds `GetPlayerTaxiUnit`, `GetPlayerMountUnit`, `GetPlayerVehicleUnit` and `GetPlayerGenericVehicleUnit` to
 /// `GameLib` (`spec/protocol/_VEHICLES.md` §1.1): the unit the player rides when its kind is 9 (`FUN_1406f7190` ->
 /// `FUN_14039def0`), 7 (`FUN_1406f7140` -> `FUN_14039de90`), 3 (`FUN_1406f71e0` -> `FUN_14039df50`) or any of them

@@ -755,6 +755,46 @@ pub(crate) fn equip_slot(lua: &Lua, u: &Units, item: &ItemInstance, def: &ItemDe
     Some((EQUIPPED_LOCATION, slot))
 }
 
+/// `GameLib.EquipBagItem(nSlot)` and, only to ask, `CanEquipBagItem(nSlot)` (`FUN_140705d10` -> `FUN_140399de0`): the item in
+/// the inventory's slot goes where it fits; the answer is a `CodeEnumEquipItemResult`, `Invalid` for an empty slot too. The
+/// client tells the global cooldown (`CodeEnumCastResult` 0xe), a level too low (0x1a) and the wrong class (0x13f) and race
+/// (0x13e) apart. **PROVISIONAL**: that these are [`use_error`]'s, as `FUN_140399de0` itself is not read; nothing here gives
+/// `Cooldown`.
+pub(crate) fn equip_bag_item(lua: &Lua, slot: u32, only_ask: bool) -> i64 {
+    const OK: i64 = 0;
+    const LEVEL_TOO_LOW: i64 = 2;
+    const WRONG_CLASS: i64 = 3;
+    const WRONG_RACE: i64 = 4;
+    const INVALID: i64 = 5;
+    let Some(u) = units(lua).filter(|_| slot < active_slots(lua, INVENTORY_LOCATION)) else { return INVALID };
+    let Some(item) = u.item_at(INVENTORY_LOCATION, slot) else { return INVALID };
+    let d = data(lua);
+    let Some(def) = d.items.get(&item.item_id).filter(|def| def.is_equippable()) else { return INVALID };
+    match use_error(&u, &d, def) {
+        0 => {}
+        0x27 => return WRONG_RACE,
+        0x28 => return WRONG_CLASS,
+        0x2a => return LEVEL_TOO_LOW,
+        _ => return INVALID,
+    }
+    let Some(to) = equip_slot(lua, &u, &item, def) else { return INVALID };
+    let goes = if only_ask {
+        move_error(lua, &u, &d, &item, u.item_at(to.0, to.1).as_ref(), to) == 0
+    } else {
+        move_item(lua, &u, (INVENTORY_LOCATION, slot), to, false)
+    };
+    if goes { OK } else { INVALID }
+}
+
+/// The spell of the gadget worn (equipped slot 11, `FUN_1403ca1d0`), as the player casts it.
+pub(crate) fn gadget_spell(lua: &Lua) -> Option<u32> {
+    const GADGET_SLOT: u32 = 11;
+    let u = units(lua)?;
+    let item = u.item_at(EQUIPPED_LOCATION, GADGET_SLOT)?;
+    let d = data(lua);
+    use_spell(&u, &d, d.items.get(&item.item_id)?)
+}
+
 /// The `EquipItem` confirm button's click (`FUN_140516320`): the item goes where the button was told, or where it
 /// fits, without asking again.
 pub(crate) fn equip_confirmed(lua: &Lua, item: i64, destination: i64) {
@@ -831,6 +871,11 @@ fn use_item(lua: &Lua, u: &Units, item: &ItemInstance) -> bool {
     }
     let player = u.player().unwrap_or(0);
     if def.prerequisite != 0 && u.check_prerequisite(player, def.prerequisite) == Some(false) {
+        // Without a failure text the client says it with a `SpellCastFailed`, which is not built.
+        let text = u.prerequisite_failure_text(def.prerequisite);
+        if !text.is_empty() {
+            u.fire("PrereqFailureMessage", vec![EventArg::Str(text.to_string())]);
+        }
         return false;
     }
     if let Some(spell) = use_spell(u, &d, def) {

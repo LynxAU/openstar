@@ -8,13 +8,13 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 279 implemented, 7 partial, 100 to do (of 386 client → server opcodes; 343 have a spec file).
+**Coverage:** 286 implemented, 7 partial, 93 to do (of 386 client → server opcodes; 346 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
 ---
 
-## Transport, login and session  (17/27 done)
+## Transport, login and session  (19/28 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -36,8 +36,9 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x058F` | SessionAuth | `C2S` | `derived` | [`0x058F-SessionAuth.md`](../spec/protocol/0x058F-SessionAuth.md) |
 | [x] | `0x0592` | LoginRequest | `C2S` | `derived` | [`0x0592-LoginRequest.md`](../spec/protocol/0x0592-LoginRequest.md) |
 | [x] | `0x0597` | CharacterNameLookupRequest | `C2S` | `derived` | [`0x0597-CharacterNameLookupRequest.md`](../spec/protocol/0x0597-CharacterNameLookupRequest.md) |
+| [x] | `0x059C` | RealmNameLookupRequest | `C2S` | `derived` | [`0x059C-RealmNameLookupRequest.md`](../spec/protocol/0x059C-RealmNameLookupRequest.md) |
 | [ ] | `0x06E7` | PTRCharacterCopy | `C2S` | `verified` | [`0x06E7-PTRCharacterCopy.md`](../spec/protocol/0x06E7-PTRCharacterCopy.md) |
-| [ ] | `0x06E8` | InitiatePTRCharacterCopyInWorld | `C2S` | `derived` | [`0x06E8-InitiatePTRCharacterCopyInWorld.md`](../spec/protocol/0x06E8-InitiatePTRCharacterCopyInWorld.md) |
+| [x] | `0x06E8` | InitiatePTRCharacterCopyInWorld | `C2S` | `derived` | [`0x06E8-InitiatePTRCharacterCopyInWorld.md`](../spec/protocol/0x06E8-InitiatePTRCharacterCopyInWorld.md) |
 | [x] | `0x0786` | CharacterRename | `C2S` | `verified` | [`0x0786-CharacterRename.md`](../spec/protocol/0x0786-CharacterRename.md) |
 | [x] | `0x07A4` | RealmListRefreshRequest | `C2S` | `derived` | [`0x07A4-RealmListRefreshRequest.md`](../spec/protocol/0x07A4-RealmListRefreshRequest.md) |
 | [x] | `0x07DD` | CharacterSelect | `C2S` | `verified` | [`0x07DD-CharacterSelect.md`](../spec/protocol/0x07DD-CharacterSelect.md) |
@@ -66,7 +67,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x071E` | CinematicCameraSplineReport | `C2S` | `derived` | [`0x071E-CinematicCameraSplineReport.md`](../spec/protocol/0x071E-CinematicCameraSplineReport.md) |
 | [x] | `0x07EA` | SetInteraction | `C2S` | `verified` | [`0x07EA-SetInteraction.md`](../spec/protocol/0x07EA-SetInteraction.md) |
 
-## Combat, spells and abilities  (31/38 done)
+## Combat, spells and abilities  (32/39 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -87,6 +88,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x00E9` | DuelDecline | `C2S` | `derived` | [`0x00E9-DuelDecline.md`](../spec/protocol/0x00E9-DuelDecline.md) |
 | [x] | `0x00EA` | DuelForfeit | `C2S` | `derived` | [`0x00EA-DuelForfeit.md`](../spec/protocol/0x00EA-DuelForfeit.md) |
 | [x] | `0x00EC` | DuelInitiate | `C2S` | `derived` | [`0x00EC-DuelInitiate.md`](../spec/protocol/0x00EC-DuelInitiate.md) |
+| [x] | `0x0150` | ResetAttributePoints | `C2S` | `derived` | [`0x0150-ResetAttributePoints.md`](../spec/protocol/0x0150-ResetAttributePoints.md) |
 | [x] | `0x0151` | RespecAmps | `C2S` | `derived` | [`0x0151-RespecAmps.md`](../spec/protocol/0x0151-RespecAmps.md) |
 | [x] | `0x015A` | ResurrectRequest | `C2S` | `verified` | [`0x015A-ResurrectRequest.md`](../spec/protocol/0x015A-ResurrectRequest.md) |
 | [ ] | `0x016A` | ActionBarShortcutSet | `C2S` | `verified` | [`0x016A-ActionBarShortcutSet.md`](../spec/protocol/0x016A-ActionBarShortcutSet.md) |
@@ -208,7 +210,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
-## Chat and social  (57/68 done)
+## Chat and social  (59/68 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -255,7 +257,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x03B7` | FriendshipSetAutoResponseMessages | `C2S` | `derived` | [`0x03B7-FriendshipSetAutoResponseMessages.md`](../spec/protocol/0x03B7-FriendshipSetAutoResponseMessages.md) |
 | [x] | `0x03BC` | FriendshipInviteRespond | `C2S` | `derived` | [`0x03BC-FriendshipInviteRespond.md`](../spec/protocol/0x03BC-FriendshipInviteRespond.md) |
 | [x] | `0x03BD` | FriendshipInvitesMarkSeen | `C2S` | `derived` | [`0x03BD-FriendshipInvitesMarkSeen.md`](../spec/protocol/0x03BD-FriendshipInvitesMarkSeen.md) |
-| [~] | `0x03BF` | FriendshipGetLocationsRequest | `C2S` | `derived` | [`0x03BF-FriendshipGetLocationsRequest.md`](../spec/protocol/0x03BF-FriendshipGetLocationsRequest.md) |
+| [x] | `0x03BF` | FriendshipGetLocationsRequest | `C2S` | `derived` | [`0x03BF-FriendshipGetLocationsRequest.md`](../spec/protocol/0x03BF-FriendshipGetLocationsRequest.md) |
 | [x] | `0x03C1` | FriendshipRemoveByIdentity | `C2S` | `derived` | [`0x03C1-FriendshipRemoveByIdentity.md`](../spec/protocol/0x03C1-FriendshipRemoveByIdentity.md) |
 | [ ] | `0x03C2` | FriendshipRemoveByName | `C2S` | `derived` | [`0x03C2-FriendshipRemoveByName.md`](../spec/protocol/0x03C2-FriendshipRemoveByName.md) |
 | [x] | `0x03C7` | FriendshipSetNoteByIdentity | `C2S` | `derived` | [`0x03C7-FriendshipSetNoteByIdentity.md`](../spec/protocol/0x03C7-FriendshipSetNoteByIdentity.md) |
@@ -270,7 +272,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0549` | ICCommLeaveChannel | `C2S` | `derived` | [`0x0549-ICCommLeaveChannel.md`](../spec/protocol/0x0549-ICCommLeaveChannel.md) |
 | [x] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
 | [ ] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
-| [ ] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
+| [x] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
 | [ ] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
 | [x] | `0x06D1` | SubmitSupportTicket | `C2S` | `derived` | [`0x06D1-SubmitSupportTicket.md`](../spec/protocol/0x06D1-SubmitSupportTicket.md) |
 | [ ] | `0x071B` | RandomRollRequest | `C2S` | `derived` | [`0x071B-RandomRollRequest.md`](../spec/protocol/0x071B-RandomRollRequest.md) |
@@ -279,9 +281,9 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0830` | ReportBug | `C2S` | `derived` | [`0x0830-ReportBug.md`](../spec/protocol/0x0830-ReportBug.md) |
 | [x] | `0x0831` | SupportStuck | `C2S` | `verified` | [`0x0831-SupportStuck.md`](../spec/protocol/0x0831-SupportStuck.md) |
 | [ ] | `0x0833` | SubmitSuggestion | `C2S` | `derived` | [`0x0833-SubmitSuggestion.md`](../spec/protocol/0x0833-SubmitSuggestion.md) |
-| [ ] | `0x0959` | WhoRequest | `C2S` | `derived` | [`0x0959-WhoRequest.md`](../spec/protocol/0x0959-WhoRequest.md) |
+| [~] | `0x0959` | WhoRequest | `C2S` | `derived` | [`0x0959-WhoRequest.md`](../spec/protocol/0x0959-WhoRequest.md) |
 
-## Groups, matching and instances  (40/41 done)
+## Groups, matching and instances  (41/42 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -303,6 +305,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0446` | GroupPromote | `C2S` | `derived` | [`0x0446-GroupPromote.md`](../spec/protocol/0x0446-GroupPromote.md) |
 | [x] | `0x044A` | GroupReadyCheckStart | `C2S` | `derived` | [`0x044A-GroupReadyCheckStart.md`](../spec/protocol/0x044A-GroupReadyCheckStart.md) |
 | [x] | `0x0453` | GroupRequestResponse | `C2S` | `derived` | [`0x0453-GroupRequestResponse.md`](../spec/protocol/0x0453-GroupRequestResponse.md) |
+| [x] | `0x0459` | MapPingRequest | `C2S` | `derived` | [`0x0459-MapPingRequest.md`](../spec/protocol/0x0459-MapPingRequest.md) |
 | [x] | `0x045C` | GroupSetMemberOrder | `C2S` | `derived` | [`0x045C-GroupSetMemberOrder.md`](../spec/protocol/0x045C-GroupSetMemberOrder.md) |
 | [x] | `0x0463` | GroupSwapMemberOrder | `C2S` | `derived` | [`0x0463-GroupSwapMemberOrder.md`](../spec/protocol/0x0463-GroupSwapMemberOrder.md) |
 | [x] | `0x057C` | LeavePendingRemovalInstance | `C2S` | `verified` | [`0x057C-LeavePendingRemovalInstance.md`](../spec/protocol/0x057C-LeavePendingRemovalInstance.md) |
@@ -395,7 +398,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x082D` | StorefrontCatalogRequest | `C2S` | `derived` | [`0x082D-StorefrontCatalogRequest.md`](../spec/protocol/0x082D-StorefrontCatalogRequest.md) |
 | [x] | `0x082E` | StorefrontHistoryRequest | `C2S` | `derived` | [`0x082E-StorefrontHistoryRequest.md`](../spec/protocol/0x082E-StorefrontHistoryRequest.md) |
 
-## Mounts, taxis, vehicles and pets  (3/5 done)
+## Mounts, taxis, vehicles and pets  (4/5 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -403,7 +406,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0141` | RapidTransportRequest | `C2S` | `derived` | [`0x0141-RapidTransportRequest.md`](../spec/protocol/0x0141-RapidTransportRequest.md) |
 | [x] | `0x01AF` | VehicleDisembarkRequest | `C2S` | `verified` | [`0x01AF-VehicleDisembarkRequest.md`](../spec/protocol/0x01AF-VehicleDisembarkRequest.md) |
 | [x] | `0x01B0` | VehicleBoardRequest | `C2S` | `verified` | [`0x01B0-VehicleBoardRequest.md`](../spec/protocol/0x01B0-VehicleBoardRequest.md) |
-| [ ] | `0x068E` | PetSetStance | `C2S` | `derived` | [`0x068E-PetSetStance.md`](../spec/protocol/0x068E-PetSetStance.md) |
+| [x] | `0x068E` | PetSetStance | `C2S` | `derived` | [`0x068E-PetSetStance.md`](../spec/protocol/0x068E-PetSetStance.md) |
 
 ## Client options, telemetry and debug  (4/10 done)
 
@@ -420,7 +423,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0570` | KeyBindingSetRequest | `C2S` | `derived` | [`0x0570-KeyBindingSetRequest.md`](../spec/protocol/0x0570-KeyBindingSetRequest.md) |
 | [x] | `0x0571` | SetCurrentInputKeySet | `C2S` | `derived` | [`0x0571-SetCurrentInputKeySet.md`](../spec/protocol/0x0571-SetCurrentInputKeySet.md) |
 
-## Not yet specified  (2/40 done)
+## Not yet specified  (2/37 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -434,7 +437,6 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x011B` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x011D` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x012D` | - | `C2S` | `unreversed` | - |
-| [ ] | `0x0150` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x017C` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x01B6` | - | `BOTH` | `unreversed` | [`_STRUCTS.md`](../spec/protocol/_STRUCTS.md) |
 | [ ] | `0x01B8` | - | `BOTH` | `unreversed` | [`_STRUCTS.md`](../spec/protocol/_STRUCTS.md) |
@@ -444,12 +446,10 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x038F` | - | `BOTH` | `unreversed` | - |
 | [ ] | `0x03E8` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x03F0` | - | `C2S` | `unreversed` | - |
-| [ ] | `0x0459` | - | `C2S` | `unreversed` | [`_GROUPS.md`](../spec/protocol/_GROUPS.md) |
 | [ ] | `0x0460` | - | `C2S` | `unreversed` | [`_GROUPS.md`](../spec/protocol/_GROUPS.md) |
 | [ ] | `0x0550` | - | `BOTH` | `unreversed` | - |
 | [ ] | `0x056E` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x057B` | - | `C2S` | `unreversed` | - |
-| [ ] | `0x059C` | - | `C2S` | `unreversed` | [`_WORLD-ENTRY.md`](../spec/protocol/_WORLD-ENTRY.md) |
 | [ ] | `0x062A` | - | `BOTH` | `unreversed` | - |
 | [ ] | `0x063E` | - | `BOTH` | `unreversed` | - |
 | [ ] | `0x0701` | - | `C2S` | `unreversed` | - |

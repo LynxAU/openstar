@@ -384,6 +384,7 @@ impl WindowTree {
                 .is_some_and(|(w, t)| w == target && self.time - t < DOUBLE_CLICK);
             self.last_click = Some((target, self.time));
             self.press_passed = (Vec::new(), button as u8, double);
+            self.mini_map_press(button);
             self.press(target, button, double);
             true
         } else {
@@ -539,14 +540,7 @@ impl WindowTree {
     /// and lays a plain window over it, so it is taken to reach every shown minimap under the mouse whose form the
     /// mouse is over. `FUN_1406bcfb0`, which then holds the zoom to what the tiles allow, is not built.
     fn mini_map_wheel(&mut self, notches: f32) -> bool {
-        let Some(root) = self.with_ancestors(self.hover).last().copied() else { return false };
-        let (x, y) = self.mouse;
-        let maps: Vec<WindowId> = self
-            .descendants(root)
-            .into_iter()
-            .filter(|id| self.get(*id).is_some_and(|w| w.mini_map.is_some() && w.client.contains(x, y)))
-            .filter(|id| self.is_visible(*id))
-            .collect();
+        let maps = self.mini_maps_under_mouse();
         for &id in &maps {
             if let Some(m) = self.get_mut(id).and_then(|w| w.mini_map.as_mut()) {
                 let step = if notches >= 1.0 { -0.25 } else { 0.25 };
@@ -554,6 +548,33 @@ impl WindowTree {
             }
         }
         !maps.is_empty()
+    }
+
+    /// The shown minimaps with the mouse in their client rect whose form it is over.
+    fn mini_maps_under_mouse(&self) -> Vec<WindowId> {
+        let Some(root) = self.with_ancestors(self.hover).last().copied() else { return Vec::new() };
+        let (x, y) = self.mouse;
+        self.descendants(root)
+            .into_iter()
+            .filter(|id| self.get(*id).is_some_and(|w| w.mini_map.is_some() && w.client.contains(x, y)))
+            .filter(|id| self.is_visible(*id))
+            .collect()
+    }
+
+    /// The right button going down on a MiniMapWindow (vtable `+0x140`, `FUN_1406bfa00`), which the host acts on; the window
+    /// gets its event all the same. **PROVISIONAL**: it is taken to reach the map as the wheel does.
+    fn mini_map_press(&mut self, button: MouseButton) {
+        if button == MouseButton::Right {
+            for id in self.mini_maps_under_mouse() {
+                let (x, y) = self.local(id);
+                self.mini_map_presses.push((id, (x as i32, y as i32)));
+            }
+        }
+    }
+
+    /// Where the right button went down on minimaps since the last call.
+    pub fn take_mini_map_presses(&mut self) -> Vec<(WindowId, (i32, i32))> {
+        std::mem::take(&mut self.mini_map_presses)
     }
 
     /// The wheel over an enabled ZoneMapWindow (vtable `+0x150`, `FUN_14052e4a0`) is the host's to act on, as the
@@ -731,7 +752,13 @@ impl WindowTree {
     /// without it the current cell comes first (as the client passes them).
     /// A press on the header would sort; not built.
     fn grid_press(&mut self, id: WindowId, button: i64, double: bool) {
-        let Some((Some(r), c)) = self.grid_hit(id) else { return };
+        let (r, c) = match self.grid_hit(id) {
+            Some((Some(r), c)) => (r, c),
+            // A click on the header sorts by its column: `Who` keeps the sort the player left in `GetSortColumn`. Which
+            // buttons do, and a row's own handling of it, is not read (**PROVISIONAL**: the left one).
+            Some((None, c)) if button == MouseButton::Left as i64 => return self.grid_sorts.push((id, c)),
+            _ => return,
+        };
         let Some(g) = self.get_mut(id).and_then(|w| w.grid.as_mut()) else { return };
         if !g.row_enabled(r) || c >= g.rows[r].cells.len() {
             return;
@@ -743,6 +770,11 @@ impl WindowTree {
         let mut args: Vec<EventArg> = order.iter().flatten().map(|v| EventArg::Int(*v)).collect();
         args.push(EventArg::Int(button));
         self.push_event("GridSelChanging", id, args);
+    }
+
+    /// The columns whose headers were clicked since the last call.
+    pub fn take_grid_sorts(&mut self) -> Vec<(WindowId, usize)> {
+        std::mem::take(&mut self.grid_sorts)
     }
 
     /// After `GridSelChanging`: an allowed change makes the cell current and
@@ -1292,6 +1324,8 @@ mod tests {
         click(&mut tree, 310.0, 400.0);
         assert!(grid_events(&mut tree).is_empty());
         assert_eq!(data(&tree).focus_row, None);
+        // The header's click is a sort by its column, for the host.
+        assert_eq!(tree.take_grid_sorts(), [(g, 0)]);
     }
 
     #[test]

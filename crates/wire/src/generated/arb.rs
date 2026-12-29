@@ -6993,8 +6993,8 @@ impl Arb for UnitSay {
         let f_unit_id = g.uint(32) as u32;
         let f_as_emote = g.bool();
         let f_bubble_only = g.bool();
-        let f_bubble_seconds = g.f32();
-        Self { message: f_message, unit_id: f_unit_id, as_emote: f_as_emote, bubble_only: f_bubble_only, bubble_seconds: f_bubble_seconds }
+        let f_bubble_range = g.f32();
+        Self { message: f_message, unit_id: f_unit_id, as_emote: f_as_emote, bubble_only: f_bubble_only, bubble_range: f_bubble_range }
     }
 }
 
@@ -7037,8 +7037,8 @@ impl Arb for UnitYell {
         let f_message = LocalizedMessage::arb(g);
         let f_unit_id = g.uint(32) as u32;
         let f_creature_id = g.uint(18) as u32;
-        let f_bubble_seconds = g.f32();
-        Self { message: f_message, unit_id: f_unit_id, creature_id: f_creature_id, bubble_seconds: f_bubble_seconds }
+        let f_bubble_range = g.f32();
+        Self { message: f_message, unit_id: f_unit_id, creature_id: f_creature_id, bubble_range: f_bubble_range }
     }
 }
 

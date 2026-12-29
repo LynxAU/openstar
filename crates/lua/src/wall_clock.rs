@@ -40,6 +40,10 @@ pub trait WallClock: std::fmt::Debug {
     fn utc_now(&self) -> u64;
     /// `GetTimeFormatW(locale, 0, time, NULL, ...)`, `None` when it fails.
     fn format_time(&self, time: &CivilTime) -> Option<String>;
+    /// `GetDateFormatW(locale, 0, time, NULL, ...)`, `None` when it fails or the host has no such thing.
+    fn format_date(&self, _time: &CivilTime) -> Option<String> {
+        None
+    }
 }
 
 /// `FileTimeToSystemTime`: `None` for a time with the top bit set, which it refuses.

@@ -9,11 +9,11 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-29), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **988** | **87.0%** (`verified`: 265, `rig-verified`: 16, `derived`: 702, `complete`: 4, `partial`: 1) |
-| Specified, by direction | | `C2S`: 343, `S2C`: 645 |
-| Specs with **0** `[unproven]` / `unknown_` fields | **887** | 89.8% of specs fully named |
+| Specified (`spec/protocol/0x*.md`) | **993** | **87.5%** (`verified`: 265, `rig-verified`: 16, `derived`: 707, `complete`: 4, `partial`: 1) |
+| Specified, by direction | | `C2S`: 346, `S2C`: 647 |
+| Specs with **0** `[unproven]` / `unknown_` fields | **892** | 89.8% of specs fully named |
 | Specs with remaining `[unproven]` / `unknown_` fields | **101** | listed below |
-| **Not yet specified** | **147** | **56** with a known world handler, sender or Lua binding; 91 other |
+| **Not yet specified** | **142** | **51** with a known world handler, sender or Lua binding; 91 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
 | Game rule specs (`spec/rules/`) | **94** | |
 
@@ -251,7 +251,7 @@ Total: **101** specified opcodes still have unproven or unknown fields.
 
 ## Unspecified Opcodes Roadmap
 
-### A. With a Known World Handler, Sender or Lua Binding (56)
+### A. With a Known World Handler, Sender or Lua Binding (51)
 
 The easiest to specify next: the client's world dispatcher case, sender call site and/or Lua API name is already known.
 
@@ -265,7 +265,6 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x010D` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1403c9970` | - | - |
 | `0x0143` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1403cbc80` | - | - |
 | `0x0145` | `S2C` | 4 | `FUN_14007fdc0` | `FUN_1400ea3e0` | - | - |
-| `0x0150` | `C2S` | 1 | `FUN_140001ba0` | - | `FUN_1406fed20` | `ResetAttributePoints(0)` |
 | `0x0157` | `S2C` | 8 | `FUN_14008e030` | `FUN_c8]` | - | - |
 | `0x0160` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1400ea3e0` | - | - |
 | `0x017C` | `C2S` | 24 | `FUN_14008acc0` | - | `FUN_1406febf0` | `SpendAttributePoints(0)` |
@@ -281,12 +280,8 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x0351` | `S2C` | 32 | `FUN_1400a3fd0` | `FUN_140642430` | - | - |
 | `0x0366` | `S2C` | 12 | `FUN_1400a0aa0` | `FUN_1403aa8e0` | - | - |
 | `0x036F` | `S2C` | 8 | `FUN_14007c340` | `FUN_14043f470`, `FUN_14043f330`, `FUN_1405f9e30` | - | - |
-| `0x0459` | `C2S` | 32 | `FUN_140084f80` | - | `FUN_1406bfa00` | - |
-| `0x045A` | `S2C` | 32 | `FUN_140085060` | `FUN_1403d9500`, `FUN_1400ea3e0` | - | - |
 | `0x04DA` | `S2C` | 24 | `FUN_14008ff20` | `FUN_1403aa630` | - | - |
 | `0x0554` | `S2C` | 4 | `FUN_14007ab50` | `FUN_1403f3f10` | - | - |
-| `0x059C` | `C2S` | 4 | `FUN_14007a610` | - | `FUN_1403f87b0`, `FUN_1403f8940` | `RequestRealmName(1)` |
-| `0x059D` | `S2C` | 16 | `FUN_14007a6c0` | `FUN_1403f3e60` | - | - |
 | `0x05A0` | `S2C` | 8 | `FUN_14008da10` | `FUN_1403ac780`, `FUN_1400ea3e0` | - | - |
 | `0x05A1` | `S2C` | 16 | `FUN_140080b00` | `FUN_1405fea40` | - | - |
 | `0x063F` | `S2C` | 4 | `FUN_1400807f0` | `FUN_1403cba60` | - | - |

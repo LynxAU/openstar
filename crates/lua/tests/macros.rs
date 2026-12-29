@@ -174,3 +174,26 @@ fn the_icon_list_holds_the_skill_groups_sprites() {
     let (rt, _) = runtime(Units::new(Formulas::from_rows([])));
     assert_eq!(eval(&rt, "return #MacrosLib.GetMacroIconList()"), "MultiValue([Integer(0)])");
 }
+
+#[test]
+fn the_macros_are_written_to_a_file_and_read_back() {
+    let (rt, units) = runtime(Units::new(Formulas::from_rows([])));
+    // Nowhere to write them.
+    assert_eq!(eval(&rt, "return MacrosLib.SaveMacros()"), "MultiValue([Boolean(false)])");
+    assert_eq!(units.take_macros_to_save(), None);
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Macros>
+    <Macro Name="Hi &amp; bye" Sprite="Icon" Character="" ID="3">/s hi;/wave;</Macro>
+    <Macro Name="Mine" Sprite="" Character="Ana" ID="7"></Macro>
+</Macros>
+"#;
+    units.set_macro_file(Some(xml));
+    assert_eq!(units.macro_by_id(3).map(|m| (m.global, m.name, m.commands)), Some((true, "Hi & bye".into(), vec!["/s hi".into(), "/wave".into()])));
+    assert_eq!(units.macro_by_id(7).map(|m| (m.global, m.character)), Some((false, "Ana".into())));
+    assert_eq!(eval(&rt, "return MacrosLib.SaveMacros()"), "MultiValue([Boolean(true)])");
+    assert_eq!(units.take_macros_to_save().as_deref(), Some(xml));
+    assert_eq!(units.take_macros_to_save(), None);
+    // New ones come after them; a second file is not read.
+    units.set_macro_file(None);
+    assert_eq!(eval(&rt, "return MacrosLib.CreateMacro()"), "MultiValue([Integer(8)])");
+}

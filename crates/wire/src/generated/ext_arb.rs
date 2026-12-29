@@ -954,6 +954,13 @@ impl Arb for RepairItemCompleted {
     }
 }
 
+impl Arb for ResetAttributePoints {
+    fn arb(g: &mut Gen) -> Self {
+        let _ = g;
+        Self {  }
+    }
+}
+
 impl Arb for ResetSingleInstance {
     fn arb(g: &mut Gen) -> Self {
         let f_portal_unit_id = g.uint(32) as u32;
@@ -1813,6 +1820,26 @@ impl Arb for GroupRequestResult {
     }
 }
 
+impl Arb for MapPingRequest {
+    fn arb(g: &mut Gen) -> Self {
+        let f_character = ItemCharacterIdentity::arb(g);
+        let f_pos_x = g.f32();
+        let f_pos_y = g.f32();
+        let f_pos_z = g.f32();
+        Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z }
+    }
+}
+
+impl Arb for ZoneMapPing {
+    fn arb(g: &mut Gen) -> Self {
+        let f_character = ItemCharacterIdentity::arb(g);
+        let f_pos_x = g.f32();
+        let f_pos_y = g.f32();
+        let f_pos_z = g.f32();
+        Self { character: f_character, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z }
+    }
+}
+
 impl Arb for GroupSetMemberOrder {
     fn arb(g: &mut Gen) -> Self {
         let f_group_id = g.uint(64);
@@ -2466,6 +2493,21 @@ impl Arb for PvpLeaderboardData {
         let n_entry_count = g.len(32);
         let f_entries = (0..n_entry_count).map(|_| PvpLeaderboardEntry::arb(g)).collect();
         Self { leaderboard_type: f_leaderboard_type, generated_filetime: f_generated_filetime, entries: f_entries }
+    }
+}
+
+impl Arb for RealmNameLookupRequest {
+    fn arb(g: &mut Gen) -> Self {
+        let f_realm_id = g.uint(14) as u16;
+        Self { realm_id: f_realm_id }
+    }
+}
+
+impl Arb for RealmNameLookupResponse {
+    fn arb(g: &mut Gen) -> Self {
+        let f_realm_id = g.uint(14) as u16;
+        let f_realm_name = g.wstring();
+        Self { realm_id: f_realm_id, realm_name: f_realm_name }
     }
 }
 
@@ -3134,19 +3176,19 @@ impl Arb for WorldSessionResetTrigger {
 
 impl Arb for MapTrackedUnitDisable {
     fn arb(g: &mut Gen) -> Self {
-        let f_unit_id = g.uint(32) as u32;
-        Self { unit_id: f_unit_id }
+        let f_tracking_slot_id = g.uint(32) as u32;
+        Self { tracking_slot_id: f_tracking_slot_id }
     }
 }
 
 impl Arb for MapTrackedUnitUpdate {
     fn arb(g: &mut Gen) -> Self {
-        let f_unit_id = g.uint(32) as u32;
+        let f_tracking_slot_id = g.uint(32) as u32;
         let f_pos_x = g.f32();
         let f_pos_y = g.f32();
         let f_pos_z = g.f32();
-        let f_tracking_slot_id = g.uint(15) as u16;
-        Self { unit_id: f_unit_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, tracking_slot_id: f_tracking_slot_id }
+        let f_world_id = g.uint(15) as u16;
+        Self { tracking_slot_id: f_tracking_slot_id, pos_x: f_pos_x, pos_y: f_pos_y, pos_z: f_pos_z, world_id: f_world_id }
     }
 }
 
@@ -3362,11 +3404,11 @@ impl Arb for WhoResponse {
 
 impl Arb for ZoneMapUpdateHexGroup {
     fn arb(g: &mut Gen) -> Self {
-        let f_overlay_id = g.uint(14) as u16;
-        let f_hex_group_id = g.uint(21) as u32;
-        let f_style_or_color = g.uint(32) as u32;
-        let f_active = g.bool();
-        Self { overlay_id: f_overlay_id, hex_group_id: f_hex_group_id, style_or_color: f_style_or_color, active: f_active }
+        let f_hex_group_id = g.uint(14) as u16;
+        let f_tooltip_text_id = g.uint(21) as u32;
+        let f_color = g.uint(32) as u32;
+        let f_visible = g.bool();
+        Self { hex_group_id: f_hex_group_id, tooltip_text_id: f_tooltip_text_id, color: f_color, visible: f_visible }
     }
 }
 

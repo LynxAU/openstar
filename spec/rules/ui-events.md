@@ -89,7 +89,7 @@ So a first request goes out at once and further ones within the interval make on
 | Timer (`uiManager +`) | Interval | Event | Requested by |
 |-----------------------|----------|-------|--------------|
 | `0xe88` | 200 ms | `UpdateInventory` | 0x0111 ItemAdd, 0x0148 ItemRemove, 0x017F ItemStackCount (their specs), 0x0568 ItemSwap, 0x0569 ItemMove, 0x0199 SupplySatchelCount *(by address)* |
-| `0xf10` | 50 ms | `HazardUpdated` | not traced |
+| `0xf10` | 50 ms | `HazardUpdated` | 0x0109 HazardNotify, action 2 (`FUN_1404a6560`) |
 | `0xf98` | 50 ms | `RefreshHealthShieldBar` | not traced |
 | `0x1020` | 50 ms | `PlayerCurrencyChanged` | `0x14000b6bf`, `0x1403b591c`, `FUN_1404550d0`, 0x048D GuildCurrencyAndInfluenceUpdate when the War Coins changed (`FUN_14057cce0`); the first three were not read |
 | `0x10a8` | 200 ms | `AccountCurrencyChanged` | `0x140037511`, not read |

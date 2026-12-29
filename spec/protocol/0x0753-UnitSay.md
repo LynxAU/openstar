@@ -24,7 +24,7 @@ Makes a spawned world unit speak a `LocalizedMessage`: speech bubble + `NPCSay` 
 | 1 | 32 | u32 | `unit_id` | speaking world unit ID (`+0x18`; message is ignored if `unit_id` is not locally spawned) `[code]` |
 | 2 | 1 | bool | `as_emote` | when `1` (`+0x1C`), suppresses the speech bubble and posts on chat channel `8` (`Emote`) with the unit's name `[code]` |
 | 3 | 1 | bool | `bubble_only` | when `as_emote == 0` (`+0x20`): `0` = posts on channel `20` (`NPCSay`) + bubble (`FUN_1403e0020`); `1` = bubble only (`FUN_140475ef0`) `[code]` |
-| 4 | 32 | f32 | `bubble_seconds` | bubble duration in seconds (`+0x24`, `FUN_14006c1c0`; `<= 0` uses client text-speed default) `[code]` |
+| 4 | 32 | f32 | `bubble_range` | how far the bubble is seen from (`+0x24`, `FUN_14006c1c0`; `<= 0` uses the setting `DAT_140c47550`, 50 m), not a time: `FUN_1404762c0` times a bubble by its text's length `[code]` |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32 bits read with the
 32-bit primitive and used as an IEEE float; nested `struct`s are in `_STRUCTS.md`. Offsets in the `unknown_<hex>` names are
@@ -32,7 +32,7 @@ the field's offset in the client's in-memory struct, which is how the codec addr
 
 ## Behaviour
 
-- Bubble path fires `UnitTextBubbleCreate(unit, strText, true, fDuration)` (`"USbf"`); voice-over of `message.text_id` (or `message.text_line_id` fallback) is played from `unit` via `FUN_140472ed0` `[code]`.
+- Bubble path fires `UnitTextBubbleCreate(unit, strText, true, fRange)` (`"USbf"`; Carbine's documentation in `UI/LuaDocData/data.xml` names the last argument); voice-over of `message.text_id` (or `message.text_line_id` fallback) is played from `unit` via `FUN_140472ed0` `[code]`.
 
 ## Evidence
 

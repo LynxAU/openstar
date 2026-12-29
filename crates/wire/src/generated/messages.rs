@@ -19929,8 +19929,8 @@ pub struct UnitSay {
     pub as_emote: bool,
     /// when `as_emote` is 0: 0 = line on channel 20 (NPCSay) with the unit's name plus the bubble; 1 = the bubble alone
     pub bubble_only: bool,
-    /// how long the bubble stays; 0 or less = the client's default for its text-speed option
-    pub bubble_seconds: f32,
+    /// how far the bubble is seen from; 0 or less = the client's setting, 50 m
+    pub bubble_range: f32,
 }
 
 impl Wire for UnitSay {
@@ -19941,7 +19941,7 @@ impl Wire for UnitSay {
         w.put(self.unit_id as u64, 32);
         w.write_bool(self.as_emote);
         w.write_bool(self.bubble_only);
-        w.write_f32(self.bubble_seconds);
+        w.write_f32(self.bubble_range);
         Ok(())
     }
 
@@ -19950,8 +19950,8 @@ impl Wire for UnitSay {
         let f_unit_id = r.read_bits(32)? as u32;
         let f_as_emote = r.read_bool()?;
         let f_bubble_only = r.read_bool()?;
-        let f_bubble_seconds = r.read_f32()?;
-        Ok(Self { message: f_message, unit_id: f_unit_id, as_emote: f_as_emote, bubble_only: f_bubble_only, bubble_seconds: f_bubble_seconds })
+        let f_bubble_range = r.read_f32()?;
+        Ok(Self { message: f_message, unit_id: f_unit_id, as_emote: f_as_emote, bubble_only: f_bubble_only, bubble_range: f_bubble_range })
     }
 }
 
@@ -20130,8 +20130,8 @@ pub struct UnitYell {
     /// creature row used for the sender name when the client does not know `unit_id` (looked up with FUN_1404835c0 in the creature store DAT_140c65918)
     /// Wire: 18 bits.
     pub creature_id: u32,
-    /// bubble duration, as in 0x0753
-    pub bubble_seconds: f32,
+    /// how far the bubble is seen from, as in 0x0753
+    pub bubble_range: f32,
 }
 
 impl Wire for UnitYell {
@@ -20141,7 +20141,7 @@ impl Wire for UnitYell {
         self.message.encode(w)?;
         w.put(self.unit_id as u64, 32);
         w.write_uint(self.creature_id as u64, 18, "UnitYell.creature_id")?;
-        w.write_f32(self.bubble_seconds);
+        w.write_f32(self.bubble_range);
         Ok(())
     }
 
@@ -20149,8 +20149,8 @@ impl Wire for UnitYell {
         let f_message = LocalizedMessage::decode(r)?;
         let f_unit_id = r.read_bits(32)? as u32;
         let f_creature_id = r.read_bits(18)? as u32;
-        let f_bubble_seconds = r.read_f32()?;
-        Ok(Self { message: f_message, unit_id: f_unit_id, creature_id: f_creature_id, bubble_seconds: f_bubble_seconds })
+        let f_bubble_range = r.read_f32()?;
+        Ok(Self { message: f_message, unit_id: f_unit_id, creature_id: f_creature_id, bubble_range: f_bubble_range })
     }
 }
 

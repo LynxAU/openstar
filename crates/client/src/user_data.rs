@@ -19,6 +19,7 @@
 //!   ([`SettingsFiles`]). `Machine.ini` is kept here too, though the client keeps it under another base folder.
 //! - `Tutorials.xml`: which tutorials were viewed, and the ones each character still has pending
 //!   ([`openstar_lua::tutorial`]). Read before the in-game addons load ([`load_tutorials`]) and written as it changes.
+//! - `LocalMacros.xml`: the macros ([`openstar_lua::macros`]), read and written with the tutorials ([`load_macros`]).
 //! - `LevelUpUnlocks.xml` and `Tools.ini` are left alone for now.
 
 use std::path::{Path, PathBuf};
@@ -145,6 +146,25 @@ pub(crate) fn save_tutorials(units: &openstar_lua::Units) {
     }
     let Some(path) = user_dir().map(|d| d.join(TUTORIALS_XML)) else { return };
     if let Err(e) = std::fs::write(&path, units.tutorials_xml()) {
+        log::warn!("writing {}: {e}", path.display());
+    }
+}
+
+/// The macros' file in the user folder (`FUN_1407786a0`).
+const LOCAL_MACROS_XML: &str = "LocalMacros.xml";
+
+/// Hands the units the user's macros, once a session.
+pub(crate) fn load_macros(units: &openstar_lua::Units) {
+    if let Some(path) = user_dir().map(|d| d.join(LOCAL_MACROS_XML)) {
+        units.set_macro_file(std::fs::read_to_string(path).ok().as_deref());
+    }
+}
+
+/// Writes them when `SaveMacros` asked for it. `OPENSTAR_NO_ADDON_SAVE=1` leaves the file as it is.
+pub(crate) fn save_macros(units: &openstar_lua::Units) {
+    let Some(xml) = units.take_macros_to_save().filter(|_| !saving_off()) else { return };
+    let Some(path) = user_dir().map(|d| d.join(LOCAL_MACROS_XML)) else { return };
+    if let Err(e) = std::fs::write(&path, xml) {
         log::warn!("writing {}: {e}", path.display());
     }
 }

@@ -14,7 +14,9 @@ use mlua::{Lua, MultiValue, Table, Value};
 use crate::death::{rez_type, DeathState, SERVICE_TOKENS};
 use crate::money::{currency_type, Money, WAR_COINS};
 use crate::module::ApiModule;
-use crate::unit::{units, LuaUnit, Units};
+use crate::item::INVENTORY_LOCATION;
+use crate::reward_rotation::SendLimit;
+use crate::unit::{units, ClientRequest, LuaUnit, Units};
 
 /// The entitlement that lifts the credit and type-2 caps of `CurrencyCap` (`FUN_1403b59f0`).
 /// GameFormula 0x942: `dataint0` / `dataint01` are the two salvage key item ids (`FUN_140708ea0`).
@@ -25,6 +27,14 @@ const CURRENCY_CAP_ENTITLEMENT: u32 = 14;
 /// `GameFormula` rows of the credit and type-2 caps without it.
 const CREDIT_CAP_FORMULA: u32 = 1115;
 const TYPE2_CAP_FORMULA: u32 = 1116;
+
+/// Between two of `InitiatePTRCharacterCopy`'s requests.
+const PTR_COPY_MS: u32 = 3000;
+
+/// An argument read as an integer, 0 for anything that is no number.
+fn int(v: &Value) -> i32 {
+    crate::window::int_arg(Some(v))
+}
 
 /// What the host knows of the session, which `GameLib` reports.
 #[derive(Debug, Default)]
@@ -347,6 +357,32 @@ impl ApiModule for GameLib {
         let info = Rc::clone(&self.info);
         // 0x1406f6830.
         t.set("GetRealmName", lua.create_function(move |_, ()| Ok(info.realm_name.borrow().clone()))?)?;
+        // FUN_1406f6380: deprecated (the client says so in the addon's errors at level 6, a warning): the realm and the
+        // character. **PROVISIONAL**: which is which goes by the keys' names.
+        let info = Rc::clone(&self.info);
+        t.set(
+            "GetAccountRealmCharacter",
+            lua.create_function(move |lua, ()| {
+                let t = lua.create_table()?;
+                t.set("strRealm", info.realm_name.borrow().clone())?;
+                t.set("strCharacter", info.character_name.borrow().clone())?;
+                Ok(t)
+            })?,
+        )?;
+        // FUN_1406f8360. **PROVISIONAL**: but for the build the values are not seen; they are the exe's own version,
+        // 1.7.8.16042, and the version the addons' `toc.xml` are checked against.
+        t.set(
+            "GetVersionInfo",
+            lua.create_function(|lua, ()| {
+                let t = lua.create_table()?;
+                t.set("nBuildNumber", 16042)?;
+                t.set("nVersion", 1)?;
+                t.set("nVersionMajor", 7)?;
+                t.set("nVersionMinor", 8)?;
+                t.set("nApolloAPIVersion", crate::addon::INGAME_API_VERSION)?;
+                Ok(t)
+            })?,
+        )?;
         let info = Rc::clone(&self.info);
         // 0x1406fb070.
         t.set("GetCurrentWorldId", lua.create_function(move |_, ()| Ok(info.world_id.get()))?)?;
@@ -419,6 +455,104 @@ impl ApiModule for GameLib {
                 Ok(crate::item::empty_slots(lua, crate::bag_window::location_arg(lua, &wnd)))
             })?,
         )?;
+        // FUN_140705c70: the item in the inventory's slot `n`, counted from 1; nil for an empty one or one past the active ones.
+        t.set(
+            "GetBagItem",
+            lua.create_function(|lua, n: Value| {
+                let slot = int(&n).wrapping_sub(1) as u32;
+                let item = units(lua)
+                    .filter(|_| slot < crate::item::active_slots(lua, INVENTORY_LOCATION))
+                    .and_then(|u| u.item_at(INVENTORY_LOCATION, slot));
+                item.map_or(Ok(Value::Nil), |i| crate::ui_event::EventArg::ItemInstance(i.guid).into_value(lua))
+            })?,
+        )?;
+        // FUN_140705e30: the items of two of the inventory's slots change places (`FUN_1403c17d0`, from the first slot unless it
+        // is empty); true when it was asked for and for two empty slots, false for a slot past the active ones.
+        t.set(
+            "SwapBagItems",
+            lua.create_function(|lua, (a, b): (Value, Value)| {
+                let [a, b] = [a, b].map(|n| int(&n).wrapping_sub(1) as u32);
+                let Some(u) = units(lua) else { return Ok(false) };
+                let slots = crate::item::active_slots(lua, INVENTORY_LOCATION);
+                if a >= slots || b >= slots {
+                    return Ok(false);
+                }
+                let [from, to] = [(INVENTORY_LOCATION, a), (INVENTORY_LOCATION, b)];
+                let held = |place: (u16, u32)| u.item_at(place.0, place.1).is_some();
+                Ok(match (held(from), held(to)) {
+                    (true, _) => crate::bag_window::move_item(lua, &u, from, to, false),
+                    (false, true) => crate::bag_window::move_item(lua, &u, to, from, false),
+                    (false, false) => true,
+                })
+            })?,
+        )?;
+        // 0x140705e20, 0x140705e10.
+        for (name, only_ask) in [("EquipBagItem", false), ("CanEquipBagItem", true)] {
+            t.set(
+                name,
+                lua.create_function(move |lua, n: Value| {
+                    Ok(crate::bag_window::equip_bag_item(lua, int(&n).wrapping_sub(1) as u32, only_ask))
+                })?,
+            )?;
+        }
+        // FUN_1406f7110: the worn gadget's `Game.Spell`, nothing without one.
+        t.set(
+            "GetGadgetAbility",
+            lua.create_function(|lua, ()| match crate::bag_window::gadget_spell(lua) {
+                Some(id) => mlua::IntoLuaMulti::into_lua_multi(crate::buff::LuaSpell(id), lua),
+                None => Ok(MultiValue::new()),
+            })?,
+        )?;
+        t.set("GetPlayerBuffWindowProperties", lua.create_function(|lua, ()| crate::unit_property::buff_window_properties(lua))?)?;
+        // FUN_14002d4b0, `PreGameLib`'s.
+        t.set("GetCredits", lua.create_function(|lua, ()| crate::pregame::get_credits(lua))?)?;
+        // FUN_1407054a0: nil without a nav point.
+        t.set(
+            "GetNavPointChatLinkString",
+            lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.world_state().nav_point_set).then_some("<n>")))?,
+        )?;
+        // FUN_1406fed20: 0x0150, for a living player who may ([`Units::may_change_attributes`]).
+        t.set(
+            "ResetAttributePoints",
+            lua.create_function(|lua, ()| {
+                let alive = |u: &Units| u.player().is_some_and(|p| u.get(p).is_some_and(|s| !s.dead));
+                if let Some(u) = units(lua).filter(|u| alive(u) && u.may_change_attributes()) {
+                    u.push_request(ClientRequest::ResetAttributePoints(openstar_wire::ResetAttributePoints {}));
+                }
+                Ok(())
+            })?,
+        )?;
+        // FUN_1406f7480 -> FUN_1403d9200, which is not read: a player's unit of that name, nothing without one.
+        // **PROVISIONAL**: names are compared without case.
+        t.set(
+            "GetPlayerUnitByName",
+            lua.create_function(|lua, name: String| {
+                let unit = units(lua).and_then(|u| u.player_named(&name));
+                Ok(match unit {
+                    Some(id) => MultiValue::from_vec(vec![unit_value(lua, Some(id))?]),
+                    None => MultiValue::new(),
+                })
+            })?,
+        )?;
+        // FUN_140707830: nil but in the Chinese game mode (`GetGameMode` 1).
+        t.set("GetHealthyGamingStatus", lua.create_function(|_, ()| Ok(Value::Nil))?)?;
+        // FUN_140707c60: the list at `world + 0x7fe8`. **PROVISIONAL**: what fills it is not known (0x0640 sets a mask
+        // elsewhere, `world + 0x7f68`), so it is empty.
+        t.set("GetDisabledGameplaySystems", lua.create_function(|lua, ()| lua.create_table())?)?;
+        // FUN_140707d80: 0x06E8, once in 3000 ms; whether it was sent.
+        t.set(
+            "InitiatePTRCharacterCopy",
+            lua.create_function(|lua, ()| {
+                let Some(u) = units(lua) else { return Ok(false) };
+                let now = u.clock();
+                let mut limit = u.ptr_copy_limit.borrow_mut();
+                let sent = limit.get_or_insert_with(|| SendLimit::with(now, PTR_COPY_MS, 1, PTR_COPY_MS)).allow(now);
+                if sent {
+                    u.push_request(ClientRequest::PtrCharacterCopy(openstar_wire::InitiatePTRCharacterCopyInWorld {}));
+                }
+                Ok(sent)
+            })?,
+        )?;
         // FUN_1406d6f10 -> FUN_1406d2cb0: the same window argument as `GetTotalInventorySlots`.
         t.set(
             "DoAnyItemsBeginQuest",
@@ -437,6 +571,7 @@ impl ApiModule for GameLib {
         crate::reward_property::add_reward_property_natives(lua, &t)?;
         crate::privilege::add_privilege_natives(lua, &t)?;
         crate::dye::add_dye_natives(lua, &t)?;
+        crate::world_window::add_screen_natives(lua, &t)?;
         crate::target_marker::add_target_marker_natives(lua, &t)?;
         crate::relationship::add_relationship_natives(lua, &t)?;
         // 0x140700c30 -> FUN_1403a8420: the player's stun time left in ms ([`Units::stun_time_remaining_ms`]).

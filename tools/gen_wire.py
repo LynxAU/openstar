@@ -74,10 +74,12 @@ and `router.rs`, and its imported round trip in `tests.rs` is rewritten to
 `InputKeySet` stops after the record count and skips the `KeyBindingEntry`
 records the spec gives.
 
-A field of an imported struct that the spec has since named is listed in
-`RENAMED`, and renamed in `structs.rs` and `arb.rs`; its layout stays as
-imported. A wide string the spec has since found to be a narrow one is listed
-in `NARROWED`, and read as an `AsciiString` (`FUN_140336980`) in both.
+A field of an imported struct or message that the spec has since named is
+listed in `RENAMED`, and renamed in `structs.rs` or `messages.rs` and in
+`arb.rs`; its layout stays as imported. `REWORDED` does the same for a doc line
+the spec has since corrected. A wide string the spec has since found to be a
+narrow one is listed in `NARROWED`, and read as an `AsciiString`
+(`FUN_140336980`) in both `structs.rs` and `arb.rs`.
 
 Usage: python tools/gen_wire.py [--check] [--list-skipped]
 """
@@ -103,6 +105,17 @@ SUPERSEDED = {0x056F}
 RENAMED = {
     "SpellPositionA": {"unknown_18": "platform_unit_id"},
     "SpellPositionB": {"unknown_1c": "platform_unit_id"},
+    "UnitSay": {"bubble_seconds": "bubble_range"},
+    "UnitYell": {"bubble_seconds": "bubble_range"},
+}
+
+# Doc lines of imported items the spec has corrected since: item -> {imported line: line}.
+REWORDED = {
+    "UnitSay": {
+        "how long the bubble stays; 0 or less = the client's default for its text-speed option":
+            "how far the bubble is seen from; 0 or less = the client's setting, 50 m",
+    },
+    "UnitYell": {"bubble duration, as in 0x0753": "how far the bubble is seen from, as in 0x0753"},
 }
 
 # Wide string fields of imported structs that the spec has since found to be narrow: struct -> {field}.
@@ -135,14 +148,19 @@ def write(path, text, check, changed):
 
 def rename_fields(check, changed):
     """Applies `RENAMED` to the imported files, inside the items of the struct alone."""
-    for f, heads in (("structs.rs", ("pub struct {} {{", "impl Wire for {} {{")), ("arb.rs", ("impl Arb for {} {{",))):
+    items = ("pub struct {} {{", "impl Wire for {} {{")
+    for f, heads in (("structs.rs", items), ("messages.rs", items), ("arb.rs", ("impl Arb for {} {{",))):
         path = os.path.join(GEN, f)
         text = read(path)
         for struct, fields in RENAMED.items():
+            if f != "arb.rs" and "\n" + heads[0].format(struct) + "\n" not in text:
+                continue  # Defined in the other file.
             for head in heads:
                 start = text.index("\n" + head.format(struct) + "\n")
                 end = text.index("\n}\n", start)
                 item = text[start:end]
+                for old, new in REWORDED.get(struct, {}).items():
+                    item = item.replace(f"/// {old}\n", f"/// {new}\n")
                 for old, new in fields.items():
                     item = re.sub(rf"(?<![A-Za-z0-9])(f_)?{old}\b", rf"\g<1>{new}", item)
                     if not re.search(rf"(?<![A-Za-z0-9])(f_)?{new}\b", item):

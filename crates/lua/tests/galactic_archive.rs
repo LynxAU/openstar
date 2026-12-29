@@ -283,3 +283,18 @@ fn an_entry_is_as_far_as_the_best_of_its_unlock_rules() {
     let r = rt.eval("t", "return require('GalacticArchiveArticle').GetArticles()[1]:GetEntries()[1]:GetProgress()").unwrap();
     assert_eq!(format!("{r:?}"), "MultiValue([Integer(75)])");
 }
+
+#[test]
+fn a_link_asks_for_its_article_and_tells_of_it() {
+    let units = units();
+    units.archive_link("augmented");
+    assert!(units.drain_ui_events().is_empty());
+    units.archive_link("Augmented");
+    let events = units.drain_ui_events();
+    assert_eq!(events.iter().map(|e| e.name).collect::<Vec<_>>(), ["GalacticArchiveLinkClick"]);
+    assert!(matches!(&units.drain_requests()[..], [ClientRequest::ArchiveUnlock(m)] if m.article_id == 5));
+    // Not one that is unlocked.
+    update(&units, 5, 0x8000_0000, 0);
+    units.archive_link("Augmented");
+    assert!(units.drain_requests().is_empty());
+}

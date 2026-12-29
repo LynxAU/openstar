@@ -169,7 +169,7 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x014D	333	RepairItemCompleted	S2C	derived	0	1			FUN_14007d8e0	FUN_1400ea3e0			protocol/0x014D-RepairItemCompleted.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x014E	334	CorpseLootInteractRequest	C2S	derived	0	8	FUN_14007ae90	FUN_14007aea0			FUN_1403a0f80		protocol/0x014E-CorpseLootInteractRequest.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x014F	335	LootRequest	C2S	verified	0	12	FUN_140082c00	FUN_1400887e0			FUN_14039cff0,FUN_14039d0f0,FUN_140516ae0		protocol/0x014F-LootRequest.md	protocol/_LOOT-ROLLS.md,protocol/_QUESTING.md	
-0x0150	336		C2S	unreversed	0	1	FUN_140001b70	FUN_140001ba0			FUN_1406fed20	ResetAttributePoints(0)			Decompile write=FUN_140001ba0, size=FUN_140001b70; caller FUN_1406fed20 (Lua: ResetAttributePoints(0))
+0x0150	336	ResetAttributePoints	C2S	derived	0	1	FUN_140001b70	FUN_140001ba0			FUN_1406fed20	ResetAttributePoints(0)	protocol/0x0150-ResetAttributePoints.md		Verify against a real-client capture
 0x0151	337	RespecAmps	C2S	derived	0	8	FUN_140088370	FUN_140088380			FUN_1403d1610	RespecEldanAugmentations(1)	protocol/0x0151-RespecAmps.md		Verify against a real-client capture
 0x0152	338	AmpRespecResult	S2C	derived	0	24			FUN_14008e340	FUN_1403d1ce0			protocol/0x0152-AmpRespecResult.md		Verify against a real-client capture
 0x0153	339	ResetSingleInstance	C2S	derived	0	4	FUN_14007d000	FUN_14007d010			FUN_1407017d0	ResetSingleInstance(0)	protocol/0x0153-ResetSingleInstance.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
@@ -514,8 +514,8 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x0450	1104	GroupMemberRemoved	S2C	derived	1	40			FUN_140083790	FUN_1406027e0			protocol/0x0450-GroupMemberRemoved.md	protocol/_GROUPS.md	Resolve 1 unproven/unknown field(s) via FUN_1406027e0
 0x0453	1107	GroupRequestResponse	C2S	derived	0	32	FUN_1400849c0	FUN_140084a10			FUN_140742e10,FUN_140742ea0	AcceptRequest(0),DenyRequest(0)	protocol/0x0453-GroupRequestResponse.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x0456	1110	GroupRequestResult	S2C	derived	0	24			FUN_140084640	FUN_140602240			protocol/0x0456-GroupRequestResult.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
-0x0459	1113		C2S	unreversed	0	32	FUN_140083180	FUN_140084f80			FUN_1406bfa00			protocol/_GROUPS.md	Decompile write=FUN_140084f80, size=FUN_140083180; caller FUN_1406bfa00
-0x045A	1114		S2C	unreversed	0	32			FUN_140085060	FUN_1403d9500,FUN_1400ea3e0				protocol/_GROUPS.md	Decompile read=FUN_140085060; inspect handler FUN_1403d9500, FUN_1400ea3e0
+0x0459	1113	MapPingRequest	C2S	derived	0	32	FUN_140083180	FUN_140084f80			FUN_1406bfa00		protocol/0x0459-MapPingRequest.md	protocol/_GROUPS.md	Verify against a real-client capture
+0x045A	1114	ZoneMapPing	S2C	derived	0	32			FUN_140085060	FUN_1403d9500,FUN_1400ea3e0			protocol/0x045A-ZoneMapPing.md	protocol/_GROUPS.md	Verify against a real-client capture
 0x045B	1115	GroupTargetMarkerSet	S2C	derived	0	16			FUN_1400846d0	FUN_1406014b0			protocol/0x045B-GroupTargetMarkerSet.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x045C	1116	GroupSetMemberOrder	C2S	derived	1	32	FUN_140083180	FUN_140083190			FUN_140601f00	SetOrder(1)	protocol/0x045C-GroupSetMemberOrder.md	protocol/_GROUPS.md	Verify against a real-client capture
 0x045E	1118	QuestShareResponse	C2S	verified	0	8	FUN_140084ba0	FUN_140084bb0			FUN_1406683d0,FUN_140668420	AcceptShare(0),RejectShare(0)	protocol/0x045E-QuestShareResponse.md	protocol/_QUESTING.md	
@@ -672,8 +672,8 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x0597	1431	CharacterNameLookupRequest	C2S	derived	0	24	FUN_140084d40	FUN_1400a2990			FUN_1403f82f0,FUN_1403f8660,FUN_1403f8940	GetBuybackItems(1),GetLootRolls(2),GetMasterLoot(2),GetMessageInfo(2),GetPenalizedPartyMembers(1),GetPropertyOwnerName(2)	protocol/0x0597-CharacterNameLookupRequest.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md,protocol/_LOOT-ROLLS.md,protocol/_STRUCTS.md,protocol/_WORLD-ENTRY.md	Verify against a real-client capture
 0x0598	1432	CharacterNameLookupRecord	S2C	derived	0	96			FUN_1400a2eb0	FUN_1403f3b50			protocol/0x0598-CharacterNameLookupRecord.md	protocol/_GROUPS.md,protocol/_LOOT-ROLLS.md	Verify against a real-client capture
 0x0599	1433	CharacterNameLookupResponse	S2C	derived	6	120			FUN_1400a2f90	FUN_1403f3d30			protocol/0x0599-CharacterNameLookupResponse.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Resolve 6 unproven/unknown field(s) via FUN_1403f3d30
-0x059C	1436		C2S	unreversed	0	4	FUN_14007a600	FUN_14007a610			FUN_1403f87b0,FUN_1403f8940	RequestRealmName(1)		protocol/_WORLD-ENTRY.md	Decompile write=FUN_14007a610, size=FUN_14007a600; caller FUN_1403f87b0, FUN_1403f8940 (Lua: RequestRealmName(1))
-0x059D	1437		S2C	unreversed	0	16			FUN_14007a6c0	FUN_1403f3e60					Decompile read=FUN_14007a6c0; inspect handler FUN_1403f3e60
+0x059C	1436	RealmNameLookupRequest	C2S	derived	0	4	FUN_14007a600	FUN_14007a610			FUN_1403f87b0,FUN_1403f8940	RequestRealmName(1)	protocol/0x059C-RealmNameLookupRequest.md	protocol/_WORLD-ENTRY.md	Verify against a real-client capture
+0x059D	1437	RealmNameLookupResponse	S2C	derived	0	16			FUN_14007a6c0	FUN_1403f3e60			protocol/0x059D-RealmNameLookupResponse.md		Verify against a real-client capture
 0x059F	1439	EldanForgeRequest	C2S	derived	0	32	FUN_1400a5210	FUN_1400a5220			FUN_1403c1580		protocol/0x059F-EldanForgeRequest.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x05A0	1440		S2C	unreversed	0	8			FUN_14008da10	FUN_1403ac780,FUN_1400ea3e0					Decompile read=FUN_14008da10; inspect handler FUN_1403ac780, FUN_1400ea3e0
 0x05A1	1441		S2C	unreversed	0	16			FUN_140080b00	FUN_1405fea40					Decompile read=FUN_140080b00; inspect handler FUN_1405fea40

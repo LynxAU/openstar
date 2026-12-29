@@ -243,7 +243,12 @@ empty; the start of a `<P>` breaks none `[code]`. It moves by no less than the h
 blank one.
 
 A click on a link (`FUN_140431a00`) reads its kind: `Location:<WorldLocation2 id>` (`FUN_140426630`), `Schematic:<id>`
-(the event `WorkOrderLocate`) and `Archive:<title>`. The quest texts use `Location` and `Schematic`.
+(the event `WorkOrderLocate`) and `Archive:<title>`, the value taken without the blanks, `\r` and `\n` around it. The quest texts
+use `Location` and `Schematic`. An archive link looks the article up by its whole title, asks for it (`FUN_14049aa10`, 0x0103)
+and fires `GalacticArchiveLinkClick(article)`; no stock addon listens. A location with a map zone
+fires `ShowLocOnWorldMap({ zoneMap, worldLoc })`: the zone the search of `GetCurrentZoneMap` finds there, as
+`ZoneMapWindow:GetZoneInfo` describes it, and the place `[code]`. Openstar builds them in `crates/lua/src/window.rs`
+(`link_click`), on the release of the left button **(PROVISIONAL)**.
 
 ## 7. Verified against live data
 

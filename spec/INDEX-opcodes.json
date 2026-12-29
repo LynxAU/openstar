@@ -3,20 +3,20 @@
     "generated_at": "2026-12-29",
     "total_opcodes": 1135,
     "registry_opcodes": 1132,
-    "reversed_total": 988,
-    "reversed_pct": 87.0,
+    "reversed_total": 993,
+    "reversed_pct": 87.5,
     "status_counts": {
-      "unreversed": 147,
-      "derived": 702,
+      "unreversed": 142,
+      "derived": 707,
       "verified": 265,
       "partial": 1,
       "complete": 4,
       "rig-verified": 16
     },
-    "zero_unknown_fields": 887,
+    "zero_unknown_fields": 892,
     "with_unknown_fields": 101,
-    "unreversed_total": 147,
-    "unreversed_with_world_or_lua_leads": 56,
+    "unreversed_total": 142,
+    "unreversed_with_world_or_lua_leads": 51,
     "unreversed_other": 91,
     "topic_docs_count": 20,
     "rules_docs_count": 94,
@@ -4045,10 +4045,10 @@
     {
       "opcode": 336,
       "opcode_hex": "0x0150",
-      "spec_name": "",
+      "spec_name": "ResetAttributePoints",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 1,
       "size_fn": "FUN_140001b70",
@@ -4061,9 +4061,9 @@
       "lua_bindings": [
         "ResetAttributePoints(0)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x0150-ResetAttributePoints.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140001ba0, size=FUN_140001b70; caller FUN_1406fed20 (Lua: ResetAttributePoints(0))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 337,
@@ -12167,10 +12167,10 @@
     {
       "opcode": 1113,
       "opcode_hex": "0x0459",
-      "spec_name": "",
+      "spec_name": "MapPingRequest",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 32,
       "size_fn": "FUN_140083180",
@@ -12181,19 +12181,19 @@
         "FUN_1406bfa00"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0459-MapPingRequest.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile write=FUN_140084f80, size=FUN_140083180; caller FUN_1406bfa00"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1114,
       "opcode_hex": "0x045A",
-      "spec_name": "",
+      "spec_name": "ZoneMapPing",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 32,
       "size_fn": "",
@@ -12205,11 +12205,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x045A-ZoneMapPing.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140085060; inspect handler FUN_1403d9500, FUN_1400ea3e0"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1115,
@@ -15970,10 +15970,10 @@
     {
       "opcode": 1436,
       "opcode_hex": "0x059C",
-      "spec_name": "",
+      "spec_name": "RealmNameLookupRequest",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 4,
       "size_fn": "FUN_14007a600",
@@ -15987,19 +15987,19 @@
       "lua_bindings": [
         "RequestRealmName(1)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x059C-RealmNameLookupRequest.md",
       "topic_docs": [
         "protocol/_WORLD-ENTRY.md"
       ],
-      "provenance_next_step": "Decompile write=FUN_14007a610, size=FUN_14007a600; caller FUN_1403f87b0, FUN_1403f8940 (Lua: RequestRealmName(1))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1437,
       "opcode_hex": "0x059D",
-      "spec_name": "",
+      "spec_name": "RealmNameLookupResponse",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 16,
       "size_fn": "",
@@ -16010,9 +16010,9 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x059D-RealmNameLookupResponse.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile read=FUN_14007a6c0; inspect handler FUN_1403f3e60"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1439,

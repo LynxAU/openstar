@@ -21,10 +21,16 @@
 //! **PROVISIONAL:** the scale/offset arrays' contents before any 0x010B (the manager's constructor was not
 //! read): taken as scale 1, offset 0, so that `fMaxValue` is the entry's max.
 //!
-//! Not yet: the `HazardEnabled`, `HazardRemoved` and minimap events of 0x0109, the countdown of `FUN_1404a6190`, and
-//! `GetHazardDisplayString` (`FUN_140754ce0`). That native reads a map at `+0x68`, which the constructor
-//! (`FUN_1404a5a30`) makes empty and `FUN_1404a6340` reads for `HazardEnabled`'s text. Its writer is not among the
-//! manager's global references, so it is likely a virtual method.
+//! 0x0109 (`FUN_1404a6560`) needs a `Hazard.tbl` row and an active entry of the hazard, but for action 3:
+//! - 0 fires `HazardEnabled(idHazard, strDisplayText)` (`FUN_1404a6340`: the text of the hazard in the map at
+//!   `+0x68`, "" without one; what fills the map is not found, so **PROVISIONAL** the row's name), raises tutorial
+//!   0x6a and, for an entry with a minimap unit and a row with `flags & 8`, fires `HazardShowMinimapUnit(idHazard,
+//!   unit, bBeneficial)`, `bBeneficial` being `flags & 0x10`;
+//! - 1 fires `HazardRemoved(idHazard)` and `HazardRemoveMinimapUnit(idHazard, unit)`, then erases the entry;
+//! - 2 asks for the throttled `HazardUpdated()` ([`crate::ui_throttle`]);
+//! - 3 (`FUN_1404a5f90`) removes every entry as 1 does, in id order.
+//!
+//! Not yet: the countdown of `FUN_1404a6190`.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -33,7 +39,20 @@ use mlua::{Lua, Table, Value};
 use openstar_wire::{AnyMessage, HazardStateEntry};
 
 use crate::module::ApiModule;
+use crate::ui_event::EventArg;
+use crate::ui_throttle::Throttled;
 use crate::unit::{units, Units};
+
+/// 0x0109's actions.
+const ACTION_ENABLE: u8 = 0;
+const ACTION_REMOVE: u8 = 1;
+const ACTION_UPDATE: u8 = 2;
+const ACTION_CLEAR: u8 = 3;
+/// `Hazard.flags`: a unit marks it on the minimap, and it does good.
+const FLAG_ON_MINIMAP: u32 = 0x8;
+const FLAG_BENEFICIAL: u32 = 0x10;
+/// The tutorial (`crate::tutorial`) of a hazard.
+const TUTORIAL_HAZARD: u32 = 0x6a;
 
 /// A `Hazard.tbl` row, as the manager's record and the native read it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -89,20 +108,14 @@ impl Units {
 
     /// Applies `msg` if it is 0x0109, 0x010A or 0x010B; returns whether it was.
     pub(crate) fn apply_hazard(&self, msg: &AnyMessage) -> bool {
-        let mut h = self.hazards.borrow_mut();
         match msg {
             AnyMessage::HazardStateUpdate(m) => {
+                let mut h = self.hazards.borrow_mut();
                 for e in &m.entries {
                     h.active.insert(u32::from(e.hazard_id), e.clone());
                 }
             }
-            AnyMessage::HazardNotify(m) => match m.action {
-                1 => {
-                    h.active.remove(&u32::from(m.hazard_id));
-                }
-                3 => h.active.clear(),
-                _ => {}
-            },
+            AnyMessage::HazardNotify(m) => self.hazard_notify(u32::from(m.hazard_id), m.action),
             AnyMessage::HazardRegionMarkersUpdate(m) => {
                 fn overwrite(dst: &mut Vec<(f32, f32)>, src: &[openstar_wire::HazardMarkerPoint]) {
                     if dst.len() < src.len() {
@@ -112,12 +125,52 @@ impl Units {
                         *d = (s.scale, s.offset);
                     }
                 }
+                let mut h = self.hazards.borrow_mut();
                 overwrite(&mut h.by_id, &m.primary_points);
                 overwrite(&mut h.by_type, &m.secondary_points);
             }
             other => return self.apply_storefront(other),
         }
         true
+    }
+}
+
+impl Units {
+    /// 0x0109 (`FUN_1404a6560`).
+    fn hazard_notify(&self, id: u32, action: u8) {
+        if action == ACTION_CLEAR {
+            let ids: Vec<u32> = self.hazards.borrow().active.keys().copied().collect();
+            ids.into_iter().for_each(|id| self.hazard_removed(id));
+            return;
+        }
+        let found = {
+            let h = self.hazards.borrow();
+            h.rows.get(&id).zip(h.active.get(&id)).map(|(r, e)| (r.name.clone(), r.flags, e.has_minimap_unit, e.minimap_unit_id))
+        };
+        let Some((name, flags, has_unit, unit)) = found else { return };
+        match action {
+            ACTION_ENABLE => {
+                self.fire("HazardEnabled", vec![EventArg::Int(id.into()), EventArg::Str(name)]);
+                self.show_tutorial(TUTORIAL_HAZARD);
+                if has_unit && flags & FLAG_ON_MINIMAP != 0 {
+                    self.fire(
+                        "HazardShowMinimapUnit",
+                        vec![EventArg::Int(id.into()), self.unit_arg(unit), EventArg::Bool(flags & FLAG_BENEFICIAL != 0)],
+                    );
+                }
+            }
+            ACTION_REMOVE => self.hazard_removed(id),
+            ACTION_UPDATE => self.request_event(Throttled::HazardUpdated),
+            _ => {}
+        }
+    }
+
+    /// Tells of an active hazard's end and erases it.
+    fn hazard_removed(&self, id: u32) {
+        let unit = self.hazards.borrow().active.get(&id).map_or(0, |e| e.minimap_unit_id);
+        self.fire("HazardRemoved", vec![EventArg::Int(id.into())]);
+        self.fire("HazardRemoveMinimapUnit", vec![EventArg::Int(id.into()), self.unit_arg(unit)]);
+        self.hazards.borrow_mut().active.remove(&id);
     }
 }
 

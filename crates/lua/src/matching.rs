@@ -450,6 +450,18 @@ impl Units {
         data.types.get(&map.game_type_id).is_some_and(|t| is_pvp_type(t.match_type))
     }
 
+    /// `FUN_1403a1230`: whether the attribute points may be changed: the controlled unit, if any, out of combat, and the
+    /// current match's game type, if any, without flag 0x10.
+    pub(crate) fn may_change_attributes(&self) -> bool {
+        if self.controlled_unit().and_then(|c| self.get(c).map(|c| c.in_combat)).unwrap_or(false) {
+            return false;
+        }
+        let id = self.matching.borrow().game_map_id;
+        let data = &self.content_finder;
+        let map = data.maps.iter().find(|m| id != 0 && m.id == id);
+        map.and_then(|m| data.types.get(&m.game_type_id)).is_none_or(|t| t.flags & 0x10 == 0)
+    }
+
     /// `MatchMakingLib.GetQueuedEntries([eMatchType])` (`FUN_14076c380`): empty unless queued
     /// ([`Matching::is_queued`]). Else for that `MatchType`, or every one from 0 to 15 when it is missing or 16, its
     /// queue entry unless it is the current match's: first, when it has a `MatchingGameType` row id (`+0x38`), an

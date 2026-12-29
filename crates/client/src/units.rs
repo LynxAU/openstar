@@ -120,6 +120,13 @@ const MAP_ZONE_HEX: &str = "ClientData://DB/MapZoneHex.tbl";
 const MAP_ZONE_WORLD_JOIN: &str = "ClientData://DB/MapZoneWorldJoin.tbl";
 const MAP_ZONE_POI: &str = "ClientData://DB/MapZonePOI.tbl";
 const MAP_ZONE_SPRITE: &str = "ClientData://DB/MapZoneSprite.tbl";
+const MAP_ZONE_HEX_GROUP: &str = "ClientData://DB/MapZoneHexGroup.tbl";
+const MAP_ZONE_HEX_GROUP_ENTRY: &str = "ClientData://DB/MapZoneHexGroupEntry.tbl";
+const SPELL4_TAG: &str = "ClientData://DB/Spell4Tag.tbl";
+const STORY_PANEL: &str = "ClientData://DB/StoryPanel.tbl";
+const PREREQUISITE_TYPE: &str = "ClientData://DB/PrerequisiteType.tbl";
+const TRACKING_SLOT: &str = "ClientData://DB/TrackingSlot.tbl";
+const GENERIC_MAP_NODE: &str = "ClientData://DB/GenericMapNode.tbl";
 const ITEM2: &str = "ClientData://DB/Item2.tbl";
 const ITEM_DISPLAY_SOURCE: &str = "ClientData://DB/ItemDisplaySourceEntry.tbl";
 const TRADESKILL_SCHEMATIC2: &str = "ClientData://DB/TradeskillSchematic2.tbl";
@@ -344,6 +351,9 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut store = openstar_lua::store_offers::StoreTables::default();
     let mut key_bindings = openstar_lua::keybinding::KeyBindings::default();
     let mut map_zones = openstar_lua::map_zone::MapZones::default();
+    let mut spell_tags = HashMap::new();
+    let mut speech = openstar_lua::speech::SpeechTables::default();
+    let mut map_overlays = openstar_lua::map_overlay::MapOverlayTables::default();
     let mut path_data = openstar_lua::path_episode::PathData::default();
     let mut pet_flairs = openstar_lua::PetFlairs::default();
     let mut bug_categories = Vec::new();
@@ -426,6 +436,9 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 store = store_tables(fs, &text);
                 key_bindings = input_map(fs, &text);
                 map_zones = map_zone_tables(fs, &text);
+                map_overlays = map_overlay_tables(fs, &text);
+                speech = speech_tables(fs, &text);
+                spell_tags = spell_tag_names(fs, &text);
                 path_data = path_tables(fs, &text, &dialog.vo);
                 pet_flairs = pet_flair_rows(fs, &text);
                 bug_categories = bug_category_tables(fs, &text);
@@ -671,6 +684,9 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_level_ability_points(fs.map(level_ability_points).unwrap_or_default())
             .with_key_bindings(key_bindings)
             .with_map_zones(map_zones)
+            .with_map_overlays(map_overlays)
+            .with_speech_tables(speech)
+            .with_spell_tag_names(spell_tags)
             .with_path_levels(fs.map(path_levels).unwrap_or_default())
             .with_scanbot_profiles(fs.map(scanbot_profiles).unwrap_or_default())
             .with_path_rewards(fs.map(path_rewards).unwrap_or_default())
@@ -792,6 +808,90 @@ fn loot_tables(fs: &FileSystem, formulas: &Formulas) -> Option<openstar_lua::ope
 /// Run one stage of [`load`]'s builder chain in a frame of its own.
 fn stage(units: Units, f: impl FnOnce(Units) -> Units) -> Units {
     f(units)
+}
+
+/// `Spell4Tag.tbl`'s names (`AbilityBook.GetTagsForSpell`).
+fn spell_tag_names(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> HashMap<u32, String> {
+    let Some(t) = table(fs, SPELL4_TAG) else { return HashMap::new() };
+    let Some([id, name]) = columns(&t, SPELL4_TAG, ["ID", "localizedTextIdName"]) else { return HashMap::new() };
+    (0..t.row_count).map(|r| (t.u32(r, id), text(t.u32(r, name)))).collect()
+}
+
+/// `StoryPanel.tbl` and `PrerequisiteType.tbl`'s texts (`openstar_lua::speech`).
+fn speech_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::speech::SpeechTables {
+    use openstar_lua::speech::{SpeechTables, StoryPanelRow};
+    let mut out = SpeechTables::default();
+    if let Some(t) = table(fs, STORY_PANEL) {
+        let cols = ["ID", "localizedTextIdBody", "soundEventId", "windowTypeId", "durationMS", "storyPanelStyleEnum"];
+        if let Some([id, body, sound, window, duration, style]) = columns(&t, STORY_PANEL, cols) {
+            let row = |r| StoryPanelRow {
+                text_id: t.u32(r, body),
+                sound_event: t.u32(r, sound),
+                window_type: t.u32(r, window),
+                duration_ms: t.u32(r, duration),
+                style: t.u32(r, style),
+            };
+            out.story_panels = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
+    if let Some(t) = table(fs, PREREQUISITE_TYPE) {
+        if let Some([id, error]) = columns(&t, PREREQUISITE_TYPE, ["ID", "localizedTextIdError"]) {
+            let rows = (0..t.row_count).filter(|&r| t.u32(r, error) != 0);
+            out.prerequisite_errors = rows.map(|r| (t.u32(r, id), text(t.u32(r, error)))).collect();
+        }
+    }
+    out
+}
+
+/// `TrackingSlot.tbl`, `MapZoneHexGroup.tbl` with its hexes and `GenericMapNode.tbl` (`openstar_lua::map_overlay`).
+fn map_overlay_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::map_overlay::MapOverlayTables {
+    use openstar_lua::map_overlay::{GenericMapNodeRow, HexGroupRow, MapOverlayTables, TrackingSlotRow};
+    let mut out = MapOverlayTables::default();
+    if let Some(t) = table(fs, TRACKING_SLOT) {
+        if let Some([id, label, icon]) = columns(&t, TRACKING_SLOT, ["ID", "localizedTextIdLabel", "iconPath"]) {
+            let row = |r| (t.u32(r, id), TrackingSlotRow { label: text(t.u32(r, label)), icon: t.str(r, icon) });
+            out.tracking_slots = (0..t.row_count).map(row).collect();
+        }
+    }
+    if let Some(t) = table(fs, MAP_ZONE_HEX_GROUP) {
+        if let Some([id, zone]) = columns(&t, MAP_ZONE_HEX_GROUP, ["ID", "mapZoneId"]) {
+            let row = |r| (t.u32(r, id), HexGroupRow { map_zone: t.u32(r, zone), hexes: Vec::new() });
+            out.hex_groups = (0..t.row_count).map(row).collect();
+        }
+    }
+    if let Some(t) = table(fs, MAP_ZONE_HEX_GROUP_ENTRY) {
+        let cols = ["mapZoneHexGroupId", "hexX", "hexY"];
+        if let Some([group, x, y]) = columns(&t, MAP_ZONE_HEX_GROUP_ENTRY, cols) {
+            for r in 0..t.row_count {
+                if let Some(g) = out.hex_groups.get_mut(&t.u32(r, group)) {
+                    g.hexes.push((t.u32(r, x) as i32, t.u32(r, y) as i32));
+                }
+            }
+        }
+    }
+    if let Some(t) = table(fs, GENERIC_MAP_NODE) {
+        let cols = [
+            "ID",
+            "genericMapId",
+            "worldLocation2Id",
+            "localizedTextIdName",
+            "localizedTextIdDescription",
+            "spritePath",
+            "genericMapNodeTypeEnum",
+        ];
+        if let Some([id, map, location, name, description, sprite, kind]) = columns(&t, GENERIC_MAP_NODE, cols) {
+            let row = |r| GenericMapNodeRow {
+                map: t.u32(r, map),
+                location: t.u32(r, location),
+                name: text(t.u32(r, name)),
+                description: text(t.u32(r, description)),
+                sprite: t.str(r, sprite),
+                kind: t.u32(r, kind),
+            };
+            out.generic_nodes = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
+    out
 }
 
 /// `MapZone.tbl` with its worlds (`MapZoneWorldJoin.tbl`) and hexes (`MapZoneHex.tbl`), the continents' `flags`
@@ -5063,14 +5163,15 @@ fn unit_property_rows(
     text: &dyn Fn(u32) -> String,
 ) -> HashMap<u32, openstar_lua::unit_property::PropertyRow> {
     let Some(t) = table(fs, UNIT_PROPERTY) else { return HashMap::new() };
-    let Some([id, flags, name, order]) =
-        columns(&t, UNIT_PROPERTY, ["ID", "flags", "localizedTextId", "tooltipDisplayOrder"])
+    let Some([id, enum_name, flags, name, order]) =
+        columns(&t, UNIT_PROPERTY, ["ID", "enumName", "flags", "localizedTextId", "tooltipDisplayOrder"])
     else {
         return HashMap::new();
     };
     (0..t.row_count)
         .map(|r| {
             let row = openstar_lua::unit_property::PropertyRow {
+                enum_name: t.str(r, enum_name),
                 flags: t.u32(r, flags),
                 name: text(t.u32(r, name)),
                 tooltip_order: t.u32(r, order),

@@ -34,6 +34,10 @@
 //!   without one. Its stance is `DAT_140b6a860[i]` (`{4, 5, 3, 2, 1}`) for `i` the lowest set bit of the stance
 //!   mask; a mask with none of bits 0..4 set gives index 0, so 4.
 //!
+//! - `Pet_SetStance(nPetId, eStance)` (`FUN_14050a270`): with a player, 0x068E PetSetStance with the id as it is (0: all the
+//!   player's pets, as Carbine's documentation has it) and the stance's mask (`DAT_140b6a874`), if that is 1 to 31.
+//!   **PROVISIONAL**: the table is taken as the other way round of `DAT_140b6a860`, and a stance past it as having none.
+//!
 //! **PROVISIONAL / not modelled**: the pet map's spell id; the shortcuts' other state (icons, spells); a unit spell slot (type 10) is kept whether or not its spell resolves,
 //! which cannot change `GetPetDismissCommand` (the bar's command slots carry the same unit id); the player's own
 //! spell copies (`FUN_1405a5b90`), the static spell is used.
@@ -42,7 +46,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use mlua::{Lua, MultiValue, Table, Value};
 use openstar_wire::{
-    ActionBarShortcutBar, ActionBarShortcutDynamic, PetDespawned, PetSpawned, PetStanceChanged, SummonVanityPet,
+    ActionBarShortcutBar, ActionBarShortcutDynamic, PetDespawned, PetSetStance, PetSpawned, PetStanceChanged,
+    SummonVanityPet,
 };
 
 use crate::reward_rotation::SendLimit;
@@ -113,6 +118,14 @@ fn build_slot(kind: u32, object: u32, unit: u32) -> Option<Slot> {
 }
 
 impl Units {
+    /// `Pet_SetStance` (`FUN_14050a270`).
+    pub(crate) fn set_pet_stance(&self, pet_unit_id: u32, stance: u32) {
+        let bit = STANCES.iter().position(|&s| s == stance);
+        if let (Some(_), Some(bit)) = (self.player(), bit) {
+            self.push_request(ClientRequest::PetSetStance(PetSetStance { pet_unit_id, stance_mask: 1 << bit }));
+        }
+    }
+
     /// Sets `ActionBarShortcutSet.tbl`'s rows.
     pub fn with_shortcut_sets(self, sets: HashMap<u32, ShortcutSetRow>) -> Units {
         self.pets.borrow_mut().sets = sets;

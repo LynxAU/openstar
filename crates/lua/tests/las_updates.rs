@@ -234,6 +234,11 @@ fn the_answers_to_an_edit_fire_their_events() {
     assert_eq!(events(&units), ["CharacterEldanAugmentationsUpdated"]);
     units.apply(&AnyMessage::AmpRespecResult(AmpRespecResult { spec_indexes: vec![0], results: vec![1] }));
     assert_eq!(events(&units), ["CharacterEldanAugmentationsReset"]);
+    assert_eq!(
+        ask(&rt, "A.GetEldanAugmentationResetData().nCount, A.GetEldanAugmentationResetData()[1].nSpecIndex, \
+                  A.GetEldanAugmentationResetData()[1].eLimitedActionSetResult"),
+        "MultiValue([Integer(1), Integer(1), Integer(1)])"
+    );
     assert_eq!(ask(&rt, "A.GetAvailablePower()"), ask(&rt, "A.GetTotalPower()"));
     units.apply(&AnyMessage::ActionSet(ActionSet { result: 1, ..Default::default() }));
     assert!(events(&units).is_empty());

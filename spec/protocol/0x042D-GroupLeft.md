@@ -27,7 +27,7 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; neste
 
 ## Behaviour
 
-- When `group_id` matches the primary group (`mgr + 0x40`), `FUN_140602ae0` frees it, promotes `mgr + 0x48` into `mgr + 0x40`, stops the ready-check cooldown timer (`mgr + 0x60`), and fires Apollo event `Group_Left(eReason)` (`"i"`). When `group_id` matches the secondary group (`mgr + 0x48`), it silently frees `mgr + 0x48` `[code]`.
+- When `group_id` matches the primary group (`mgr + 0x40`), `FUN_140602ae0` suggests every other member of the local realm as a friend (`FUN_1405e2530`), frees it, promotes `mgr + 0x48` into `mgr + 0x40`, stops the ready-check cooldown timer (`mgr + 0x60`), and fires Apollo event `Group_Left(eReason)` (`"i"`). When `group_id` matches the secondary group (`mgr + 0x48`), it silently frees `mgr + 0x48` `[code]`.
 - `GroupDisplay.lua` indexes a localized string table by `eReason` that defines only `1`, `3`, `4`, `5`, `6`, and `9`; sending `reason = 2` (`Disconnected`) raises a Lua nil-error `[lua]`.
 
 ## Evidence

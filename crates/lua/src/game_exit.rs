@@ -23,7 +23,8 @@
 //! **PROVISIONAL:** `nElderPoints` is taken from the info's second word (`unknown_4`); the call that stores it lost
 //! its arguments in the decompilation.
 //!
-//! The globals `Camp` (`0x14050c3d0`, manager `+0x18` `FUN_14054f110`), `CancelExit` (`0x14050c480`, `+0x28`
+//! The globals `Camp` (`0x14050c3d0`, manager `+0x18` `FUN_14054f110`), `ExitGame` (`FUN_14050c4e0`, `+0x20`
+//! `FUN_14054f150`), `CancelExit` (`0x14050c480`, `+0x28`
 //! `FUN_14054f190`), `ConfirmCamp` (`0x14050c3f0`, `+0x30` `FUN_14054f1d0`) and `ExitNow` (`0x14050c430`), and the
 //! Options screen's camp and exit, send 0x00BF LogoutRequest and 0x00C0 LogoutConfirm.
 
@@ -161,6 +162,7 @@ fn money_table(lua: &Lua, amounts: &[u64], money: impl Fn(i32, i64) -> Money) ->
 pub(crate) fn global(lua: &Lua, name: &str) -> mlua::Result<Option<mlua::Function>> {
     let call: fn(&Units) = match name {
         "Camp" => |u| u.request_exit(CAMP),
+        "ExitGame" => |u| u.request_exit(QUIT),
         "CancelExit" => Units::cancel_exit,
         "ConfirmCamp" => Units::confirm_exit,
         "ExitNow" => |u| {

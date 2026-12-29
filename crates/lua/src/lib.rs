@@ -126,6 +126,10 @@ mod market_confirm;
 pub mod settler_hub;
 pub mod soldier_event;
 mod stored;
+mod name_lookup;
+pub mod friend_suggestion;
+pub mod who;
+pub mod speech;
 pub mod live_event;
 pub mod server_event;
 pub mod public_event_stats;
@@ -155,6 +159,7 @@ pub mod zone;
 pub mod zone_completion;
 pub mod mini_map;
 pub mod minimap_markers;
+pub mod map_overlay;
 mod zone_map;
 mod zone_map_marks;
 pub mod world_state;
@@ -288,7 +293,7 @@ pub use unit_identity::UNKNOWN_NAME_TEXT;
 pub use catalog::CatalogLib;
 pub use quest::{LuaQuest, QuestLib};
 pub use unit_lib::{class_vital_names, UnitLib, CLASS_RESOURCES};
-pub use world_window::{Placing, ScreenPoint, WorldView};
+pub use world_window::{Placing, ScreenCamera, ScreenPoint, WorldView};
 pub use window::{UiHost, WindowLib, WindowLocation, WindowLocationLib, Wnd, XmlDoc, XmlDocLib};
 
 /// Re-exported: the window system the `Window` API drives.
