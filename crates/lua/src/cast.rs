@@ -143,8 +143,9 @@ pub enum CombatEvent {
     /// The cast missed a unit (0x07FB with result 0: the miss floater).
     Missed { casting_id: u32, spell4_id: u32, caster: u32, target: u32 },
     /// A crowd-control state became active on a unit (`ApplyCCState`, 0x087F with its effect).
-    CcApplied { unit: u32, state: u8 },
-    /// A crowd-control state lost a cause (`RemoveCCState`, 0x0880).
+    /// `time_ms`: how long that cause's effect lasts in all.
+    CcApplied { unit: u32, state: u8, time_ms: u32 },
+    /// A crowd-control state lost its last cause (`RemoveCCState`, 0x0880).
     CcRemoved { unit: u32, state: u8 },
     /// The threat list of the local player's target (`TargetThreatListUpdated`, 0x0909), empty when cleared.
     ThreatList { unit: u32, entries: Vec<(u32, i32)> },

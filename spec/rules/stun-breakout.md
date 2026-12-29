@@ -1,11 +1,15 @@
 ---
 title: Breaking Out of a Stun (the tapped key, its count and its events)
 status: derived
-date: 2026-12-28
+date: 2026-12-29
 client_functions:
   - FUN_1403a81e0
   - FUN_1403a8360
   - FUN_1403a84d0
+  - FUN_14045de60
+  - FUN_14045e4f0
+  - FUN_1404d9ca0
+  - FUN_1404d9e80
   - FUN_140195960
   - FUN_140195d70
   - FUN_140200220
@@ -35,9 +39,21 @@ A stunned player taps the key the server names to be free sooner. The client cou
 | `+0x63a8` | u32 | the clock (`DAT_140c636a8`) of the last step |
 | `+0x63b0` | timer | the next step (`+0x63c0` is null while none is due) |
 
-`+0x75f4..+0x7600` hold whether each of the four keys is down, set by the input actions 200 to 203.
+`+0x75f4..+0x7600` hold whether each of the four keys is down, set by the input actions 200 to 203 (`FUN_1404d9ca0` for
+the first to `FUN_1404d9e80` for the last):
+
+- **A press** starts a timer of `DAT_140c65904` ms (`+0x77b8` for the first, `+0x7890` for the last), whose callback
+  (`0x1404d9d30`, `0x1404d9f10`) was not read; it is taken to mark the key as down `[unproven]`. The variable is set as the
+  client runs, so its value is not known either.
+- **A release** clears the flag, stops the timer and, with a direction set, puts the key's bit in `+0x63a4` at once.
 
 ## 2. The start, `FUN_1403a81e0(_, ms)` `[code]`
+
+Its one caller is `FUN_14045de60(unit, record)`, which does what a crowd-control state does to the unit as one of its causes
+([0x087F](../protocol/0x087F-UnitCCStateSet.md)) takes hold. For state 0, on the unit the player controls
+(`FUN_140396880`), it passes the record's `+0x28`, the state's time, which is also the length of a Blind's full screen
+effect ([full-screen-effects.md](full-screen-effects.md)): the whole time of the causing effect (`effect + 0xbc`,
+[spell-effects.md](spell-effects.md) §4). A second cause starts it anew.
 
 Nothing without a direction. `GameFormula` row `0x454` gives the length of a step, `dataint0` (250 ms; 100 without the
 row), and the part of the stun the taps are counted over, `datafloat0` (0.65; 0.8 without the row) `[table]`:
@@ -63,5 +79,12 @@ Nothing without a direction or once the taps needed are reached; no step follows
 While a step is due: `UpdateCCStateStun(min(1, (taps + 1) / needed))`. Then the state is cleared, the timer stopped and
 `RemoveCCStateStun()` fires.
 
-What calls the start and the end was not read `[unproven]`. `GameLib.GetCCStateStunTimeRemaining` (`FUN_1403a8420`), which
+No caller of it is recorded in the binary's references. It is taken to be the counterpart of the start in `FUN_14045e1d0`,
+which undoes what the state did once its last cause is gone ([spell-effects.md](spell-effects.md) §5) `[unproven]`.
+
+## 5. The times Lua reads `[code]`
+
+`Unit:GetCCStateTotalTime(eState)` (`FUN_14045e4f0`) goes over the state's causes on the unit and gives the whole time
+(`effect + 0xbc`) of the first whose effect is still there, matched by its cast and instance, a 0 in the record matching
+any; 0 without one, and an endless effect's -1 as it is. `GameLib.GetCCStateStunTimeRemaining` (`FUN_1403a8420`), which
 the addon shows beside the bar, reads the player's first entry of crowd-control state 0.

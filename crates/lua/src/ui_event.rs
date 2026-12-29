@@ -417,13 +417,13 @@ impl Units {
                     }
                 }
                 // "iU" (0x14045d5ab / 0x14045dcbb).
-                CombatEvent::CcApplied { unit, state } => {
+                CombatEvent::CcApplied { unit, state, time_ms } => {
                     self.fire("ApplyCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
-                    self.note_stun(*unit, *state, true);
+                    self.note_stun(*unit, *state, *time_ms);
                 }
                 CombatEvent::CcRemoved { unit, state } => {
                     self.fire("RemoveCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
-                    self.note_stun(*unit, *state, false);
+                    self.note_stun_end(*unit, *state);
                 }
                 CombatEvent::ThreatList { .. } => self.fire("TargetThreatListUpdated", Vec::new()),
                 // The combat-log records 0x16 / 0x17 the client makes itself (FUN_14045ec90).

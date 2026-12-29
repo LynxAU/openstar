@@ -5,7 +5,7 @@ use std::rc::Rc;
 use openstar_lua::openstar_rules::{CcFlags, CcHold, Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::{
     AnyMessage, RegisterUnitCreature, RegisterUnitKindBody, RegisterWorldUnit, SpellCooldown, SpellCooldownsCleared,
-    SpellEffectInfo, SpellGo, SpellStart, SpellTargetInfo, SpellTargetsRemoved, TargetThreatList, UnitCCStateRemove, UnitCCStateSet,
+    SpellEffectInfo, SpellGo, SpellStart, SpellTargetInfo, SpellTargetsRemoved, StunBreakoutDirection, TargetThreatList, UnitCCStateRemove, UnitCCStateSet,
     UnitCombatState, UnitGroupChanged, UnitHealthCeiling, UnitHealthFloor, UnitTaggedByMe, UnitTaggerUpdate,
     UnitTargetThreat, UnitThreatEntry,
 };
@@ -164,13 +164,15 @@ fn cc_state_needs_its_effect_in_either_order() {
     units.set_clock(2500);
     assert_eq!(units.cc_time_remaining_ms(MOB, 0), 1500);
 
+    assert_eq!((units.cc_total_time_ms(MOB, 0), units.cc_total_time_ms(MOB, 1)), (3000, 0), "the whole of it");
+
     // Effect first, then the message.
     for m in go_with_effect(11, MOB, 71, 2000) {
         units.apply(&m);
     }
     units.apply(&cc_set(MOB, 2, 71));
     assert!(units.in_cc_state(MOB, 2));
-    assert!(units.drain_events().iter().any(|e| matches!(e, CombatEvent::CcApplied { unit: MOB, state: 2 })));
+    assert!(units.drain_events().iter().any(|e| matches!(e, CombatEvent::CcApplied { unit: MOB, state: 2, time_ms: 2000 })));
 
     // Removing by cast leaves the other cast's entry; removing with no filter clears the state.
     units.apply(&AnyMessage::UnitCCStateRemove(UnitCCStateRemove {
@@ -183,6 +185,37 @@ fn cc_state_needs_its_effect_in_either_order() {
     units.apply(&AnyMessage::UnitCCStateRemove(UnitCCStateRemove { unit_id: MOB, cc_state: 0, ..Default::default() }));
     assert!(!units.in_cc_state(MOB, 0));
     assert!(!units.in_cc_state(MOB, 40), "past the last state");
+}
+
+/// 0x00C4, then a stun of `ms` on the player as the server sends one, and its end.
+#[test]
+fn a_stun_on_the_player_runs_the_breakout_for_its_effects_time() {
+    use openstar_lua::ui_event::EventArg;
+    let units = store();
+    units.set_player(Some(PLAYER));
+    units.drain_ui_events();
+    let names = |units: &Units| units.drain_ui_events().iter().map(|e| e.name).collect::<Vec<_>>();
+    let stun = |cast, unit, instance| {
+        units.apply(&cc_set(unit, 0, instance));
+        go_with_effect(cast, unit, instance, 1000).iter().for_each(|m| {
+            units.apply(m);
+        });
+    };
+    units.apply(&AnyMessage::StunBreakoutDirection(StunBreakoutDirection { required_mask: 2 }));
+    stun(20, MOB, 80);
+    assert!(!names(&units).contains(&"ActivateCCStateStun"), "another's stun");
+    stun(21, PLAYER, 81);
+    let told = units.drain_ui_events();
+    let start = told.iter().find(|e| e.name == "ActivateCCStateStun").expect("the prompt");
+    assert_eq!(start.args, [EventArg::Int(2)]);
+    // 1000 ms in steps of 100 with 0.8 of them to tap: 8 taps.
+    units.stun_breakout_key(201, true);
+    units.set_clock(100);
+    let bar = units.drain_ui_events().into_iter().find(|e| e.name == "UpdateCCStateStun").expect("a step");
+    assert_eq!(bar.args, [EventArg::Float(0.125)]);
+    units.apply(&AnyMessage::UnitCCStateRemove(UnitCCStateRemove { unit_id: PLAYER, cc_state: 0, ..Default::default() }));
+    let over = names(&units);
+    assert!(over.contains(&"RemoveCCStateStun") && over.contains(&"RemoveCCState"), "{over:?}");
 }
 
 #[test]
@@ -207,9 +240,15 @@ fn a_states_flags_hold_the_unit_until_its_last_cause_goes() {
         let gone = UnitCCStateRemove { unit_id: MOB, cc_state, effect_instance_id, ..Default::default() };
         units.apply(&AnyMessage::UnitCCStateRemove(gone));
     };
+    let ended = || {
+        let gone = |e: &CombatEvent| matches!(e, CombatEvent::CcRemoved { unit: MOB, state: 0 });
+        units.drain_events().iter().filter(|e| gone(e)).count()
+    };
     remove(0, 70);
     assert_eq!(units.cc_hold(MOB), hold(true, true), "the other stun still holds it");
+    assert_eq!(ended(), 0);
     remove(0, 71);
+    assert_eq!(ended(), 1);
     assert_eq!(units.cc_hold(MOB), hold(true, false), "the root alone");
     remove(2, 72);
     assert_eq!(units.cc_hold(MOB), hold(false, false));

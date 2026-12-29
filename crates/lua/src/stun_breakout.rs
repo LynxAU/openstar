@@ -11,9 +11,12 @@
 //! The end of the stun (`FUN_1403a8360`) fires a last `UpdateCCStateStun` while the steps still run and then
 //! `RemoveCCStateStun`.
 //!
-//! **PROVISIONAL**: what calls `FUN_1403a81e0` and `FUN_1403a8360` was not read. They are taken to run as crowd-control
-//! state 0 (Stun) comes on the local player, with its effect's time, and as the last one goes. The keys' callbacks
-//! (`FUN_1404d9ca0` to `FUN_1404d9e80`) are known by what they store (`spec/protocol/0x00C3-StunBreakoutInput.md`).
+//! Each cause of crowd-control state 0 (Stun) that comes on the unit the player controls starts it with its effect's whole
+//! time (`FUN_14045de60`).
+//!
+//! **PROVISIONAL**: what calls `FUN_1403a8360` was not found; it is taken to run as the last cause goes, where the state's
+//! other effects on the unit end (`FUN_14045e1d0`). A key counts as held from its press here, where the client waits
+//! `DAT_140c65904` ms first (`FUN_1404d9ca0`), whose value and callback (`0x1404d9d30`) were not read.
 
 use openstar_wire::StunBreakoutInput;
 
@@ -104,14 +107,16 @@ impl Units {
         self.fire("RemoveCCStateStun", Vec::new());
     }
 
-    /// Crowd-control state `state` came on `unit`, or went.
-    pub(crate) fn note_stun(&self, unit: u32, state: u8, on: bool) {
-        if state != CC_STUN || Some(unit) != self.player() {
-            return;
+    /// The effect of crowd-control state `state` with this whole time came on `unit` (`FUN_14045de60`, case 0).
+    pub(crate) fn note_stun(&self, unit: u32, state: u8, time_ms: u32) {
+        if state == CC_STUN && Some(unit) == self.controlled_unit() {
+            self.start_breakout(time_ms);
         }
-        if on {
-            self.start_breakout(self.cc_total_time_ms(unit, CC_STUN));
-        } else if !self.in_cc_state(unit, CC_STUN) {
+    }
+
+    /// The last cause of `state` left `unit`.
+    pub(crate) fn note_stun_end(&self, unit: u32, state: u8) {
+        if state == CC_STUN && Some(unit) == self.controlled_unit() {
             self.end_breakout();
         }
     }
@@ -124,7 +129,10 @@ impl Units {
             b.down |= bit;
         } else {
             b.down &= !bit;
-            b.released |= bit;
+            // Let go before 0x00C4 says which: nothing.
+            if b.direction != 0 {
+                b.released |= bit;
+            }
         }
     }
 
@@ -255,7 +263,7 @@ mod tests {
         let updates: Vec<_> = e.iter().filter(|e| e.name == "UpdateCCStateStun").collect();
         assert_eq!(updates.len(), 16);
         assert_eq!(updates[15].args, [EventArg::Float(1.0)]);
-        u.note_stun(ME, 0, false);
+        u.note_stun_end(ME, 0);
         assert_eq!(names(&u.drain_ui_events()), ["RemoveCCStateStun"]);
     }
 
@@ -263,7 +271,7 @@ mod tests {
     fn a_stun_cut_short_fills_one_more_tap() {
         let u = stunned(1);
         u.drain_ui_events();
-        u.note_stun(ME, 0, false);
+        u.note_stun_end(ME, 0);
         let e = u.drain_ui_events();
         assert_eq!(names(&e), ["UpdateCCStateStun", "RemoveCCStateStun"]);
         assert_eq!(e[0].args, [EventArg::Float((1.0f32 / 16.0).into())]);
