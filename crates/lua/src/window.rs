@@ -3856,7 +3856,7 @@ fn refresh_cash_input(lua: &Lua, id: WindowId) -> mlua::Result<()> {
     let gone = with_form(&doc, CASH_INPUT_FORM, |node| {
         tree.set_cash_denominations(id, node, &denominations, &ui.res.borrow())
     });
-    tree.show_cash_input(id, &mut ui.res.borrow_mut());
+    tree.show_cash_input(id);
     drop(tree);
     ui.forget(&gone.unwrap_or_default());
     Ok(())
@@ -4285,13 +4285,13 @@ pub(crate) fn zone_map_int(lua: &Lua, id: WindowId, key: &'static str, default: 
 
 /// The `CashWindow` class (catalogue table `0x140c59930`); each method first checks the window is one
 /// (`FUN_140506ea0`). Amounts change at once: the count-up animation (`+0x430` timer, `+0x448` shown amount) is
-/// not modelled. `GetAMLDocForAmount` / `GetAMLDocForPrice` are not built.
+/// not modelled.
 ///
 /// `CashInput` (`0x140c5e920`) has five of its own (`FUN_1406df230`, `FUN_1406df310`, `FUN_1406df3d0`, `FUN_1406df4a0`,
 /// `FUN_1406df560`) for its one amount (`+0x400`), limit (`+0x408`) and currency (`+0x498`): `GetAmount` and
 /// `GetAmountLimit` give a `Game.Money`, `SetAmountLimit` only keeps the limit, and `SetMoneySystem` makes the amount 0.
-/// The client's `SetAmountLimit(nil)` reads through a null pointer; here it does nothing. **PROVISIONAL**: that
-/// `SetAmount` holds the amount to the limit (`FUN_1406de650` is not read). `openstar_ui::cash_input` has the typing.
+/// The client's `SetAmountLimit(nil)` reads through a null pointer; here it does nothing. `SetAmount` does not hold the
+/// amount to the limit (`FUN_1406de650`), only typing does (`openstar_ui::cash_input`).
 fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     use crate::money::{currency_type, Money};
 
@@ -4308,6 +4308,7 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                 }
             }
         }
+        let input = is_cash_input(lua, this.0)?;
         with_cash(lua, this.0, "SetAmount", |c| {
             if matches!(v, Value::Table(_)) {
                 // FUN_140505d60 per amount. PROVISIONAL: held to that slot's limit as slot 0's is.
@@ -4327,7 +4328,7 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
                     None => 0,
                 },
             };
-            c.slots[0].amount = amount.min(c.slots[0].limit);
+            c.slots[0].amount = if input { amount } else { amount.min(c.slots[0].limit) };
         })?;
         refresh_cash_coins(lua, this.0)
     });
