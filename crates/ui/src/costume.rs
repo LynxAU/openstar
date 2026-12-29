@@ -67,6 +67,12 @@ pub struct PreviewId {
     pub window: WindowId,
 }
 
+/// `ItemSlot` of the tool (`WeaponTool`).
+pub const TOOL: u16 = 7;
+/// Not one of `ItemSlot.tbl`'s: the tool of [`TOOL`] once more, in the right hand in place of the weapon. In
+/// [`CostumeLook::items`] it only says so, and has no item of its own.
+pub const TOOL_IN_HAND: u16 = 0x107;
+
 /// Whose model a costume window shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum CostumeSource {
@@ -199,6 +205,15 @@ impl CostumeData {
     /// `SetItem` / `RemoveItem`.
     pub fn set_item(&mut self, slot: u16, item: Option<CostumeItem>) {
         self.look.items.insert(slot, item);
+    }
+
+    /// `SetToolEquipped` (`FUN_1404f8e00`, the costume's `+0xc48`): whether the hand holds the tool, not the weapon.
+    pub fn equip_tool(&mut self, on: bool) {
+        if on {
+            self.look.items.insert(TOOL_IN_HAND, None);
+        } else {
+            self.look.items.remove(&TOOL_IN_HAND);
+        }
     }
 
     /// `SetAttachment`: the `ItemDisplay` shown in an `ItemSlot` (65 to 69 on a mount), 0 for none.

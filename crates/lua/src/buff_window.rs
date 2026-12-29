@@ -148,6 +148,12 @@ pub(crate) fn spell(lua: &Lua, window: WindowId) -> Option<Option<u32>> {
     Some(shown(lua, window)?.map(|b| b.spell4_id))
 }
 
+/// The text of the buff the icon `window` shows (`FUN_1405ba2f0`), `None` for another window.
+pub(crate) fn tooltip(lua: &Lua, window: WindowId) -> Option<String> {
+    let buff = shown(lua, window)?;
+    Some(buff.zip(units(lua)).map_or(String::new(), |(b, u)| u.buff_text(&b)))
+}
+
 fn shown(lua: &Lua, window: WindowId) -> Option<Option<Buff>> {
     let ui = ui(lua).ok()?;
     let tree = ui.tree.borrow();

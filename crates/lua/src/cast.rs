@@ -42,6 +42,8 @@ pub struct Cast {
     pub root_spell4_id: u32,
     /// `cast + 0x70`.
     pub parent_spell4_id: u32,
+    /// `cast + 0x88`: `CasterItemLevel` in the texts of its buffs ([`Units::buff_text`]).
+    pub item_level: u16,
     /// `cast + 0x154`.
     pub caster: u32,
     /// `cast + 0x158`.
@@ -174,6 +176,7 @@ impl Units {
                     spell4_id: m.spell4_id,
                     root_spell4_id: m.root_spell4_id,
                     parent_spell4_id: m.parent_spell4_id,
+                    item_level: m.unknown_14,
                     caster: m.caster_unit_id,
                     target: m.target_unit_id,
                     use_target_cast_info: m.use_target_cast_info,
@@ -358,6 +361,7 @@ impl Units {
             spell4_id: 0,
             root_spell4_id: 0,
             parent_spell4_id: 0,
+            item_level: 0,
             caster: 0,
             target: 0,
             use_target_cast_info: false,

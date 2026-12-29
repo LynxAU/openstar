@@ -282,6 +282,9 @@ impl WindowTree {
             return;
         }
         self.slider_drag();
+        if let Some((held, _)) = self.pressed {
+            self.color_drag(held);
+        }
         self.costume_drag();
         // A window moving gets no `MouseMove` (FUN_1400d23b0).
         let moved = self.move_window(x, y);
@@ -416,6 +419,7 @@ impl WindowTree {
                 sl.held = None;
             }
             self.spinner_release(target);
+            self.color_release(target);
             self.matrix_release(target, button);
             if pb != button as u8 || !self.contains(target) {
                 return false;
@@ -486,6 +490,7 @@ impl WindowTree {
         if enabled {
             self.slider_press(target, button);
             self.spinner_press(target, button);
+            self.color_press(target);
             self.grid_press(target, b, double);
             self.bag_press(target, button);
             self.matrix_press(target, button);

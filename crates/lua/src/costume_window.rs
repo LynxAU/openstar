@@ -207,6 +207,7 @@ pub(crate) fn add_costume_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         with(lua, this.0, |c| c.toggle_spin(Spin::Right, held(&args)))
     });
     m.add_method("ResetSpin", |lua, this, _: Args| with(lua, this.0, CostumeData::reset_spin));
+    m.add_method("SetToolEquipped", |lua, this, args: Args| with(lua, this.0, |c| c.equip_tool(truthy(&args, 0))));
 }
 
 /// The class's `SetZoom` (0x1404f92a0), and its `ResetZoom` (0x1404f9360) without a zoom.

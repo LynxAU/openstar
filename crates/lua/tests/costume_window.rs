@@ -111,6 +111,19 @@ fn each_native_selects_its_model() {
 }
 
 #[test]
+fn the_hand_holds_the_tool_until_told_otherwise() {
+    use openstar_lua::openstar_ui::costume::TOOL_IN_HAND;
+    let s = Setup::new();
+    let holds = |src: &str| {
+        s.run(src);
+        s.data(s.costume).look.items.contains_key(&TOOL_IN_HAND)
+    };
+    assert!(holds("C:SetCostumeToRaceGender(1, 0) C:SetToolEquipped(true)"));
+    assert!(!holds("C:SetToolEquipped(false)"));
+    assert!(!holds("C:SetToolEquipped(true) C:SetCostumeToRaceGender(1, 0)"), "a new costume holds its weapon");
+}
+
+#[test]
 fn items_dyes_and_attachments_go_by_slot() {
     let s = Setup::new();
     s.run("C:SetCostume(GameLib.GetPlayerUnit(), true) C:SetItem(Hat) C:RemoveItem(1) C:SetAttachment(65, 6976)");

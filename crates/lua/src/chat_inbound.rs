@@ -83,7 +83,6 @@ const MAX_NUMBER: u32 = 99;
 pub(crate) fn format_of(f: &openstar_wire::ChatFormat) -> Format {
     use ChatFormatBody as B;
     let none = (0, 0.0, 0.0);
-    let item = if let B::ItemFull(v) = &f.body { v.item_id } else { 0 };
     let (value, nav) = match &f.body {
         B::Alien(v) | B::Profanity(v) | B::Unknown11(v) => (u64::from(v.value), none),
         B::ItemId(v) => (u64::from(v.item_id), none),
@@ -94,7 +93,7 @@ pub(crate) fn format_of(f: &openstar_wire::ChatFormat) -> Format {
         B::NavPoint(v) => (0, (u32::from(v.map_zone_id), v.x, v.z)),
         B::Unknown0(_) | B::RolePlay(_) | B::Unknown3(_) => (0, none),
     };
-    Format { kind: f.body.tag(), start: f.start, end: f.end, value, nav, item }
+    Format { kind: f.body.tag(), start: f.start, end: f.end, value, nav }
 }
 
 /// "$1n Officer", the name of a guild's second channel.
@@ -414,6 +413,11 @@ impl Units {
             && m.unit_id != 0
             && self.get(m.unit_id).is_some()
             && !m.is_auto_response;
+        for f in &m.text.formats {
+            if let ChatFormatBody::ItemFull(item) = &f.body {
+                self.keep_linked_item(item);
+            }
+        }
         let mut formats: Vec<_> = m.text.formats.iter().map(format_of).collect();
         formats.extend(self.profanity_ranges(&m.channel, &m.text.text.0));
         self.fire_chat_line(&ChatLine {

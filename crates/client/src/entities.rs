@@ -1590,7 +1590,10 @@ impl Entities {
             CostumeSource::Figure { .. } => return crate::preview::figure(costume),
         };
         for (&slot, item) in &costume.items {
-            let CostumeItem { display, color_set, dye } = item.unwrap_or_default();
+            // The tool's own slot comes first.
+            let tool = e.visuals.get(&costume::TOOL).filter(|_| slot == costume::TOOL_IN_HAND);
+            let tool = tool.map(|v| CostumeItem { display: v.display, color_set: v.color_set, dye: v.dye });
+            let CostumeItem { display, color_set, dye } = item.or(tool).unwrap_or_default();
             e.visuals.insert(slot, Visual { slot, display, color_set, dye });
         }
         if let Some(display) = tables.displays.get(&e.display_id) {

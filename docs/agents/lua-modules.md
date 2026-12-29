@@ -31,7 +31,7 @@ The crate does no I/O. `docs/LUA_API.md` has the reverse-engineered API and the 
 - `minimap_markers`: `Unit:GetMiniMapMarkers` and `IsVisibleOnCurrentZoneMinimap` (`spec/rules/minimap-markers.md`), and `UnitMiniMapMarkerChanged` from 0x088A and 0x08AC.
 - `icon_button`: the `IconButton` class: the item, money or spell its icon stands for, its counts and its tooltip.
 - `window_class`: the enum globals of the window classes such as `ZoneMapWindow`.
-- `window_methods`: every method name of the window classes (generated): those not built are logged no-ops.
+- `window_catalog`: which methods of the window classes (`generated/window_classes.rs`) are built: the others are logged no-ops, listed by the headless `unbuilt` and `docs/LUA_NATIVES_TODO.md`.
 - `apollo`: the `Apollo` library (with `SetNavTextAnchor`'s anchor) and the `ApolloTimer` class.
 - `color`, `ccolor`, `vector`: `ApolloColor`, `CColor` and `Vector3`.
 - `pregame`: `PreGameLib`, with the license window and the credits, and `ActorLooks`, through which `CreateCharacter` reads an actor's looks (`spec/rules/character-creation.md`).

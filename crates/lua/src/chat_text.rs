@@ -57,7 +57,7 @@ pub const ITEM_ID: u32 = 4;
 pub const QUEST: u32 = 5;
 pub const ARCHIVE_ARTICLE: u32 = 6;
 pub const PROFANITY: u32 = 7;
-/// An item with its whole record.
+/// An item with its whole record; the value is its guid.
 pub const ITEM: u32 = 8;
 pub const ITEM_GUID: u32 = 9;
 pub const NAV_POINT: u32 = 10;
@@ -93,8 +93,6 @@ pub struct Format {
     pub value: u64,
     /// A nav point link's map zone, x and z.
     pub nav: (u32, f32, f32),
-    /// The `Item2` row of an [`ITEM`], whose value is its guid.
-    pub item: u32,
 }
 
 /// What [`parse_input`] makes of a line.
@@ -204,7 +202,7 @@ pub fn parse_input(channel: u32, text: &[u16], nav: (u32, f32, f32), mut seed: i
                     // `<n>`
                     out.text.extend([u16::from(b'['), tag, u16::from(b']')]);
                     let end = out.text.len() as u16;
-                    out.formats.push(Format { kind: NAV_POINT, start: len, end, value: 0, nav, item: 0 });
+                    out.formats.push(Format { kind: NAV_POINT, start: len, end, value: 0, nav });
                     i += 3;
                     continue;
                 }

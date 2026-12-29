@@ -212,7 +212,7 @@ mod ui_throttle;
 mod vector;
 pub mod window;
 mod icon_button;
-mod window_methods;
+pub mod window_catalog;
 mod world_window;
 pub mod bug_report;
 pub mod residence;

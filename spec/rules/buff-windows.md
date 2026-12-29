@@ -80,6 +80,10 @@ the container's handler, as window events go up. The right button let go of on i
 (`FUN_1405bcf50`: the window's vtable `+0x48`, the fraction of [action-bar-button.md](action-bar-button.md) §4a, is above 0
 and below 1) `[code]`.
 
+`BuffWindow:GetBuffTooltip()` (`FUN_1405ba2f0`) is the buff's text, "" without one. Its first argument is the
+buff's id (`buff + 0x10`, not its count at `+0x1c`), as in the `strTooltip` of its table (`FUN_1405bc680`), and after it comes `CasterItemLevel`, the 16 bits at `+0x88` of the buff's last cast
+([0x07FF](../protocol/0x07FF-SpellStart.md) `unknown_14`), when that is not 0 `[code]`.
+
 ## 3. Where Openstar differs
 
 - **PROVISIONAL**: the number the icon swells by (the font's vtable `+0x20`) is taken as the line's height.

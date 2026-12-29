@@ -150,7 +150,10 @@ holds is not read `[unproven]`. Openstar uses the item's own row for all of it.
 
 The levels block (`FUN_14040c610`): `[0]` quality, `+4` item level (`powerLevel`), `+8` required level,
 `+0xc` effective level (the item level unless `Item2.flags & 8`, which uses a level from context), `+0x14` item
-power (curve `FUN_14040f660`).
+power (curve `FUN_14040f660`). An item can have a quality and level of its own (`FUN_140445320`, from
+`ItemRecord.unknown_a0` or a chat link's `ChatFormatItem.unknown_34`): with `Item2.flags & 0x100000` (428 rows
+`[table]`) the level (bits 0..15) and the quality (bits 16..23) stand in for the row's where they are not 0, and the
+quality sets levels flag 8 (`0x14040d078`, `0x14040c9d6`).
 
 ## 4. Getters `[code]`
 

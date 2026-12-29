@@ -1177,7 +1177,7 @@ Read inline by `FUN_140097ae0`, in-memory size 12. One of the two prices of a Ve
 | 20 | rune_count x 32 | u32[rune_count] | `runes` | item+0xBC..: the socketed runes' `Item2.tbl` ids in slot order, 0 for an empty slot. Also sent by 0x056D. The levels block counts the first `min(rune_count, slot count)` (`FUN_14040cba0`); `Game.ItemData` copies all eight (`+0x478`), which `CraftingLib.GetEngravingInfo`, `GetValidRuneItems` and `InstallRuneIntoSlot` read, and `FUN_1403af9e0` counts a rune id over the equipped items' slots |
 | 21 | 6 | bits | `trader_count` | number of `traders` |
 | 22 | trader_count x struct | ItemCharacterIdentity[trader_count] | `traders` | item+0x128: the characters the bound item may still be traded to (`Item:IsTradeableTo(unit)` compares the unit's identity pair). Also sent by 0x007E |
-| 23 | 32 | u32 | `unknown_a0` | item+0xE8; non-zero makes the client build per-instance item data |
+| 23 | 32 | u32 | `unknown_a0` | item+0xE8, the item's own levels: bits 0..15 its level and bits 16..23 its quality, each in place of the `Item2.tbl` row's when not 0 and the row's `flags` have 0x100000 (FUN_140445320, `0x14040d078`, `0x14040c9d6`); bits 24..31 go to the levels block's `+0x10`. Non-zero makes the client build per-instance item data |
 
 ## ItemCost
 
@@ -1378,25 +1378,26 @@ their meaning was not found.
 ## ChatFormatItem
 
 `read FUN_140085790` / `write FUN_140085510`, in-memory size 0x60. Body of ChatFormat type 8 and the item records of 0x01C2: a linked
-item with its instance data, enough for the tooltip. Only the first two fields are named; the rest is consumed by FUN_1404112e0 (item
-object from a record) and was not decoded here.
+item with its instance data, enough for the tooltip. FUN_1404112e0 makes the item from it: one that is no instance (`Item.isInstance`
+is false), also when it is one of the player's own, with the data of an instance set in it. The fields whose name starts with
+`unknown` keep it where the meaning is new or partial.
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | 64 | u64 | `item_guid` | the item's guid; 0x01C2 matches it against type 9 records |
 | 1 | 18 | bits | `item_id` | item row id (FUN_1400b5df0 on DAT_140c658f0) |
-| 2 | 64 | u64 | `unknown_10` |  |
-| 3 | 64 | u64 | `unknown_18` | low 56 bits and a top byte are used separately |
-| 4 | 32 | u32 | `unknown_20` | packed 3-bit groups |
-| 5 | 64 | u64 | `unknown_28` | packed 10-bit groups |
+| 2 | 64 | u64 | `unknown_10` | character id of the item's maker, a character of the player's realm; the client writes "Unknown" (text `0x75017`) for a name it does not have, and does not ask for it |
+| 3 | 64 | u64 | `unknown_18` | the random stats: low 56 bits and a top byte are used separately |
+| 4 | 32 | u32 | `unknown_20` | the rune slots' layout, as in ItemRecord: packed 3-bit groups |
+| 5 | 64 | u64 | `unknown_28` | the dyes: a 4-bit mask and three 10-bit groups |
 | 6 | 32 | u32 | `unknown_30` |  |
-| 7 | 32 | u32 | `unknown_34` | passed to FUN_140445320 |
+| 7 | 32 | u32 | `unknown_34` | the item's own levels, as `unknown_a0` of ItemRecord (FUN_140445320) |
 | 8 | 8 | u8 | `unknown_38` |  |
 | 9 | 18 | bits | `unknown_3c` |  |
 | 10 | 3 | bits | `count_40` | number of values in the first list |
 | 11 | count_40 x 32 | u32[count_40] | `values_48` |  |
 | 12 | 4 | bits | `count_50` | number of values in the second list |
-| 13 | count_50 x 32 | u32[count_50] | `values_58` |  |
+| 13 | count_50 x 32 | u32[count_50] | `values_58` | the socketed runes' `Item2.tbl` ids in slot order, at most 8 |
 
 ## LocalizedMessage
 

@@ -356,6 +356,8 @@ pub struct Window {
     pub tooltip_form: bool,
 
     pub button: Option<ButtonData>,
+    /// A `ColorPicker`'s state ([`crate::color_picker`]).
+    pub color_picker: Option<Box<crate::color_picker::ColorPickerData>>,
     /// An `IconButton`'s icon and counts ([`crate::icon_button`]).
     pub icon_button: Option<crate::icon_button::IconButtonData>,
     /// A button's `ContentType` (`+0x5b8`) and `ContentId` (`+0x5d8`): from its form, `SetContentType` and
@@ -512,6 +514,7 @@ impl Window {
             tooltip_type: Default::default(),
             tooltip_form: false,
             button: None,
+            color_picker: None,
             icon_button: None,
             content_type: String::new(),
             content_id: 0,
@@ -690,6 +693,7 @@ pub enum EventArg {
     Num(f64),
     Bool(bool),
     Str(String),
+    Color(Color),
 }
 
 struct Slot {
@@ -2109,6 +2113,9 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 process_right_click: flag("ProcessRightClick"),
                 attached: None,
             });
+        }
+        crate::color_picker::CLASS => {
+            w.color_picker = Some(Box::new(crate::color_picker::ColorPickerData::from_form(node)));
         }
         "EditBox" => {
             let prompt_id = a("PromptTextId").unwrap_or("");

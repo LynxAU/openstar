@@ -143,6 +143,9 @@ impl WindowTree {
             }
             text_rect = text_rect.inset(b.text_margin.0, b.text_margin.1, b.text_margin.0, b.text_margin.1);
         }
+        if let Some(p) = &w.color_picker {
+            crate::color_picker::draw_color_picker(w, p, res, opacity, t, &client_clip, out);
+        }
         if let Some(b) = &w.icon_button {
             let state = self.button_state(id, w).unwrap_or(ButtonState::Normal);
             crate::icon_button::draw_icon_button(w, b, state, res, opacity, t, &own_clip, out);

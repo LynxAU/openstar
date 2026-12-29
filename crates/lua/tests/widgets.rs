@@ -40,6 +40,9 @@ const FORMS: &str = r#"<Forms>
     </Control>
     <Control Class="CashWindow" Name="Cash" LAnchorOffset="200" TAnchorOffset="140" RAnchorOffset="400" BAnchorOffset="160"/>
     <Control Class="Window" Name="Plain"/>
+    <Control Class="ColorPicker" Name="Picker" TAnchorOffset="160" RAnchorOffset="200" BAnchorOffset="260">
+      <Event Name="ColorChanged" Function="OnColor"/>
+    </Control>
   </Form>
 </Forms>"#;
 
@@ -56,7 +59,7 @@ struct Ui {
 
 impl Ui {
     fn new() -> Ui {
-        let rows = [Item2Row { id: SWORD, name_text: 1, icon: "Icon_Sword".into(), ..Item2Row::default() }];
+        let rows = [Item2Row { id: SWORD, name_text: 1, icon: "Icon_Sword".into(), power_level: 10, quality: 2, flags: 0x10_0000, ..Item2Row::default() }];
         let mut items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
         items.texts = HashMap::from([(1, "Sword".to_owned())]);
         let channel = |id, name: &str| ChatChannelRow { id, flags: 0x1c, name: name.into(), ..Default::default() };
@@ -87,6 +90,7 @@ impl Ui {
                 Log[#Log + 1] = strNode .. ' ' .. tostring(tAttributes.strIndex) .. ' ' .. eMouseButton
                 return strNode == 'Taken'
             end
+            function H:OnColor(wndHandler, wndControl, crNew) Color = crNew end
             function H:OnUp() Log[#Log + 1] = 'up' end
             function H:OnTooltip(wndHandler, wndControl, eType, arg, nCount) Tip = { eType, arg, nCount } end
             W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/T/T.xml"), "Main", nil, H)
@@ -291,4 +295,48 @@ fn a_loot_line_links_its_item() {
     assert_eq!(ui.ask("return table.concat(Log, '|')"), "x |[I]:Sword|[I]|[i]");
     assert_eq!(ui.ask("return Segment.uItem:GetChatLinkString(), Segment.uItem:isInstance()"), "<Iabc> Boolean(true)");
     assert!(ui.units.drain_requests().is_empty());
+}
+
+/// Another player's item is what its record says, and is no item of the player's; so is one of the player's own once the server
+/// sent it back.
+#[test]
+fn a_linked_item_is_as_its_record_has_it() {
+    use openstar_wire::{ChatChannelId, ChatFormat, ChatFormatBody, ChatFormatItem, ChatMessage, ChatText};
+    let ui = Ui::new();
+    ui.run(
+        "Obj = { OnChat = function(self, channel, t) Linked = t.arMessageSegments[1].uItem end }
+        Apollo.RegisterEventHandler('ChatMessage', 'OnChat', Obj)",
+    );
+    let link = |item_guid| {
+        let item = ChatFormatItem { item_guid, item_id: SWORD, unknown_34: 5 << 16 | 60, ..Default::default() };
+        let text = ChatText {
+            text: "[Sword]".into(),
+            formats: vec![ChatFormat { start: 0, end: 7, body: ChatFormatBody::ItemFull(item) }],
+            ..Default::default()
+        };
+        let channel = ChatChannelId { r#type: 4, id: 0 };
+        ui.units.apply(&AnyMessage::ChatMessage(ChatMessage { channel, text, ..Default::default() }));
+        ui.rt.fire_unit_events();
+        ui.ask(
+            "return Linked:GetName(), Linked:GetPowerLevel(), Linked:GetItemQuality(), Linked:isInstance(), Linked:GetChatLinkString(),
+            Linked:GetDetailedInfo().tPrimary.eQuality",
+        )
+    };
+    let shown = "Sword Integer(60) Integer(5) Boolean(false) <i1b59> Integer(5)";
+    assert_eq!([link(0xdef), link(SWORD_GUID)], [shown, shown]);
+    assert_eq!(ui.ask(&format!("return Item.GetDataFromId({SWORD}):GetPowerLevel()")), "Integer(10)");
+}
+
+/// The client's `SetColor` places the markers, and then the pick of its hue writes over the colour with one near white
+/// (`0x1401810d4`, `0x140181269`).
+#[test]
+fn a_color_picker_tells_what_the_mouse_picks() {
+    let ui = Ui::new();
+    ui.run("P = W:FindChild('Picker') function Hex(c) c = c:ToTable() return string.format('%.2f %.2f %.2f', c.r, c.g, c.b) end");
+    assert_eq!(ui.ask("P:SetColor(ApolloColor.new('ffff0000')) return Hex(P:GetColor())"), "1.00 1.00 1.00");
+    ui.click(100.0, 200.0, MouseButton::Left);
+    ui.rt.dispatch_ui_events();
+    // The middle of the field, 179 by 100: a red of about half its saturation and value.
+    assert_eq!(ui.ask("return Hex(Color) == Hex(P:GetColor()), Hex(Color)"), "Boolean(true) 0.60 0.27 0.27");
+    assert_eq!(ui.ask("return W:FindChild('Plain'):GetColor()"), "Nil");
 }

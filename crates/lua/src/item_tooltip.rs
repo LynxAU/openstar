@@ -156,11 +156,14 @@ impl Side {
         let (data, id) = def_of(lua, v)?;
         let instance = instance_of(lua, v);
         let record = record_of(lua, v);
-        let layout = record.map_or_else(RuneLayout::default, |i| RuneLayout::unpack(i.rune_layout));
         let def = &data.items[&id];
-        let levels = data.levels(def, &layout, u.formulas());
+        let levels = data.levels_of(def, record.as_ref(), u.formulas());
         let stats = stats_of(u, &data, def, &levels);
         let runes = runes.or(record.map(|i| i.runes)).unwrap_or_default();
+        let maker = maker.or_else(|| match item_of(v)? {
+            crate::item::LuaItem::Linked(guid) => u.linked_maker(guid),
+            _ => None,
+        });
         Some(Side { id, instance, record, runes, maker, levels, stats, data })
     }
 

@@ -1150,10 +1150,29 @@ pub(crate) struct ChatLine {
 }
 
 impl Units {
+    /// Keeps the item of a line's link ([`crate::item::LuaItem::Linked`]). **PROVISIONAL**: an item linked again later is
+    /// as it was then in the older lines too, where the client's lines keep their own.
+    pub(crate) fn keep_linked_item(&self, r: &openstar_wire::ChatFormatItem) {
+        let item = crate::item::ItemInstance::from_link(r);
+        self.extras.linked_items.borrow_mut().insert(r.item_guid, (item, r.unknown_10));
+    }
+
+    /// An item a line linked, and the id of the character that made it.
+    pub(crate) fn linked_item(&self, guid: u64) -> Option<(crate::item::ItemInstance, u64)> {
+        self.extras.linked_items.borrow().get(&guid).copied()
+    }
+
+    /// The name of the character that made a linked item, one of the player's realm, if the client knows it. The client has
+    /// "Unknown" (`0x75017`) for one it does not, which the tooltip leaves out.
+    pub(crate) fn linked_maker(&self, guid: u64) -> Option<String> {
+        let (_, maker) = self.linked_item(guid).filter(|(_, maker)| *maker != 0)?;
+        let (realm, _) = self.get(self.player()?)?.character?;
+        self.known_name((realm, maker))
+    }
+
     /// The field a link gives its segment (`FUN_140409330`), if what it stands for is known, and whether it gets a segment
     /// also when it is over no text: an item id, quest, article and nav point always, the other items only when known.
-    /// **PROVISIONAL**: a linked item of someone else's is its `Item2` row; the client builds it from the whole record that
-    /// comes with it (`FUN_1404112e0`), with its runes and level.
+    /// An item with its record is that record's, also one of the player's own: no instance (`FUN_1404112e0`).
     fn link_field(&self, f: &crate::chat_text::Format) -> (Option<(&'static str, EventArg)>, bool) {
         use crate::chat_text as t;
         let id = f.value as u32;
@@ -1175,8 +1194,8 @@ impl Units {
             t::ITEM | t::ITEM_GUID | t::ITEM_KEY => {
                 let item = match f.kind {
                     t::ITEM_KEY => self.drop_item(id),
+                    t::ITEM => EventArg::ItemLinked(f.value),
                     _ if self.item(f.value).is_some() => EventArg::ItemInstance(f.value),
-                    t::ITEM => EventArg::KnownItem(f.item),
                     _ => EventArg::Nil,
                 };
                 let known = item != EventArg::Nil;

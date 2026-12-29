@@ -584,13 +584,29 @@ fn add_tooltip_methods<M: UserDataMethods<LuaSpell>>(m: &mut M) {
 }
 
 /// One buff as `FUN_1405bc680` builds its table: `idBuff`, `unitCaster` and `unitTarget` (when the client knows
-/// them), `splEffect`, `strTooltip`, `fTimeRemaining` (seconds) and `nCount`. **PROVISIONAL**: `strTooltip` is
-/// formatted without the arguments the client adds (`CasterItemLevel` and the rest).
+/// them), `splEffect`, `strTooltip`, `fTimeRemaining` (seconds) and `nCount`.
+/// `strTooltip` is [`Units::buff_text`].
 fn buff_table(lua: &Lua, u: &Units, b: &Buff) -> mlua::Result<Value> {
     EventArg::Table(u.buff_fields(b)).into_value(lua)
 }
 
 impl Units {
+    /// A buff's text as its icon's tooltip and its table have it (`FUN_1405ba2f0`, `FUN_1405bc680`): with its id, not its count,
+    /// as the first argument (`buff + 0x10`), and then the item level of its last cast as `CasterItemLevel`, if that came with
+    /// one.
+    pub(crate) fn buff_text(&self, b: &Buff) -> String {
+        use crate::weasel::Arg;
+        let mut args = Vec::new();
+        if b.id != 0 {
+            args.push(Arg::number(b.id.into()));
+            let level = b.casting_ids.last().and_then(|&id| self.cast(id)).map_or(0, |c| c.item_level);
+            if level != 0 {
+                args.push(Arg { keys: vec!["CasterItemLevel".into()], ..Arg::number(level.into()) });
+            }
+        }
+        self.format_args(self.spell_text(b.text_id), &args)
+    }
+
     /// The keys of a buff's Lua table (`FUN_1405bc680`), shared by `GetBuffs` and the buff events.
     pub(crate) fn buff_fields(&self, b: &Buff) -> Vec<(&'static str, EventArg)> {
         vec![
@@ -598,7 +614,7 @@ impl Units {
             ("unitCaster", self.unit_arg(b.caster)),
             ("unitTarget", self.unit_arg(b.target)),
             ("splEffect", self.spell_arg(b.spell4_id)),
-            ("strTooltip", EventArg::Str(self.spell_text_formatted(b.text_id))),
+            ("strTooltip", EventArg::Str(self.buff_text(b))),
             ("fTimeRemaining", EventArg::Float(self.buff_time_remaining_ms(b) as f32 as f64 * 0.001)),
             ("nCount", EventArg::Int(b.count.into())),
         ]

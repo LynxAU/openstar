@@ -24,7 +24,7 @@
 //!
 //! Methods of the other window classes (`ComboBox`, the rest of `CostumeWindow`, ...) are
 //! not modelled yet: calling one logs once and returns nil
-//! ([`WINDOW_CLASS_METHODS`]). Behaviour not confirmed by decompilation is
+//! ([`crate::window_catalog`]). Behaviour not confirmed by decompilation is
 //! marked **PROVISIONAL**.
 
 use crate::stored::Stored;
@@ -50,7 +50,7 @@ use openstar_ui::{
 use crate::addon::normalize;
 use crate::color::ApolloColor;
 use crate::host::{host, AddonId};
-use crate::window_methods::WINDOW_CLASS_METHODS;
+use crate::window_catalog::{is_window_method, stubbed};
 use crate::ApiModule;
 
 /// A grid's cells' Lua data, by (row, column).
@@ -629,6 +629,7 @@ fn arg_value(lua: &Lua, a: &EventArg) -> mlua::Result<Value> {
         EventArg::Num(n) => Value::Number(*n),
         EventArg::Bool(b) => Value::Boolean(*b),
         EventArg::Str(s) => Value::String(lua.create_string(s)?),
+        EventArg::Color(c) => color_value(lua, *c)?,
     })
 }
 
@@ -1050,10 +1051,7 @@ impl UserData for XmlDoc {
             "AddTableRow",
             "AddTableData",
         ] {
-            m.add_method(name, move |lua, _, _: Variadic<Value>| {
-                ui(lua)?.warn_once(&format!("XmlDoc:{name}"));
-                Ok(())
-            });
+            stub(m, "XmlDoc", name);
         }
     }
 }
@@ -2201,7 +2199,9 @@ fn content_size(lua: &Lua, id: WindowId) -> mlua::Result<Option<(f32, f32)>> {
 
 // --- the window userdata ---
 
-fn stub<M: UserDataMethods<Wnd>>(m: &mut M, class: &'static str, name: &'static str) {
+/// A method of `class` that is not built: it logs once and answers nothing ([`crate::window_catalog`]).
+fn stub<T, M: UserDataMethods<T>>(m: &mut M, class: &'static str, name: &'static str) {
+    stubbed(class, name);
     m.add_method(name, move |lua, _, _: Variadic<Value>| {
         ui(lua)?.warn_once(&format!("{class}:{name}"));
         Ok(())
@@ -2227,6 +2227,7 @@ impl UserData for Wnd {
         crate::costume_window::add_costume_methods(m);
         crate::movie_window::add_movie_methods(m);
         crate::icon_button::add_methods(m);
+        add_color_methods(m);
         // The CostumeWindow and the MatrixWindow both have these; each does nothing on a window of another class.
         m.add_method("SetZoom", |lua, this, args: Variadic<Value>| {
             crate::costume_window::set_zoom(lua, this.0, Some(&args))?;
@@ -2248,7 +2249,7 @@ impl UserData for Wnd {
         m.add_meta_method(MetaMethod::Index, |lua, _, key: Value| {
             let Value::String(s) = &key else { return Ok(Value::Nil) };
             let name = s.to_str()?.to_owned();
-            if !WINDOW_CLASS_METHODS.contains(&name.as_str()) {
+            if !is_window_method(&name) {
                 return Ok(Value::Nil);
             }
             let f = lua.create_function(move |lua, _: Variadic<Value>| {
@@ -2989,10 +2990,7 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("ClearInterrupt", |lua, this, ()| with_tree(lua, |t, _| t.interrupt(this.0, false)));
     m.add_method("IsAnimPlaying", |_, _, _: Variadic<Value>| Ok(false));
     m.add_method("GetAnimElapsedTime", |_, _, _: Variadic<Value>| Ok(0.0));
-    m.add_method("GetFrame", |lua, _, _: Variadic<Value>| {
-        ui(lua)?.warn_once("Window:GetFrame");
-        Ok(Value::Nil)
-    });
+    stub(m, "Window", "GetFrame");
 
     // --- subclasses and templates ---
     // FUN_1400df760: returns nothing when the window already has a subclass
@@ -3327,9 +3325,29 @@ fn add_edit_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             }
         })
     });
-    m.add_method("HitTest", |lua, _, _: Variadic<Value>| {
-        ui(lua)?.warn_once("HitTest");
-        Ok(Value::Nil)
+    // One method for the two classes.
+    stubbed("GridWindow", "HitTest");
+    stub(m, "EditBox", "HitTest");
+}
+
+/// `ColorPicker` (table `0x140c58540`, [`openstar_ui::color_picker`]): `SetColor(cr)` (`FUN_1401820b0`), whose markers need
+/// the window's place, and `GetColor()` (`FUN_140182160`). **PROVISIONAL**: a value that is no colour changes nothing; the
+/// client takes its default colour (`DAT_140c777d0`), which is not read.
+fn add_color_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
+    m.add_method("SetColor", |lua, this, c: Value| {
+        let Some(c) = color_arg(lua, &c) else { return Ok(()) };
+        with_tree(lua, |t, ui| {
+            t.layout(&ui.res.borrow());
+            let Some(w) = t.get_mut(this.0) else { return };
+            let client = w.client;
+            if let Some(p) = &mut w.color_picker {
+                p.set(c, client);
+            }
+        })
+    });
+    m.add_method("GetColor", |lua, this, ()| {
+        let c = read(lua, this.0, |w| w.color_picker.as_ref().map(|p| p.color))?.flatten();
+        c.map_or(Ok(Value::Nil), |c| color_value(lua, c))
     });
 }
 
@@ -3389,6 +3407,8 @@ fn add_ml_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     // `0x140117dc0` sets a flag (`+0x761`) that the writing out (`FUN_140116940`) does not look at.
     m.add_method("PauseDoogie", |_, _, _: Value| Ok(()));
     m.add_method("IsReadyToDraw", |_, _, ()| Ok(true));
+    // A buff's icon (`FUN_1405ba2f0`): its text ([`crate::unit::Units::buff_text`]), "" without a buff.
+    m.add_method("GetBuffTooltip", |lua, this, ()| Ok(crate::buff_window::tooltip(lua, this.0)));
 }
 
 fn grid_cell<R>(

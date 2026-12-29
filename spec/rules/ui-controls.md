@@ -11,6 +11,11 @@ client_functions:
   - FUN_140116d40
   - FUN_140160a20
   - FUN_1401610d0
+  - FUN_140180be0
+  - FUN_1401819d0
+  - FUN_140181280
+  - FUN_1401820b0
+  - FUN_140182160
 ---
 
 # UI Controls (which button is checked, and the colours of labels, prompts, rows and markup)
@@ -98,3 +103,17 @@ An EditBox's prompt has its `PromptColor`. Without one it is opaque `ff808080`, 
 
 **PROVISIONAL:** only that one window shows it; `SetDoc` is taken to be the same. Markup passed to `SetText` or written
 in the form is not measured, and keeps the window's `TextColor` in Openstar.
+
+## 6. ColorPicker
+
+- A field shows the shades of one hue, its saturation from left to right and its value from the bottom up. Right of it, at the client
+  rect's right edge, a bar `HueBarWidth` wide (16 without) shows the hues from the top down, `HueFieldMargin` (5) from the
+  field (`FUN_1401819d0`, `FUN_140181280`) `[code]`.
+- A marker 4 high lies on each: `FieldLocationMarkerSprite`, 4 wide, and `HueLocationMarkerSprite`, as wide as the bar `[code]`.
+- A press on either, and each move while the button is held, picks a colour and raises `ColorChanged(crNew)` `[code]`.
+- `SetColor(cr)` (`FUN_1401820b0`) puts the markers on the colour, `GetColor()` (`FUN_140182160`) is what was picked last `[code]`.
+- **A bug of the client's.** The hue bar does not keep the shade: the two numbers a pick from the field leaves
+  (`0x1401816fc`, `0x140181714`) and those `SetColor` leaves (`0x140181007`) are not what the pick of a hue takes them for
+  (`0x140181234` to `0x14018125a`). After a pick from the field the value comes out upside down, and after `SetColor` the shade
+  near white. `SetColor` ends in that same pick (`0x1401810d4`), so `GetColor` right after it is near white too, not the colour
+  given (`0x140181269` writes over `+0x400`) `[code]`. Openstar does the same.
