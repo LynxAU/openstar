@@ -288,6 +288,7 @@ fn part_id(record: u32, part: usize) -> u64 {
 }
 
 /// Whether `id` is a building's part ([`part_id`]) and not a prop of the map itself.
+#[cfg(test)]
 fn is_part(id: u64) -> bool {
     id & 0xFF_FFFF != 0
 }
@@ -334,6 +335,9 @@ pub struct CollisionWorld {
     /// Each in a box of its own: the table moves every entry when it grows, which with the props in it took 2 ms of
     /// the frame a tile came in.
     props: HashMap<u64, Box<PlacedProp>>,
+    /// The placed things each loaded tile lists, so that a tile that goes is not looked for in all of them. One may be
+    /// named twice, or be gone since.
+    by_tile: HashMap<TileId, Vec<u64>>,
     grid: HashMap<(i32, i32), Vec<u64>>,
     /// The buildings the loaded tiles place, by their record's id, and what each kind is made of once it is read.
     buildings: HashMap<u32, PlacedBuilding>,
@@ -376,6 +380,7 @@ impl CollisionWorld {
     pub fn add_tile_placed(&mut self, tile: TileId, area: &Area, placements: TilePlacements) {
         self.settled.remove(&tile);
         self.records.extend(area.props.iter().filter(|p| p.guid != 0).map(|p| (p.guid, p.unique_id)));
+        let mut listed: Vec<u64> = placements.0.iter().map(|(id, _)| *id).collect();
         for (id, new) in placements.0 {
             let placed = match self.props.entry(id) {
                 // Another tile lists it too.
@@ -398,8 +403,6 @@ impl CollisionWorld {
                 }
             }
         }
-        // The buildings another tile placed before, whose parts are there: they are listed by this tile too.
-        let mut there = HashSet::new();
         for prop in area.props.iter() {
             let Some(building) = BuildingRef::of(prop) else { continue };
             let placed = self.buildings.entry(prop.unique_id).or_insert_with(|| PlacedBuilding {
@@ -410,18 +413,22 @@ impl CollisionWorld {
                 built: false,
             });
             placed.tiles.insert(tile);
+            // One another tile placed before, whose parts are there: they are listed by this tile too. They are known
+            // by their numbers: looking through all that is placed for each building, forty to a tile over tens of
+            // thousands of props, held the frame up for 10 ms and more.
             if placed.built {
-                there.insert(prop.unique_id);
+                let parts = self.parts.get(&placed.key).map_or(0, |building| building.parts.len());
+                for id in (0..parts).map(|part| part_id(prop.unique_id, part)) {
+                    if let Some(part) = self.props.get_mut(&id) {
+                        part.tiles.insert(tile);
+                        listed.push(id);
+                    }
+                }
             }
-            // One that is new has its parts made with its tiles.
+            // One that is new has its parts made with its tiles, and listed by them.
             self.build(prop.unique_id);
         }
-        // All of them in one pass over what is placed: a pass for each building, forty to a tile over tens of thousands
-        // of props, held the frame up for 10 ms and more.
-        if !there.is_empty() {
-            let parts = self.props.iter_mut().filter(|(id, _)| is_part(**id) && there.contains(&record_of(**id)));
-            parts.for_each(|(_, part)| _ = part.tiles.insert(tile));
-        }
+        self.by_tile.entry(tile).or_default().append(&mut listed);
     }
 
     /// The id among the placed things of the prop a unit names by `guid`, while a loaded tile places it.
@@ -501,31 +508,51 @@ impl CollisionWorld {
                 Some(None) => {}
                 None => self.waiting.entry(prop.path.clone()).or_default().push(id),
             }
+            for tile in &prop.tiles {
+                self.by_tile.entry(*tile).or_default().push(id);
+            }
             self.props.insert(id, Box::new(prop));
         }
     }
 
     /// Drop a tile: the props no loaded tile lists any more go.
     pub fn remove_tile(&mut self, tile: TileId) {
-        self.settled.remove(&tile);
-        let grid = &mut self.grid;
-        self.props.retain(|id, p| {
-            p.tiles.remove(&tile);
-            if !p.tiles.is_empty() {
-                return true;
-            }
-            for b in &p.buckets {
-                if let Some(ids) = grid.get_mut(b) {
-                    ids.retain(|i| i != id);
+        self.remove_tiles(&[tile]);
+    }
+
+    /// Drop `tiles`: what each lists is looked up ([`CollisionWorld::by_tile`]), where a pass over all that is placed
+    /// for each tile took 2 ms a tile. What goes is freed on another thread: freeing some 18,000 props here, each with
+    /// its path, its tiles and its buckets, took 10 ms and more when the player went far at once.
+    pub fn remove_tiles(&mut self, tiles: &[TileId]) {
+        let mut gone: Vec<(u64, Box<PlacedProp>)> = Vec::new();
+        for tile in tiles {
+            self.settled.remove(tile);
+            for id in self.by_tile.remove(tile).unwrap_or_default() {
+                let Some(placed) = self.props.get_mut(&id) else { continue };
+                placed.tiles.remove(tile);
+                if placed.tiles.is_empty() {
+                    gone.extend(self.props.remove_entry(&id));
                 }
             }
-            false
-        });
-        grid.retain(|_, ids| !ids.is_empty());
+        }
+        if gone.is_empty() {
+            return;
+        }
+        // Each bucket they were in is gone through once.
+        let ids: HashSet<u64> = gone.iter().filter(|(_, p)| !p.buckets.is_empty()).map(|(id, _)| *id).collect();
+        let buckets: HashSet<(i32, i32)> = gone.iter().flat_map(|(_, p)| p.buckets.iter().copied()).collect();
+        for bucket in buckets {
+            let Some(placed) = self.grid.get_mut(&bucket) else { continue };
+            placed.retain(|id| !ids.contains(id));
+            if placed.is_empty() {
+                self.grid.remove(&bucket);
+            }
+        }
         self.buildings.retain(|_, b| {
-            b.tiles.remove(&tile);
+            b.tiles.retain(|tile| !tiles.contains(tile));
             !b.tiles.is_empty()
         });
+        crate::scene::drop_elsewhere(gone);
     }
 
     /// Take a streamed model's collision mesh (`None`: missing model) and its drawn triangles.

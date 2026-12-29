@@ -449,6 +449,8 @@ pub struct WorldSession {
     models_uploaded: usize,
     /// The scene is still making the terrain of tiles handed to it.
     terrain_making: bool,
+    /// The tiles that went out of range and are still to be taken out.
+    leaving: VecDeque<TileId>,
     /// Humanoid units' assembled figures and creature units' held items waiting for the scene, by key.
     figures: VecDeque<(String, entities::Assembled)>,
     /// The tiles that must arrive before the loading screen goes.
@@ -903,6 +905,7 @@ impl WorldSession {
             models_making: 0,
             models_uploaded: 0,
             terrain_making: false,
+            leaving: VecDeque::new(),
             figures: VecDeque::new(),
             loading: true,
             loading_since: now,
@@ -2271,21 +2274,28 @@ impl WorldSession {
         hits.into_iter().filter(|&(_, m)| m != NO_STEPS).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, m)| m)
     }
 
+    /// Take the tile `tile` out of the scene, the collision and the parsed files. The scene frees its meshes once no
+    /// frame in flight draws them; the file is freed on another thread, as what the collision had of it is.
+    fn remove_tile(&mut self, gfx: &mut GfxContext, tile: TileId) {
+        if let Some(scene) = gfx.scene_mut() {
+            scene.world_remove_tile(tile);
+        }
+        crate::scene::drop_elsewhere(self.areas.remove(&tile));
+        self.collision.remove_tiles(&[tile]);
+    }
+
     fn stream(&mut self, gfx: &mut GfxContext, units: Option<&Units>) {
         let interest = self.interest();
-        let far = self.streamer.update(interest.x, interest.z, self.view_distance);
-        let mut tiles_changed = !far.is_empty();
-        if !far.is_empty() {
+        // The tiles that went out of range leave one a frame, all at once under the loading screen: each is about a
+        // millisecond here and more in the scene, and a row of them goes at a time.
+        self.leaving.extend(self.streamer.update(interest.x, interest.z, self.view_distance));
+        let mut tiles_changed = false;
+        while let Some(tile) = self.leaving.pop_front() {
             let _s = crate::frame_profile::span("stream: remove tiles");
-            // The scene frees their meshes once no frame in flight draws them.
-            if let Some(scene) = gfx.scene_mut() {
-                for t in &far {
-                    scene.world_remove_tile(*t);
-                }
-            }
-            for t in &far {
-                self.areas.remove(t);
-                self.collision.remove_tile(*t);
+            self.remove_tile(gfx, tile);
+            tiles_changed = true;
+            if !self.loading {
+                break;
             }
         }
         for t in self.streamer.update_far(interest.x, interest.z, self.far_fog_distance) {
@@ -2320,6 +2330,11 @@ impl WorldSession {
                     // A tile can arrive after it went out of range.
                     if !self.streamer.is_requested(tile.id) {
                         continue;
+                    }
+                    // It came back before it had left: it leaves now, to be taken in anew.
+                    if let Some(at) = self.leaving.iter().position(|leaving| *leaving == tile.id) {
+                        self.leaving.remove(at);
+                        self.remove_tile(gfx, tile.id);
                     }
                     let _s = crate::frame_profile::span("stream: collision tile");
                     self.collision.add_tile_placed(tile.id, &tile.area, std::mem::take(&mut tile.placements));

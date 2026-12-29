@@ -680,6 +680,56 @@ struct WorldBuilding {
     tiles: Vec<TileId>,
 }
 
+/// What a tile places as the world keeps it, worked out ahead of [`Scene::world_add_tile`] off the main thread
+/// ([`tile_placed`]): each prop with the number of its model's key among `keys`, and each building.
+#[derive(Default)]
+pub struct TilePlaced {
+    keys: Vec<Arc<str>>,
+    props: Vec<(u32, usize, WorldProp)>,
+    buildings: Vec<(u32, WorldBuilding)>,
+}
+
+/// What the tile `id` of `area` places.
+pub fn tile_placed(id: TileId, area: &openstar_vfs::area::Area) -> TilePlaced {
+    let mut placed = TilePlaced::default();
+    let mut numbers: HashMap<String, usize> = HashMap::new();
+    for prop in area.props.iter().filter(|p| world::is_drawn_prop(p)) {
+        let key = world::placed_key(prop);
+        let number = match numbers.get(&key) {
+            Some(&number) => number,
+            None => {
+                placed.keys.push(key.as_str().into());
+                numbers.insert(key, placed.keys.len() - 1);
+                placed.keys.len() - 1
+            }
+        };
+        let listed = WorldProp {
+            guid: prop.guid,
+            path: placed.keys[number].clone(),
+            world: backdrop::prop_transform(prop),
+            sunlight: prop.sunlight,
+            colour: Vec4::from_array(prop.colour),
+            casts: prop.casts_shadow(),
+            tiles: vec![id],
+        };
+        placed.props.push((prop.unique_id, number, listed));
+    }
+    for (prop, building) in area.props.iter().filter_map(|p| Some((p, BuildingRef::of(p)?))) {
+        log::debug!("world: {} at {:?}, flags {:#x}", building.key(), prop.position, prop.flags);
+        let listed = WorldBuilding {
+            guid: prop.guid,
+            key: building.key(),
+            world: structure::place(prop),
+            sunlight: prop.sunlight,
+            colour: Vec4::from_array(prop.colour),
+            casts: prop.casts_shadow(),
+            tiles: vec![id],
+        };
+        placed.buildings.push((prop.unique_id, listed));
+    }
+    placed
+}
+
 /// A prop or a building's part whose model is loaded: the model's index and the [`WorldProp`]'s fields.
 #[derive(Clone, Copy)]
 struct ListedProp {
@@ -1649,7 +1699,7 @@ impl Scene {
     /// Add a streamed tile: its props (drawn once their model arrives, see [`Scene::world_add_model`]) and water now,
     /// and its terrain once that is made into a mesh, with the ground layers it is drawn with, off this thread
     /// ([`Scene::world_take_made`]).
-    pub fn world_add_tile(&mut self, tile: LoadedTile) {
+    pub fn world_add_tile(&mut self, mut tile: LoadedTile) {
         let part = crate::frame_profile::span("tile: water");
         self.add_water(tile.id, &tile.area, &tile.water, &tile.water_tables);
         drop(part);
@@ -1659,42 +1709,43 @@ impl Scene {
         w.tile_layers.insert(tile.id, layers.clone());
         w.tiles_making.push((tile.id, layers));
         w.placed_more();
-        for prop in tile.area.props.iter().filter(|p| world::is_drawn_prop(p)) {
-            let key = world::placed_key(prop);
-            let path = match w.paths.get(key.as_str()) {
+        let TilePlaced { keys, props, buildings } = std::mem::take(&mut tile.placed);
+        // The props have their paths from one place ([`WorldView::paths`]): a tile's hundred or so keys are looked up
+        // there, not each of its thousands of props.
+        let paths: Vec<Arc<str>> = keys
+            .into_iter()
+            .map(|key| match w.paths.get(&*key) {
                 Some(path) => path.clone(),
                 None => {
-                    let path: Arc<str> = key.into();
-                    w.paths.insert(path.clone());
-                    path
+                    w.paths.insert(key.clone());
+                    key
                 }
-            };
-            let placed = w.props.entry(prop.unique_id).or_insert_with(|| WorldProp {
-                guid: prop.guid,
-                path,
-                world: backdrop::prop_transform(prop),
-                sunlight: prop.sunlight,
-                colour: Vec4::from_array(prop.colour),
-                casts: prop.casts_shadow(),
-                tiles: Vec::new(),
-            });
-            if !placed.tiles.contains(&tile.id) {
-                placed.tiles.push(tile.id);
+            })
+            .collect();
+        for (id, key, mut prop) in props {
+            match w.props.entry(id) {
+                // Another tile lists it too.
+                Entry::Occupied(mut placed) => {
+                    let tiles = &mut placed.get_mut().tiles;
+                    if !tiles.contains(&tile.id) {
+                        tiles.push(tile.id);
+                    }
+                }
+                Entry::Vacant(place) => {
+                    prop.path = paths[key].clone();
+                    place.insert(prop);
+                }
             }
         }
-        for (prop, building) in tile.area.props.iter().filter_map(|p| Some((p, BuildingRef::of(p)?))) {
-            log::debug!("world: {} at {:?}, flags {:#x}", building.key(), prop.position, prop.flags);
-            let placed = w.placed_buildings.entry(prop.unique_id).or_insert_with(|| WorldBuilding {
-                guid: prop.guid,
-                key: building.key(),
-                world: structure::place(prop),
-                sunlight: prop.sunlight,
-                colour: Vec4::from_array(prop.colour),
-                casts: prop.casts_shadow(),
-                tiles: Vec::new(),
-            });
-            if !placed.tiles.contains(&tile.id) {
-                placed.tiles.push(tile.id);
+        for (id, building) in buildings {
+            match w.placed_buildings.entry(id) {
+                Entry::Occupied(mut placed) => {
+                    let tiles = &mut placed.get_mut().tiles;
+                    if !tiles.contains(&tile.id) {
+                        tiles.push(tile.id);
+                    }
+                }
+                Entry::Vacant(place) => _ = place.insert(building),
             }
         }
         self.order(Job::Tile(Box::new(tile)));
@@ -1751,7 +1802,9 @@ impl Scene {
         w.terrain_bounds.remove(&id);
         w.land_cells.remove(&id);
         w.tile_layers.remove(&id);
-        w.placements = None;
+        // What it placed is listed a little longer, with all that the tiles going with it placed: the list is made
+        // again once for them, not for each.
+        w.placed_more();
         let still_placed = |tiles: &mut Vec<TileId>| {
             tiles.retain(|&t| t != id);
             !tiles.is_empty()
