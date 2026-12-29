@@ -1448,6 +1448,8 @@ fn class_innates(fs: &FileSystem) -> HashMap<u32, openstar_lua::innate::ClassInn
             "prerequisiteIdInnateAbility01",
             "prerequisiteIdInnateAbility02",
             "mechanic",
+            "spell4IdAttackPrimary00",
+            "spell4IdAttackUnarmed00",
         ],
     ) else {
         return HashMap::new();
@@ -1456,7 +1458,8 @@ fn class_innates(fs: &FileSystem) -> HashMap<u32, openstar_lua::innate::ClassInn
         .map(|r| {
             let three = |at: usize| [t.u32(r, c[at]), t.u32(r, c[at + 1]), t.u32(r, c[at + 2])];
             let innate = openstar_lua::innate::ClassInnate::from_row(three(1), three(4), three(7));
-            (t.u32(r, c[0]), innate.with_mechanic(t.u32(r, c[10])))
+            let attacks = [t.u32(r, c[11]), t.u32(r, c[12])];
+            (t.u32(r, c[0]), innate.with_mechanic(t.u32(r, c[10])).with_attacks(attacks))
         })
         .collect()
 }

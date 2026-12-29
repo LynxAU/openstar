@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{AnyMessage, RegisterUnitCreature, RegisterUnitKindBody, RegisterWorldUnit};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
 use openstar_lua::{GameInfo, GameLib, LuaRuntime, LuaUnit, UnitState, Units};
@@ -69,7 +69,9 @@ fn a_handler_registered_twice_is_called_twice() {
 fn the_recall_commands_have_a_spell() {
     use openstar_lua::openstar_rules::{SpellCast, SpellCasts};
     let spells = SpellCasts::from_spells([(41323, SpellCast::default()), (42408, SpellCast::default())]);
-    let (rt, units) = runtime(units().with_spells(spells));
+    let row = |spell| FormulaRow { ints: [spell, 0, 0, 0, 0], ..Default::default() };
+    let formulas = Formulas::from_rows([(0x321, row(41323)), (0x346, row(42408))]);
+    let (rt, units) = runtime(Units::new(formulas).with_spells(spells));
     units.insert(1, UnitState { kind: 20, ..Default::default() });
     units.set_player(Some(1));
     let ids = "local G, r = require 'GameLib', {} for _, id in ipairs({ 19, 20, 21 }) do \

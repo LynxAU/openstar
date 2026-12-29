@@ -40,13 +40,21 @@ pub struct ClassInnate {
     pub tiers: Vec<(u32, u32, u32)>,
     /// `Class.mechanic` (row `+0x18`), which picks the record's vtable (`FUN_1403c9f30`).
     pub mechanic: u32,
+    /// `spell4IdAttackPrimary00` and `spell4IdAttackUnarmed00` (row `+0x44` / `+0x4c`): the default attack with a weapon
+    /// and without one.
+    pub attacks: [u32; 2],
 }
 
 impl ClassInnate {
     /// From a `Class.tbl` row's three columns of each: the tiers up to the first active of 0.
     pub fn from_row(active: [u32; 3], passive: [u32; 3], prerequisite: [u32; 3]) -> ClassInnate {
         let tiers = (0..3).take_while(|&i| active[i] != 0).map(|i| (active[i], passive[i], prerequisite[i])).collect();
-        ClassInnate { tiers, mechanic: 0 }
+        ClassInnate { tiers, ..ClassInnate::default() }
+    }
+
+    /// The same record with the class's default attacks.
+    pub fn with_attacks(self, attacks: [u32; 2]) -> ClassInnate {
+        ClassInnate { attacks, ..self }
     }
 
     /// The same record with the class's `mechanic`.
@@ -65,6 +73,9 @@ pub const OVERDRIVE_DEFAULT: u32 = 0xb4c9;
 
 /// The record's index before any 0x019F: `FUN_1403c9f30` sets `+0x30` to 4 (`spec/protocol/0x019F-StanceChanged.md`).
 pub const UNSELECTED: usize = 4;
+
+/// The equipped slot of the weapon (`WeaponPrimary`).
+const WEAPON_SLOT: u32 = 16;
 
 impl ClassInnate {
     /// The record's `u32` at `+0x08 + index * 4`: the actives (`+0x08`), then the passives (`+0x14`) and
@@ -89,6 +100,13 @@ impl Units {
     /// The active spell of the player's current innate, 0 without one.
     pub(crate) fn current_innate_spell(&self) -> u32 {
         self.player_innate().map_or(0, |i| i.slot(self.innate_index.get()))
+    }
+
+    /// `FUN_140397740`: the player's default attack, its class's with a weapon in equipped slot 16, else the unarmed one; 0
+    /// without a class record. **PROVISIONAL**: a disarmed player's is the unarmed one too, which is not looked at.
+    pub(crate) fn default_attack_spell(&self) -> u32 {
+        let armed = self.item_at(0, WEAPON_SLOT).is_some();
+        self.player_innate().map_or(0, |i| i.attacks[usize::from(!armed)])
     }
 
     /// The local player's innate record, when there is one (a player whose class has innates).

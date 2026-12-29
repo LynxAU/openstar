@@ -346,6 +346,12 @@ A `GCBar` button's signal reaches the built-in's own vtable `+0x40` (read from t
 
 The other built-ins have their own handlers, which were not read.
 
+`GameLib.GetGameCommand` (`FUN_140702c60`) gives such an object's bound spell (`+0x114`) as `splAbility` `[code]`, so it is there
+once the object's refresh (vtable `+0x30`) has bound one, which a button that shows it runs. The objects are built once
+(`FUN_1405b3270`) and keep what was bound: in the real client on 2026-12-29 the commands 1 (the class's default attack), 19,
+28 and 29 had none at first and theirs at a later login. 20 and 21 bind before they ask for a player and had theirs from the
+start; what refreshed those is not read `[unproven]`.
+
 ### 5.3 The stock buttons `[table]`
 
 The mouse reaches the main bar's slot buttons (`LASBar`, `ABar`), the innate and potion buttons and the recall buttons.
