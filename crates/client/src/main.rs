@@ -2163,6 +2163,8 @@ pub(crate) struct Login {
     pub server_time: Option<(u64, u64)>,
     /// 0x03DB's realm name and `realm_token`, if it arrived.
     pub realm: Option<(String, u32)>,
+    /// The realm's id, from the login or the character list.
+    pub realm_id: Option<u16>,
 }
 
 /// [`login_for_characters`], also returning the messages that arrived before the character list and the server
@@ -2180,6 +2182,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
     let mut messages = Vec::new();
     let mut server_time = None;
     let mut realm = None;
+    let mut realm_id = None;
     let characters = loop {
         if std::time::Instant::now() >= deadline {
             anyhow::bail!("timed out waiting for character list");
@@ -2189,6 +2192,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
             Ok(NetEvent::Message(m)) => messages.push(*m),
             Ok(NetEvent::ServerTime(t)) => server_time = Some(wall_clock::server_time_sample(t)),
             Ok(NetEvent::Realm { name, token, .. }) => realm = Some((name, token)),
+            Ok(NetEvent::RealmId(id)) => realm_id = Some(id),
             Ok(NetEvent::Log(m)) => println!("  [net] {m}"),
             Ok(NetEvent::Status(Status::Failed(e))) => anyhow::bail!("login failed: {e}"),
             Ok(NetEvent::OneTimePassword | NetEvent::IpVerification) => {
@@ -2202,7 +2206,7 @@ fn await_characters(handle: NetHandle) -> anyhow::Result<Login> {
             }
         }
     };
-    Ok(Login { handle, characters, messages, server_time, realm })
+    Ok(Login { handle, characters, messages, server_time, realm, realm_id })
 }
 
 /// Enter the world with character `index` and print the decoded

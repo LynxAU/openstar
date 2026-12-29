@@ -270,7 +270,7 @@ fn play(
     opts: &mut Options,
     stdin: Option<&Receiver<String>>,
 ) -> anyhow::Result<Option<crate::Login>> {
-    let crate::Login { handle, mut characters, messages: pregame, server_time, realm } = login;
+    let crate::Login { handle, mut characters, messages: pregame, server_time, realm, realm_id } = login;
     println!("{} character(s):", characters.len());
     for (i, ch) in characters.iter().enumerate() {
         println!(
@@ -311,6 +311,7 @@ fn play(
     let info = Rc::new(GameInfo::default());
     *info.character_name.borrow_mut() = ch.name.clone();
     info.character_id.set(ch.id);
+    info.realm_id.set(realm_id.unwrap_or(0));
     units.set_own_character(info.realm_id.get(), ch.id);
     *info.character_names.borrow_mut() = characters.iter().map(|c| c.name.clone()).collect();
     *info.account_name.borrow_mut() = opts.email.clone();
@@ -394,7 +395,7 @@ fn play(
         next.handle.disconnect();
         return Ok(None);
     }
-    Ok(Some(crate::Login { messages, realm: next.realm.or(realm), ..next }))
+    Ok(Some(crate::Login { messages, realm: next.realm.or(realm), realm_id: next.realm_id.or(realm_id), ..next }))
 }
 
 /// Read stdin lines on a thread (blocking reads can't share the main loop).
