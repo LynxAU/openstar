@@ -1114,10 +1114,17 @@ impl App {
                         event_loop.exit();
                     }
                     for r in game.units.drain_requests() {
+                        if let (openstar_lua::ClientRequest::Emote(m), Some(session)) = (&r, self.world.as_mut()) {
+                            session.own_emote(m);
+                        }
                         match &self.net {
                             Some(net) => ingame_ui::send_request(net, r),
                             None => log::debug!(target: "client", "in-game request with no server: {r:?}"),
                         }
+                    }
+                    if let Some(text) = game.units.take_clipboard() {
+                        let set = arboard::Clipboard::new().and_then(|mut to| to.set_text(text));
+                        set.unwrap_or_else(|e| log::warn!(target: "client", "clipboard: {e}"));
                     }
                 }
             }

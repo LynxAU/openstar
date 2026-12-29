@@ -147,7 +147,8 @@ use openstar_wire::{
     FriendshipAccountSetPrivateData, FriendshipAddByIdentity, FriendshipAddByName, FriendshipGetLocationsRequest,
     FriendshipInviteRespond, FriendshipInvitesMarkSeen, FriendshipRemoveByIdentity, FriendshipSetAccountPresenceState,
     FriendshipSetAutoResponseMessages, FriendshipSetIgnoreStrangerInvites, FriendshipSetLock,
-    FriendshipSetNoteByIdentity, FriendshipSetPublicDisplayName, FriendshipSetPublicNote, InviteHousingNeighbor,
+    FriendshipSetNoteByIdentity, FriendshipSetNoteByName, FriendshipSetPublicDisplayName,
+    FriendshipSetPublicNote, InviteHousingNeighbor,
     ItemCharacterIdentity, VisitHousingResidence,
 };
 
@@ -1111,9 +1112,39 @@ fn string_or(lua: &Lua, v: Value, default: &str) -> String {
     if matches!(v, Value::Nil) { default.to_string() } else { opt_string(lua, v) }
 }
 
+/// `FUN_1405de4d0(mgr, name, realm, eType, note)`: the note as text type 12 (else `FriendshipResult(nil, InvalidNote)`),
+/// then 0x03B4.
+pub(crate) fn add_by_name(lua: &Lua, u: &Units, kind: u32, name: &str, realm: &str, note: &str) {
+    if !crate::user_text::is_valid_text(lua, note, NOTE_TEXT_TYPE) {
+        friendship_result(u, RESULT_INVALID_NOTE);
+        return;
+    }
+    u.push_request(ClientRequest::FriendshipAddByName(FriendshipAddByName {
+        character_name: name.into(),
+        realm_name: realm.into(),
+        // The writer keeps 4 bits.
+        friendship_type: (kind & 0xf) as u8,
+        note: note.into(),
+    }));
+}
+
+/// `FUN_1405de650(mgr, name, realm, note)`: the note as text type 12 (else `FriendshipResult(nil, InvalidNote)`), then
+/// 0x03C8.
+pub(crate) fn set_note_by_name(lua: &Lua, u: &Units, name: &str, realm: &str, note: &str) {
+    if !crate::user_text::is_valid_text(lua, note, NOTE_TEXT_TYPE) {
+        friendship_result(u, RESULT_INVALID_NOTE);
+        return;
+    }
+    u.push_request(ClientRequest::FriendshipSetNoteByName(FriendshipSetNoteByName {
+        character_name: name.into(),
+        realm_name: realm.into(),
+        note: note.into(),
+    }));
+}
+
 /// `FUN_1405de590(mgr, identity, eType, note)`: the note as text type 12 (else `FriendshipResult(nil,
 /// InvalidNote)`), then 0x03B3.
-fn add_by_identity(lua: &Lua, u: &Units, target: ItemCharacterIdentity, kind: u32, note: &str) {
+pub(crate) fn add_by_identity(lua: &Lua, u: &Units, target: ItemCharacterIdentity, kind: u32, note: &str) {
     if !crate::user_text::is_valid_text(lua, note, NOTE_TEXT_TYPE) {
         friendship_result(u, RESULT_INVALID_NOTE);
         return;
@@ -1160,6 +1191,31 @@ fn reached(now: u32, due: Option<u32>) -> bool {
 }
 
 impl Units {
+    /// `FUN_1405de7a0`: 0x03BC with the uuid of the character invite with that `nId`, else `FriendshipResult(nil, 7)`.
+    pub(crate) fn answer_friend_invite(&self, id: u32, response: u32) {
+        let uuid = self.friendships.borrow().invite(id).map(|i| i.uuid);
+        match uuid {
+            Some(invite_uuid) => self.push_request(ClientRequest::FriendshipInviteRespond(FriendshipInviteRespond {
+                invite_uuid,
+                // The writer keeps 3 bits.
+                response: (response & 0x7) as u8,
+            })),
+            None => friendship_result(self, RESULT_INVITE_NOT_FOUND),
+        }
+    }
+
+    /// `/afk` and `/dnd` (`FUN_1405e3f40`, `FUN_1405e3fa0`): a text becomes the away or busy message first; then the
+    /// presence is set, or cleared when it is that one already.
+    pub(crate) fn toggle_presence(&self, lua: &Lua, busy: bool, message: &str) {
+        if !message.is_empty() {
+            let (away, busy) = if busy { (None, Some(message)) } else { (Some(message), None) };
+            self.set_auto_responses(lua, away, busy);
+        }
+        let state = if busy { PRESENCE_BUSY } else { PRESENCE_AWAY };
+        let current = self.friendships.borrow().personal.presence;
+        self.set_presence_state(if current == state { 0 } else { state });
+    }
+
     /// The friendship manager's timers, run from [`Units::set_clock`]: the 0x03BD batch (`FUN_1405df820`) and the
     /// 0x03A7 retry (`FUN_1405df720`).
     pub(crate) fn expire_friendship_timers(&self) {
@@ -1517,17 +1573,7 @@ impl ApiModule for FriendshipLib {
                     let kind = kind as i64 as u32;
                     let realm = realm.map(|s| s.to_string_lossy()).unwrap_or_default();
                     let note = note.map(|s| s.to_string_lossy()).unwrap_or_default();
-                    if !crate::user_text::is_valid_text(lua, &note, NOTE_TEXT_TYPE) {
-                        friendship_result(&u, RESULT_INVALID_NOTE);
-                        return Ok(());
-                    }
-                    u.push_request(ClientRequest::FriendshipAddByName(FriendshipAddByName {
-                        character_name: name.to_string_lossy().as_str().into(),
-                        realm_name: realm.as_str().into(),
-                        // The writer keeps 4 bits.
-                        friendship_type: (kind & 0xf) as u8,
-                        note: note.as_str().into(),
-                    }));
+                    add_by_name(lua, &u, kind, &name.to_string_lossy(), &realm, &note);
                     Ok(())
                 },
             )?,
@@ -1558,16 +1604,7 @@ impl ApiModule for FriendshipLib {
             lua.create_function(|lua, (v, response): (Value, Value)| {
                 let Some(u) = units(lua) else { return Ok(()) };
                 let id = id_arg(&v);
-                let response = check_integer(lua, &response, 2)?;
-                let uuid = u.friendships.borrow().invite(id).map(|i| i.uuid);
-                match uuid {
-                    Some(invite_uuid) => u.push_request(ClientRequest::FriendshipInviteRespond(FriendshipInviteRespond {
-                        invite_uuid,
-                        // The writer keeps 3 bits.
-                        response: (response & 0x7) as u8,
-                    })),
-                    None => friendship_result(&u, RESULT_INVITE_NOT_FOUND),
-                }
+                u.answer_friend_invite(id, check_integer(lua, &response, 2)?);
                 Ok(())
             })?,
         )?;

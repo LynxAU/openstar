@@ -104,6 +104,14 @@ impl Units {
         Some(Arg { keys: vec!["player".into()], sex: p.sex as usize, faction: p.initial_faction, props, ..Arg::text(&p.name) })
     }
 
+    /// `FUN_1404db7e0` for a unit that is not the player. PROVISIONAL: with its name, level, sex and faction only.
+    pub(crate) fn other_unit_arg(&self, unit: u32) -> Option<Arg> {
+        let u = self.get(unit)?;
+        let mut props = self.faction_props(u.initial_faction);
+        props.push(("level".into(), (if u.scaled_level != 0 { u.scaled_level } else { u.level }).to_string()));
+        Some(Arg { sex: u.sex as usize, faction: u.initial_faction, props, ..Arg::text(&u.name) })
+    }
+
     /// `FUN_14054f9e0`'s first two arguments: the creature as `self` and, when there is one, the player as `target`.
     fn quest_text_args(&self, creature: u32) -> Vec<Arg> {
         let keyed = |mut a: Arg, key: &str| {
@@ -240,6 +248,15 @@ fn objective_arg(lua: &Lua, u: &Units, quest: u32, index: u32) -> Option<Arg> {
     props.extend(name.map(|n| (key.to_owned(), n)));
     let text = u.quest_data.objective_texts.get(&id).map_or("", String::as_str);
     Some(Arg { keys: vec![format!("objective{index}")], count: needed as i32, props, ..Arg::text(text) })
+}
+
+/// `FUN_14063ebd0`'s text (`/strq`): formatted with creature 1 as `self`, the player as `target`, the quest and its
+/// objectives.
+pub(crate) fn debug_text(lua: &Lua, u: &Units, quest: u32, text: &str) -> String {
+    let mut args = u.quest_text_args(1);
+    args.push(quest_arg(u, quest));
+    args.extend((0..u.quest_objective_slots(quest)).map_while(|i| objective_arg(lua, u, quest, i)));
+    crate::spell_tokens::format(lua, text, &args)
 }
 
 /// The name of what an objective of type 4, 32 or 33 collects: an item, a virtual item or a schematic's output.

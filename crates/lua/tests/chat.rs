@@ -359,14 +359,16 @@ fn split_input_names_the_command_and_channel() {
     assert_eq!(show("plain text"), r#"MultiValue([String(""), String("plain text"), Nil, Nil])"#);
 }
 
+/// Without the texts only the native commands with a fixed name are there (`tests/slash.rs` has them all). Capital letters come
+/// first, as in the real client.
 #[test]
 fn get_commands_lists_native_and_lua_commands() {
     let (rt, _) = send_runtime();
     assert_eq!(
         eval(&rt, "return table.concat(ChatSystemLib.GetCommands(), ',')"),
         concat!(
-            r#"MultiValue([String(",Bow,C,cc,Command0,commandcmd,foo,S,say,Say0,Support0,supportcmd,W,wave,"#,
-            r#"Whisper0,whispercmd,X")])"#
+            r#"MultiValue([String(",Bow,C,Command0,S,Say0,Support0,W,Whisper0,X,cc,cfconfig,commandcmd,eval,"#,
+            r#"foo,say,str,strq,supportcmd,wave,whispercmd")])"#
         )
     );
 }

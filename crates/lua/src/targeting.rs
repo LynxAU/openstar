@@ -54,6 +54,15 @@ pub const GAME_COMMAND_ACTIVATE_TARGET: u32 = 3;
 const SOUND_SELECT: u32 = 0x27;
 const SOUND_DESELECT: u32 = 0x5c;
 
+/// `ChatChannel_System`, and what `/Assist` says there: "Invalid target.", "Could not find player named '", "You can only
+/// assist allies.", "You can only assist players or pets." and "You cannot assist a player who has no target.".
+const CHANNEL_SYSTEM: u32 = 2;
+const TEXT_INVALID_TARGET: u32 = 0x58cb6;
+const TEXT_NO_PLAYER_NAMED: u32 = 0x58cb7;
+const TEXT_ASSIST_ALLIES: u32 = 0x58db7;
+const TEXT_ASSIST_PLAYERS: u32 = 0x58db9;
+const TEXT_ASSIST_NO_TARGET: u32 = 0x58cb8;
+
 /// Unit kinds (`unit + 0x80`, `Unit:GetType`).
 const KIND_NON_PLAYER: u32 = 0;
 const KIND_PLAYER: u32 = 20;
@@ -511,6 +520,55 @@ impl Units {
         let unit = who.filter(|&(realm, id)| realm != 0 && id != 0).and_then(|who| self.unit_of_character(who));
         if let Some(unit) = unit {
             self.target_unit(unit);
+        }
+    }
+
+    /// The player's alternate target (`world + 0x6400`), 0 for none: `AlternateTargetUnitChanged` when it changes and there
+    /// is a player.
+    pub(crate) fn set_alternate_target(&self, unit: u32) {
+        if self.player().is_some() && self.alternate_target.get() != unit {
+            self.alternate_target.set(unit);
+            let arg = self.unit_arg(unit);
+            self.fire("AlternateTargetUnitChanged", vec![arg]);
+        }
+    }
+
+    /// Leaves a text for the host to put on the clipboard.
+    pub(crate) fn set_clipboard(&self, text: String) {
+        *self.clipboard.borrow_mut() = Some(text);
+    }
+
+    /// The text a command put on the clipboard since the last call.
+    pub fn take_clipboard(&self) -> Option<String> {
+        self.clipboard.borrow_mut().take()
+    }
+
+    /// `/Assist` (`FUN_14063df50`): the target of the player or pet called `name`, of the player's target without one. A
+    /// line says why not: an unknown name, no target, one that is no friend, no player or pet, or has no target.
+    pub(crate) fn assist_named(&self, name: Option<&str>) {
+        let Some(player) = self.player() else { return };
+        let unit = match name {
+            Some(name) => {
+                let Some(unit) = self.player_named(name) else {
+                    let line = format!("{}{name}'.", self.chat_text(TEXT_NO_PLAYER_NAMED));
+                    return self.system_line(CHANNEL_SYSTEM, 0, line.encode_utf16().collect(), String::new());
+                };
+                unit
+            }
+            None => self.player_target(),
+        };
+        let Some((kind, target)) = self.get(unit).map(|u| (u.kind, u.target)) else {
+            return self.system_text(TEXT_INVALID_TARGET, &[]);
+        };
+        if self.disposition(player, unit) != FRIENDLY {
+            self.system_text(TEXT_ASSIST_ALLIES, &[]);
+        } else if !matches!(kind, KIND_PLAYER | KIND_24) {
+            // FUN_14055b8b0 from here on.
+            self.system_text(TEXT_ASSIST_PLAYERS, &[]);
+        } else if self.get(target).is_none() {
+            self.system_text(TEXT_ASSIST_NO_TARGET, &[]);
+        } else {
+            self.target_unit(target);
         }
     }
 

@@ -221,7 +221,7 @@ impl Units {
     }
 
     /// `FUN_140604f10(mgr, bUpdateOnly, force)`: `Group_Mentor`, or `Group_Operation_Result` with why not.
-    fn offer_mentoring(&self, update_only: bool, force: bool) {
+    pub(crate) fn offer_mentoring(&self, update_only: bool, force: bool) {
         match (self.mentoring_refused(), self.groups().me) {
             (None, _) => self.group_mentor(update_only, force),
             (Some(result), Some(me)) => self.group_operation_result(me, result),

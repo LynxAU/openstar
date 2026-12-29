@@ -105,7 +105,7 @@ fn level_range(word: &str) -> Option<WhoFilterBody> {
 }
 
 /// `FUN_14018f570`: the words of a line, cut at blanks outside of `"`, a `\` taking the next character as it is.
-fn words(line: &str) -> Vec<String> {
+pub(crate) fn words(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let (mut word, mut quoted) = (None::<String>, false);
     let mut chars = line.chars();

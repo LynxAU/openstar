@@ -1431,6 +1431,11 @@ impl WorldSession {
         terrain_height(&self.areas, x, z)
     }
 
+    /// The player's emote as it goes out ([`Entities::own_emote`]).
+    pub fn own_emote(&mut self, m: &openstar_protocol::wire::Emote) {
+        self.entities.own_emote(m);
+    }
+
     /// Take a message for the units' animations, once `units` has applied it: the cast it starts and whether a unit
     /// is dead are read from there. `scene` tells when a hit falls in its caster's animation.
     pub fn on_spell_message(&mut self, m: &AnyMessage, units: &openstar_lua::Units, scene: Option<&crate::scene::Scene>) {

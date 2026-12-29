@@ -48,9 +48,13 @@
 //! hash does not have them yet. Lua slash commands (`Apollo.RegisterSlashCommand`) are handlers of the event
 //! `SlashCmd_<name>`. `FUN_14063fb40` registers `c` and `cc`, whose handler `FUN_14063fb10` sends the rest of the
 //! line as 0x03E0 ServerConsoleCommand (`spec/protocol/0x03E0-ServerConsoleCommand.md`), for the server's console
-//! commands (`/c character level 50`); they are registered here after the chat manager's, and so are `/who` and `/played`
-//! ([`crate::who`]). Of the commands `FUN_14063ae00` registers, `raidinfo` (0x0719) and `resetinstances` (0x07B4) are
-//! built.
+//! commands (`/c character level 50`). The rest of the client's own commands, what each does and the order they are all
+//! registered in are in [`crate::slash`]. A channel the player joins later registers its commands then, after all of them.
+//!
+//! An emote's command (`FUN_140405e90`) sends 0x037E Emote with the row and a random seed, out of combat and once in
+//! 250 ms. Rows with all three `localizedTextIdArg...` texts are made at the target, or at the unit named after the command
+//! ("at someone" also when there is no such unit). The client plays the emote on the player's figure at once
+//! (`FUN_1404739b0`), which the host does here; the emote's line in the chat is not built.
 //!
 //! - `SplitInput(strText)` (`FUN_140730dc0`) returns `{strCommand, strMessage, channelCommand, bValidCommand}`. For
 //!   a line starting with `/` it splits the rest at the first run of whitespace (`FUN_14018fbd0`, delimiters
@@ -64,7 +68,8 @@
 //!   `Apollo.ParseInput` (`FUN_14011b630`) returns it. An empty line, or a `/` with no command after it, runs
 //!   nothing.
 //! - `GetCommands` (`FUN_140731510`) lists the map's names, then the Lua slash commands (`FUN_1400ecab0`), sorted
-//!   when there is more than one.
+//!   when there is more than one, capital letters first; a name in both is there twice (checked against the real client on
+//!   2026-12-29: 323 names, `stuck` twice).
 //!
 //! ## Sending
 //!
@@ -83,14 +88,10 @@
 //! `JoinChannel(strName[, strPassword[, nOptions]])` (`FUN_140730c30`) sends 0x01BA for a custom channel (type 18,
 //! `spec/protocol/0x01BA-ChatChannelJoinRequest.md`).
 //!
-//! **PROVISIONAL / not built**: whether `FUN_14063fb40` runs before or after the chat manager's setup (no channel
-//! or emote of the shipped tables claims `c` or `cc`, so the order only matters for other data); the other ~170
-//! slash commands the client registers (`FUN_140581xxx`,
-//! `FUN_14063axxx`, `FUN_1405ddfxx`, `FUN_1404b49xx` and the chat manager's own `/chjoin` etc.), so `GetCommands`,
-//! `SplitInput` and `Command` know only the emote and channel commands and the Lua ones; running an emote command
-//! (0x037E, `FUN_140405e90`); the sort order of
-//! `GetCommands` (`LAB_140731a00`), taken as case-insensitive; whether the manager's command hash compares names
-//! case-insensitively, as the command map does (taken so), and whether a later channel's command or abbreviation
+//! **PROVISIONAL / not built**: `/Follow` and `/autoexec` ([`crate::slash`]); an emote's line in the chat; the accentless
+//! spelling of an emote's command (`FUN_1400a7b60`), which only other languages have; how a word is matched with a joinable
+//! channel's localized commands for `/chjoin` (`FUN_14040b320`), taken as equal without case; whether the manager's
+//! command hash compares names case-insensitively, as the command map does (taken so), and whether a later channel's command or abbreviation
 //! replaces an earlier one there (taken so); the random value of an alien range (`FUN_1401ae6xx`), here a fixed
 //! xorshift sequence; the link fields of a message's segments (`FUN_140409330`) and the garbling of alien text; the
 //! chat log file (`+0x58`). `ChatResult` and `ChatMessage` are queued with the other UI events, while a Lua slash
@@ -221,6 +222,18 @@ pub struct Pending {
     pub formats: Vec<crate::chat_text::Format>,
 }
 
+/// An `Emotes.tbl` row for its command.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EmoteRow {
+    /// `ID`.
+    pub id: u32,
+    /// `localizedTextIdArgToAll`, `localizedTextIdArgToArg` and `localizedTextIdArgToSelf` are all set.
+    pub takes_target: bool,
+}
+
+/// Between two emotes.
+const EMOTE_COOLDOWN_MS: u32 = 250;
+
 /// The chat manager's channels.
 #[derive(Default)]
 pub struct ChatChannels {
@@ -230,6 +243,10 @@ pub struct ChatChannels {
     pub(crate) left: Vec<Channel>,
     /// Each `Emotes.tbl` row's `universalCommand00/01`, in row order.
     emote_universal: Vec<[String; 2]>,
+    /// The same rows as their commands use them.
+    emote_rows: Vec<EmoteRow>,
+    /// When the next emote may go (`DAT_140c8a7b4`).
+    next_emote: Option<u32>,
     /// Text 0x65, the command a line without `/` runs (`FUN_14011b780`).
     say_command: String,
     /// `+0xf8`: the pending lines by `message_id` (slot 0 unused).
@@ -281,6 +298,30 @@ impl ChatChannels {
     }
 }
 
+impl ChatChannels {
+    /// The commands of the channels built at setup, or of those `joined` since, and all of them in the manager's hash.
+    fn register_channels(&self, out: &mut SlashCommands, joined: bool) {
+        for c in &self.channels {
+            let row = self.row(c);
+            let at_setup = c.unique_id == 0 && row.flags & BUILT_AT_SETUP != 0 && row.flags & JOINABLE == 0;
+            if at_setup == joined {
+                continue;
+            }
+            let target = SlashTarget::Channel { kind: row.id, unique_id: c.unique_id };
+            for name in [&c.command, &c.abbreviation].into_iter().filter(|n| !n.is_empty()) {
+                out.register(name, target);
+                out.channels.insert(fold(name), (row.id, c.unique_id));
+            }
+            for name in c.universal.iter().chain(&c.alternates).filter(|n| !n.is_empty()) {
+                if !out.channels.contains_key(&fold(name)) {
+                    out.register(name, target);
+                    out.channels.insert(fold(name), (row.id, c.unique_id));
+                }
+            }
+        }
+    }
+}
+
 impl Units {
     /// `ChatChannel.tbl` in row order; builds the channels the manager's setup does (module docs).
     pub fn with_chat_channels(self, rows: Vec<ChatChannelRow>) -> Units {
@@ -304,6 +345,12 @@ impl Units {
     /// command (module docs).
     pub fn with_emote_universal_commands(self, commands: Vec<[String; 2]>) -> Units {
         self.chat.borrow_mut().emote_universal = commands;
+        self
+    }
+
+    /// Each `Emotes.tbl` row in row order, for what its command sends.
+    pub fn with_emote_rows(self, rows: Vec<EmoteRow>) -> Units {
+        self.chat.borrow_mut().emote_rows = rows;
         self
     }
 
@@ -503,7 +550,7 @@ impl UserData for LuaChatChannel {
 }
 
 /// `CodeEnumUserText.CharacterName`, what `Kick`, `PassOwner`, `SetModerator` and `SetMute` check their name as.
-const CHARACTER_NAME: i64 = crate::user_text::CHARACTER_NAME;
+pub(crate) const CHARACTER_NAME: i64 = crate::user_text::CHARACTER_NAME;
 
 /// The channel's members and the requests about them. A request goes out whatever the player may do there.
 fn add_member_methods<M: UserDataMethods<LuaChatChannel>>(m: &mut M) {
@@ -675,25 +722,11 @@ pub enum SlashTarget {
     Channel { kind: u32, unique_id: u64 },
     /// Plays an `Emotes.tbl` row (by row index; `FUN_140405e90`).
     Emote(usize),
-    /// Sends the rest of the line to the server as 0x03E0 ServerConsoleCommand (`FUN_14063fb10`).
-    ServerConsole,
-    /// `/raidinfo` (`FUN_14063d040`): asks for the raid lockouts (0x0719).
-    RaidInfo,
-    /// `/resetinstances` (`FUN_14063cfe0`): 0x07B4.
-    ResetInstances,
-    /// `/who` and `/played` ([`crate::who`]).
-    Who,
-    Played,
+    /// One of the client's own ([`crate::slash`]).
+    Native(crate::slash::Native),
 }
 
-/// The commands of `FUN_14063ae00` that are built, each by the `LocalizedText` that names it.
-const GROUP_COMMANDS: [(u32, SlashTarget); 2] = [(0x6b2b1, SlashTarget::RaidInfo), (0x54db3, SlashTarget::ResetInstances)];
-
-/// The server console commands `FUN_14063fb40` registers (`0x1409f40cc` `c`, `0x140b254b4` `cc`), both handled by
-/// `FUN_14063fb10` (`spec/protocol/0x03E0-ServerConsoleCommand.md`).
-const SERVER_CONSOLE_COMMANDS: [&str; 2] = ["c", "cc"];
-
-/// The slash commands the chat manager registers (module docs).
+/// The client's slash commands (module docs).
 #[derive(Debug, Default)]
 pub struct SlashCommands {
     /// The command map, by folded name: the name as registered and its handler.
@@ -720,43 +753,79 @@ impl SlashCommands {
 }
 
 impl Units {
-    /// The emote and channel slash commands (`FUN_1404050c0`, `FUN_140407e40`).
+    /// The command map: the client's own commands ([`crate::slash`]) about those of the emotes and of the channels built at
+    /// setup (`FUN_1404050c0`, `FUN_140407e40`), then those of the channels joined since.
     pub fn slash_commands(&self) -> SlashCommands {
-        let cc = self.chat.borrow();
         let mut out = SlashCommands::default();
-        for (row, command) in self.emotes.iter().enumerate() {
-            out.register(command, SlashTarget::Emote(row));
-            for u in cc.emote_universal.get(row).into_iter().flatten().filter(|u| !u.is_empty()) {
-                out.register(u, SlashTarget::Emote(row));
-            }
-        }
-        for c in &cc.channels {
-            let row = cc.row(c);
-            let target = SlashTarget::Channel { kind: row.id, unique_id: c.unique_id };
-            for name in [&c.command, &c.abbreviation].into_iter().filter(|n| !n.is_empty()) {
-                out.register(name, target);
-                out.channels.insert(fold(name), (row.id, c.unique_id));
-            }
-            for name in c.universal.iter().chain(&c.alternates).filter(|n| !n.is_empty()) {
-                if !out.channels.contains_key(&fold(name)) {
-                    out.register(name, target);
-                    out.channels.insert(fold(name), (row.id, c.unique_id));
+        self.register_natives(&mut out, true);
+        {
+            let cc = self.chat.borrow();
+            for (row, command) in self.emotes.iter().enumerate() {
+                out.register(command, SlashTarget::Emote(row));
+                for u in cc.emote_universal.get(row).into_iter().flatten().filter(|u| !u.is_empty()) {
+                    out.register(u, SlashTarget::Emote(row));
                 }
             }
+            cc.register_channels(&mut out, false);
         }
-        for name in SERVER_CONSOLE_COMMANDS {
-            out.register(name, SlashTarget::ServerConsole);
-        }
-        drop(cc);
-        const WHO: [(u32, SlashTarget); 2] =
-            [(crate::who::WHO_COMMAND, SlashTarget::Who), (crate::who::PLAYED_COMMAND, SlashTarget::Played)];
-        for (text, target) in GROUP_COMMANDS.into_iter().chain(WHO) {
-            let name = self.chat_text(text);
+        self.register_natives(&mut out, false);
+        self.chat.borrow().register_channels(&mut out, true);
+        out
+    }
+
+    fn register_natives(&self, out: &mut SlashCommands, before_channels: bool) {
+        for (name, native) in crate::slash::natives(before_channels) {
+            let name = match name {
+                crate::slash::Name::Text(id) => self.chat_text(id),
+                crate::slash::Name::Literal(name) => name.to_string(),
+            };
             if !name.is_empty() {
-                out.register(&name, target);
+                out.register(&name, SlashTarget::Native(native));
             }
         }
-        out
+    }
+
+    /// `FUN_140404390` for a word that is no channel's command: the `ChatChannel.tbl` type with it, a custom channel for
+    /// none.
+    pub(crate) fn channel_type_of(&self, word: &str) -> u32 {
+        let cc = self.chat.borrow();
+        let folded = fold(word);
+        let is_command = |r: &&ChatChannelRow| {
+            let localized = [&r.command, &r.abbreviation].into_iter().chain(&r.alternates);
+            r.universal.iter().any(|t| t == word) || localized.into_iter().any(|t| !t.is_empty() && fold(t) == folded)
+        };
+        cc.rows.iter().find(is_command).map_or(CUSTOM, |r| r.id)
+    }
+
+    /// `FUN_140405e90`: the command of `Emotes.tbl` row `row` (module docs).
+    fn emote(&self, row: usize, rest: &str) {
+        let now = self.clock();
+        let emote = {
+            let cc = self.chat.borrow();
+            let due = cc.next_emote.is_none_or(|at| now.wrapping_sub(at) as i32 >= 0);
+            cc.emote_rows.get(row).copied().filter(|_| due)
+        };
+        let calm = self.player().and_then(|p| self.get(p).map(|p| !p.in_combat));
+        let (Some(emote), Some(true)) = (emote, calm) else { return };
+        let (mut target_unit_id, mut has_target) = (0, false);
+        if emote.takes_target {
+            target_unit_id = self.player_target();
+            has_target = target_unit_id != 0;
+            let name = whisper_target(rest).0;
+            if !name.is_empty() {
+                has_target = true;
+                target_unit_id = self.unit_named(&name).unwrap_or(target_unit_id);
+            }
+        }
+        let seed = self.next_seed() & 0xffff;
+        self.push_request(ClientRequest::Emote(openstar_wire::Emote {
+            emote_id: emote.id as u16,
+            seed,
+            target_unit_id,
+            has_target,
+            unknown_10: false,
+        }));
+        self.chat.borrow_mut().next_emote = Some(now.wrapping_add(EMOTE_COOLDOWN_MS));
     }
 
     /// `FUN_140405cb0`: the lowest free pending slot (1 and up), taken for a line sent now on `(kind, unique_id)`.
@@ -952,20 +1021,8 @@ pub(crate) fn run_command(lua: &Lua, text: &str) -> String {
     };
     match u.slash_commands().get(&command) {
         Some(SlashTarget::Channel { kind, unique_id }) => channel_send(lua, kind, unique_id, &rest),
-        Some(SlashTarget::Emote(row)) => log::debug!(target: "lua", "emote command /{command} (row {row}): not built"),
-        Some(SlashTarget::Who) => u.who(&rest),
-        Some(SlashTarget::Played) => u.played(),
-        Some(SlashTarget::ServerConsole) => {
-            u.push_request(ClientRequest::ServerConsoleCommand(openstar_wire::ServerConsoleCommand {
-                command: rest.as_str().into(),
-            }))
-        }
-        Some(SlashTarget::RaidInfo) => {
-            u.push_request(ClientRequest::RaidInfoRequest(openstar_wire::RaidInfoRequest {}))
-        }
-        Some(SlashTarget::ResetInstances) => u.push_request(ClientRequest::ResetInstancesSlashRequest(
-            openstar_wire::ResetInstancesSlashRequest {},
-        )),
+        Some(SlashTarget::Emote(row)) => u.emote(row, &rest),
+        Some(SlashTarget::Native(native)) => native.run(lua, &u, &rest),
         None => {
             let unknown = u.ui_texts.get(&UNKNOWN_COMMAND_TEXT).cloned().unwrap_or_default();
             drop(u);
@@ -1029,9 +1086,7 @@ fn commands(lua: &Lua) -> mlua::Result<Table> {
             .into_iter()
             .map(|e| e["SlashCmd_".len()..].to_string()),
     );
-    if names.len() > 1 {
-        names.sort_by_cached_key(|n| fold(n));
-    }
+    names.sort();
     let out = lua.create_table()?;
     for n in names {
         out.raw_push(n)?;

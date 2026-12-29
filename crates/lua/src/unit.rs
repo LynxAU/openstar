@@ -509,6 +509,8 @@ pub struct Units {
     /// The local player's alternate (focus) target, `world + 0x6400`: what `Unit:SetAlternateTarget` sets and
     /// `Unit:GetAlternateTarget` reads (0: none).
     pub(crate) alternate_target: std::cell::Cell<u32>,
+    /// What a command puts on the clipboard, until the host takes it ([`Units::take_clipboard`]).
+    pub(crate) clipboard: RefCell<Option<String>>,
     /// The unit under the mouse, `world + 0x64c4` (0: none; `targeting`).
     pub(crate) mouse_over: std::cell::Cell<u32>,
     /// The one `MouseOverUnitChanged` last told of (`world + 0x64c8`).
@@ -1307,6 +1309,14 @@ pub enum ClientRequest {
     /// 0x0597 and 0x059C, who a character is and what a realm is called (`FUN_1403f8660`, `FUN_1403f87b0`; `name_lookup`).
     CharacterInfo(openstar_wire::CharacterInfoRequest),
     RealmName(openstar_wire::RealmNameLookupRequest),
+    /// 0x03C2 and 0x03C8, from `/unfriend` and `/friendNote` with a name (`crate::slash`).
+    FriendshipRemoveByName(openstar_wire::FriendshipRemoveByName),
+    FriendshipSetNoteByName(openstar_wire::FriendshipSetNoteByName),
+    /// 0x071B, from `/roll` (`FUN_14063f320`), and 0x0833, from `/suggest` (`FUN_14063b9f0`).
+    RandomRoll(openstar_wire::RandomRollRequest),
+    SubmitSuggestion(openstar_wire::SubmitSuggestion),
+    /// 0x037E, from the emotes' commands (`FUN_140405e90`, `crate::chat`).
+    Emote(openstar_wire::Emote),
     /// 0x0959 and 0x0693, from `/who` and `/played` (`FUN_140409b60`, `FUN_14063d010`; `who`).
     Who(openstar_wire::WhoRequest),
     PlayedTime(openstar_wire::PlayedTimeRequest),
@@ -1438,6 +1448,7 @@ impl Units {
             game_exit: RefCell::default(),
             surveys: RefCell::default(),
             alternate_target: std::cell::Cell::new(0),
+            clipboard: RefCell::new(None),
             mouse_over: std::cell::Cell::new(0),
             mouse_over_told: std::cell::Cell::new(0),
             hazards: RefCell::default(),
@@ -1879,10 +1890,20 @@ impl Units {
         Ref::filter_map(self.units.borrow(), |m| m.get(&id)).ok()
     }
 
-    /// `FUN_1403d9200`: the player's unit of that name.
+    /// `FUN_1403d9200`: the player's unit of that name, compared as `FUN_14018e2c0` does. **PROVISIONAL**: of several with one
+    /// name the one with the lowest id, here and in [`Units::unit_named`], where the client takes the first of its map.
     pub(crate) fn player_named(&self, name: &str) -> Option<u32> {
-        let name = name.to_lowercase();
-        let of = |u: &UnitState| u.kind == 0x14 && u.name.to_lowercase() == name;
+        self.first_unit(|u| u.kind == 0x14, name)
+    }
+
+    /// `FUN_1403d9160`: the unit of that name, of any kind.
+    pub(crate) fn unit_named(&self, name: &str) -> Option<u32> {
+        self.first_unit(|_| true, name)
+    }
+
+    fn first_unit(&self, of: impl Fn(&UnitState) -> bool, name: &str) -> Option<u32> {
+        let name = crate::chat_text::fold(name);
+        let of = |u: &UnitState| of(u) && crate::chat_text::fold(&u.name) == name;
         self.units.borrow().iter().filter(|(_, u)| of(u)).map(|(&id, _)| id).min()
     }
 
@@ -2152,12 +2173,7 @@ fn add_combat_state<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         if unit_id(args.first()).is_none() {
             return Ok(Value::Boolean(false));
         }
-        let id = unit_id(args.get(1)).unwrap_or(0);
-        if u.player().is_some() && u.alternate_target.get() != id {
-            u.alternate_target.set(id);
-            let arg = u.unit_arg(id);
-            u.fire("AlternateTargetUnitChanged", vec![arg]);
-        }
+        u.set_alternate_target(unit_id(args.get(1)).unwrap_or(0));
         Ok(args.last().cloned().unwrap_or(Value::Nil))
     });
 }

@@ -66,6 +66,9 @@ use crate::incident_report::ChatReportLine;
 use crate::ui_event::EventArg;
 use crate::unit::Units;
 
+/// `ChatChannel_System`, and the line of a roll there.
+const SYSTEM: u32 = 2;
+const ROLL_TEXT: u32 = 0x97079;
 /// `ChatChannel_Realm`, where the realm's broadcasts go.
 const REALM: u32 = 25;
 /// Row flag 0x10: lines on the channel can show a chat bubble.
@@ -147,6 +150,7 @@ impl Units {
                     self.system_line(u32::from(m.channel.r#type), m.channel.id, text, sender);
                 }
             }
+            AnyMessage::RandomRollResult(m) => self.random_roll_result(m),
             AnyMessage::RealmBroadcast(m) => self.realm_broadcast(m),
             AnyMessage::RealmFirstAchievementAnnounce(m) => self.realm_first(m),
             AnyMessage::ChatChannelJoined(m) => self.chat_joined(m),
@@ -457,6 +461,17 @@ impl Units {
             premium_tier: m.premium_tier,
         };
         self.chat_message(&echo);
+    }
+
+    /// 0x071C (`FUN_14040aa40`): "%s rolls %d (%d-%d) " on the System channel, the name the player's or a member's of their
+    /// primary group. **PROVISIONAL**: nothing for anybody else.
+    fn random_roll_result(&self, m: &openstar_wire::RandomRollResult) {
+        let who = (m.roller.realm_id, m.roller.character_id);
+        let own = self.player().and_then(|p| self.get(p).filter(|p| p.character == Some(who)).map(|p| p.name.clone()));
+        let Some(name) = own.or_else(|| self.groups().primary_member_name(who)) else { return };
+        let line = self.chat_text(ROLL_TEXT).replacen("%s", &name, 1);
+        let line = [m.roll_result, m.min_roll, m.max_roll].iter().fold(line, |l, n| l.replacen("%d", &n.to_string(), 1));
+        self.system_line(SYSTEM, 0, line.encode_utf16().collect(), String::new());
     }
 
     /// `FUN_1404039f0` (module docs).
