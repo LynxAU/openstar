@@ -376,7 +376,7 @@ pub struct Window {
     pub progress: Option<Box<crate::progress::ProgressData>>,
     /// The buff an icon of a `BuffContainerWindow` shows ([`crate::buff`]).
     pub buff: Option<Box<crate::buff::BuffIcon>>,
-    /// CashWindow state.
+    /// CashWindow and CashInput state.
     pub cash: Option<CashData>,
     pub grid: Option<GridData>,
     pub slider: Option<SliderData>,
@@ -2118,7 +2118,8 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
         "ProgressBar" => {
             w.progress = Some(Box::new(crate::progress::ProgressData::from_attrs(|k| a(k), color("BarColor"))));
         }
-        "CashWindow" => {
+        // **PROVISIONAL**: a `CashInput` (`0x1406dee4d`) is shown as a `CashWindow`; typing into it is not built.
+        "CashWindow" | "CashInput" => {
             w.cash = Some(CashData {
                 slots: Default::default(),
                 skip_zeroes: flag("SkipZeroes") || flag("SkipZeros"),

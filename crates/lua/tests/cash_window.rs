@@ -25,6 +25,7 @@ const FORMS: &str = r#"<Forms>
     <Control Class="CashWindow" Name="AltCashWindow" Font="CRB_Header9" SkipZeroes="1" DT_RIGHT="1"
              DT_VCENTER="1" RAnchorOffset="200" BAnchorOffset="20"/>
     <Control Class="CashWindow" Name="AllCash" RAnchorOffset="200" BAnchorOffset="20"/>
+    <Control Class="CashInput" Name="Typed" RAnchorOffset="200" BAnchorOffset="20"/>
     <Control Class="Window" Name="Plain"/>
   </Form>
 </Forms>"#;
@@ -59,6 +60,15 @@ fn runtime_with_tree() -> (LuaRuntime, Rc<RefCell<WindowTree>>) {
     )
     .unwrap();
     (rt, tree)
+}
+
+/// What a player types into gives a `Game.Money`, held to its limit.
+#[test]
+fn a_cash_input_gives_money() {
+    let rt = runtime();
+    let code = "local t = W:FindChild('Typed') t:SetAmountLimit(500) local none = t:GetAmount():GetAmount() \
+        t:SetAmount(1234, true) return none, t:GetAmount():GetAmount(), t:GetAmount():GetMoneyType(), C:GetAmount()";
+    assert_eq!(eval(&rt, code), ["Integer(0)", "Integer(500)", "Integer(1)", "Integer(0)"]);
 }
 
 fn eval(rt: &LuaRuntime, code: &str) -> Vec<String> {
