@@ -1448,7 +1448,7 @@ impl App {
     /// Apply a network event to the client state and the UI.
     fn on_net_event(&mut self, ev: NetEvent) {
         // With the frame profile on, a message that takes over a millisecond is named with where the time went.
-        let probe = frame_profile::enabled().then(std::time::Instant::now);
+        let probe = frame_profile::logging().then(std::time::Instant::now);
         self.keep_session_data(&ev);
         if let Some(session) = &mut self.world {
             session.on_net_event(&ev);
@@ -1735,7 +1735,12 @@ impl ApplicationHandler for App {
                 let held = session.mouse_captured() && matches!(event, WindowEvent::CursorMoved { .. })
                     || session.auto_looking() && pressed
                     || session.is_locked() && !matches!(event, WindowEvent::ModifiersChanged(_));
-                let ui_took = !held && self.lua.screen() == Screen::InGame && self.lua.window_event(&event);
+                // A debug overlay under the mouse has its presses and its wheel, and the keys typed into it: without
+                // this a click in the profiler also began a camera drag behind it. Not while a mouse look holds the
+                // cursor, which is then not over anything.
+                let overlay = !session.mouse_captured() && egui_wants_event(&self.egui_ctx, &event);
+                let ui_took =
+                    overlay || !held && self.lua.screen() == Screen::InGame && self.lua.window_event(&event);
                 let always = matches!(
                     event,
                     WindowEvent::CursorMoved { .. }
@@ -2356,7 +2361,7 @@ fn print_costume(fs: &FileSystem, ch: &Character) {
     }
 }
 
-/// TEMP(server-picker): whether an egui overlay takes this event from the PreGame UI: keys while one of its
+/// Whether an egui overlay takes this event from the game's UI and the world: keys while one of its
 /// text fields has focus, and presses and the wheel over one of its windows. Cursor moves and button releases
 /// always reach the UI, so its hover and drags end.
 fn egui_wants_event(ctx: &egui::Context, event: &WindowEvent) -> bool {
