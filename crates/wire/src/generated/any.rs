@@ -789,10 +789,14 @@ pub enum AnyMessage {
     GroupJoinRequest(GroupJoinRequest),
     GroupJoinRequested(GroupJoinRequested),
     GroupLeaderPhaseChanged(GroupLeaderPhaseChanged),
+    GroupTargetMarkerList(GroupTargetMarkerList),
     GroupMemberMatchPenalties(GroupMemberMatchPenalties),
+    GroupMemberOrder(GroupMemberOrder),
     GroupMentorAreaDialogClosed(GroupMentorAreaDialogClosed),
+    GroupMentorLeftArea(GroupMentorLeftArea),
     GroupCancelMentoring(GroupCancelMentoring),
     GroupAcceptMentoring(GroupAcceptMentoring),
+    GroupMentorChanged(GroupMentorChanged),
     GroupReferral(GroupReferral),
     GroupRequestResponse(GroupRequestResponse),
     GroupRequestResult(GroupRequestResult),
@@ -1778,10 +1782,14 @@ impl AnyMessage {
             GroupJoinRequest::OPCODE => Self::GroupJoinRequest(GroupJoinRequest::decode(&mut r)?),
             GroupJoinRequested::OPCODE => Self::GroupJoinRequested(GroupJoinRequested::decode(&mut r)?),
             GroupLeaderPhaseChanged::OPCODE => Self::GroupLeaderPhaseChanged(GroupLeaderPhaseChanged::decode(&mut r)?),
+            GroupTargetMarkerList::OPCODE => Self::GroupTargetMarkerList(GroupTargetMarkerList::decode(&mut r)?),
             GroupMemberMatchPenalties::OPCODE => Self::GroupMemberMatchPenalties(GroupMemberMatchPenalties::decode(&mut r)?),
+            GroupMemberOrder::OPCODE => Self::GroupMemberOrder(GroupMemberOrder::decode(&mut r)?),
             GroupMentorAreaDialogClosed::OPCODE => Self::GroupMentorAreaDialogClosed(GroupMentorAreaDialogClosed::decode(&mut r)?),
+            GroupMentorLeftArea::OPCODE => Self::GroupMentorLeftArea(GroupMentorLeftArea::decode(&mut r)?),
             GroupCancelMentoring::OPCODE => Self::GroupCancelMentoring(GroupCancelMentoring::decode(&mut r)?),
             GroupAcceptMentoring::OPCODE => Self::GroupAcceptMentoring(GroupAcceptMentoring::decode(&mut r)?),
+            GroupMentorChanged::OPCODE => Self::GroupMentorChanged(GroupMentorChanged::decode(&mut r)?),
             GroupReferral::OPCODE => Self::GroupReferral(GroupReferral::decode(&mut r)?),
             GroupRequestResponse::OPCODE => Self::GroupRequestResponse(GroupRequestResponse::decode(&mut r)?),
             GroupRequestResult::OPCODE => Self::GroupRequestResult(GroupRequestResult::decode(&mut r)?),
@@ -2768,10 +2776,14 @@ impl AnyMessage {
             Self::GroupJoinRequest(_) => GroupJoinRequest::OPCODE,
             Self::GroupJoinRequested(_) => GroupJoinRequested::OPCODE,
             Self::GroupLeaderPhaseChanged(_) => GroupLeaderPhaseChanged::OPCODE,
+            Self::GroupTargetMarkerList(_) => GroupTargetMarkerList::OPCODE,
             Self::GroupMemberMatchPenalties(_) => GroupMemberMatchPenalties::OPCODE,
+            Self::GroupMemberOrder(_) => GroupMemberOrder::OPCODE,
             Self::GroupMentorAreaDialogClosed(_) => GroupMentorAreaDialogClosed::OPCODE,
+            Self::GroupMentorLeftArea(_) => GroupMentorLeftArea::OPCODE,
             Self::GroupCancelMentoring(_) => GroupCancelMentoring::OPCODE,
             Self::GroupAcceptMentoring(_) => GroupAcceptMentoring::OPCODE,
+            Self::GroupMentorChanged(_) => GroupMentorChanged::OPCODE,
             Self::GroupReferral(_) => GroupReferral::OPCODE,
             Self::GroupRequestResponse(_) => GroupRequestResponse::OPCODE,
             Self::GroupRequestResult(_) => GroupRequestResult::OPCODE,
@@ -3755,10 +3767,14 @@ impl AnyMessage {
             Self::GroupJoinRequest(_) => GroupJoinRequest::NAME,
             Self::GroupJoinRequested(_) => GroupJoinRequested::NAME,
             Self::GroupLeaderPhaseChanged(_) => GroupLeaderPhaseChanged::NAME,
+            Self::GroupTargetMarkerList(_) => GroupTargetMarkerList::NAME,
             Self::GroupMemberMatchPenalties(_) => GroupMemberMatchPenalties::NAME,
+            Self::GroupMemberOrder(_) => GroupMemberOrder::NAME,
             Self::GroupMentorAreaDialogClosed(_) => GroupMentorAreaDialogClosed::NAME,
+            Self::GroupMentorLeftArea(_) => GroupMentorLeftArea::NAME,
             Self::GroupCancelMentoring(_) => GroupCancelMentoring::NAME,
             Self::GroupAcceptMentoring(_) => GroupAcceptMentoring::NAME,
+            Self::GroupMentorChanged(_) => GroupMentorChanged::NAME,
             Self::GroupReferral(_) => GroupReferral::NAME,
             Self::GroupRequestResponse(_) => GroupRequestResponse::NAME,
             Self::GroupRequestResult(_) => GroupRequestResult::NAME,
@@ -4743,10 +4759,14 @@ impl AnyMessage {
             Self::GroupJoinRequest(m) => m.encode(&mut w)?,
             Self::GroupJoinRequested(m) => m.encode(&mut w)?,
             Self::GroupLeaderPhaseChanged(m) => m.encode(&mut w)?,
+            Self::GroupTargetMarkerList(m) => m.encode(&mut w)?,
             Self::GroupMemberMatchPenalties(m) => m.encode(&mut w)?,
+            Self::GroupMemberOrder(m) => m.encode(&mut w)?,
             Self::GroupMentorAreaDialogClosed(m) => m.encode(&mut w)?,
+            Self::GroupMentorLeftArea(m) => m.encode(&mut w)?,
             Self::GroupCancelMentoring(m) => m.encode(&mut w)?,
             Self::GroupAcceptMentoring(m) => m.encode(&mut w)?,
+            Self::GroupMentorChanged(m) => m.encode(&mut w)?,
             Self::GroupReferral(m) => m.encode(&mut w)?,
             Self::GroupRequestResponse(m) => m.encode(&mut w)?,
             Self::GroupRequestResult(m) => m.encode(&mut w)?,
@@ -9624,15 +9644,33 @@ impl From<GroupLeaderPhaseChanged> for AnyMessage {
     }
 }
 
+impl From<GroupTargetMarkerList> for AnyMessage {
+    fn from(m: GroupTargetMarkerList) -> Self {
+        Self::GroupTargetMarkerList(m)
+    }
+}
+
 impl From<GroupMemberMatchPenalties> for AnyMessage {
     fn from(m: GroupMemberMatchPenalties) -> Self {
         Self::GroupMemberMatchPenalties(m)
     }
 }
 
+impl From<GroupMemberOrder> for AnyMessage {
+    fn from(m: GroupMemberOrder) -> Self {
+        Self::GroupMemberOrder(m)
+    }
+}
+
 impl From<GroupMentorAreaDialogClosed> for AnyMessage {
     fn from(m: GroupMentorAreaDialogClosed) -> Self {
         Self::GroupMentorAreaDialogClosed(m)
+    }
+}
+
+impl From<GroupMentorLeftArea> for AnyMessage {
+    fn from(m: GroupMentorLeftArea) -> Self {
+        Self::GroupMentorLeftArea(m)
     }
 }
 
@@ -9645,6 +9683,12 @@ impl From<GroupCancelMentoring> for AnyMessage {
 impl From<GroupAcceptMentoring> for AnyMessage {
     fn from(m: GroupAcceptMentoring) -> Self {
         Self::GroupAcceptMentoring(m)
+    }
+}
+
+impl From<GroupMentorChanged> for AnyMessage {
+    fn from(m: GroupMentorChanged) -> Self {
+        Self::GroupMentorChanged(m)
     }
 }
 

@@ -495,16 +495,16 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x042D	1069	GroupLeft	S2C	verified	0	16			FUN_140084570	FUN_140602ae0			protocol/0x042D-GroupLeft.md	protocol/_GROUPS.md	
 0x042E	1070	GroupSetLootRules	C2S	derived	0	24	FUN_140083570	FUN_140083580			FUN_140743ff0	SetLootRules(0)	protocol/0x042E-GroupSetLootRules.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x042F	1071	GroupLootRulesChanged	S2C	derived	1	32			FUN_140083bb0	FUN_140603560			protocol/0x042F-GroupLootRulesChanged.md	protocol/_GROUPS.md	Resolve 1 unproven/unknown field(s) via FUN_140603560
-0x0431	1073		S2C	unreversed	0	24			FUN_140084740	FUN_140607310				protocol/_GROUPS.md	Decompile read=FUN_140084740; inspect handler FUN_140607310
+0x0431	1073	GroupTargetMarkerList	S2C	derived	0	24			FUN_140084740	FUN_140607310			protocol/0x0431-GroupTargetMarkerList.md	protocol/_GROUPS.md	Verify against a real-client capture
 0x0432	1074	GroupSetTargetMarker	C2S	derived	0	8	FUN_14007d830	FUN_14007ec70			FUN_1406020b0,FUN_140661770	ClearAllTargetMarkers(1),SetTargetMarker(1),ClearTargetMarker(0)	protocol/0x0432-GroupSetTargetMarker.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md,protocol/_STRUCTS.md	Verify against a real-client capture
 0x0436	1078	GroupMemberMatchPenalties	S2C	derived	1	96			FUN_140099530	FUN_1406029b0			protocol/0x0436-GroupMemberMatchPenalties.md	protocol/_GROUPS.md	Resolve 1 unproven/unknown field(s) via FUN_1406029b0
 0x0437	1079	GroupMemberFlagsChanged	S2C	derived	2	40			FUN_1400838c0	FUN_140602d20			protocol/0x0437-GroupMemberFlagsChanged.md	protocol/_GROUPS.md,protocol/_STRUCTS.md	Resolve 2 unproven/unknown field(s) via FUN_140602d20
-0x0438	1080		S2C	unreversed	0	40			FUN_140083990	FUN_140602ed0				protocol/_GROUPS.md	Decompile read=FUN_140083990; inspect handler FUN_140602ed0
+0x0438	1080	GroupMemberOrder	S2C	derived	2	40			FUN_140083990	FUN_140602ed0			protocol/0x0438-GroupMemberOrder.md	protocol/_GROUPS.md	Resolve 2 unproven/unknown field(s) via FUN_140602ed0
 0x0439	1081	GroupMentorAreaDialogClosed	C2S	derived	0	24	FUN_140083310	FUN_140083320			FUN_1406052d0	CloseMentoringAOIDialog(1)	protocol/0x0439-GroupMentorAreaDialogClosed.md	protocol/_GROUPS.md	Verify against a real-client capture
-0x043A	1082		S2C	unreversed	0	8			FUN_14007c340	FUN_1403cc420				protocol/_GROUPS.md	Decompile read=FUN_14007c340; inspect handler FUN_1403cc420
+0x043A	1082	GroupMentorLeftArea	S2C	derived	0	8			FUN_14007c340	FUN_1403cc420			protocol/0x043A-GroupMentorLeftArea.md	protocol/_GROUPS.md	Verify against a real-client capture
 0x043B	1083	GroupCancelMentoring	C2S	derived	0	8	FUN_14007d830	FUN_14007d840			FUN_140605210	CancelMentoring(1)	protocol/0x043B-GroupCancelMentoring.md	protocol/_GROUPS.md	Verify against a real-client capture
 0x043E	1086	GroupAcceptMentoring	C2S	derived	0	24	FUN_140083310	FUN_140083320			FUN_1406050e0	AcceptMentoring(1)	protocol/0x043E-GroupAcceptMentoring.md	protocol/_GROUPS.md	Verify against a real-client capture
-0x0441	1089		S2C	unreversed	0	56			FUN_140083c60	FUN_140603a60				protocol/_GROUPS.md	Decompile read=FUN_140083c60; inspect handler FUN_140603a60
+0x0441	1089	GroupMentorChanged	S2C	partial	2	56			FUN_140083c60	FUN_140603a60			protocol/0x0441-GroupMentorChanged.md	protocol/_GROUPS.md	Read FUN_140603a60
 0x0443	1091	GroupActionResult	S2C	verified	0	32			FUN_1400850c0	FUN_140604e20			protocol/0x0443-GroupActionResult.md	protocol/_GROUPS.md	
 0x0446	1094	GroupPromote	C2S	derived	0	24	FUN_140083310	FUN_140083320			FUN_140601b80	Promote(1)	protocol/0x0446-GroupPromote.md	protocol/_GROUPS.md,protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x0447	1095	GroupLeaderChanged	S2C	derived	1	32			FUN_140083ac0	FUN_1406031d0			protocol/0x0447-GroupLeaderChanged.md	protocol/_GROUPS.md	Resolve 1 unproven/unknown field(s) via FUN_1406031d0

@@ -4442,6 +4442,48 @@ impl Message for GroupLeaderPhaseChanged {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0431 GroupTargetMarkerList (S2C).
+///
+/// Spec: `spec/protocol/0x0431-GroupTargetMarkerList.md` (status derived).
+///
+/// Client functions: read `FUN_140084740 (nested FUN_140080710)`; handler `FUN_140607310`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupTargetMarkerList {
+    /// (`+0x00`)
+    /// Wire: 64 bits.
+    pub group_id: u64,
+    /// `{u32 marker_id, u32 unit_id}` (`*(+0x10)`, `FUN_140080710`), as in [0x0427](0x0427-GroupJoined.md)
+    /// Wire: a 32-bit count (`mark_count`), then the elements.
+    pub marks: Vec<GroupMarkEntry>,
+}
+
+impl Wire for GroupTargetMarkerList {
+    const MIN_BITS: usize = 64 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.group_id, 64);
+        w.write_count(self.marks.len(), 32, "GroupTargetMarkerList.mark_count")?;
+        for e in self.marks.iter() {
+            (*e).encode(w)?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_group_id = r.read_bits(64)?;
+        let n_mark_count = r.read_count(32, <GroupMarkEntry as Wire>::MIN_BITS, "GroupTargetMarkerList.mark_count")?;
+        let mut f_marks = Vec::with_capacity(n_mark_count);
+        for _ in 0..n_mark_count { f_marks.push(GroupMarkEntry::decode(r)?); }
+        Ok(Self { group_id: f_group_id, marks: f_marks })
+    }
+}
+
+impl Message for GroupTargetMarkerList {
+    const OPCODE: u16 = 0x0431;
+    const NAME: &'static str = "GroupTargetMarkerList";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
 /// 0x0436 GroupMemberMatchPenalties (S2C).
 ///
 /// Spec: `spec/protocol/0x0436-GroupMemberMatchPenalties.md` (status derived).
@@ -4490,6 +4532,63 @@ impl Message for GroupMemberMatchPenalties {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0438 GroupMemberOrder (S2C).
+///
+/// Spec: `spec/protocol/0x0438-GroupMemberOrder.md` (status derived).
+///
+/// Client functions: read `FUN_140083990 (nested FUN_1400852f0)`; handler `FUN_140602ed0`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMemberOrder {
+    /// (`+0x00`)
+    /// Wire: 64 bits.
+    pub group_id: u64,
+    /// (`+0x08`) not read by the handler
+    /// Wire: 32 bits.
+    pub unknown_8: u32,
+    /// (`*(+0x10)`)
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub members: Vec<ItemCharacterIdentity>,
+    /// each one's place (`*(+0x18)`, raw), stored at `member + 0x0C`; Lua `nOrder` is one more
+    /// Wire: the elements; their number is the 32-bit count `count`.
+    pub orders: Vec<u32>,
+}
+
+impl Wire for GroupMemberOrder {
+    const MIN_BITS: usize = 64 + 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.group_id, 64);
+        w.put(self.unknown_8 as u64, 32);
+        let n_count = self.members.len();
+        if self.orders.len() != n_count { return Err(EncodeError::CountMismatch { field: "GroupMemberOrder.count", a: n_count, b: self.orders.len() }); }
+        w.write_count(n_count, 32, "GroupMemberOrder.count")?;
+        for e in self.members.iter() {
+            (*e).encode(w)?;
+        }
+        for e in self.orders.iter() {
+            w.write_uint(*e as u64, 32, "GroupMemberOrder.orders")?;
+        }
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_group_id = r.read_bits(64)?;
+        let f_unknown_8 = r.read_bits(32)? as u32;
+        let n_count = r.read_count(32, (<ItemCharacterIdentity as Wire>::MIN_BITS) + (32), "GroupMemberOrder.count")?;
+        let mut f_members = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_members.push(ItemCharacterIdentity::decode(r)?); }
+        let mut f_orders = Vec::with_capacity(n_count);
+        for _ in 0..n_count { f_orders.push(r.read_bits(32)? as u32); }
+        Ok(Self { group_id: f_group_id, unknown_8: f_unknown_8, members: f_members, orders: f_orders })
+    }
+}
+
+impl Message for GroupMemberOrder {
+    const OPCODE: u16 = 0x0438;
+    const NAME: &'static str = "GroupMemberOrder";
+    const DIRECTION: Direction = Direction::S2c;
+}
+
 /// 0x0439 GroupMentorAreaDialogClosed (C2S).
 ///
 /// Spec: `spec/protocol/0x0439-GroupMentorAreaDialogClosed.md` (status derived).
@@ -4524,6 +4623,42 @@ impl Message for GroupMentorAreaDialogClosed {
     const OPCODE: u16 = 0x0439;
     const NAME: &'static str = "GroupMentorAreaDialogClosed";
     const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x043A GroupMentorLeftArea (S2C).
+///
+/// Spec: `spec/protocol/0x043A-GroupMentorLeftArea.md` (status derived).
+///
+/// Client functions: read `FUN_14007c340`; handler `FUN_1403cc420`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMentorLeftArea {
+    /// time until the mentoring ends (`+0x00`); Lua gets whole seconds (`/ 1000`)
+    /// Wire: 32 bits.
+    pub time_ms: u32,
+    /// the dialog closes (`+0x04`)
+    pub clear: bool,
+}
+
+impl Wire for GroupMentorLeftArea {
+    const MIN_BITS: usize = 32 + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.time_ms as u64, 32);
+        w.write_bool(self.clear);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_time_ms = r.read_bits(32)? as u32;
+        let f_clear = r.read_bool()?;
+        Ok(Self { time_ms: f_time_ms, clear: f_clear })
+    }
+}
+
+impl Message for GroupMentorLeftArea {
+    const OPCODE: u16 = 0x043A;
+    const NAME: &'static str = "GroupMentorLeftArea";
+    const DIRECTION: Direction = Direction::S2c;
 }
 
 /// 0x043B GroupCancelMentoring (C2S).
@@ -4592,6 +4727,55 @@ impl Message for GroupAcceptMentoring {
     const OPCODE: u16 = 0x043E;
     const NAME: &'static str = "GroupAcceptMentoring";
     const DIRECTION: Direction = Direction::C2s;
+}
+
+/// 0x0441 GroupMentorChanged (S2C).
+///
+/// Spec: `spec/protocol/0x0441-GroupMentorChanged.md` (status partial).
+///
+/// Client functions: read `FUN_140083c60 (nested FUN_1400852f0)`; handler `FUN_140603a60`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMentorChanged {
+    /// (`+0x00`)
+    /// Wire: 64 bits.
+    pub group_id: u64,
+    /// (`+0x08`) not read by the handler
+    /// Wire: 32 bits.
+    pub unknown_8: u32,
+    /// the mentor (`+0x10`)
+    pub member: ItemCharacterIdentity,
+    /// who it mentors (`+0x20`)
+    pub mentee: ItemCharacterIdentity,
+    /// the pair ends (`+0x30`)
+    pub stop: bool,
+}
+
+impl Wire for GroupMentorChanged {
+    const MIN_BITS: usize = 64 + 32 + <ItemCharacterIdentity as Wire>::MIN_BITS + <ItemCharacterIdentity as Wire>::MIN_BITS + 1;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.group_id, 64);
+        w.put(self.unknown_8 as u64, 32);
+        self.member.encode(w)?;
+        self.mentee.encode(w)?;
+        w.write_bool(self.stop);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_group_id = r.read_bits(64)?;
+        let f_unknown_8 = r.read_bits(32)? as u32;
+        let f_member = ItemCharacterIdentity::decode(r)?;
+        let f_mentee = ItemCharacterIdentity::decode(r)?;
+        let f_stop = r.read_bool()?;
+        Ok(Self { group_id: f_group_id, unknown_8: f_unknown_8, member: f_member, mentee: f_mentee, stop: f_stop })
+    }
+}
+
+impl Message for GroupMentorChanged {
+    const OPCODE: u16 = 0x0441;
+    const NAME: &'static str = "GroupMentorChanged";
+    const DIRECTION: Direction = Direction::S2c;
 }
 
 /// 0x044F GroupReferral (S2C).

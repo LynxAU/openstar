@@ -1,6 +1,6 @@
 # WildStar Client Specification Index (Build 16042)
 
-Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spec/protocol/`, `spec/rules/` and the client's message registry (`FUN_14006c290` / `FUN_1400a8190`, `WildStar64.exe` build `16042`).
+Generated 2026-12-13, updated by hand since (last recount 2026-12-28), from `spec/protocol/`, `spec/rules/` and the client's message registry (`FUN_14006c290` / `FUN_1400a8190`, `WildStar64.exe` build `16042`).
 
 > Derived only from the client binary, its `.tbl` tables, its stock UI Lua/XML and real-client captures (see [`README.md`](README.md)).
 
@@ -9,11 +9,11 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **978** | **86.2%** (`verified`: 263, `derived`: 710, `complete`: 4, `partial`: 1) |
-| Specified, by direction | | `C2S`: 339, `S2C`: 639 |
-| Specs with **0** `[unproven]` / `unknown_` fields | **880** | 90.0% of specs fully named |
-| Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |
-| **Not yet specified** | **157** | **64** with a known world handler, sender or Lua binding; 93 other |
+| Specified (`spec/protocol/0x*.md`) | **982** | **86.5%** (`verified`: 263, `derived`: 713, `complete`: 4, `partial`: 2) |
+| Specified, by direction | | `C2S`: 339, `S2C`: 643 |
+| Specs with **0** `[unproven]` / `unknown_` fields | **882** | 89.8% of specs fully named |
+| Specs with remaining `[unproven]` / `unknown_` fields | **100** | listed below |
+| **Not yet specified** | **153** | **60** with a known world handler, sender or Lua binding; 93 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
 | Game rule specs (`spec/rules/`) | **71** | |
 
@@ -168,6 +168,8 @@ Total: **99** specified opcodes still have unproven or unknown fields.
 | `0x01BC` | [ChatChannelJoined](protocol/0x01BC-ChatChannelJoined.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_1404039f0 |
 | `0x0267` | [CancelCREDDOrder](protocol/0x0267-CancelCREDDOrder.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
 | `0x0437` | [GroupMemberFlagsChanged](protocol/0x0437-GroupMemberFlagsChanged.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140602d20 |
+| `0x0438` | [GroupMemberOrder](protocol/0x0438-GroupMemberOrder.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140602ed0 |
+| `0x0441` | [GroupMentorChanged](protocol/0x0441-GroupMentorChanged.md) | `S2C` | `partial` | 2 | Read FUN_140603a60 |
 | `0x0466` | [GroupMemberStats](protocol/0x0466-GroupMemberStats.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140603380 |
 | `0x04ED` | [HousingMessage04ED](protocol/0x04ED-HousingMessage04ED.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
 | `0x0504` | [HousingMessage0504](protocol/0x0504-HousingMessage0504.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
@@ -281,10 +283,6 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x0351` | `S2C` | 32 | `FUN_1400a3fd0` | `FUN_140642430` | - | - |
 | `0x0366` | `S2C` | 12 | `FUN_1400a0aa0` | `FUN_1403aa8e0` | - | - |
 | `0x036F` | `S2C` | 8 | `FUN_14007c340` | `FUN_14043f470`, `FUN_14043f330`, `FUN_1405f9e30` | - | - |
-| `0x0431` | `S2C` | 24 | `FUN_140084740` | `FUN_140607310` | - | - |
-| `0x0438` | `S2C` | 40 | `FUN_140083990` | `FUN_140602ed0` | - | - |
-| `0x043A` | `S2C` | 8 | `FUN_14007c340` | `FUN_1403cc420` | - | - |
-| `0x0441` | `S2C` | 56 | `FUN_140083c60` | `FUN_140603a60` | - | - |
 | `0x0459` | `C2S` | 32 | `FUN_140084f80` | - | `FUN_1406bfa00` | - |
 | `0x045A` | `S2C` | 32 | `FUN_140085060` | `FUN_1403d9500`, `FUN_1400ea3e0` | - | - |
 | `0x04DA` | `S2C` | 24 | `FUN_14008ff20` | `FUN_1403aa630` | - | - |
