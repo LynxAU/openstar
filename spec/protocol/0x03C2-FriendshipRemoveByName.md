@@ -14,7 +14,7 @@ date: 2026-11-18
 
 Removes a character social relationship (`Friend`, `Ignore`, or `Rival`) by character name and optional realm name. Sent through `FUN_1403f4740`: `0x0244{0x038C{frame}}` with `0x038C` selector `11`.
 
-**Where in the flow:** in world (Level 1+): sent by `/unfriend <name>` (`0x5b649`), `/unignore <name>` (`0x5b64d`), or `/unrival <name>` (`0x5d113`) via the named-argument branch of `FUN_1405e3190`.
+**Where in the flow:** in world (Level 1+): sent by `/unfriend <name>` (`0x59d76`), `/unignore <name>` (`0x59d7a`), or `/unrival <name>` (`0x59d7c`) via the named-argument branch of `FUN_1405e3190`.
 
 ## Fields in wire order
 
