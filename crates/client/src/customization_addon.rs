@@ -30,7 +30,7 @@ impl Ui {
     /// The in-game UI of an Exile human Esper woman with 5 platinum, some looks and a moved slider.
     fn new() -> Ui {
         let path = std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH");
-        assert!(std::env::var_os("OPENSTAR_USER_DIR").is_some(), "OPENSTAR_USER_DIR: an empty folder, for the stock addons alone");
+        assert!(crate::user_data::user_dir().is_some(), "name an empty user folder, for the stock addons alone");
         let fs = Arc::new(FileSystem::mount(path).unwrap());
         let game = GameState::new(Some(&fs), GameTablesLoad::new(Some(Arc::clone(&fs))).take());
         game.info.world_id.set(51);
