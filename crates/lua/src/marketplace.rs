@@ -274,6 +274,12 @@ pub fn auctionable(d: &ItemDef) -> bool {
     tradeable(d) && d.kind_flags & 0x8000 == 0 && d.kind_flags & 0x10000 == 0
 }
 
+/// Whether an item of the player's may be put up for auction: it needs no repair (`FUN_140569f10`) and passes the filter.
+pub(crate) fn may_be_auctioned(d: &crate::item::ItemData, i: &crate::item::ItemInstance) -> bool {
+    let sound = |def: &ItemDef| !crate::item::needs_repair(def.max_durability(d.durability_bonus), i.durability);
+    d.items.get(&i.item_id).is_some_and(|def| sound(def) && auctionable(def))
+}
+
 /// One browse tree (`FUN_1404cd630`): each list sorted by name, case-insensitively (`FUN_14018e2c0`; the
 /// comparators `FUN_1404cd5e0` and `FUN_1404ce1b0`).
 #[derive(Debug, Default)]
@@ -490,8 +496,7 @@ fn auction_cost(lua: &Lua, v: Value) -> mlua::Result<mlua::Variadic<crate::money
     let Some(u) = units(lua) else { return Ok(mlua::Variadic::new()) };
     let d = crate::item::data(lua);
     let Some(def) = d.items.get(&inst.item_id) else { return Ok(mlua::Variadic::new()) };
-    let damaged = crate::item::needs_repair(def.max_durability(d.durability_bonus), inst.durability);
-    if damaged || !auctionable(def) {
+    if !may_be_auctioned(&d, &inst) {
         return Err(mlua::Error::runtime("item is not auctionable"));
     }
     let count = if inst.stack_count == 0 { 1 } else { inst.stack_count };

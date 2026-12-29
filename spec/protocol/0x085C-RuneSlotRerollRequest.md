@@ -29,4 +29,5 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Confidence and open questions
 
+- The button's data (`FUN_14051e420`): the item, the slot from 1 and the element, of which anything but `7..12` is kept as `0`, one at random `[code][lua]`.
 - Wire layout (`64 + 32 + 5 = 101` bits `0x65` in `FUN_1400a5770` / `FUN_1400a5780`) and `ActionConfirmButton` sender `FUN_14051dc00` (`RuneSlotRerolled`) are `[code]`-proven.

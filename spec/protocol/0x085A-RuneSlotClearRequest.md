@@ -30,4 +30,4 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 ## Confidence and open questions
 
 - Wire layout (`64 + 32 + 1 + 1 = 98` bits `0x62` in `FUN_1400a5540` / `FUN_1400a5550`), `< 8` occupied-slot validation, and `ActionConfirmButton` sender `FUN_14051e580` (`RuneSlotCleared` `"ibb"`) are `[code]`-proven.
-- Note: the relative ordering of the two 1-bit flags (`save_rune` at `+0x0c` vs `use_service_tokens` at `+0x10`) is `[inferred]` from `ActionConfirmButton` layout (`+0x1c` mode flag before `+0x20` service-token payment flag).
+- The two flags' order is the button's data's (`FUN_14051ebd0`): the third argument at `+0x1c` and the fourth at `+0x20`, copied in that order `[code]`; `Runecrafting.lua` gives `false, false` to destroy the rune, `true, false` to extract it for credits and `true, true` to extract it for Service Tokens `[lua]`. The slot comes from 1 and is sent from 0.

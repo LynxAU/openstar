@@ -289,7 +289,11 @@ sheet's `Background_1` to `Background_3` are loaded too, but the paint does not 
 
 Its camera moves with the pan and the zoom (`FUN_1406e2eb0`).
 
-## 10. Not built in Openstar
+## 10. Saving the ranks `[code][lua]`
 
-Saving the ranks: the stock addon gives an `ActionConfirmButton` the type `SavePrimalMatrix` (41). What it sends has no spec.
-Openstar does not have the action and sends nothing, so ranks given in the window are lost with it.
+The stock addon gives an `ActionConfirmButton` the type `SavePrimalMatrix` (41) and the window. `SetActionData` (`FUN_1405239b0`)
+has the window list its changes at once: the ids of the nodes whose rank is above the saved one, and by how much
+(`FUN_1406e6910`, which also sums their costs, for nobody). The click (`FUN_140523a60`), when there are any, sends
+[0x0072](../protocol/0x0072-PrimalMatrixSave.md), has the scene behind the graph play one of its four animations
+(`FUN_1406e6ad0`, not drawn in Openstar, §9), fires `PrimalMatrixSaving` on the button and forgets the lists. The window keeps
+its ranks until the addon answers `PrimalMatrixUpdated` (0x06DF) with `Revert`.

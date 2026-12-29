@@ -627,11 +627,28 @@ fn a_dye_is_paid_for_on_a_confirm_button() {
     let [ClientRequest::UpdateHousingDecor(m)] = sent.as_slice() else { panic!("{sent:?}") };
     assert_eq!((m.mode, m.entries[0].decor_type, m.entries[0].color, m.flags.clone()), (0, 4, 9, vec![false]));
     assert_eq!(w.eval("return T, r:GetNumPlacedDecorExterior()"), "2,1");
-    // One into the crate.
+    // One into the crate, which is not paid for in tokens.
     w.eval("F:SetActionData(39, true, 10, 9, true)");
     let sent = click(&w, &tree, 20.0);
     let [ClientRequest::UpdateHousingDecor(m)] = sent.as_slice() else { panic!("{sent:?}") };
-    assert_eq!((m.mode, m.entries[0].decor_type, m.entries[0].info_id, m.entries[0].color, m.flags.clone()), (0, 0, 10, 9, vec![true]));
+    assert_eq!((m.mode, m.entries[0].decor_type, m.entries[0].info_id, m.entries[0].color, m.flags.clone()), (0, 0, 10, 9, vec![false]));
+    // A colour or a decor there is not is refused.
+    for (args, why) in [("39, true, 10, 8, true", "not a valid color shift id"), ("38, nil, true", "not a valid decor")] {
+        let e = w.rt.eval("t", &format!("F:SetActionData({args})")).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    }
+}
+
+/// The stock `HousingDecorate:OnBuyToCrateBtn` buys the decor again without its dye when its button is told of the purchase.
+#[test]
+fn a_dyed_decor_is_bought_into_the_crate_once() {
+    let mut w = World::home();
+    let tree = with_forms(&mut w);
+    w.eval("X.OnShifted = function() T = T + 1 H.PurchaseDecorIntoCrate(10) end F:SetActionData(39, true, 10, 9, false)");
+    let sent = click(&w, &tree, 20.0);
+    let [ClientRequest::UpdateHousingDecor(m)] = sent.as_slice() else { panic!("{sent:?}") };
+    assert_eq!((m.entries.len(), m.entries[0].info_id, m.entries[0].color), (1, 10, 9));
+    assert_eq!(w.eval("return T"), "0");
 }
 
 #[test]

@@ -811,6 +811,36 @@ pub(crate) fn equip_confirmed(lua: &Lua, item: i64, destination: i64) {
     }
 }
 
+/// The `EldanForge` confirm button's click (`FUN_140515fe0` -> `FUN_1403c1580`): 0x059F for the four places, when there is
+/// four the forge takes there ([`can_forge`]), else generic error 0x88 (`LootForge_InvalidItem`). Whether it was sent.
+pub(crate) fn forge_confirmed(lua: &Lua, items: [i64; 4]) -> bool {
+    let Some(u) = units(lua) else { return false };
+    if !can_forge(lua, items) {
+        u.generic_error(0x88);
+        return false;
+    }
+    let locations = items.map(|item| wire(unpacked(item)));
+    u.push_request(ClientRequest::EldanForge(openstar_wire::EldanForgeRequest { locations }));
+    true
+}
+
+/// Whether the Eldan Forge takes the items at the four places together (`FUN_1403d3800`): single items of a kind it takes
+/// (flag 0x20000), all of one quality from 3 to 6. **PROVISIONAL**: the quality is the `Item2` row's
+/// ([`crate::item::ItemLevels`]).
+pub(crate) fn can_forge(lua: &Lua, items: [i64; 4]) -> bool {
+    const FORGEABLE: u32 = 0x20000;
+    let Some(u) = units(lua) else { return false };
+    let d = data(lua);
+    let quality = |item: i64| {
+        let (location, slot) = unpacked(item);
+        let i = u.item_at(location, slot).filter(|i| i.stack_count <= 1)?;
+        let def = d.items.get(&i.item_id).filter(|def| def.kind_flags & FORGEABLE != 0)?;
+        Some(def.quality).filter(|q| (3..=6).contains(q))
+    };
+    let first = quality(items[0]);
+    first.is_some() && items.into_iter().all(|item| quality(item) == first)
+}
+
 /// The `DeleteItem` confirm button's click (`FUN_1403c1360`): 0x0149, but not for an item that cannot be deleted
 /// (generic error 0x9c), a bag that is equipped or an item in the open trade (`FUN_1403a68e0`).
 pub(crate) fn delete_confirmed(lua: &Lua, item: i64) {

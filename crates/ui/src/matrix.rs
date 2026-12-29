@@ -324,6 +324,11 @@ impl MatrixData {
         self.pending_costs != [0; 4] || self.nodes.iter().any(|n| n.rank > n.saved)
     }
 
+    /// `FUN_1406e6910`: the nodes with ranks that are not saved, by id, and how many each, in the nodes' order.
+    pub fn changes(&self) -> Vec<(u32, u8)> {
+        self.nodes.iter().filter(|n| n.rank > n.saved).map(|n| (n.id, (n.rank - n.saved) as u8)).collect()
+    }
+
     /// The node at a hex, by index.
     pub fn node_at(&self, hex: (i32, i32)) -> Option<usize> {
         self.by_hex.get(&hex).copied()
@@ -938,6 +943,10 @@ mod tests {
         m.revert();
         m.click(1, MouseButton::Right, 0.0);
         assert_eq!((m.nodes[1].rank, m.pending_costs[0]), (1, 0));
+        // What is to be saved is what comes on top of them.
+        assert_eq!(m.changes(), []);
+        m.click(1, MouseButton::Left, 0.0);
+        assert_eq!(m.changes(), [(2, 1)]);
     }
 
     #[test]

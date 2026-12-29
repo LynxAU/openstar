@@ -316,6 +316,11 @@ fn roundtrip_0070_movement_send_interval_update() {
 }
 
 #[test]
+fn roundtrip_0072_primal_matrix_save() {
+    roundtrip::<PrimalMatrixSave>();
+}
+
+#[test]
 fn roundtrip_0093_cancel_commodity_order() {
     roundtrip::<CancelCommodityOrder>();
 }

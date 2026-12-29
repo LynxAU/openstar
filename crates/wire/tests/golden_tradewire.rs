@@ -491,7 +491,7 @@ fn x0859_rune_slot_add() {
         let mut b = Bits::new();
         b.u64(0x8000_0000_0000_00A5).put(flag as u64, 1).put(0x1D, 5);
         assert_eq!(b.bit, 70);
-        golden(0x0859, RuneSlotAdd { item_guid: 0x8000_0000_0000_00A5, flag, value: 0x1D }, &b);
+        golden(0x0859, RuneSlotAdd { item_guid: 0x8000_0000_0000_00A5, has_chosen_type: flag, microchip_type: 0x1D }, &b);
     }
 }
 
@@ -501,7 +501,7 @@ fn x085a_rune_slot_clear() {
         let mut b = Bits::new();
         b.u64(0xFEDC_BA98_7654_3210).u32(7).put(a as u64, 1).put(c as u64, 1);
         assert_eq!(b.bit, 98);
-        golden(0x085A, RuneSlotClear { item_guid: 0xFEDC_BA98_7654_3210, slot_index: 7, flag_a: a, flag_b: c }, &b);
+        golden(0x085A, RuneSlotClear { item_guid: 0xFEDC_BA98_7654_3210, slot_index: 7, save_rune: a, use_service_tokens: c }, &b);
     }
 }
 
@@ -521,7 +521,7 @@ fn x085c_rune_slot_reroll() {
     let mut b = Bits::new();
     b.u64(0x8000_0000_0000_0001).u32(0x8000_0003).put(0x1F, 5);
     assert_eq!(b.bit, 64 + 32 + 5);
-    golden(0x085C, RuneSlotReroll { item_guid: 0x8000_0000_0000_0001, slot_index: 0x8000_0003, value: 0x1F }, &b);
+    golden(0x085C, RuneSlotReroll { item_guid: 0x8000_0000_0000_0001, slot_index: 0x8000_0003, microchip_type: 0x1F }, &b);
 }
 
 #[test]

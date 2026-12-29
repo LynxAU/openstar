@@ -281,7 +281,7 @@ When the flight timer reaches touchdown:
 
 ### 5.3 Wire Request & Server Execution [code]+[inferred]
 
-1. Clicking the `ActionConfirmButton` sends **C2S [0x0141 RapidTransportRequest](0x0141-RapidTransportRequest.md) `{14b taxi_node_id, u32 client_cast_id}`** and fires the local Window event `"RapidTransportResult"(taxi_node_id, cast_result)` on the button (`TaxiMap.lua` closes the map when `cast_result == 0`).
+1. Clicking the `ActionConfirmButton` sends **C2S [0x0141 RapidTransportRequest](0x0141-RapidTransportRequest.md) `{14b taxi_node_id, u32 client_cast_id}`** and fires the local Window event `"RapidTransportResult"(taxi_node_id, cast_result)` on the button (`TaxiMap.lua` closes the map whatever the result).
 2. Server checks whether `82922` is on cooldown for this character to select `82922` (Cash) vs `82956` (Service Tokens), validates node eligibility, 200 m distance, combat/movement state (`Prerequisite` `37806`), and currency:
    - On failure: sends S2C `0x07FC SpellCastResult` (`330 RapidTransport_Invalid`, `19 NotEnoughCash`, `331 ServiceTokens_InsufficentFunds`, etc.).
    - On success: starts the 5000 ms cast (`0x07FD SpellStartOwn` / `0x0807 SpellStart` for `82922` or `82956`, interruptible on movement/damage).

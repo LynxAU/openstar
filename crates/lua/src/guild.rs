@@ -920,7 +920,7 @@ pub(crate) fn standard(t: &Table, parts: &std::collections::HashSet<u32>) -> mlu
 }
 
 /// `GuildLib.Create(strName, eGuildType[, strMaster[, strCouncil[, strMember[, bAlternate | tStandard]]]])`
-/// (`FUN_14075bd20`). Only types 1 to 6 are taken (a community is not created here). A missing rank name is the
+/// (`FUN_14075bd20`). Only types 1 to 6 are taken (a community is bought with [`purchase_community`]). A missing rank name is the
 /// type's text ([`CREATE_RANK_TEXTS`]). The sixth argument is the alternate-cost flag when a boolean and the
 /// standard when a table. `FUN_140584490` then fires `GuildResult(nil, strName, 0, 3)` for an empty name, else
 /// sends 0x0481. Its registrar is the player's interaction unit (`world + 0x6640`) when the interaction
@@ -950,6 +950,16 @@ fn create(lua: &Lua, args: mlua::MultiValue) -> mlua::Result<()> {
     };
     u.create_guild(kind as u32, &name, ranks, standard, alternate);
     Ok(())
+}
+
+/// The `PurchaseCommunity` confirm button's click (`FUN_140524160` -> `FUN_140584490`): 0x0481 for a community, with no
+/// answer to the button. Its ranks are named by the circle's three texts (`0x14052417c`, `0x1405241f2`, `0x140524257`).
+pub(crate) fn purchase_community(lua: &Lua, name: &str, alternate: bool) {
+    const TYPE_CIRCLE: u32 = 2;
+    let Some(u) = units(lua) else { return };
+    let texts = CREATE_RANK_TEXTS.iter().find(|(kind, _)| *kind == TYPE_CIRCLE).map_or([0; 3], |(_, texts)| *texts);
+    let ranks = texts.map(|id| u.ui_texts.get(&id).cloned().unwrap_or_default());
+    u.create_guild(TYPE_COMMUNITY, name, ranks, GuildStandard::default(), alternate);
 }
 
 impl Units {

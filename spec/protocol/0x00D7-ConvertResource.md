@@ -31,7 +31,8 @@ the field's offset in the client's in-memory struct, which is how the codec addr
 
 ## Behaviour
 
-- `FUN_1404ab040` and `FUN_1404ab3b0` verify that the NPC's `Creature2` row has a non-zero `ResourceConversionGroup.tbl` ID at `+0x70`, `conversion_id` belongs to that group (`FUN_1404ab430`), and the player satisfies the source requirement for `count` (`FUN_1404ab150`) before sending `0x00D7` `[code][table]`.
+- `FUN_1404ab040` and `FUN_1404ab3b0` verify that the NPC's `Creature2` row has a non-zero `ResourceConversionGroup.tbl` ID at `+0x70`, `conversion_id` belongs to that group (`FUN_1404ab430`), and the player can pay for `count` (`FUN_1404ab150`: `count` rounded down to a multiple of `sourceCount`, at least one, is held; and `surchargeCount` of the account currency `surchargeId` for each multiple) before sending `0x00D7` `[code][table]`.
+- The `ResourceConversion` confirm button (40, `FUN_1405231a0`) needs no NPC: `SetActionData` (`FUN_140523050`) takes a conversion with `ResourceConversion.flags` bit 0 (those of the essences, 85 to 96) and how many times it is made, and `FUN_1404ab3b0` sends it with `count` that many times `sourceCount` and `item_guid` 0, then `ResourceConversioning` goes to the button `[code][table]`. So `count` is the amount of the source, not a number of conversions.
 
 ## Evidence
 

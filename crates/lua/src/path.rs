@@ -29,8 +29,8 @@
 
 use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{
-    PathChangeResult, PathInitialization, PathUnlockResult, PathXp, ScanBotAction, ScanBotDismiss, ScanBotName,
-    ScanBotState, ScanBotSummon, UnitPath,
+    PathChangeResult, PathInitialization, PathUnlockResult, PathXp, PathChangeRequest, PathUnlockRequest, ScanBotAction,
+    ScanBotDismiss, ScanBotName, ScanBotState, ScanBotSummon, UnitPath,
 };
 
 use crate::host::CVar;
@@ -484,6 +484,72 @@ impl Units {
             }
         }
         self.fire("PathChangeResult", vec![EventArg::Int(m.result.into())]);
+    }
+
+    /// What the clicks of the `UnlockPath` and `ChangePath` confirm buttons ask first (`FUN_140521e00`, `FUN_1405221c0`):
+    /// one of the four paths, the path manager and a player, who is not in combat. The `GenericError` else.
+    fn path_request(&self, path: i64) -> Result<(u32, PlayerPaths), u8> {
+        const PARAMS: u8 = 1;
+        const IN_COMBAT: u8 = 0x3f;
+        let path = u32::try_from(path).ok().filter(|&p| p < 4).ok_or(PARAMS)?;
+        let paths = self.paths().ok_or(PARAMS)?;
+        let player = self.player().and_then(|p| self.get(p)).ok_or(PARAMS)?;
+        if player.in_combat { Err(IN_COMBAT) } else { Ok((path, paths)) }
+    }
+
+    /// `FUN_14056f550`: 0x06BD for a path that is locked, when the account holds `GameFormula` 2365 `dataint0` Service
+    /// Tokens. The `GenericError` of the button's `PathUnlockResult`, `PathUnlock_Requested` when it was sent.
+    pub(crate) fn request_path_unlock(&self, path: i64) -> u8 {
+        const ALREADY_UNLOCKED: u8 = 0xa2;
+        const INSUFFICIENT_FUNDS: u8 = 0xa3;
+        const REQUESTED: u8 = 0xa8;
+        let (path, paths) = match self.path_request(path) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+        if paths.unlocked >> path & 1 != 0 {
+            return ALREADY_UNLOCKED;
+        }
+        let cost = self.formulas().int(PATH_UNLOCK_COST_FORMULA, 0, 0);
+        if self.wallet().account_currency(SERVICE_TOKENS) < u64::from(cost) {
+            return INSUFFICIENT_FUNDS;
+        }
+        self.push_request(ClientRequest::PathUnlock(PathUnlockRequest { path: path as u8 }));
+        REQUESTED
+    }
+
+    /// `FUN_14056f650`: 0x06B2 for an unlocked path that is not the active one, once the swap cooldown has passed or with
+    /// `bypass` and its price in Service Tokens. The `GenericError` of the button's `PathChangeResult`: 0 for the active
+    /// path, `PathChange_Requested` when it was sent.
+    pub(crate) fn request_path_change(&self, path: i64, bypass: bool) -> u8 {
+        const INSUFFICIENT_FUNDS: u8 = 0xa4;
+        const NOT_UNLOCKED: u8 = 0xa5;
+        const ON_COOLDOWN: u8 = 0xa6;
+        const REQUESTED: u8 = 0xa7;
+        let (path, paths) = match self.path_request(path) {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+        if path == paths.active {
+            return 0;
+        }
+        if paths.unlocked >> path & 1 == 0 {
+            return NOT_UNLOCKED;
+        }
+        if self.path_change_cooldown(&paths) > 0 {
+            if !bypass {
+                return ON_COOLDOWN;
+            }
+            let cost = self.formulas().int(PATH_SWAP_FORMULA, 1, 0);
+            if self.wallet().account_currency(SERVICE_TOKENS) < u64::from(cost) {
+                return INSUFFICIENT_FUNDS;
+            }
+        }
+        if let Some(p) = self.paths.borrow_mut().as_mut() {
+            p.pending = path;
+        }
+        self.push_request(ClientRequest::PathChange(PathChangeRequest { path: path as u8, pay_bypass: bypass }));
+        REQUESTED
     }
 
     /// 0x06B4 (`0x1403ecc74` → `FUN_14056e380`): with a local player and a manager, clears the episodes and

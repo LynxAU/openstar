@@ -605,7 +605,7 @@ pub(crate) fn add_account_item_natives(lua: &Lua, t: &Table) -> mlua::Result<()>
     )?;
     // 0x1404e50f0 and 0x1404e5050, by the item's or the group's `index`.
     for (name, f) in [
-        ("TakeAccountItem", Units::take_account_item as fn(&Units, usize)),
+        ("TakeAccountItem", (|u, index| _ = u.take_account_item(index)) as fn(&Units, usize)),
         ("ClaimPendingItemGroup", Units::claim_pending_group),
     ] {
         t.set(

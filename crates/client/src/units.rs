@@ -2975,8 +2975,9 @@ fn resource_conversions(fs: &FileSystem) -> openstar_lua::resource_conversion::R
                 "targetCount",
                 "surchargeId",
                 "surchargeCount",
+                "flags",
             ];
-            let [id, kind, sid, scount, tid, tcount, xid, xcount] = columns(&t, RESOURCE_CONVERSION, cols)?;
+            let [id, kind, sid, scount, tid, tcount, xid, xcount, flags] = columns(&t, RESOURCE_CONVERSION, cols)?;
             Some(
                 (0..t.row_count)
                     .map(|r| ResourceConversionRow {
@@ -2988,6 +2989,7 @@ fn resource_conversions(fs: &FileSystem) -> openstar_lua::resource_conversion::R
                         target_count: t.u32(r, tcount),
                         surcharge_id: t.u32(r, xid),
                         surcharge_count: t.u32(r, xcount),
+                        flags: t.u32(r, flags),
                     })
                     .collect(),
             )

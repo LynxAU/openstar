@@ -28,4 +28,5 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 ## Confidence and open questions
 
 - Wire layout (`4 x 41 = 164` bits `0xa4` in `FUN_1400a5210` / `FUN_1400a5220`), `FUN_1403d3800` validation in `FUN_1403c1580`, and `EldanForgeRequested` window event in `FUN_140515fe0` are `[code]`-proven.
+- `FUN_1403d3800` takes four single items (stack at most 1) whose type, category or family has flag `0x20000` (record `+0x154`), all of one `ItemQuality.tbl` row from `3` to `6`; that they are of one `ItemSlot` it only notes. `SetActionData` answers with it, and the click tells of a no with `GenericError 0x88` (`LootForge_InvalidItem`) `[code]`.
 - Unproven: server-side Eldan Forge recipe/fusion output rules (validated server-side after `FUN_1403d3800`).

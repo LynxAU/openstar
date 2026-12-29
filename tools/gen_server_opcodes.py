@@ -100,6 +100,18 @@ DONE = {
     0x014C,  # VendorRepair
     0x00FF,  # TaxiTravel (Unit:PurchaseFlightPath / TakeShuttle)
     0x00D7,  # ConvertResource (Unit:ConvertResource)
+    0x0072,  # PrimalMatrixSave (the SavePrimalMatrix confirm button)
+    0x0141,  # RapidTransportRequest (the RapidTransport confirm button)
+    0x059F,  # EldanForgeRequest (the EldanForge confirm button)
+    0x06B2,  # RequestPathChange (the ChangePath confirm button)
+    0x06BD,  # RequestPathUnlock (the UnlockPath confirm button)
+    0x06C5,  # ReportPlayerSpamOrAbuse (the ReportPlayer confirm button)
+    0x0754,  # GenericMapNodeSelect (the GenericMapNodeChoose confirm button)
+    0x0788,  # RenameCommunity (the RenameCommunity confirm button)
+    0x07C6,  # ReturnPendingGift (the AccountGiftItemReturn confirm button)
+    0x0859,  # RuneSlotAddRequest (the RuneSlotAdd confirm button)
+    0x085A,  # RuneSlotClearRequest (the RuneSlotClear confirm button)
+    0x085C,  # RuneSlotRerollRequest (the RuneSlotReroll confirm button)
     0x0356,  # DialogOpened
     0x0364,  # QuestTrack
     0x035A,  # QuestAbandon (Quest:Abandon, QuestLib.AbandonAllPvPQuests)

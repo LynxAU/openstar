@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use openstar_lua::bug_report::TicketTables;
 use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
@@ -58,6 +59,8 @@ const FORMS: &str = r#"<Forms>
       <Event Name="MarketplaceCommoditiesSubmitted" Function="OnOrdered"/>
       <Event Name="CREDDExchangeOrderSubmitted" Function="OnCredd"/>
       <Event Name="ServiceTokenCastResult" Function="OnCast"/>
+      <Event Name="ItemAuctionBuyOrderSubmitted" Function="OnBid"/>
+      <Event Name="SupportTicketSubmitted" Function="OnTicket"/>
     </Control>
   </Form>
 </Forms>"#;
@@ -69,7 +72,9 @@ const SCRIPT: &[u8] = br#"
     H = {}
     function H:OnSent(wndHandler, wndControl, bSuccess) Log[#Log + 1] = "sent " .. tostring(bSuccess) end
     function H:OnSold() Log[#Log + 1] = "sold" end
-    function H:OnOrdered() Log[#Log + 1] = "ordered" end
+    function H:OnOrdered(wndHandler, wndControl, bSuccess) Log[#Log + 1] = "ordered " .. tostring(bSuccess) end
+    function H:OnBid(wndHandler, wndControl, bSuccess) Log[#Log + 1] = "bid " .. tostring(bSuccess) end
+    function H:OnTicket() Log[#Log + 1] = "ticket" end
     function H:OnCredd() Log[#Log + 1] = "credd" end
     function H:OnCast(wndHandler, wndControl, nSpellId, eResult) Log[#Log + 1] = "cast " .. nSpellId .. " " .. eResult end
     function Credits(n) local m = Money.new() m:SetAmount(n) return m end
@@ -91,7 +96,11 @@ impl Setup {
     fn new() -> Setup {
         let mut spells = SpellCasts::from_spells([(SPELL, SpellCast::default())]);
         spells.set_service_token_cost(SPELL, 4);
-        let units = Rc::new(Units::new(Formulas::from_rows([])).with_spells(spells));
+        let tickets = TicketTables {
+            categories: vec![(3, None), (4, None)],
+            subcategories: vec![(11, 3, None), (21, 4, None)],
+        };
+        let units = Rc::new(Units::new(Formulas::from_rows([])).with_spells(spells).with_ticket_tables(tickets));
         units.set_wall_clock(Arc::new(FixedClock));
         units.insert(1, UnitState { kind: 20, level: 10, character: Some((1, ME)), ..UnitState::default() });
         units.set_player(Some(1));
@@ -123,7 +132,13 @@ impl Setup {
 
     /// Gives the button these arguments, clicks it, and returns what was sent and logged.
     fn click(&self, args: &str) -> (Vec<ClientRequest>, String) {
-        self.eval(&format!("Log = {{}} B:SetActionData({args})"));
+        self.eval(&format!("B:SetActionData({args})"));
+        self.click_as_it_is()
+    }
+
+    /// Clicks the button with what it has.
+    fn click_as_it_is(&self) -> (Vec<ClientRequest>, String) {
+        self.eval("Log = {}");
         self.tree.borrow_mut().mouse_move(50.0, 20.0);
         self.tree.borrow_mut().mouse_button(MouseButton::Left, true);
         self.tree.borrow_mut().mouse_button(MouseButton::Left, false);
@@ -164,7 +179,7 @@ fn a_mail_without_items() {
     // Not a first and a last name.
     let (sent, log) = s.click("1, 'No 4ody!', 'Realm', 'Hello', 'How are you', {}, 1, 0, 0");
     assert!(sent.is_empty());
-    assert_eq!(log, NOTHING);
+    assert_eq!(log, r#"String("sent false")"#);
     assert_eq!(s.results(), [vec![EventArg::Int(53)]]);
 }
 
@@ -177,6 +192,11 @@ fn a_mail_with_items() {
     let refused = |code: i64| {
         assert_eq!(s.results(), [vec![EventArg::Int(code)]]);
     };
+    // No mailbox near: only the button is told.
+    assert_eq!(to("Someone", "0x103"), (Vec::new(), r#"String("sent false")"#.to_owned()));
+    assert!(s.results().is_empty());
+    s.units.insert(50, UnitState { kind: 12, ..Default::default() });
+    s.units.set_unit_positions([(50, [3.0, 0.0, 0.0])].into_iter());
     // The account may not trade.
     assert!(to("Someone", "0x103").0.is_empty());
     refused(158);
@@ -186,15 +206,11 @@ fn a_mail_with_items() {
     s.add(902, 5, 1);
     let of = |place: &str| s.eval(&format!("return MailSystemLib.GetItemFromInventoryId({place}):IsAlwaysTradeable()"));
     assert_eq!([of("0x103"), of("0x104"), of("0x105")], ["Boolean(true)", "Boolean(false)", "Boolean(false)"]);
-    // No mailbox near.
-    assert!(to("Someone", "0x103").0.is_empty());
-    refused(65);
-    s.units.insert(50, UnitState { kind: 12, ..Default::default() });
-    s.units.set_unit_positions([(50, [3.0, 0.0, 0.0])].into_iter());
     // An account-bound item goes to the account's own characters only.
     assert!(to("Someone", "0x103, 0x104").0.is_empty());
     refused(158);
-    let (sent, log) = to("durek", "0x103, 0x104");
+    // A place without an item is left out.
+    let (sent, log) = to("durek", "0x103, 0x104, 0x109");
     match sent.as_slice() {
         [ClientRequest::MailSend(m)] => {
             assert_eq!((m.cod_amount, m.gift_amount, m.mailbox_unit_id), (5, 0, 50));
@@ -276,6 +292,9 @@ fn bids_sales_and_orders() {
     s.units.apply(&AnyMessage::OwnedItemAuctions(OwnedItemAuctions { auctions: vec![auction(5, 9, 100)] }));
     s.rt.fire_unit_events();
     s.eval("Auc = Got[1][1] Mine = MailSystemLib.GetItemFromInventoryId(0x103)");
+    s.units.apply(&AnyMessage::OwnedItemAuctions(OwnedItemAuctions { auctions: vec![auction(6, ME, 100)] }));
+    s.rt.fire_unit_events();
+    s.eval("Own = Got[1][1]");
 
     let bid = |args: &str| match s.click(args).0.as_slice() {
         [ClientRequest::PlaceItemAuctionBid(m)] => Some((m.item_id, m.auction_id, m.bid_amount)),
@@ -284,8 +303,17 @@ fn bids_sales_and_orders() {
     };
     assert_eq!(bid("12, Auc, true"), Some((7, 5, 500)));
     assert_eq!(bid("12, Auc, false, Credits(35)"), Some((7, 5, 35)));
-    assert_eq!(bid("12, Auc, false"), None);
-    assert_eq!(bid("12, nil, true"), None);
+    assert_eq!(bid("12, Auc, false, 36"), Some((7, 5, 36)));
+    assert_eq!(s.click("12, Auc, true").1, r#"String("bid true")"#);
+    let refused = |args: &str, why: &str| {
+        let e = s.rt.eval("t", &format!("B:SetActionData({args})")).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+        // The button's old action is gone as well.
+        assert_eq!(s.click_as_it_is(), (Vec::new(), NOTHING.to_owned()), "{args}");
+    };
+    refused("12, Auc, false", "bad argument #4 to 'SetActionData' (Game.Money expected)");
+    refused("12, nil, true", "bad argument #2 to 'SetActionData' (Game.ItemAuction expected)");
+    refused("12, Own, true", "cannot bid on your own order");
 
     let (sent, log) = s.click("11, Mine, Credits(20), Credits(90)");
     match sent.as_slice() {
@@ -293,7 +321,11 @@ fn bids_sales_and_orders() {
         other => panic!("{other:?}"),
     }
     assert_eq!(log, r#"String("sold")"#);
-    assert_eq!(s.click("11, Mine, Credits(0), Credits(90)"), (Vec::new(), NOTHING.to_owned()));
+    refused("11, Mine, Credits(0), Credits(90)", "must be greater than zero");
+    refused("11, Mine, Credits(20), Credits(19)", "bad argument #4 to 'SetActionData' (must be greater than bid)");
+    refused("11, nil, Credits(20), Credits(90)", "item is not valid");
+    // No buyout price.
+    assert_eq!(s.click("11, Mine, Credits(20), Credits(0)").0.len(), 1);
 
     s.eval("Order = CommodityOrder.newBuyOrder(8) Order:SetCount(12) Order:SetPrices(Credits(30))");
     let (sent, log) = s.click("13, Order");
@@ -303,7 +335,31 @@ fn bids_sales_and_orders() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(log, r#"String("ordered")"#);
+    assert_eq!(log, r#"String("ordered true")"#);
+    // The order went with the click.
+    assert_eq!(s.click_as_it_is(), (Vec::new(), NOTHING.to_owned()));
+    refused("13, nil", "Game.CommodityOrder expected");
+}
+
+#[test]
+fn a_support_ticket_needs_a_category_and_one_of_its_own() {
+    let s = Setup::new();
+    let refused = |args: &str, why: &str| {
+        let e = s.rt.eval("t", &format!("B:SetActionData(24, {args})")).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    };
+    refused("-1, 1, 'A', 'B'", "must be a valid type");
+    refused("3, 9, 'A', 'B'", "must be a valid subtype");
+    refused("3, 21, 'A', 'B'", "subtype is not valid for type");
+    let (sent, log) = s.click("24, 3, 11, string.rep('s', 120), string.rep('b', 600)");
+    match sent.as_slice() {
+        [ClientRequest::SubmitSupportTicket(m)] => {
+            assert_eq!((m.category_id, m.subcategory_id), (3, 11));
+            assert_eq!((m.subject.to_string_lossy().len(), m.body.to_string_lossy().len()), (100, 500));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("ticket")"#);
 }
 
 #[test]
