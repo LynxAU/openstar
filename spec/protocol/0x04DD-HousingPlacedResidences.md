@@ -20,9 +20,9 @@ A `u32` count precedes that many [CommunityPlacedResidenceEntry](_STRUCTS.md#com
 | 0 | 32 | u32 | `count` | Number of placed community residence records (`+0x00`) |
 | 1 | count x struct | CommunityPlacedResidenceEntry[count] | `entries` | Placed member residences (`*(+0x08)`, `FUN_14009d010`: `{14b realm_id, 64b character_id, wstring player_name, u32 property_index}`) |
 
-The dispatcher at `0x1403eff40` calls `FUN_140429da0`. The event builder takes `property_index` (`+0x18`) and stores `index + 1` as `nPropertyIndex`, reads `player_name` (`+0x10`) as `strPlayerName`, and fires `HousingCommunityPlacedResidencesListRecieved(entries)` at `0x14042a15a` (literal client spelling).
+The dispatcher at `0x1403eff40` calls `FUN_140429da0`. The event builder stores `property_index` (`+0x18`) as it is, 0-based, as `nPropertyIndex`, reads `player_name` (`+0x10`) as `strPlayerName`, and fires `HousingCommunityPlacedResidencesListRecieved(entries)` at `0x14042a15a` (literal client spelling).
 
-`HousingRemodel.lua` clears the five plot markers, then marks `Plot(index + 1)` occupied for each row. The client requests this list with [0x052A](0x052A-RequestHousingPlacedResidences.md).
+`HousingRemodel.lua` clears the five plot markers, then marks `Plot(nPropertyIndex + 1)` occupied for each row: the 1 is added in Lua (`OnCommunityPlacedResidenceList`), not by the client. The client requests this list with [0x052A](0x052A-RequestHousingPlacedResidences.md).
 
 ## Second-reading verification
 

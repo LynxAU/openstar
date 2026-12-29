@@ -2944,7 +2944,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 |---|---|---|---|---|
 | 0 | struct | ItemCharacterIdentity | `owner` | placed member `(realm_id, character_id)` (`+0x00..+0x0f`, `FUN_1400852f0`; not exposed on the Lua table) |
 | 1 | str | wstring | `player_name` | member display name (`+0x10`, `FUN_140336a40`, Lua `strPlayerName`) |
-| 2 | 32 | u32 | `property_index` | 0-based community plot index (`+0x18`, exposed 1-based as Lua `nPropertyIndex = property_index + 1`) |
+| 2 | 32 | u32 | `property_index` | 0-based community plot index (`+0x18`, Lua `nPropertyIndex` as it is, `FUN_140429da0`) |
 
 ## HousingDecorEntry
 
@@ -2986,7 +2986,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 | 5 | 32 | u32 | `unknown_2c` | unread by `FUN_1405b0f50` (`+0x2c`) |
 | 6 | str | wstring | `name` | property display name (`+0x30`, `FUN_140336a40`, `Residence:GetPropertyName`) |
 | 7 | 32 | u32 | `property_info_id` | `HousingPropertyInfo.tbl` row ID (`+0x38`; record ignored if row missing) |
-| 8 | 32 | u32 | `unknown_3c` | first word of raw 44-byte block `+0x3c..+0x67`, unread (`+0x3c`) |
+| 8 | 32 | u32 | `unknown_3c` | the house: `HousingResidenceInfo.tbl` row ID (`+0x3c` -> `residence + 0x44`), whose default roof, entryway, door and wallpaper `FUN_140734ec0`, `FUN_140734fc0`, `FUN_1407355f0` and `FUN_140734a10` read for the remodel lists; `0` none |
 | 9 | 32 | u32 | `wallpaper_exterior_id` | exterior `HousingWallpaperInfo.tbl` ID (`+0x40`, local hook type `4`) |
 | 10 | 32 | u32 | `entryway_id` | entryway `HousingDecorInfo.tbl` ID (`+0x44`, local hook type `2`) |
 | 11 | 32 | u32 | `roof_id` | roof `HousingDecorInfo.tbl` ID (`+0x48`, local hook type `1`) |
@@ -2997,7 +2997,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 | 16 | 32 | u32 | `flags` | residence option flags (`+0x5c`: `0x01` ground clutter hidden, `0x02` skyplots hidden) |
 | 17 | 32 | u32 | `neighbor_harvest_split` | neighbor harvest sharing split (`+0x60`, `GetNeighborHarvestSplit`) |
 | 18 | 32 | u32 | `neighbor_garden_split` | neighbor garden sharing split (`+0x64`, `GetNeighborGardenSplit`) |
-| 19 | 64 bytes | u8[64] | `unknown_68` | raw 64-byte block unread by `FUN_1405b0f50` (`+0x68..+0xa7`, `FUN_140337160`) |
+| 19 | 64 bytes | u8[64] | `unknown_68` | the unlocked remodel options (`+0x68..+0xa7` -> `residence + 0x70`, `FUN_140337160`): bit `HousingWallpaperInfo.unlockIndex` (byte `index >> 3`, bit `index & 7`), which `FUN_1406ad9f0` tests before a row's `prerequisiteIdUnlock`; on a community the player's own residence's bits count too |
 | 20 | 1 | bool | `remove` | `1` destroys the cached residence and its decor (`+0xa8`) |
 
 ## HousingPlotRecord
