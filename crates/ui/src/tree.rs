@@ -127,6 +127,8 @@ pub struct EditData {
     pub history: Vec<String>,
     /// The line of `history` Up and Down have brought up, and what the box held before the first of them.
     pub(crate) recalled: Option<(usize, String)>,
+    /// The `CashInput` whose count the box holds ([`crate::cash_input`]).
+    pub(crate) cash_owner: Option<WindowId>,
 }
 
 #[derive(Debug, Clone)]
@@ -187,8 +189,8 @@ pub struct CashData {
     /// Each amount's coins as they are drawn, left to right (largest first), filled by the host that knows the
     /// currencies (`openstar-lua`). Empty until the amount or its currency is set, and so is what is drawn.
     pub coins: [Vec<CashCoin>; 2],
-    /// A `CashInput` whose first amount the player types (`AllowEditing`, [`crate::cash_input`]).
-    pub editable: bool,
+    /// The denominations a `CashInput`'s first amount is typed in, largest first ([`crate::cash_input`]).
+    pub parts: Vec<crate::cash_input::CashPart>,
 }
 
 pub use crate::grid::{GridCell, GridColumn, GridData, GridRow};
@@ -1141,12 +1143,14 @@ impl WindowTree {
     }
 
     pub fn set_focus(&mut self, id: Option<WindowId>) {
+        let id = id.map(|id| self.cash_focus(id));
         let old = self.focus;
         if old == id {
             return;
         }
         self.focus = id;
         if let Some(o) = old.filter(|o| self.contains(*o)) {
+            self.cash_left(o);
             self.push_event("WindowLostFocus", o, vec![]);
         }
         if let Some(n) = id {
@@ -1461,7 +1465,7 @@ impl WindowTree {
     /// Depth-first search of the descendants (not `id` itself) for `name`,
     /// like `Window:FindChild` (Login.lua finds a grandchild with it).
     pub fn find_child(&self, id: WindowId, name: &str) -> Option<WindowId> {
-        let w = self.get(id)?;
+        let w = self.get(id).filter(|w| !w.is_cash_input())?;
         for &c in &w.children {
             if self.get(c).is_some_and(|cw| cw.name == name) {
                 return Some(c);
@@ -1476,6 +1480,9 @@ impl WindowTree {
         let w = self.get(id)?;
         if w.name == name {
             return Some(id);
+        }
+        if w.is_cash_input() {
+            return None;
         }
         w.children.iter().find_map(|&c| self.find_window(c, name))
     }
@@ -2100,6 +2107,7 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 keep_history: flag("KeepStringList"),
                 history: Vec::new(),
                 recalled: None,
+                cash_owner: None,
                 cursor: w.text.chars().count(),
                 reveal_caret: false,
                 anchor: w.text.chars().count(),
@@ -2125,7 +2133,7 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
                 slots: Default::default(),
                 skip_zeroes: flag("SkipZeroes") || flag("SkipZeros"),
                 coins: Default::default(),
-                editable: w.class == "CashInput" && flag("AllowEditing"),
+                parts: Vec::new(),
             });
         }
         "GridWindow" => {

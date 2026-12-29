@@ -25,10 +25,19 @@ const FORMS: &str = r#"<Forms>
     <Control Class="CashWindow" Name="AltCashWindow" Font="CRB_Header9" SkipZeroes="1" DT_RIGHT="1"
              DT_VCENTER="1" RAnchorOffset="200" BAnchorOffset="20"/>
     <Control Class="CashWindow" Name="AllCash" RAnchorOffset="200" BAnchorOffset="20"/>
-    <Control Class="CashInput" Name="Input" RAnchorOffset="200" BAnchorOffset="20" AllowEditing="1">
+    <Control Class="CashInput" Name="Typed" RAnchorOffset="200" BAnchorOffset="20" AllowEditing="1">
       <Event Name="AmountChanged" Function="OnAmount"/>
+      <Event Name="EditBoxChanged" Function="OnEdited"/>
     </Control>
     <Control Class="Window" Name="Plain"/>
+  </Form>
+</Forms>"#;
+
+/// What the client's `UI/Controls/CashInput.xml` has.
+const CASH_INPUT: &str = r#"<Forms>
+  <Form Class="Window" Name="Denomination" LAnchorPoint="1" LAnchorOffset="-46" RAnchorPoint="1" BAnchorOffset="26">
+    <Control Class="Window" Name="Icon" LAnchorPoint="1" LAnchorOffset="-16" RAnchorPoint="1" BAnchorPoint="1"/>
+    <Control Class="EditBox" Name="Input" Text="88" LAnchorOffset="6" RAnchorPoint="1" RAnchorOffset="-21" BAnchorPoint="1"/>
   </Form>
 </Forms>"#;
 
@@ -40,7 +49,10 @@ fn runtime_with_tree() -> (LuaRuntime, Rc<RefCell<WindowTree>>) {
     let mut rt = LuaRuntime::new().unwrap();
     let tree = Rc::new(RefCell::new(WindowTree::new(&["Top", "DefaultStratum"])));
     let res = Rc::new(RefCell::new(UiResources::empty()));
-    let files = Files(HashMap::from([("UI/Test/Test.xml".to_owned(), FORMS.to_owned())]));
+    let files = Files(HashMap::from([
+        ("UI/Test/Test.xml".to_owned(), FORMS.to_owned()),
+        ("UI/Controls/CashInput.xml".to_owned(), CASH_INPUT.to_owned()),
+    ]));
     rt.attach_ui(Rc::clone(&tree), res, Rc::new(files));
     let mut d = CurrencyData::default();
     for (id, name) in text::DENOMINATIONS.iter().zip(["Copper", "Silver", "Gold", "Platinum"]) {
@@ -56,7 +68,8 @@ fn runtime_with_tree() -> (LuaRuntime, Rc<RefCell<WindowTree>>) {
         Money = require 'Money'
         local xml = XmlDoc.CreateFromFile("UI/Test/Test.xml")
         H = {}
-        function H:OnAmount(wndHandler, wndControl) Typed = wndControl:GetAmount():GetAmount() end
+        function H:OnAmount(wndHandler, wndControl, monNew, monOld) New, Old = monNew:GetAmount(), monOld:GetAmount() end
+        function H:OnEdited() Edited = true end
         W = Apollo.LoadForm(xml, "Main", nil, H)
         C = W:FindChild("AltCashWindow")
         A = W:FindChild("AllCash")
@@ -167,15 +180,33 @@ fn coins_follow_the_amounts() {
 #[test]
 fn an_input_is_typed_in() {
     let (rt, tree) = runtime_with_tree();
-    let input = "I = W:FindChild('Input') I:SetAmount(250) return I:GetAmount():GetAmount(), I:GetAmount():GetMoneyType(), Typed";
+    let boxes = || {
+        let t = tree.borrow();
+        let input = t.roots().into_iter().find_map(|r| t.find_child(r, "Typed")).unwrap();
+        let parts = &t.get(input).unwrap().cash.as_ref().unwrap().parts;
+        parts.iter().map(|p| t.get(p.input).unwrap().text.clone()).collect::<Vec<_>>()
+    };
+    // A box for each coin from the start.
+    assert_eq!(boxes(), ["0", "0", "0", "0"]);
+    let input = "I = W:FindChild('Typed') I:SetAmount(250, true) \
+        return I:GetAmount():GetAmount(), I:GetAmount():GetMoneyType(), New";
     assert_eq!(eval(&rt, input), ["Integer(250)", "Integer(1)", "Nil"]);
+    assert_eq!(boxes(), ["0", "0", "2", "50"]);
     rt.dispatch_ui_events();
-    assert_eq!(eval(&rt, "I:SetFocus() return Typed"), ["Nil"]);
+    // The form's own controls keep their names to themselves.
+    assert_eq!(eval(&rt, "I:SetFocus() return New, W:FindChild('Input'), I:FindChild('Icon')"), ["Nil", "Nil", "Nil"]);
     tree.borrow_mut().text_input("4");
     rt.dispatch_ui_events();
-    assert_eq!(eval(&rt, "return Typed"), ["Integer(2504)"]);
-    let coins = tree.borrow().focus().and_then(|f| tree.borrow().get(f)?.cash.as_ref().map(|c| c.coins[0].iter().map(|c| c.count).collect::<Vec<_>>()));
-    assert_eq!(coins, Some(vec![0, 0, 25, 4]));
-    let limit = "I:SetAmountLimit(100) local a = I:GetAmount():GetAmount() I:SetMoneySystem(5) return a, I:GetAmount():GetMoneyType()";
-    assert_eq!(eval(&rt, limit), ["Integer(100)", "Integer(5)"]);
+    assert_eq!(eval(&rt, "return New, Old, Edited"), ["Integer(4000250)", "Integer(250)", "Nil"]);
+    assert_eq!(boxes(), ["4", "0", "2", "50"]);
+    // The limit is only kept, for what comes next.
+    let limit = "I:SetAmountLimit(100) return I:GetAmount():GetAmount(), I:GetAmountLimit():GetAmount()";
+    assert_eq!(eval(&rt, limit), ["Integer(4000250)", "Integer(100)"]);
+    tree.borrow_mut().text_input("1");
+    rt.dispatch_ui_events();
+    assert_eq!(eval(&rt, "return New, Old"), ["Integer(100)", "Integer(4000250)"]);
+    // Another currency has its own boxes, and nothing in them.
+    let system = "I:SetMoneySystem(5) return I:GetAmount():GetAmount(), I:GetAmount():GetMoneyType()";
+    assert_eq!(eval(&rt, system), ["Integer(0)", "Integer(5)"]);
+    assert_eq!(boxes(), ["0"]);
 }
