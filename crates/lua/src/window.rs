@@ -1190,6 +1190,10 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
             calls += 1;
         }
         for ev in events {
+            // The player typed in a `CashInput`: its coins are the new amount's.
+            if ev.name == "AmountChanged" {
+                refresh_cash_coins(lua, ev.target)?;
+            }
             let extra = ev.args.iter().map(|a| arg_value(lua, a)).collect::<mlua::Result<Vec<_>>>()?;
             let (n, out) = deliver(lua, ev.target, &ev.name, extra)?;
             calls += n;
@@ -3641,8 +3645,8 @@ fn slot_money(slot: &openstar_ui::tree::CashSlot, amount: u64) -> crate::money::
     }
 }
 
-/// Runs `f` on a CashWindow's or CashInput's state; `None` (and a logged no-op) for every other class, as the methods share
-/// their names with others not modelled.
+/// Runs `f` on a CashWindow's or CashInput's state; `None` (and a logged no-op) for every other class, as the methods
+/// share their names with others not modelled.
 fn with_cash<R>(
     lua: &Lua,
     id: WindowId,
@@ -4119,10 +4123,9 @@ pub(crate) fn zone_map_int(lua: &Lua, id: WindowId, key: &'static str, default: 
 /// (`FUN_140506ea0`). Amounts change at once: the count-up animation (`+0x430` timer, `+0x448` shown amount) is
 /// not modelled. `GetAMLDocForAmount` / `GetAMLDocForPrice` are not built.
 ///
-/// The `CashInput` class (catalogue table `0x140c5e920`), the amount a player types, has five of them under its own
-/// natives (`FUN_1406df230`, `FUN_1406df310`, `FUN_1406df3d0`, `FUN_1406df4a0`, `FUN_1406df560`). **PROVISIONAL**: none of
-/// those is read; they are taken to do the same, but for `GetAmount`, which gives a `Game.Money` (the stock GuildBank
-/// calls `GetAmount` on it and gives it to `Guild:DepositMoney`). Typing, and so `AmountChanged`, is not built.
+/// `CashInput` (`0x140c5e920`) has `SetAmount`, `GetAmount`, `SetAmountLimit`, `GetAmountLimit` and `SetMoneySystem` of its
+/// own. **PROVISIONAL**: they are not read; but for `GetAmount` they are taken to do as a CashWindow's
+/// (`openstar_ui::cash_input` has the typing).
 fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     use crate::money::{currency_type, Money};
 
@@ -4162,13 +4165,13 @@ fn add_cash_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })?;
         refresh_cash_coins(lua, this.0)
     });
-    // FUN_1405075a0.
+    // FUN_1405075a0. A CashInput's (0x1406df310) is a Game.Money: the stock scripts ask it for its `GetAmount`.
     m.add_method("GetAmount", |lua, this, args: Variadic<Value>| {
-        let Some(i) = slot_arg(&args, 0) else { return Ok(Value::Nil) };
-        if read(lua, this.0, |w| w.class == "CashInput")? == Some(true) {
+        if read(lua, this.0, |w| w.class == "CashInput")?.unwrap_or(false) {
             let money = with_cash(lua, this.0, "GetAmount", |c| slot_money(&c.slots[0], c.slots[0].amount))?;
-            return money.map_or(Ok(Value::Nil), |m| Ok(Value::UserData(lua.create_userdata(m)?)));
+            return money.map(|m| lua.pack(m)).transpose().map(|m| m.unwrap_or(Value::Nil));
         }
+        let Some(i) = slot_arg(&args, 0) else { return Ok(Value::Nil) };
         let amount = with_cash(lua, this.0, "GetAmount", |c| c.slots[i].amount as f64)?;
         Ok(amount.map_or(Value::Nil, Value::Number))
     });

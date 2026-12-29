@@ -25,7 +25,7 @@
 
 use crate::grid::GridClick;
 use crate::slider::SliderPart;
-use crate::tree::{EditData, EventArg, UiEvent, WindowId, WindowTree};
+use crate::tree::{EditData, EventArg, UiEvent, Window, WindowId, WindowTree};
 
 /// The class that keeps its presses to itself.
 const ABILITY_WINDOW: &str = "AbilityItemWindow";
@@ -449,7 +449,7 @@ impl WindowTree {
     fn press(&mut self, target: WindowId, button: MouseButton, double: bool) {
         let b = button as i64;
         let enabled = self.enabled_in_tree(target);
-        let is_edit = self.get(target).is_some_and(|w| w.edit.is_some());
+        let is_edit = self.get(target).is_some_and(Window::takes_text);
         self.set_focus(if is_edit && enabled { Some(target) } else { None });
         if is_edit && enabled {
             // PROVISIONAL: a click puts the caret at the end.
@@ -899,6 +899,10 @@ impl WindowTree {
         let Some(id) = self.focus.filter(|f| self.contains(*f)) else {
             return false;
         };
+        if self.get(id).is_some_and(Window::is_cash_input) {
+            self.cash_text(id, s);
+            return true;
+        }
         let Some(w) = self.get_mut(id) else { return false };
         let Some(e) = w.edit.as_mut() else { return false };
         if e.read_only {
@@ -957,6 +961,9 @@ impl WindowTree {
     /// `EditBoxChanged` as typing does, and that the list has no cap.
     pub fn key_down(&mut self, key: Key) -> bool {
         let focus = self.focus.filter(|f| self.contains(*f));
+        if let Some(id) = focus.filter(|f| self.get(*f).is_some_and(Window::is_cash_input)) {
+            return self.cash_key(id, key);
+        }
         let Some(id) = focus.filter(|f| self.get(*f).is_some_and(|w| w.edit.is_some())) else {
             if key == Key::Escape {
                 return self.escape_topmost();
@@ -1068,7 +1075,7 @@ impl WindowTree {
     /// implies) and that a bound handler keeps the key from the game are inferred from the addon.
     pub fn window_key_down(&mut self, name: &str, code: u32, modifiers: u32) -> bool {
         let Some(id) = self.focus.filter(|f| self.contains(*f) && self.is_visible(*f)) else { return false };
-        if self.get(id).is_some_and(|w| w.edit.is_some()) {
+        if self.get(id).is_some_and(Window::takes_text) {
             return false;
         }
         let args = vec![EventArg::Str(name.to_owned()), EventArg::Int(code as i64), EventArg::Int(modifiers as i64)];
@@ -1112,9 +1119,9 @@ impl WindowTree {
         true
     }
 
-    /// Whether an edit box has the keyboard focus (the client's `ui + 0xd38`).
+    /// Whether an edit box, or a `CashInput`, has the keyboard focus (the client's `ui + 0xd38`).
     pub fn edit_focused(&self) -> bool {
-        self.focus.filter(|f| self.contains(*f)).is_some_and(|f| self.get(f).is_some_and(|w| w.edit.is_some()))
+        self.focus.filter(|f| self.contains(*f)).is_some_and(|f| self.get(f).is_some_and(Window::takes_text))
     }
 
     /// The world's Escape (`FUN_1400ed670`): every shown escapable window closes, each stratum's roots and, through

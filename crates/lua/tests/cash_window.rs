@@ -25,7 +25,9 @@ const FORMS: &str = r#"<Forms>
     <Control Class="CashWindow" Name="AltCashWindow" Font="CRB_Header9" SkipZeroes="1" DT_RIGHT="1"
              DT_VCENTER="1" RAnchorOffset="200" BAnchorOffset="20"/>
     <Control Class="CashWindow" Name="AllCash" RAnchorOffset="200" BAnchorOffset="20"/>
-    <Control Class="CashInput" Name="Typed" RAnchorOffset="200" BAnchorOffset="20"/>
+    <Control Class="CashInput" Name="Input" RAnchorOffset="200" BAnchorOffset="20" AllowEditing="1">
+      <Event Name="AmountChanged" Function="OnAmount"/>
+    </Control>
     <Control Class="Window" Name="Plain"/>
   </Form>
 </Forms>"#;
@@ -53,22 +55,15 @@ fn runtime_with_tree() -> (LuaRuntime, Rc<RefCell<WindowTree>>) {
         br#"
         Money = require 'Money'
         local xml = XmlDoc.CreateFromFile("UI/Test/Test.xml")
-        W = Apollo.LoadForm(xml, "Main", nil, {})
+        H = {}
+        function H:OnAmount(wndHandler, wndControl) Typed = wndControl:GetAmount():GetAmount() end
+        W = Apollo.LoadForm(xml, "Main", nil, H)
         C = W:FindChild("AltCashWindow")
         A = W:FindChild("AllCash")
         "#,
     )
     .unwrap();
     (rt, tree)
-}
-
-/// What a player types into gives a `Game.Money`, held to its limit.
-#[test]
-fn a_cash_input_gives_money() {
-    let rt = runtime();
-    let code = "local t = W:FindChild('Typed') t:SetAmountLimit(500) local none = t:GetAmount():GetAmount() \
-        t:SetAmount(1234, true) return none, t:GetAmount():GetAmount(), t:GetAmount():GetMoneyType(), C:GetAmount()";
-    assert_eq!(eval(&rt, code), ["Integer(0)", "Integer(500)", "Integer(1)", "Integer(0)"]);
 }
 
 fn eval(rt: &LuaRuntime, code: &str) -> Vec<String> {
@@ -166,4 +161,21 @@ fn coins_follow_the_amounts() {
     assert_eq!(coins(&tree, "AltCashWindow"), [vec![0], vec![3]]);
     set("C:SetMoneySystem(5)");
     assert_eq!(coins(&tree, "AltCashWindow"), [vec![0], vec![]]);
+}
+
+/// A `CashInput` gives its amount as a `Game.Money`, and `AmountChanged` tells what the player types.
+#[test]
+fn an_input_is_typed_in() {
+    let (rt, tree) = runtime_with_tree();
+    let input = "I = W:FindChild('Input') I:SetAmount(250) return I:GetAmount():GetAmount(), I:GetAmount():GetMoneyType(), Typed";
+    assert_eq!(eval(&rt, input), ["Integer(250)", "Integer(1)", "Nil"]);
+    rt.dispatch_ui_events();
+    assert_eq!(eval(&rt, "I:SetFocus() return Typed"), ["Nil"]);
+    tree.borrow_mut().text_input("4");
+    rt.dispatch_ui_events();
+    assert_eq!(eval(&rt, "return Typed"), ["Integer(2504)"]);
+    let coins = tree.borrow().focus().and_then(|f| tree.borrow().get(f)?.cash.as_ref().map(|c| c.coins[0].iter().map(|c| c.count).collect::<Vec<_>>()));
+    assert_eq!(coins, Some(vec![0, 0, 25, 4]));
+    let limit = "I:SetAmountLimit(100) local a = I:GetAmount():GetAmount() I:SetMoneySystem(5) return a, I:GetAmount():GetMoneyType()";
+    assert_eq!(eval(&rt, limit), ["Integer(100)", "Integer(5)"]);
 }
