@@ -316,6 +316,23 @@ fn the_view_is_the_scripts_to_set() {
 }
 
 #[test]
+fn hexes_and_points_of_the_graph_go_both_ways() {
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_primal_matrix(sector_tables()));
+    let rt = runtime(&units);
+    // Neither the pan nor the zoom counts for the way to a point.
+    rt.exec("Test", "v.lua", b"M = W:FindChild('Matrix') M:SetPan(20, 30) M:SetZoom(0.75)").unwrap();
+    assert_eq!(
+        eval(&rt, "local p = M:GetHexCoordToPoint(2, -1.5) return p.nX, string.format('%.3f', p.nY)"),
+        r#"MultiValue([Integer(192), String("-110.851")])"#
+    );
+    // The client gives the hex on the other side of the origin.
+    assert_eq!(
+        eval(&rt, "local h, o = M:GetPointToHexCoord(192 * 0.75, 0), M:GetPointToHexCoord() return h.nX, h.nY, o.nX, o.nY"),
+        "MultiValue([Integer(-2), Integer(1), Integer(0), Integer(0)])"
+    );
+}
+
+#[test]
 fn a_shown_window_gets_the_graph_and_finds_the_node_under_a_point() {
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_primal_matrix(sector_tables()));
     add_player(&units, 1);

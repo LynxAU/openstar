@@ -28,6 +28,10 @@ client_functions:
   - FUN_1406e70a0
   - FUN_1406e73e0
   - FUN_1406e7ec0
+  - FUN_1406e99b0
+  - FUN_1406e9c80
+  - FUN_1406e9f80
+  - FUN_1406ea2b0
 ---
 
 # The matrix window
@@ -233,7 +237,9 @@ The natives:
 | `SetZoom(zoom)` (`FUN_1406ea630`), `ResetZoom()` (`FUN_1406ea6f0`) | the zoom at once, within the limits (`FUN_1406e47a0`), or 1; the pan stays |
 | `GetPan` (`FUN_1406ea730`), `SetPan(x, y)` (`FUN_1406ea9b0`) | `{ nX, nY }`, `+0x450` and `+0x454`; `FUN_1406e4880` with the two |
 | `GetMousePointToHexCoord(x, y)` (`FUN_1406ea2b0`) | `{ nX, nY }`, the three hex axes rounded and the one furthest off worked out from the others (`FUN_1406df8a0`) |
-| `GetNodeAtHexCoord(x, y)` (`FUN_1406e99b0`) | the node's table with the window's own rank, or nil |
+| `GetPointToHexCoord(x, y)` (`FUN_1406e9f80`) | `{ nX, nY }`. `FUN_1406df8a0` takes a point's opposite, as `GetMousePointToHexCoord` gives it (the origin less the mouse); this native gives it the point itself, over the zoom and without the origin, so the hex is the one across the origin |
+| `GetHexCoordToPoint(x, y)` (`FUN_1406e9c80`) | `{ nX, nY }`, the hex's centre in graph space (§2), without zoom or origin; the arguments rounded down (`FUN_1400f26a0`) |
+| `GetNodeAtHexCoord(x, y)` (`FUN_1406e99b0`) | the node's table with the window's own rank, or nil; the arguments rounded down |
 | `SetNodeButtonTemplate(type, state, sprite)` (`FUN_1406eaad0`) | an error "Invalid node type" above 5 or "Invalid node state" above 3; one left out counts as 6 or 4 |
 | `HighlightRewardNodes(type, id)` / `UnhighlightRewardNodes()` (`FUN_1406ed970` / `FUN_1406eda20`) | the nodes with that reward for the player's class (`FUN_1406e6ed0`): any for AbilityPoint (2) and AMPPoint (3), the one with that object for 1, 4 and 5, none for other types; none at all |
 | `AttachWindowToNode(id, window)` / `DetachWindowFromNode(id)` (`FUN_1406ed830` / `FUN_1406ed8e0`) | the node's window, one each, moved with `FUN_1400cc900` to the node's centre plus the pan, cut to whole numbers and without the zoom, now and whenever the pan changes (`FUN_1406e52a0`, `FUN_1406e4880`); no window (`FUN_1406e5380`) |

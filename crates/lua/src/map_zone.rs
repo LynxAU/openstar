@@ -441,6 +441,12 @@ pub fn hex_corner(x: i32, y: i32) -> (f32, f32) {
     (wx, wz)
 }
 
+/// The middle of a hex's box (`FUN_14044a2d0`'s two corners).
+pub(crate) fn hex_middle((x, y): (i32, i32)) -> (f32, f32) {
+    let (west, north) = hex_corner(x, y);
+    (west + CELL_W * 0.5, north + CELL_H * 0.5)
+}
+
 /// `fWest`, `fNorth`, `fEast`, `fSouth` of a zone's bounds (`FUN_14044a3b0`): the corners of the first hex and of the
 /// last one, not the one past it, plus a cell (`spec/rules/map-zones.md` §4).
 pub fn zone_edges(zone: &MapZoneRow) -> [f32; 4] {

@@ -24,12 +24,23 @@ client_functions:
   - FUN_14052f4e0
   - FUN_14052fc40
   - FUN_140530160
+  - FUN_140530210
+  - FUN_140530620
+  - FUN_140530990
+  - FUN_140531050
+  - FUN_1405318e0
+  - FUN_140531bf0
+  - FUN_140531c50
   - FUN_140531cb0
   - FUN_140531fb0
   - FUN_140532e50
   - FUN_140533770
   - FUN_140535130
   - FUN_140535a60
+  - FUN_1405366b0
+  - FUN_1405367f0
+  - FUN_140536a50
+  - FUN_140536c20
   - FUN_140770e90
   - FUN_140770fc0
   - FUN_1407711c0
@@ -43,6 +54,10 @@ tables:
   - MapZoneHex.tbl
   - MapZonePOI.tbl
   - MapZoneSprite.tbl
+  - MapZoneHexGroup.tbl
+  - MapZoneHexGroupEntry.tbl
+  - MapZoneNemesisRegion.tbl
+  - MapZoneLevelBand.tbl
 ---
 
 # The Zone Map Window (`WildStar64.exe` Build 16042)
@@ -76,6 +91,7 @@ of 1758 x 971 pixels.
 | `+0x588` / `+0x590` / `+0x598` / `+0x5a8` | the textures: the zone's art, the zone's hexes, the palette, the overlay's hexes |
 | `+0x5c0` / `+0x5f0` | the sprites left and right of a continent, `sprMap_SuperMapEdgeLeft` and `sprMap_SuperMapEdgeRight` |
 | `+0x620` | the overlay's hexes are to be written again |
+| `+0x640` | the level bands (`MapZoneLevelBand.tbl` rows) by map zone, a multimap |
 
 The first values are the constructor's (`FUN_140528bd0`). Setter names are matched by their use in the stock addon
 where the setter itself was not read.
@@ -92,8 +108,42 @@ where the setter itself was not read.
 - `CanZoomZone()` (`FUN_140530160`): with a zone loaded, whether 2048, or 4096 in the SuperPanning mode, is more than the
   client rect's width or height.
 - `IsShowPlayerOn()` (`FUN_14052ec80`): `+0x534`.
+- `GetRevealedHexCount()` (`FUN_140531c50`) and `GetNecessaryHexCount()` (`FUN_140531bf0`): the loaded zone's explored
+  hexes and those that count, the two numbers of its slot `0xa8` ([map-zones.md](map-zones.md) §7); 0 without a zone.
+- `GetHexAtPoint(x, y)` (`FUN_140531050`): `{ x, y }`, the hex under the point (`FUN_14052ad50`), nil for a window that is
+  not a zone map. In the Continent mode with a continent, and a zone of it under that hex (`FUN_140449420`, §7a), also
+  `strZone`, its name, `idZone`, its id, and `nLabelX`, `nLabelY`, the pixel (`FUN_14052ab00`, §2) of the middle of the hex
+  half way between its bounds, `((x0 + x1) >> 1, (y0 + y1) >> 1)`, the limits being the exclusive ones.
 
-### 1.2 Whether the player shows `[code]`
+### 1.2 Hex groups, nemesis regions and level bands `[code]`
+
+A `MapZoneHexGroup.tbl` row is a set of hexes (`MapZoneHexGroupEntry.tbl`) of one map zone. The stock ZoneMap addon asks
+for the regions and bands of its zone, puts each group's hexes on the map with `AddRegion`, its id as the user data, and
+highlights them: what they look like is the overlay type's border and interior colour (§3.1) `[lua]`.
+
+- `GetHexGroupHexes(idMapZone, idHexGroup)` (`FUN_1405318e0`): a list of `Vector2(hexX, hexY)`, those of the group among
+  the zone's groups (`FUN_140448a80`), by row, then column; the loaded zone's for zone 0. `HexGroups:GetHexes(idMapZone)`
+  (`FUN_14069fb20`) is the same for its own group.
+- `GetNemesisRegionInfo(idRegion)` (`FUN_140530620`): for a `MapZoneNemesisRegion.tbl` row `{ id, hexGroupId,
+  strDescription, strFactionName }`, the last the name of `Faction2.tbl` row `faction2Id`. Nothing with no zone loaded,
+  without the player's faction object (`world + 0x1bf0`), for an unknown id, or when that object's disposition toward
+  `faction2Id` (vtable `+0x30`) is 0, Hostile. In the data many areas have two rows with the same text, for a
+  faction under `Faction2` 971 and for one under 974 `[table]`.
+- `GetAllNemesisRegionInfo()` (`FUN_140530210`): a list of the same tables for the loaded zone, by the same conditions; an
+  empty one when none is left. **PROVISIONAL**: which rows a zone has comes from `FUN_140449a00` (how many) and
+  `FUN_140449890` (the n-th), not read; taken as those whose hex group is the zone's, in table order.
+- `GetLevelBandRegionInfo(idMapZone)` (`FUN_140530990`): a list of `{ id, hexGroupId }` from `+0x640`, empty for a zone
+  without any. `MapZoneLevelBand.tbl` has no rows in build 16042 `[data]`, so it always is. **PROVISIONAL**: the zone a band
+  is filed under is taken as its hex group's.
+- `ShowLevelBandLabels(bShow)` (`FUN_14052ecd0`): `+0x538`, for the labels of §5.
+- `SetActiveHexSprite(strSprite)`, `SetInactiveHexSprite(strSprite)` (`FUN_1405366b0`, `FUN_1405367f0`) and
+  `SetActiveHexEdgeSprite(nEdge, strSprite)`, `SetInactiveHexEdgeSprite(nEdge, strSprite)` (`FUN_140536a50`,
+  `FUN_140536c20`; edges 1 to 6, nothing for another) set a sprite in every zone's store of objects and regions
+  (`+0x568`): the fills at `+0x90` and `+0x200` of its tree node, the edges at `+0xc0` and `+0x230`, 0x30 apart.
+  **PROVISIONAL**: nothing draws them: the paint of §5 has no step for them, and the hexes are the shader's (§3). What
+  else could read them was not looked for.
+
+### 1.3 Whether the player shows `[code]`
 
 `FUN_140529ff0` gives `+0x534`: 1 without a loaded zone; 0 without a player; and then
 
@@ -132,7 +182,7 @@ where the setter itself was not read.
 ### 2.1 Following the player `[code]`
 
 The frame update (`FUN_14052a8c0`) compares the player's x and z with those it last saw (`+0x550`, first the origin). When
-they moved at all (the square of the way over 1e-5, `DAT_140c46288`) it takes the new position into `+0x520`, works out §1.2
+they moved at all (the square of the way over 1e-5, `DAT_140c46288`) it takes the new position into `+0x520`, works out §1.3
 again, and in the panning modes `FUN_14052e160` centres the map on them, as `CenterOnPlayer` does, unless `+0x4c8` is
 set. A player who stands still leaves the pan alone.
 
@@ -316,7 +366,7 @@ interest and their labels, and the player.
 
 **PROVISIONAL**
 
-- The player's zone of §1.2 is taken as `GetCurrentZoneMap`'s search, and a continent holds a world when one of its zones
+- The player's zone of §1.3 is taken as `GetCurrentZoneMap`'s search, and a continent holds a world when one of its zones
   is joined to it. Whether the player is inside a building is not known, so those rules are not applied.
 - Which zone an object belongs to when its user data is a quest, a mission or an event (`FUN_14052b980`,
   `FUN_14052bab0`) is taken as the loaded zone when it holds the place, else the zone found there.
@@ -325,4 +375,5 @@ interest and their labels, and the player.
   the file, and what writes it is not read.
 - Any move of the player centres the map (§2.1).
 
-Not built: the lines, and dragging the map with the mouse.
+Not built: the lines, the level bands' labels (the table has no rows to draw or check them with), and dragging the map
+with the mouse. The hex sprites of §1.2 are only remembered.

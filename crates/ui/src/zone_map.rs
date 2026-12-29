@@ -125,6 +125,15 @@ impl MapMark {
     }
 }
 
+/// The sprites scripts give the hexes: the fill, then the edges 1 to 6 (`SetActiveHexSprite`, `SetActiveHexEdgeSprite` and
+/// the two for inactive ones). The client keeps them with each zone's objects and regions; its paint, as far as it is
+/// read, draws the hexes with a shader and the overlay types' colours and does not look at them, and neither does ours.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HexSprites {
+    pub active: [String; 7],
+    pub inactive: [String; 7],
+}
+
 /// What a zone map draws, from the bottom up.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ZoneMapData {
@@ -137,6 +146,9 @@ pub struct ZoneMapData {
     pub points: Vec<MapPoint>,
     /// `ShowLabels` (`+0x530`): the points' labels show without the mouse on them.
     pub show_labels: bool,
+    /// `ShowLevelBandLabels` (`+0x538`). Nothing is drawn for it: `MapZoneLevelBand.tbl` has no rows.
+    pub show_level_bands: bool,
+    pub hex_sprites: HexSprites,
     /// `SetLabelTextColor` (`+0x470`).
     pub label_color: Color,
     /// `SetPlayerArrowSprite` (`+0x408`).

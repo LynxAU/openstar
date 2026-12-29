@@ -77,6 +77,13 @@ impl Units {
         f.level_with(own, faction, &|id| self.reputation(id))
     }
 
+    /// Vtable `+0x30` of the world's faction object (`FUN_140787830`): its disposition toward `faction`, `None` without
+    /// that object.
+    pub(crate) fn player_disposition_toward(&self, faction: u32) -> Option<u32> {
+        let own = self.player_faction_object()?;
+        Some(self.factions.as_ref()?.disposition_with(own, faction, &|id| self.reputation(id)))
+    }
+
     /// Vtable `+0x20` of the world's faction object (`FUN_140787690`): its standing with `faction`.
     pub(crate) fn player_standing(&self, own: u32, faction: u32) -> f32 {
         let Some(f) = self.factions.as_ref() else { return 0.0 };

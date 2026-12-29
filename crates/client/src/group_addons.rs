@@ -387,6 +387,41 @@ fn group_addons_play_an_arena() {
     );
 }
 
+/// The stock map puts the nemesis regions of a zone on itself: Wilderrun's (map zone 26), which are those of the Exiles'
+/// campaign there for an Exile and of the Dominion's for a Dominion player.
+#[test]
+#[ignore]
+fn group_addons_show_the_nemesis_regions_of_a_zone() {
+    let mut ui = Ui::new();
+    let regions = |ui: &mut Ui| {
+        ui.run(
+            "the nemesis regions",
+            "Z.idCurrentZone = 26 Z.wndZoneMap:SetZone(26) Z:ReloadNemesisRegions() Z:ReloadLevelBands() Z:OnZoomChange() \
+             local s = '' for _, r in ipairs(Z.wndZoneMap:GetAllNemesisRegionInfo()) do \
+             s = s .. r.id .. ':' .. r.hexGroupId .. ':' .. #Z.wndZoneMap:GetHexGroupHexes(26, r.hexGroupId) .. ':' .. \
+             r.strFactionName .. ' ' end return s, #Z.wndZoneMap:GetLevelBandRegionInfo(26)",
+        )
+    };
+    // How many of the map's hexes show the regions' colours.
+    let lit = |ui: &Ui| {
+        let tree = ui.lua.tree.borrow();
+        let maps = tree.shown_zone_maps();
+        let picture = maps.iter().find_map(|&id| tree.get(id)?.zone_map.as_ref()?.picture.clone()).expect("no zone map shows").0;
+        let kind = ui.eval("return Z.eObjectTypeNemesisRegion");
+        picture.cells.iter().filter(|c| kind == format!("Integer({})", c[1])).count()
+    };
+    ui.run("opening the map", "Z = Apollo.GetAddon('ZoneMap') Event_FireGenericEvent('ToggleZoneMap')");
+    assert_eq!(regions(&mut ui), r#"String("10:907:297:Wilderrun Expedition 12:908:56:Wilderrun Expedition "), Integer(0)"#);
+    // The addon starts with them off.
+    assert_eq!(lit(&ui), 0);
+    ui.run("showing them", "Z:SetTypeVisibility(Z.eObjectTypeNemesisRegion, true)");
+    assert_eq!(lit(&ui), 297 + 56);
+    let tooltip = ui.run("their tooltip", "Z.tTooltipCache = {} return Z:GetNemesisRegionTooltip(10)");
+    assert!(tooltip.contains("Wilderrun Expedition") && tooltip.contains("Kill Osun in this region."), "{tooltip}");
+    ui.game.units.update(OFFLINE_PLAYER, |u| (u.faction, u.initial_faction) = (166, 166));
+    assert_eq!(regions(&mut ui), r#"String("11:907:297:The Wilderrun Campaign 13:908:56:The Wilderrun Campaign "), Integer(0)"#);
+}
+
 #[test]
 #[ignore]
 fn group_addons_open_and_close_the_portal_dialogs() {

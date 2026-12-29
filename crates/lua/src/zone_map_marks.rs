@@ -246,7 +246,7 @@ fn truthy(v: &Value) -> bool {
     !matches!(v, Value::Nil | Value::Boolean(false))
 }
 
-fn string_arg(v: Option<&Value>) -> String {
+pub(crate) fn string_arg(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) => s.to_string_lossy(),
         Some(Value::Integer(n)) => n.to_string(),

@@ -20,6 +20,7 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
             1,
             GenericMapNodeRow { map: 2, name: "Shop".into(), description: "Buy".into(), sprite: "House".into(), kind: 1, ..Default::default() },
         )]),
+        ..Default::default()
     };
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_map_overlays(tables));
     let mut rt = LuaRuntime::new().unwrap();

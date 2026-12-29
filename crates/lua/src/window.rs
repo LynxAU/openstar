@@ -3974,7 +3974,7 @@ fn add_zone_map_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // FUN_140531050: `{ x, y }`, the hex (`FUN_14052ad50`: `map_zone::hex_at`) under the point's world location
     // (FUN_14052af60, as `GetWorldLocAtPoint`); nil for a window that is not a zone map. In the Continent mode with a
-    // continent it also names the zone there (`FUN_140449420`), which is not built.
+    // continent also `strZone`, `idZone`, `nLabelX` and `nLabelY` of the zone there ([`crate::zone_map::add_zone_label`]).
     m.add_method("GetHexAtPoint", |lua, this, args: Variadic<Value>| {
         let Some((x, z)) = world_loc_at(lua, this.0, int_arg(args.first()), int_arg(args.get(1)))? else {
             return Ok(Value::Nil);
@@ -3983,6 +3983,7 @@ fn add_zone_map_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         let t = lua.create_table()?;
         t.set("x", hx)?;
         t.set("y", hy)?;
+        crate::zone_map::add_zone_label(lua, this.0, (hx, hy), &t)?;
         Ok(Value::Table(t))
     });
 }

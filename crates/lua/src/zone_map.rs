@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use mlua::{Lua, MultiValue, UserDataMethods, Value, Variadic};
 use openstar_ui::geom::Rect;
-use openstar_ui::zone_map::{HexState, MapPicture, MapPoint, MAP_SIZE};
+use openstar_ui::zone_map::{HexSprites, HexState, MapPicture, MapPoint, MAP_SIZE};
 use openstar_ui::WindowId;
 
-use crate::map_zone::{hex_at, hex_corner, zone_edges, MapZoneRow};
+use crate::map_zone::{hex_at, hex_corner, hex_middle, zone_edges, MapZoneRow};
 use crate::unit::{units, Units};
 use crate::window::{self, ui, Wnd};
-use crate::zone_map_marks::Marks;
+use crate::zone_map_marks::{string_arg, Marks};
 
 /// What a zone map keeps besides its window's properties.
 #[derive(Default)]
@@ -261,6 +261,25 @@ fn shown_points(
         .collect()
 }
 
+/// What `GetHexAtPoint` (`FUN_140531050`) adds in the Continent mode for the zone of the map's continent under `hex`
+/// (`FUN_140449420`): its name, its id, and the pixel (`FUN_14052ab00`) of the middle of its bounds' middle hex.
+pub(crate) fn add_zone_label(lua: &Lua, id: WindowId, hex: (i32, i32), t: &mlua::Table) -> mlua::Result<()> {
+    if window::zone_map_int(lua, id, "zone_map_mode", 3)? != 4 {
+        return Ok(());
+    }
+    let Some((u, row)) = units(lua).zip(window::zone_map_row(lua, id)?) else { return Ok(()) };
+    let zones = u.map_zones();
+    let Some(zone) = zones.zone_under(row.continent, hex).and_then(|id| zones.get(id)) else { return Ok(()) };
+    t.set("strZone", zone.name.as_str())?;
+    t.set("idZone", zone.id)?;
+    let Some((c, s)) = zones.continent(row.continent).zip(shown_area(lua, id)?) else { return Ok(()) };
+    let [x0, y0, x1, y1] = zone.bounds();
+    let (x, z) = hex_middle(((x0 + x1) >> 1, (y0 + y1) >> 1));
+    let (px, py) = s.area.pixel(c.edges(), x, z);
+    t.set("nLabelX", px)?;
+    t.set("nLabelY", py)
+}
+
 /// The world the player is in.
 pub(crate) fn world(lua: &Lua) -> u32 {
     crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get())
@@ -292,6 +311,7 @@ pub(crate) fn player_indicator(lua: &Lua, id: WindowId) -> mlua::Result<()> {
 
 /// Adds the natives of this module to the `ZoneMapWindow` class.
 pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
+    add_hex_methods(m);
     // The setters of what the paint reads: `+0x530`, `+0x470` and `+0x408`.
     m.add_method("ShowLabels", |lua, this, args: Variadic<Value>| {
         let on = args.first().is_some_and(|v| !matches!(v, Value::Nil | Value::Boolean(false)));
@@ -344,6 +364,89 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("IsShowingGhostWindow", |lua, this, _args: Variadic<Value>| with_state(lua, this.0, |s| s.ghost));
     // FUN_14052ec80: `+0x534`.
     m.add_method("IsShowPlayerOn", |lua, this, _args: Variadic<Value>| with_state(lua, this.0, |s| !s.player_off));
+}
+
+/// The natives about the map's hexes, its nemesis regions and its level bands. Each gives nothing for a window that is
+/// not a zone map (`FUN_14052e9b0`).
+fn add_hex_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
+    /// An id read only when it is given and not nil, and then checked (`FUN_140056d60`).
+    fn id_arg(args: &[Value], name: &str) -> mlua::Result<u32> {
+        match args.first() {
+            None | Some(Value::Nil) => Ok(0),
+            Some(v) => crate::chat::check_integer(v, 1, name).map(|n| n as u32),
+        }
+    }
+    /// The loaded zone's id.
+    fn loaded(lua: &Lua, id: WindowId) -> mlua::Result<Option<u32>> {
+        Ok(window::zone_map_row(lua, id)?.map(|z| z.id))
+    }
+    // FUN_14052ecd0: `+0x538`.
+    m.add_method("ShowLevelBandLabels", |lua, this, args: Variadic<Value>| {
+        let on = !matches!(args.first(), None | Some(Value::Nil | Value::Boolean(false)));
+        set(lua, this.0, |m| m.show_level_bands = on)
+    });
+    // FUN_140530210: the loaded zone's regions.
+    m.add_method("GetAllNemesisRegionInfo", |lua, this, _args: Variadic<Value>| {
+        let Some(zone) = loaded(lua, this.0)? else { return Ok(MultiValue::new()) };
+        Ok(maybe(crate::map_overlay::nemesis_regions(lua, zone)?))
+    });
+    // FUN_140530620: `(idRegion)`, of any zone, but only with one loaded.
+    m.add_method("GetNemesisRegionInfo", |lua, this, args: Variadic<Value>| {
+        if loaded(lua, this.0)?.is_none() {
+            return Ok(MultiValue::new());
+        }
+        Ok(maybe(crate::map_overlay::nemesis_region(lua, id_arg(&args, "GetNemesisRegionInfo")?)?))
+    });
+    // FUN_140530990: `(idMapZone)`; the loaded zone does not matter.
+    m.add_method("GetLevelBandRegionInfo", |lua, this, args: Variadic<Value>| {
+        if !window::is_zone_map(lua, this.0)? {
+            return Ok(MultiValue::new());
+        }
+        Ok(maybe(Some(crate::map_overlay::level_bands(lua, id_arg(&args, "GetLevelBandRegionInfo")?)?)))
+    });
+    // FUN_1405318e0: `(idMapZone, idHexGroup)`, 0 for the loaded zone, which the client then reads without a check; here
+    // a map without one has no hexes.
+    m.add_method("GetHexGroupHexes", |lua, this, args: Variadic<Value>| {
+        if !window::is_zone_map(lua, this.0)? {
+            return Ok(MultiValue::new());
+        }
+        let zone = match window::int_arg(args.first()) as u32 {
+            0 => loaded(lua, this.0)?.unwrap_or(0),
+            id => id,
+        };
+        Ok(maybe(Some(crate::map_overlay::hex_group_hexes(lua, zone, window::int_arg(args.get(1)) as u32)?)))
+    });
+    // FUN_140531c50 / FUN_140531bf0: the loaded zone's explored hexes and those that count (slot `0xa8`), 0 without one.
+    type Count = fn((u32, u32)) -> u32;
+    let counts: [(&str, Count); 2] = [("GetRevealedHexCount", |c| c.0), ("GetNecessaryHexCount", |c| c.1)];
+    for (name, count) in counts {
+        m.add_method(name, move |lua, this, _args: Variadic<Value>| {
+            if !window::is_zone_map(lua, this.0)? {
+                return Ok(MultiValue::new());
+            }
+            let known = loaded(lua, this.0)?.zip(units(lua)).map(|(zone, u)| u.zone_explored(zone));
+            Ok(MultiValue::from_vec(vec![Value::Integer(count(known.unwrap_or_default()).into())]))
+        });
+    }
+    // FUN_1405366b0 / FUN_1405367f0: `(strSprite)`, the fill; FUN_140536a50 / FUN_140536c20: `(nEdge, strSprite)`, the
+    // edge from 1 to 6, nothing for another.
+    type Side = fn(&mut HexSprites) -> &mut [String; 7];
+    let sides: [(&str, &str, Side); 2] = [
+        ("SetActiveHexSprite", "SetActiveHexEdgeSprite", |s| &mut s.active),
+        ("SetInactiveHexSprite", "SetInactiveHexEdgeSprite", |s| &mut s.inactive),
+    ];
+    for (fill, edge, side) in sides {
+        m.add_method(fill, move |lua, this, args: Variadic<Value>| {
+            set(lua, this.0, |m| side(&mut m.hex_sprites)[0] = string_arg(args.first()))
+        });
+        m.add_method(edge, move |lua, this, args: Variadic<Value>| {
+            let edge = window::int_arg(args.first());
+            if !(1..=6).contains(&edge) {
+                return Ok(());
+            }
+            set(lua, this.0, |m| side(&mut m.hex_sprites)[edge as usize] = string_arg(args.get(1)))
+        });
+    }
 }
 
 /// A native's result: the table, or nothing at all.

@@ -1,7 +1,7 @@
 //! The `ZoneMapWindow` class: `CreateOverlayType` (`FUN_140531cb0`), the display mode (`FUN_140531000`,
 //! `FUN_140530dd0`, `FUN_140530ec0`, `FUN_140530f60`), `SetZone` (`FUN_14052ea60`), `GetWorldLocAtPoint`
-//! (`FUN_140531360`), `GetHexAtPoint` (`FUN_140531050`), `CenterOnPlayer` (`FUN_14052ed40`) and
-//! `GetContinentZoneInfo` (`FUN_14052feb0`).
+//! (`FUN_140531360`), `GetHexAtPoint` (`FUN_140531050`), `CenterOnPlayer` (`FUN_14052ed40`),
+//! `GetContinentZoneInfo` (`FUN_14052feb0`), what it draws, and the hex groups, nemesis regions and level bands.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -9,10 +9,12 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::map_zone::{hex_corner, MapContinentRow, MapZonePoi, MapZoneRow, MapZones};
-use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::map_overlay::{HexGroupRow, LevelBandRow, MapOverlayTables, NemesisRegionRow};
+use openstar_lua::openstar_rules::{Factions, Formulas};
+use openstar_lua::quest_log::{QuestData, RewardFaction};
 use openstar_lua::openstar_ui::zone_map::{MapPicture, ZoneMapData};
 use openstar_lua::openstar_wire::{AnyMessage, MapZoneExploreBitmap};
-use openstar_lua::{GameInfo, GameLib, LuaRuntime, Units};
+use openstar_lua::{GameInfo, GameLib, LuaRuntime, UnitState, Units};
 
 struct Files(HashMap<String, String>);
 
@@ -244,7 +246,20 @@ impl Drawn {
             flags: 4,
             ..Default::default()
         }];
-        let units = Rc::new(Units::new(Formulas::from_rows([])).with_map_zones(zones));
+        let region = |id, hex_group, faction| NemesisRegionRow { id, hex_group, description: format!("Kill {id}"), faction };
+        let group = |map_zone, hexes: &[(i32, i32)]| HexGroupRow { map_zone, hexes: hexes.to_vec() };
+        let overlays = MapOverlayTables {
+            hex_groups: HashMap::from([(1, group(7, &[(2, 1), (1, 1), (0, 0), (1, 1)])), (2, group(10, &[(9, 1)]))]),
+            nemesis_regions: vec![region(5, 1, 30), region(4, 1, 20), region(3, 2, 30), region(2, 1, 99)],
+            level_bands: vec![LevelBandRow { id: 8, hex_group: 1 }],
+            ..Default::default()
+        };
+        // The player's faction, 10, is at war with 20 and knows nothing of 30.
+        let factions = Factions::from_rows([(10, 0), (20, 0), (30, 0)], [(10, 20, 0)]);
+        let named = RewardFaction { name: "Marauders".into(), ..Default::default() };
+        let quests = QuestData { factions: HashMap::from([(30, named)]), ..Default::default() };
+        let units = Units::new(Formulas::from_rows([])).with_map_zones(zones).with_map_overlays(overlays);
+        let units = Rc::new(units.with_factions(factions).with_quest_data(quests));
         let (x, z) = middle((1, 1));
         units.set_player_position([x, 0.0, z]);
         units.set_player_yaw(0.5);
@@ -351,6 +366,91 @@ fn a_press_or_the_wheel_over_the_continent_enters_the_zone_under_the_mouse() {
     assert_eq!(at(30.0, &turn(-1.0)), "mode 4 in 7");
     assert_eq!(at(80.0, &press), " in 7");
     assert_eq!(at(30.0, &press), "mode 3 in 7");
+}
+
+#[test]
+fn the_hex_under_a_point_names_the_continents_zone_there() {
+    let d = Drawn::new();
+    let hex = |x: i32| {
+        eval(&d.rt, &format!("local h = M:GetHexAtPoint({x}, 70) return h.x, h.strZone, h.idZone, h.nLabelX, h.nLabelY"))
+    };
+    assert_eq!(hex(100), "MultiValue([Integer(2), Nil, Nil, Nil, Nil])");
+    d.rt.eval("t", "M:SetDisplayMode(4)").unwrap();
+    // The label stands in the middle of hex (12, 4): 608 and 249.4 world units in, at 4.9 to the pixel from (20, 50).
+    assert_eq!(hex(137), r#"MultiValue([Integer(11), String("East"), Integer(10), Integer(144), Integer(101)])"#);
+    // Between the zones only the hex.
+    assert_eq!(hex(80), "MultiValue([Integer(5), Nil, Nil, Nil, Nil])");
+}
+
+#[test]
+fn hex_groups_list_the_hexes_of_their_zone() {
+    let d = Drawn::new();
+    d.rt.eval("t", "function Hexes(...) local s = '' for _, h in ipairs(M:GetHexGroupHexes(...)) do \
+        s = s .. h.x .. ',' .. h.y .. ' ' end return s end").unwrap();
+    // By row, then column, each once; zone 0 is the loaded one.
+    assert_eq!(
+        eval(&d.rt, "return Hexes(7, 1), Hexes(0, 1), Hexes(10, 1), Hexes(10, 2), Hexes(7, 9), select('#', W:GetHexGroupHexes(7, 1))"),
+        r#"MultiValue([String("0,0 1,1 2,1 "), String("0,0 1,1 2,1 "), String(""), String("9,1 "), String(""), Integer(0)])"#
+    );
+}
+
+#[test]
+fn nemesis_regions_are_those_the_players_faction_is_not_hostile_to() {
+    let d = Drawn::new();
+    let all = "local t = M:GetAllNemesisRegionInfo() if not t then return nil end return #t, t[1].id, t[1].hexGroupId, \
+        t[1].strDescription, t[1].strFactionName, t[2].id, t[2].strFactionName";
+    // Nothing before the player has a faction.
+    assert_eq!(eval(&d.rt, &format!("{all}, M:GetNemesisRegionInfo(5)")), "MultiValue([Nil])");
+    d.units.insert(1, UnitState { faction: 10, initial_faction: 10, ..Default::default() });
+    // 4 is at war with the player, 3 in another zone, and 2's faction has no row.
+    assert_eq!(
+        eval(&d.rt, all),
+        r#"MultiValue([Integer(2), Integer(5), Integer(1), String("Kill 5"), String("Marauders"), Integer(2), Nil])"#
+    );
+    assert_eq!(
+        eval(&d.rt, "return M:GetNemesisRegionInfo(3).strDescription, M:GetNemesisRegionInfo(4), M:GetNemesisRegionInfo(77), \
+            M:GetNemesisRegionInfo(), pcall(M.GetNemesisRegionInfo, M, {}), W:FindChild('Other'):GetNemesisRegionInfo(5)"),
+        r#"MultiValue([String("Kill 3"), Nil, Nil, Nil, Boolean(false)])"#
+    );
+}
+
+#[test]
+fn a_nemesis_region_lights_its_hexes_as_the_stock_map_puts_it_there() {
+    let d = Drawn::new();
+    d.units.insert(1, UnitState { faction: 10, initial_faction: 10, ..Default::default() });
+    d.rt.eval("t", "T = M:CreateOverlayType({r = 1, g = 1, b = 1, a = 1}, {r = 1, g = 1, b = 1, a = 0.4}, '', '') \
+        for _, r in pairs(M:GetAllNemesisRegionInfo()) do M:AddRegion(T, 0, M:GetHexGroupHexes(7, r.hexGroupId), r.id) end \
+        M:HighlightRegionsByType(T)").unwrap();
+    let picture = d.frame().picture.unwrap().0;
+    let lit: Vec<_> = (0..16).filter(|&i| picture.cells[i][1] == 6).collect();
+    // Hex (0, 0) lies outside the zone.
+    assert_eq!((lit, picture.overlay[6].fill.a), (vec![5, 6], 0.4));
+    let (x, y) = d.frame().arrow.unwrap().0;
+    assert_eq!(
+        eval(&d.rt, &format!("local t = M:GetRegionsAt({x}, {y}) return #t, M:GetNemesisRegionInfo(t[1].userData).strDescription")),
+        r#"MultiValue([Integer(2), String("Kill 5")])"#
+    );
+}
+
+#[test]
+fn level_bands_and_the_hexes_looks_and_counts_answer_the_scripts() {
+    let d = Drawn::new();
+    assert_eq!(
+        eval(&d.rt, "local t = M:GetLevelBandRegionInfo(7) return #t, t[1].id, t[1].hexGroupId, #M:GetLevelBandRegionInfo(10), \
+            #M:GetLevelBandRegionInfo(), select('#', W:GetLevelBandRegionInfo(7))"),
+        "MultiValue([Integer(1), Integer(8), Integer(1), Integer(0), Integer(0), Integer(0)])"
+    );
+    let counts = "return M:GetRevealedHexCount(), M:GetNecessaryHexCount(), W:FindChild('Other'):GetNecessaryHexCount(), \
+        select('#', W:GetRevealedHexCount())";
+    assert_eq!(eval(&d.rt, counts), "MultiValue([Integer(0), Integer(0), Integer(0), Integer(0)])");
+    d.explore(&[5, 6]);
+    assert_eq!(eval(&d.rt, counts), "MultiValue([Integer(2), Integer(15), Integer(0), Integer(0)])");
+    d.rt.eval("t", "M:ShowLevelBandLabels(true) M:SetActiveHexSprite('Fill') M:SetInactiveHexSprite('') \
+        for i = 0, 7 do M:SetActiveHexEdgeSprite(i, 'Edge' .. i) M:SetInactiveHexEdgeSprite(i, 'Lit' .. i) end").unwrap();
+    let m = d.frame();
+    assert!(m.show_level_bands);
+    assert_eq!(m.hex_sprites.active, ["Fill", "Edge1", "Edge2", "Edge3", "Edge4", "Edge5", "Edge6"]);
+    assert_eq!(m.hex_sprites.inactive, ["", "Lit1", "Lit2", "Lit3", "Lit4", "Lit5", "Lit6"]);
 }
 
 #[test]

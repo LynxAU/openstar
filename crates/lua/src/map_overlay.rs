@@ -22,6 +22,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
+use openstar_rules::faction::HOSTILE;
 use openstar_wire::{AnyMessage, ItemCharacterIdentity, MapPingRequest};
 
 use crate::ui_event::EventArg;
@@ -45,6 +46,28 @@ pub struct HexGroupRow {
     pub hexes: Vec<(i32, i32)>,
 }
 
+/// A `MapZoneNemesisRegion.tbl` row: an area of a zone map where a faction's enemies are to be killed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NemesisRegionRow {
+    /// `ID` (`+0x00`).
+    pub id: u32,
+    /// `mapZoneHexGroupId` (`+0x04`).
+    pub hex_group: u32,
+    /// `localizedTextIdDescription` (`+0x08`), as text.
+    pub description: String,
+    /// `faction2Id` (`+0x0c`).
+    pub faction: u32,
+}
+
+/// A `MapZoneLevelBand.tbl` row. The table is empty in build 16042.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LevelBandRow {
+    /// `ID` (`+0x00`).
+    pub id: u32,
+    /// `mapZoneHexGroupId` (`+0x04`).
+    pub hex_group: u32,
+}
+
 /// A `GenericMapNode.tbl` row.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GenericMapNodeRow {
@@ -62,12 +85,29 @@ pub struct GenericMapNodeRow {
     pub kind: u32,
 }
 
-/// The tables behind the maps' overlays, by `ID`.
+/// The tables behind the maps' overlays, by `ID` or in table order.
 #[derive(Debug, Clone, Default)]
 pub struct MapOverlayTables {
     pub tracking_slots: HashMap<u32, TrackingSlotRow>,
     pub hex_groups: HashMap<u32, HexGroupRow>,
     pub generic_nodes: HashMap<u32, GenericMapNodeRow>,
+    pub nemesis_regions: Vec<NemesisRegionRow>,
+    pub level_bands: Vec<LevelBandRow>,
+}
+
+impl MapOverlayTables {
+    /// Whether hex group `group` is one of map zone `zone`'s.
+    fn in_zone(&self, group: u32, zone: u32) -> bool {
+        self.hex_groups.get(&group).is_some_and(|g| g.map_zone == zone)
+    }
+
+    /// `FUN_140448a80`: the hexes of `group` among the groups of `zone`, by row, then column, as the client's set is.
+    fn hexes_in(&self, zone: u32, group: u32) -> Vec<(i32, i32)> {
+        let mut hexes = self.hex_groups.get(&group).filter(|g| g.map_zone == zone).map_or(Vec::new(), |g| g.hexes.clone());
+        hexes.sort_unstable_by_key(|&(x, y)| (y, x));
+        hexes.dedup();
+        hexes
+    }
 }
 
 /// The overlays as the server has them.
@@ -174,6 +214,73 @@ pub(crate) fn tracked_unit_data(lua: &Lua, id: u32) -> mlua::Result<Option<Table
     Ok(Some(t))
 }
 
+/// The hexes of a group in a map zone, `{ Vector2, ... }`: `HexGroups:GetHexes` (`FUN_14069fb20`) and
+/// `ZoneMapWindow:GetHexGroupHexes` (`FUN_1405318e0`).
+pub(crate) fn hex_group_hexes(lua: &Lua, zone: u32, group: u32) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(list) };
+    for hex in u.map_overlays.borrow().tables.hexes_in(zone, group) {
+        list.raw_push(crate::path_episode::vector2(lua, hex)?)?;
+    }
+    Ok(list)
+}
+
+/// `{ id, hexGroupId, strDescription, strFactionName }` of a nemesis region (`FUN_140530620`, `FUN_140530210`): nothing
+/// without a player's faction object (`world + 0x1bf0`), nor for a region whose faction that one is hostile to (its
+/// vtable `+0x30`). The name is absent when `Faction2` has no such row.
+fn nemesis_region_table(lua: &Lua, u: &Units, row: &NemesisRegionRow) -> mlua::Result<Option<Table>> {
+    if u.player_disposition_toward(row.faction).is_none_or(|d| d == HOSTILE) {
+        return Ok(None);
+    }
+    let t = lua.create_table()?;
+    t.set("id", row.id)?;
+    t.set("hexGroupId", row.hex_group)?;
+    t.set("strDescription", row.description.as_str())?;
+    t.set("strFactionName", u.quest_data.factions.get(&row.faction).map(|f| f.name.as_str()))?;
+    Ok(Some(t))
+}
+
+/// `ZoneMapWindow:GetNemesisRegionInfo` (`FUN_140530620`): the region with `id`.
+pub(crate) fn nemesis_region(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> {
+    let Some(u) = units(lua) else { return Ok(None) };
+    let row = u.map_overlays.borrow().tables.nemesis_regions.iter().find(|r| r.id == id).cloned();
+    row.map_or(Ok(None), |r| nemesis_region_table(lua, &u, &r))
+}
+
+/// `ZoneMapWindow:GetAllNemesisRegionInfo` (`FUN_140530210`): the regions of map zone `zone` ([`nemesis_region_table`]),
+/// nothing at all without a player's faction object. **PROVISIONAL**: which regions a zone has, and their order, is in
+/// `FUN_140449a00` and `FUN_140449890`, not read; taken as those whose hex group is the zone's, in table order.
+pub(crate) fn nemesis_regions(lua: &Lua, zone: u32) -> mlua::Result<Option<Table>> {
+    let Some(u) = units(lua).filter(|u| u.player_faction_object().is_some()) else { return Ok(None) };
+    let rows: Vec<_> = {
+        let o = u.map_overlays.borrow();
+        o.tables.nemesis_regions.iter().filter(|r| o.tables.in_zone(r.hex_group, zone)).cloned().collect()
+    };
+    let list = lua.create_table()?;
+    for row in &rows {
+        if let Some(t) = nemesis_region_table(lua, &u, row)? {
+            list.raw_push(t)?;
+        }
+    }
+    Ok(Some(list))
+}
+
+/// `ZoneMapWindow:GetLevelBandRegionInfo` (`FUN_140530990`): `{ id, hexGroupId }` of each level band of map zone `zone`,
+/// from the window's multimap by zone (`+0x640`). **PROVISIONAL**: what fills that is not read; taken as the zone of the
+/// band's hex group, in table order.
+pub(crate) fn level_bands(lua: &Lua, zone: u32) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(list) };
+    let o = u.map_overlays.borrow();
+    for band in o.tables.level_bands.iter().filter(|b| o.tables.in_zone(b.hex_group, zone)) {
+        let t = lua.create_table()?;
+        t.set("id", band.id)?;
+        t.set("hexGroupId", band.hex_group)?;
+        list.raw_push(t)?;
+    }
+    Ok(list)
+}
+
 /// `Game.HexGroups` (`FUN_14069f8d0`, table `0x140c5d2f0`): the fields of the object at `+0x08`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LuaHexGroup {
@@ -192,35 +299,20 @@ impl UserData for LuaHexGroup {
         // FUN_14069fa60, FUN_14069fac0.
         m.add_method("GetId", |_, this, ()| Ok(this.id));
         m.add_method("IsVisible", |_, this, ()| Ok(this.visible));
-        // FUN_14069fb20: `{ Vector2, ... }`, ordered by row, then column, as the client's set is.
+        // FUN_14069fb20.
         m.add_method("GetHexes", |lua, this, zone: Value| {
-            let zone = crate::window::int_arg(Some(&zone)) as u32;
-            let list = lua.create_table()?;
-            let Some(u) = units(lua) else { return Ok(list) };
-            let mut hexes = match u.map_overlays.borrow().tables.hex_groups.get(&this.id) {
-                Some(g) if g.map_zone == zone => g.hexes.clone(),
-                _ => Vec::new(),
-            };
-            hexes.sort_unstable_by_key(|&(x, y)| (y, x));
-            hexes.dedup();
-            for (x, y) in hexes {
-                let v = lua.create_table()?;
-                v.set("x", x as f32)?;
-                v.set("y", y as f32)?;
-                list.raw_push(v)?;
-            }
-            Ok(list)
+            hex_group_hexes(lua, crate::window::int_arg(Some(&zone)) as u32, this.id)
         });
         // FUN_14069fe20.
         m.add_method("GetTooltip", |lua, this, ()| Ok(units(lua).map(|u| u.chat_text(this.tooltip))));
-        // FUN_14069feb0. **PROVISIONAL**: any other colour is the client's `DAT_140c77810`, not read; taken as white.
+        // FUN_14069feb0. Any other colour is `DAT_140c77810`, plain red (`spec/rules/matrix-window.md` §6).
         m.add_method("GetColor", |lua, this, ()| {
             let rgba = match this.color {
                 0 => [0.6, 0.0, 0.0, 1.0],
                 1 => [0.0, 0.0, 0.6, 1.0],
                 2 => [0.467, 0.467, 0.467, 1.0],
                 3 => [0.0, 0.6, 0.6, 1.0],
-                _ => [1.0; 4],
+                _ => [1.0, 0.0, 0.0, 1.0],
             };
             crate::ccolor::new_color(lua, rgba)
         });
