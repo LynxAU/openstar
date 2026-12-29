@@ -253,7 +253,7 @@ Although `CCreatureDataManager` builds cumulative-weight trees for `Creature2Dis
 | `7` | `"Mount"` | `18b creature_id, 14b vehicle_id, u32 owner_id, passengers` | No | Player mount; nameplate hidden while occupied in seat `(0, 0)`. |
 | `8` | `"Collectible"` | `18b creature_id, i8 quest_obj_bit` | **Yes** | Collectible object; activates slot `0x18` (`24`). |
 | `9` | `"Taxi"` | `18b creature_id, 14b vehicle_id, passengers` | No | Flight-path taxi (`vehicleTypeEnum == 5`, postures `3`/`4`/`13`). |
-| `10` | `"Simple"` | `18b creature_id, i8 quest_obj_bit` | **Yes** | Lightweight non-combat prop/NPC; sets `unit + 0x38 = clamp_u16(Creature2.minLevel)`. |
+| `10` | `"Simple"` | `18b creature_id, i8 quest_obj_bit` | **Yes** | Lightweight non-combat prop/NPC; sets `unit + 0x38 = clamp_u16(Creature2.minLevel)` (`0x140457669`): the level the server sent makes the properties, the least level the ratings (creature-stats.md, "When it runs"). |
 | `11` | `"Platform"` | `18b creature_id, i8 quest_obj_bit` | **Yes** | Moving platform (`EntityCommand` type `1` `SetPlatform`). |
 | `12` | `"Mailbox"` | `18b creature_id` | **Yes** | Mailbox prop (`Activation 0x44` when `CreationTypeEnum == 12`). |
 | `13` | `"Turret"` | `18b creature_id, i8 quest_obj_bit` | No | Combat turret; mortal. |

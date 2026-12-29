@@ -1714,9 +1714,12 @@ impl UserData for LuaPlot {
             });
             or_nothing(lua, kind)
         });
+        // FUN_1406a6160 takes the plug's id for the place of a `HousingWarplotPlugInfo` row (`FUN_140208200` finds rows by
+        // their place): an empty plot has the first row, a warplot plug another plug's or none. Kept as the client has it.
         m.add_method("GetWarplotPlugInfo", |lua, this, ()| {
             let (Some(u), Some(plug)) = (units(lua), with_plot(lua, this, |_, p| p.plug)) else { return Ok(None) };
-            crate::housing::warplot_plug_info(lua, &u, plug)
+            let row = u.housing_tables.warplot_plugs.get(plug as usize);
+            row.map(|w| crate::housing::warplot_info_table(lua, w)).transpose()
         });
         m.add_method("GetRepairCosts", |lua, this, ()| repair_costs(lua, this));
         // FUN_1406a6ba0: the next tier's row, as `HousingLib.GetPlugItem` gives it.

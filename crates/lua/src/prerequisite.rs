@@ -462,7 +462,7 @@ impl Units {
         }
     }
 
-    fn local_player(&self) -> Option<std::cell::Ref<'_, crate::unit::UnitState>> {
+    pub(crate) fn local_player(&self) -> Option<std::cell::Ref<'_, crate::unit::UnitState>> {
         self.get(self.player()?)
     }
 

@@ -188,9 +188,11 @@ mod decor {
     };
     use openstar_lua::openstar_rules::{FormulaRow, Formulas, SpellCast, SpellCasts};
     use openstar_lua::openstar_wire::{
+        StoreCatalogOffers, StoreCatalogReady, StoreOffer, StoreOfferGroup, StoreOfferItem, StoreOfferItemGameItem, StoreOfferItemTarget,
         AnyMessage, CharacterInitialize, HousingPlugCatalog, HousingPlugCatalogEntry, ItemAdd, ItemLocation, ItemRecord,
     };
     use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow};
+    use openstar_lua::store_offers::{StoreLinkRow, StoreTables};
     use openstar_lua::{ClientRequest, HousingLib, Item2Row, ItemData, LuaRuntime, UnitState, Units};
 
     const PLAYER: u32 = 1;
@@ -496,6 +498,39 @@ mod decor {
         assert_eq!(ids(), r#"MultiValue([String("31:0,33:0,")])"#);
         assert!(units.apply(&catalog(&[], 0)));
         assert_eq!(ids(), r#"MultiValue([String("")])"#);
+    }
+
+    /// The plug 34 needs level 50 and is sold as account item 602; its link leads nowhere until the catalog sells that.
+    #[test]
+    fn a_locked_plug_the_store_sells_is_listed_with_its_link() {
+        let mut tables = tables();
+        let locked = |flags| PlugItemRow { flags, prerequisite_unlock: LEVEL_50, upsell: 602, ..Default::default() };
+        // 35 is hidden, sold or not.
+        tables.plug_items.extend([(34, locked(0)), (35, locked(2))]);
+        let links = HashMap::from([(592, StoreLinkRow { category: 0, account_item: 602 })]);
+        let units = Units::new(Formulas::from_rows([]))
+            .with_prerequisites(HashMap::from([(LEVEL_50, level_at_least(50))]))
+            .with_housing_tables(tables)
+            .with_store_tables(StoreTables { links, ..Default::default() });
+        let units = Rc::new(units);
+        units.insert(PLAYER, UnitState { kind: 20, level: 10, ..Default::default() });
+        units.set_player(Some(PLAYER));
+        let rt = runtime(&units);
+        let entries = [34, 35, 33].map(|plug_item_id| HousingPlugCatalogEntry { plug_item_id, ..Default::default() });
+        units.apply(&AnyMessage::HousingPlugCatalog(HousingPlugCatalog { entries: entries.to_vec(), selector: 0 }));
+        let list = "local s = '' for _, p in ipairs(require('HousingLib').GetVendorList()) do
+            s = s .. p.nId .. ':' .. p.kUpsellLink .. ',' end return s";
+        assert_eq!(eval(&rt, list), r#"MultiValue([String("")])"#);
+        let target = StoreOfferItemTarget::GameItem(StoreOfferItemGameItem { account_item_id: 602, ..Default::default() });
+        let offer = StoreOffer { offer_id: 5, items: vec![StoreOfferItem { target, count: 1 }], ..Default::default() };
+        let groups = vec![StoreOfferGroup { offer_group_id: 4, offers: vec![offer], ..Default::default() }];
+        units.apply(&AnyMessage::StoreCatalogHeader(Default::default()));
+        units.apply(&AnyMessage::StoreCatalogOffers(StoreCatalogOffers { groups }));
+        units.apply(&AnyMessage::StoreCatalogReady(StoreCatalogReady {}));
+        assert_eq!(eval(&rt, list), r#"MultiValue([String("34:592,")])"#);
+        // Unlocked, it is the vendor's.
+        units.update(PLAYER, |u| u.level = 50);
+        assert_eq!(eval(&rt, list), r#"MultiValue([String("34:0,33:0,")])"#);
     }
 
     #[test]

@@ -25,7 +25,6 @@ const SPELL_LEVEL: &str = "ClientData://DB/SpellLevel.tbl";
 const SPELL4: &str = "ClientData://DB/Spell4.tbl";
 const SPELL4_BASE: &str = "ClientData://DB/Spell4Base.tbl";
 const SPELL4_EFFECTS: &str = "ClientData://DB/Spell4Effects.tbl";
-const SPELL4_PREREQUISITES: &str = "ClientData://DB/Spell4Prerequisites.tbl";
 const SPELL4_REAGENT: &str = "ClientData://DB/Spell4Reagent.tbl";
 const SPELL4_TARGET_ANGLE: &str = "ClientData://DB/Spell4TargetAngle.tbl";
 
@@ -101,8 +100,7 @@ fn creature_materials(fs: &FileSystem, t: &Tbl) -> HashMap<u32, u32> {
 }
 
 fn spells(fs: &FileSystem, t: &Tbl, base: &Tbl, effects: Option<&Tbl>) -> HashMap<u32, SpellRow> {
-    let base_names =
-        ["ID", "spell4TargetAngleId", "worldZoneIdZoneRequired", "spell4BaseIdPrerequisiteSpell", "spell4PrerequisiteId"];
+    let base_names = ["ID", "spell4TargetAngleId", "worldZoneIdZoneRequired"];
     let names = [
         "ID",
         "spell4BaseIdBaseSpell",
@@ -117,15 +115,12 @@ fn spells(fs: &FileSystem, t: &Tbl, base: &Tbl, effects: Option<&Tbl>) -> HashMa
         return HashMap::new();
     };
     let angles = by_id(fs, SPELL4_TARGET_ANGLE, "targetAngle", Tbl::f32);
-    let flags = by_id(fs, SPELL4_PREREQUISITES, "flags", Tbl::u32);
     let reagents = reagent_rows(fs);
     let bases: HashMap<u32, SpellRow> = (0..base.row_count)
         .map(|r| {
             let row = SpellRow {
                 target_angle: angles.get(&base.u32(r, b[1])).copied().unwrap_or(0.0),
                 world_zone: base.u32(r, b[2]),
-                prerequisite_base: base.u32(r, b[3]),
-                prerequisite_flags: flags.get(&base.u32(r, b[4])).copied().unwrap_or(0),
                 ..SpellRow::default()
             };
             (base.u32(r, b[0]), row)

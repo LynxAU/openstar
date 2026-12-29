@@ -682,6 +682,7 @@ impl Session {
                 self.info.set_server_filetime(server, client);
             }
             NetEvent::RealmId(id) => self.info.realm_id.set(id),
+            NetEvent::Latency(ms) => self.info.latency_ms.set(ms),
             NetEvent::ChangeWorld(cw) => {
                 println!(
                     "0x00AD WorldEntryPrepare: world {} at {} yaw {:.3}",

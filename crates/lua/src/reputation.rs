@@ -135,8 +135,8 @@ impl Units {
     ///   crosses the level's boundary warning ([`boundary_warning`]), `ReputationBoundryWarning(strLevel,
     ///   strFaction)` with the next level's name;
     /// - the faction's list entry is rebuilt and `ReputationChanged(strFaction, nTotal, fDelta)` fires. The client
-    ///   reads `nTotal` from the tree node it found before the change, which for a new faction is the tree's head
-    ///   (**PROVISIONAL**: the new value is given);
+    ///   reads `nTotal` from the tree node it found before the change, which for a new faction is the tree's head, whose
+    ///   value is 0 (checked against the real client on 2026-12-29);
     /// - achievement/tutorial trigger 0xc4 (`FUN_140437a10`), not built.
     ///
     /// Then (also after the row checks fail) the communicator's reputation scan (`FUN_14043b4e0` on
@@ -186,7 +186,7 @@ impl Units {
                 }
             }
             self.rebuild_reputation(faction);
-            let total = EventArg::Int(new as i32 as i64);
+            let total = EventArg::Int(kept.map_or(0, |_| new as i32 as i64));
             self.fire("ReputationChanged", vec![EventArg::Str(name), total, EventArg::Float(m.delta.into())]);
         }
         self.communicator_reputation_changed(faction, old);

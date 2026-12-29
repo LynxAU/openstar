@@ -504,15 +504,20 @@ pub(crate) fn add_unit_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         }
         Ok(list)
     });
-    // FUN_14065f740: the player's damaged items, by `idLocation`, priced at their repair. PROVISIONAL: the keys are
-    // the ones the addon reads.
-    m.add_method("GetRepairableItems", |lua, _, ()| {
+    // FUN_14065f740: the player's damaged items, by `idLocation`, priced at their repair; none for a unit that is gone.
+    // The names of the counts are Carbine's own (`UI/LuaDocData/data.xml`). PROVISIONAL: a unit whose `+0x36d8` is 0,
+    // which was not read, has none either.
+    m.add_method("GetRepairableItems", |lua, this, ()| {
         let list = lua.create_table()?;
-        for d in damaged(lua) {
-            let id = d.instance.inventory_id();
-            let prices = [Money::credits(d.cost as i64), Money::new(0)];
-            let t = entry_table(lua, id.into(), STOCK_ITEM, d.instance.item_id, 1, prices)?;
-            t.set("idLocation", id)?;
+        let known = units(lua).is_some_and(|u| u.get(this.0).is_some());
+        for d in known.then(|| damaged(lua)).into_iter().flatten() {
+            let t = lua.create_table()?;
+            t.set("idLocation", d.instance.inventory_id())?;
+            t.set("idItem", d.instance.item_id)?;
+            t.set("nStackSize", 1)?;
+            t.set("nStockCount", 1)?;
+            t.set("bMeetsPreq", true)?;
+            t.set("tPriceInfo", price_info(lua, [Money::credits(d.cost as i64), Money::credits(0)])?)?;
             name_item(lua, &t, LuaItem::Instance(d.instance.guid))?;
             list.raw_push(t)?;
         }

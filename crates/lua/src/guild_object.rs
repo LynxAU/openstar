@@ -611,15 +611,19 @@ fn add_requests<M: UserDataMethods<LuaGuild>>(m: &mut M) {
 fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     // FUN_140698b80, FUN_140698c80, FUN_140698d80, FUN_140698e80.
     type Amount = fn(&Guild) -> i64;
-    let amounts: [(&str, Amount); 4] = [
+    let amounts: [(&str, Amount); 3] = [
         ("GetMoney", |g| g.bank_money as i64),
         ("GetBankMoneyWithdrawnToday", |g| g.withdrawn_today as i64),
         ("GetBankMoneyRepairToday", |g| g.repairs_today as i64),
-        ("GetBankMoneyRepairRemaining", Guild::repair_allowance_left),
     ];
     for (name, amount) in amounts {
         m.add_function(name, move |lua, this: Value| Ok(with_guild(lua, &this, |g| Money::credits(amount(g)))));
     }
+    // FUN_140698e80: nil when less than nothing is left, as for a rank without a limit (-1).
+    m.add_function("GetBankMoneyRepairRemaining", |lua, this: Value| {
+        let left = with_guild(lua, &this, Guild::repair_allowance_left);
+        Ok(left.filter(|&left| left >= 0).map(Money::credits))
+    });
     // FUN_14069c6d0 / FUN_14069c760 (`crate::vendor`).
     let payer = |lua: &Lua, this: &Value| with_guild(lua, this, |g| (g.id, g.repair_allowance_left()));
     m.add_function("RepairItemVendor", move |lua, (this, location): (Value, Option<f64>)| {
@@ -943,8 +947,9 @@ fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
 
 /// `GetRecruitmentDescription` (`FUN_14069c9a0`), `GetRecruitmentMinLevel` (`FUN_14069d1d0`) and `GetRecruitmentDemands`
 /// (`FUN_14069cb10`): what a guild that has set nothing gives (a circle, checked against the real client on
-/// 2026-12-29). **PROVISIONAL**: no message with a spec carries them, so they are always that; a new guild's minimum level
-/// was 282 there, whose source is not known.
+/// 2026-12-29). **PROVISIONAL**: no message with a spec carries them, so they are always that. A new guild's (type 1) were
+/// other numbers there, a minimum level (`guild + 0x36c`) of 282 once and demands of 24, 63, 135 and 144 another time, which
+/// looks like memory nothing had set: what sets the record was not read.
 fn add_recruitment<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("GetRecruitmentDescription", |lua, this: Value| Ok(with_guild(lua, &this, |_| "")));
     m.add_function("GetRecruitmentMinLevel", |lua, this: Value| Ok(with_guild(lua, &this, |_| 0)));

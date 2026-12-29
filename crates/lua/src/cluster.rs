@@ -10,6 +10,13 @@
 //! - `GetClusterUnits` (`FUN_140652dd0`): a table of the cluster's other units, in list order, skipping ids not
 //!   known (`FUN_140649870`); empty without a cluster, nil for a missing unit.
 //!
+//! - `GetClusterInformation` (`FUN_140652f30`): `{ eDifficulty, nCount, nIconCount, tUnits }` of the cluster, an empty table
+//!   without one, nil for a missing unit. The decompilation loses the first three names, which are Carbine's own
+//!   (`UI/LuaDocData/data.xml`). PROVISIONAL: `nCount` is taken to be the length of the list. **Not built**
+//!   and left out: `eDifficulty`, the cluster's `+0x08`, which `FUN_140625e00` works out each time a unit joins or leaves
+//!   (`FUN_1403de8c0`, `FUN_1403dea10`) and was not read; and `nIconCount`, for which the cluster (its key, `+0x08` and
+//!   the list) has no field of its own.
+//!
 //! PROVISIONAL: the faction in the key is the unit's at registration; whether 0x0262 sets `unit + 0x118` before
 //! `0x140457ea9` for `faction_id` (`+0xd4`) as it does for `initial_faction_id` is not confirmed.
 
@@ -55,9 +62,15 @@ impl Units {
 
     /// The other units of `id`'s cluster, in list order.
     pub fn cluster_units(&self, id: u32) -> Vec<u32> {
-        let Some(key) = self.get(id).map(|u| u.cluster).filter(|&k| k != 0) else { return Vec::new() };
-        let clusters = self.clusters.borrow();
-        clusters.get(&key).map_or_else(Vec::new, |l| l.iter().copied().filter(|&u| u != id).collect())
+        let mut list = self.cluster_list(id).unwrap_or_default();
+        list.retain(|&u| u != id);
+        list
+    }
+
+    /// Every unit of `id`'s cluster, in list order, `None` without one (`FUN_1403dec00`).
+    fn cluster_list(&self, id: u32) -> Option<Vec<u32>> {
+        let key = self.get(id).map(|u| u.cluster).filter(|&k| k != 0)?;
+        self.clusters.borrow().get(&key).cloned()
     }
 }
 
@@ -72,5 +85,18 @@ pub(crate) fn add_cluster_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
             }
         }
         Ok(Value::Table(t))
+    });
+    m.add_method("GetClusterInformation", |lua, this, ()| {
+        let Some(u) = units(lua).filter(|u| u.get(this.0).is_some()) else { return Ok(None) };
+        let t = lua.create_table()?;
+        if let Some(list) = u.cluster_list(this.0) {
+            t.set("nCount", list.len())?;
+            let units = lua.create_table()?;
+            for (i, id) in (1..).zip(list) {
+                units.raw_set(i, push_unit(lua, &u, id)?)?;
+            }
+            t.set("tUnits", units)?;
+        }
+        Ok(Some(t))
     });
 }

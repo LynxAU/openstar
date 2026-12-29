@@ -51,6 +51,9 @@ pub struct GameInfo {
     /// `realm_id` set and the C2S guild and community requests carry; the hosts set it from `NetEvent::RealmId`. 0
     /// before either arrives.
     pub realm_id: Cell<u16>,
+    /// The world connection's mean round trip in ms (`conn + 0x2f8`, `GetLatency`), 0 before one is measured. The hosts
+    /// set it from `NetEvent::Latency`.
+    pub latency_ms: Cell<u32>,
     /// `DAT_140c635f0 + 0x16a0`: the selected character's id (0x07DD), 0 before one is chosen.
     pub character_id: Cell<u64>,
     /// `DAT_140c635f0 + 0x1748`: the names of the account's characters on the realm
@@ -495,14 +498,16 @@ impl ApiModule for GameLib {
                 })?,
             )?;
         }
-        // FUN_1406f7110: the worn gadget's `Game.Spell`, nothing without one.
+        // FUN_1406f7110: the worn gadget's `Game.Spell`, one of spell 0 without a gadget or its spell.
         t.set(
             "GetGadgetAbility",
-            lua.create_function(|lua, ()| match crate::bag_window::gadget_spell(lua) {
-                Some(id) => mlua::IntoLuaMulti::into_lua_multi(crate::buff::LuaSpell(id), lua),
-                None => Ok(MultiValue::new()),
-            })?,
+            lua.create_function(|lua, ()| Ok(crate::buff::LuaSpell(crate::bag_window::gadget_spell(lua).unwrap_or(0))))?,
         )?;
+        // FUN_1406f6150 (`spec/protocol/_TRANSPORT-PING.md`).
+        t.set("GetLatency", lua.create_function(|lua, ()| Ok(game_info(lua).map_or(0, |i| i.latency_ms.get())))?)?;
+        // 0x1406f61c0: `world + 0x6c`, but at least 1; 0 without a world. **PROVISIONAL**: what writes that field was not
+        // found, so it is taken to stay 0, which is what the real client had on 2026-12-29.
+        t.set("GetPingTime", lua.create_function(|lua, ()| Ok(u32::from(units(lua).is_some())))?)?;
         t.set("GetPlayerBuffWindowProperties", lua.create_function(|lua, ()| crate::unit_property::buff_window_properties(lua))?)?;
         // FUN_14002d4b0, `PreGameLib`'s.
         t.set("GetCredits", lua.create_function(|lua, ()| crate::pregame::get_credits(lua))?)?;

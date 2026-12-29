@@ -735,10 +735,15 @@ fn decor_list_into(lua: &Lua, list: &Table, hook_type: u32, filter: &str) -> mlu
 
 /// Whether `FUN_1406a6c80(L, row, list, 0)` (`GetVendorList`) lists the plug: not hidden (`flags & 2`), and either
 /// no `prerequisiteIdUnlock`, one the player meets, or an `accountItemIdUpsell` with a live store offer
-/// (`FUN_14044fb30`). The store manager resolves no store links here (see `crate::storefront`), so a failed unlock
-/// prerequisite always leaves the plug out, and a listed plug's `kUpsellLink` is 0.
-fn vendor_lists(u: &Units, row: &PlugItemRow) -> bool {
-    row.flags & 2 == 0 && (row.prerequisite_unlock == 0 || player_meets(u, row.prerequisite_unlock))
+/// ([`Units::upsell_link`]), whose link is then its `kUpsellLink`. Returns that link, 0 for a plug the player may have.
+fn vendor_lists(u: &Units, row: &PlugItemRow) -> Option<u32> {
+    if row.flags & 2 != 0 {
+        return None;
+    }
+    if row.prerequisite_unlock == 0 || player_meets(u, row.prerequisite_unlock) {
+        return Some(0);
+    }
+    u.upsell_link(row.upsell)
 }
 
 /// `FUN_1406ad5f0(L, row, list)`: a decor entry, or `None` when the row's `prerequisiteIdUnlock` is set and the
@@ -771,13 +776,13 @@ pub(crate) fn decor_fields(lua: &Lua, u: &Units, row: &DecorInfoRow) -> mlua::Re
     Ok(t)
 }
 
-/// `FUN_1406ad9f0(L, eType, row, list)`: a wallpaper, sky, music or ground entry, or `None` when it is neither unlocked
-/// nor in use and the player fails its `prerequisiteIdUnlock`, or fails its `prerequisiteIdUse` while it is not in use. It
-/// is unlocked by its bit of the current residence, on a community also of the player's own; only a sky, music or ground
-/// counts as in use.
+/// `FUN_1406ad9f0(L, eType, row, list)`: a wallpaper, sky, music or ground entry, or `None` when the player fails its
+/// `prerequisiteIdUse` while it is not in use, or it is locked: neither unlocked nor in use, with a `prerequisiteIdUnlock`
+/// the player fails and nothing in the store that sells its `accountItemIdUpsell`. One the store sells is listed with that
+/// link as its `kUpsellLink` ([`Units::upsell_link`]), every other with 0. It is unlocked by its bit of the current
+/// residence, on a community also of the player's own; only a sky, music or ground counts as in use.
 ///
-/// **PROVISIONAL**: a store offer for `accountItemIdUpsell` lists a locked one too, which the store never has here, so
-/// `kUpsellLink` is 0. `eGroupCurrencyType` is taken to be 0, as a wallpaper has no group's price.
+/// **PROVISIONAL**: `eGroupCurrencyType` is taken to be 0, as a wallpaper has no group's price.
 pub(crate) fn wallpaper_entry(lua: &Lua, u: &Units, kind: u32, row: &WallpaperRow) -> mlua::Result<Option<Table>> {
     let state = u.with_current_residence(|r| {
         let worn = match row.flags {
@@ -793,8 +798,10 @@ pub(crate) fn wallpaper_entry(lua: &Lua, u: &Units, kind: u32, row: &WallpaperRo
         let own = u.own_residence();
         unlocked = own.and_then(|id| u.residences().get(id).map(|r| r.is_unlocked(row.unlock_index))) == Some(true);
     }
-    let fails = |prerequisite: u32| prerequisite != 0 && !worn && !player_meets(u, prerequisite);
-    if (!unlocked && fails(row.prerequisite_unlock)) || fails(row.prerequisite_use) {
+    let fails = |prerequisite: u32| prerequisite != 0 && !player_meets(u, prerequisite);
+    let locked = !unlocked && fails(row.prerequisite_unlock);
+    let link = if locked { u.upsell_link(row.upsell) } else { Some(0) };
+    if !worn && (link.is_none() || fails(row.prerequisite_use)) {
         return Ok(None);
     }
     let t = lua.create_table()?;
@@ -804,7 +811,7 @@ pub(crate) fn wallpaper_entry(lua: &Lua, u: &Units, kind: u32, row: &WallpaperRo
     t.set("eCurrencyType", row.currency_type)?;
     t.set("eGroupCurrencyType", 0)?;
     t.set("eType", kind)?;
-    t.set("kUpsellLink", 0)?;
+    t.set("kUpsellLink", link.unwrap_or(0))?;
     Ok(Some(t))
 }
 
@@ -827,12 +834,17 @@ fn wallpaper_list(lua: &Lua, flags: u32, filter: &str) -> mlua::Result<mlua::Mul
 /// `FUN_1406a8160`: `{ nMaintenanceCost, tUpgradeCost, tSpell4IdAbility }` from the plug's first `HousingWarplotPlugInfo`
 /// row.
 pub(crate) fn warplot_plug_info(lua: &Lua, u: &Units, plug: u32) -> mlua::Result<Option<Table>> {
-    let Some(w) = u.housing_tables.warplot_plugs.iter().find(|w| w.plug_item == plug) else { return Ok(None) };
+    let row = u.housing_tables.warplot_plugs.iter().find(|w| w.plug_item == plug);
+    row.map(|w| warplot_info_table(lua, w)).transpose()
+}
+
+/// `{ nMaintenanceCost, tUpgradeCost, tSpell4IdAbility }` of a `HousingWarplotPlugInfo` row.
+pub(crate) fn warplot_info_table(lua: &Lua, w: &WarplotPlugInfoRow) -> mlua::Result<Table> {
     let info = lua.create_table()?;
     info.set("nMaintenanceCost", w.maintenance_cost)?;
     info.set("tUpgradeCost", lua.create_sequence_from(w.upgrade_costs)?)?;
     info.set("tSpell4IdAbility", lua.create_sequence_from(w.abilities)?)?;
-    Ok(Some(info))
+    Ok(info)
 }
 
 /// `FUN_1406a6c80(L, row, nil, 1)` for `GetPlugItem`: with the 4th argument 1 the hidden check (`flags & 2`) and
@@ -1114,8 +1126,10 @@ fn add_decor_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             let ids = u.housing_vendor_list.borrow().clone();
             for id in ids {
                 let Some(row) = u.housing_tables.plug_items.get(&id) else { continue };
-                if vendor_lists(&u, row) {
-                    list.push(plug_item(lua, &u, id, row)?)?;
+                if let Some(link) = vendor_lists(&u, row) {
+                    let plug = plug_item(lua, &u, id, row)?;
+                    plug.set("kUpsellLink", link)?;
+                    list.push(plug)?;
                 }
             }
             Ok(list)
@@ -1660,18 +1674,18 @@ impl ApiModule for HousingLib {
         )?;
         // FUN_1407379f0: with a community, `{ monCreditCost, monServiceTokenCost }` from `GameFormula` 0x95b
         // (`dataint0` credits, `dataint01` Service Tokens: money type 15, account currency 9; 0 without the row);
-        // nil without one.
+        // no value at all without one (its nil is not among the 0 results it returns).
         t.set(
             "GetCommunityRenameCosts",
             lua.create_function(|lua, ()| {
-                let Some(u) = units(lua).filter(|_| community(lua).is_some()) else { return Ok(Value::Nil) };
+                let Some(u) = units(lua).filter(|_| community(lua).is_some()) else { return Ok(mlua::MultiValue::new()) };
                 let t = lua.create_table()?;
                 t.set("monCreditCost", Money::credits(i64::from(u.formulas().int(COMMUNITY_RENAME_FORMULA, 0, 0))))?;
                 t.set(
                     "monServiceTokenCost",
                     Money::account(SERVICE_TOKENS, i64::from(u.formulas().int(COMMUNITY_RENAME_FORMULA, 1, 0))),
                 )?;
-                Ok(Value::Table(t))
+                Ok(mlua::MultiValue::from_vec(vec![Value::Table(t)]))
             })?,
         )?;
         // FUN_1407367d0 / FUN_140736890: 0x0531 with only the character / community name set; an empty name fires

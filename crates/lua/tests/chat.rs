@@ -77,10 +77,10 @@ fn channels_list_the_setup_channels_by_type() {
         eval(&rt, show),
         r#"MultiValue([String("4 4 Say saycmd S Say0 true|6 6 Whisper whispercmd W Whisper0 true|7 7 Party partycmd P Party0 false|24 24 Combat combatcmd C Combat0 false|")])"#
     );
-    // Alternate 2 does not exist; IsCustom and the member flags are false.
+    // Alternate 2 does not exist; IsCustom and the member flags are false; IsMuted gives the channel back.
     assert_eq!(
-        eval(&rt, "local c = ChatSystemLib.GetChannels()[1] return select('#', c:GetAlternate(2)), c:IsCustom(), c:IsOwner(), c:IsMuted()"),
-        r#"MultiValue([Integer(0), Boolean(false), Boolean(false), Boolean(false)])"#
+        eval(&rt, "local c = ChatSystemLib.GetChannels()[1] return select('#', c:GetAlternate(2)), c:IsCustom(), c:IsOwner(), c:IsMuted() == c"),
+        r#"MultiValue([Integer(0), Boolean(false), Boolean(false), Boolean(true)])"#
     );
 }
 

@@ -1634,6 +1634,16 @@ fn store_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::
             out.links = (0..t.row_count).map(|r| (t.u32(r, id), link(r))).collect();
         }
     }
+    // FUN_14044ad50: an account item with a `storeIdentifierUpsell` has a link of its own, by its row's place.
+    if let Some(t) = table(fs, ACCOUNT_ITEM) {
+        if let Some([id, upsell]) = columns(&t, ACCOUNT_ITEM, ["ID", "storeIdentifierUpsell"]) {
+            let named = (0..t.row_count).filter(|&r| !t.str(r, upsell).is_empty());
+            out.links.extend(named.map(|r| {
+                let link = openstar_lua::store_offers::FIRST_UPSELL_LINK + r as u32;
+                (link, StoreLinkRow { category: 0, account_item: t.u32(r, id) })
+            }));
+        }
+    }
     out
 }
 
@@ -2937,10 +2947,12 @@ fn resource_conversions(fs: &FileSystem) -> openstar_lua::resource_conversion::R
             )
         })
         .unwrap_or_default();
+    let mut flags = HashMap::new();
     let groups = table(fs, RESOURCE_CONVERSION_GROUP)
         .and_then(|t| {
             let cols = [
                 "ID",
+                "flags",
                 "resourceConversionId00",
                 "resourceConversionId01",
                 "resourceConversionId02",
@@ -2948,11 +2960,12 @@ fn resource_conversions(fs: &FileSystem) -> openstar_lua::resource_conversion::R
                 "resourceConversionId04",
                 "resourceConversionId05",
             ];
-            let [id, c0, c1, c2, c3, c4, c5] = columns(&t, RESOURCE_CONVERSION_GROUP, cols)?;
+            let [id, flag, c0, c1, c2, c3, c4, c5] = columns(&t, RESOURCE_CONVERSION_GROUP, cols)?;
+            flags = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, flag))).collect();
             Some((0..t.row_count).map(|r| (t.u32(r, id), [c0, c1, c2, c3, c4, c5].map(|c| t.u32(r, c)))).collect())
         })
         .unwrap_or_default();
-    ResourceConversions::new(rows, groups)
+    ResourceConversions::new(rows, groups).with_flags(flags)
 }
 
 /// The schematic each `Spell4` teaches: `dataBits00` of its first effect, in table order, when that is of type 38.

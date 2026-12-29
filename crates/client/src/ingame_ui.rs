@@ -731,6 +731,7 @@ impl GameState {
                 self.info.set_server_filetime(server, client);
             }
             NetEvent::RealmId(id) => self.info.realm_id.set(*id),
+            NetEvent::Latency(ms) => self.info.latency_ms.set(*ms),
             NetEvent::ChangeWorld(cw) => {
                 self.spawn = cw.position;
                 self.info.world_id.set(cw.world_id);

@@ -47,6 +47,10 @@ fn units_registered_together_see_each_other() {
     assert_eq!(cluster_of(&rt, 4), Some(vec![]));
     assert_eq!(cluster_of(&rt, 5), Some(vec![]));
     assert_eq!(cluster_of(&rt, 0x99), None);
+    // The whole cluster, itself too; an empty table without one.
+    let info = "local i = U2:GetClusterInformation() local none = U5:GetClusterInformation() \
+                return i.nCount == 3 and #i.tUnits == 3 and i.tUnits[2] == U2 and next(none) == nil";
+    assert!(rt.lua().load(info).eval::<bool>().unwrap());
     // Leaving: destroyed, or registered again elsewhere.
     units.apply(&AnyMessage::UnitDestroy(UnitDestroy { unit_id: 2, ..Default::default() }));
     register(&units, 3, Some(8));

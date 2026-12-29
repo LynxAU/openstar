@@ -25,6 +25,8 @@ const HEALTH_SUFFOCATES: u32 = 0x200;
 /// `GameLib.CodeEnumDamageType` `Fall` and `Suffocate`.
 const DAMAGE_FALL: i64 = 6;
 const DAMAGE_SUFFOCATE: i64 = 7;
+/// The kind of the props and bystanders nothing fights (`Simple`).
+const KIND_SIMPLE: u32 = 10;
 
 impl Units {
     /// Applies `msg` if it is a unit, spell or combat message; returns whether it was one. The Apollo events the
@@ -508,6 +510,11 @@ impl Units {
                 u.props.set(p.property.into(), p.value);
                 u.prop_bases.insert(p.property.into(), p.base);
             }
+        }
+        // 0x140457669: a `Simple` unit goes by its creature's least level, whatever the server said, but has the
+        // properties of the level it said (checked against the real client on 2026-12-29).
+        if u.kind == KIND_SIMPLE {
+            u.level = self.creatures.as_ref().and_then(|c| c.min_level(u.creature_id)).unwrap_or(u.level);
         }
         let known = self.get(m.unit_id).is_some();
         self.leave_cluster(m.unit_id);

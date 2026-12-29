@@ -671,9 +671,9 @@ pub(crate) const TRADESKILL_CIRCUIT: u32 = 4;
 pub(crate) const TRADESKILL_COORDINATE: u32 = 8;
 
 /// `FUN_1405940b0`: `CraftingLib.GetSchematicList(eTradeskill, eItemCategory, eTier, bAll)`.
-/// PROVISIONAL: with `bAll` the client walks `TradeskillSchematic2.tbl` in table order, taken here as the schematics
-/// the database keeps in id order (the rows the loader drops are missing); equal entries keep that order, where the
-/// client's sort does not promise one.
+/// The candidates come in the table's order with `bAll`, and the client's sort ([`crate::client_sort`]) puts equal ones
+/// where it does. PROVISIONAL: with `bAll` the client walks all of `TradeskillSchematic2.tbl`, where the rows the
+/// database's loader drops are missing here.
 fn schematic_list(lua: &Lua, args: &MultiValue) -> mlua::Result<Table> {
     let arg = |i: usize| args.get(i).map_or(0, to_u32);
     let (tradeskill, category, tier) = (arg(0), arg(1), arg(2));
@@ -697,15 +697,15 @@ fn schematic_list(lua: &Lua, args: &MultiValue) -> mlua::Result<Table> {
         (category == 0 || item.category == category).then(|| (id, row, item.clone()))
     };
     let mut rows: Vec<(u32, SchematicRow, crate::item::ItemDef)> = if all {
-        let mut ids: Vec<u32> = tables.schematics.keys().copied().collect();
-        ids.sort_unstable();
-        ids.into_iter().filter_map(|id| pick(id, false)).collect()
+        tables.schematic_ids.iter().filter_map(|&id| pick(id, false)).collect()
     } else {
         let held = u.items().into_iter().filter(|i| i.location == INVENTORY_LOCATION);
         let one_use = held.flat_map(|i| tables.one_use.get(&i.item_id).cloned().unwrap_or_default());
         prof.known.iter().copied().chain(one_use).filter_map(|id| pick(id, true)).collect()
     };
-    rows.sort_by(|a, b| crate::runecrafting::schematic_order(&u, (&a.1, &a.2), (&b.1, &b.2)));
+    crate::client_sort::sort_by_less(&mut rows, |a, b| {
+        crate::runecrafting::schematic_order(&u, (&a.1, &a.2), (&b.1, &b.2)).is_lt()
+    });
     for (id, row, item) in &rows {
         list.raw_push(crate::runecrafting::schematic_entry(lua, &u, *id, row, item, all)?)?;
     }

@@ -209,7 +209,7 @@ Per-character runtime state lives in **`CProfessionManager` at `world + 0x1698`*
    - **Level 10**: `LUU 128` (*Tradeskills*). Capital hub breadcrumbs (`Q10457` Thayd / `Q10458` Illium) and starter zone trainers become available at L10.
    - **Level 15**: `LUU 131` (*Runecrafting*, tutorial quests `Q9096 -> Q9097` Thayd / `Q9100 -> Q9101` Illium). (`LUU 133` *Rune Sets* is L30.)
 2. **Primary Profession Cap (`knMaxTradeskills = 2`) & Hobbies (`[code][table][lua]`):**
-   - Universal trainers (`Creature2.tradeSkillIdTrainer == -1` at `+0x40` in `Unit:GetTrainerTradeskills`, `FUN_14065efc0`) list the **9** professions where `(flags & 0x01) == 0 && (flags & 0x10) == 0`: Weaponsmith (`1`), Armorer (`12`), Mining (`13`), Outfitter (`14`), Survivalist (`15`), Technologist (`16`), Architect (`17`), Relic Hunter (`18`), and Tailor (`21`).
+   - Universal trainers (`Creature2.tradeSkillIdTrainer == -1` at `+0x40` in `Unit:GetTrainerTradeskills`, `FUN_14065efc0`) list the **9** professions where `(flags & 0x01) == 0 && (flags & 0x10) == 0`: Weaponsmith (`1`), Armorer (`12`), Mining (`13`), Outfitter (`14`), Survivalist (`15`), Technologist (`16`), Architect (`17`), Relic Hunter (`18`), and Tailor (`21`). Each entry is `{ eTradeskillId, strName }`; a unit with a trainer id of 0 gives nil.
    - Stock `TradeskillTrainer.lua` enforces **`knMaxTradeskills = 2`** active primary professions. Learning a 1st or 2nd sends **C2S [0x0857 LearnTradeskillRequest](../protocol/0x0857-LearnTradeskillRequest.md)** `{ tradeskill_id = new_id, swapped_tradeskill_id = 0 }` (`CraftingLib.LearnTradeskill`, `FUN_140593db0`). Selecting a 3rd requires picking one of the 2 active professions to abandon/swap out (`swapped_tradeskill_id = old_id`).
    - **Hobbies & Auto-Learned Professions bypass the 2-slot cap (`[code][table]`):**
      - **Farmer (`20`)** and **Runecrafting (`22`)** carry `flags & 0x10` (`bIsAutoLearn`): the server includes both as active (`flags = 1`) in [0x0856 TradeskillState](../protocol/0x0856-TradeskillState.md) for every character.
@@ -316,6 +316,13 @@ The wire protocol (`0x0856` and `0x0860`) **never** transmits a tier number. Ins
   - **Prototype** (`flags = 0x00` tech-tree unlock, Blue `q=4`, T1 `ilvl=12 reqLvl=6`, T2 `ilvl=22 reqLvl=16`; `6x` base + `2x` uncommon + `3x` vendor component).
   - **Capstone** (`flags = 0x00` tech-tree unlock, Purple `q=5`, T1 `ilvl=14 reqLvl=8`, T2 `ilvl=24 reqLvl=18`; `8x` base + `4x` uncommon + `2x` rare + `4x` vendor component).
   - T1 items use `ItemBudget 60` (`[1.0]`) + `ItemStat 440` (1 socket `(4, 0x3F)`); T2 items use `ItemBudget 61` (`[0.5, 0.5]`) + `ItemStat 441` (2 sockets `(4, 0x3F)`). Weapons have `supportPowerPercentage = -0.5` (AP/SP split slider active); armor has `-1.0`.
+
+**The order of `CraftingLib.GetSchematicList` (`FUN_1405940b0`) `[code]`:** the candidates come in table order (with `bAll`) and are
+sorted by `FUN_1405a3db0` with `LAB_14059df50`: item `powerLevel` down, quality down, item type up, and for Runecrafting the
+rune set down before them and the slot flags down after. The sort is the library's introsort (16 and fewer by
+insertion) and not stable, so entries that compare equal do not stay in table order: Cooking starts with schematic 1847, not
+1851, in the real client (checked on 2026-12-29). Openstar has the same sort (`client_sort.rs`); its splitting loop
+(`FUN_1405a3f80`) was not read and is the usual one (**PROVISIONAL**).
 
 ### 3.2 Tech Tree (`TradeskillAchievement*`) & Talent System (`TradeskillTalentTier.tbl`) `[code][table][lua]`
 

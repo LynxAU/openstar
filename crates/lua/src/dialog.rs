@@ -1182,17 +1182,18 @@ impl Units {
         self.dialog.borrow().lists_quest(quest, QUEST_TYPES)
     }
 
-    /// `GetNPCText([quest])`: the NPC text formatted for the quest and its VO, `None` without one.
-    pub fn dialog_npc_text(&self, quest: u32) -> Option<(String, u32)> {
+    /// `GetNPCText(quest)`: the NPC text formatted for the quest and its VO, "" and 0 without one: a text the client does
+    /// not have reads as an empty one (`FUN_14034bdd0`).
+    pub fn dialog_npc_text(&self, quest: u32) -> (String, u32) {
         let (text, vo_text) = {
             let d = self.dialog.borrow();
             (d.npc_text, d.vo_text)
         };
         if text == 0 {
-            return None;
+            return Default::default();
         }
         // FUN_1406132e0: the VO of `+0x3c`.
-        Some((self.format_dialog_text(text, quest), self.text_vo(vo_text)))
+        (self.format_dialog_text(text, quest), self.text_vo(vo_text))
     }
 }
 
@@ -1348,13 +1349,13 @@ impl ApiModule for DialogSysLib {
                 Ok(MultiValue::from_vec(vec![v]))
             })?,
         )?;
-        // FUN_14050f8f0: `GetNPCText([idQuest])`, a `CommDialog` of the NPC text formatted for the quest, nil
-        // without one.
+        // FUN_14050f8f0: `GetNPCText(idQuest)`, a `CommDialog` of the NPC text formatted for the quest, one without a text
+        // when there is none.
         t.set(
             "GetNPCText",
             lua.create_function(|lua, v: Value| {
-                let text = units(lua).and_then(|u| u.dialog_npc_text(int_arg(&v)));
-                Ok(text.map(|(text, vo)| LuaCommDialog { text, vo }))
+                let quest = crate::chat::check_integer(&v, 1, "GetNPCText")? as u32;
+                Ok(units(lua).map(|u| u.dialog_npc_text(quest)).map(|(text, vo)| LuaCommDialog { text, vo }))
             })?,
         )?;
         // FUN_14050fa10: the response text, nil before the client first allocates it.

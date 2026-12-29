@@ -3,17 +3,12 @@
 //! **PROVISIONAL / not built**, each for a function that was not read:
 //! - `IsOccluded` (`FUN_140653660`) asks the unit's model, as the nameplates' windows do ([`crate::world_window`]): no
 //!   occlusion is worked out here, so it is always false.
-//! - `GetConColor` (`FUN_140654900`) picks four of its nine colours from values set as the client starts (`0x140c777f0`,
-//!   `0x140c77810`, `0x140c77820`, `0x140c77830`), by code that was not read.
-//! - `GetResourceIcon`, `GetResourceTooltip` and `GetSpellMechanicPercentage` ask the class object (`world + 0x6d90`,
-//!   vtable `+0x50`, `+0x58`, `+0x40`), which each class has its own of.
-//! - `GetDifficulty` and `GetClusterInformation` read the unit's cluster (`FUN_1403dec00`: the map at `world + 0x6ee8` by
-//!   `unit + 0x138`), its difficulty at `+0x08`; what fills one in was not read.
-//! - `GetRepTurninItems` (`idRep`, `nRepAmount`, `itemRequired`) needs the turn-in lists (`FUN_1403ac530`) and what each item
-//!   is worth (`FUN_140648120`).
+//! - `GetDifficulty` (`FUN_140654f40`) is the unit's cluster's difficulty ([`crate::cluster`], its `+0x08`), 0 without a
+//!   cluster; `FUN_140625e00`, which works it out, was not read.
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_rules::creature::effective_level;
+use openstar_rules::unit::prop::RESOURCE_MAX;
 use openstar_rules::CombatUnit;
 use openstar_wire::{GroupInvite, GroupSetTargetMarker, WString};
 
@@ -65,6 +60,19 @@ const COLOR_FRIENDLY: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 const COLOR_PARTY: [f32; 4] = [0.5, 0.8, 1.0, 1.0];
 const COLOR_TAPPED: [f32; 4] = [0.66, 0.66, 0.66, 1.0];
 const COLOR_DEAD: [f32; 4] = [0.33, 0.33, 0.33, 1.0];
+/// `Unit:GetConColor`'s colours (`FUN_140654900`) by `LevelDifferentialAttribute.tbl` id, from 1; the plain grey, green, blue
+/// and red among them are filled in by `FUN_1401a3470`.
+const CON_COLORS: [[f32; 4]; 9] = [
+    [0.5, 0.5, 0.5, 1.0],
+    [0.0, 1.0, 0.0, 1.0],
+    [0.003, 0.98, 0.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
+    [1.0, 1.0, 1.0, 1.0],
+    [1.0, 1.0, 0.0, 1.0],
+    [1.0, 0.5, 0.0, 1.0],
+    [1.0, 0.0, 0.0, 1.0],
+    [1.0, 0.0, 1.0, 1.0],
+];
 /// `Unit.CodeEnumDisposition`.
 const HOSTILE: u32 = 0;
 const NEUTRAL: u32 = 1;
@@ -162,6 +170,26 @@ impl Units {
         if above < least { least } else { above.min(most) }
     }
 
+    /// The class object's vtable `+0x40` (`FUN_1405e7710`): how much of class resource `resource` the player has, from 0 to
+    /// 1; 0 past the resources and for one that has no most.
+    fn resource_fraction(&self, resource: i32) -> f32 {
+        let Some(player) = self.local_player() else { return 0.0 };
+        let Some((&max, &has)) = usize::try_from(resource).ok().and_then(|i| RESOURCE_MAX.get(i).zip(player.resources.get(i))) else {
+            return 0.0;
+        };
+        let most = player.prop(max);
+        if most != 0.0 { has / most } else { 0.0 }
+    }
+
+    /// `FUN_140654900`: the colour of `unit`'s level to the player's, a clear black for a con there is none of; `None`
+    /// without a player or for a unit that hides its level.
+    fn con_color(&self, unit: u32) -> Option<[f32; 4]> {
+        let u = self.get(unit).filter(|u| u.ui_flags & UI_FLAG_HIDE_LEVEL == 0)?;
+        let player = self.local_player()?;
+        let con = self.level_differential(player.effective_level(), u.effective_level()) as usize;
+        Some(con.checked_sub(1).and_then(|i| CON_COLORS.get(i)).copied().unwrap_or_default())
+    }
+
     /// `FUN_14045bac0`. Each colour is one of an array by the preset in use (`DAT_140c63750`); these are the first ones.
     fn nameplate_color(&self, unit: u32) -> [f32; 4] {
         let Some(u) = self.get(unit) else { return COLOR_NEUTRAL };
@@ -245,7 +273,7 @@ fn add_identity<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         }))
     });
     // FUN_14064a440: the class object's (vtable `+0x08`), 7 for a unit without one. PROVISIONAL: taken to be the
-    // `Class.mechanic` the object is chosen by.
+    // `Class.mechanic` the object is chosen by, which it is for all but a Stalker's (0), whose object's was not read.
     m.add_method("GetSpellMechanicId", |lua, this, ()| {
         Ok(known(lua, this.0, None, |u| Some(u.player_mechanic().filter(|_| is_local_player(u, this.0)).unwrap_or(NO_MECHANIC))))
     });
@@ -301,6 +329,11 @@ fn add_identity<M: UserDataMethods<LuaUnit>>(m: &mut M) {
     m.add_method("GetConValue", |lua, this, other: Value| {
         let other = other.as_userdata().and_then(|u| u.borrow::<LuaUnit>().ok()).map(|o| o.0);
         Ok(known(lua, this.0, None, |u| other.filter(|&o| u.get(o).is_some()).map(|o| u.con_value(this.0, o))))
+    });
+    // FUN_140654900.
+    m.add_method("GetConColor", |lua, this, ()| {
+        let color = known(lua, this.0, None, |u| u.con_color(this.0));
+        color.map(|c| crate::ccolor::new_color(lua, c)).transpose()
     });
     // FUN_140656630.
     m.add_method("GetNameplateColor", |lua, this, ()| {
@@ -369,6 +402,21 @@ fn add_vitals<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         Ok(known(lua, this.0, true, |u| {
             let ride = u.ridden(this.0).and_then(|r| u.get(r));
             ride.is_none_or(|r| r.ui_flags & UI_FLAG_HIDE_VITALS == 0)
+        }))
+    });
+    // FUN_140650020 / FUN_140650190: the class object's vtable `+0x50` and `+0x58`, which give no text for any class
+    // (`0x140001ba0`), so "" for the player and nil for any other unit. PROVISIONAL: a Stalker's object is the base of the
+    // others, which all have those of it.
+    for name in ["GetResourceIcon", "GetResourceTooltip"] {
+        m.add_method(name, |lua, this, _: Value| {
+            Ok(known(lua, this.0, None, |u| is_local_player(u, this.0).then_some("")))
+        });
+    }
+    // FUN_14064fed0: of the resource named, none without a number; 0 for any unit but the player.
+    m.add_method("GetSpellMechanicPercentage", |lua, this, resource: Value| {
+        let resource = crate::costume::int_arg(lua, resource, -1, "GetSpellMechanicPercentage")?;
+        Ok(known(lua, this.0, None, |u| {
+            Some(if is_local_player(u, this.0) { f64::from(u.resource_fraction(resource)) } else { 0.0 })
         }))
     });
     // FUN_140660980: what `Vital.tbl` calls the class resource a vital is, nil for a vital that is none. PROVISIONAL:

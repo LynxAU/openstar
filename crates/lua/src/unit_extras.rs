@@ -46,10 +46,6 @@ pub struct SpellRow {
     pub target_innate: (u32, u32, u32),
     /// `Spell4Reagent.reagentCount`, `reagentType` and `reagentTypeObjectId` of `spell4ReagentId00..02`.
     pub reagents: [(u32, u32, u32); 3],
-    /// `Spell4Base.spell4BaseIdPrerequisiteSpell` (descriptor `+0x11c`).
-    pub prerequisite_base: u32,
-    /// `Spell4Prerequisites.flags` of `Spell4Base.spell4PrerequisiteId` (descriptor `+0x118`).
-    pub prerequisite_flags: u32,
     /// For a spell with effects of type 26 (`Proxy`): how many, and the first effect's `dataBits00`.
     pub proxies: (u32, u32),
 }

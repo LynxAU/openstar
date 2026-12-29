@@ -1517,7 +1517,7 @@ impl App {
             NetEvent::OneTimePassword => self.lua.one_time_password(),
             NetEvent::IpVerification => self.lua.ip_verification(),
             // Taken by the game state above.
-            NetEvent::ServerTime(_) | NetEvent::RealmId(_) => {}
+            NetEvent::ServerTime(_) | NetEvent::RealmId(_) | NetEvent::Latency(_) => {}
             NetEvent::Realm { name, info, .. } => {
                 if let Some(screen) = &self.characters {
                     screen.set_realm(name, info);

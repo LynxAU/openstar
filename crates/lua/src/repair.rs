@@ -15,7 +15,7 @@ use crate::item::{data, needs_repair, repair_cost, ItemData, ItemDef, ItemInstan
 use crate::unit::{units, Units};
 
 /// The item locations the repair natives look in (world `+0xa0`, `+0xb8`, `+0x118`, `+0x130`).
-const REPAIR_LOCATIONS: [u16; 4] = [0, 1, 8, 9];
+pub(crate) const REPAIR_LOCATIONS: [u16; 4] = [0, 1, 8, 9];
 
 /// One of the player's items that needs a repair, and what that costs in copper.
 pub(crate) struct Damaged {

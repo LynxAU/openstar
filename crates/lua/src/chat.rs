@@ -519,11 +519,18 @@ impl UserData for LuaChatChannel {
         m.add_function("IsCustom", |lua, this: Value| {
             Ok(with_channel(lua, &this, |_, cc, c| Ok(cc.row(c).id == CUSTOM))?.unwrap_or(false))
         });
-        for (name, bit) in [("IsOwner", 0x1u32), ("IsModerator", 0x2), ("IsMuted", 0x4)] {
+        for (name, bit) in [("IsOwner", 0x1u32), ("IsModerator", 0x2)] {
             m.add_function(name, move |lua, this: Value| {
                 Ok(with_channel(lua, &this, |_, _, c| Ok(c.member_flags & bit != 0))?.unwrap_or(false))
             });
         }
+        // FUN_140691e10 returns one value without pushing any, so Lua gets the last argument: for a channel the client
+        // has, the channel itself, muted or not (checked against the real client on 2026-12-29). `GetMembers` has the mute.
+        m.add_function("IsMuted", |lua, args: MultiValue| {
+            let this = args.front().cloned().unwrap_or(Value::Nil);
+            let last = args.back().cloned().unwrap_or(Value::Nil);
+            Ok(with_channel(lua, &this, |_, _, _| Ok(last))?.unwrap_or(Value::Boolean(false)))
+        });
         m.add_function("CanSend", |lua, this: Value| {
             Ok(with_channel(lua, &this, |u, cc, c| Ok(u.can_send(cc, c)))?.unwrap_or(false))
         });

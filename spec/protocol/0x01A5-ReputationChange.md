@@ -37,7 +37,7 @@ the field's offset in the client's in-memory struct, which is how the codec addr
 3. Unless the `Faction2` row is missing, has flag `0x1` or no `localizedTextIdName`, or the value's integer part (`cvttss2si`) is unchanged:
    - `FactionFloater("USiSi": unitPlayer, strMessage, nDelta, strFaction, idFaction)`: text `0x2fff0` (`"$1n $2n ($3n)"`) with the variables `faction` (the name), `delta` (`%.1g` when `|delta| < 1`, else `%.0f`) and `total` (`%d` of the new value); `nDelta` is the delta truncated;
    - a level change (`FUN_1407a2a00`) fires `ReputationLevel("SS": level name, faction name)`; otherwise a positive delta that crosses the level's warning value (`FUN_1407a2aa0`: -20000, -10000, -5000, -2500, 1000, 3500, 7000, 14000, 28000 for levels 1..9) fires `ReputationBoundryWarning("SS": next level's name, faction name)`;
-   - the faction's reputation-list entry is rebuilt (`FUN_1403cada0`) and `ReputationChanged("Sif": strFaction, nTotal, fDelta)` fires. `nTotal` is read from the tree node found before the insert, which for a first change is the tree's head node;
+   - the faction's reputation-list entry is rebuilt (`FUN_1403cada0`) and `ReputationChanged("Sif": strFaction, nTotal, fDelta)` fires. `nTotal` is read from the tree node found before the insert, which for a first change is the tree's head node: `nTotal` is 0 there (checked against the real client on 2026-12-29);
    - `FUN_140437a10(.., 0xc4, ..)` (trigger 0xc4).
 4. Always after step 2: `world + 0x6f98 = 1` and the communicator's reputation scan (`FUN_14043b4e0` on index `DAT_140c7ccf0`, keyed by `factionIdReputation`) over the rows whose `reputationMin` is above the old value (filter `0x14043db00`).
 
