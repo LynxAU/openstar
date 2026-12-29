@@ -63,13 +63,13 @@ fn the_presets_are_taken_and_given_back() {
     assert_eq!(count, 30);
 }
 
-/// The figures a unit's displays tell of show those displays, whatever the race, sex and looks; and what a change of an
-/// Exile human Esper costs.
+/// The figure a unit's displays tell of, for random looks of every race and sex. The client's way (`FUN_1400314d0`) goes by
+/// counting rows, so where values share a display it can take another; what comes of it is counted here.
 #[test]
 fn a_figure_is_found_again_from_its_displays() {
     let Some((t, available)) = tables() else { return };
     let mut seed = 7u32;
-    let mut found = [0, 0];
+    let (mut same_values, mut same_looks, mut all) = (0, 0, 0);
     for (race, sex) in t.figures() {
         for faction in [166, 167].into_iter().filter(|&f| t.race_slider(race, f).is_some()) {
             for _ in 0..40 {
@@ -79,15 +79,21 @@ fn a_figure_is_found_again_from_its_displays() {
                     (seed >> 16) as usize % n
                 });
                 let shown = figure.visuals(&t);
-                let worn = |slot| shown.iter().find(|v| v.slot == slot).map_or(0, |v| v.display);
-                let back = Figure::from_displays(&t, race, sex, faction, worn);
-                assert_eq!(back.visuals(&t), shown, "race {race} sex {sex} of {faction}: {:?}", figure.chosen());
-                found[usize::from(back.chosen() == figure.chosen())] += 1;
+                let displays: Vec<u32> = shown.iter().map(|v| v.display).filter(|&d| d != 0).collect();
+                let back = Figure::from_displays(&t, race, sex, faction, &displays);
+                all += 1;
+                same_values += u32::from(back.chosen() == figure.chosen());
+                if back.visuals(&t) == shown {
+                    same_looks += 1;
+                } else {
+                    println!("race {race} sex {sex} of {faction}: {:?} for {:?}", back.chosen(), figure.chosen());
+                }
             }
         }
     }
-    println!("{} with the same values, {} with others that look the same", found[1], found[0]);
-    let mut c = Change::new(Figure::new(&t, 1, 1, 167), 3);
+    println!("of {all}, {same_values} with the same values and {same_looks} with the same looks");
+    assert!(same_looks * 10 >= all * 9);
+    let mut c = Change::new(&t, Figure::new(&t, 1, 1, 167), 3, |_| None);
     let races: Vec<u32> = c.bodies(&t, &available).iter().filter(|b| b.sex == 0).map(|b| b.race).collect();
     assert!(races.contains(&1) && races.iter().all(|r| [1, 3, 4, 16].contains(r)), "{races:?}");
     assert_eq!(c.race_slider(&t), Some(27));

@@ -38,6 +38,11 @@ client_functions:
   - FUN_1404f9360
   - FUN_1404f9390
   - FUN_1404f9580
+  - FUN_1404f9970
+  - FUN_1404f9ca0
+  - FUN_1404f9ff0
+  - FUN_14057aa00
+  - FUN_1401e5bc0
   - FUN_1404fa0b0
   - FUN_1404fa200
   - FUN_1404fa280
@@ -123,7 +128,7 @@ drag and a spin do not. No stock window that is not animated takes the mouse, so
 | `SetCostume(unit [, sheathed])` `0x1404f8a40` | the unit's, in what it wears; nil for none. True if it took |
 | `SetCostumeToCreatureId(id)` `0x1404f8b00` | the `Creature2` row's (`FUN_1404f7960`) |
 | `SetCostumeToRaceGender(race, sex)` `0x1404f9390` | a race's body with no items or customization (`FUN_1404f7040`) |
-| `SetCostumeFromCostumeWindow(wnd)` `0x1404f9970` | the other window's |
+| `SetCostumeFromCostumeWindow(wnd)` `0x1404f9970` | the player's, customized as the other window's (below) |
 | `SetCostumeToGuildStandard(tStandard)` `0x1404f9580` | the guild banner (below) |
 
 - A unit whose `Creature2.creature2DisplayInfoIdPortraitOverride` is not 0 is shown by that display
@@ -137,11 +142,21 @@ drag and a spin do not. No stock window that is not animated takes the mouse, so
 
 **The guild banner** (`0x1404f9580`, `FUN_1404f75d0`) `[code]`: the model `Art\Prop\Custom_Banners\Models\PRP_HoloBanner_000.m3`
 through the camera 5 (`Paperdoll`). Each layer of the standard, `tBackgroundIcon`, `tForegroundIcon` and `tScanLines`, with a
-`GuildStandardPart.tbl` row puts the row's `itemDisplayIdStandard` in the slot of the display's `Item2Type` (52 to 56), with a dye
-word made of the layer's three colours (`FUN_14057aa00`, not read; no such display has a dye map). What is no table is a bare
-banner. The displays are crops for the regions `Guild_Main`, `Guild_Trim` and `Guild_Scanlines` (`ComponentRegion.componentMap` 2,
-layout 1), and the model samples them in its texture slots 9 and 10 `[table]`. **PROVISIONAL**: that nothing lies under them; the
-model's own colour map is the picture of the first foreground icon and would show behind every other.
+`GuildStandardPart.tbl` row puts the row's `itemDisplayIdStandard` in the slot of the display's `Item2Type` (52 to 56), dyed: the
+word has bit 31 whatever the layer's three colours are, and the `rampIndex` of each colour's `DyeColorRamp.tbl` row, 0 without
+one (`FUN_14057aa00`). No such display has a dye map `[table]`. What is no table is a bare banner. `SetGuildStandardPart(tPart)`
+(`0x1404f9ca0`) puts one layer on whatever model the window has.
+
+The displays are crops for the regions `Guild_Main`, `Guild_Trim` and `Guild_Scanlines` (`ComponentRegion.componentMap` 2,
+layout 1), and the model samples them in its texture slots 9 and 10 `[table]`. An atlas is composed (`FUN_1401e5bc0`) over a blank
+that all atlases share (`+0x50` colour, `+0x58` normal, of the object at the atlas's `+0x10`), so the model's own colour map, the
+picture of the first foreground icon, is not under the layers. **PROVISIONAL**: that the blank is clear; what makes it was not read.
+
+**From another window** (`SetCostumeFromCostumeWindow`, `0x1404f9970`) `[code]`: the window is given the **player**
+(`world + 0x78`) with its weapon sheathed, and is then customized as the other's figure is: the race and sex if they are others,
+the value of every label, and the sliders. What the other window's model wears is not taken over. The client gives a slider's
+`CustomizationParameter.tbl` id where `SetBone`'s place is meant, so the sliders end up on others; so do Openstar's. It answers
+false without a window or a player.
 
 What the model wears in this window only `[code]`. All of it goes to the window's costume (`+0x878`): its `+0x50`
 takes a slot, an `ItemDisplay` and a dye word, its `+0x58` empties a slot.
@@ -179,7 +194,7 @@ The weapon takes the sheathed points while its side's bit is set in the costume'
 is equipped, and none if `+0xc4c` is set too. `SetSheathed(b)` (`FUN_1404f8ea0`) sets or clears both bits, through the
 costume's `+0xa8`; it sets them whatever `b` is for a Psyblade: `FUN_1404fffb0` gives the `item2TypeId` of the display in
 slot 20 (0x22d without one), and 0x2e is the Psyblade's. `SetCostume` sets or clears them the same way `[code]`. Openstar
-has no such exception. The four points are the weapon's `Item2Type`'s ([spell-animation.md](spell-animation.md) §4.2). The Holo-Wardrobe shows a weapon by itself on an invisible creature of its type (72588 to
+does so for a figure when it builds the model. The four points are the weapon's `Item2Type`'s ([spell-animation.md](spell-animation.md) §4.2). The Holo-Wardrobe shows a weapon by itself on an invisible creature of its type (72588 to
 72593, `PRP_Store_WeaponCameraAttachments_000_*.m3`) without sheathing it, and these models have a camera and only the
 points it can hang from: `CLAW_RT` 204 and `CLAW_LF` 203 for claws, `HAND_RT` 3 and `HAND_LF` 2 for pistols and shock
 paddles, and 3 for a sword, a Psyblade and a heavy gun `[table][lua]`.
@@ -256,8 +271,11 @@ camera: nearer along its view, that much of the way to the model's centre, up to
 
   So the figure in the Character window, whose script calls `SetSheathed(false)` until its button is pressed `[lua]`, holds
   its weapon ready (checked against the real client on 2026-12-29). Openstar has the same table (`preview.rs`, `weapon_stand`).
-- It plays at `Speed`, or at 0 unless `Animated` / `SetAnimated` (`+0x414`, `FUN_1404f8bb0`) `[code]`. **PROVISIONAL**: that a
-  model that is not animated is held at the sequence's first frame.
+- It plays at `Speed` (`+0x424`, 1), or at 0 unless `Animated` / `SetAnimated` (`+0x414`, `FUN_1404f8bb0`), and begins `Frame`
+  (`+0x41c`, 0) ms in: they are the parameters 2 and 3 of the instance's play
+  ([screen-model-stage.md](screen-model-stage.md) §2.2), with flag 2, so that it begins again though it plays already
+  (`FUN_1404ffdd0`). A model that is not animated so stands at `Frame`. `SetFrame(n)` (`0x1404f8c60`) and `SetSpeed(n)`
+  (`0x1404f8cb0`) set them and play it anew `[code]`. No stock form or script uses either.
 - How far it is turned is one angle in radians, `+0x8f0`. `FUN_1404f5aa0` turns the camera about the model's Y axis by as
   much the other way, so a larger angle turns the model's front to the viewer's right `[code]`.
 - `SetSpin(n)` (`FUN_1404f9000`) sets the angle to `n` whole degrees. It does not go on turning: the store's figures
@@ -292,14 +310,21 @@ So by the rules of `docs/CHARACTERS.md` ("Which of two worn parts shows") a grey
 
 ## 7. Not built
 
-The paint of most hoverboards: their displays name region crops (`skinColorMap`, `skinNormalMap`, `skinDyeMap` with
-`Hoverboard_*` regions) for the model's texture slots 11 and 12, which Openstar does not put together, so such a board is
-white `[table]`.
+The paint of most hoverboards in a costume window: their displays name region crops (`skinColorMap`, `skinNormalMap`,
+`skinDyeMap` with `Hoverboard_*` regions) for the model's texture slots 11 and 12. Openstar composes them for the board a figure
+rides (`build_board_atlas`) but not for one hung on a creature's model, as the Collectibles window does, so such a board is white
+there `[table]`.
 
-`SetOverlay`, `SetToolEquipped`, `SetVisualFromItem`, `SetGuildStandardPart`, `SetQuality`, `SetFrame`, `SetSpeed`, and of the
-character customisation ([character-customization.md](character-customization.md) §7) `GetBoneValue`, `ResetBone`,
-`GetCostForCustomizationSelection` and `GetCostForBoneChanges`. Calling one logs once and does nothing. Particle effects of the
-models are not drawn either.
+These log once and do nothing:
+
+- `SetToolEquipped(b)`.
+- `SetVisualFromItem(item)` (`0x1404f9ff0`): when the item's record names a spell (`+0x11c`, `Spell4`), the effects on the model
+  end and those of the spell's visual begin (window `+0x8b8`) `[code]`. Openstar draws no effects in costume windows.
+- `SetOverlay(strSprite)` (`0x1404f89d0`), the sprite `+0x828` of §1: `FUN_1404f68e0` and the shader that puts the three textures
+  together were not read.
+- `SetQuality(n)` (`0x1404f8c10`): sets `+0x420`, 1 at first, and makes the targets anew (`FUN_1404ffa00`, not read).
+
+No stock script or form uses the last three. Particle effects of the models are not drawn either.
 
 `SetCostumeToActor` (`0x1404f9500`) and `SetItemsByCreationId` (`0x1404f9ee0`) are built: the second adds the row's items
 without taking off what is worn, unlike the actor's (`FUN_14004adb0`) `[code]`.
@@ -308,7 +333,7 @@ without taking off what is worn, unlike the actor's (`FUN_14004adb0`) `[code]`.
 
 What the functions above call, by what is still open:
 
-- `FUN_1404ffa00` (the targets), and what `Quality` and `Frame` change.
+- `FUN_1404ffa00` (the targets), and what `Quality` changes.
 - What the costume's `+0x08` says, which stops the zoom when it is 1.
 - `FUN_1404f7e80` (`SetMask`) and `FUN_1404f68e0` (`SetOverlay`): how a name becomes a sprite.
 - `FUN_1401e6bf0` with what fills the costume's `+0xc50` to `+0xc5c`.

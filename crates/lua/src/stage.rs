@@ -259,8 +259,8 @@ pub trait StageHost {
     fn customizations(&self) -> Rc<Customizations>;
     /// The races and classes the account can create, for `SetBySliderCodes`.
     fn availability(&self) -> Rc<Availability>;
-    /// How far the face `figure` shows lets each of its bones be changed, by key bone id; empty when it has no model.
-    fn face_limits(&self, figure: &customization::Figure) -> Rc<FaceLimits>;
+    /// How far the model of the face `display` (`ItemDisplay`) lets each of its bones be changed; empty when it has none.
+    fn face_limits(&self, display: u32) -> Rc<FaceLimits>;
     /// The `ItemSlot` of an `ItemDisplay.tbl` row, by its item type.
     fn display_slot(&self, display: u32) -> Option<u32>;
     /// A `LocalizedText.tbl` text.
@@ -389,7 +389,7 @@ impl StageHost for EmptyHost {
     fn availability(&self) -> Rc<Availability> {
         Rc::default()
     }
-    fn face_limits(&self, _: &customization::Figure) -> Rc<FaceLimits> {
+    fn face_limits(&self, _: u32) -> Rc<FaceLimits> {
         Rc::default()
     }
     fn display_slot(&self, _: u32) -> Option<u32> {
@@ -1155,7 +1155,7 @@ pub(crate) mod tests {
         fn availability(&self) -> Rc<Availability> {
             Rc::clone(&self.available)
         }
-        fn face_limits(&self, _: &customization::Figure) -> Rc<FaceLimits> {
+        fn face_limits(&self, _: u32) -> Rc<FaceLimits> {
             Rc::default()
         }
         fn display_slot(&self, _: u32) -> Option<u32> {

@@ -4779,6 +4779,14 @@ impl Animator {
         Some(target)
     }
 
+    /// Have the sequence on top begin `from_ms` in and play at `speed`, backwards below 0, and then from its end when it is to
+    /// begin at 0 (`FUN_1402f80c0`).
+    fn begin_at(&mut self, from_ms: f32, speed: f32, now_ms: f32) {
+        let Some(Layer { clip, .. }) = self.layers.last_mut() else { return };
+        let from_ms = if speed < 0.0 && from_ms == 0.0 { clip.duration_ms } else { from_ms };
+        (clip.into_ms, clip.offset_ms, clip.speed) = (from_ms.clamp(0.0, clip.duration_ms), now_ms, speed);
+    }
+
     /// `a` as the legs play it.
     fn leg_clip(&self, a: &openstar_vfs::m3::Animation, now_ms: f32, loops: bool) -> Clip {
         let ground_speed = if self.legs_class.is_some() { a.ground_speed } else { 0.0 };
@@ -7196,6 +7204,22 @@ mod tests {
         let mut anim = animator();
         anim.play(&[RUN], 0.0, &HashMap::new(), Some(9999), None);
         assert_eq!(anim.current().id, RUN);
+    }
+
+    /// A costume window's sequence begins where and goes as fast as its script says.
+    #[test]
+    fn a_sequence_begins_at_a_frame_and_plays_at_a_speed() {
+        let mut anim = animator();
+        anim.play(&[RUN], 0.0, &HashMap::new(), None, Some(0.0));
+        let length = anim.current().duration_ms;
+        let mut within = |from, speed, after: f32| {
+            anim.begin_at(from, speed, 100.0);
+            anim.current().within(100.0 + after)
+        };
+        assert_eq!([within(250.0, 1.0, 0.0), within(250.0, 1.0, 100.0), within(250.0, 0.5, 100.0)], [250.0, 350.0, 300.0]);
+        // Backwards, and then from the end when it is to begin at 0; past the end is the end; at 0 it stays.
+        assert_eq!([within(250.0, -1.0, 100.0), within(0.0, -1.0, 100.0)], [150.0, length - 100.0]);
+        assert_eq!(within(250.0, 0.0, 5000.0), 250.0);
     }
 
     /// The figure with a run made for 8 m/s that has a foot down at its start and halfway, and a sprint like it.

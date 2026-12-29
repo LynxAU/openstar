@@ -6,8 +6,8 @@ use super::{Availability, BoneLimits, CodeError, CodeReport, Customizations, Fig
 
 /// `Race.tbl` 13, the Chua, who have one sex.
 const CHUA: u32 = 13;
-/// The labels of a face, whose change puts the sliders to 0 and is paid for in place of theirs (`FUN_1404ff150`).
-/// **PROVISIONAL**: the three ids at `0x140b0fb48` were not read; these are the stock addon's `ktFaceSliderIds`.
+/// The labels of a face (`0x140b0fb48`), whose change puts the sliders to 0 and is paid for in place of theirs
+/// (`FUN_1404ff150`).
 const FACE_LABELS: [u32; 3] = [1, 21, 22];
 /// `GameFormula.tbl` 1175 `dataint0`: what moved sliders cost together, in credits (`FUN_1404fd530`).
 pub const BONES_COST_FORMULA: u32 = 0x497;
@@ -21,6 +21,11 @@ fn differs(now: f32, was: f32) -> bool {
         now = i32::MIN.wrapping_sub(now);
     }
     now.wrapping_sub(was).wrapping_abs() > 0x54
+}
+
+/// What the sliders of `f` change of a face with these `limits`, as on the wire (`FUN_140030010`).
+fn on_the_wire(tables: &Customizations, f: &Figure, limits: impl Fn(u32) -> Option<BoneLimits>) -> Vec<f32> {
+    tables.wire_bones(f.race, f.sex, &tables.bone_changes(f.race, f.sex, &f.bones, limits))
 }
 
 /// What `GetAppearanceValues` says of a label.
@@ -69,6 +74,8 @@ pub struct Body {
     pub available: bool,
     /// The entitlement the race asks of the class, 0 for none.
     pub entitlement: u32,
+    /// The label that picks the race.
+    pub slider: u32,
     pub current: bool,
 }
 
@@ -77,13 +84,18 @@ pub struct Body {
 pub struct Change {
     figure: Figure,
     original: Figure,
+    /// The changes to the bones it had at first, as on the wire (`+0x1c70`).
+    original_bones: Vec<f32>,
     /// `Class.tbl` id (`+0x1c20`).
     class: u32,
 }
 
 impl Change {
-    pub fn new(figure: Figure, class: u32) -> Change {
-        Change { original: figure.clone(), figure, class }
+    /// What a figure of `class` is before anything is changed (`FUN_1404f69b0`), on a face with these `limits`.
+    pub fn new(
+        tables: &Customizations, figure: Figure, class: u32, limits: impl Fn(u32) -> Option<BoneLimits>,
+    ) -> Change {
+        Change { original: figure.clone(), original_bones: on_the_wire(tables, &figure, limits), figure, class }
     }
 
     pub fn figure(&self) -> &Figure {
@@ -100,66 +112,119 @@ impl Change {
         tables.race_slider(self.figure.race, self.figure.faction)
     }
 
-    /// `SetLook` (`FUN_14002ec40`): [`Figure::set_look`], and for a race slider another race (`FUN_14002eaf0`).
+    /// `SetLook` (`FUN_14002ec40`): [`Figure::set_look`], and for a race slider another race.
     pub fn set_look(&mut self, tables: &Customizations, available: &Availability, slider: u32, value: u32) -> bool {
         if tables.race_sliders.contains(&slider) {
-            return self.set_body(tables, available, value, self.figure.sex);
+            return self.set_race(tables, available, value);
         }
         self.figure.set_look(tables, slider, value)
     }
 
-    /// `SetRaceAndGender` (`FUN_1404fd050`): the figure becomes one of that race and sex with its first looks and
-    /// sliders, if the class can be of the race. Whether it did; it does nothing for what the figure is already.
-    pub fn set_body(&mut self, tables: &Customizations, available: &Availability, race: u32, sex: u32) -> bool {
-        let sex = if race == CHUA { 0 } else { sex };
+    /// The figure becomes one of `race` with its first looks and sliders, also when it is of the race already
+    /// (`FUN_14002eaf0`). False, and nothing, for a race the class cannot be of or the faction has no slider for.
+    fn set_race(&mut self, tables: &Customizations, available: &Availability, race: u32) -> bool {
         let faction = self.figure.faction;
-        if (race, sex) == (self.figure.race, self.figure.sex)
-            || !available.of(race, self.class).0
-            || tables.race_slider(race, faction).is_none()
-        {
+        if !available.of(race, self.class).0 || tables.race_slider(race, faction).is_none() {
             return false;
         }
+        // The Chua's one sex goes with them, whatever it is set to after.
+        let sex = if self.figure.race == CHUA { 0 } else { self.figure.sex };
         self.figure = Figure::new(tables, race, sex, faction);
         true
+    }
+
+    /// The figure becomes one of `sex` with its first looks and sliders (`FUN_14002ebd0`).
+    fn set_sex(&mut self, tables: &Customizations, sex: u32) -> bool {
+        if sex > 1 {
+            return false;
+        }
+        let race = self.figure.race;
+        self.figure = Figure::new(tables, race, if race == CHUA { 0 } else { sex }, self.figure.faction);
+        true
+    }
+
+    /// `SetRaceAndGender` (`FUN_1404fd050`): another race, then another sex. Whether both were taken; it does nothing for
+    /// what the figure is already.
+    pub fn set_body(&mut self, tables: &Customizations, available: &Availability, race: u32, sex: u32) -> bool {
+        let sex = if race == CHUA { 0 } else { sex };
+        (race, sex) != (self.figure.race, self.figure.sex)
+            && self.set_race(tables, available, race)
+            && self.set_sex(tables, sex)
+    }
+
+    /// `SetCostumeFromCostumeWindow` (`0x1404f9970`), on a window that was just given the player: take what `other` shows.
+    ///
+    /// The client gives a slider's `CustomizationParameter.tbl` id where its place belongs, so the sliders end up on others.
+    pub fn take(&mut self, tables: &Customizations, available: &Availability, other: &Figure) {
+        if (other.race, other.sex) != (self.figure.race, self.figure.sex) && self.set_race(tables, available, other.race) {
+            self.set_sex(tables, other.sex);
+        }
+        for (label, value) in other.chosen() {
+            self.figure.set_look(tables, label, value);
+        }
+        for &(id, value) in &other.bones {
+            self.figure.set_bone(id as usize, value);
+        }
     }
 
     pub fn set_bone(&mut self, slider: usize, value: f32) -> bool {
         self.figure.set_bone(slider, value)
     }
 
-    /// `SetBySliderCodes`: [`Figure::set_by_slider_codes`] for the figure's own class unless another is given.
+    /// `SetBySliderCodes` (`0x1404fb3d0`): [`Figure::set_by_slider_codes`] for the figure's own class.
     pub fn set_by_slider_codes(
-        &mut self, tables: &Customizations, code: &str, class: Option<u32>, available: &Availability,
+        &mut self, tables: &Customizations, code: &str, available: &Availability,
     ) -> Result<CodeReport, CodeError> {
-        self.figure.set_by_slider_codes(tables, code, class.or(Some(self.class)), available)
+        self.figure.set_by_slider_codes(tables, code, Some(self.class), available)
     }
 
     /// `ResetLook(sliderId)` (`FUN_1404fad60`): the label's first value back. A race slider brings the race, the sex and all
-    /// the looks back, not the sliders of another figure.
-    pub fn reset_look(&mut self, tables: &Customizations, slider: u32) -> bool {
+    /// the looks back and leaves the sliders at 0.
+    pub fn reset_look(&mut self, tables: &Customizations, available: &Availability, slider: u32) -> bool {
         if tables.race_sliders.contains(&slider) {
-            self.reset_looks(tables);
+            self.reset_body(tables, available);
+            self.take_first_looks(tables);
             return true;
         }
         let was = self.original.chosen.get(&slider).copied().unwrap_or(0);
         self.figure.set_look(tables, slider, was)
     }
 
-    /// `ResetAllLooks` (`FUN_1404faf40`): the race, the sex and every look back.
-    pub fn reset_looks(&mut self, tables: &Customizations) {
+    /// `ResetAllLooks` (`FUN_1404faf40`): the race and the sex, when they are others, and every look back.
+    pub fn reset_looks(&mut self, tables: &Customizations, available: &Availability) {
         if !self.same_body() {
-            let was = &self.original;
-            self.figure = Figure::new(tables, was.race, was.sex, was.faction);
+            self.reset_body(tables, available);
         }
+        self.take_first_looks(tables);
+    }
+
+    fn reset_body(&mut self, tables: &Customizations, available: &Availability) {
+        let (race, sex) = (self.original.race, self.original.sex);
+        self.set_race(tables, available, race);
+        self.set_sex(tables, sex);
+    }
+
+    /// `FUN_1404fee90`.
+    fn take_first_looks(&mut self, tables: &Customizations) {
         for (label, value) in self.original.chosen() {
             self.figure.set_look(tables, label, value);
         }
     }
 
+    /// `GetBoneValue(sliderId)` (`0x1404fa860`): 0 for a slider there is not.
+    pub fn bone(&self, slider: usize) -> f32 {
+        self.figure.bones.get(slider).map_or(0.0, |b| b.1)
+    }
+
+    /// `ResetBone(sliderId)` (`0x1404faa40`): a slider's first value back.
+    pub fn reset_bone(&mut self, slider: usize) -> bool {
+        self.original.bones.get(slider).is_some_and(|&(_, value)| self.figure.set_bone(slider, value))
+    }
+
     /// `ResetAllBones` (`FUN_1404fab20`): by the sliders' places, whatever the figure is now.
     pub fn reset_bones(&mut self) {
-        for (i, &(_, value)) in self.original.bones.iter().enumerate() {
-            self.figure.set_bone(i, value);
+        for i in 0..self.original.bones.len() {
+            self.reset_bone(i);
         }
     }
 
@@ -215,11 +280,8 @@ impl Change {
         let labels = self.changed_labels().map(|(label, value)| Cost::Label { label, cost: tables.cost(label, value) });
         let mut out: Vec<Cost> = labels.collect();
         if !self.has_other_face() {
-            let on_the_wire = |f: &Figure| {
-                tables.wire_bones(f.race, f.sex, &tables.bone_changes(f.race, f.sex, &f.bones, &limits))
-            };
-            let (now, was) = (on_the_wire(&self.figure), on_the_wire(&self.original));
-            if now.iter().zip(&was).any(|(&now, &was)| differs(now, was)) {
+            let now = on_the_wire(tables, &self.figure, limits);
+            if now.iter().zip(&self.original_bones).any(|(&now, &was)| differs(now, was)) {
                 out.push(Cost::Bones { cost: bones });
             }
         }
@@ -243,11 +305,13 @@ impl Change {
         let mut out = Vec::new();
         for race in 0..super::RACES {
             let (can, entitlement) = available.of(race, self.class);
-            if !can && entitlement == 0 || tables.race_slider(race, self.figure.faction).is_none() {
+            let Some(slider) = tables.race_slider(race, self.figure.faction).filter(|_| can || entitlement != 0) else {
                 continue;
-            }
+            };
             let sexes = if race == CHUA { 1 } else { 2 };
-            out.extend((0..sexes).map(|sex| Body { race, sex, available: can, entitlement, current: now == (race, sex) }));
+            out.extend((0..sexes).map(|sex| Body {
+                race, sex, available: can, entitlement, slider, current: now == (race, sex),
+            }));
         }
         out
     }
@@ -261,6 +325,7 @@ impl Change {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{available, tables};
+    use super::super::Part;
     use super::*;
 
     const EXILES: u32 = 167;
@@ -280,7 +345,7 @@ mod tests {
     #[test]
     fn changes_are_told_priced_and_taken_back() {
         let t = tables();
-        let mut c = Change::new(Figure::with_looks(&t, 1, 1, EXILES, [(2, 6)]), 3);
+        let mut c = Change::new(&t, Figure::with_looks(&t, 1, 1, EXILES, [(2, 6)]), 3, limits);
         let (none, can) = (Availability::default(), available(&t));
         assert!(!c.is_dirty() && c.costs(&t, limits, 150).is_empty());
         assert!(c.set_look(&t, &none, 2, 1));
@@ -296,7 +361,7 @@ mod tests {
         assert_eq!(c.costs(&t, |_| None, 150).len(), 1);
         let s = c.sliders(&t);
         assert_eq!((s[1].current, s[1].original, s[1].changed), (0.5, 0.0, true));
-        assert!(c.is_dirty() && c.reset_look(&t, 2) && c.is_dirty());
+        assert!(c.is_dirty() && c.reset_look(&t, &none, 2) && c.is_dirty());
         c.reset_bones();
         assert!(!c.is_dirty());
         // Another race or sex: a price of its own, and nothing itemized.
@@ -309,8 +374,8 @@ mod tests {
         assert_eq!(bodies.iter().map(|b| (b.race, b.sex, b.available, b.current)).collect::<Vec<_>>(),
             [(1, 0, true, true), (1, 1, true, false)]);
         assert!(c.has_other_body(&bodies));
-        assert!(c.reset_look(&t, 27));
-        assert_eq!(c, Change::new(Figure::with_looks(&t, 1, 1, EXILES, [(2, 6)]), 3));
+        assert!(c.reset_look(&t, &can, 27));
+        assert_eq!(c, Change::new(&t, Figure::with_looks(&t, 1, 1, EXILES, [(2, 6)]), 3, limits));
     }
 
     /// Another face has its sliders start at 0, and is paid for in their place.
@@ -319,7 +384,7 @@ mod tests {
         let t = tables();
         let mut first = Figure::new(&t, 1, 1, EXILES);
         first.set_bone(1, 0.25);
-        let mut c = Change::new(first, 3);
+        let mut c = Change::new(&t, first, 3, limits);
         assert_eq!(c.sliders(&t)[1].original, 0.25);
         assert!(c.set_look(&t, &Availability::default(), 2, 6) && c.set_look(&t, &Availability::default(), 22, 3));
         assert_eq!(c.sliders(&t)[1].original, 0.0);
@@ -331,11 +396,12 @@ mod tests {
     fn a_figure_is_found_again_from_what_shows() {
         let t = tables();
         let figure = Figure::with_looks(&t, 1, 1, EXILES, [(2, 6), (22, 3)]);
-        let shown = figure.visuals(&t);
-        let worn = |slot| shown.iter().find(|v| v.slot == slot).map_or(0, |v| v.display);
-        assert_eq!(Figure::from_displays(&t, 1, 1, EXILES, worn), figure);
-        // Displays that go with no looks leave the first ones.
-        assert_eq!(Figure::from_displays(&t, 1, 1, EXILES, |_| 9999), Figure::new(&t, 1, 1, EXILES));
+        let shown: Vec<u32> = figure.visuals(&t).iter().map(|v| v.display).collect();
+        assert_eq!(Figure::from_displays(&t, 1, 1, EXILES, &shown), figure);
+        // Displays that go with no looks leave the first ones, and so does another faction's face.
+        assert_eq!(Figure::from_displays(&t, 1, 1, EXILES, &[9999, 202]), Figure::new(&t, 1, 1, EXILES));
+        // The most of the rows decide: the skin's one for 1 against the hair's and the face's for 6.
+        assert_eq!(Figure::from_displays(&t, 1, 1, EXILES, &[100, 201, 302]).chosen()[0], (2, 6));
         // And the sliders from the bones' changes.
         let mut moved = figure.clone();
         moved.set_bone(1, 0.75);
@@ -346,5 +412,40 @@ mod tests {
         for (a, b) in back.iter().zip(moved.sliders()) {
             assert!(a.0 == b.0 && (a.1 - b.1).abs() < 1e-4, "{a:?} {b:?}");
         }
+    }
+
+    /// A slider comes back by its first part alone, towards the limit on the change's side.
+    #[test]
+    fn a_slider_is_read_back_by_the_side_of_its_change() {
+        let l = limits(0).unwrap();
+        let back = |part, change| l.slider(part, change);
+        assert!((back(Part::Scale(0), 0.2) - 0.5).abs() < 1e-6 && (back(Part::Scale(0), -0.2) + 0.5).abs() < 1e-6);
+        // This turn's lower limit is above none and its upper one below.
+        assert_eq!([back(Part::Rotation(1), 0.125), back(Part::Rotation(1), -0.25)], [-0.5, 0.5]);
+        assert_eq!([back(Part::Position(2), 0.25), back(Part::Position(2), 0.0)], [0.5, 0.0]);
+        let flat = BoneLimits { scale: [[1.0; 3]; 2], ..l };
+        assert_eq!([flat.slider(Part::Scale(0), 0.3), flat.slider(Part::Scale(0), -0.3)], [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_race_begins_anew_and_a_slider_goes_back_by_itself() {
+        let t = tables();
+        let can = available(&t);
+        let mut first = Figure::with_looks(&t, 1, 1, EXILES, [(2, 6)]);
+        first.set_bone(1, 0.25);
+        let mut c = Change::new(&t, first.clone(), 3, limits);
+        c.set_bone(1, 0.5);
+        assert_eq!([c.bone(1), c.bone(99)], [0.5, 0.0]);
+        assert!(c.reset_bone(1) && !c.reset_bone(99) && !c.is_dirty());
+        // By its slider the race it is already starts over too, and taking it back leaves the sliders at 0.
+        assert!(c.set_look(&t, &can, 27, 1));
+        assert_eq!(c.figure(), &Figure::new(&t, 1, 1, EXILES));
+        assert!(c.reset_look(&t, &can, 27));
+        assert_eq!((c.figure().chosen(), c.bone(1)), (first.chosen(), 0.0));
+        assert!(!c.set_look(&t, &can, 27, 9), "no such race");
+        // Another window's: its looks, and its sliders by their ids for their places (12, 13, 15 and 19 of four).
+        let mut other = Change::new(&t, Figure::new(&t, 1, 1, EXILES), 3, limits);
+        other.take(&t, &can, &first);
+        assert_eq!((other.figure().chosen(), other.bone(1)), (first.chosen(), 0.0));
     }
 }

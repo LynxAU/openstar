@@ -444,11 +444,10 @@ impl StageHost for StageModels {
         available
     }
 
-    fn face_limits(&self, figure: &customization::Figure) -> Rc<FaceLimits> {
-        let face = customized::face(&self.customizations(), figure);
+    fn face_limits(&self, display: u32) -> Rc<FaceLimits> {
         let mut faces = self.faces.borrow_mut();
-        let read = || Rc::new(customized::face_limits(&self.fs, face).unwrap_or_default());
-        Rc::clone(faces.entry(face).or_insert_with(read))
+        let read = || Rc::new(customized::face_limits(&self.fs, display).unwrap_or_default());
+        Rc::clone(faces.entry(display).or_insert_with(read))
     }
 
     fn display_slot(&self, display: u32) -> Option<u32> {

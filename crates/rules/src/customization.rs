@@ -84,28 +84,6 @@ impl LookRow {
     fn is_active(&self, chosen: &BTreeMap<u32, u32>) -> bool {
         self.conditions().all(|(label, value)| chosen.get(&label) == Some(&value))
     }
-
-    /// Whether it could still show with what `told` says of some labels.
-    fn fits(&self, told: &BTreeMap<u32, u32>) -> bool {
-        self.conditions().all(|(label, value)| told.get(&label).is_none_or(|&v| v == value))
-    }
-}
-
-/// Finds one row of each of `slots` that go together, and adds their conditions to `told`.
-fn agree(slots: &[Vec<&LookRow>], told: &mut BTreeMap<u32, u32>) -> bool {
-    let Some((rows, rest)) = slots.split_first() else { return true };
-    rows.iter().any(|row| {
-        if !row.fits(told) {
-            return false;
-        }
-        let before = told.clone();
-        told.extend(row.conditions());
-        let found = agree(rest, told);
-        if !found {
-            *told = before;
-        }
-        found
-    })
 }
 
 /// A `CharacterCustomizationLabel.tbl` row.
@@ -340,24 +318,18 @@ impl Customizations {
         self.bones.get(&(race, sex)).map(|s| s.wire.iter().map(of_part).collect()).unwrap_or_default()
     }
 
-    /// The sliders (parameter id, value) whose changes within `limits` are the `bones` of a character, for a costume window
-    /// given a unit. **PROVISIONAL**: the client's own way back (`FUN_1401e3710`) was not read; here each slider takes the
-    /// value that one of its parts asks for and that fits all of them best.
+    /// The sliders (parameter id, value) of a character whose `bones` came over the wire, on a face with these `limits`, for a
+    /// costume window given a unit (`FUN_1401e3710`): each by the first of its parts whose bone has limits.
     pub fn sliders_from_wire(
         &self, race: u32, sex: u32, bones: &[f32], limits: impl Fn(u32) -> Option<BoneLimits>,
     ) -> Vec<(u32, f32)> {
         let Some(of_figure) = self.bones.get(&(race, sex)) else { return Vec::new() };
         let changes = self.bone_changes_from_wire(race, sex, bones);
         let value = |parts: &[BonePart]| {
-            let moved = parts.iter().filter(|p| !p.inert).filter_map(|p| Some((p.part, limits(p.bone)?, changes.get(&p.bone)?.get(p.part))));
-            let moved: Vec<(Part, BoneLimits, f32)> = moved.collect();
-            let off = |v: f32| moved.iter().map(|(part, l, to)| (l.reach(*part, v) - to).abs()).sum::<f32>();
-            let asked = moved.iter().flat_map(|(part, l, to)| {
-                [-1.0, 1.0].map(|end| (end, to / l.reach(*part, end))).into_iter().filter(|(_, r)| r.is_finite() && *r > 0.0)
-            });
-            asked.map(|(end, r)| end * r).min_by(|a, b| off(*a).total_cmp(&off(*b))).unwrap_or(0.0)
+            let (part, limits) = parts.iter().find_map(|p| Some((p, limits(p.bone)?)))?;
+            Some(limits.slider(part.part, changes.get(&part.bone).map_or(0.0, |c| c.get(part.part))))
         };
-        of_figure.by_parameter.iter().map(|(&id, parts)| (id, value(parts))).collect()
+        of_figure.by_parameter.iter().map(|(&id, parts)| (id, value(parts).unwrap_or(0.0))).collect()
     }
 
     /// What a character's `bones` change, read back from the wire (costume `+0x138`, `FUN_1401e2b30`): nothing when
@@ -392,6 +364,18 @@ impl BoneLimits {
             Part::Rotation(i) => self.rotation[side][i] * value.abs(),
             Part::Position(i) => self.position[side][i] * value.abs(),
         }
+    }
+
+    /// The slider value that changes `part` by `change`, the way back (`FUN_1401e3710`): towards the lower limit when the
+    /// change is on its side of none, else towards the upper one, and 0 for a limit that is no change.
+    fn slider(&self, part: Part, change: f32) -> f32 {
+        let [low, high] = match part {
+            Part::Scale(i) => [0, 1].map(|side| self.scale[side][i] - 1.0),
+            Part::Rotation(i) => [0, 1].map(|side| self.rotation[side][i]),
+            Part::Position(i) => [0, 1].map(|side| self.position[side][i]),
+        };
+        let (limit, end) = if (low < 0.0) == (change < 0.0) { (low, -1.0) } else { (high, 1.0) };
+        if limit == 0.0 { 0.0 } else { change / limit * end }
     }
 }
 
@@ -582,39 +566,27 @@ impl Figure {
         out
     }
 
-    /// The figure that shows `worn` (the display in an `ItemSlot`, 0 for none), for a unit, of which the client is told the
-    /// displays and not the values. **PROVISIONAL**: `FUN_1400314d0`, the client's own way back, was not read. Here the
-    /// labels take the first values whose rows show all the displays together; where some fit no row, as many as fit
-    /// one after the other; and a label no display tells of has the first value that puts no other display on.
-    pub fn from_displays(
-        tables: &Customizations, race: u32, sex: u32, faction: u32, worn: impl Fn(u32) -> u32,
-    ) -> Figure {
+    /// The figure of a unit that shows `displays`, of which the client is told the displays and not the values
+    /// (`FUN_1400314d0`): every row with one of them, whose labels the figure all has, counts for its conditions' values, and
+    /// each label takes the value with the most, the smallest of several. A label none counts for keeps its first value. So a
+    /// display that several values share can come out as another of them.
+    pub fn from_displays(tables: &Customizations, race: u32, sex: u32, faction: u32, displays: &[u32]) -> Figure {
         let mut out = Figure::new(tables, race, sex, faction);
-        let mut slots: BTreeMap<u32, Vec<&LookRow>> = BTreeMap::new();
-        for row in tables.rows(race, sex, faction).into_iter().flatten() {
-            if row.display != 0 && row.display == worn(row.slot) {
-                slots.entry(row.slot).or_default().push(row);
-            }
-        }
-        let mut slots: Vec<Vec<&LookRow>> = slots.into_values().collect();
-        slots.sort_by_key(Vec::len);
-        let mut told = BTreeMap::new();
-        if !agree(&slots, &mut told) {
-            for rows in &slots {
-                if let Some(row) = rows.iter().find(|r| r.fits(&told)) {
-                    told.extend(row.conditions());
+        let mut votes: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
+        for display in displays {
+            for row in tables.rows.get(&(race, sex)).into_iter().flatten().filter(|r| r.display == *display) {
+                let named = || row.conditions.iter().filter(|c| c.0 != 0);
+                if named().all(|(label, _)| out.chosen.contains_key(label)) {
+                    for &(label, value) in named() {
+                        *votes.entry(label).or_default().entry(value).or_default() += 1;
+                    }
                 }
             }
         }
-        out.chosen.extend(told.iter().map(|(&label, &value)| (label, value)));
-        for (label, values) in tables.offered(race, sex, faction).into_iter().filter(|(l, _)| !told.contains_key(l)) {
-            let off = |value: u32| {
-                let mut with = out.clone();
-                with.chosen.insert(label, value);
-                with.visuals(tables).iter().filter(|v| v.display != worn(v.slot)).count()
-            };
-            if let Some(value) = values.into_iter().min_by_key(|&v| off(v)) {
-                out.chosen.insert(label, value);
+        for (label, values) in votes {
+            let most = values.values().copied().max();
+            if let Some((&value, _)) = values.iter().find(|(_, &n)| Some(n) == most) {
+                out.set_look(tables, label, value);
             }
         }
         out

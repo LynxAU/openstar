@@ -4846,7 +4846,7 @@ mod tests {
             "t.lua",
             br#"
             local w = Apollo.LoadForm("UI/Test/Test.xml", "Main", nil, {})
-            assert(w:SetFrame('') == nil)                  -- CostumeWindow
+            assert(w:SetQuality('') == nil)                -- CostumeWindow
             assert(not pcall(function() w:NoSuchMethod() end))
             local Window = require "Window"
             assert(Window.is(w) and not Window.is({}) and not Window.is(w:FindChild('Ok')))

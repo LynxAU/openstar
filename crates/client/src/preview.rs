@@ -48,10 +48,17 @@ fn place(pieces: &mut [Piece], sheathed: bool) {
     }
 }
 
-/// The races a character can be of (`CharacterCustomizationSelection.tbl`, labels 26 and 27).
-const PLAYER_RACES: [u8; 7] = [1, 3, 4, 5, 12, 13, 16];
+/// Past the last race of the client's arrays.
+const RACES: u8 = 0x11;
+/// `Item2Type` 46, the Psyblade.
+const PSYBLADE: u32 = 0x2e;
 
-/// How a player's figure stands with a weapon of `item2_type` drawn (`FUN_1404ffdd0`), for the `Paperdoll` camera.
+/// Whether a figure's weapon hangs sheathed: a Psyblade always does, whatever it is told (`FUN_1404f69b0`, `FUN_1404f8ea0`).
+fn is_sheathed(weapon: u32, sheathed: bool) -> bool {
+    sheathed || weapon == PSYBLADE
+}
+
+/// How a figure of a race stands with a weapon of `item2_type` drawn (`FUN_1404ffdd0`), for the `Paperdoll` camera.
 fn weapon_stand(item2_type: u32) -> Option<u16> {
     Some(match item2_type {
         45 => 452,   // Pistols_Stand
@@ -91,12 +98,13 @@ fn assemble(fs: &Arc<FileSystem>, look: &Look, sheathed: bool) -> Option<Preview
     match look {
         Look::Figure(appearance) => {
             let mut costume = costume::assemble_appearance(fs, appearance)?;
+            let weapon = appearance.visuals.iter().find(|v| v.slot == costume::WEAPON_PRIMARY);
+            let weapon = weapon.map_or(0, |v| costume::display_type(fs, v.display));
+            let sheathed = is_sheathed(weapon, sheathed);
             place(&mut costume.pieces, sheathed);
             let models = std::iter::once(&costume.body).chain(costume.pieces.iter().map(|p| &p.model));
             let textures = DecodedTextures::decode_all(Arc::clone(fs), models);
-            let weapon = appearance.visuals.iter().find(|v| v.slot == costume::WEAPON_PRIMARY);
-            let drawn = weapon.filter(|_| !sheathed && PLAYER_RACES.contains(&appearance.race));
-            let stand = drawn.and_then(|v| weapon_stand(costume::display_type(fs, v.display)));
+            let stand = weapon_stand(weapon).filter(|_| !sheathed && appearance.race < RACES);
             Some(PreviewModel::Figure(Box::new(costume), textures, stand))
         }
         Look::Banner(visuals) => {
@@ -240,6 +248,7 @@ mod tests {
     fn a_weapon_has_its_stand() {
         // A sword, resonators and what a figure does not hold.
         assert_eq!([51, 79, 0x31].map(weapon_stand), [Some(94), Some(1322), None]);
+        assert_eq!([(51, false), (51, true), (PSYBLADE, false)].map(|(w, s)| is_sheathed(w, s)), [false, true, true]);
         let mut data = openstar_lua::openstar_ui::CostumeData::default();
         data.show(CostumeSource::GuildStandard);
         assert_eq!(figure(&data.look), Some(Look::Banner(Vec::new())));

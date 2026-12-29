@@ -2,18 +2,19 @@
 //! window shows, what it wears, and how it is looked at. The client renders it and answers a model with the window's
 //! `ModelLoaded` event ([`openstar_ui::WindowTree::model_loaded`]). Written up in `spec/rules/costume-window.md`.
 //!
-//! The bodies of `SetCostumeFromCostumeWindow`, `IsSheathed`, `StopTalkSequence` and `SetFallbackCamera` are not
+//! The bodies of `IsSheathed`, `StopTalkSequence` and `SetFallbackCamera` are not
 //! read: **PROVISIONAL**, what they do comes from their names and from how the stock addons call them.
 //!
-//! The character customization's natives are in [`crate::customize`]. Not built (logged no-ops): `SetOverlay`,
-//! `SetFrame`, `SetSpeed`, `SetQuality`, `SetToolEquipped`, `SetGuildStandardPart` and `SetVisualFromItem`.
+//! The character customization's natives are in [`crate::customize`]. Not built (logged no-ops): `SetToolEquipped`;
+//! `SetVisualFromItem`, which plays the effects of a spell on the model, as no costume window draws effects; and `SetOverlay`
+//! and `SetQuality`, whose use was not read (`spec/rules/costume-window.md` §7).
 
 use std::rc::Rc;
 
 use mlua::{Lua, UserDataMethods, Value, Variadic};
 use openstar_ui::{CostumeData, CostumeFace, CostumeItem, CostumeSource, Spin, WindowId};
 
-use crate::costume::to_integer;
+use crate::costume::{to_integer, DYED};
 use crate::item::{instance_of, with_def};
 use crate::stage::{actor_arg, Dress, Figure, Stage};
 use crate::unit::{units, LuaUnit};
@@ -79,6 +80,16 @@ pub fn dress_window(lua: &Lua, window: &Value, figure: &Figure) -> mlua::Result<
     }
 }
 
+/// A layer of a guild standard as the banner wears it: the part's `itemDisplayIdStandard` in the slot of its item type, dyed as
+/// its three `DyeColorRamp` ids say, dyed also by none (`FUN_14057aa00`). `None` for one without a part.
+fn layer(lua: &Lua, l: &openstar_wire::GuildStandardPartGroup) -> Option<(u16, CostumeItem)> {
+    let u = units(lua)?;
+    let display = u.guilds().tables().standard_part_rows.iter().find(|r| r.id == u32::from(l.part_id))?.display;
+    let slot = crate::customize::host(lua)?.display_slot(display)?;
+    let dye = DYED | u.costume_tables.pack([l.dye_ramp_1, l.dye_ramp_2, l.dye_ramp_3].map(u32::from));
+    Some((slot as u16, CostumeItem { display, color_set: 0, dye }))
+}
+
 /// The most items `SetItemDye` takes in a table.
 const DYE_ITEMS: usize = 6;
 
@@ -122,22 +133,13 @@ pub(crate) fn add_costume_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             }
         })
     });
-    // 0x1404f9580: the banner's model with each layer's `itemDisplayIdStandard` in the slot of its item type (`FUN_1404f75d0`),
-    // dyed as the layer's three `DyeColorRamp` ids say, seen by the `Paperdoll` camera. What is no standard is a bare
-    // banner. PROVISIONAL: `FUN_14057aa00`, which makes the dye word, was not read; no layer of the tables has a dye map.
+    // 0x1404f9580: the banner's model with each layer in its slot, seen by the `Paperdoll` camera. What is no standard is a
+    // bare banner.
     m.add_method("SetCostumeToGuildStandard", |lua, this, args: Args| {
-        let host = crate::customize::host(lua);
         let layers = match (args.first(), units(lua)) {
             (Some(Value::Table(t)), Some(u)) => {
-                let guilds = u.guilds();
-                let s = crate::guild::standard(t, &guilds.tables().standard_parts)?;
-                let layer = |l: openstar_wire::GuildStandardPartGroup| {
-                    let part = guilds.tables().standard_part_rows.iter().find(|r| r.id == u32::from(l.part_id))?;
-                    let slot = host.as_ref()?.display_slot(part.display)?;
-                    let dye = u.costume_tables.pack([l.dye_ramp_1, l.dye_ramp_2, l.dye_ramp_3].map(u32::from));
-                    Some((slot as u16, CostumeItem { display: part.display, color_set: 0, dye }))
-                };
-                [s.background_icon, s.foreground_icon, s.scan_lines].into_iter().filter_map(layer).collect()
+                let s = crate::guild::standard(t, &u.guilds().tables().standard_parts)?;
+                [s.background_icon, s.foreground_icon, s.scan_lines].iter().filter_map(|l| layer(lua, l)).collect()
             }
             _ => Vec::new(),
         };
@@ -149,16 +151,30 @@ pub(crate) fn add_costume_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             c.set_camera("Paperdoll");
         })
     });
-    // 0x1404f9970: true when the other window has a model to copy.
+    // 0x1404f9ca0: one layer (`{ idPart, idColor1, idColor2, idColor3 }`), on whatever model there is.
+    m.add_method("SetGuildStandardPart", |lua, this, args: Args| {
+        let (Some(Value::Table(t)), Some(u)) = (args.first(), units(lua)) else { return Ok(()) };
+        let part = crate::guild::standard_part(Some(t), &u.guilds().tables().standard_parts)?;
+        let Some((slot, item)) = layer(lua, &part) else { return Ok(()) };
+        with(lua, this.0, |c| if c.look.source != CostumeSource::None { c.set_item(slot, Some(item)) })
+    });
+    // 0x1404f9970: the player with its weapon sheathed, customized as the other window's figure is; what that one wears is
+    // not taken over. False without a window or a player.
     m.add_method("SetCostumeFromCostumeWindow", |lua, this, args: Args| {
-        let Some(other) = args.first().and_then(wnd_arg) else { return Ok(false) };
-        let from = read(lua, other, |w| w.costume.clone())?.flatten().filter(|c| c.look.source != CostumeSource::None);
-        let Some(from) = from else { return Ok(false) };
+        let other = match args.first().and_then(wnd_arg) {
+            Some(id) if read(lua, id, |w| w.costume.is_some())? == Some(true) => id,
+            _ => return Ok(false),
+        };
+        let Some(player) = units(lua).and_then(|u| u.player()) else { return Ok(false) };
+        // Read before, as a window can be given what it shows itself.
+        let figure = crate::customize::figure(lua, other)?;
         with(lua, this.0, |c| {
-            c.show(from.look.source);
-            (c.look, c.sequence, c.sheathed) = (from.look, from.sequence, from.sheathed);
+            c.show(CostumeSource::Unit(player));
+            c.sheathed = true;
         })?;
-        crate::customize::copy(lua, other, this.0)?;
+        if let Some(figure) = figure {
+            crate::customize::take(lua, this.0, &figure)?;
+        }
         Ok(true)
     });
     // 0x1404fa0b0, 0x1404fa280 (an item or a table of them and three `DyeColorRamp` ids; a channel whose id has no
@@ -212,6 +228,15 @@ pub(crate) fn add_costume_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     m.add_method("SetModelSequence", |lua, this, args: Args| {
         let sequence = u16::try_from(int(lua, &args, 0)).ok().filter(|&s| s != 0);
         with(lua, this.0, |c| c.sequence = sequence)
+    });
+    // 0x1404f8c60, 0x1404f8cb0.
+    m.add_method("SetFrame", |lua, this, args: Args| {
+        let frame = int(lua, &args, 0) as i32;
+        with(lua, this.0, |c| c.play_from(frame, c.speed))
+    });
+    m.add_method("SetSpeed", |lua, this, args: Args| {
+        let speed = number(lua, &args, 0);
+        with(lua, this.0, |c| c.play_from(c.frame, speed))
     });
     // 0x1404f8d90, 0x1404f8dc0: the communicator's portraits while their unit talks (`CommDisplay.lua`).
     m.add_method("PlayTalkSequence", |lua, this, _: Args| with(lua, this.0, CostumeData::talk));

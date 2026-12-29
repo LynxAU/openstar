@@ -21,10 +21,10 @@ const STAND: [u16; 2] = [1543, 150];
 const PAPERDOLL: u16 = 5;
 
 /// What a model plays in a window: the sequence a script chose, else through the paper doll's camera the one its `weapon`
-/// has it stand in, and what stands in for one it lacks (`FUN_1404ffdd0`).
-fn sequences(data: &CostumeData, weapon: Option<u16>) -> Vec<u16> {
+/// has it stand in, else [`STAND`]; and 150 for one it lacks (`FUN_1404ffdd0`).
+fn sequences(data: &CostumeData, weapon: Option<u16>) -> [u16; 2] {
     let ready = weapon.filter(|_| data.camera == PAPERDOLL);
-    data.sequence.or(ready).into_iter().chain(STAND).collect()
+    [data.sequence.or(ready).unwrap_or(STAND[0]), STAND[1]]
 }
 /// The vertical field of view a model with none of the cameras is looked at with: the portrait cameras' own (20°).
 const FRAME_FOV: f32 = 0.349;
@@ -64,6 +64,8 @@ struct Preview {
     target: Option<Target>,
     /// The scene time a model that is not animated is held at: when it began its sequence.
     still_ms: f32,
+    /// The [`CostumeData::plays`] its sequence was begun for.
+    plays: Option<u32>,
     /// This frame's camera and how the model is turned; `None` when it is not drawn.
     shot: Option<(CameraPose, Mat4)>,
     /// The first of its item matrices in set 3.
@@ -199,8 +201,10 @@ impl Preview {
             Some(anim) => {
                 let before = anim.current().id;
                 anim.play(&sequences(data, self.weapon_stand), now_ms, &HashMap::new(), None, if data.animated { None } else { Some(0.0) });
-                if anim.current().id != before {
+                if anim.current().id != before || self.plays != Some(data.plays) {
+                    self.plays = Some(data.plays);
                     self.still_ms = now_ms;
+                    anim.begin_at(data.frame as f32, data.speed, now_ms);
                 }
                 let at = if data.animated { now_ms } else { self.still_ms };
                 anim.advance(at);
@@ -298,6 +302,7 @@ impl Scene {
             bounds: (centre, half.length()),
             target,
             still_ms: now_ms,
+            plays: None,
             shot: None,
             item: 0,
             drawn: self.previews.frame,
@@ -608,14 +613,25 @@ mod tests {
         }
     }
 
+    /// What every costume window plays that no script gave a sequence: 1543, `Camera_Stand`, and 150 for a model without it. A
+    /// change of this is seen in every portrait and preview.
+    #[test]
+    fn every_model_stands_for_the_camera() {
+        for camera in [PORTRAIT, 2, 4, PAPERDOLL, 48] {
+            let mut data = CostumeData::default();
+            data.camera = camera;
+            assert_eq!(sequences(&data, None), [1543, 150]);
+        }
+    }
+
     #[test]
     fn a_weapon_is_held_ready_for_the_paper_doll_alone() {
         let mut data = CostumeData::default();
         data.camera = PAPERDOLL;
         assert_eq!(sequences(&data, None), [1543, 150]);
-        assert_eq!(sequences(&data, Some(94)), [94, 1543, 150]);
+        assert_eq!(sequences(&data, Some(94)), [94, 150]);
         data.sequence = Some(5612);
-        assert_eq!(sequences(&data, Some(94)), [5612, 1543, 150]);
+        assert_eq!(sequences(&data, Some(94)), [5612, 150]);
         (data.sequence, data.camera) = (None, PORTRAIT);
         assert_eq!(sequences(&data, Some(94)), [1543, 150]);
     }
