@@ -230,7 +230,7 @@ const PRICE_COUNTS: [i64; 3] = [1, 10, 50];
 /// One side's prices in an exchange's stats: `{ { monPrice, nCount }, ... }` for each of [`PRICE_COUNTS`], out of the
 /// message's three raw `u64`s.
 pub(crate) fn price_table(raw: &[u8; 24]) -> EventArg {
-    let prices = raw.chunks_exact(8).map(|b| b.try_into().map_or(0, i64::from_le_bytes));
+    let prices = raw.as_chunks::<8>().0.iter().map(|b| i64::from_le_bytes(*b));
     let row = |(price, count)| {
         EventArg::Table(vec![("monPrice", EventArg::Money(Money::credits(price))), ("nCount", EventArg::Int(count))])
     };

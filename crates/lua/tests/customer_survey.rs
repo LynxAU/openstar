@@ -128,10 +128,11 @@ fn a_survey_is_read_answered_and_sent() {
     assert_eq!(eval(&rt, "return L.GetPending(1):GetComment(), L.GetPending(1):GetResults(1)"),
         r#"MultiValue([String(""), Integer(0)])"#);
 
+    // Whether it is still pending is not asked.
     assert_eq!(eval(&rt, "return Q:SendResult(), Q:SendResult(), L.GetPendingCount()"),
-        "MultiValue([Boolean(true), Boolean(false), Integer(3)])");
+        "MultiValue([Boolean(true), Boolean(true), Integer(3)])");
     match units.drain_requests().as_slice() {
-        [ClientRequest::CustomerSurveySendResult(m)] => {
+        [ClientRequest::CustomerSurveySendResult(m), ClientRequest::CustomerSurveySendResult(_)] => {
             assert_eq!((m.survey_type, m.survey_id, m.ratings), (1, 3000, [4, 5, 0, 2]));
             assert_eq!(m.comment.to_string_lossy(), "Nice");
         }

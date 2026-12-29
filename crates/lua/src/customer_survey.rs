@@ -113,13 +113,10 @@ impl Units {
         at.map(|at| pending.remove(at)).is_some()
     }
 
-    /// `FUN_1404b41c0` (`spec/protocol/0x033F-CustomerSurveySendResult.md`): sends a survey's answers and takes it out of
-    /// the queue. **PROVISIONAL**: a survey that is not queued sends nothing and is the failure `SendResult` answers
-    /// false for; an answer is cut to its byte.
+    /// `FUN_1404b41c0` (`spec/protocol/0x033F-CustomerSurveySendResult.md`): sends a survey's answers, each cut to
+    /// its byte, and takes it out of the queue if it is there. It never fails, so `SendResult` is true for any survey.
     fn send_survey(&self, survey: &LuaCustomerSurvey) -> bool {
-        if !self.drop_survey(survey.entry) {
-            return false;
-        }
+        self.drop_survey(survey.entry);
         self.push_request(ClientRequest::CustomerSurveySendResult(CustomerSurveySendResult {
             survey_type: survey.entry.survey_id as u16,
             survey_id: survey.entry.object_id,
@@ -218,7 +215,7 @@ fn set_results(lua: &Lua, args: &MultiValue) -> mlua::Result<()> {
         _ => {
             if let Some(n) = index(lua, args).filter(|&n| n <= ANSWERS) {
                 let value = args.get(2).map_or(0, number);
-                with_survey(args.get(0), |s| {
+                with_survey(args.front(), |s| {
                     let mut results = s.results.get();
                     results[n - 1] = value;
                     s.results.set(results);
@@ -227,7 +224,7 @@ fn set_results(lua: &Lua, args: &MultiValue) -> mlua::Result<()> {
             return Ok(());
         }
     }
-    with_survey(args.get(0), |s| {
+    with_survey(args.front(), |s| {
         let mut results = s.results.get();
         results.iter_mut().zip(values).for_each(|(slot, value)| *slot = value);
         s.results.set(results);
@@ -276,14 +273,14 @@ const METHODS: &[(&str, Method)] = &[
         }
     }),
     ("GetResults", |lua, args| {
-        let Some(results) = with_survey(args.get(0), |s| s.results.get()) else { return Ok(MultiValue::new()) };
+        let Some(results) = with_survey(args.front(), |s| s.results.get()) else { return Ok(MultiValue::new()) };
         match index(lua, &args) {
             None => one(lua, Some(lua.create_sequence_from(results)?)),
             Some(n) => one(lua, results.get(n - 1).copied()),
         }
     }),
     ("GetComment", |lua, args| {
-        let comment = with_survey(args.get(0), |s| s.comment.borrow().clone());
+        let comment = with_survey(args.front(), |s| s.comment.borrow().clone());
         one(lua, comment.map(|c| lua.create_string(c)).transpose()?)
     }),
     ("SetResults", |lua, args| set_results(lua, &args).map(|()| MultiValue::new())),
@@ -293,11 +290,11 @@ const METHODS: &[(&str, Method)] = &[
         bytes.truncate(COMMENT_BYTES);
         // It is read back as a C string.
         bytes.truncate(bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len()));
-        with_survey(args.get(0), |s| s.comment.replace(bytes));
+        with_survey(args.front(), |s| s.comment.replace(bytes));
         Ok(MultiValue::new())
     }),
     ("SendResult", |lua, args| {
-        let sent = units(lua).and_then(|u| with_survey(args.get(0), |s| u.send_survey(s)));
+        let sent = units(lua).and_then(|u| with_survey(args.front(), |s| u.send_survey(s)));
         one(lua, Some(sent.unwrap_or(false)))
     }),
     // True for any survey, queued or not.
