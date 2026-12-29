@@ -52,7 +52,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `buff`: the units' buffs from the casts' target nodes, `Unit:GetBuffs`, the `Game.Spell` class and its tooltip getters.
 - `buff_window`: The `BuffContainerWindow` class: an icon window for each buff of its unit that it asks for (`openstar_ui::buff`), their tooltips, and 0x0802 on a right click.
 - `unit_presence`: `UnitCreated` / `UnitDestroyed` as units register, leave, go into and out of stealth (0x08F5) or are targeted in it, and for the units known when the UI reloads.
-- `world_window`: the `WorldFixedWindow`s that hang from units (nameplates): `SetUnit`, `IsOnScreen`, and their placing each frame through the host's `WorldView`.
+- `world_window`: the `WorldFixedWindow`s that hang from units (nameplates): `SetUnit`, `IsOnScreen`, and their placing each frame through the host's `WorldView`; `GameLib.WorldLocToScreenPoint` and `GetUnitScreenPosition` by its camera.
 - `forced_move`: which effects of a cast (`Spell4Effects` types 3 and 142) move the player, by whom and after what delay (`Units::forced_moves`, `Units::vector_slides`). The host moves them.
 - `dash`: the player's evade dash and knockdown break: the client's checks, 0x00DE / 0x015C and `DashCastSuccess` / `DashCastFail`.
 - `ui_event`, `combat_log`: the Apollo events those messages raise (`CombatLog*`, `DamageOrHealingDone`, `SpellCastFailed`, buff and CC events).
@@ -107,13 +107,14 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `dialog`: The `DialogSys` library over the NPC and communicator dialog, its quest accept, retry and complete requests, which 0x0358 DialogEnd ends.
 - `disposition`: `Unit:GetDispositionTo` from threat, groups and factions and `Unit:IsPvpFlagged`.
 - `duel`: The local player's duel, its events and requests.
-- `dye`: `GameLib.GetKnownDyes` over the type-1 generic unlocks and `GetDyeCost`.
+- `dye`: `GameLib.GetKnownDyes` over the type-1 generic unlocks, `GetUnknownDyes` (empty: no store link resolves) and `GetDyeCost`.
 - `entitlement`: The account's and the character's entitlements from 0x0968 / 0x0973 / 0x0918 and `AccountItemLib.GetEntitlementCount`.
 - `friendship`: The character friends, ignores, rivals and friend invites from 0x03BE / 0x03B5 / 0x03C3 / 0x03CB / 0x03CA / 0x03BA / 0x03BB, `FriendshipLib.GetList` / `GetById` / `GetInviteList` / `GetInviteById` / `IsLoaded` / `IsLocked`, the account friends and invites from 0x03A3 / 0x03B0 / 0x039F / 0x03A0 with `GetAccountById` / `GetAccountInviteById`, the `AddByName` / `Remove` / `RespondToInvite` requests, and the note, type, lock, account-invite, display-name, private-note and residence setters. Who the entries are comes from `name_lookup`; 0x03C0 / 0x03C4 / 0x03C6 / 0x03C9 and the updates of one account friend (0x0399 to 0x03B2) fire their events.
+- `friend_suggestion`: The suggested friends (`world + 0x6aa8`) from the group's members the player parts with, `FriendshipSuggestedAdd` / `Update` / `Remove`.
 - `name_lookup`: Who a character is (0x0597 / 0x0599) and what a realm is called (0x059C / 0x059D), for the friend lists and `PlayerRealmName`; what is asked for while the world loads waits for 0x0061.
 - `galactic_archive`: The Galactic Archive's articles from 0x0104 / 0x0102, `GalacticArchiveArticle.GetArticles` and the article and entry objects.
 - `game_command`: The game commands of `GameLib.GetGameCommand`.
-- `game_exit`: The exit manager's logout countdown from 0x0092 and its end, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp` and `ExitNow` with 0x00BF / 0x00C0.
+- `game_exit`: The exit manager's logout countdown from 0x0092 and its end, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp`, `ExitGame` and `ExitNow` with 0x00BF / 0x00C0.
 - `gc_bar`: The world's 36 built-in shortcuts (`GCBar`) an `ActionBarButton` can show.
 - `generic_error`: The `GenericError` event of 0x0106, 0x0110 and 0x056A and of the client's own refusals, with the two code-to-text tables (`Units::generic_error`, `Units::item_error`).
 - `generic_unlock`: The generic unlocks from 0x0981..0x0985, `GameLib.GetUnlocksForType` and `GameLib.ConfirmPartialUnlock` with its 0x0400 request.
@@ -133,7 +134,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `level_up`: The level-up unlocks, `GameLib.GetLevelUpUnlock`, `GameLib.GetPendingLevelUpUnlocks`, the class abilities of `SpellLevel.tbl` among them, and the viewed set.
 - `live_event`: `LiveEvent.tbl`, the live events running for the active public events of 0x0700, `LiveEventsLib.GetBonusLiveEventList` with `BonusEventsChanged`, and the `Game.LiveEvent` object.
 - `loot`: The loot drops, roll set and master-loot map from 0x07F2 / 0x08A2 / 0x08A3, `GameLib.GetLootRolls`, `GameLib.CanVacuum`, `GameLib.IsNeedRollAllowed`, `GameLib.GetMasterLoot`, the roll choices of `RollOnLoot` / `PassOnLoot`, `AssignMasterLoot`'s 0x00B5, the loot units (their fountain, `burst_loot`, and their end), walking over them (0x014F) and the vacuum (`CanVacuum`, 0x01AD), the roll, loot-taken and bind-check events, and `ChannelUpdate_Loot`.
-- `macros`: The player's macros, `MacrosLib.GetMacrosList` / `GetMacro`, `CreateMacro`, `SetMacroData`, `DeleteMacro`, `DoMacro` through the chat commands and `GetMacroIconList` over the `IconSprites` skill folders.
+- `macros`: The player's macros, `MacrosLib.GetMacrosList` / `GetMacro`, `CreateMacro`, `SetMacroData`, `DeleteMacro`, `DoMacro` through the chat commands `SaveMacros` to `LocalMacros.xml`, and `GetMacroIconList` over the `IconSprites` skill folders.
 - `mail`: The mail inbox from 0x05A3 / 0x05A7, `MailSystemLib.GetInbox` / `IsThereUnreadMail`, its mark-read, take-all and delete requests (0x0122 / 0x0125 / 0x011E), `GetItemFromInventoryId` and the `Game.MailSystem` object.
 - `map_zone`: The map zone under the player, `GameLib.GetCurrentZoneMap`, `GameLib.GetZoneMap`, `GameLib.IsTutorialZone`, `GameLib.IsInLocation` and the zones' explored hexes from 0x01B4 with `GameLib.GetZoneExplorationPercent`.
 - `marketplace`: `MarketplaceLib`'s commodity and auctionable browse trees and searches, its auction and order limits, the auction deposit, `GetItemProperties`, and its 0x03ED / 0x03EC / 0x03E6 / 0x07DC requests.
@@ -166,7 +167,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `shortcut`: The mount and potion shortcuts.
 - `soldier_event`: The Soldier holdouts' statuses from 0x067B / 0x0679 / 0x067C / 0x0678 / 0x067A / 0x0680 / 0x0681, the active set behind a holdout mission's state and the `Game.SoldierEvent` object.
 - `sound`: The `Sound` library's play requests, which the window client plays (`crates/client/src/sound.rs`).
-- `speech`: What units say (0x0753, 0x075C) with the speech bubbles' events and times, the story panels (0x075A, 0x075B, 0x0759), the countdown (0x0100) and `PrereqFailureMessage` (0x0642).
+- `speech`: What units say (0x0753, 0x075C) with the speech bubbles' times (not drawn yet, so no events), the story panels (0x075A, 0x075B, 0x0759), the countdown (0x0100) and `PrereqFailureMessage` (0x0642).
 - `spell_lib`: The `Spell` library and its enums.
 - `spell_threshold`: The player's tap, hold and charge-and-release spell stages, their events and `GameLib.GetSpellThresholdTimePrcntDone`.
 - `storefront`: The store-link check, the catalog's header and ready flag from 0x0987..0x098A and the (empty) store banners in `StorefrontLib`.
@@ -181,7 +182,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `tutorial`: raising a tutorial (0x0179, `Event_ShowTutorial` and the client's own for quests and calls), `ShowTutorial`, the viewed and pending sets and `Tutorials.xml` (`spec/rules/tutorials.md`); `TutorialLayout.tbl`, `GameLib.GetTutorialLayouts`, `GameLib.GetPendingTutorials`, the tutorials of `Tutorial.tbl` / `TutorialPage.tbl` with `GameLib.GetAllTutorials` / `GetTutorial`, the tutorial visibility flags, the tutorial sound and `TutorialAnchor.tbl` with `GameLib.GetTutorialAnchorInfo`.
 - `unit_identity`: A unit's name, race, class and sex.
 - `unit_lib`: The `Unit` library and its enums.
-- `unit_property`: `Unit:GetUnitProperty` over `UnitProperty2.tbl`.
+- `unit_property`: `Unit:GetUnitProperty` and `GameLib.GetPlayerBuffWindowProperties` over `UnitProperty2.tbl`.
 - `unit_tooltip`: The `Unit` methods the unit tooltip reads, with the instance portals' and harvestables' rows.
 - `user_text`: the text types' rules behind `GameLib.GetTextTypeMaxLength`, `GameLib.IsTextValid`, their PreGame twins and the character name checks.
 - `vehicle`: Riders, vehicle seats, `GameLib.GetPlayerTaxiUnit` / `GetPlayerMountUnit` / `GetPlayerVehicleUnit` / `GetPlayerGenericVehicleUnit`, `Unit:IsMounted`, `Unit:IsInVehicle`, `GameLib.Disembark` / `CanDisembarkVehicle` (0x01AF), and the use of a thing held back until the player is off its mount.
