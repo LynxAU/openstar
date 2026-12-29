@@ -576,10 +576,10 @@ impl Scene {
         static LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let window = self.updated_ms as u64 / 5000;
         if crate::frame_profile::enabled() && LOGGED.swap(window, std::sync::atomic::Ordering::Relaxed) != window {
-            log::info!(
-                target: "perf", "clutter: {} of {} cells, {} pieces, {} triangles, {draws} draws, {} sources of wind",
+            crate::frame_profile::note("clutter", format!(
+                "{} of {} cells, {} pieces, {} triangles, {draws} draws, {} sources of wind",
                 cells.len(), pass.cells.len(), pieces / 2, triangles / 2, pass.wind.sources.len(),
-            );
+            ));
         }
     }
 }

@@ -2765,8 +2765,8 @@ impl WorldView {
         }
         if crate::frame_profile::enabled() {
             let (longest, entries) = lighting.grid.load();
-            log::info!(target: "perf", "lights: {} in view of {} placed with {} rooms; a cell has {longest} at most, all {entries}",
-                lighting.lights.len(), places.lamps.len() + places.rooms.lights().len(), places.rooms.len());
+            crate::frame_profile::note("lights", format!("{} in view of {} placed with {} rooms; a cell has {longest} at most, all {entries}",
+                lighting.lights.len(), places.lamps.len() + places.rooms.lights().len(), places.rooms.len()));
         }
         if !log::log_enabled!(target: "lights", log::Level::Debug) {
             return;
@@ -2979,8 +2979,8 @@ impl WorldView {
         drop(span);
         let span = crate::frame_profile::span("    update: units");
         if crate::frame_profile::enabled() && (elapsed_ms as u64 / 5000) != (self.updated_ms as u64 / 5000) {
-            log::info!(target: "perf", "scene update: {} models, {} figures, {} creatures, {} unit poses, {} effect poses",
-                self.meshes.len(), self.characters.len(), self.creatures.len(), self.poses.len(), self.effect_poses.len());
+            crate::frame_profile::note("scene update", format!("{} models, {} figures, {} creatures, {} unit poses, {} effect poses",
+                self.meshes.len(), self.characters.len(), self.creatures.len(), self.poses.len(), self.effect_poses.len()));
         }
         let from_ms = std::mem::replace(&mut self.updated_ms, elapsed_ms);
         // A unit out of view keeps its animation going (its state, and the events its sounds come from) but is not
@@ -3066,11 +3066,10 @@ impl WorldView {
         let threads = forced.map_or_else(crate::workers::available, |n| n.clamp(1, 64));
         if crate::frame_profile::enabled() && (elapsed_ms as u64 / 5000) != (from_ms as u64 / 5000) {
             let ms = |i: usize| POSE_NS[i].swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6;
-            log::info!(
-                target: "perf",
-                "scene update: {posed} units posed ({fresh_poses} anew) on {threads} thread(s), {} models; over five seconds on all threads: steps {:.0} ms, poses {:.0} ms, skins {:.0} ms, models {:.0} ms",
+            crate::frame_profile::note("scene poses", format!(
+                "{posed} units posed ({fresh_poses} anew) on {threads} thread(s), {} models; over five seconds on all threads: steps {:.0} ms, poses {:.0} ms, skins {:.0} ms, models {:.0} ms",
                 work.len(), ms(0), ms(1), ms(2), ms(3),
-            );
+            ));
         }
         crate::workers::for_each(&mut work, threads, |work| match work {
             PoseWork::Units(group, events) => group.run(&ctx, events),

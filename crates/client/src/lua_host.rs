@@ -27,6 +27,7 @@
 //!
 //! Debug switches:
 //! - `OPENSTAR_LUA_OVERLAY=1`: show the profiler overlay from startup.
+//! - `OPENSTAR_PROFILE_OVERLAY=1`: show it from startup on its Client tab ([`crate::frame_profile::draw`]).
 //! - `OPENSTAR_LUA_SCRIPT=<file.lua>`: run a Lua file when a screen starts
 //!   (attributed to the addon name `DebugScript`).
 //! - Profiler thresholds: see `ProfilerConfig::from_env` in `openstar-lua`.
@@ -254,6 +255,8 @@ pub struct LuaHost {
     caps_indicator: Option<WindowId>,
     keys: KeyMods,
     overlay_open: bool,
+    /// The overlay shows the whole client's frame profile, not the scripts'.
+    overlay_client: bool,
     last_frame: FrameSample,
     last_update: Instant,
     /// `OPENSTAR_MOUSE=<x>,<y>`, in pixels: the UI's mouse stays there, whatever the real one does, to capture what
@@ -345,7 +348,8 @@ impl LuaHost {
             creation: None,
             keys: KeyMods::default(),
             caps_indicator: None,
-            overlay_open: std::env::var("OPENSTAR_LUA_OVERLAY").is_ok(),
+            overlay_open: std::env::var("OPENSTAR_LUA_OVERLAY").is_ok() || std::env::var("OPENSTAR_PROFILE_OVERLAY").is_ok(),
+            overlay_client: std::env::var("OPENSTAR_PROFILE_OVERLAY").is_ok(),
             last_frame: FrameSample::default(),
             last_update: Instant::now(),
             held_mouse: std::env::var("OPENSTAR_MOUSE").ok().and_then(|s| {
@@ -1363,16 +1367,29 @@ impl LuaHost {
         if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
             self.overlay_open = !self.overlay_open;
         }
+        // The client's phases are timed only while their tab shows.
+        crate::frame_profile::set_live(self.overlay_open && self.overlay_client);
         if !self.overlay_open {
             return;
         }
         let mut open = true;
-        egui::Window::new("Lua profiler")
+        egui::Window::new("Profiler")
             .open(&mut open)
             .default_pos([12.0, 12.0])
             .default_width(520.0)
             .resizable(true)
-            .show(ctx, |ui| self.overlay_contents(ui));
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.overlay_client, false, "Lua");
+                    ui.selectable_value(&mut self.overlay_client, true, "Client");
+                });
+                ui.separator();
+                if self.overlay_client {
+                    crate::frame_profile::draw(ui);
+                } else {
+                    self.overlay_contents(ui);
+                }
+            });
         self.overlay_open &= open;
     }
 
