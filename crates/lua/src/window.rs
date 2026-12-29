@@ -2476,7 +2476,8 @@ fn add_base_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
 
     // --- text ---
-    m.add_method("GetText", |lua, this, ()| read(lua, this.0, |w| w.text.clone()));
+    // "" for a window whose text came from `SetAML` (checked against the real client on 2026-12-29).
+    m.add_method("GetText", |lua, this, ()| read(lua, this.0, |w| if w.ml_document { String::new() } else { w.text.clone() }));
     m.add_method("SetText", |lua, this, text: Option<String>| {
         write(lua, this.0, |w| set_text(w, text.unwrap_or_default()))
     });

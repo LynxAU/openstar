@@ -23,8 +23,25 @@ const OS_KEEP: [&str; 4] = ["clock", "date", "difftime", "time"];
 /// `debug` functions we keep (see module docs).
 const DEBUG_KEEP: [&str; 4] = ["traceback", "getinfo", "getlocal", "gethook"];
 
+/// Has Lua's `<` on strings (`strcoll`) sort by the user's language, as the client's does: `"is" < "LinkQueryType"`, and
+/// every name an addon sorts with `table.sort` (checked against the real client on 2026-12-29). Only the order of text
+/// changes: numbers are still read and written with a point.
+fn collate_by_locale() {
+    use std::ffi::{c_char, c_int};
+    extern "C" {
+        fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+    }
+    const LC_COLLATE: c_int = if cfg!(target_os = "linux") { 3 } else { 1 };
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the C library's own function with a constant, NUL-terminated name; nothing else here sets a locale.
+    ONCE.call_once(|| unsafe {
+        setlocale(LC_COLLATE, c"".as_ptr());
+    });
+}
+
 /// Create a Lua state with the client's library set.
 pub(crate) fn new_state() -> mlua::Result<Lua> {
+    collate_by_locale();
     let libs = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::OS | StdLib::PACKAGE;
     // SAFETY: `unsafe_new_with` is required to open `debug`. The unsound parts
     // of it, and native module loading, are removed below before any script

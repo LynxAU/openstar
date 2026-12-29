@@ -557,8 +557,7 @@ impl Host {
     pub fn register_handler(&self, event: &str, handler: Handler) {
         let mut events = self.events.borrow_mut();
         let list = events.entry(event.to_owned()).or_default();
-        // PROVISIONAL: re-registering the same (handler, target) replaces it.
-        list.retain(|h| !(h.function == handler.function && h.target == handler.target));
+        // The same handler registered twice is called twice (checked against the real client on 2026-12-29).
         list.push(handler);
     }
 
@@ -593,6 +592,11 @@ impl Host {
                 (fires > 0).then(|| (fires, t.addon, t.target.clone(), t.function.clone()))
             };
             if let Some((fires, addon, target, function)) = call {
+                // A timer whose function the target does not have is no error (the stock FloatText starts one, checked
+                // against the real client on 2026-12-29).
+                if handler_missing(lua, target.as_ref(), &function) {
+                    continue;
+                }
                 for _ in 0..fires {
                     self.invoke(lua, addon, &function, target.as_ref(), &function, &none);
                     // A callback may stop or reset its timer (FUN_1401330e0 checks after each call).

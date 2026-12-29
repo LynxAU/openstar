@@ -41,6 +41,9 @@ fn only_set_aml_makes_the_text_a_document() {
     assert!(!state().1);
     rt.exec("Test", "t.lua", br#"W:SetAML("<P Align=\"Center\">(<T>0</T>/2)</P>")"#).unwrap();
     assert_eq!(state(), ("(0/2)".to_owned(), true));
+    // The scripts read no text from it (checked against the real client on 2026-12-29).
+    assert_eq!(rt.lua().load("return W:GetText()").eval::<String>().unwrap(), "");
     rt.exec("Test", "t.lua", br#"W:SetText("Arrival")"#).unwrap();
     assert_eq!(state(), ("Arrival".to_owned(), false));
+    assert_eq!(rt.lua().load("return W:GetText()").eval::<String>().unwrap(), "Arrival");
 }
