@@ -464,6 +464,8 @@ pub struct LoadedTile {
     /// Its water, with the textures decoded, and the tables that describe it.
     pub water: TileWater,
     pub water_tables: Arc<WaterTables>,
+    /// Its props as the collision keeps them, which takes them out.
+    pub placements: crate::collision::TilePlacements,
 }
 
 /// A `WorldLayer.tbl` row with its maps, read on a streamer thread.
@@ -1130,8 +1132,9 @@ fn worker(fs: Arc<FileSystem>, map: String, shared: Arc<Shared>, tx: Sender<Load
                 let water = load_water(&fs, &shared, &area);
                 let gpu_vertices = crate::scene::terrain_vertices(&terrain);
                 let water_tables = shared.water_tables.clone();
+                let placements = crate::collision::TilePlacements::of(id, &area);
                 Loaded::Tile(Box::new(LoadedTile {
-                    id, area: Arc::new(area), terrain, gpu_vertices, maps, layers, water, water_tables,
+                    id, area: Arc::new(area), terrain, gpu_vertices, maps, layers, water, water_tables, placements,
                 }))
             }
             Job::Building(building) => {

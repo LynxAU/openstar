@@ -287,6 +287,11 @@ fn part_id(record: u32, part: usize) -> u64 {
     prop_id(record) | (part as u64 + 1).min(0xFF_FFFF)
 }
 
+/// Whether `id` is a building's part ([`part_id`]) and not a prop of the map itself.
+fn is_part(id: u64) -> bool {
+    id & 0xFF_FFFF != 0
+}
+
 /// A guid by which a unit names the prop it stands for, taken apart (`FUN_1403763a0`, `FUN_140376790`): the map's record
 /// and, of a building it places, the id of one of the dressing's props, else 0.
 pub(crate) fn guid_parts(guid: u64) -> (u32, u32) {
@@ -326,7 +331,9 @@ struct PlacedProp {
 pub struct CollisionWorld {
     /// By prop path as the `.area` stores it; `None` = no mesh.
     meshes: HashMap<String, Option<Arc<PropMesh>>>,
-    props: HashMap<u64, PlacedProp>,
+    /// Each in a box of its own: the table moves every entry when it grows, which with the props in it took 2 ms of
+    /// the frame a tile came in.
+    props: HashMap<u64, Box<PlacedProp>>,
     grid: HashMap<(i32, i32), Vec<u64>>,
     /// The buildings the loaded tiles place, by their record's id, and what each kind is made of once it is read.
     buildings: HashMap<u32, PlacedBuilding>,
@@ -343,22 +350,56 @@ pub struct CollisionWorld {
     waiting: HashMap<String, Vec<u64>>,
 }
 
+/// The props a tile places as the collision keeps them, worked out ahead of [`CollisionWorld::add_tile_placed`]: off
+/// the main thread, where a town's tile of some thousands took 9 ms.
+#[derive(Default)]
+pub struct TilePlacements(Vec<(u64, Box<PlacedProp>)>);
+
+impl TilePlacements {
+    pub fn of(tile: TileId, area: &Area) -> TilePlacements {
+        let placed = area.props.iter().filter(|p| world::is_drawn_prop(p)).map(|prop| {
+            let mut placed = Box::new(placement(prop));
+            placed.tiles.insert(tile);
+            (prop_id(prop.unique_id), placed)
+        });
+        TilePlacements(placed.collect())
+    }
+}
+
 impl CollisionWorld {
     /// Take a tile's prop placements.
     pub fn add_tile(&mut self, tile: TileId, area: &Area) {
+        self.add_tile_placed(tile, area, TilePlacements::of(tile, area));
+    }
+
+    /// [`CollisionWorld::add_tile`] with the tile's props as `placements` has them.
+    pub fn add_tile_placed(&mut self, tile: TileId, area: &Area, placements: TilePlacements) {
         self.settled.remove(&tile);
         self.records.extend(area.props.iter().filter(|p| p.guid != 0).map(|p| (p.guid, p.unique_id)));
-        for prop in area.props.iter().filter(|p| world::is_drawn_prop(p)) {
-            let placed = self.props.entry(prop_id(prop.unique_id)).or_insert_with(|| placement(prop));
-            placed.tiles.insert(tile);
+        for (id, new) in placements.0 {
+            let placed = match self.props.entry(id) {
+                // Another tile lists it too.
+                std::collections::hash_map::Entry::Occupied(e) => {
+                    let placed = e.into_mut();
+                    placed.tiles.insert(tile);
+                    placed
+                }
+                std::collections::hash_map::Entry::Vacant(e) => e.insert(new),
+            };
             if placed.buckets.is_empty() {
                 match self.meshes.get(&placed.path) {
-                    Some(Some(mesh)) => index(&mut self.grid, prop_id(prop.unique_id), placed, mesh),
+                    Some(Some(mesh)) => index(&mut self.grid, id, placed, mesh),
                     Some(None) => {}
-                    None => self.waiting.entry(placed.path.clone()).or_default().push(prop_id(prop.unique_id)),
+                    // The path is copied once a model, not once a prop.
+                    None => match self.waiting.get_mut(&placed.path) {
+                        Some(waiting) => waiting.push(id),
+                        None => _ = self.waiting.insert(placed.path.clone(), vec![id]),
+                    },
                 }
             }
         }
+        // The buildings another tile placed before, whose parts are there: they are listed by this tile too.
+        let mut there = HashSet::new();
         for prop in area.props.iter() {
             let Some(building) = BuildingRef::of(prop) else { continue };
             let placed = self.buildings.entry(prop.unique_id).or_insert_with(|| PlacedBuilding {
@@ -369,12 +410,17 @@ impl CollisionWorld {
                 built: false,
             });
             placed.tiles.insert(tile);
-            // Its parts are listed by the same tiles.
-            let first = part_id(prop.unique_id, 0);
-            for (_, part) in self.props.iter_mut().filter(|(id, _)| (first..first + 0xFF_FFFF).contains(*id)) {
-                part.tiles.insert(tile);
+            if placed.built {
+                there.insert(prop.unique_id);
             }
+            // One that is new has its parts made with its tiles.
             self.build(prop.unique_id);
+        }
+        // All of them in one pass over what is placed: a pass for each building, forty to a tile over tens of thousands
+        // of props, held the frame up for 10 ms and more.
+        if !there.is_empty() {
+            let parts = self.props.iter_mut().filter(|(id, _)| is_part(**id) && there.contains(&record_of(**id)));
+            parts.for_each(|(_, part)| _ = part.tiles.insert(tile));
         }
     }
 
@@ -455,7 +501,7 @@ impl CollisionWorld {
                 Some(None) => {}
                 None => self.waiting.entry(prop.path.clone()).or_default().push(id),
             }
-            self.props.insert(id, prop);
+            self.props.insert(id, Box::new(prop));
         }
     }
 
@@ -2855,6 +2901,49 @@ mod tests {
         assert_eq!((solids.len(), solids[0].places.len(), solids[0].tris.len()), (1, 1, 2));
         assert_eq!(solids[0].tris[1], [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
         assert_eq!(solids[0].places[0].apply([1.0, 0.0, 0.0]), [12.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_building_two_tiles_place_stays_while_either_does() {
+        use crate::structure::{Building, Part};
+        let building = Prop {
+            unique_id: 7,
+            guid: 0,
+            parent: 0,
+            model_type: area::ModelType::I3,
+            path: "house.i3".into(),
+            scale: 1.0,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            position: [0.0; 3],
+            flags: 0,
+            sunlight: 1.0,
+            colour: [1.0; 4],
+            dressing: None,
+            details: Vec::new(),
+        };
+        let key = BuildingRef::of(&building).expect("a building").key();
+        let area = Area { props: vec![building], ..Default::default() };
+        let part = Part {
+            model: "wall.m3".into(),
+            place: Mat4::IDENTITY,
+            tint: Vec3::ONE,
+            sector: false,
+            flags: 0,
+            casts: true,
+            room: None,
+            id: 0,
+        };
+        let mut world = CollisionWorld::default();
+        world.add_tile((1, 1), &area);
+        world.add_building(&key, Arc::new(Building { parts: vec![part.clone(), part], ..Default::default() }));
+        // The second tile finds the parts made, and lists them too.
+        world.add_tile((1, 2), &area);
+        let parts = |world: &CollisionWorld| world.props.keys().filter(|id| is_part(**id)).count();
+        assert_eq!(parts(&world), 2);
+        world.remove_tile((1, 1));
+        assert_eq!(parts(&world), 2, "the other tile still places it");
+        world.remove_tile((1, 2));
+        assert_eq!(parts(&world), 0);
     }
 
     #[test]
