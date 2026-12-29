@@ -848,6 +848,9 @@ impl LuaRuntime {
     /// Attach the units addons can reach. `Unit` handles resolve against them from now on.
     pub fn attach_units(&mut self, units: Rc<crate::unit::Units>) {
         units.sync_console_variables(&self.host.cvars.borrow());
+        if let Some(items) = self.lua.app_data_ref::<Rc<crate::item::ItemData>>() {
+            units.set_item_tutorials(&items);
+        }
         self.lua.set_app_data(units);
     }
 
@@ -863,6 +866,9 @@ impl LuaRuntime {
 
     /// Attach the item tables and strings the `Game.ItemData` methods read.
     pub fn attach_items(&mut self, data: Rc<crate::item::ItemData>) {
+        if let Some(units) = self.units() {
+            units.set_item_tutorials(&data);
+        }
         self.lua.set_app_data(data);
     }
 

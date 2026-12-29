@@ -419,6 +419,10 @@ pub struct PropertyRow {
     pub location: u32,
     /// The `worldSocketId` of its plot 0 in `HousingPlotInfo.tbl`.
     pub main_socket: u32,
+    /// `bounds0..3` of that socket in `WorldSocket.tbl`: its first and last 32 m chunk, x and z, 1024 at the world's origin.
+    pub main_bounds: [u32; 4],
+    /// `housingFacingEnum`: how the residence is turned.
+    pub facing: u32,
 }
 
 /// A `HousingResidenceInfo.tbl` row: the house's default remodel.

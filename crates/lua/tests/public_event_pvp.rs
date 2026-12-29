@@ -195,8 +195,8 @@ fn objectives_tell_who_holds_them() {
     assert_eq!(lua(&rt, held), "3 3 75");
     state(51, 2, PublicEventObjectiveExtra::default());
     assert_eq!(lua(&rt, held), "3 2 25");
-    // Another type's answers are its own.
-    assert_eq!(lua(&rt, "return O53:GetContestedAreaRatio(), O53:GetOwningTeam()"), "0 0");
+    // Another type is of its row's team.
+    assert_eq!(lua(&rt, "return O53:GetContestedAreaRatio(), O53:GetOwningTeam()"), "0 3");
     let at = "local t = O50:GetWarplotLocation() local u = O51:GetWarplotLocation() \
               return t.bNorthSide, t.bRedSide, t.bCenter, u.bNorthSide, u.bRedSide";
     assert_eq!(lua(&rt, at), "true true false false nil");

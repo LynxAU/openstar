@@ -804,7 +804,7 @@ pub struct PublicEventObjectiveRegionUpdate {
     /// `2` = add objective region (`vtable + 0x160 = FUN_1405f4040`), `3` = remove objective region (`vtable + 0x168 = FUN_1405f40f0`) (`+0x04`)
     /// Wire: 3 bits.
     pub op: u8,
-    /// 14-bit `world_zone_id` + 17-bit `hex_group_id` (`+0x08..+0x0f`, `FUN_14007b430`)
+    /// 14-bit `world_zone_id` (a `WorldSocket.tbl` ID) + 17-bit `hex_group_id` (a `WorldLocation2.tbl` ID) (`+0x08..+0x0f`, `FUN_14007b430`)
     pub region: PublicEventRegionPair,
 }
 

@@ -248,6 +248,18 @@ The `Game.Challenges` getters (`FUN_1406850e0..`) return their "no value" result
 | `0x0200` (bit 9) | `8` | `[table]` Checklist/order flag (`7` `ChecklistActivate` rows, `[unproven]`). |
 | `0x0400` (bit 10) | `5` | `[table]` Rare test/special flag (`[unproven]`). |
 
+### 4.1.1 What a unit counts for (`Unit:GetRewardInfo`, `FUN_140655100`) `[code]`
+
+After the quests' entries, unless the player is in a raid group, one for each challenge there is an entry for (`mgr + 0x28`), running
+or not: `{ strType = "Challenge", eType = 1, idChallenge, strTitle, nCompleted, nNeeded, bActivated }`. By `challenge_type`:
+
+- `0`: the unit is in the `TargetGroup` `target`, or that is 0;
+- `7`: the same, and the entry's bit for the unit's `reward_state_index` is clear (`FUN_14048d610`);
+- any other: it is in `targetGroupIdRewardPane`; never when that is 0.
+
+The counts are the entry's `current_count` and `total_count`, or the percent through the tier of 100 (section 4.2); a time-tiered
+one (`flags & 0x8`) that counts in percent has 0 of 0. The names of the keys that hold numbers are Carbine's (`UI/LuaDocData/data.xml`).
+
 ### 4.2 Combat Percentage vs Discrete Progress Math (`FUN_14048f880`, `FUN_14048f9f0`) `[code]`
 
 `Challenges:ShouldDisplayPercentProgress()` (`FUN_140685a10` -> `FUN_14048f880`) returns `true` iff **all three** hold:

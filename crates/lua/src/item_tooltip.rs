@@ -371,10 +371,18 @@ pub(crate) fn can_sell(def: &ItemDef, i: &ItemInstance) -> bool {
 /// Whether it can be salvaged: not with `flags & 0x100`, and only with a `Salvage` row of its type for its level or a
 /// `SalvageException` row, from the player level of `GameFormula` 0x40a on.
 fn salvagable(u: &Units, d: &ItemData, def: &ItemDef, levels: &ItemLevels) -> bool {
-    let listed = d.salvage.get(&def.item_type).is_some_and(|l| l.iter().any(|&l| l <= levels.level));
-    def.flags & 0x100 == 0
-        && (listed || d.salvage_exceptions.contains_key(&def.id))
-        && u.player_level() >= u.formulas().int(SALVAGE_LEVEL_FORMULA, 0, 0)
+    salvage_listed(d, def, levels.level) && salvage_known(u)
+}
+
+/// The part of [`salvagable`] that is the item's own, at item level `level`.
+pub(crate) fn salvage_listed(d: &ItemData, def: &ItemDef, level: u32) -> bool {
+    let listed = d.salvage.get(&def.item_type).is_some_and(|l| l.iter().any(|&l| l <= level));
+    def.flags & 0x100 == 0 && (listed || d.salvage_exceptions.contains_key(&def.id))
+}
+
+/// And the player's.
+pub(crate) fn salvage_known(u: &Units) -> bool {
+    u.player_level() >= u.formulas().int(SALVAGE_LEVEL_FORMULA, 0, 0)
 }
 
 /// [`salvagable`] for an item, `FUN_1403d67d0` as 0x015E and `CanSalvage` ask it.

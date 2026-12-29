@@ -26,7 +26,7 @@
 //! **PROVISIONAL:** a prerequisite with a condition not built counts as met.
 //!
 //! The client's own tutorials, by the function that raises them, are listed in `spec/rules/tutorials.md` §3; of those the
-//! quest log's, the dialog's, the challenges' and the paths' are raised.
+//! quest log's, the dialog's, the challenges', the paths' and the new items' are raised.
 //!
 //! The manager's viewed set (`+0x20`) answers `GameLib.IsTutorialViewed` (`FUN_1406fd2b0`: a non-zero id in the
 //! set). `GameLib.MarkTutorialViewed(id, bViewed)` (`FUN_1406fd350` -> `FUN_140437dd0`, nothing without a player)
@@ -185,6 +185,11 @@ pub(crate) mod raised {
     pub const DIALOG_OFFER: u32 = 0x162;
     /// A quest offered over the communicator is declined (`FUN_140556de0`).
     pub const COMM_DECLINED: u32 = 0xb1;
+    /// A new item can be salvaged, is a bag, begins a quest the player does not have, or is of type 220 (`FUN_1403b77d0`).
+    pub const ITEM_SALVAGE: u32 = 0x38;
+    pub const ITEM_BAG: u32 = 0x157;
+    pub const ITEM_QUEST: u32 = 0x160;
+    pub const ITEM_TYPE_220: u32 = 0x74;
     /// An achievement was completed (`FUN_140643f00`).
     pub const ACHIEVEMENT: u32 = 0x48;
 }

@@ -37,7 +37,7 @@
 use mlua::{IntoLua, Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{AnyMessage, DecorEntry, HousingIdentity, HousingPlotRecord, HousingResidenceRecord};
 
-use crate::decor::{Decor, Transform};
+use crate::decor::{Decor, Surface, Transform};
 use crate::housing::{decor_entry, int_arg, plug_item, wallpaper_entry, PlugItemRow};
 use crate::item::LuaItem;
 use crate::reward_rotation::SendLimit;
@@ -546,18 +546,27 @@ impl Units {
 
     /// Whether the player is inside the house of `r` (`FUN_14053adc0`): in any other zone than its property's.
     /// **PROVISIONAL**: the zone the host gives is the ground's, so more than `GameFormula` 1099's `datafloat0` below the
-    /// property's arrival point (`worldLocation2Id`), taken for the surface, is inside too.
+    /// residence's surface is inside too, or below the property's arrival point (`worldLocation2Id`) when that has none.
     fn is_inside(&self, r: &Residence) -> bool {
         let Some(p) = self.housing_tables.properties.get(&r.property) else { return false };
-        let below = self.path_data().world_locations.get(&p.location).is_some_and(|l| {
-            self.player_position.get()[1] - l.position[1] <= self.inside_height()
-        });
-        below || self.zone_state().current != p.zone
+        let arrival = || self.path_data().world_locations.get(&p.location).map(|l| l.position[1]);
+        let surface = Surface::of(p).map(|s| s.position[1]).or_else(arrival);
+        surface.is_some_and(|y| self.player_position.get()[1] - y <= self.inside_height()) || self.zone_state().current != p.zone
     }
 
     /// How far below the surface the inside of a house starts.
     pub(crate) fn inside_height(&self) -> f32 {
         self.formulas().row(INSIDE_HEIGHT_FORMULA).map_or(INSIDE_HEIGHT_DEFAULT, |r| r.floats[0])
+    }
+
+    /// Where the player stands on the residence `r`, relative to its surface: when he is in its zone, or as deep as its
+    /// inside is.
+    pub(crate) fn place_on(&self, r: &Residence) -> Option<Transform> {
+        let p = self.housing_tables.properties.get(&r.property)?;
+        let place = Surface::of(p)?.place(self.player_position.get());
+        let y = place.position[1];
+        let there = self.zone_state().current == p.zone || (self.inside_floor() < y && y < self.inside_height());
+        there.then_some(place)
     }
 
     /// How far below the surface the residence ends (`FUN_1405aff90`).

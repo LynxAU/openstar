@@ -256,8 +256,9 @@ $$\text{defaultBuyPriceCopper} = \text{repairBaseValueCopper} = \max\!\left(1,\;
 
 The arithmetic is in 32-bit floats, and the quality is multiplied with $M_{\text{vendor}}$ before the curve: a power level 20, quality 3 weapon
 is worth 12,599 and not 12,600, so its crafting fee is 1,574. Checked against the real client on 2026-12-29: the fees of all 108
-schematics compared agree with this order, 18 are one copper off with the two others, 48 with 64-bit arithmetic. The code of
-`FUN_14040bee0` was not read for it `[measured]`.
+schematics compared agree with this order, 18 are one copper off with the two others, 48 with 64-bit arithmetic `[measured]`.
+`FUN_14040bee0` is one product of the curve, the quality and $M_{\text{vendor}}$, listed in that order; its decompilation leaves out
+which two are multiplied first `[code]`. Against the curve first, 871 of the 71,918 `Item2` rows are a copper cheaper or dearer.
 
 ### 4.2 Default Sell Price (`FUN_14040bfb0`, `GF[1026]`) `[code][table]`
 

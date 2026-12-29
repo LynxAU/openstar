@@ -508,6 +508,8 @@ pub struct Units {
     /// Whether the host says when a loot's owner bursts, and the tables of the drops' looks (`loot`).
     pub(crate) loot_waits: Cell<bool>,
     pub(crate) loot_tables: RefCell<openstar_rules::LootTables>,
+    /// The items a new one of which can raise a tutorial.
+    pub(crate) item_tutorials: RefCell<HashMap<u32, crate::item::ItemTutorials>>,
     /// The exit manager (`game_exit`).
     pub(crate) game_exit: crate::game_exit::ExitManager,
     /// The customer survey manager (`customer_survey`).
@@ -1454,6 +1456,7 @@ impl Units {
             loot: RefCell::default(),
             loot_waits: Cell::default(),
             loot_tables: RefCell::default(),
+            item_tutorials: RefCell::default(),
             can_vacuum: Cell::default(),
             game_exit: RefCell::default(),
             surveys: RefCell::default(),

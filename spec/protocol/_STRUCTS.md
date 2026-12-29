@@ -2019,12 +2019,12 @@ Inline in `read FUN_14007b1f0`, fixed 46 bits (`0x2e`), in-memory size `0x08`. E
 
 ## PublicEventRegionPair
 
-`read FUN_14007b430`, fixed 31 bits (`0x1f`), in-memory size `0x08`. Zone hex-group region reference in `PublicEventObjectiveEntry` and [0x0138 PublicEventObjectiveRegionUpdate](0x0138-PublicEventObjectiveRegionUpdate.md). Added 2026-11-18.
+`read FUN_14007b430`, fixed 31 bits (`0x1f`), in-memory size `0x08`. A location of an objective with the world socket it lies in, in `PublicEventObjectiveEntry` and [0x0138 PublicEventObjectiveRegionUpdate](0x0138-PublicEventObjectiveRegionUpdate.md). Added 2026-11-18.
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 14 | bits | `world_zone_id` | `WorldZone.tbl` ID (`+0x00`) |
-| 1 | 17 | bits | `hex_group_id` | `MapZoneHexGroup.tbl` row ID (`+0x04`, `maxid = 1712`) |
+| 0 | 14 | bits | `world_zone_id` | `WorldSocket.tbl` ID (`+0x00`), the socket `FUN_14043e6d0` places a location of another world by; the name is older than the reading of `0x14068f700` |
+| 1 | 17 | bits | `hex_group_id` | `WorldLocation2.tbl` ID (`+0x04`), looked up there by `PublicEventObjective:GetMapRegions` (`0x14068f700`) and not in `MapZoneHexGroup.tbl` |
 
 ## PublicEventObjectiveEntry
 
@@ -2040,7 +2040,7 @@ Inline in `read FUN_14007b1f0`, fixed 46 bits (`0x2e`), in-memory size `0x08`. E
 | 5 | 32 | u32 | `location_count` | number of `WorldLocation2.tbl` IDs (`+0x3c`) |
 | 6 | location_count x 32 | u32[location_count] | `location_ids` | raw block of `location_count x 4` bytes (`*(+0x40)`, `FUN_140337160`; added via `vtable + 0x100`) |
 | 7 | 32 | u32 | `region_count` | number of `PublicEventRegionPair` entries (`+0x48`) |
-| 8 | region_count x struct | PublicEventRegionPair[region_count] | `regions` | map hex-group regions (`*(+0x50)`; added via `vtable + 0x120`) |
+| 8 | region_count x struct | PublicEventRegionPair[region_count] | `regions` | locations with a world socket (`*(+0x50)`; added via `vtable + 0x120`) |
 
 ## PublicEventStatSet
 

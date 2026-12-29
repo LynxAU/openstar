@@ -387,6 +387,8 @@ pub fn durability(max: i32, fraction: f32) -> i32 {
 
 /// `GameFormula` row of the vendor price curve (`0x436`, `FUN_14041d200`).
 pub const PRICE_CURVE_FORMULA: u32 = 1078;
+/// The `Item2Type` whose new items raise tutorial 116 (`FUN_1403b77d0`).
+const ITEM_TYPE_TUTORIAL_116: u32 = 220;
 /// `GameFormula` row whose `dataint0..02` are the armour weights a need roll is limited to (`0x40c`,
 /// `FUN_14070cce0`): the `ItemProficiency` bits of Heavy, Medium and Light Armor, heaviest first.
 pub const NEED_ROLL_FORMULA: u32 = 1036;
@@ -413,9 +415,9 @@ fn price_curve(f: &openstar_rules::Formulas, level: u32) -> f32 {
 impl ItemDef {
     /// The levels block's `+0x88` (`FUN_14040d160` -> `FUN_14040bee0`): the item's base value, the price curve at
     /// its level times its quality (1 for none) and its kinds' vendor multipliers, truncated to 32 bits, and
-    /// never 0. The quality and the multipliers are multiplied first: with that order, and with no other, the crafting
-    /// cost taken from it is the real client's for all 108 schematics compared on 2026-12-29 (the function itself is
-    /// not read). **PROVISIONAL**: the level and quality are the `Item2` row's; the client takes them from the
+    /// never 0. The function multiplies the three in 32-bit floats; its decompilation does not show which two first, and with
+    /// the quality and the multipliers first, but no other order, the crafting cost taken from it is the real client's
+    /// for all 108 schematics compared on 2026-12-29. **PROVISIONAL**: the level and quality are the `Item2` row's; the client takes them from the
     /// instance when `Item2.flags` bit 20 is set.
     pub fn base_value(&self, f: &openstar_rules::Formulas) -> u32 {
         let quality = if self.quality == 0 { 1.0 } else { self.quality as f32 };
@@ -803,6 +805,17 @@ impl ItemData {
     }
 }
 
+/// The tutorials a new item of one `Item2` row can raise (`FUN_1403b77d0`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct ItemTutorials {
+    /// It can be salvaged, by a player of the level for it.
+    salvage: bool,
+    bag: bool,
+    /// The quest it begins, 0 for none.
+    quest: u32,
+    type_220: bool,
+}
+
 /// One of the local player's items (`ItemRecord`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ItemInstance {
@@ -1051,10 +1064,48 @@ impl Units {
             }
             return;
         }
+        // What the constructor (`FUN_140569c90`) builds of its own for the record fires `ItemModified` before the item is
+        // there: once for what a crafted item is made with (`FUN_14056aa20`), once for its runes (`FUN_14056aba0`).
+        // **PROVISIONAL**: the constructor is not read; the conditions are from new items of the real client on 2026-12-29:
+        // one event for gear with rune slots, two for a crafted item, none for the others.
+        for built in [r.unknown_70 != 0 || !r.multipliers.is_empty(), !r.unknown_88.is_empty()] {
+            if built {
+                self.fire("ItemModified", vec![EventArg::ItemInstance(r.item_guid)]);
+            }
+        }
+        self.new_item_tutorials(r);
         // It is added as new, 0x025E's are not: the client's flag (`FUN_1403b77d0`, item `+0x8c`) is 1 here and 0 there.
         self.new_items.borrow_mut().insert(r.item_guid);
         self.fire_item_gained(r.item_id, r.stack_count, reason, r.item_guid);
         self.request_event(Throttled::UpdateInventory);
+    }
+
+    /// Takes what [`Units::new_item_tutorials`] needs of the item tables.
+    pub(crate) fn set_item_tutorials(&self, data: &ItemData) {
+        let of = |def: &ItemDef| ItemTutorials {
+            salvage: crate::item_tooltip::salvage_listed(data, def, def.power_level),
+            bag: def.kind_flags & 0x100 != 0,
+            quest: if def.kind_flags & 0x200 != 0 { def.quest_activation } else { 0 },
+            type_220: def.item_type == ITEM_TYPE_TUTORIAL_116,
+        };
+        let rows = data.items.iter().map(|(&id, def)| (id, of(def)));
+        self.item_tutorials.replace(rows.filter(|(_, t)| *t != ItemTutorials::default()).collect());
+    }
+
+    /// The tutorials `FUN_1403b77d0` raises for a new item. **PROVISIONAL**: 335, for an item of family 37 whose special's
+    /// spell gives another spell of some kind, is not raised.
+    fn new_item_tutorials(&self, r: &ItemRecord) {
+        use crate::tutorial::raised;
+        let Some(t) = self.item_tutorials.borrow().get(&r.item_id).copied() else { return };
+        let raised = [
+            (t.salvage && r.flags & 0x10 == 0 && crate::item_tooltip::salvage_known(self), raised::ITEM_SALVAGE),
+            (t.bag, raised::ITEM_BAG),
+            (t.quest != 0 && self.quest_known(t.quest) && self.quest_state(t.quest) == 0, raised::ITEM_QUEST),
+            (t.type_220, raised::ITEM_TYPE_220),
+        ];
+        for (_, id) in raised.into_iter().filter(|&(when, _)| when) {
+            self.show_tutorial(id);
+        }
     }
 
     fn fire_item_gained(&self, item_id: u32, count: u32, reason: u8, guid: u64) {
@@ -1617,12 +1668,14 @@ fn get_virtual_items(lua: &Lua, _: mlua::MultiValue) -> mlua::Result<Table> {
     Ok(out)
 }
 
-/// `FUN_140416130`: a virtual item's fields with its count, `None` without its `VirtualItem.tbl` row.
+/// `FUN_140416130`: a virtual item's fields with its count, `None` without its `VirtualItem.tbl` row. The name goes through
+/// the text formatter, so without its notes (**PROVISIONAL**: the format, `0x140af7de4`, is taken to be `$1n`), and so
+/// does the flavour, as a format without arguments; the type's name is the raw text.
 pub(crate) fn virtual_item_table(lua: &Lua, data: &ItemData, id: u32, count: u32) -> mlua::Result<Option<Table>> {
     let Some(row) = data.virtual_items.get(&id) else { return Ok(None) };
     let t = lua.create_table()?;
-    t.set("strName", data.text(row.name_text))?;
-    t.set("strFlavor", data.text(row.flavor_text))?;
+    t.set("strName", crate::weasel::plain_name(data.text(row.name_text)))?;
+    t.set("strFlavor", crate::weasel::format(data.text(row.flavor_text), &[], None))?;
     t.set("nCount", count)?;
     t.set("strIcon", row.icon.as_str())?;
     if let Some(kind) = data.types.get(&row.item_type) {

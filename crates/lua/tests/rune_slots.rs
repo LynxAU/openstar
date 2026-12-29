@@ -116,6 +116,8 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
          Apollo.RegisterEventHandler('ItemModified', 'Mod', Obj)",
     )
     .unwrap();
+    // What the items said as they came.
+    units.drain_ui_events();
     (rt, units)
 }
 
