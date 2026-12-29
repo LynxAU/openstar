@@ -25,7 +25,7 @@ use openstar_vfs::FileSystem;
 use crate::lua_host::{load_ui_resources, read_ui_file};
 
 /// The stock in-game addons' scripts, by addon folder, with `--` comments removed.
-fn stock_scripts(fs: &FileSystem) -> Vec<(String, String)> {
+pub(crate) fn stock_scripts(fs: &FileSystem) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for folder in crate::ingame_ui::stock_addon_folders(fs) {
         let Some(bytes) = read_ui_file(fs, &format!("{folder}/toc.xml")) else { continue };
@@ -33,13 +33,18 @@ fn stock_scripts(fs: &FileSystem) -> Vec<(String, String)> {
         if toc.front_end_screen || toc.external_tool || toc.options_screen {
             continue;
         }
-        let name = folder.rsplit('/').next().unwrap_or(&folder).to_string();
-        for script in &toc.scripts {
-            let Some(src) = read_ui_file(fs, &format!("{folder}/{script}")) else { continue };
-            out.push((name.clone(), strip_comments(&String::from_utf8_lossy(&src))));
-        }
+        push_scripts(fs, &folder, &toc, &mut out);
     }
     out
+}
+
+/// Adds `folder`'s scripts to `out`, as [`stock_scripts`] gives them.
+pub(crate) fn push_scripts(fs: &FileSystem, folder: &str, toc: &openstar_lua::addon::Toc, out: &mut Vec<(String, String)>) {
+    let name = folder.rsplit('/').next().unwrap_or(folder);
+    for script in &toc.scripts {
+        let Some(src) = read_ui_file(fs, &format!("{folder}/{script}")) else { continue };
+        out.push((name.to_owned(), strip_comments(&String::from_utf8_lossy(&src))));
+    }
 }
 
 /// `src` without its `--` comments (line and `--[[ ]]` block). Strings are not tracked, so a `--` inside one cuts
@@ -158,7 +163,7 @@ pub(crate) fn generate(fs: Arc<FileSystem>, out: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn addon_list(addons: &BTreeSet<String>) -> String {
+pub(crate) fn addon_list(addons: &BTreeSet<String>) -> String {
     const MAX: usize = 6;
     let mut s = addons.iter().take(MAX).cloned().collect::<Vec<_>>().join(", ");
     if addons.len() > MAX {
