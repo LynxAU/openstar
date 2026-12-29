@@ -1211,10 +1211,10 @@
     {
       "opcode": 194,
       "opcode_hex": "0x00C2",
-      "spec_name": "",
+      "spec_name": "CastServiceTokenSpell",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 8,
       "size_fn": "FUN_140089560",
@@ -1225,9 +1225,9 @@
         "FUN_1403994f0"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x00C2-CastServiceTokenSpell.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140089570, size=FUN_140089560; caller FUN_1403994f0"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 195,
@@ -8538,21 +8538,23 @@
     {
       "opcode": 613,
       "opcode_hex": "0x0265",
-      "spec_name": "",
+      "spec_name": "PostCREDDBuyOrder",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 16,
       "size_fn": "FUN_140082c00",
       "write_fn": "FUN_140082c10",
       "read_fn": "",
       "world_handlers": [],
-      "world_senders": [],
+      "world_senders": [
+        "FUN_1405194b0"
+      ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0265-PostCREDDBuyOrder.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140082c10, size=FUN_140082c00"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 615,
@@ -8605,10 +8607,10 @@
     {
       "opcode": 618,
       "opcode_hex": "0x026A",
-      "spec_name": "",
+      "spec_name": "CREDDExchangeInfoResults",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 80,
       "size_fn": "",
@@ -8619,18 +8621,18 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x026A-CREDDExchangeInfoResults.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile read=FUN_14009ff80; inspect handler FUN_14042b9a0"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 619,
       "opcode_hex": "0x026B",
-      "spec_name": "",
+      "spec_name": "PostCREDDSellOrder",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-29",
+      "unknown_fields": 2,
       "struct_size": 32,
       "size_fn": "FUN_14009fb40",
       "write_fn": "FUN_14009fb50",
@@ -8640,9 +8642,9 @@
         "FUN_1405194b0"
       ],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x026B-PostCREDDSellOrder.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_14009fb50, size=FUN_14009fb40; caller FUN_1405194b0"
+      "provenance_next_step": "Resolve 2 unproven/unknown field(s)"
     },
     {
       "opcode": 829,
@@ -25666,11 +25668,11 @@
     {
       "opcode": 2424,
       "opcode_hex": "0x0978",
-      "spec_name": "",
+      "spec_name": "CREDDOperationHistoryResults",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-29",
+      "unknown_fields": 2,
       "struct_size": 16,
       "size_fn": "",
       "write_fn": "",
@@ -25678,11 +25680,11 @@
       "world_handlers": [],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0978-CREDDOperationHistoryResults.md",
       "topic_docs": [
         "protocol/_STORE.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_1400a0160"
+      "provenance_next_step": "Resolve 2 unproven/unknown field(s)"
     },
     {
       "opcode": 2425,

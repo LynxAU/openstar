@@ -9,11 +9,11 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **978** | **86.2%** (`verified`: 263, `derived`: 710, `complete`: 4, `partial`: 1) |
-| Specified, by direction | | `C2S`: 339, `S2C`: 639 |
-| Specs with **0** `[unproven]` / `unknown_` fields | **880** | 90.0% of specs fully named |
-| Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |
-| **Not yet specified** | **157** | **64** with a known world handler, sender or Lua binding; 93 other |
+| Specified (`spec/protocol/0x*.md`) | **983** | **86.6%** (`verified`: 263, `derived`: 715, `complete`: 4, `partial`: 1) |
+| Specified, by direction | | `C2S`: 342, `S2C`: 641 |
+| Specs with **0** `[unproven]` / `unknown_` fields | **883** | 89.8% of specs fully named |
+| Specs with remaining `[unproven]` / `unknown_` fields | **100** | listed below |
+| **Not yet specified** | **152** | **61** with a known world handler, sender or Lua binding; 91 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
 | Game rule specs (`spec/rules/`) | **71** | |
 
@@ -167,6 +167,8 @@ Total: **99** specified opcodes still have unproven or unknown fields.
 | `0x0110` | [GenericErrorForUnit](protocol/0x0110-GenericErrorForUnit.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_1403cc530 |
 | `0x01BC` | [ChatChannelJoined](protocol/0x01BC-ChatChannelJoined.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_1404039f0 |
 | `0x0267` | [CancelCREDDOrder](protocol/0x0267-CancelCREDDOrder.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
+| `0x026B` | [PostCREDDSellOrder](protocol/0x026B-PostCREDDSellOrder.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
+| `0x0978` | [CREDDOperationHistoryResults](protocol/0x0978-CREDDOperationHistoryResults.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
 | `0x0437` | [GroupMemberFlagsChanged](protocol/0x0437-GroupMemberFlagsChanged.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140602d20 |
 | `0x0466` | [GroupMemberStats](protocol/0x0466-GroupMemberStats.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140603380 |
 | `0x04ED` | [HousingMessage04ED](protocol/0x04ED-HousingMessage04ED.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
@@ -257,7 +259,6 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x0072` | `C2S` | 24 | `FUN_14008be20` | - | `FUN_140523a60` | - |
 | `0x0091` | `S2C` | 8 | `FUN_140081eb0` | `FUN_14062d0f0` | - | - |
 | `0x00B7` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1403c9a70` | - | - |
-| `0x00C2` | `C2S` | 8 | `FUN_140089570` | - | `FUN_1403994f0` | - |
 | `0x00DF` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_140008410`, `FUN_1400ea3e0` | - | - |
 | `0x0101` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1400ea3e0` | - | - |
 | `0x010D` | `S2C` | 1 | `FUN_14007d8e0` | `FUN_1403c9970` | - | - |
@@ -273,8 +274,6 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x01EF` | `S2C` | 16 | `FUN_1400a0890` | `FUN_1405ef270` | - | - |
 | `0x025F` | `S2C` | 44 | `FUN_140095c20` | `FUN_140600e10` | - | - |
 | `0x0260` | `S2C` | 16 | `FUN_140095ce0` | `FUN_140600e10` | - | - |
-| `0x026A` | `S2C` | 80 | `FUN_14009ff80` | `FUN_14042b9a0` | - | - |
-| `0x026B` | `C2S` | 32 | `FUN_14009fb50` | - | `FUN_1405194b0` | - |
 | `0x034E` | `S2C` | 40 | `FUN_1400a4260` | `FUN_1406424a0` | - | - |
 | `0x034F` | `S2C` | 8 | `FUN_1400a3f70` | `FUN_140780790` | - | - |
 | `0x0350` | `S2C` | 4 | `FUN_14007ab50` | `FUN_140780a00` | - | - |
@@ -355,7 +354,6 @@ Pregame/login/auxiliary opcodes with no world-dispatch or world-sender match; ea
 | `0x01C1` | `BOTH` | 32 | `FUN_1400860c0` | `FUN_1400861b0` | `FUN_140086410` | Decompile read=FUN_140086410, write=FUN_1400861b0, size=FUN_1400860c0 |
 | `0x01C4` | `BOTH` | 32 | `FUN_140085d40` | `FUN_140085e30` | `FUN_140085fe0` | Decompile read=FUN_140085fe0, write=FUN_140085e30, size=FUN_140085d40 |
 | `0x0253` | `C2S` | 16 | `FUN_14007e420` | `FUN_14007e4b0` | - | Decompile write=FUN_14007e4b0, size=FUN_14007e420 |
-| `0x0265` | `C2S` | 16 | `FUN_140082c00` | `FUN_140082c10` | - | Decompile write=FUN_140082c10, size=FUN_140082c00 |
 | `0x0347` | `S2C` | 16 | - | - | `FUN_1400980f0` | Decompile read=FUN_1400980f0 |
 | `0x0348` | `S2C` | 48 | - | - | `FUN_1400a40c0` | Decompile read=FUN_1400a40c0 |
 | `0x0349` | `S2C` | 1 | - | - | `FUN_14007d8e0` | Decompile read=FUN_14007d8e0 |
@@ -400,7 +398,6 @@ Pregame/login/auxiliary opcodes with no world-dispatch or world-sender match; ea
 | `0x096A` | `S2C` | 48 | - | - | `FUN_1400a0300` | Decompile read=FUN_1400a0300 |
 | `0x096B` | `S2C` | 16 | - | - | `FUN_1400a0350` | Decompile read=FUN_1400a0350 |
 | `0x096C` | `S2C` | 16 | - | - | `FUN_140098280` | Decompile read=FUN_140098280 |
-| `0x0978` | `S2C` | 16 | - | - | `FUN_1400a0160` | Decompile read=FUN_1400a0160 |
 | `0x097A` | `S2C` | 16 | - | - | `FUN_1400a0210` | Decompile read=FUN_1400a0210 |
 | `0x097B` | `S2C` | 4 | - | - | `FUN_1400804e0` | Decompile read=FUN_1400804e0 |
 | `0x0986` | `S2C` | 8 | - | - | `FUN_1400806f0` | Decompile read=FUN_1400806f0 |
