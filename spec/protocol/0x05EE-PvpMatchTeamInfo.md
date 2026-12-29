@@ -27,4 +27,5 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Confidence and open questions
 
+- `PublicEventStats.lua` reads the teams as `arTeams`, a list of `{nTeam, strName, nRating, nDelta}` `[lua]`, not as the `tTeams` named here; the key `FUN_140769a00` sets was not re-read.
 - Wire layout (two `wstring`s + `8` raw bytes = two `u32`s via `FUN_140099290`) and `FUN_1405c1950` / `FUN_140769a00` (`PVPMatchTeamInfoUpdated`, `tTeams`) are `[code][lua]`-proven.

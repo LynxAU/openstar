@@ -284,7 +284,7 @@ This document specifies the complete client state machines, table gates, and pac
 
 Every claim carries an explicit provenance tag (`[code]`, `[table]`, `[lua]`, `[candidate]`, `[unproven]`) per [README.md](README.md). Wire-verified contracts are authoritative where cited.
 
-**In Openstar**: `openstar-lua`'s `matching` (the manager, the queues and requests), `content_finder` (the entries), `group` (both groups) and `loot` (the drops and rolls). The PvP match state, `0x05B0` (`+0x1b0`), arena teams and the chat lines of the matching messages are not built (listed in `matching.rs`).
+**In Openstar**: `openstar-lua`'s `matching` (the manager, the queues and requests), `content_finder` (the entries), `group` (both groups) and `loot` (the drops and rolls). The PvP match state and the kill feed are in `pvp_match`, the entries' queue methods in `match_entry`, the members' flags, positions and mentoring in `group_events`. Arena teams are not built (listed in `matching.rs`).
 
 ---
 
@@ -429,10 +429,14 @@ The list at `mgr + 0x220` is built once at startup by `FUN_1405c27f0`. It takes 
 
 For `MatchType` `10..12`, each map entry also carries the world's highest prime level (`FUN_1405c3320` -> `FUN_140645690`): `min(maxPrime[World.veteranTierScalingType] - World.primeLevelOffset, World.primeLevelMax)`, an unsigned subtraction. `maxPrime[st]` (`DAT_140c7e6a4`) is the highest `VeteranTier.primeLevel` among the rows of scaling type `st` (`1..6`, `FUN_1406454b0`).
 
+`MatchMakingEntry:GetReward()` (`FUN_14073b390`) answers a random entry only `[code]`. The row is the one for its `MatchType` and a difficulty (`worldDifficultyEnum`, `FUN_1405c2d40`, not read): the veteran flag for `MatchType` `1, 2, 8, 13..15` (mask `0xe106`), 0 for any other. From the level cap on (`GameFormula` `0x91`, 50) it gives the row's own columns: `itemReward` with `nItemCount` when both the item and its count are set, `monReward` for a non-zero amount of a currency type below 15, `nXpEarned` unless 0. Below the cap it reads the `*LevelScale` columns instead, the money and the XP times `level / cap`, rounded down.
+
+`GetRotationRewards()` (`FUN_14073c340`) takes its `RewardRotationContent.tbl` ID from the map's `World.rewardRotationContentId`, or for a random entry from the first `MatchTypeRewardRotationContent.tbl` row of its type (normal or veteran column); it is nil without one, and for an entry of a game type alone `[code]`.
+
 Random rewards in build 16042:
 
 - **Random Normal Dungeon (`MRR 2`, `matchType = 1`, `difficulty = 0`):** `Item2 92289` (*Lesser Dungeon Delver's Cache* $\times 1$), `250,000` copper (`25g`), `125,000` XP (level-scaled columns: `125,000` copper, `62,500` XP), plus `MatchTypeRewardRotationContent` `ID 3` (`rewardRotationContentIdRandomNormal = 46`) `[table]`.
-- **Random Normal Adventure (`MRR 3`, `matchType = 2`, `difficulty = 0`):** `Item2 43548` (*Adventurer's Gear Bag* $\times 1$), `200,000` copper, `100,000` XP (scaled: `100,000` copper, `50,000` XP) `[table]`.
+- **Random Veteran Adventure (`MRR 3`, `matchType = 2`, `difficulty = 1`):** `Item2 71871` $\times 1$, `150,000` copper, `100,000` XP, nothing in the level-scaled columns `[table]`. (Corrected 2026-12-28 from the table; this said difficulty 0, item 43548 and 200,000 copper.)
 - **Random Normal Expedition (`MRR 9`, `matchType = 8`, `difficulty = 0`):** `Item2 92287` (*Lesser Shipmate's Stipend* $\times 1$), `150,000` copper, `75,000` XP (scaled: `75,000` copper, `37,500` XP) `[table]`.
 
 ---

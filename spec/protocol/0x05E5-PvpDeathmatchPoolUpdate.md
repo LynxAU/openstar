@@ -20,11 +20,12 @@ Updates the two teams' remaining respawn lives (`DAT_140c65b98 + 0x158/+0x15c`) 
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 32 | u32 | `team1_lives_remaining` | remaining lives for `Team1` (`+0x00`, stored at `DAT_140c65b98 + 0x158`, Lua `tLivesRemaining[1]`) |
-| 1 | 32 | u32 | `team2_lives_remaining` | remaining lives for `Team2` (`+0x04`, stored at `DAT_140c65b98 + 0x15c`, Lua `tLivesRemaining[2]`) |
+| 0 | 32 | u32 | `team1_lives_remaining` | remaining lives for `Team1` (`+0x00`, stored at `DAT_140c65b98 + 0x158`, Lua `tLivesRemaining[Team1]`) |
+| 1 | 32 | u32 | `team2_lives_remaining` | remaining lives for `Team2` (`+0x04`, stored at `DAT_140c65b98 + 0x15c`, Lua `tLivesRemaining[Team2]`) |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 
 ## Confidence and open questions
 
+- `MatchTracker.lua` and `Death.lua` index `tLivesRemaining` by `MatchingGameLib.Team`, whose values are `0` and `1` `[lua]`; this spec said `1` and `2` before 2026-12-28. The keys `FUN_140769a00` sets were not re-read.
 - Wire layout (`8` raw unaligned bytes = two `u32`s via `FUN_140099270` -> `FUN_140337160(..., 8)`), inline handler `0x1403efa1f` (`PVPDeathmatchPoolUpdated`, format `"ii"`), and `GetPvpMatchState` (`FUN_140769a00` `tLivesRemaining`) are `[code][lua][table]`-proven.
