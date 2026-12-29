@@ -58,8 +58,7 @@
 //! (`FUN_1406b69b0`), `GetUnlockCount` (`FUN_1406b6ac0`) and `__eq` (`FUN_1406b7b50`, same row id).
 //! `Game.PetCustomization`: `GetPetType`, `GetObjectId`, `GetNumSlots`, `GetSlotFlair`, `CanSetFlairInSlot`,
 //! `SetFlairInSlot` / `ClearFlairInSlot` (0x07ED, `FUN_1403a9940`), `GetSlotsByFlairType` (`FUN_1406b7200`),
-//! `GetPreviewAttachSlot` and `__eq` (`FUN_1406b78e0`). **PROVISIONAL**: a scanbot's (type 0) flair rules
-//! (`Units::flair_slots`).
+//! `GetPreviewAttachSlot` and `__eq` (`FUN_1406b78e0`).
 //!
 //! `PetCustomizationLib.CanCustomize(ePetType, nSpellId)` gives nothing without a first argument or for type 3;
 //! otherwise the pet customization manager's (`DAT_140c65a18`, vtable `0x140b68f98`) `+0x28`, `FUN_1404ce430`:
@@ -412,10 +411,11 @@ impl Units {
         if !customizable {
             return false;
         }
-        let Some(row) = self.pet_flairs.rows.get(&flair) else { return flair == 0 };
+        let row = self.pet_flairs.rows.get(&flair);
         if pet_type == 0 {
-            return self.flair_slots(pet_type, pet_id, row.kind).contains(&(slot as u32));
+            return self.can_set_scanbot_flair(pet_id, slot as u32, flair, row.map(|r| r.kind));
         }
+        let Some(row) = row else { return flair == 0 };
         match row.kind {
             2 | 5 => slot == 0,
             3 | 6 => slot == 1,
@@ -428,10 +428,25 @@ impl Units {
         }
     }
 
-    /// `FUN_1403a9ab0`: the slots a type of flair goes in. A mount's or hoverboard's are those of `FUN_1403a9770`.
-    /// **PROVISIONAL**: neither function is read for a scanbot. Its vanity flair (type 1) is taken to go in slot 0, the only
-    /// one with a preview (`GetPreviewAttachSlot`, `GetItemDisplay`), and a ROM (type 0) in the sockets after it, as many as the
-    /// profile has (`socketCount`, at most 3: the record has four slots).
+    /// `FUN_1403a9770` for a scanbot with a profile: a slot up to `socketCount`, and never past the record's four, can be
+    /// cleared. Vanity flair (type 1) goes in slot 0; a ROM (type 0) in any slot (the client does not look at the sockets
+    /// here), but in 1 to 3 not while another of the sockets has it.
+    fn can_set_scanbot_flair(&self, pet_id: u32, slot: u32, flair: u32, kind: Option<u32>) -> bool {
+        let Some(sockets) = self.scanbot_profiles.get(&pet_id).map(|p| p.socket_count) else { return false };
+        let Some(kind) = kind else { return flair == 0 && slot <= sockets && slot < 4 };
+        match kind {
+            0 if (1..=3).contains(&slot) => {
+                let record = self.pet_customization(0, pet_id);
+                (1..=sockets.min(3)).all(|other| other == slot || u32::from(record.flair[other as usize]) != flair)
+            }
+            1 => slot == 0,
+            _ => true,
+        }
+    }
+
+    /// `FUN_1403a9ab0`: the slots a type of flair goes in: a scanbot's vanity flair (type 1) slot 0, its ROMs (type 0) the
+    /// `socketCount` ones after it (at most 3 here: the record has four slots), a mount's or hoverboard's those of
+    /// `FUN_1403a9770`.
     fn flair_slots(&self, pet_type: u32, pet_id: u32, kind: u32) -> Vec<u32> {
         match (pet_type, kind) {
             (0, 0) => (1..=self.scanbot_profiles.get(&pet_id).map_or(0, |p| p.socket_count).min(3)).collect(),

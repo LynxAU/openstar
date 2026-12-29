@@ -283,8 +283,13 @@ fn a_scanbots_flair_goes_in_its_vanity_slot_and_sockets() {
         "MultiValue([String(\"string\"), String(\"string\"), String(\"\")])"
     );
     assert_eq!(
-        ask("C:SetFlairInSlot(R[2].pcFlair, 1), C:SetFlairInSlot(R[2].pcFlair, 3), C:SetFlairInSlot(R[2].pcFlair, 0), \
-             C:SetFlairInSlot(V[1].pcFlair, 0)"),
-        "MultiValue([Boolean(true), Boolean(false), Boolean(false), Boolean(true)])"
+        ask("C:CanSetFlairInSlot(V[1].pcFlair, 0), C:CanSetFlairInSlot(V[1].pcFlair, 1), C:CanSetFlairInSlot(R[2].pcFlair, 1), \
+             C:CanSetFlairInSlot(R[2].pcFlair, 2), C:CanSetFlairInSlot(R[2].pcFlair, 3)"),
+        // Its socket has the ROM already, so no other takes it.
+        "MultiValue([Boolean(true), Boolean(false), Boolean(false), Boolean(true), Boolean(false)])"
+    );
+    assert_eq!(
+        ask("C:ClearFlairInSlot(0), C:ClearFlairInSlot(2), C:ClearFlairInSlot(3)"),
+        "MultiValue([Boolean(true), Boolean(true), Boolean(false)])"
     );
 }

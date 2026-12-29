@@ -72,8 +72,7 @@
 //! `@`, `-` or `.`, joined by a space, are the name; what follows those delimiters the realm) and sends 0x01D4
 //! ChatWhisperSend with the rest. On `AccountWhisper` (34) the target is an account friend: with a realm one of their
 //! characters (`FUN_1405e21b0`), without one their display name, the line's first word, for which the name and realm of
-//! their first character go out; nobody of that name fires `ChatAccountTellFailed(channel, strName)` and sends nothing
-//! (**PROVISIONAL**: that `FUN_1405e21b0` compares name and realm, and the word's delimiters `DAT_140af86d8`). On any
+//! their first character go out; nobody of that name fires `ChatAccountTellFailed(channel, strName)` and sends nothing. On any
 //! other channel it sends 0x01C3 ChatSend. Nothing is sent for an empty line.
 //! The text goes through the input parse; when that stopped early `ChatResult(channel,
 //! ChatChannelResult_TruncatedText)` is queued first. Each line takes the lowest free slot (1 and up) of the pending

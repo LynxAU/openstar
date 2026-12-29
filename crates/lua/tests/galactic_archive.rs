@@ -195,3 +195,18 @@ fn set_viewed_marks_the_masks_and_sends_0x0105_once() {
         [ClientRequest::ArchiveSetViewed(GalacticArchiveSetViewed { article_id: 5 })]
     ));
 }
+
+#[test]
+fn a_link_asks_for_its_article_and_tells_of_it() {
+    let units = units();
+    units.archive_link("augmented");
+    assert!(units.drain_ui_events().is_empty());
+    units.archive_link("Augmented");
+    let events = units.drain_ui_events();
+    assert_eq!(events.iter().map(|e| e.name).collect::<Vec<_>>(), ["GalacticArchiveLinkClick"]);
+    assert!(matches!(&units.drain_requests()[..], [ClientRequest::ArchiveUnlock(m)] if m.article_id == 5));
+    // Not one that is unlocked.
+    update(&units, 5, 0x8000_0000, 0);
+    units.archive_link("Augmented");
+    assert!(units.drain_requests().is_empty());
+}

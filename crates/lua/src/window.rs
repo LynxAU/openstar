@@ -509,7 +509,8 @@ fn write_grid<R>(lua: &Lua, id: WindowId, f: impl FnOnce(&mut openstar_ui::tree:
 }
 
 /// `FUN_140431a00`: a click on a link in a window's text. `Location:<WorldLocation2 id>` shows the place on the zone map
-/// (`crate::map_overlay`) and `Schematic:<id>` fires `WorkOrderLocate(nSchematicId)`. Not yet: `Archive:<title>`.
+/// (`crate::map_overlay`), `Schematic:<id>` fires `WorkOrderLocate(nSchematicId)` and `Archive:<title>` asks for the article
+/// (`crate::galactic_archive`).
 /// **PROVISIONAL**: that it is the left button's release on the window the press was on.
 fn link_click(lua: &Lua, id: WindowId) -> mlua::Result<()> {
     let link = {
@@ -520,14 +521,27 @@ fn link_click(lua: &Lua, id: WindowId) -> mlua::Result<()> {
         tree.get(id).and_then(|w| openstar_ui::render::link_at(&mut res, w, x, y))
     };
     let Some(link) = link else { return Ok(()) };
-    let (kind, rest) = link.split_once(':').unwrap_or((&link, ""));
-    match (kind, rest.trim().parse::<u32>()) {
-        ("Location", Ok(location)) => crate::map_overlay::show_location(lua, location)?,
-        ("Schematic", Ok(schematic)) => {
-            let args = MultiValue::from_vec(vec![Value::Integer(schematic.into())]);
-            host(lua).fire(lua, "WorkOrderLocate", &args);
+    follow_link(lua, &link)
+}
+
+/// Acts on a link by its kind ([`link_click`]); its value goes without the blanks around it.
+fn follow_link(lua: &Lua, link: &str) -> mlua::Result<()> {
+    let (kind, rest) = link.split_once(':').unwrap_or((link, ""));
+    let rest = rest.trim_matches([' ', '\r', '\n']);
+    // `_wtol`.
+    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let id: u32 = rest[..digits].parse().unwrap_or(0);
+    match kind {
+        "Location" => crate::map_overlay::show_location(lua, id)?,
+        "Schematic" => {
+            host(lua).fire(lua, "WorkOrderLocate", &MultiValue::from_vec(vec![Value::Integer(id.into())]));
         }
-        _ => log::debug!(target: "lua", "link {link}: not built"),
+        "Archive" => {
+            if let Some(u) = crate::unit::units(lua) {
+                u.archive_link(rest);
+            }
+        }
+        _ => {}
     }
     Ok(())
 }

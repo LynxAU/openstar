@@ -126,6 +126,19 @@ impl Units {
         known && self.archive_article(id).is_none_or(|a| a.unlocked & ARTICLE_UNLOCKED == 0)
     }
 
+    /// A click on an `Archive:<title>` link (`FUN_140431a00`): the article of exactly that title is asked for
+    /// (`FUN_14049aa10`, 0x0103) and `GalacticArchiveLinkClick(article)` fires. The lowest id wins a title two have, as which
+    /// one the client's map keeps is not traced.
+    pub fn archive_link(&self, title: &str) {
+        let titled = self.archive_tables.articles.iter().filter(|(_, a)| a.title == title);
+        let Some(id) = titled.map(|(&id, _)| id).min() else { return };
+        if self.archive_requestable(id) {
+            let article_id = id as u16;
+            self.push_request(ClientRequest::ArchiveUnlock(openstar_wire::GalacticArchiveUnlockRequest { article_id }));
+        }
+        self.fire("GalacticArchiveLinkClick", vec![EventArg::ArchiveArticle(id)]);
+    }
+
     /// 0x0104 and 0x0102, else the next message handler.
     pub(crate) fn apply_galactic_archive(&self, msg: &AnyMessage) -> bool {
         match msg {

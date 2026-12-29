@@ -1,16 +1,15 @@
 //! What the server puts on the maps besides the units: tracked things, hex groups and the generic maps' nodes, with the
 //! pings, and the objects their events pass.
 //!
-//! - **Tracked things**: 0x0849 MapTrackedUnitUpdate keeps a `TrackingSlot.tbl` row's place (`world + 0x7f30`) and fires
-//!   `MapTrackedUnitUpdate(idTrackedUnit, { x, y, z })` (`FUN_140430f80`); 0x0848 MapTrackedUnitDisable drops it and fires
-//!   `MapTrackedUnitDisable(idTrackedUnit)` (`FUN_1403f4200`). The global `GetMapTrackedUnitData(idTrackedUnit)`
-//!   (`FUN_140511c80`) is the row's `{ label, iconPath }`, nothing without one. **PROVISIONAL**: that the messages' key is
-//!   the slot (`spec/protocol/0x0849-MapTrackedUnitUpdate.md`).
+//! - **Tracked things**: 0x0849 MapTrackedUnitUpdate (`FUN_1403f4170`) keeps the world a `TrackingSlot.tbl` row's thing is in
+//!   (`world + 0x7f30`), gives its place to the object that has the slot (`FUN_140496ca0`), neither of which anything here
+//!   reads yet, and fires `MapTrackedUnitUpdate(idTrackedUnit, { x, y, z })` (`FUN_140430f80`); 0x0848 MapTrackedUnitDisable
+//!   drops it and fires `MapTrackedUnitDisable(idTrackedUnit)` (`FUN_1403f4200`). The global
+//!   `GetMapTrackedUnitData(idTrackedUnit)` (`FUN_140511c80`) is the row's `{ label, iconPath }`, nothing without one.
 //! - **Hex groups**: 0x0965 ZoneMapUpdateHexGroup (`FUN_1404b4400`) puts an area on the zone map or takes it off, and fires
-//!   `ZoneMapUpdateHexGroup(hexGroup)` with a `Game.HexGroups` over a copy of it ([`LuaHexGroup`]). **PROVISIONAL**: which
-//!   field of the message is which of the object's (`spec/protocol/0x0965-ZoneMapUpdateHexGroup.md`), and that
-//!   `GetHexes(nMapZoneId)` (`FUN_14069fb20` -> `FUN_140448a80`, not read) lists the group's `MapZoneHexGroupEntry.tbl` rows
-//!   when the group's `mapZoneId` is the zone asked for, else none.
+//!   `ZoneMapUpdateHexGroup(hexGroup)` with a `Game.HexGroups` over a copy of it ([`LuaHexGroup`]). `GetHexes(nMapZoneId)`
+//!   (`FUN_14069fb20` -> `FUN_140448a80`) lists the hexes of the group among the groups of the zone asked for, none for a
+//!   group of another zone.
 //! - **Generic maps**: 0x0737 GenericMapNodeState (`0x1403ee75a`) fires `GenericMapNodeEnabled(node)` or
 //!   `GenericMapNodeDisabled(node)` with a `Game.GenericMapNode` ([`LuaGenericMapNode`]). Not yet: 0x0758 GenericMapShow,
 //!   whose first argument comes from a `GenericMap.tbl` column that is not known, and the `GenericMap` window; no stock
@@ -75,12 +74,9 @@ pub struct MapOverlayTables {
 #[derive(Debug, Default)]
 pub(crate) struct MapOverlays {
     pub(crate) tables: MapOverlayTables,
-    /// The tracked things' places by slot (`world + 0x7f30`).
-    tracked: BTreeMap<u32, [f32; 3]>,
     /// The hex groups on the map by group (`DAT_140c659e8 + 0x08`).
     hex_groups: BTreeMap<u32, LuaHexGroup>,
 }
-
 
 fn position([x, y, z]: [f32; 3]) -> EventArg {
     EventArg::Table(vec![("x", EventArg::Float(x.into())), ("y", EventArg::Float(y.into())), ("z", EventArg::Float(z.into()))])
@@ -98,11 +94,9 @@ impl Units {
         match msg {
             AnyMessage::MapTrackedUnitUpdate(m) => {
                 let at = [m.pos_x, m.pos_y, m.pos_z];
-                self.map_overlays.borrow_mut().tracked.insert(m.tracking_slot_id, at);
                 self.fire("MapTrackedUnitUpdate", vec![EventArg::Int(m.tracking_slot_id.into()), position(at)]);
             }
             AnyMessage::MapTrackedUnitDisable(m) => {
-                self.map_overlays.borrow_mut().tracked.remove(&m.tracking_slot_id);
                 self.fire("MapTrackedUnitDisable", vec![EventArg::Int(m.tracking_slot_id.into())]);
             }
             AnyMessage::ZoneMapUpdateHexGroup(m) => {

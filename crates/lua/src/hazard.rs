@@ -22,8 +22,9 @@
 //! read): taken as scale 1, offset 0, so that `fMaxValue` is the entry's max.
 //!
 //! 0x0109 (`FUN_1404a6560`) needs a `Hazard.tbl` row and an active entry of the hazard, but for action 3:
-//! - 0 fires `HazardEnabled(idHazard, strDisplayText)` (`FUN_1404a6340`, taken as `GetHazardDisplayString`'s text), raises
-//!   tutorial 0x6a and, for an entry with a minimap unit and a row with `flags & 8`, fires `HazardShowMinimapUnit(idHazard,
+//! - 0 fires `HazardEnabled(idHazard, strDisplayText)` (`FUN_1404a6340`: the text of the hazard in the map at
+//!   `+0x68`, "" without one; what fills the map is not found, so **PROVISIONAL** the row's name), raises tutorial
+//!   0x6a and, for an entry with a minimap unit and a row with `flags & 8`, fires `HazardShowMinimapUnit(idHazard,
 //!   unit, bBeneficial)`, `bBeneficial` being `flags & 0x10`;
 //! - 1 fires `HazardRemoved(idHazard)` and `HazardRemoveMinimapUnit(idHazard, unit)`, then erases the entry;
 //! - 2 asks for the throttled `HazardUpdated()` ([`crate::ui_throttle`]);
