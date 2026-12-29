@@ -101,7 +101,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, MultiValue, RegistryKey, Table, Value};
 use openstar_wire::{
-    AsciiString, AsciiStringBody, CommunicatorMessage, CommunicatorText, LocalizedArgBody, LocalizedMessage,
+    AsciiString, AsciiStringBody, CommunicatorMessage, CommunicatorText, LocalizedArg, LocalizedArgBody,
     QuestMentioned,
 };
 
@@ -759,12 +759,12 @@ impl Units {
     }
 
     /// The text of a `LocalizedMessage` (module docs: `FUN_1406416d0` in part).
-    fn localized_text(&self, msg: &LocalizedMessage) -> String {
+    /// `text_id` is the message's own, or that of the table row it names (a story panel's).
+    pub(crate) fn localized_text(&self, text_id: u32, args: &[LocalizedArg]) -> String {
         let Some(lookup) = &self.communicator_data.text else { return String::new() };
-        let Some(format) = lookup(msg.text_id) else { return String::new() };
+        let Some(format) = lookup(text_id) else { return String::new() };
         let creature = |id: u32| self.creature_names.get(&id).cloned().unwrap_or_default();
-        let values: Vec<String> = msg
-            .args
+        let values: Vec<String> = args
             .iter()
             .map(|a| match &a.body {
                 LocalizedArgBody::Creature(c) => creature(c.creature_id),
@@ -778,7 +778,7 @@ impl Units {
                 LocalizedArgBody::LocalPlayer(_) => self.player_name(),
             })
             .collect();
-        let names: Vec<String> = msg.args.iter().map(|a| ascii(&a.name)).collect();
+        let names: Vec<String> = args.iter().map(|a| ascii(&a.name)).collect();
         // Each argument at its position under its own name, then the first two as `self` and `target`.
         let named = names.iter().map(String::as_str).zip(values.iter().cloned());
         let aliases = ["self", "target"].into_iter().zip(values.iter().cloned());
@@ -788,7 +788,7 @@ impl Units {
     /// S2C 0x073A (`FUN_14043b880`): a rowless spam record.
     pub(crate) fn communicator_text(&self, m: &CommunicatorText) {
         self.communicator.borrow_mut().making_text = true;
-        let text = self.localized_text(&m.text);
+        let text = self.localized_text(m.text.text_id, &m.text.args);
         self.communicator.borrow_mut().making_text = false;
         let record = CallRecord {
             creature: m.creature_id,

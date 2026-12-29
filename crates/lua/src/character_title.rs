@@ -8,7 +8,9 @@
 //!   `CharacterTitle.tbl` row (the first of a repeated id), then fires `PlayerTitleUpdate`.
 //! - 0x018A CharacterTitleChange (`FUN_1403ca390`), for an id with a row: a grant writes the entry with the row's
 //!   `lifeTimeSeconds` × 1000 and both bits clear; a revoke sets the first bit of an existing entry. Both fire
-//!   `PlayerTitleUpdate`.
+//!   `PlayerTitleUpdate`, then `AlertTitle(strMessage)`: text 0x175a8, 0x175a9 for a title held already
+//!   (`alt_alert_text`) or 0x17bc3 for a revoke, its `%s` being the title with the player as `self` (`FUN_1403ca5f0`);
+//!   none without the text.
 //! - 0x0189 UnitTitleUpdate (`FUN_14045b790`) sets the unit's active title (`unit + 0x168`, as 0x0262's kind-20
 //!   body does through the same `FUN_14045b6f0`, which also renders the row's `localizedTextIdName` with the unit as
 //!   `self` into `unit + 0x170`, and does neither for a unit with no name) and fires
@@ -30,7 +32,7 @@
 //! `Unit:GetTitle` (`FUN_140652a40`) is that text (nil before any, "" for a missing unit), and `Unit:GetTitleOrName`
 //! (`FUN_140652b00`) the unit's name while its title is 0.
 //!
-//! Not yet: `AlertTitle` (0x018A's alert text), `GetForUnit`, `GetSpell`, `GetLifetime` and `CannotRemove`.
+//! Not yet: `GetForUnit`, `GetSpell`, `GetLifetime` and `CannotRemove`.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -160,6 +162,16 @@ impl Units {
                     }
                 }
                 self.fire("PlayerTitleUpdate", vec![]);
+                let alert = self.chat_text(match (m.revoked, m.alt_alert_text) {
+                    (true, _) => 0x17bc3,
+                    (false, true) => 0x175a9,
+                    (false, false) => 0x175a8,
+                });
+                if !alert.is_empty() {
+                    let name = self.player_name();
+                    let title = self.player_title_text(id, |_, row| format_named(&row.title, &[("self", name)]));
+                    self.fire("AlertTitle", vec![EventArg::Str(alert.replacen("%s", &title, 1))]);
+                }
             }
             AnyMessage::UnitTitleUpdate(m) => {
                 if self.update(m.unit_id, |u| self.set_unit_title(u, u32::from(m.title_id))) {

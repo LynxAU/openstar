@@ -117,6 +117,8 @@ const MAP_ZONE_POI: &str = "ClientData://DB/MapZonePOI.tbl";
 const MAP_ZONE_SPRITE: &str = "ClientData://DB/MapZoneSprite.tbl";
 const MAP_ZONE_HEX_GROUP: &str = "ClientData://DB/MapZoneHexGroup.tbl";
 const MAP_ZONE_HEX_GROUP_ENTRY: &str = "ClientData://DB/MapZoneHexGroupEntry.tbl";
+const STORY_PANEL: &str = "ClientData://DB/StoryPanel.tbl";
+const PREREQUISITE_TYPE: &str = "ClientData://DB/PrerequisiteType.tbl";
 const TRACKING_SLOT: &str = "ClientData://DB/TrackingSlot.tbl";
 const GENERIC_MAP_NODE: &str = "ClientData://DB/GenericMapNode.tbl";
 const ITEM2: &str = "ClientData://DB/Item2.tbl";
@@ -332,6 +334,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut account_items = openstar_lua::AccountItemTables::default();
     let mut key_bindings = openstar_lua::keybinding::KeyBindings::default();
     let mut map_zones = openstar_lua::map_zone::MapZones::default();
+    let mut speech = openstar_lua::speech::SpeechTables::default();
     let mut map_overlays = openstar_lua::map_overlay::MapOverlayTables::default();
     let mut path_data = openstar_lua::path_episode::PathData::default();
     let mut pet_flairs = openstar_lua::PetFlairs::default();
@@ -414,6 +417,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 key_bindings = input_map(fs, &text);
                 map_zones = map_zone_tables(fs, &text);
                 map_overlays = map_overlay_tables(fs, &text);
+                speech = speech_tables(fs, &text);
                 path_data = path_tables(fs, &text, &dialog.vo);
                 pet_flairs = pet_flair_rows(fs, &text);
                 bug_categories = bug_category_tables(fs, &text);
@@ -652,6 +656,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_key_bindings(key_bindings)
             .with_map_zones(map_zones)
             .with_map_overlays(map_overlays)
+            .with_speech_tables(speech)
             .with_path_levels(fs.map(path_levels).unwrap_or_default())
             .with_scanbot_profiles(fs.map(scanbot_profiles).unwrap_or_default())
             .with_path_rewards(fs.map(path_rewards).unwrap_or_default())
@@ -772,6 +777,32 @@ fn loot_tables(fs: &FileSystem, formulas: &Formulas) -> Option<openstar_lua::ope
 /// Run one stage of [`load`]'s builder chain in a frame of its own.
 fn stage(units: Units, f: impl FnOnce(Units) -> Units) -> Units {
     f(units)
+}
+
+/// `StoryPanel.tbl` and `PrerequisiteType.tbl`'s texts (`openstar_lua::speech`).
+fn speech_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::speech::SpeechTables {
+    use openstar_lua::speech::{SpeechTables, StoryPanelRow};
+    let mut out = SpeechTables::default();
+    if let Some(t) = table(fs, STORY_PANEL) {
+        let cols = ["ID", "localizedTextIdBody", "soundEventId", "windowTypeId", "durationMS", "storyPanelStyleEnum"];
+        if let Some([id, body, sound, window, duration, style]) = columns(&t, STORY_PANEL, cols) {
+            let row = |r| StoryPanelRow {
+                text_id: t.u32(r, body),
+                sound_event: t.u32(r, sound),
+                window_type: t.u32(r, window),
+                duration_ms: t.u32(r, duration),
+                style: t.u32(r, style),
+            };
+            out.story_panels = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
+    if let Some(t) = table(fs, PREREQUISITE_TYPE) {
+        if let Some([id, error]) = columns(&t, PREREQUISITE_TYPE, ["ID", "localizedTextIdError"]) {
+            let rows = (0..t.row_count).filter(|&r| t.u32(r, error) != 0);
+            out.prerequisite_errors = rows.map(|r| (t.u32(r, id), text(t.u32(r, error)))).collect();
+        }
+    }
+    out
 }
 
 /// `TrackingSlot.tbl`, `MapZoneHexGroup.tbl` with its hexes and `GenericMapNode.tbl` (`openstar_lua::map_overlay`).

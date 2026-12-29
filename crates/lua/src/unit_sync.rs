@@ -357,6 +357,7 @@ impl Units {
                 self.cancel_world_removal()
             }
             other if self.apply_map_overlay(other) => {}
+            other if self.apply_speech(other) => {}
             other if self.apply_chat(other) => {}
             other if self.apply_account_inventory(other, true) => {}
             other if self.apply_entitlement(other, true) => {}

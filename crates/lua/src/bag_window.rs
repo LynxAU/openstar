@@ -813,6 +813,11 @@ fn use_item(lua: &Lua, u: &Units, item: &ItemInstance) -> bool {
     }
     let player = u.player().unwrap_or(0);
     if def.prerequisite != 0 && u.check_prerequisite(player, def.prerequisite) == Some(false) {
+        // Without a failure text the client says it with a `SpellCastFailed`, which is not built.
+        let text = u.prerequisite_failure_text(def.prerequisite);
+        if !text.is_empty() {
+            u.fire("PrereqFailureMessage", vec![EventArg::Str(text.to_string())]);
+        }
         return false;
     }
     if let Some(spell) = use_spell(u, &d, def) {

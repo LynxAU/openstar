@@ -305,6 +305,7 @@ pub struct Sound {
     speaking: Option<(Speaker, Handle)>,
     /// What plays on the tutorial's channel.
     tutorial: Handle,
+    tutorial_plays: bool,
     voice_over: u64,
     /// The voice of a call on the communicator was over since the host last asked.
     spam_over: bool,
@@ -405,6 +406,7 @@ impl Sound {
             voices: VecDeque::new(),
             speaking: None,
             tutorial: Handle::default(),
+            tutorial_plays: false,
             voice_over: 0,
             spam_over: false,
             loading: false,
@@ -570,6 +572,13 @@ impl Sound {
         }
     }
 
+    /// Whether what played on the tutorial's channel came to its end since the last call.
+    pub fn take_tutorial_over(&mut self) -> bool {
+        let over = self.tutorial_plays && self.tutorial.is_over();
+        self.tutorial_plays &= !over;
+        over
+    }
+
     /// Whether the voice of a call on the communicator was over since the last call.
     pub fn take_spam_over(&mut self) -> bool {
         std::mem::take(&mut self.spam_over)
@@ -705,6 +714,11 @@ impl Sound {
                 let mut events = Events { system: &self.system, table: self.events.as_ref() };
                 events.stop(&self.tutorial, 0);
                 self.tutorial = event.map_or_else(Handle::default, |e| events.post(e, UI));
+                self.tutorial_plays = event.is_some();
+            }
+            SoundRequest::Event(event) => {
+                let mut events = Events { system: &self.system, table: self.events.as_ref() };
+                drop(events.post(event, UI));
             }
             SoundRequest::Voice { speaker, event } => {
                 self.voices.push_back((speaker, event, self.started.elapsed().as_millis() as u64));

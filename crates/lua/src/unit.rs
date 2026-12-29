@@ -574,6 +574,8 @@ pub struct Units {
     pub(crate) taxi_unlocked: RefCell<std::collections::BTreeSet<u32>>,
     /// 0x01B4's explored hexes per map zone (`map_zone`).
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
+    /// The speech bubbles, the countdown and the story panels' table (`speech`).
+    pub(crate) speech: RefCell<crate::speech::Speech>,
     /// The tracked things, hex groups and generic map nodes (`map_overlay`).
     pub(crate) map_overlays: RefCell<crate::map_overlay::MapOverlays>,
     /// The generic unlock manager (`DAT_140c65910`, `generic_unlock`).
@@ -1275,6 +1277,7 @@ impl Units {
             taxi_nodes: Default::default(),
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
+            speech: RefCell::default(),
             map_overlays: RefCell::default(),
             generic_unlocks: RefCell::default(),
             class_names: HashMap::new(),
@@ -1501,6 +1504,7 @@ impl Units {
         self.expire_costume_cooldown();
         self.expire_spell_thresholds();
         self.expire_friendship_timers();
+        self.speech_tick();
         self.expire_level_change();
         self.fire_throttled();
         self.communicator_tick();
@@ -2046,15 +2050,16 @@ impl UserData for LuaUnit {
             })
         });
         // FUN_140658ec0: for a unit the client knows, argument 2 is an `XmlDoc` (`FUN_1404760f0`) or else a string
-        // (`luaL_checkstring`, `FUN_140475ef0`) for the unit's speech bubble; returns nothing. **PROVISIONAL:** the
-        // bubble is not drawn yet, so the text goes nowhere.
+        // (`luaL_checkstring`, `FUN_140475ef0`) for the unit's speech bubble ([`crate::speech`]); returns nothing.
+        // `FUN_1404760f0` tells of a document's bubble with an empty text.
         m.add_method("AddTextBubble", |lua, this, bubble: Value| {
             if !units(lua).is_some_and(|u| u.get(this.0).is_some()) {
                 return Ok(());
             }
             let is_doc = matches!(&bubble, Value::UserData(ud) if ud.is::<crate::window::XmlDoc>());
-            if !is_doc {
-                crate::chat::check_string(lua, bubble, 2, "AddTextBubble")?;
+            let text = if is_doc { String::new() } else { crate::chat::check_string(lua, bubble, 2, "AddTextBubble")? };
+            if let Some(u) = units(lua) {
+                u.add_text_bubble(this.0, &text, true, 0.0);
             }
             Ok(())
         });
