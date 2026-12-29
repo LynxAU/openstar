@@ -659,6 +659,19 @@ const REWARD_CHOICE: u32 = 0x1;
 /// `Quest2Reward.flags` 0x2: offered whatever the player's class and race.
 const REWARD_ANYONE: u32 = 0x2;
 
+/// The reputation a quest gives with a faction (`faction2IdRewardReputation00` / `01`): `rewardReputationOverride` when
+/// set, else `XpPerLevel.baseRepRewardPerLevel` of the quest's `conLevel` times `Quest2Difficulty.repRewardMultiplier`,
+/// truncated. Checked against the real client on 2026-12-29 (four quests, none of which has an override:
+/// **PROVISIONAL** that it goes first, as the money's and the XP's do).
+fn quest_reputation(units: &crate::unit::Units, quest: &QuestRow, over: u32) -> u32 {
+    if over != 0 {
+        return over;
+    }
+    let data = &units.quest_data;
+    let base = data.quest_rep_per_level.get(&quest.con_level).copied().unwrap_or(0);
+    data.difficulties.get(&quest.difficulty).map_or(0, |d| (base as f32 * d.rep) as u32)
+}
+
 /// The quest's money reward (`FUN_140665c80` around `FUN_1405542b0`): `reward_cashOverride` when positive, else
 /// `pow(conLevel, GameFormula[0x212].datafloat0) * Quest2Difficulty.cashRewardMultiplier + 0.5`, truncated; the
 /// override as it is when the difficulty has no row.
@@ -678,8 +691,8 @@ pub fn quest_cash(units: &crate::unit::Units, quest: &QuestRow) -> i64 {
 
 /// `FUN_140551c60`: whether a reward is offered to the player. Rewards that are not choices, choices flagged 0x2 and
 /// choices that are not items are; an item is when it exists and its `classRequired` / `raceRequired` masks are 0
-/// or hold the player's class / race. PROVISIONAL: the client first checks the item category's proficiency against
-/// the player's (world `+0x1b40`, from 0x025E); that mask is not kept, so every item passes it.
+/// or hold the player's class / race, and the player has the proficiency of its category (world `+0x1b40`, from 0x025E;
+/// checked against the real client on 2026-12-29 with quest 9764, whose twelve choices are two to an Engineer).
 fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> bool {
     if r.flags & REWARD_CHOICE == 0 || r.flags & REWARD_ANYONE != 0 || r.kind != 1 {
         return true;
@@ -689,7 +702,9 @@ fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> 
     let player = units.player().and_then(|p| units.get(p));
     let (class, race) = player.map_or((0, 0), |p| (p.class_id, p.race));
     let has = |mask: u32, id: u32| mask == 0 || ((1..=32).contains(&id) && mask & (1 << (id - 1)) != 0);
-    has(def.class_required, class) && has(def.race_required, race)
+    let proficiency = items.proficiencies.get(&def.proficiency).copied().unwrap_or(0);
+    let proficient = proficiency == 0 || units.item_proficiencies() & proficiency != 0;
+    proficient && has(def.class_required, class) && has(def.race_required, race)
 }
 
 /// `Quest:GetRewardData` (`FUN_140665c80`): `{arRewardChoices, arFixedRewards}`.
@@ -706,8 +721,9 @@ fn reward_offered(lua: &Lua, units: &crate::unit::Units, r: &QuestRewardRow) -> 
 /// PROVISIONAL, as the client does without the data: types 4 and 5 (tradeskill XP and tradeskills) need the
 /// tradeskill manager's entry (`DAT_140c65b90 + 0x10`, `FUN_1405be150`), and 8 / 9 (unlocks) the unlock table at
 /// `DAT_140c65910`. Neither is kept, so those rewards are left out. Type 10 is moved to a bonus list, as are the
-/// zone's bonus account currencies (`FUN_140667790`) and the quest's own reputation (`faction2IdRewardReputation00`
-/// / `01`, through the player's faction object at `+0x118`), none of which is built.
+/// zone's bonus account currencies (`FUN_140667790`), neither of which is built. The quest's own reputation
+/// ([`quest_reputation`]) is summed with the rows'; the client goes through the player's faction object (`+0x118`),
+/// which was not read.
 fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
     let out = lua.create_table()?;
     let choices = lua.create_table()?;
@@ -770,6 +786,9 @@ fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
         } else if let Some(e) = entry(r, false)? {
             fixed.raw_push(e)?;
         }
+    }
+    for &(faction, over) in row.reputation.iter().filter(|r| r.0 != 0) {
+        *reputation.entry(faction).or_default() += quest_reputation(&u, row, over);
     }
     for (faction, amount) in reputation {
         let Some(f) = data.factions.get(&faction).filter(|f| f.flags & 1 == 0) else { continue };

@@ -4965,6 +4965,11 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
                 let [a, b, c] = names.each_ref().map(|c| t.column_index(c));
                 Some([a?, b?, c?])
             });
+            let rewards: [Option<[usize; 2]>; 2] = ["00", "01"].map(|n| {
+                let names = ["faction2IdRewardReputation", "rewardReputationOverride"].map(|c| format!("{c}{n}"));
+                let [a, b] = names.each_ref().map(|c| t.column_index(c));
+                Some([a?, b?])
+            });
             let item = t.column_index("preq_item");
             let periodic = columns(&t, QUEST2, ["periodicQuestGroupId", "periodicQuestWeight"]);
             let suggested = columns(&t, QUEST2, ["questContentFinderTypeEnum", "groupSize"]);
@@ -4984,6 +4989,7 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
                     cash_override: t.u32(r, cash),
                     difficulty: t.u32(r, difficulty),
                     xp_override: t.u32(r, xp),
+                    reputation: rewards.map(|c| c.map_or((0, 0), |[faction, over]| (t.u32(r, faction), t.u32(r, over)))),
                     share: t.u32(r, share),
                     gates: gates.map_or_else(QuestGates::default, |c| {
                         let [flags, q0, q1, q2, race, faction, class, prerequisite, path] = c.map(|c| t.u32(r, c));
@@ -5057,6 +5063,9 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
     if let Some(t) = table(fs, XP_PER_LEVEL) {
         if let Some([id, xp]) = columns(&t, XP_PER_LEVEL, ["ID", "baseQuestXpPerLevel"]) {
             data.quest_xp_per_level = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, xp))).collect();
+        }
+        if let Some([id, rep]) = columns(&t, XP_PER_LEVEL, ["ID", "baseRepRewardPerLevel"]) {
+            data.quest_rep_per_level = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, rep))).collect();
         }
     }
     if let Some(t) = table(fs, LEVEL_DIFFERENTIAL) {
@@ -5203,6 +5212,13 @@ fn unit_property_rows(
         .collect()
 }
 
+/// `Creature2DisplayInfo.tbl`: `(raceId, sex)` by `ID`.
+fn display_people_rows(fs: &FileSystem) -> HashMap<u32, (u32, u32)> {
+    let Some(t) = table(fs, DISPLAY_INFO) else { return HashMap::new() };
+    let Some([id, race, sex]) = columns(&t, DISPLAY_INFO, ["ID", "raceId", "sex"]) else { return HashMap::new() };
+    (0..t.row_count).map(|r| (t.u32(r, id), (t.u32(r, race), t.u32(r, sex)))).collect()
+}
+
 /// `QuestCategory.tbl`: `localizedTextIdTitle` as text and `questCategoryTypeEnum` by `ID`
 /// (`openstar_lua::quest_log`).
 fn quest_category_rows(
@@ -5212,13 +5228,6 @@ fn quest_category_rows(
     let Some(t) = table(fs, QUEST_CATEGORY) else { return BTreeMap::new() };
     let Some([id, title, kind]) = columns(&t, QUEST_CATEGORY, ["ID", "localizedTextIdTitle", "questCategoryTypeEnum"])
     else {
-/// `Creature2DisplayInfo.tbl`: `(raceId, sex)` by `ID`.
-fn display_people_rows(fs: &FileSystem) -> HashMap<u32, (u32, u32)> {
-    let Some(t) = table(fs, DISPLAY_INFO) else { return HashMap::new() };
-    let Some([id, race, sex]) = columns(&t, DISPLAY_INFO, ["ID", "raceId", "sex"]) else { return HashMap::new() };
-    (0..t.row_count).map(|r| (t.u32(r, id), (t.u32(r, race), t.u32(r, sex)))).collect()
-}
-
         return BTreeMap::new();
     };
     (0..t.row_count)

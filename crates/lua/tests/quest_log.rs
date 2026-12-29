@@ -357,6 +357,8 @@ fn categories_are_known_through_their_stated_episodes() {
     let mut d = data();
     d.categories.insert(1, QuestCategoryRow { title: "Tasks".into(), kind: 0 });
     d.categories.insert(2, QuestCategoryRow { title: "Story".into(), kind: 1 });
+    d.episodes.insert(1);
+    d.quests.insert(900, QuestRow { category: 2, ..QuestRow::default() });
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_quest_data(d));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
@@ -383,6 +385,9 @@ fn categories_are_known_through_their_stated_episodes() {
     state(&units, 101, 5);
     state(&units, 102, 1);
     assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/5");
+    // A quest of no episode is a world task (episode 1), which its category lists.
+    state(&units, 900, 5);
+    assert_eq!(known(&rt), "1/Tasks/0/5,6 2/Story/1/1,5");
     assert_eq!(
         eval(&rt, "local c = QuestLib.GetKnownCategories() return QC.is(c[1]), QC.is(1), c[1] == QuestLib.GetKnownCategories()[1], c[1] == c[2]"),
         ["Boolean(true)", "Boolean(false)", "Boolean(true)", "Boolean(false)"]
@@ -603,9 +608,11 @@ fn reward_data_offers_the_choices_the_player_can_use_and_sums_reputation() {
     use std::collections::HashMap;
 
     let mut d = QuestData::default();
-    d.quests.insert(200, QuestRow { con_level: 3, difficulty: 1, ..QuestRow::default() });
+    let reputation = [(50, 0), (0, 0)];
+    d.quests.insert(200, QuestRow { con_level: 3, difficulty: 1, reputation, ..QuestRow::default() });
+    d.quest_rep_per_level.insert(3, 45);
     d.quests.insert(201, QuestRow { cash_override: 77, ..QuestRow::default() });
-    d.difficulties.insert(1, QuestDifficultyRow { cash: 10.0, ..QuestDifficultyRow::default() });
+    d.difficulties.insert(1, QuestDifficultyRow { cash: 10.0, rep: 0.5, ..QuestDifficultyRow::default() });
     d.factions.insert(50, RewardFaction { flags: 0, name: "Dominion".into(), ..Default::default() });
     d.factions.insert(51, RewardFaction { flags: 1, name: "Hidden".into(), ..Default::default() });
     let reward = |id, kind, object, amount, flags| QuestRewardRow { id, kind, object, amount, flags };
@@ -641,10 +648,10 @@ fn reward_data_offers_the_choices_the_player_can_use_and_sums_reputation() {
     g.set("Q200", LuaQuest(200)).unwrap();
     g.set("Q201", LuaQuest(201)).unwrap();
     g.set("Q202", LuaQuest(202)).unwrap();
-    // Money: 3^2 * 10 + 0.5, truncated.
+    // Money: 3^2 * 10 + 0.5, truncated. Reputation: 100 + 25 of the rows, and 45 * 0.5, truncated, of the quest itself.
     assert_eq!(
         eval(&rt, "return Describe(Q200)"),
-        ["String(\"2:1:item501:2 3:1:item500:1 | 0:3:cur1:90 7:3:obj2:cur2:40 9:1:1 -:2:Dominion:obj50:125\")"]
+        ["String(\"2:1:item501:2 3:1:item500:1 | 0:3:cur1:90 7:3:obj2:cur2:40 9:1:1 -:2:Dominion:obj50:147\")"]
     );
     // No choice is offered: the first one is. The override is the money.
     assert_eq!(eval(&rt, "return Describe(Q201)"), ["String(\"10:1:item500:1 | 0:3:cur1:77\")"]);

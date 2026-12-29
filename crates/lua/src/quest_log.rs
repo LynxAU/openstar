@@ -101,6 +101,8 @@ pub struct QuestRow {
     pub difficulty: u32,
     /// `reward_xpOverride` (`+0x40`).
     pub xp_override: u32,
+    /// `faction2IdRewardReputation00` / `01`, 0 for none, each with its `rewardReputationOverride`.
+    pub reputation: [(u32, u32); 2],
     /// `questShareEnum` (`+0x128`): 0 when the quest cannot be shared.
     pub share: u32,
     /// What the player must be or have done to take it.
@@ -375,6 +377,8 @@ pub struct QuestData {
     pub difficulties: HashMap<u32, QuestDifficultyRow>,
     /// `Faction2.tbl` rows by ID, for the reputation rewards.
     pub factions: HashMap<u32, RewardFaction>,
+    /// `XpPerLevel.tbl`'s `baseRepRewardPerLevel` by ID (the level).
+    pub quest_rep_per_level: HashMap<u32, u32>,
     /// `XpPerLevel.tbl`'s `baseQuestXpPerLevel` (`+0x08`) by ID (the level).
     pub quest_xp_per_level: HashMap<u32, u32>,
     /// `LevelDifferentialAttribute.tbl` in table order.
@@ -1321,6 +1325,15 @@ impl Units {
         }
         log.quest_episodes.entry(quest).or_default().insert(TASK_EPISODE);
         log.add_to_episode(TASK_EPISODE, EpisodeQuest { quest, link: None });
+        // The quest's category lists the episode too (`QuestLib.GetKnownCategories` checked against the real client on
+        // 2026-12-29).
+        let category = category_of(&self.quest_data, quest);
+        if self.quest_data.categories.contains_key(&category) {
+            let list = log.category_episodes.entry(category).or_default();
+            if !list.contains(&TASK_EPISODE) {
+                list.push(TASK_EPISODE);
+            }
+        }
     }
 
     /// `FUN_140552d80`: whether the quest's lowest-ID episode lets it be taken (`quests.md` §1.3.3): it does unless
