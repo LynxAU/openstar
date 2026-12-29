@@ -13,6 +13,12 @@
 //! height (BEST GUESS), walkable where its triangles that lie in the cell are; a cell in a hole has none. A
 //! floor is a span's top with the open space up to the next span; it is walkable when its top is and the agent fits
 //! under what is over it (AGENT_H).
+//!
+//! One-way walls: the mover passes a standing triangle ([`STANDING`]) it comes to from behind, by the winding above. A
+//! column whose walkable floor has only such triangles across a walker's body, all of them passed by some same step, gets
+//! that floor as a [`ONE_WAY`] one with those steps instead of the wall's solid span ([`open_column`]). It is kept where
+//! a walk does come through, from a floor behind over to one before it ([`settle`]); any other wall, thin or thick, of
+//! two faces or of one with nothing to walk on behind it, is the solid column it would be without all this.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -139,11 +145,17 @@ pub struct BakeReport {
     pub entries: usize,
     pub regions: usize,
     pub edges: usize,
+    /// Floors in one-way walls that a walk goes through.
+    pub one_way: usize,
     /// Walkable prop floors no walk reaches, pruned (`prune`).
     pub pruned: usize,
     pub bytes: usize,
     pub seconds: f64,
 }
+
+/// How far from upright a triangle may stand and be a wall (the sine of 15 degrees): what the client's mover
+/// (`collision.rs`) stops a walk at as at a wall, and what has a side in front and one behind whatever the height.
+pub const STANDING: f32 = 0.2588;
 
 /// The terrain surface's thickness in a column with structure spans (BEST GUESS).
 pub const TERRAIN_THICK: f32 = 1.0;
@@ -157,16 +169,29 @@ struct Span {
     prop: bool,
 }
 
+/// A standing triangle in a column: its height range, and the steps that meet its back ([`ways_through`]).
+#[derive(Clone, Copy, Debug)]
+struct Wall {
+    lo: f32,
+    hi: f32,
+    ways: u8,
+    prop: bool,
+}
+
 /// A tile's columns under way.
 struct Columns {
     spans: Vec<Vec<Span>>,
+    /// The spans without the standing triangles, and those.
+    rest: Vec<Vec<Span>>,
+    walls: Vec<Vec<Wall>>,
     /// The height ranges of the walkable triangles in each column.
     walks: Vec<Vec<(f32, f32)>>,
 }
 
 impl Columns {
     fn new() -> Columns {
-        Columns { spans: vec![Vec::new(); CELLS * CELLS], walks: vec![Vec::new(); CELLS * CELLS] }
+        let (spans, walks) = (vec![Vec::new(); CELLS * CELLS], vec![Vec::new(); CELLS * CELLS]);
+        Columns { rest: spans.clone(), walls: vec![Vec::new(); CELLS * CELLS], spans, walks }
     }
 }
 
@@ -187,7 +212,7 @@ fn low_of(walks: &[(f32, f32)], top: f32) -> f32 {
 }
 
 /// A floor of a complex column: its top (q) and ceiling (code), class and region, whether its span is a prop's alone, and
-/// how far its surface goes down (eighths).
+/// how far its surface goes down (eighths), and its [`Floor::ways`].
 #[derive(Clone, Copy, Debug)]
 struct Entry {
     top: u16,
@@ -196,6 +221,7 @@ struct Entry {
     region: u8,
     prop: bool,
     low: u8,
+    ways: u8,
 }
 
 /// A finished tile before encoding.
@@ -209,6 +235,8 @@ struct TileData {
     treg: Box<[u8; CELLS * CELLS]>,
     /// Complex columns: (cell, floors).
     complex: Vec<(u16, Vec<Entry>)>,
+    /// What the columns with a one-way floor are when that wall is a solid one, till the first [`settle`].
+    solid: Vec<(u16, Vec<Entry>)>,
     nregions: u16,
     first_region: u32,
 }
@@ -354,6 +382,8 @@ fn rasterise(tri: &[f32; 9], tx0: f32, tz0: f32, cols: &mut Option<Columns>, wal
     // the client's winding faces floors up ((b - a) x (c - a): the Exo-Lab 985 interior's floors at local y -4..0 face
     // up, its ceilings at 9..18 down): only an up-facing surface is a floor
     let walk = n[1] / len >= walk_cos;
+    let level = n[0].hypot(n[2]);
+    let ways = (n[1].abs() <= STANDING * len).then(|| ways_through(n[0] / level, n[2] / level));
     let (ix0, ix1) = (((x0.max(tx0) - tx0) / CELL) as usize, ((x1.min(tx0 + TILE - 0.001) - tx0) / CELL) as usize);
     let (iz0, iz1) = (((z0.max(tz0) - tz0) / CELL) as usize, ((z1.min(tz0 + TILE - 0.001) - tz0) / CELL) as usize);
     for iz in iz0..=iz1 {
@@ -361,6 +391,10 @@ fn rasterise(tri: &[f32; 9], tx0: f32, tz0: f32, cols: &mut Option<Columns>, wal
             let Some((lo, hi)) = clip_range(tri, tx0 + ix as f32 * CELL, tz0 + iz as f32 * CELL) else { continue };
             let cols = cols.get_or_insert_with(Columns::new);
             add_span(&mut cols.spans[iz * CELLS + ix], Span { lo, hi, walk, prop });
+            match ways {
+                Some(ways) => cols.walls[iz * CELLS + ix].push(Wall { lo, hi, ways, prop }),
+                None => add_span(&mut cols.rest[iz * CELLS + ix], Span { lo, hi, walk, prop }),
+            }
             if walk {
                 cols.walks[iz * CELLS + ix].push((lo, hi));
             }
@@ -424,6 +458,7 @@ fn insides(rays: &mut Vec<(u16, f32, i8)>, cols: &mut Option<Columns>, prop: boo
         {
             for &(lo, hi) in &found {
                 add_span(&mut cols.spans[cell as usize], Span { lo, hi, walk: false, prop });
+                add_span(&mut cols.rest[cell as usize], Span { lo, hi, walk: false, prop });
             }
         }
         i = j;
@@ -520,7 +555,7 @@ pub fn bake(inputs: &Inputs, bounds: [i32; 4]) -> (Vec<u8>, BakeReport) {
                             }
                             insides(&mut rays, &mut cols, s.prop);
                         }
-                        out.push((i, finish_tile(gx, gz, terrain.get(&(gx, gz)).copied(), cols, walk_cos)));
+                        out.push((i, finish_tile(gx, gz, terrain.get(&(gx, gz)).copied(), cols, walk_cos, inputs.max_step)));
                     }
                     out
                 })
@@ -533,6 +568,7 @@ pub fn bake(inputs: &Inputs, bounds: [i32; 4]) -> (Vec<u8>, BakeReport) {
         }
     });
     let mut data: Vec<TileData> = built.into_iter().flatten().collect();
+    settle(&mut data, inputs.max_step);
     let (mut regions, mut edges) = link(&mut data, inputs.max_step);
     // the floors no walk reaches go (canopies, roofs), then the links again
     rep.pruned = prune(&mut data, &regions, &edges);
@@ -543,13 +579,14 @@ pub fn bake(inputs: &Inputs, bounds: [i32; 4]) -> (Vec<u8>, BakeReport) {
             d.treg.iter_mut().for_each(|r| *r = NO_REGION);
             for (_, fl) in d.complex.iter_mut() {
                 for e in fl.iter_mut() {
-                    e.cls &= WALK;
+                    e.cls &= WALK | ONE_WAY;
                     e.region = NO_REGION;
                 }
             }
             d.nregions = 0;
             d.first_region = 0;
         }
+        settle(&mut data, inputs.max_step);
         (regions, edges) = link(&mut data, inputs.max_step);
     }
     let blob = encode(&data, &regions, &edges, inputs.max_step);
@@ -561,13 +598,113 @@ pub fn bake(inputs: &Inputs, bounds: [i32; 4]) -> (Vec<u8>, BakeReport) {
     rep.entries = entries;
     rep.regions = regions.len();
     rep.edges = edges.len();
+    rep.one_way = data.iter().flat_map(|d| &d.complex).flat_map(|c| &c.1).filter(|e| e.cls & ONE_WAY != 0).count();
     rep.bytes = blob.len();
     rep.seconds = t0.elapsed().as_secs_f64();
     (blob, rep)
 }
 
+/// Keep the one-way floors a walk goes through: from a walkable floor behind the wall onto them, and from them, over
+/// others of a wall as thick or as slanting, to one before it. The other walls are solid: their columns get what they
+/// have in `solid`, or once that is gone (a prune has changed the floors since) the floor is only no longer walked on.
+fn settle(data: &mut [TileData], step: f32) {
+    let one_way = |e: &Entry| e.cls & ONE_WAY != 0;
+    if !data.iter().any(|d| d.complex.iter().any(|c| c.1.iter().any(one_way))) {
+        return;
+    }
+    let nav = Nav::from_bytes(encode(data, &[], &[], step)).expect("provisional nav");
+    /// A one-way floor: whether a walk comes onto it and gets off it, and the one-way floors after it.
+    struct Way {
+        key: u64,
+        entered: bool,
+        left: bool,
+        next: Vec<u64>,
+    }
+    let read = |d: &TileData| -> Vec<Way> {
+        let Some(t) = nav.tile(d.gx - nav.x0, d.gz - nav.z0) else { return Vec::new() };
+        let mut out = Vec::new();
+        for (cell, layer) in d.complex.iter().flat_map(|(c, fl)| fl.iter().enumerate().filter(|e| one_way(e.1)).map(|e| (*c as usize, e.0))) {
+            let Some(f) = nav.floors(&t, cell).nth(layer) else { continue };
+            let mut way = Way { key: Node { tile: t.index, cell: cell as u16, layer: f.layer }.key(), entered: false, left: false, next: Vec::new() };
+            // The straight steps are enough: a diagonal one needs those beside it.
+            for (k, &(dx, dz, _)) in MOVES.iter().enumerate().take(4).filter(|m| f.ways >> m.0 & 1 != 0) {
+                if let Some((nt, nc)) = nav.neighbour(&t, cell, dx, dz)
+                    && let Some(g) = nav.step_to(&f, &nt, nc, k)
+                {
+                    match g.walkable() {
+                        true => way.left = true,
+                        false => way.next.push(Node { tile: nt.index, cell: nc as u16, layer: g.layer }.key()),
+                    }
+                }
+                if let Some((bt, bc)) = nav.neighbour(&t, cell, -dx, -dz) {
+                    way.entered |= nav.floors(&bt, bc).any(|b| b.walkable() && nav.step_to(&b, &t, cell, k).is_some_and(|g| g.layer == f.layer));
+                }
+            }
+            out.push(way);
+        }
+        out
+    };
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
+    let mut ways: Vec<Way> = std::thread::scope(|sc| {
+        let read = &read;
+        let hs: Vec<_> = data.chunks(data.len().div_ceil(threads).max(1)).map(|part| sc.spawn(move || part.iter().flat_map(read).collect::<Vec<_>>())).collect();
+        hs.into_iter().flat_map(|h| h.join().expect("wall pass")).collect()
+    });
+    ways.sort_unstable_by_key(|w| w.key);
+    // Along the floors one after another in a wall (a few at most), until nothing more is found.
+    let at = |ways: &[Way], key: u64| ways.binary_search_by_key(&key, |w| w.key).ok();
+    let mut more = true;
+    while std::mem::take(&mut more) {
+        for i in 0..ways.len() {
+            for j in 0..ways[i].next.len() {
+                let Some(n) = at(&ways, ways[i].next[j]) else { continue };
+                if ways[i].entered && !ways[n].entered {
+                    (ways[n].entered, more) = (true, true);
+                }
+                if ways[n].left && !ways[i].left {
+                    (ways[i].left, more) = (true, true);
+                }
+            }
+        }
+    }
+    for d in data.iter_mut() {
+        let tile = (d.gz - nav.z0) as u32 * nav.w + (d.gx - nav.x0) as u32;
+        for (cell, fl) in d.complex.iter_mut().filter(|c| c.1.iter().any(one_way)) {
+            for (layer, e) in fl.iter_mut().enumerate().filter(|e| e.1.cls & ONE_WAY != 0) {
+                let used = at(&ways, Node { tile, cell: *cell, layer: layer as u8 }.key()).is_some_and(|i| ways[i].entered && ways[i].left);
+                if !used {
+                    (e.cls, e.ways) = (0, ALL_WAYS);
+                }
+            }
+            if !fl.iter().any(one_way)
+                && let Ok(k) = d.solid.binary_search_by_key(cell, |c| c.0)
+            {
+                *fl = std::mem::take(&mut d.solid[k].1);
+            }
+        }
+        d.solid = Vec::new();
+    }
+}
+
+/// The regions a walk through a one-way wall comes out in, from the wall's floor `g` that it steps onto.
+fn beyond(nav: &Nav, t: &TileRef, cell: usize, g: Floor, out: &mut Vec<Node>) {
+    let (mut open, mut seen) = (vec![(*t, cell, g)], Vec::new());
+    while let Some((t, cell, f)) = open.pop() {
+        nav.for_each_move(&t, cell, &f, |nt, nc, h, _| {
+            let n = Node { tile: nt.index, cell: nc as u16, layer: h.layer };
+            if h.walkable() {
+                out.push(n);
+            } else if !seen.contains(&n) {
+                seen.push(n);
+                open.push((*nt, nc, h));
+            }
+        });
+    }
+}
+
 /// The links of a world's tiles (on a provisional grid read with the reader's own step rule): EDGE classes, the
-/// regions (a tile's walkable floors connected inside it) and the region graph (regions joined across tile borders).
+/// regions (a tile's walkable floors connected inside it) and the region graph: regions joined across tile borders, both
+/// ways, and those behind a one-way wall to those before it, in one tile or two.
 fn link(data: &mut [TileData], step: f32) -> (Vec<Region>, Vec<u32>) {
     // pass 1: a provisional blob to walk with the reader's own step rule (edges of walkable floors, regions)
     let blob = encode(&data, &[], &[], step);
@@ -615,21 +752,28 @@ fn link(data: &mut [TileData], step: f32) -> (Vec<Region>, Vec<u32>) {
                     let mut out = Vec::new();
                     for d in part {
                         let Some(t) = nav.tile(d.gx - nav.x0, d.gz - nav.z0) else { continue };
+                        let walls = d.complex.iter().any(|c| c.1.iter().any(|e| e.cls & ONE_WAY != 0));
+                        let mut through = Vec::new();
                         for cell in 0..CELLS * CELLS {
                             let (x, z) = (cell % CELLS, cell / CELLS);
-                            if x != 0 && x != CELLS - 1 && z != 0 && z != CELLS - 1 {
+                            if !walls && x != 0 && x != CELLS - 1 && z != 0 && z != CELLS - 1 {
                                 continue;
                             }
                             for f in nav.floors(&t, cell) {
                                 let Some(ra) = region_at(t.index, cell, f.layer) else { continue };
                                 nav.for_each_move(&t, cell, &f, |nt, nc, g, _| {
-                                    if nt.index != t.index
+                                    if !g.walkable() {
+                                        beyond(nav, nt, nc, g, &mut through);
+                                    } else if nt.index != t.index
                                         && let Some(rb) = region_at(nt.index, nc, g.layer)
                                     {
                                         out.push((ra, rb));
                                         out.push((rb, ra));
                                     }
                                 });
+                                for n in through.drain(..) {
+                                    out.extend(region_at(n.tile, n.cell as usize, n.layer).filter(|rb| *rb != ra).map(|rb| (ra, rb)));
+                                }
                             }
                         }
                     }
@@ -656,6 +800,11 @@ fn link(data: &mut [TileData], step: f32) -> (Vec<Region>, Vec<u32>) {
     }
     drop(nav);
     (regions, edges)
+}
+
+/// Whether a walk goes over the floor: it stands on it, or passes a one-way wall there.
+fn walked(e: &Entry) -> bool {
+    e.cls & (WALK | ONE_WAY) != 0
 }
 
 /// Prune the floors no walk reaches (BEST GUESS): a walkable floor whose span is a prop's alone, in a component
@@ -728,7 +877,7 @@ fn prune(data: &mut [TileData], regions: &[Region], edges: &[u32]) -> usize {
                 return true;
             }
             // out of reach, on the floors (a floor's span starts at the ceiling of the floor under it)
-            if let Some(w) = fl.iter().position(|e| e.cls & WALK != 0) {
+            if let Some(w) = fl.iter().position(walked) {
                 let mut k = 0;
                 fl.retain(|e| {
                     k += 1;
@@ -738,7 +887,7 @@ fn prune(data: &mut [TileData], regions: &[Region], edges: &[u32]) -> usize {
             let mut anchor: Option<f32> = None;
             let mut k = 0;
             while k < fl.len() {
-                let (ty, walk) = (y_of(fl[k].top), fl[k].cls & WALK != 0);
+                let (ty, walk) = (y_of(fl[k].top), walked(&fl[k]));
                 let lo = if k == 0 { f32::NEG_INFINITY } else { ceil_of(y_of(fl[k - 1].top), fl[k - 1].ceil) };
                 if k == 0 || walk || !fl[k].prop || anchor.is_some_and(|a| lo < a + REACH) {
                     if walk {
@@ -764,7 +913,7 @@ pub const PRUNE_CELLS: u32 = 16384;
 /// the sky, flush with it. Such a column (a structure buried in it) stays a terrain cell.
 fn flush(floors: &[Entry], ground: Option<f32>, cls: u8) -> bool {
     let [e] = floors else { return false };
-    e.ceil == 255 && ground.is_some_and(|h| (y_of(e.top) - h).abs() <= 0.13) && (e.cls & WALK != 0) == (cls == 1)
+    e.ceil == 255 && e.cls & ONE_WAY == 0 && ground.is_some_and(|h| (y_of(e.top) - h).abs() <= 0.13) && (e.cls & WALK != 0) == (cls == 1)
 }
 
 /// The terrain's height at a tile cell's centre (`None` at a hole or without terrain).
@@ -795,7 +944,7 @@ fn tile_pass(nav: &Nav, d: &mut TileData) -> Vec<Region> {
     let mut members: Vec<(usize, Floor)> = Vec::new();
     for cell in 0..CELLS * CELLS {
         for f in nav.floors(&t, cell) {
-            if !f.walkable() || seen.contains_key(&(cell as u16, f.layer)) || out.len() >= 254 {
+            if !f.walkable() || seen.contains_key(&(cell as u16, f.layer)) || out.len() >= REG_WAYS as usize {
                 continue;
             }
             let r = out.len() as u8;
@@ -806,7 +955,7 @@ fn tile_pass(nav: &Nav, d: &mut TileData) -> Vec<Region> {
             while let Some((c, g)) = stack.pop() {
                 members.push((c, g));
                 nav.for_each_move(&t, c, &g, |nt, nc, h, _| {
-                    if nt.index == t.index && !seen.contains_key(&(nc as u16, h.layer)) {
+                    if nt.index == t.index && h.walkable() && !seen.contains_key(&(nc as u16, h.layer)) {
                         seen.insert((nc as u16, h.layer), r);
                         stack.push((nc, h));
                     }
@@ -863,42 +1012,82 @@ fn set_region(d: &mut TileData, cell: usize, layer: u8, r: u8) {
     }
 }
 
+/// The floors of a column from its spans and its walkable triangles' height ranges (highest first), bottom up.
+fn floors_of(mut col: Vec<Span>, walks: &[(f32, f32)]) -> Vec<Entry> {
+    solidify(&mut col);
+    out_of_reach(&mut col);
+    let mut fl: Vec<Entry> = Vec::new();
+    for (k, s) in col.iter().enumerate() {
+        let top = q_of(s.hi);
+        let ty = y_of(top);
+        let ceil = col.get(k + 1).map_or(255, |n| ceil_code(ty, n.lo.max(ty)));
+        let clear = ceil_of(ty, ceil) - ty >= AGENT_H;
+        let cls = if s.walk && clear { WALK } else { 0 };
+        let low = ((ty - low_of(walks, s.hi)) * 8.0).round().clamp(0.0, 255.0) as u8;
+        fl.push(Entry { top, ceil, cls, region: NO_REGION, prop: s.prop, low, ways: ALL_WAYS });
+    }
+    fl
+}
+
+/// The floors of a column with one-way walls in it, those taken out of its solid: `rest` are its spans without the
+/// standing triangles, `walls` those. A wall is met between the ledge a step takes and the agent's height. `None` with
+/// no floor that is walked on but for a wall that lets some straight step through.
+fn open_column(mut rest: Vec<Span>, walls: &[Wall], walks: &[(f32, f32)], step: f32) -> Option<Vec<Entry>> {
+    if walls.is_empty() {
+        return None;
+    }
+    let meets = |top: f32, w: &Wall| w.lo < top + AGENT_H && w.hi > top + step + 0.07;
+    // The steps through all that is met over a floor; a wall across them all, or that only corners pass, lets none.
+    let ways = |top: f32, walls: &[Wall]| walls.iter().filter(|w| meets(top, w)).fold(ALL_WAYS, |all, w| all & w.ways);
+    let some = |ways: u8| ways != ALL_WAYS && ways & 0x0F != 0 && ways_code(ways).is_some();
+    let over: Vec<f32> = floors_of(rest.clone(), walks).iter().filter(|e| e.cls & WALK != 0).map(|e| y_of(e.top)).filter(|top| some(ways(*top, walls))).collect();
+    if over.is_empty() {
+        return None;
+    }
+    let (open, solid): (Vec<Wall>, Vec<Wall>) = walls.iter().partition(|w| over.iter().any(|top| meets(*top, w)));
+    for w in solid {
+        add_span(&mut rest, Span { lo: w.lo, hi: w.hi, walk: false, prop: w.prop });
+    }
+    let mut fl = floors_of(rest, walks);
+    for e in fl.iter_mut().filter(|e| e.cls & WALK != 0) {
+        let ways = ways(y_of(e.top), &open);
+        if some(ways) {
+            (e.cls, e.ways) = (ONE_WAY, ways);
+        } else if ways != ALL_WAYS {
+            e.cls = 0;
+        }
+    }
+    fl.iter().any(|e| e.cls & ONE_WAY != 0).then_some(fl)
+}
+
 /// Floors of one tile from its terrain and its solid columns.
-fn finish_tile(gx: i32, gz: i32, terrain: Option<&Terrain>, cols: Option<Columns>, walk_cos: f32) -> TileData {
+fn finish_tile(gx: i32, gz: i32, terrain: Option<&Terrain>, cols: Option<Columns>, walk_cos: f32, step: f32) -> TileData {
     let mut tcls = Box::new([NO_GROUND; CELLS * CELLS]);
     if let Some(t) = terrain {
         for cell in (0..CELLS * CELLS).filter(|&c| t.at(c).is_some()) {
             tcls[cell] = u8::from(t.walkable(cell, walk_cos));
         }
     }
-    let mut complex = Vec::new();
+    let (mut complex, mut solid) = (Vec::new(), Vec::new());
     if let Some(cols) = cols {
-        for (cell, (mut col, mut walks)) in cols.spans.into_iter().zip(cols.walks).enumerate() {
+        let opened = cols.rest.into_iter().zip(cols.walls);
+        for (cell, ((mut col, mut walks), (mut rest, walls))) in cols.spans.into_iter().zip(cols.walks).zip(opened).enumerate() {
             if col.is_empty() {
                 continue;
             }
             let ground = terrain.and_then(|t| t.at(cell));
             if let Some((h, rise)) = ground {
                 // the terrain is a surface, not a solid: caves and labs lie under it (BEST GUESS: 1 m thick)
-                add_span(&mut col, Span { lo: h - TERRAIN_THICK, hi: h, walk: tcls[cell] == 1, prop: false });
+                let land = Span { lo: h - TERRAIN_THICK, hi: h, walk: tcls[cell] == 1, prop: false };
+                add_span(&mut col, land);
+                add_span(&mut rest, land);
                 if tcls[cell] == 1 {
                     // (its top is the centre's height: what it rises over that is let down with the rest)
                     walks.push((h - 2.0 * rise, h));
                 }
             }
             walks.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
-            solidify(&mut col);
-            out_of_reach(&mut col);
-            let mut fl: Vec<Entry> = Vec::new();
-            for (k, s) in col.iter().enumerate() {
-                let top = q_of(s.hi);
-                let ty = y_of(top);
-                let ceil = col.get(k + 1).map_or(255, |n| ceil_code(ty, n.lo.max(ty)));
-                let clear = ceil_of(ty, ceil) - ty >= AGENT_H;
-                let cls = if s.walk && clear { WALK } else { 0 };
-                let low = ((ty - low_of(&walks, s.hi)) * 8.0).round().clamp(0.0, 255.0) as u8;
-                fl.push(Entry { top, ceil, cls, region: NO_REGION, prop: s.prop, low });
-            }
+            let mut fl = floors_of(col, &walks);
             if flush(&fl, ground.map(|g| g.0), tcls[cell]) {
                 continue;
             }
@@ -906,7 +1095,13 @@ fn finish_tile(gx: i32, gz: i32, terrain: Option<&Terrain>, cols: Option<Columns
                 // keep the top floors (the ground of a deep column is under them all)
                 fl.drain(0..fl.len() - MAX_LAYERS);
             }
-            complex.push((cell as u16, fl));
+            match open_column(rest, &walls, &walks, step).filter(|open| open.len() <= MAX_LAYERS) {
+                Some(open) => {
+                    complex.push((cell as u16, open));
+                    solid.push((cell as u16, fl));
+                }
+                None => complex.push((cell as u16, fl)),
+            }
         }
     }
     TileData {
@@ -916,6 +1111,7 @@ fn finish_tile(gx: i32, gz: i32, terrain: Option<&Terrain>, cols: Option<Columns
         tcls,
         treg: Box::new([NO_REGION; CELLS * CELLS]),
         complex,
+        solid,
         nregions: 0,
         first_region: 0,
     }
@@ -1038,8 +1234,7 @@ fn encode(data: &[TileData], regions: &[Region], edges: &[u32], step: f32) -> Ve
                 for e in &c.1 {
                     td.extend_from_slice(&entry_top(e.top, e.cls).to_le_bytes());
                     td.push(e.ceil);
-                    td.push(entry_region(e.cls, e.region));
-                    td.push(e.low);
+                    td.extend_from_slice(&entry_region(e));
                 }
             }
         }
@@ -1082,20 +1277,26 @@ fn entry_top(q: u16, cls: u8) -> u16 {
     q.min(TOP_EDGE - 1) | if cls & EDGE != 0 { TOP_EDGE } else { 0 }
 }
 
-/// A floor entry's region byte: REG_BLOCKED (not walkable: no class bit is kept), REG_NONE, or the region.
-fn entry_region(cls: u8, region: u8) -> u8 {
-    if cls & WALK == 0 {
+/// A floor entry's region byte, REG_BLOCKED (not walkable: no class bit is kept), REG_NONE, a one-way wall's or the
+/// region, and its low byte.
+fn entry_region(&Entry { cls, region, ways, low, .. }: &Entry) -> [u8; 2] {
+    if cls & ONE_WAY != 0 {
+        return ways_code(ways).map_or([REG_BLOCKED, low], |(code, bits)| [code, low.min(WAYS_LOW) | bits]);
+    }
+    let byte = if cls & WALK == 0 {
         debug_assert!(cls & EDGE == 0 && region == NO_REGION, "an unwalkable floor with a class or a region");
         REG_BLOCKED
     } else if region == NO_REGION {
         REG_NONE
     } else {
-        debug_assert!(region < REG_NONE, "region {region} over the tile's cap");
+        debug_assert!(region < REG_WAYS, "region {region} over the tile's cap");
         region
-    }
+    };
+    [byte, low]
 }
 
 /// A synthetic world for tests: flat terrain at `y` over `n` x `n` squares of 32 m from the world's origin, plus world-space triangles.
+/// Those that stand upright are walls from both sides, as if each had one facing the other way at its back.
 pub fn bake_synthetic(n: i32, y: f32, tris: &[[f32; 9]]) -> (Vec<u8>, BakeReport) {
     bake_synthetic_props(n, y, tris, &[])
 }
@@ -1103,6 +1304,10 @@ pub fn bake_synthetic(n: i32, y: f32, tris: &[[f32; 9]]) -> (Vec<u8>, BakeReport
 /// [`bake_synthetic`] with props' triangles too (world space; one placement).
 pub fn bake_synthetic_props(n: i32, y: f32, tris: &[[f32; 9]], props: &[[f32; 9]]) -> (Vec<u8>, BakeReport) {
     let terrain = (0..2 * n).flat_map(|z| (0..2 * n).map(move |x| Terrain::from_heights(ORIGIN + x, ORIGIN + z, |_, _| y))).collect();
-    let solid = |tris: &[[f32; 9]], prop| Solid { tris: tris.to_vec(), prop, places: vec![Place::HERE] };
+    let solid = |tris: &[[f32; 9]], prop| {
+        let upright = |t: &&[f32; 9]| (t[5] - t[2]) * (t[6] - t[0]) == (t[3] - t[0]) * (t[8] - t[2]);
+        let backs = tris.iter().filter(upright).map(|&[a, b, c, d, e, f, g, h, i]| [a, b, c, g, h, i, d, e, f]);
+        Solid { tris: tris.iter().copied().chain(backs).collect(), prop, places: vec![Place::HERE] }
+    };
     bake(&Inputs { terrain, solids: vec![solid(tris, false), solid(props, true)], max_slope: MAX_SLOPE_DEG, max_step: STEP }, [ORIGIN, ORIGIN, ORIGIN + 2 * n - 1, ORIGIN + 2 * n - 1])
 }

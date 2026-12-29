@@ -657,8 +657,13 @@ meshes and units that collide.
   `Collision_Plane` props are walls one way only. The one across the tutorial's
   finish line lets the real client's hoverboard through at x 46.6, where it
   reaches from 43.9 on (recorded 2026-12-24): the player gets down into the pit
-  and not back up. The headless walker's grid has no such walls: it takes them
-  as solid from both sides (**PROVISIONAL**), so it goes round them.
+  and not back up. The headless walker's grid (`openstar-nav`) has such walls
+  too: where nothing but the backs of standing triangles (within 15° of upright)
+  is across a walker's body, the cells they lie in are passed by the steps that
+  go the way the wall faces and by no others, and which part of the grid is
+  reached from which is kept with its direction. Any other back is still solid
+  there (**PROVISIONAL**): that of a face that leans more, and of a floor or a
+  ceiling.
 - Steps (`FUN_1407ba0d0`): rise by **⅔ of the vertical radius** (a third of
   the height), move across, drop back down, and keep it if the progress
   ratio passes a caller's threshold.

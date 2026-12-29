@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::Vec3;
-use openstar_nav::grid::{mid, CELL, CELLS, NO_REGION};
+use openstar_nav::grid::{mid, CELL, CELLS, NO_REGION, ONE_WAY};
 use openstar_vfs::FileSystem;
 
 use crate::collision::{floor_under, Body, Mover, TriangleSource, PUSH};
@@ -301,7 +301,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
     let grid = grids.easy.clone();
     let r = &grid.report;
     println!(
-        "read {} tile(s) in {:.2} s; baked {:.0} x {:.0} m in {:.2} s: {} structure parts ({} triangles), {} props ({}), {} regions, {} KiB",
+        "read {} tile(s) in {:.2} s; baked {:.0} x {:.0} m in {:.2} s: {} structure parts ({} triangles), {} props ({}), {} regions, {} floors in one-way walls, {} KiB",
         tiles.len(),
         read.as_secs_f32(),
         window[2] - window[0],
@@ -312,6 +312,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
         r.props,
         r.prop_triangles,
         r.regions,
+        r.one_way,
         r.bytes / 1024
     );
     if let Some(file) = save {
@@ -416,7 +417,7 @@ pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
 /// The floor nearest `at`'s height in each cell round it, how far it goes down and whether it is walkable, and the
 /// triangles the mover stands against.
 fn look(grid: &Grid, world: &impl TriangleSource, at: Vec3) {
-    println!("round {} (x across, z down; `*` walkable, `!` next to what is not):", place(at));
+    println!("round {} (x across, z down; `*` walkable, `!` next to what is not, `>` in a one-way wall):", place(at));
     for dz in -4..=4 {
         let cell = |dx: i32| {
             let floors = grid.nav.column(at.x + dx as f32 * CELL, at.z + dz as f32 * CELL);
@@ -424,6 +425,7 @@ fn look(grid: &Grid, world: &impl TriangleSource, at: Vec3) {
             let mark = match f.cls {
                 0 => ' ',
                 1 => '*',
+                ONE_WAY => '>',
                 _ => '!',
             };
             format!("{:>9.2}-{:<3.1}{mark}", f.top, f.top - f.low)
