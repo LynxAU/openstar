@@ -317,6 +317,13 @@ The wire protocol (`0x0856` and `0x0860`) **never** transmits a tier number. Ins
   - **Capstone** (`flags = 0x00` tech-tree unlock, Purple `q=5`, T1 `ilvl=14 reqLvl=8`, T2 `ilvl=24 reqLvl=18`; `8x` base + `4x` uncommon + `2x` rare + `4x` vendor component).
   - T1 items use `ItemBudget 60` (`[1.0]`) + `ItemStat 440` (1 socket `(4, 0x3F)`); T2 items use `ItemBudget 61` (`[0.5, 0.5]`) + `ItemStat 441` (2 sockets `(4, 0x3F)`). Weapons have `supportPowerPercentage = -0.5` (AP/SP split slider active); armor has `-1.0`.
 
+**The order of `CraftingLib.GetSchematicList` (`FUN_1405940b0`) `[code]`:** the candidates come in table order (with `bAll`) and are
+sorted by `FUN_1405a3db0` with `LAB_14059df50`: item `powerLevel` down, quality down, item type up, and for Runecrafting the
+rune set down before them and the slot flags down after. The sort is the library's introsort (16 and fewer by
+insertion) and not stable, so entries that compare equal do not stay in table order: Cooking starts with schematic 1847, not
+1851, in the real client (checked on 2026-12-29). Openstar has the same sort (`client_sort.rs`); its splitting loop
+(`FUN_1405a3f80`) was not read and is the usual one (**PROVISIONAL**).
+
 ### 3.2 Tech Tree (`TradeskillAchievement*`) & Talent System (`TradeskillTalentTier.tbl`) `[code][table][lua]`
 
 1. **Tech Tree (`TradeskillTree.lua`, `FUN_140693ff0`, `FUN_140694fe0`):**

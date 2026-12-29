@@ -362,9 +362,11 @@ fn upkeep_and_repairs() {
         w.eval("local c = H.GetPlot(3):GetRepairCosts()[2]; return c.nPlotInfoId, c.nRequiredPoints, c.nCurrentPoints, c.nPointValue"),
         "167,30,10,0"
     );
-    assert_eq!(w.eval("return H.GetPlot(3):GetWarplotPlugInfo().nMaintenanceCost, H.GetPlot(1):GetWarplotPlugInfo()"), "6,nil");
-    // No charges left.
-    w.units.apply(&plots(vec![plot(165, 20), plot(166, 24)]));
+    // The client looks the row up by its place, which is the plug's id: none for these.
+    assert_eq!(w.eval("return H.GetPlot(3):GetWarplotPlugInfo(), H.GetPlot(1):GetWarplotPlugInfo()"), "nil,nil");
+    // No charges left; an empty plot gives the first row.
+    w.units.apply(&plots(vec![plot(165, 20), plot(166, 24), plot(167, 0)]));
+    assert_eq!(w.eval("return H.GetPlot(3):GetWarplotPlugInfo().nMaintenanceCost"), "6");
     assert_eq!(w.eval("return H.GetPlot(2):IsActive()"), "false");
 }
 

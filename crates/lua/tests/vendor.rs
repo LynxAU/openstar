@@ -380,9 +380,18 @@ fn a_vendor_mends_for_less_than_the_players_cash() {
     let code = "G = GuildLib.GetGuilds()[1] local r = G:GetRanks()[G:GetMyRank()] \
         G:RepairItemVendor(258) G:RepairAllItemsVendor() \
         return table.concat({ tostring(r.bValid), r.strName, r.monBankRepairLimit:GetAmount(), \
-            G:GetBankMoneyRepairToday():GetAmount(), G:GetMoney():GetAmount() }, ' ')";
-    assert_eq!(text(&rt, code), "true Smith 100 40 1000");
+            G:GetBankMoneyRepairToday():GetAmount(), G:GetMoney():GetAmount(), \
+            G:GetBankMoneyRepairRemaining():GetAmount() }, ' ')";
+    assert_eq!(text(&rt, code), "true Smith 100 40 1000 60");
     assert_eq!(u.drain_requests(), [repair(90, 55, 0), repair(0, 55, 60)]);
+    u.drain_ui_events();
+    // More used than there is, as for a rank without a limit (-1).
+    let over = GuildBankWithdrawLimits { repair_money_used_today: 101, ..Default::default() };
+    u.apply(&AnyMessage::GuildBankWithdrawUpdate(GuildBankWithdrawUpdate {
+        guild: GuildIdentity { guild_id: 55, ..Default::default() },
+        withdraw_limits: over,
+    }));
+    assert_eq!(text(&rt, "return tostring(G:GetBankMoneyRepairRemaining())"), "nil");
     u.drain_ui_events();
     let used = GuildBankWithdrawLimits { repair_money_used_today: 98, ..Default::default() };
     u.apply(&AnyMessage::GuildBankWithdrawUpdate(GuildBankWithdrawUpdate {

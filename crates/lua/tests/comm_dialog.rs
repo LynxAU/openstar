@@ -156,7 +156,7 @@ fn call_offer(rt: &LuaRuntime, units: &Units) {
 #[test]
 fn comm_call_opens_the_dialog_and_accept_sends_quest_accept() {
     let (rt, units) = runtime(store());
-    assert_eq!(eval(&rt, "return DialogSys.GetNPCText(), CommunicatorLib.IsVisible()"), ["Nil", "Boolean(false)"]);
+    assert_eq!(eval(&rt, "return DialogSys.GetNPCText(0):GetText(), CommunicatorLib.IsVisible()"), [r#"String("")"#, "Boolean(false)"]);
     call_offer(&rt, &units);
     // TopicChoice: the offer and the Goodbye; the greeting is the call's row text. No message is sent.
     assert_eq!(log(&rt), ["1:0:Come see me, Tester.:6,9"]);
@@ -173,7 +173,7 @@ fn comm_call_opens_the_dialog_and_accept_sends_quest_accept() {
         eval(
             &rt,
             "local r = DialogSys.GetResponses(10) \
-             return r[1]:GetText(), r[2]:GetText(), r[3]:GetText(), DialogSys.GetNPCText(10), Cd:HasVO(), \
+             return r[1]:GetText(), r[2]:GetText(), r[3]:GetText(), DialogSys.GetNPCText(10):GetText(), Cd:HasVO(), \
              DialogSys.GetViewableQuest(10):GetId(), r[1] == r[1], r[1] == r[2]"
         ),
         // The accept response falls back on text 0x50cf, which this test's texts lack.
@@ -182,7 +182,7 @@ fn comm_call_opens_the_dialog_and_accept_sends_quest_accept() {
             r#"String("Tell me more")"#,
             r#"String("Not now")"#,
             // The text is there only while `Dialog_ShowState` fires. A quest that is looked at has no voice.
-            "Nil",
+            r#"String("")"#,
             "Boolean(false)",
             "Integer(10)",
             "Boolean(true)",
@@ -227,10 +227,10 @@ fn complete_with_a_reward_sends_quest_complete_by_communicator() {
     rt.fire_unit_events();
     rt.eval("t", "CommunicatorLib.CallContact(nil)").unwrap();
     // CallContact without a quest takes the Achieved quest that can be turned in remotely.
-    assert_eq!(log(&rt), ["1:0:nil:7,9"]);
+    assert_eq!(log(&rt), ["1:0::7,9"]);
     assert_eq!(eval(&rt, "return DialogSys.GetCommCreatureId()"), ["Integer(600)"]);
     assert_eq!(eval(&rt, "return Pick(7)"), ["Boolean(true)"]);
-    assert_eq!(log(&rt), ["said:Turn-in title", "3:11:nil:10,10,9"]);
+    assert_eq!(log(&rt), ["said:Turn-in title", "3:11::10,10,9"]);
     assert_eq!(eval(&rt, "return DialogSys.GetResponseText()"), [r#"String("I'll take it")"#]);
     assert_eq!(eval(&rt, "return Pick(10, 71)"), ["Boolean(true)"]);
     let m = QuestComplete { quest_id: TURN_IN as u16, reward_id: 71, by_communicator: true };
@@ -254,12 +254,12 @@ fn decline_closes_or_goes_back_to_topic_choice() {
     assert!(units.apply(&AnyMessage::DialogStart(DialogStart { unit_id: NPC, unknown_4: false })));
     assert_eq!(units.drain_requests(), [ClientRequest::DialogOpened(DialogOpened {})]);
     rt.fire_unit_events();
-    assert_eq!(log(&rt), ["1:0:nil:6,6,9"]);
+    assert_eq!(log(&rt), ["1:0::6,6,9"]);
     assert_eq!(eval(&rt, "return DialogSys.GetNPC() ~= nil, DialogSys.GetCommCreatureId()"), ["Boolean(true)"]);
     rt.eval("t", "Pick(6)").unwrap();
     log(&rt);
     rt.eval("t", "Pick(9)").unwrap();
-    assert_eq!(log(&rt), ["said:Not now", "1:0:nil:6,6,9"]);
+    assert_eq!(log(&rt), ["said:Not now", "1:0::6,6,9"]);
     // Goodbye from the topics closes.
     rt.eval("t", "Pick(9)").unwrap();
     assert_eq!(log(&rt), ["said:Goodbye", "close"]);
@@ -276,8 +276,8 @@ fn more_info_steps_through_the_lines() {
     assert_eq!(eval(&rt, "return Pick(13)"), ["Boolean(true)"]);
     assert_eq!(log(&rt), ["said:Tell me more", "2:10:Here is more.:11,13,9"]);
     assert_eq!(
-        eval(&rt, "return DialogSys.GetNPCText(10), DialogSys.GetResponses(10)[2]:GetText()"),
-        ["Nil", r#"String("Tell me even more")"#]
+        eval(&rt, "return DialogSys.GetNPCText(10):GetText(), DialogSys.GetResponses(10)[2]:GetText()"),
+        [r#"String("")"#, r#"String("Tell me even more")"#]
     );
     rt.eval("t", "Pick(13)").unwrap();
     assert_eq!(log(&rt), ["said:Tell me even more", "2:10:And more.:11,9"]);
@@ -288,7 +288,7 @@ fn more_info_steps_through_the_lines() {
     units.apply(&AnyMessage::DialogStart(DialogStart { unit_id: 3, unknown_4: false }));
     rt.fire_unit_events();
     rt.eval("t", "Pick(6)").unwrap();
-    assert_eq!(log(&rt), ["1:0:nil:6,9", "said:Offer title", "2:13:Will you help?:11,13,13,9"]);
+    assert_eq!(log(&rt), ["1:0::6,9", "said:Offer title", "2:13:Will you help?:11,13,13,9"]);
     rt.eval(
         "t",
         "for _, r in ipairs(DialogSys.GetResponses(13)) do \
@@ -299,9 +299,11 @@ fn more_info_steps_through_the_lines() {
 }
 
 #[test]
-fn npc_text_is_nil_without_a_dialog_and_select_needs_the_current_list() {
+fn npc_text_is_empty_without_a_dialog_and_select_needs_the_current_list() {
     let (rt, units) = runtime(store());
-    assert_eq!(eval(&rt, "return DialogSys.GetNPCText(10)"), ["Nil"]);
+    let no_text = "local t = DialogSys.GetNPCText(10) return t:GetText(), t:HasVO()";
+    assert_eq!(eval(&rt, no_text), [r#"String("")"#, "Boolean(false)"]);
+    assert!(rt.eval("t", "return DialogSys.GetNPCText()").is_err());
     call_offer(&rt, &units);
     log(&rt);
     // A response kept from TopicChoice does nothing once the state has moved on.
@@ -311,8 +313,8 @@ fn npc_text_is_nil_without_a_dialog_and_select_needs_the_current_list() {
     rt.eval("t", "CommunicatorLib.Close()").unwrap();
     assert_eq!(log(&rt), ["close"]);
     assert_eq!(
-        eval(&rt, "return DialogSys.GetNPCText(10), select('#', DialogSys.GetResponses(10))"),
-        ["Nil", "Integer(0)"]
+        eval(&rt, "return DialogSys.GetNPCText(10):GetText(), select('#', DialogSys.GetResponses(10))"),
+        [r#"String("")"#, "Integer(0)"]
     );
 }
 

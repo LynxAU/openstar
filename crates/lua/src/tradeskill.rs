@@ -182,6 +182,8 @@ pub struct AchievementRewardRow {
 pub struct TradeskillTables {
     pub tradeskills: HashMap<u32, TradeskillDef>,
     pub schematics: HashMap<u32, SchematicRow>,
+    /// Their ids in the order of `TradeskillSchematic2.tbl`, which is not that of the ids.
+    pub schematic_ids: Vec<u32>,
     /// `localizedTextIdName` (`+0x04`) of the schematics that have one, as text.
     pub schematic_names: HashMap<u32, String>,
     /// Each parent schematic's children, in table order (`+0x90`).
@@ -241,7 +243,8 @@ pub struct CatalystRow {
 }
 
 impl TradeskillTables {
-    /// Indexes the kept schematics, given in table order: the children of each parent and the auto-learn lists.
+    /// Indexes the kept schematics, given in table order: the children of each parent, the auto-learn lists and
+    /// the order.
     pub fn index_schematics(&mut self, rows: impl IntoIterator<Item = (u32, SchematicRow)>) {
         for (id, row) in rows {
             if row.parent != 0 {
@@ -254,6 +257,7 @@ impl TradeskillTables {
                 self.one_use.entry(row.materials[0]).or_default().push(id);
             }
             self.schematics.insert(id, row);
+            self.schematic_ids.push(id);
         }
     }
 }

@@ -834,12 +834,17 @@ fn wallpaper_list(lua: &Lua, flags: u32, filter: &str) -> mlua::Result<mlua::Mul
 /// `FUN_1406a8160`: `{ nMaintenanceCost, tUpgradeCost, tSpell4IdAbility }` from the plug's first `HousingWarplotPlugInfo`
 /// row.
 pub(crate) fn warplot_plug_info(lua: &Lua, u: &Units, plug: u32) -> mlua::Result<Option<Table>> {
-    let Some(w) = u.housing_tables.warplot_plugs.iter().find(|w| w.plug_item == plug) else { return Ok(None) };
+    let row = u.housing_tables.warplot_plugs.iter().find(|w| w.plug_item == plug);
+    row.map(|w| warplot_info_table(lua, w)).transpose()
+}
+
+/// `{ nMaintenanceCost, tUpgradeCost, tSpell4IdAbility }` of a `HousingWarplotPlugInfo` row.
+pub(crate) fn warplot_info_table(lua: &Lua, w: &WarplotPlugInfoRow) -> mlua::Result<Table> {
     let info = lua.create_table()?;
     info.set("nMaintenanceCost", w.maintenance_cost)?;
     info.set("tUpgradeCost", lua.create_sequence_from(w.upgrade_costs)?)?;
     info.set("tSpell4IdAbility", lua.create_sequence_from(w.abilities)?)?;
-    Ok(Some(info))
+    Ok(info)
 }
 
 /// `FUN_1406a6c80(L, row, nil, 1)` for `GetPlugItem`: with the 4th argument 1 the hidden check (`flags & 2`) and

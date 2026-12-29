@@ -21,6 +21,7 @@ mod item_methods;
 mod quest_methods;
 mod slot_locks;
 mod spell_methods;
+mod client_sort;
 pub mod stun_breakout;
 pub mod unit_effects;
 pub mod unit_extras;

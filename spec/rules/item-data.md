@@ -84,7 +84,7 @@ Library functions:
 | `isInstance` | `0x1404175f0` | the value refers to an item instance (`+0x00 != 0`) |
 | `isData` | `0x140417470` | it has item data (`+0x4a0 != 0`) |
 | `isModdableData` | `0x1404174f0` | it has the levels block (`+0x498`) |
-| `isRuneData` | `0x140417570` | it has rune data (`+0x4a4`). True for the shield 8535 in the real client on 2026-12-29 and false for the other gear asked; what sets it (`FUN_140412ad0`?) was not read, and Openstar answers false |
+| `isRuneData` | `0x140417570` | it has rune data (`+0x4a4`). True for the shield 8535 in the real client on 2026-12-29 and false for the other gear asked; what sets it (one of the functions `FUN_140412ad0` hands the item to: `FUN_140413520` for an instance, `FUN_140413990` for a data reference, `FUN_140412c50`, `FUN_140412cd0`, `FUN_140412fd0`) was not read, and Openstar answers false |
 | `GetDataFromId(id)` | `0x140416000` | a data reference, nil for an unknown id |
 | `GetItemFromInventoryLoc(id)` | `0x140416080` | the instance at location `id >> 8 & 0xff`, slot `id & 0xff`, looked up in containers `0, 1, 2, 10, 5, 8, 9`; nothing when empty |
 | `GetPropertyName(id)` | `0x1404190f0` | `UnitProperty2.localizedTextId` (`+0x1c`) as text; nil for a negative or unknown id |

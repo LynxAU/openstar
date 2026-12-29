@@ -12,9 +12,10 @@
 //!
 //! - `GetClusterInformation` (`FUN_140652f30`): `{ eDifficulty, nCount, nIconCount, tUnits }` of the cluster, an empty table
 //!   without one, nil for a missing unit. The decompilation loses the first three names, which are Carbine's own
-//!   (`UI/LuaDocData/data.xml`). PROVISIONAL: `nCount` is taken to be the length of the list. **Not built**:
-//!   `eDifficulty` (the cluster's `+0x08`) and `nIconCount`, as what fills them in (`FUN_1403de8c0`) was not read; they are
-//!   left out.
+//!   (`UI/LuaDocData/data.xml`). PROVISIONAL: `nCount` is taken to be the length of the list. **Not built**
+//!   and left out: `eDifficulty`, the cluster's `+0x08`, which `FUN_140625e00` works out each time a unit joins or leaves
+//!   (`FUN_1403de8c0`, `FUN_1403dea10`) and was not read; and `nIconCount`, for which the cluster (its key, `+0x08` and
+//!   the list) has no field of its own.
 //!
 //! PROVISIONAL: the faction in the key is the unit's at registration; whether 0x0262 sets `unit + 0x118` before
 //! `0x140457ea9` for `faction_id` (`+0xd4`) as it does for `initial_faction_id` is not confirmed.

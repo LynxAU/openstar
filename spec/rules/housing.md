@@ -388,6 +388,10 @@ Other property layouts in `HousingPlotInfo.tbl` `[table]`:
 
 ### 3.4 What the Client Sends to Build, Rotate, Upgrade, Remove & Repair (`0x0510`) `[code]`
 
+`HousingPlot:GetWarplotPlugInfo` (`FUN_1406a6160`) hands the plot's plug id to a lookup by place (`FUN_140208200`, the table
+interface's `+0x20`), not by id or by `housingPlugItemId` `[code]`: an empty plot (0) gives the first `HousingWarplotPlugInfo.tbl`
+row, and a plug past its 112 rows nothing. Checked against the real client on 2026-12-29; Openstar does the same.
+
 All plug lifecycle mutations send C2S **[0x0510 UpdateHousingPlug](../protocol/0x0510-UpdateHousingPlug.md)** (`FUN_14009d560`, fixed **1,009 bits**, world selector `3`) containing `HousingResidenceIdentity`, `u32 plot_info_id` (`HousingPlotInfo.tbl` ID, **not** `0..6` `plotIndex`!), `u32 plug_item_id`, `u32 facing`, a `u32` that is always `0`, the 3-bit `op`, and five 20-byte contribution blocks `[code]`:
 
 1. **Build / Replace / Upgrade / Rotate (`op = 1`, `FUN_1404b73e0`):**

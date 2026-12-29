@@ -379,6 +379,28 @@ fn the_satchel_is_asked() {
 }
 
 #[test]
+fn a_class_resource_is_told_as_a_share() {
+    let (rt, units) = runtime();
+    units.update(ME, |u| {
+        u.resources[1] = 25.0;
+        u.resources[8] = 5.0;
+        u.props.set(10, 100.0);
+        u.props.set(50, 0.0);
+    });
+    holds(
+        &rt,
+        r#"
+        me:GetSpellMechanicPercentage(1) == 0.25 and me:GetSpellMechanicPercentage(1.9) == 0.25
+        me:GetSpellMechanicPercentage(8) == 0 and me:GetSpellMechanicPercentage(11) == 0
+        me:GetSpellMechanicPercentage() == 0 and other:GetSpellMechanicPercentage(1) == 0
+        gone:GetSpellMechanicPercentage(1) == nil
+        me:GetResourceIcon(1) == "" and me:GetResourceTooltip() == ""
+        other:GetResourceIcon(1) == nil and gone:GetResourceTooltip(1) == nil
+        "#,
+    );
+}
+
+#[test]
 fn a_units_level_has_a_colour() {
     let (rt, units) = runtime();
     // No level differential rows: id 1, the grey.

@@ -555,15 +555,19 @@ fn add_requests<M: UserDataMethods<LuaGuild>>(m: &mut M) {
 fn add_bank_methods<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     // FUN_140698b80, FUN_140698c80, FUN_140698d80, FUN_140698e80.
     type Amount = fn(&Guild) -> i64;
-    let amounts: [(&str, Amount); 4] = [
+    let amounts: [(&str, Amount); 3] = [
         ("GetMoney", |g| g.bank_money as i64),
         ("GetBankMoneyWithdrawnToday", |g| g.withdrawn_today as i64),
         ("GetBankMoneyRepairToday", |g| g.repairs_today as i64),
-        ("GetBankMoneyRepairRemaining", Guild::repair_allowance_left),
     ];
     for (name, amount) in amounts {
         m.add_function(name, move |lua, this: Value| Ok(with_guild(lua, &this, |g| Money::credits(amount(g)))));
     }
+    // FUN_140698e80: nil when less than nothing is left, as for a rank without a limit (-1).
+    m.add_function("GetBankMoneyRepairRemaining", |lua, this: Value| {
+        let left = with_guild(lua, &this, Guild::repair_allowance_left);
+        Ok(left.filter(|&left| left >= 0).map(Money::credits))
+    });
     // FUN_14069c6d0 / FUN_14069c760 (`crate::vendor`).
     let payer = |lua: &Lua, this: &Value| with_guild(lua, this, |g| (g.id, g.repair_allowance_left()));
     m.add_function("RepairItemVendor", move |lua, (this, location): (Value, Option<f64>)| {
