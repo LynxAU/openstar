@@ -226,7 +226,13 @@ DONE = {
     0x082D,  # StorefrontCatalogRequest
     0x082E,  # StorefrontHistoryRequest
     0x0831,  # SupportStuck
+    0x084A,  # CraftingAdditive
+    0x084D,  # CraftingAbandon
     0x084E,  # TradeskillPickTalent
+    0x084F,  # CraftingCompleteCircuit
+    0x0850,  # CraftingComplete
+    0x0851,  # CraftingCraftItemCatalyst
+    0x0852,  # CraftingCraftItem
     0x0857,  # TradeskillLearn
     0x0858,  # TradeskillResetTalents
     0x085B,  # RuneInstall

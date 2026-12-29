@@ -33,9 +33,10 @@
 //!   then 0x0199 SupplySatchelCount (`FUN_1403c0d70`) per material. Crafting counts a material over the
 //!   inventory, the satchel, the bank and the shared realm bank (scan mask 0x406, `FUN_1403ac840`).
 //!
-//! **PROVISIONAL / not built:** the talent bonuses of 0x084C (`FUN_1405e6140` / `FUN_1405e6300`) are taken as
-//! none: every multiplier is 1 and every additive bonus 0; `CraftingSchematicLearned`
-//! is fired for every 0x085F (the learn path's own checks are not traced).
+//! - 0x084C ProfessionModifiers replaces the talents' bonuses ([`crate::craft`] asks them).
+//!
+//! **PROVISIONAL / not built:** `CraftingSchematicLearned` is fired for every 0x085F (the learn path's own checks are not
+//! traced).
 
 use std::collections::HashMap;
 
@@ -307,6 +308,10 @@ pub struct CurrentCraft {
     pub schematic: u32,
     /// `+0x1ad4`.
     pub count: u32,
+    /// 0x0854's `packed_craft_parameters` (`+0x1adc`): a byte for each socket's property, [`CurrentCraft::socket_property`].
+    pub parameters: u64,
+    /// 0x0854's `packed_group_settings` (`+0x1ae8`), [`CurrentCraft::socket_group`].
+    pub groups: u32,
     /// `+0x1b00`.
     pub global_catalyst: u32,
     /// `+0x1b04..+0x1b18`: 0x0854's five `additive_ids`.
@@ -323,6 +328,22 @@ pub struct CurrentCraft {
     pub discovery_multiplier: f32,
 }
 
+impl CurrentCraft {
+    /// The property 0x0854 has for a circuit board's socket.
+    pub(crate) fn socket_property(&self, socket: usize) -> Option<u32> {
+        (self.parameters >> (8 * socket) as u32 & 0xff).checked_sub(1).map(|p| p as u32)
+    }
+
+    /// The crafting group 0x0854 drew for a circuit board's socket, 0 for none: 3 bits each above the low byte
+    /// (`FUN_1405e6830`).
+    pub(crate) fn socket_group(&self, socket: usize) -> u32 {
+        match self.groups >> (8 + 3 * socket) & 7 {
+            0 => 0,
+            bit => 1 << (bit - 1),
+        }
+    }
+}
+
 impl Default for CurrentCraft {
     /// The record the completion handler restores (`0x1405e67f0..0x1405e681e`). **PROVISIONAL**: the factors are
     /// taken to default to 1.
@@ -330,6 +351,8 @@ impl Default for CurrentCraft {
         CurrentCraft {
             schematic: 0,
             count: 0,
+            parameters: 0,
+            groups: 0,
             global_catalyst: 0,
             used: [0; 5],
             additive_count: 0,
@@ -349,6 +372,8 @@ pub struct Professions {
     /// World `+0x1b38`: the clock (ms) the relearn cooldown ends at, while one runs (`+0x1b34`).
     pub relearn_end: Option<u32>,
     pub craft: CurrentCraft,
+    /// 0x084C's bonuses (world `+0x16a8`), as sent.
+    pub bonuses: Vec<openstar_wire::TradeskillBonusEntry>,
     /// World `+0x148`: the supply satchel's count per `TradeskillMaterial.tbl` id below 512 (empty until 0x025E).
     pub satchel: Vec<u16>,
 }
@@ -490,6 +515,10 @@ impl Units {
                 self.tell_profession(&new, was_active, old_xp, old_tier);
                 true
             }
+            AnyMessage::ProfessionModifiers(m) => {
+                self.professions.borrow_mut().bonuses = m.entries.clone();
+                true
+            }
             AnyMessage::TradeskillSigilResult(m) => {
                 self.fire("TradeSkillSigilResult", vec![EventArg::Int(m.result.into())]);
                 true
@@ -549,6 +578,8 @@ impl Units {
                 self.professions.borrow_mut().craft = CurrentCraft {
                     schematic: m.schematic_id.into(),
                     count: m.schematic_count,
+                    parameters: m.packed_parameters,
+                    groups: m.packed_groups,
                     global_catalyst: m.catalyst_item_id,
                     used: m.additive_ids,
                     additive_count: m.additive_count,

@@ -419,7 +419,7 @@ impl Units {
     /// (`FUN_1403a12a0`) with the first failure, which is where the client's check stops when it casts.
     ///
     /// The 0x04DB press asks [`Units::press_failure`] instead.
-    fn may_cast(&self, spell4_id: u32, settings: ActionBarSettings) -> Option<bool> {
+    pub(crate) fn may_cast(&self, spell4_id: u32, settings: ActionBarSettings) -> Option<bool> {
         let check = self.cast_check(spell4_id, settings.queue_max_ms);
         let Some(&reason) = check.failures.first() else {
             if check.queued {

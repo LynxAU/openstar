@@ -89,13 +89,14 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
   screen, written into the UI's draw list. The host gives it the world through `FloaterStage`.
 - `commodity_order`: The `Game.CommodityOrder` object, its tax and count cap, the owned orders from 0x064C and the 0x0093 cancel request.
 - `communicator`: The communicator's messages from 0x0757 and `CommunicatorLib`, with the triggers that offer them by zone, level, reputation and quests.
-- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types.
+- `confirm`: The `ActionConfirmButton`'s `SetActionData` and click, for the `SaveKeyBinding`, `DeleteItem`, `SalvageItem`, `EquipItem`, `LootItem`, `CraftingAbandon`, `WakeHereService`, `UnlockCostumeItem`, `ForgetCostumeItem` and `SaveCostumeChanges` types.
 - `content_finder`: `ContentFinderLib.GetSuggestedContent`'s PvE and PvP suggestions over `MatchingGameMap.tbl` / `MatchingGameType.tbl` and its suggested quest from the episodes, the `Game.MatchMakingEntry` object with `GetInfo`, and `MatchMakingEntry.is`.
 - `contracts`: `ContractsLib`'s contract limit from reward property 37, its per-type contract lists (`periodic`'s roll) and the contract-board check, and the `Game.Contract` object with its accept and turn-in (0x035B / 0x035D).
 - `costume`: `CostumesLib`'s active slot, slot count and maximum, `SetCostumeIndex` with its 0x0256 request and cooldown, and the Holo-Wardrobe's unlocked items from 0x025A / 0x0259 / 0x0258.
 - `costume_window`: The `CostumeWindow` methods over `openstar_ui`'s `CostumeData`: which model a window shows, its own items, dyes and attachments, camera, mask, sequence, spin and zoom (`spec/rules/costume-window.md`).
 - `movie_window`: The `BinkWindow` methods over `openstar_ui`'s `MovieData`: the movie a window plays, its audio tracks, overlay, mask, looping and holding, and `Play`, `Pause`, `Resume`, `IsPlaying`, `Finish` (`spec/rules/movies.md`).
 - `crafting`: `CraftingLib` over the universal schematics' materials, the tradeskill talents with their pick and reset requests (0x084E / 0x0858), the station checks, the professions, schematics and schematic lists, current craft, power cores, circuit board crafting groups and the additive and catalyst lists.
+- `craft`: `CraftItem`, `AddAdditive` and `CompleteCraft` with their requests (0x0852 / 0x0851, 0x084A, 0x0850 / 0x084F), 0x084C's talent bonuses, a circuit board's sums (`openstar_rules::circuit`) and the resume prompt's 0x084D.
 - `credd`: `CREDDExchangeLib.RequestExchangeInfo`'s 0x0269, `GetCREDDHistory`'s 0x03E7 and `CancelOrder`'s 0x0267 requests and the `Game.CREDDExchangeOrder` object.
 - `csi`: the client-side interactions (`castMethod` 5) and `CSIsLib`: opening, cancelling, 0x0805 and the events; `csi/game.rs` what each kind does (`spec/rules/client-side-interactions.md`).
 - `customer_survey`: The pending customer surveys from 0x033E, `CustomerSurveyLib.GetPending` / `GetPendingCount` and the `Game.CustomerSurvey` object.

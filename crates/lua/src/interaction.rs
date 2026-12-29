@@ -470,9 +470,16 @@ impl Units {
     /// `+0x04` of those rows at `unit + 0x1910`), each by its own range (`+0x10`), 5 m without one. Here the units are
     /// asked instead. **PROVISIONAL**: that a unit out of range leaves the map at once.
     pub fn at_station(&self, row: u32) -> bool {
-        let Some(kind) = crate::activation::ACTIVATION_TABLE.get(row as usize) else { return false };
+        self.station_unit(row).is_some()
+    }
+
+    /// `FUN_1403a0d20`: the unit that is the station of the kind `row` in range, which the map holds
+    /// ([`Units::at_station`]). **PROVISIONAL**: of several the one with the lowest id; the client has the last one that
+    /// told of itself.
+    pub fn station_unit(&self, row: u32) -> Option<u32> {
+        let kind = crate::activation::ACTIVATION_TABLE.get(row as usize)?;
         let units: Vec<u32> = self.units.borrow().keys().copied().collect();
-        units.into_iter().any(|u| self.activation_on(u, row) && self.in_reach(u, (0.0, kind.reach())))
+        units.into_iter().filter(|&u| self.activation_on(u, row) && self.in_reach(u, (0.0, kind.reach()))).min()
     }
 
     /// The cursor's name for the unit under the mouse, `None` for the world's own: its row's, with `Inactive` after it out

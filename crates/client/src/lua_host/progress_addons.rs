@@ -1,13 +1,14 @@
-//! The stock addons of the character's progress (contracts, achievements, tech tree, challenges, the Galactic Archive)
-//! over the game data, their windows opened with what a server would have sent.
+//! The stock addons of the character's progress (contracts, achievements, tech tree, challenges, the Galactic Archive) and
+//! of crafting over the game data, their windows opened with what a server would have sent.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use openstar_lua::UnitState;
+use openstar_lua::{ClientRequest, UnitState};
 use openstar_protocol::wire::{
-    AchievementList, AchievementRecord, AnyMessage, ChallengeEntry, ChallengeStateList, GalacticArchiveArticleUpdate,
-    PathInitialization, ProfessionsLoad, QuestInit, QuestState, RewardProperties, RewardPropertyEntry,
+    AchievementList, AchievementRecord, AnyMessage, ChallengeEntry, ChallengeStateList, CraftingCurrentCraft,
+    CraftingFinish, GalacticArchiveArticleUpdate, ItemAdd, ItemLocation, ItemRecord, PathInitialization,
+    PlayerCounterUpdate, ProfessionsLoad, QuestInit, QuestState, RewardProperties, RewardPropertyEntry,
     RewardTrackEntry, RewardTracksSnapshot, TradeskillRecord,
 };
 use openstar_vfs::FileSystem;
@@ -71,7 +72,11 @@ fn world() -> (GameState, LuaHost) {
         AnyMessage::RewardProperties(RewardProperties { entries: vec![property] }),
         AnyMessage::QuestInit(QuestInit { periodic_reset_time: 131_000_000_000_000_000, ..Default::default() }),
         AnyMessage::RewardTracksSnapshot(RewardTracksSnapshot { tracks: tracks.map(track).into() }),
-        AnyMessage::ProfessionsLoad(ProfessionsLoad { tradeskills: vec![skill(1), skill(16)], ..Default::default() }),
+        AnyMessage::ProfessionsLoad(ProfessionsLoad {
+            tradeskills: vec![skill(1), skill(16)],
+            schematic_ids: vec![GRID],
+            ..Default::default()
+        }),
         AnyMessage::ChallengeStateList(ChallengeStateList {
             entries: vec![challenge(1, 0), challenge(20, 1), challenge(300, 2)],
         }),
@@ -106,14 +111,6 @@ fn frames(game: &mut GameState, host: &mut LuaHost, n: u32) {
 fn stock_progress_addons_show_what_the_server_sent() {
     let (mut game, mut host) = world();
     frames(&mut game, &mut host, 120);
-    let run = |host: &LuaHost, code: &str| -> String {
-        let rt = host.runtime.as_ref().unwrap();
-        rt.lua().load(code).eval::<Option<String>>().unwrap_or_else(|e| panic!("{code}: {e}")).unwrap_or_default()
-    };
-    let errors = |host: &LuaHost| -> Vec<String> {
-        let all: Vec<String> = host.runtime.as_ref().unwrap().addons().into_iter().flat_map(|a| a.errors).collect();
-        all.into_iter().filter(|e| !e.contains("is not implemented")).collect()
-    };
     let before = errors(&host);
     println!("loaded with {} errors: {before:#?}", before.len());
 
@@ -163,6 +160,137 @@ fn stock_progress_addons_show_what_the_server_sent() {
     let tree = "Event_FireGenericEvent('GenericEvent_OpenToSpecificTechTree',
         require('AchievementsLib').GetTradeskillAchievements(1)[1])";
     run(&host, tree);
+    frames(&mut game, &mut host, 30);
+    let after = errors(&host);
+    assert_eq!(after, before, "{after:#?}");
+}
+
+/// The errors of the addons, but for natives not built.
+fn errors(host: &LuaHost) -> Vec<String> {
+    let all: Vec<String> = host.runtime.as_ref().unwrap().addons().into_iter().flat_map(|a| a.errors).collect();
+    all.into_iter().filter(|e| !e.contains("is not implemented")).collect()
+}
+
+/// Runs `code` and gives the string it returns.
+fn run(host: &LuaHost, code: &str) -> String {
+    let rt = host.runtime.as_ref().unwrap();
+    rt.lua().load(code).eval::<Option<String>>().unwrap_or_else(|e| panic!("{code}: {e}")).unwrap_or_default()
+}
+
+/// Novice's Training Brand (Weaponsmith, a circuit board of one socket) and an additive of the Technologist's, with what the
+/// brand takes and a power core.
+const BRAND: u32 = 5599;
+const BRAND_MATERIALS: [u32; 2] = [81821, 81866];
+const CORE: u32 = 82659;
+/// A Technologist's coordinate schematic of the first tier, not learned with it.
+const GRID: u32 = 272;
+const WEAK_AETHER: u32 = 18010;
+/// A creature any profession crafts at.
+const STATION_CREATURE: u32 = 20655;
+const STATION: u32 = 900;
+
+/// Needs game data, as the test above: `-- --ignored stock_crafting_addons`.
+#[test]
+#[ignore]
+fn stock_crafting_addons_send_what_the_player_crafts() {
+    let (mut game, mut host) = world();
+    game.units.insert(STATION, UnitState { creature_id: STATION_CREATURE, ..Default::default() });
+    game.units.set_unit_positions([(STATION, [0.0, 0.0, -2.0])].into_iter());
+    let give = |guid: u64, item_id: u32, stack_count: u32| {
+        let location = ItemLocation { location: 1, slot: guid as u32 };
+        let item = ItemRecord { item_guid: guid, item_id, location, stack_count, durability: 1.0, ..Default::default() };
+        game.units.apply(&AnyMessage::ItemAdd(ItemAdd { item, reason: 49 }));
+    };
+    for (i, item) in BRAND_MATERIALS.into_iter().chain([CORE]).enumerate() {
+        give(i as u64, item, 20);
+    }
+    let materials = run(
+        &host,
+        &format!(
+            "local s = '' for _, m in ipairs(require('CraftingLib').GetSchematicInfo({GRID}).arMaterials) do
+                s = s .. m.itemMaterial:GetItemId() .. ' ' end return s"
+        ),
+    );
+    for (i, item) in materials.split_whitespace().enumerate() {
+        give(10 + i as u64, item.parse().unwrap(), 20);
+    }
+    let money = PlayerCounterUpdate { r#type: 0, value: 1_000_000, ..Default::default() };
+    game.units.apply(&AnyMessage::PlayerCounterUpdate(money));
+    game.units.activations_changed();
+    frames(&mut game, &mut host, 120);
+    let before = errors(&host);
+    assert_eq!(run(&host, "return tostring(require('CraftingLib').IsAtCraftingStation())"), "true");
+    game.units.drain_requests();
+    let sent = |game: &GameState| -> Vec<ClientRequest> { game.units.drain_requests() };
+
+    // The board is started, the server draws the group of its socket, and it is made with a core and a property.
+    run(&host, &format!("Event_FireGenericEvent('GenericEvent_StartCircuitCraft', {BRAND})"));
+    run(&host, "local a = Apollo.GetAddon('Crafting') a:OnStartCraftBtn(a.wndMain:FindChild('PreviewStartCraftBtn'))");
+    let requests = sent(&game);
+    let started = |r: &ClientRequest| matches!(r, ClientRequest::CraftingCraftItem(m) if m.schematic_id == BRAND && m.station_unit_id == STATION);
+    assert!(requests.iter().any(started), "{requests:?}");
+    let craft = |schematic: u32| CraftingCurrentCraft {
+        schematic_id: schematic as u16,
+        schematic_count: 1,
+        radius_multiplier: 1.0,
+        discovery_multiplier: 1.0,
+        ..Default::default()
+    };
+    let drawn = CraftingCurrentCraft { packed_groups: 1 | 2 << 8, ..craft(BRAND) };
+    game.units.apply(&AnyMessage::CraftingCurrentCraft(drawn));
+    frames(&mut game, &mut host, 10);
+    let choose = format!(
+        "local a = Apollo.GetAddon('Crafting')
+        a:PowerCoreSelected(require('CraftingLib').GetAvailablePowerCores({BRAND})[1])
+        a:SetProperty(a.wndMain:FindChild('SocketContainer'):GetChildren()[1], {{ eProperty = 29, eCraftingGroup = 2 }}, 1)
+        a:OnSocketChargeUp(a.wndMain:FindChild('CircuitPickerSmallRight'))
+        local r = require('CraftingLib').GetCurrentCraft(a.tSocketInfo).tResult
+        return r.nFailChance .. ' ' .. r.nFailCap .. ' ' .. tostring(r.bIsValidCraft) .. ' ' .. tostring(r.nBudget > 0)"
+    );
+    // The worked example of `spec/rules/tradeskills.md` §5.4.
+    assert_eq!(run(&host, &choose), "29 30 true true");
+    run(&host, "Apollo.GetAddon('Crafting'):OnCraftBtnClicked()");
+    let requests = sent(&game);
+    let made = requests.iter().find_map(|r| match r {
+        ClientRequest::CraftingCompleteCircuit(m) => Some(m.clone()),
+        _ => None,
+    });
+    let made = made.unwrap_or_else(|| panic!("{requests:?}"));
+    assert_eq!((made.power_core_item_id, made.packed_socket_properties), (CORE, 1 << 56 | 30));
+    assert_eq!(made.charge_deltas, [1, 0, 0, 0, 0]);
+    let finish = |schematic: u32, item: u32| CraftingFinish {
+        passed: true,
+        crafted_schematic_id: schematic as u16,
+        crafted_item_id: item,
+        hot_cold: 3,
+        earned_xp: 10,
+        ..Default::default()
+    };
+    game.units.apply(&AnyMessage::CraftingFinish(finish(BRAND, 81281)));
+    frames(&mut game, &mut host, 30);
+    run(&host, "Apollo.GetAddon('Crafting'):OnCloseBtn()");
+
+    // The grid is started, an additive moves the marker, and it is made.
+    run(&host, &format!("Event_FireGenericEvent('GenericEvent_StartCraftingGrid', {GRID})"));
+    frames(&mut game, &mut host, 10);
+    let start = "local a = Apollo.GetAddon('CraftingGrid') a:OnPreviewStartCraftBtn(a.wndMain:FindChild('PreviewStartCraftBtn'))";
+    run(&host, start);
+    let requests = sent(&game);
+    let started = |r: &ClientRequest| matches!(r, ClientRequest::CraftingCraftItemCatalyst(m) if m.schematic_id == GRID);
+    assert!(requests.iter().any(started), "{requests:?}");
+    game.units.apply(&AnyMessage::CraftingCurrentCraft(craft(GRID)));
+    frames(&mut game, &mut host, 10);
+    run(&host, &format!("require('CraftingLib').AddAdditive(require('Item').GetDataFromId({WEAK_AETHER}))"));
+    let requests = sent(&game);
+    let added = |r: &ClientRequest| matches!(r, ClientRequest::CraftingAdditive(m) if m.additive_item_id == WEAK_AETHER);
+    assert!(requests.iter().any(added), "{requests:?}");
+    let moved = CraftingCurrentCraft { additive_count: 1, vector_x: 0.1, vector_y: 1.1, ..craft(GRID) };
+    game.units.apply(&AnyMessage::CraftingCurrentCraft(moved));
+    frames(&mut game, &mut host, 10);
+    run(&host, "Apollo.GetAddon('CraftingGrid'):OnCraftBtn()");
+    let requests = sent(&game);
+    assert!(requests.iter().any(|r| matches!(r, ClientRequest::CraftingComplete(m) if m.schematic_id == GRID)), "{requests:?}");
+    game.units.apply(&AnyMessage::CraftingFinish(finish(GRID, 500)));
     frames(&mut game, &mut host, 30);
     let after = errors(&host);
     assert_eq!(after, before, "{after:#?}");

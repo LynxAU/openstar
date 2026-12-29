@@ -84,6 +84,7 @@ pub mod challenge;
 pub mod credd;
 pub mod decor;
 pub mod contracts;
+mod craft;
 pub mod crafting;
 pub mod runecrafting;
 pub mod tradeskill;

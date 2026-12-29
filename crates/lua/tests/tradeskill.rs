@@ -553,11 +553,11 @@ fn complete_craft_needs_a_craft_and_a_station() {
 }
 
 #[test]
-fn the_preview_is_the_output_item_short_of_a_circuit_board() {
+fn the_preview_is_the_output_item() {
     let (_units, rt) = power_core_setup();
     assert_eq!(eval(&rt, &format!("return CraftingLib.GetPreviewInfo({ROOT}):GetName()")), "MultiValue([String(\"Soup\")])");
-    // A circuit board's stat simulation is not built: nil, as when it fails.
-    assert_eq!(eval(&rt, &format!("return CraftingLib.GetPreviewInfo({BOARD})")), "MultiValue([Nil])");
+    // A circuit board's too, without the choices' stats.
+    assert_eq!(eval(&rt, &format!("return CraftingLib.GetPreviewInfo({BOARD}):GetItemId()")), format!("MultiValue([Integer({OUTPUT})])"));
     assert_eq!(eval(&rt, "return CraftingLib.GetPreviewInfo(999)"), "MultiValue([Nil])");
 }
 
