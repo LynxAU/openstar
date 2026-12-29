@@ -4732,7 +4732,7 @@ fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opens
         }
     }
     if let Some(t) = table(fs, MATCHING_GAME_TYPE) {
-        if let Some([id, name, desc, kind, flags, team, min, max, preparation, time, rules]) = columns(
+        if let Some([id, name, desc, kind, flags, team, min, max, preparation, time, rules, data_1]) = columns(
             &t,
             MATCHING_GAME_TYPE,
             [
@@ -4747,6 +4747,7 @@ fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opens
                 "preparationTimeMS",
                 "matchTimeMS",
                 "matchingRulesEnum",
+                "matchingRulesData01",
             ],
         ) {
             data.types = (0..t.row_count)
@@ -4763,6 +4764,7 @@ fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opens
                         preparation_ms: t.u32(r, preparation),
                         match_ms: t.u32(r, time),
                         rules: t.u32(r, rules),
+                        rules_data_1: t.u32(r, data_1),
                     };
                     (row.id, row)
                 })

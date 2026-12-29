@@ -11,7 +11,8 @@ use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{
     AnyMessage, CharacterIdentity, CharacterInfoReply, CharacterInfoRequest, ChatCharacterIdentity, GroupInfo,
     GroupJoined, GroupMember, GroupMemberInfo, HideInstanceGameModeDialog, ItemCharacterIdentity, MatchJoined, MatchLeft,
-    MatchReady, MatchReadyResponse, MatchRoleCheckMemberNotice, MatchVoteKickBegin, MatchVoteKickFailed,
+    MatchReady, MatchReadyResponse, MatchRoleCheckMemberNotice, MatchStoppedLookingForReplacements, MatchVoteKickBegin,
+    MatchVoteKickFailed,
     MatchVoteKickResult, MatchVoteSurrenderBegin, MatchVoteSurrenderResult, MatchingEligibilityUpdate,
     MatchingPvpInactivityAlert, PvpDeathmatchPoolUpdate, PvpKillCreature, PvpKillEnvironment, PvpKillNotification,
     PvpKillParticipant, PvpKillParticipantBody, PvpKillPlayer, PvpMatchFinished, PvpMatchStateInit, PvpMatchStateUpdate,
@@ -24,17 +25,21 @@ const PLAYER: u32 = 0x10;
 fn runtime() -> (LuaRuntime, Rc<Units>) {
     let arena = MatchingGameTypeRow {
         id: 4,
-        match_type: 6,
+        match_type: 3,
         flags: 1,
         team_size: 3,
         preparation_ms: 30_000,
         match_ms: 1_800_000,
         rules: 2,
+        rules_data_1: 7,
         ..Default::default()
     };
+    // A battleground without a pool of lives, and a dungeon.
+    let other = |id, match_type| MatchingGameTypeRow { id, match_type, flags: 1, ..Default::default() };
+    let map = |id, game_type_id| MatchingGameMapRow { id, game_type_id, ..Default::default() };
     let data = ContentFinderData {
-        maps: vec![MatchingGameMapRow { id: 73, game_type_id: 4, ..Default::default() }],
-        types: HashMap::from([(4, arena)]),
+        maps: vec![map(73, 4), map(74, 5), map(75, 6)],
+        types: HashMap::from([(4, arena), (5, other(5, 0)), (6, other(6, 1))]),
         ..Default::default()
     };
     let formula = |n| {
@@ -52,6 +57,8 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
             0x6034e => "Vote to kick $1n initiated.",
             0x6034f => "Vote kick failed.",
             0x634f9 => "You must wait $1t until you can initiate another vote kick.",
+            0x66d3a => "You must wait $1t before you can kick that player.",
+            0x57bbd => "You have left the queue.",
             0x79244 => "You must wait $1t before you can vote disband.",
             0x79241 => "Vote to disband initiated.",
             0x57ba6 => "You are already in a game.",
@@ -102,8 +109,9 @@ fn log(rt: &LuaRuntime) -> String {
 }
 
 const STATE: &str = "local s = MatchingGameLib.GetPvpMatchState() if not s then return nil end \
-     return s.eState, s.eMyTeam, s.eRules, string.format('%.1f', s.fTimeRemaining), s.tLivesRemaining[MatchingGameLib.Team.Team1], \
-     s.tLivesRemaining[MatchingGameLib.Team.Team2], s.arTeams and #s.arTeams";
+     local lives = s.tLivesRemaining or {} \
+     return s.eState, s.eMyTeam, s.eRules, string.format('%.1f', s.fTimeRemaining), lives[MatchingGameLib.Team.Team1], \
+     lives[MatchingGameLib.Team.Team2], s.nMaxLives, s.tTeams and (s.tTeams[0] and 'named' or 'none')";
 
 #[test]
 fn an_arena_from_its_preparation_to_its_end() {
@@ -114,7 +122,7 @@ fn an_arena_from_its_preparation_to_its_end() {
     units.apply(&AnyMessage::PvpMatchStateInit(PvpMatchStateInit { my_team: 1, state: 1, elapsed_ms: 10_000 }));
     assert_eq!(log(&rt), "PVPMatchStateUpdated:1:20");
     units.set_clock(105_000);
-    assert_eq!(eval(&rt, STATE), "Integer(1) Integer(1) Integer(2) String(\"15.0\") Integer(0) Integer(0) Nil");
+    assert_eq!(eval(&rt, STATE), "Integer(1) Integer(1) Integer(2) String(\"15.0\") Integer(0) Integer(0) Integer(7) String(\"none\")");
     // A phase that outlasts its length has nothing left.
     units.set_clock(200_000);
     assert_eq!(eval(&rt, "return MatchingGameLib.GetPvpMatchState().fTimeRemaining"), "Integer(0)");
@@ -128,15 +136,24 @@ fn an_arena_from_its_preparation_to_its_end() {
         log(&rt),
         "PVPMatchStateUpdated:2:1800 PVPDeathmatchPoolUpdated:6:5 PVPMatchTeamInfoUpdated MatchingPvpInactivityAlert:30000"
     );
-    assert_eq!(eval(&rt, STATE), "Integer(2) Integer(1) Integer(2) String(\"1800.0\") Integer(6) Integer(5) Integer(2)");
+    assert_eq!(
+        eval(&rt, STATE),
+        r#"Integer(2) Integer(1) Integer(2) String("1800.0") Integer(6) Integer(5) Integer(7) String("named")"#
+    );
     let finished = PvpMatchFinished { winner: 1, end_reason: 0, team1_rating_delta: -12, team2_rating_delta: 12 };
     units.apply(&AnyMessage::PvpMatchFinished(finished));
     assert_eq!(log(&rt), "PVPMatchFinished:1:0:-12:12");
-    const TEAMS: &str = "local s = '' for _, t in ipairs(MatchingGameLib.GetPvpMatchState().arTeams) do \
-         s = s .. t.nTeam .. tostring(t.strName) .. t.nRating .. '/' .. t.nDelta .. ' ' end \
+    const TEAMS: &str = "local s = '' for i = 0, 1 do local t = MatchingGameLib.GetPvpMatchState().tTeams[i] \
+         s = s .. i .. t.strName .. t.nRating .. '/' .. t.nDelta .. ' ' end \
          return s, math.floor(MatchingGameLib.GetPvpMatchState().fTimeRemaining + 0.5)";
-    assert_eq!(eval(&rt, TEAMS), r#"String("0Alphas1500/-12 1nil1400/12 ") Integer(300)"#);
+    assert_eq!(eval(&rt, TEAMS), r#"String("0Alphas1500/-12 11400/12 ") Integer(300)"#);
     units.apply(&AnyMessage::MatchLeft(MatchLeft::default()));
+    assert_eq!(eval(&rt, STATE), "Nil");
+    // The state outlives the match it came with, until the next one's; only a pool of lives and an Arena add to it.
+    units.apply(&AnyMessage::MatchJoined(MatchJoined { game_map_id: 74 }));
+    assert_eq!(eval(&rt, STATE), "Integer(3) Integer(1) Integer(0) String(\"300.0\") Nil Nil Nil Nil");
+    // A dungeon has none.
+    units.apply(&AnyMessage::MatchJoined(MatchJoined { game_map_id: 75 }));
     assert_eq!(eval(&rt, STATE), "Nil");
 }
 
@@ -174,14 +191,14 @@ fn kills_wait_for_their_names_in_order() {
     // The name is kept; a fall has no killer.
     let fall = PvpKillParticipant { body: PvpKillParticipantBody::Environment(PvpKillEnvironment { unknown_0: false }) };
     units.apply(&kill(fall, player(2, 1), 2));
-    assert_eq!(log(&rt), "PvpKillNotification:Ann:2::23:1");
+    assert_eq!(log(&rt), "PvpKillNotification:Ann:2:Unknown:23:1");
     assert!(units.drain_requests().is_empty());
     // A name the server does not have holds nothing up.
     units.apply(&kill(player(3, 1), player(4, 1), 0));
     answer(&units, 1, 3, "");
     assert_eq!(units.drain_requests(), [ask(3), ask(4)]);
     answer(&units, 0, 4, "Bo");
-    assert_eq!(log(&rt), "PvpKillNotification:Bo:0::1:1");
+    assert_eq!(log(&rt), "PvpKillNotification:Bo:0:Unknown:1:1");
 }
 
 fn who(character_id: u64) -> ItemCharacterIdentity {
@@ -221,15 +238,19 @@ fn the_role_check_and_the_votes_tell_the_chat() {
     assert_eq!(log(&rt), "MatchVoteKickEnd [Vote kick failed.]");
     let result = |result_code, cooldown_ms| MatchVoteKickResult { result_code, cooldown_ms };
     units.apply(&AnyMessage::MatchVoteKickResult(result(20, 90_000)));
+    units.apply(&AnyMessage::MatchVoteKickResult(result(24, 5000)));
     units.apply(&AnyMessage::MatchVoteKickResult(result(1, 0)));
     units.apply(&AnyMessage::MatchVoteSurrenderBegin(MatchVoteSurrenderBegin {}));
     let refused = MatchVoteSurrenderResult { result_code: 31, cooldown_ms: 90_000 };
     units.apply(&AnyMessage::MatchVoteSurrenderResult(refused));
     let said = log(&rt);
-    assert!(said.starts_with("[You must wait 01:30 until you can initiate another vote kick.] [You are already in a game.]"), "{said}");
+    assert!(said.starts_with("[You must wait 01:30 until you can initiate another vote kick.] \
+        [You must wait 00:05 before you can kick that player.] [You are already in a game.]"), "{said}");
     assert!(said.ends_with("[Vote to disband initiated.] [You must wait 01:30 before you can vote disband.]"), "{said}");
     units.apply(&AnyMessage::QueueResult(QueueResult { result: 1, update_code: 2 }));
     assert_eq!(log(&rt), "[You are already in a game.]");
+    units.apply(&AnyMessage::MatchStoppedLookingForReplacements(MatchStoppedLookingForReplacements {}));
+    assert_eq!(log(&rt), "[You have left the queue.]");
 }
 
 #[test]

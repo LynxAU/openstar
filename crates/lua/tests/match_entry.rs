@@ -11,9 +11,9 @@ use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{
     AnyMessage, CharacterIdentity, GroupInfo, GroupJoined, GroupMember, GroupMemberInfo, LeaveQueue, LeaveQueueAsGroup,
     MatchFinished, MatchJoined, MatchReady, MatchingAverageWaitTimeUpdate, MatchingRatedPvpState, QueueJoined,
-    QueueState, RewardRotationEntry, RewardRotationsUpdate,
+    QueueState, RewardRotationEntry, RewardRotationGrant, RewardRotationGrantsSnapshot, RewardRotationsUpdate,
 };
-use openstar_lua::reward_rotation::{ContentLinks, EssenceRow, RewardRotationTables};
+use openstar_lua::reward_rotation::{ContentLinks, EssenceRow, ModifierRow, RewardRotationTables};
 use openstar_lua::{ClientRequest, LuaRuntime, MatchMakingEntryLib, MatchMakingLib, MatchingGameLib, UnitState, Units};
 
 const PLAYER: u32 = 0x10;
@@ -40,7 +40,7 @@ fn data() -> ContentFinderData {
     };
     let types = [game_type(1, 1, 5), game_type(3, 0, 10), game_type(4, 3, 3), game_type(5, 4, 30), game_type(6, 10, 5)];
     ContentFinderData {
-        maps: vec![map(70, 1, 2000), map(71, 1, 2001), map(72, 3, 2002), map(75, 6, 2003)],
+        maps: vec![map(70, 1, 2000), map(71, 1, 2001), map(72, 3, 2002), map(75, 6, 2003), map(76, 4, 2001)],
         types: types.into_iter().map(|t| (t.id, t)).collect(),
         worlds: HashMap::from([
             (2000, MatchWorldRow { reward_rotation_content_id: 12, ..Default::default() }),
@@ -68,9 +68,11 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     let mut cap = FormulaRow::default();
     cap.ints[0] = 50;
     let essence = EssenceRow { currency: 7, min_level: 0, difficulty_flags: 3 };
+    let multiplier = |value| ModifierRow { property: 38, data: 0, value, min_level: 0, difficulty_flags: 3 };
     let tables = RewardRotationTables {
         contents: HashMap::from([(12, 1), (46, 1)]),
         essences: HashMap::from([(5, essence)]),
+        modifiers: HashMap::from([(6, multiplier(2.0)), (7, multiplier(3.0))]),
         links: HashMap::from([(46, ContentLinks { normal_match_types: vec![1], ..Default::default() })]),
         ..Default::default()
     };
@@ -156,6 +158,11 @@ fn is_queued_goes_by_what_the_entry_stands_for() {
     queued(&units, 3, &[], 4, 0, true);
     queued(&units, 0, &[72], 0, 0, false);
     assert_eq!(eval(&rt, QUEUED), r#"String("0 0 0 1 1g 0 ")"#);
+    // So does one queued by a map of that type.
+    queued(&units, 3, &[72], 0, 0, false);
+    assert_eq!(eval(&rt, QUEUED), r#"String("0 0 0 1 0 0 ")"#);
+    queued(&units, 3, &[76], 0, 0, false);
+    assert_eq!(eval(&rt, QUEUED), r#"String("0 0 0 1 1 0 ")"#);
     // The current match's entry is no queue.
     let mut m = QueueState { update_code: 2, current_match_type: 3, role_check_type: 16, ..Default::default() };
     m.queued[3] = 1;
@@ -266,9 +273,9 @@ fn rotation_rewards_by_world_or_type() {
     assert_eq!(eval(&rt, "return E:GetRotationRewards(), A:GetRotationRewards(), D.GetRotationRewards(1)"),
         "Nil Nil Integer(-1)");
     const REWARDS: &str = "local s = '' for _, m in ipairs({D, R}) do local r = m:GetRotationRewards() \
-         s = s .. tostring(r.bRewardsLocked) .. (r.arRewards and #r.arRewards .. '=' .. r.arRewards[1].nRewardType or '-') \
+         s = s .. tostring(r.bRewardsLocked) .. #r.arRewards .. (r.arRewards[1] and '=' .. r.arRewards[1].nRewardType or '') \
          .. ' ' end return s";
-    assert_eq!(eval(&rt, REWARDS), r#"String("false- false- ")"#);
+    assert_eq!(eval(&rt, REWARDS), r#"String("false0 false0 ")"#);
     let entry = |entry_id, content_id| RewardRotationEntry {
         entry_id,
         content_id,
@@ -279,6 +286,22 @@ fn rotation_rewards_by_world_or_type() {
     let entries = vec![entry(1, 12), entry(2, 46)];
     units.apply(&AnyMessage::RewardRotationsUpdate(RewardRotationsUpdate { entries }));
     assert_eq!(eval(&rt, REWARDS), r#"String("false1=2 false1=2 ")"#);
+    // What the player was granted for a content settles its rewards: an essence with the multipliers not used up.
+    let grant = |reward_kind, reward_id, granted_flags| RewardRotationGrant {
+        content_type: 1,
+        content_id: 12,
+        reward_id,
+        reward_kind,
+        granted_flags,
+    };
+    let grants = vec![grant(2, 5, 1), grant(3, 6, 0), grant(3, 7, 1)];
+    units.apply(&AnyMessage::RewardRotationGrantsSnapshot(RewardRotationGrantsSnapshot { grants }));
+    assert_eq!(eval(&rt, REWARDS), r#"String("true1=2 false1=2 ")"#);
+    assert_eq!(
+        eval(&rt, "local r = D:GetRotationRewards().arRewards[1] \
+                   return r.bAlreadyGranted, string.format('%.1f', r.nMultiplier), r.nSecondsRemaining, r.bGranted"),
+        r#"Boolean(false) String("2.0") Nil Nil"#
+    );
 }
 
 #[test]

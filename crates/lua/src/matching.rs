@@ -157,12 +157,11 @@ pub struct WarplotPlug {
 
 /// The `MatchQueueResult` codes of 0x0623 that carry the surrender cooldown (`FUN_1405c1fc0`).
 const SURRENDER_COOLDOWN_RESULTS: [u32; 2] = [30, 31];
-/// Their lines in a PvP match, and in any other. **PROVISIONAL**: `FUN_1405c1fc0`'s text ids were not read; these are the
-/// texts beside the vote's own that say it for the player's cooldown and for the group's.
+/// Their lines in a PvP match, and in any other.
 const SURRENDER_COOLDOWN_TEXTS: [[u32; 2]; 2] = [[0x6bd4f, 0x6bd50], [0x79243, 0x79244]];
 
 /// The `MatchQueueResult` codes of 0x0616 that carry a vote kick's cooldown, and their lines (`FUN_1405c1ab0`).
-const KICK_COOLDOWN_TEXTS: [(u32, u32); 2] = [(20, 0x634f9), (21, 0x66d3a)];
+const KICK_COOLDOWN_TEXTS: [(u32, u32); 2] = [(20, 0x634f9), (24, 0x66d3a)];
 
 /// The names of a role mask 1 to 7 (bit 0 Tank, 1 Healer, 2 DPS) in 0x0600's line (`FUN_1405c0f00`).
 const ROLE_TEXTS: [u32; 7] = [0x72a62, 0x72a63, 0x72a65, 0x72a64, 0x72a66, 0x72a68, 0x72a67];
@@ -308,13 +307,9 @@ impl Default for Matching {
 }
 
 impl Matching {
-    /// `FUN_1405c1850`: forgets the match (`+0x108` .. `+0x154`), keeping the role check, queues and pending game.
-    /// That range holds the surrender vote flag (`+0x148`, which spec/rules/group-finder.md §1.1 names 0x05DC as
-    /// clearing) and the surrender cooldown (`+0x128..+0x130`). PROVISIONAL: that the cooldown is reset with the
-    /// rest rests on the spec's "resets `+0x108..+0x154`" (§9), not on a field-by-field reading; so does the vote
-    /// kick's target (`+0x138` / `+0x140`). The replacement search (`+0x14c`) is named in §1.1. The PvP state goes
-    /// whole, though its lives, teams and kill feed lie past `+0x154`: PROVISIONAL too, so that no match shows
-    /// another's.
+    /// `FUN_1405c1850`: forgets the match: its map, type and role check type, the instance, finished and replacement
+    /// flags, the votes and their cooldowns. The role check, the queues and the pending game stay, and so does the PvP
+    /// state, which nothing shows without a match.
     fn leave(&mut self) {
         let d = Matching::default();
         self.game_map_id = d.game_map_id;
@@ -326,7 +321,6 @@ impl Matching {
         self.surrender_cooldown = d.surrender_cooldown;
         self.vote_kick_target = d.vote_kick_target;
         self.looking_for_replacements = d.looking_for_replacements;
-        self.pvp = d.pvp;
     }
 
     /// `FUN_1405c4260` and its inline copies: ends the role check and the pending game (`+0xa4..+0xb8`) and stops
@@ -945,7 +939,7 @@ impl Units {
     }
 
     /// 0x0604 (`FUN_1405c24a0`): the search and the role check end (`+0x14c`, `+0xa4`);
-    /// `MatchStoppedLookingForReplacements`. **PROVISIONAL**: its chat line is not posted, as its text is not known.
+    /// `MatchStoppedLookingForReplacements`, and the line of having left the queue (as `MatchQueueResult.Left`).
     pub(crate) fn stopped_looking_for_replacements(&self) {
         {
             let mut s = self.matching.borrow_mut();
@@ -953,6 +947,7 @@ impl Units {
             s.role_check_active = false;
         }
         self.fire("MatchStoppedLookingForReplacements", Vec::new());
+        self.queue_result_line(RESULT_LEFT);
     }
 
     /// `MatchingGameLib.CanVoteKick` (`0x140769450`): no vote kick runs and the primary group has flag 0x8.
@@ -1005,20 +1000,15 @@ impl Units {
 
     /// 0x0614 (`FUN_1405c1cb0`): with a player unit that did not start it, the target becomes the vote kick's (`+0x138` /
     /// `+0x140`) and `MatchVoteKickBegin(tPlayerInfo)` fires. Then, for everyone, the line naming the target (0x6034e)
-    /// when it is in the primary group.
-    ///
-    /// **PROVISIONAL**: the event's argument is pushed with format `y` (`0x1404210f0`) over the target's identity; what
-    /// that builds was not read. The stock MatchMaker reads its `strCharacterName`, which is all there is here, with
-    /// text 0x6c for a name the client lacks.
+    /// when it is in the primary group. The argument is `GroupLib.GetGroupMember`'s table of the target (format `y`,
+    /// `FUN_1404210f0`), nothing for one that is not in the group.
     pub(crate) fn vote_kick_begin(&self, m: &MatchVoteKickBegin) {
         let target = (m.target.realm_id, m.target.character_id);
         let member = self.groups().primary_member_name(target);
         let initiator = (m.initiator.realm_id, m.initiator.character_id);
         if self.player_character().is_some_and(|me| me != initiator) {
             self.matching.borrow_mut().vote_kick_target = target;
-            let name = member.clone().or_else(|| self.character_name(target));
-            let name = name.unwrap_or_else(|| self.chat_text(UNKNOWN_NAME_TEXT));
-            self.fire("MatchVoteKickBegin", vec![EventArg::Table(vec![("strCharacterName", EventArg::Str(name))])]);
+            self.fire("MatchVoteKickBegin", vec![EventArg::GroupMember(target)]);
         }
         if let Some(name) = member {
             self.system_text(0x6034e, &[Arg { literal: true, ..Arg::text(name) }]);
@@ -1171,6 +1161,8 @@ pub struct QueueOptions {
 
 /// `MatchQueueResult.RemovedByServer`.
 const RESULT_REMOVED: u8 = 15;
+/// `MatchQueueResult.Left`.
+const RESULT_LEFT: i64 = 11;
 /// `MatchQueueResult.Success`.
 const SUCCESS: u32 = 0;
 /// `MatchQueueResult.InGame`.

@@ -22,6 +22,7 @@ use openstar_wire::{
     PvpKillParticipantBody, PvpMatchFinished, PvpMatchStateInit, PvpMatchStateUpdate, PvpMatchTeamInfo,
 };
 
+use crate::content_finder::is_pvp_type;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 
@@ -38,6 +39,9 @@ const FINISHED_FORMULA: u32 = 656;
 
 /// The class of a killer that is no player (`FUN_1405c26a0`).
 const NO_CLASS: u32 = 0x17;
+
+/// `LocalizedText` "Unknown".
+const UNKNOWN_NAME_TEXT: u32 = 0x6c;
 
 /// The requester context of the kill feed's name lookups (`FUN_1405c2530` passes 10).
 const LOOKUP_KILL_FEED: u8 = 10;
@@ -80,9 +84,7 @@ pub struct PvpMatch {
 
 impl Units {
     /// `FUN_1405c15d0`: the ms the current phase has left. A preparation lasts the game type's `preparationTimeMS`, the
-    /// match its `matchTimeMS`, a finished match `GameFormula` 656; 0 once past, and in any other phase.
-    ///
-    /// **PROVISIONAL**: read as `spec/protocol/0x05E8` sums it up; the function itself was not.
+    /// match its `matchTimeMS`, a finished match `GameFormula` 656; 0 once past, without a length, and in any other phase.
     pub fn pvp_phase_ms_left(&self) -> u32 {
         let (state, since) = {
             let s = self.matching();
@@ -91,7 +93,7 @@ impl Units {
         let length = match (state, self.current_match_rows()) {
             (game_state::PREPARATION, Some((_, t))) => t.preparation_ms,
             (game_state::IN_PROGRESS, Some((_, t))) => t.match_ms,
-            (game_state::FINISHED, _) => self.formulas().int(FINISHED_FORMULA, 0, 0),
+            (game_state::FINISHED, Some(_)) => self.formulas().int(FINISHED_FORMULA, 0, 0),
             _ => 0,
         };
         length.saturating_sub(self.clock().wrapping_sub(since))
@@ -204,11 +206,17 @@ impl Units {
     }
 
     /// `FUN_1405c2530`: who took part in a kill, none while the server is asked for a player's name. A creature is the
-    /// unit's name, or its `Creature2.tbl` row's for a unit the client does not know.
+    /// unit's name, or its `Creature2.tbl` row's for a unit the client does not know. One without a name, as the
+    /// environment, is a fixed text.
     ///
-    /// **PROVISIONAL**: `FUN_1405c2530` was not read. The environment has no name here, and neither has a player the
-    /// server knows no name of; the stock PvPKillBoard needs a string in either place.
+    /// **PROVISIONAL**: that text's id is lost in the decompilation (`0x1405c266f`); 0x6c, "Unknown", is what the client
+    /// calls the nameless elsewhere.
     fn participant_name(&self, body: &PvpKillParticipantBody, kill: &mut Kill) -> Option<String> {
+        let name = self.known_participant(body, kill)?;
+        Some(if name.is_empty() { self.chat_text(UNKNOWN_NAME_TEXT) } else { name })
+    }
+
+    fn known_participant(&self, body: &PvpKillParticipantBody, kill: &mut Kill) -> Option<String> {
         match body {
             PvpKillParticipantBody::Player(p) => {
                 let who = (p.character.realm_id, p.character.character_id);
@@ -234,15 +242,24 @@ impl Units {
     }
 }
 
-/// `MatchingGameLib.GetPvpMatchState` (`FUN_140769a00`): nil without the current match's `MatchingGameMap` and
-/// `MatchingGameType` rows, else `{eState, eMyTeam, eRules, fTimeRemaining, tLivesRemaining, arTeams}`.
+/// `MatchingGameLib.Rules.DeathmatchPool`.
+const RULES_DEATHMATCH_POOL: u32 = 2;
+/// `MatchType` Arena.
+const ARENA: u32 = 3;
+
+/// `MatchingGameLib.GetPvpMatchState` (`FUN_140769a00`): nil unless the current match's game type is a PvP one, else
+/// `{eState, fTimeRemaining, eMyTeam, eRules}`, with the rules DeathmatchPool also `tLivesRemaining` (by
+/// `MatchingGameLib.Team`, 0 and 1) and `nMaxLives` (the game type's `matchingRulesData01`), and in a rated Arena `tTeams`,
+/// `{nRating, nDelta, strName}` at 0 and 1 once 0x05EE named the teams. (The stock PublicEventStats looks for `arTeams`,
+/// which the client never gives, so it never shows them.)
 ///
-/// **PROVISIONAL**: the function was not read. The keys are those the stock addons use: `tLivesRemaining` is indexed by
-/// `MatchingGameLib.Team` (0 and 1; MatchTracker and Death), `arTeams` a list of `{nTeam, strName, nRating, nDelta}`
-/// (PublicEventStats), there once 0x05EE named the teams, `strName` left out for a team without one.
+/// **PROVISIONAL**: the decompilation loses the names `eMyTeam`, `nDelta` and `strName`; the first is the stock addons',
+/// the others are those of `spec/protocol/0x05EE` and of PublicEventStats.
 pub(crate) fn match_state(lua: &Lua) -> mlua::Result<Value> {
     let Some(u) = units(lua) else { return Ok(Value::Nil) };
-    let Some((_, game_type)) = u.current_match_rows() else { return Ok(Value::Nil) };
+    let Some((_, game_type)) = u.current_match_rows().filter(|(_, t)| is_pvp_type(t.match_type)) else {
+        return Ok(Value::Nil);
+    };
     let left = u.pvp_phase_ms_left();
     let s = u.matching();
     let t = lua.create_table()?;
@@ -250,24 +267,24 @@ pub(crate) fn match_state(lua: &Lua) -> mlua::Result<Value> {
     t.set("eMyTeam", s.pvp.my_team)?;
     t.set("eRules", game_type.rules)?;
     t.set("fTimeRemaining", f64::from(left as f32 * 0.001))?;
-    let lives = lua.create_table()?;
-    for (team, n) in s.pvp.lives.iter().enumerate() {
-        lives.set(team, *n)?;
+    if game_type.rules == RULES_DEATHMATCH_POOL {
+        let lives = lua.create_table()?;
+        for (team, n) in s.pvp.lives.iter().enumerate() {
+            lives.set(team, *n)?;
+        }
+        t.set("tLivesRemaining", lives)?;
+        t.set("nMaxLives", game_type.rules_data_1)?;
     }
-    t.set("tLivesRemaining", lives)?;
-    if let Some(teams) = &s.pvp.teams {
+    if game_type.match_type == ARENA {
         let list = lua.create_table()?;
-        for (i, team) in teams.iter().enumerate() {
+        for (i, team) in s.pvp.teams.iter().flatten().enumerate() {
             let row = lua.create_table()?;
-            row.set("nTeam", i)?;
-            if !team.name.is_empty() {
-                row.set("strName", team.name.as_str())?;
-            }
             row.set("nRating", team.rating)?;
             row.set("nDelta", team.delta)?;
-            list.raw_push(row)?;
+            row.set("strName", team.name.as_str())?;
+            list.set(i, row)?;
         }
-        t.set("arTeams", list)?;
+        t.set("tTeams", list)?;
     }
     Ok(Value::Table(t))
 }

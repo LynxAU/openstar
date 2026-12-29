@@ -350,6 +350,9 @@ fn group_addons_play_an_arena() {
     ui.tell("the fight", [state(2, 0), lives(4, 3)]);
     assert_eq!(ui.text(tracker, "MyTeam"), r#"String("4")"#);
     assert_eq!(ui.text(tracker, "OtherTeam"), r#"String("3")"#);
+    // Two lives for each of a team.
+    let team = "local s = MatchingGameLib.GetPvpMatchState() return s.nMaxLives == 2 * MatchingGameLib.GetQueueEntry():GetInfo().nTeamSize";
+    assert_eq!(ui.eval(team), "Boolean(true)");
     let turret = w::PvpKillParticipant { body: w::PvpKillParticipantBody::Environment(Default::default()) };
     ui.tell("kills", [kill(player(3, 3), player(1, 1), 1, 0), kill(turret, player(3, 3), 0, 2)]);
     // Ann's name is not known: the server is asked.
@@ -360,7 +363,7 @@ fn group_addons_play_an_arena() {
     ui.tell("a name", [AnyMessage::CharacterNameReply(w::CharacterNameReply { result: 0, character, name, faction_id: 0 })]);
     let board = "local n = '' for _, c in ipairs(Apollo.GetAddon('PvPKillBoard').tWndRefs.wndContainer:GetChildren()) do \
          n = n .. c:FindChild('KillerNameLabel'):GetText() .. '>' .. c:FindChild('VictimNamelabel'):GetText() .. ' ' end return n";
-    assert_eq!(ui.eval(board), r#"String(" Cat>Ann  >Cat ")"#);
+    assert_eq!(ui.eval(board), r#"String(" Cat>Ann  Unknown>Cat ")"#);
     let alert = w::MatchingPvpInactivityAlert { remaining_time_ms: 30_000 };
     let vote = w::MatchVoteKickBegin { initiator: item_who(1), target: item_who(2) };
     ui.tell("an alert and a vote", [AnyMessage::MatchingPvpInactivityAlert(alert), AnyMessage::MatchVoteKickBegin(vote)]);

@@ -29,7 +29,9 @@
 //! - `tQuestInfo` (`FUN_140764a20`): the first quest of the episode that passes [`Units::quest_accept_check`] is
 //!   taken. Of its keys
 //!   `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize`
-//!   (`Quest2.groupSize`) are set; `bCanCall`, `tLocation` and `tFactionInfo` are not, and no stock addon reads them.
+//!   (`Quest2.groupSize`) are set; the client always sets `bCanCall`, `tLocation` and `tFactionInfo` too, from what
+//!   `FUN_140764640` works out, which was not read for them. No stock addon reads them. `FindQuests` waits for the same
+//!   (`spec/rules/quests.md` §1.4).
 //!   Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
 //!   `FUN_140765b00`, but both do the same.
 
@@ -92,6 +94,8 @@ pub struct MatchingGameTypeRow {
     pub match_ms: u32,
     /// `matchingRulesEnum` (`+0x28`): `MatchingGameLib.Rules`.
     pub rules: u32,
+    /// `matchingRulesData01` (`+0x30`): with the rules DeathmatchPool, the lives a team starts with.
+    pub rules_data_1: u32,
 }
 
 /// A `MatchingRandomReward.tbl` row: what a random queue of a `MatchType` pays ([`crate::match_entry`]).

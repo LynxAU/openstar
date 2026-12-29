@@ -88,12 +88,8 @@ impl Units {
 
     /// `IsQueued` (`FUN_14073bc90`). Never for the current match's type (but Battleground, 0, is not left out by that
     /// test). A random entry needs its type's queue to be a random one (option bit 0) of its difficulty (option 0x100
-    /// against the veteran flag); an entry of an Arena, Warplot or OpenArena (3, 4, 6) its game type queued, any other
-    /// its map.
-    ///
-    /// **PROVISIONAL**: `FUN_1405bfb90` (type, game type id) and `FUN_1405bfc70` (type, map id) were not read. They are
-    /// taken to look for the id in the type's entry (`+0x38`, `+0x28`), and not to count the current match's, as the
-    /// check of a random entry does (`FUN_1405bfb30`).
+    /// against the veteran flag); an entry of an Arena, Warplot or OpenArena (3, 4, 6) its game type queued, by itself or
+    /// by one of its maps (`FUN_1405bfb90`), any other its map (`FUN_1405bfc70`). None counts the current match's queue.
     pub fn is_entry_queued(&self, entry: &MatchEntry) -> bool {
         let s = self.matching();
         let kind = entry.match_type;
@@ -107,7 +103,11 @@ impl Units {
                     && u32::from(queue.options & OPTION_VETERAN != 0) == entry.veteran
             }
             (_, game_type) if matches!(kind, 3 | 4 | 6) => {
-                game_type.as_ref().is_some_and(|t| t.id == queue.game_type_id)
+                let maps = &self.content_finder.maps;
+                game_type.as_ref().is_some_and(|t| {
+                    let by_map = |id: &u32| maps.iter().any(|m| m.id == *id && m.game_type_id == t.id);
+                    t.id == queue.game_type_id || queue.game_map_ids.iter().any(by_map)
+                })
             }
             (map, _) => map.as_ref().is_some_and(|m| queue.game_map_ids.contains(&m.id)),
         }
@@ -157,10 +157,8 @@ impl Units {
         self.validate_queue(&mut { NO_MATCH_TYPE }, game_type, &maps, as_group)
     }
 
-    /// `GetReward`'s row and scaling (`FUN_14073b390`): for a random entry alone.
-    ///
-    /// **PROVISIONAL**: `FUN_1405c2d40(type, difficulty)` was not read; it is taken to give the row whose
-    /// `matchTypeEnum` and `worldDifficultyEnum` are those (the table has at most one).
+    /// `GetReward`'s row and scaling (`FUN_14073b390`): for a random entry alone, the first row whose `matchTypeEnum` and
+    /// `worldDifficultyEnum` are its type and difficulty (`FUN_1405c2d40`).
     pub fn random_reward(&self, entry: &MatchEntry) -> Option<RandomReward> {
         if !entry.is_random() {
             return None;
@@ -236,22 +234,13 @@ fn reward_table(lua: &Lua, r: &RandomReward) -> mlua::Result<Table> {
     Ok(t)
 }
 
-/// `GetRotationRewards` (`FUN_14073c340`): -1 for no entry, nil without a rotation content id, else a table.
-///
-/// **PROVISIONAL**: `FUN_140639060`, which fills the table, was not read. `arRewards` and `bRewardsLocked` are the keys
-/// the stock MatchMaker reads: the first is taken to be the list `GameLib.GetRewardRotation` gives for the content (the
-/// addon shows both the same way), left out with no rotation; the second, which marks the rewards of the match the
-/// player is in as settled, is always false here, as nothing known sets it.
+/// `GetRotationRewards` (`FUN_14073c340`): -1 for no entry, nil without a rotation content id, else
+/// [`entry_rewards`](crate::reward_rotation::entry_rewards)' table.
 fn rotation_rewards(lua: &Lua, entry: Option<&MatchEntry>) -> mlua::Result<Value> {
     let Some(entry) = entry else { return Ok(Value::Number(-1.0)) };
     let Some(u) = units(lua) else { return Ok(Value::Nil) };
     let Some(content) = u.rotation_content(entry) else { return Ok(Value::Nil) };
-    let t = lua.create_table()?;
-    if let Some(rewards) = crate::reward_rotation::content_rewards(lua, &u, content, entry.veteran != 0)? {
-        t.set("arRewards", rewards)?;
-    }
-    t.set("bRewardsLocked", false)?;
-    Ok(Value::Table(t))
+    crate::reward_rotation::entry_rewards(lua, &u, content, entry.veteran != 0).map(Value::Table)
 }
 
 /// Adds the methods to the object. Each takes any value for its entry, as the client's `FUN_140056ab0` does.
