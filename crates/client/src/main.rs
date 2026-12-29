@@ -1149,7 +1149,11 @@ impl App {
             if let Some((movie, _)) = &mut self.cinematic {
                 movie_over = movie.tick(|id| self.lua.text(id));
                 movie_views.extend(movie.view());
-                movie_list = Some(movie.draw((size.width as f32, size.height as f32), &mut self.lua.resources().borrow_mut()));
+                // In the window's own pixels, so its text is too.
+                let mut res = self.lua.resources().borrow_mut();
+                res.fonts.set_scale(1.0);
+                movie_list = Some(movie.draw((size.width as f32, size.height as f32), &mut res));
+                res.fonts.set_scale(self.lua.display().scale);
             } else if self.after_intro && self.entering.is_some() && self.world.is_none() && self.lua.screen() == Screen::Character {
                 let mut black = DrawList::default();
                 let screen = Rect::new(0.0, 0.0, size.width as f32, size.height as f32);
@@ -1223,8 +1227,7 @@ impl App {
             };
             let shows = o.interface > 0.0 && ingame_ui && !scene_only;
             let interface = if shows { self.lua.with_draw_data(|list, _| list.clone()) } else { DrawList::default() };
-            let size = (size.width as f32, size.height as f32);
-            play::cutscene::draw(interface, &o, size, text, &mut self.lua.resources().borrow_mut())
+            play::cutscene::draw(interface, &o, &self.lua.display(), text, &mut self.lua.resources().borrow_mut())
         });
         let render_span = frame_profile::span("render");
         let mut with_cursor = DrawList::default();

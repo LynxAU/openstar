@@ -1,4 +1,4 @@
-// Window-system (openstar-ui) quads: screen-pixel positions, one texture per
+// Window-system (openstar-ui) quads: positions in the window's pixels, one texture per
 // draw, straight-alpha colour, multiplied by its alpha on the way out. Glyph-atlas
 // draws sample an R8 coverage texture (kind 1), a costume window's draw the texture its
 // model was rendered into, whose colour is multiplied already (kind 2, or 3 with a mask),

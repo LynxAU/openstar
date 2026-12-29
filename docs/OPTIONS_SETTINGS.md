@@ -163,6 +163,11 @@ mode has no graphics card to ask and picks none.
   and the variables the client sets beyond these are not read.
 
 **Others.**
+- **UI scale.** `ui.scale` (0.75 to 1.5, default 1) is the window's pixels to a unit of the UI, as far as the UI's least
+  size allows (`openstar_ui::scale`, `spec/rules/ui-scale.md`): at 1920 x 1080 the UI is 2560 x 1440 at 0.75, and at 1.5 it
+  stops at 1366 x 768, a scale of 1.406. A window smaller than 1366 x 768 shrinks the UI at any setting. It is read each
+  frame, so a change shows at once. **PROVISIONAL**: the client also multiplies it by a table value for the performance
+  setting, taken as 1, and has a branch with margins (`ui + 0xb09`), left out.
 - **Telegraphs.** `spell.*TelegraphDisplay`, `spell.telegraphColorSet`, the fill and outline opacities of each set
   and the player's own two sets of colours (`crates/client/src/telegraph.rs`, `TelegraphSettings`;
   `spec/rules/telegraphs.md` §6.4 and §6.5). They are read again whenever one changes, so
@@ -178,7 +183,6 @@ These settings are stored and saved, but the feature behind them is not built:
 
 - **Movement.** The walk to a clicked place of `player.clickToMove`
   ([#372](https://github.com/TheResinger/openstar/issues/372)).
-- **UI scale.** `ui.scale` ([#640](https://github.com/TheResinger/openstar/issues/640)).
 - **Sound.** The other `sound.*` variables (`sound.lowQuality` and the like) are not read.
 - **Casting.** `spell.useButtonDownForAbilities` is only told to the server: the press-hold path it picks is not built
   (`action_bar.rs`).

@@ -1068,6 +1068,8 @@ impl LuaRuntime {
         let (Ok(ui), Some(stage)) = (ui(self.lua()), self.lua().app_data_ref::<Rc<Stage>>()) else { return };
         let host = stage.host();
         let mut tree = ui.tree.borrow_mut();
+        // As a `WorldFixedWindow`'s place. **PROVISIONAL**: `FUN_140001070` was not read for it.
+        let scale = tree.display().scale;
         for (&id, w) in ui.actor_windows.borrow_mut().iter_mut() {
             let Some(actor) = w.actor else { continue };
             let Some(own) = stage.state.borrow().actor(actor).map(|a| a.world) else {
@@ -1076,7 +1078,7 @@ impl LuaRuntime {
             };
             let at = host.point(actor, w.point).unwrap_or(own);
             let p = host.project([at[12], at[13], at[14]]);
-            tree.set_world_anchor(id, [p.x, p.y, p.depth]);
+            tree.set_world_anchor(id, [p.x / scale, p.y / scale, p.depth]);
         }
     }
 }

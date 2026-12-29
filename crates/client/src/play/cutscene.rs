@@ -24,7 +24,7 @@ use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_ui::font::TextStyle;
 use openstar_lua::openstar_ui::render::draw_text;
 use openstar_lua::openstar_ui::tree::TextFlags;
-use openstar_lua::openstar_ui::{Color, DrawList, Rect, UiResources};
+use openstar_lua::openstar_ui::{Color, DisplaySize, DrawList, Rect, UiResources};
 use openstar_lua::Units;
 use openstar_net::NetHandle;
 use openstar_protocol::wire::{
@@ -701,11 +701,14 @@ impl WorldSession {
 }
 
 /// The interface under what a cinematic puts over the picture (`FUN_1403e9aa0`, `FUN_1403ea100`): the cover, the bars, the
-/// text at the bottom and what Escape does at the top right. `text` gives a `LocalizedText`.
+/// text at the bottom and what Escape does at the top right. `text` gives a `LocalizedText`. **PROVISIONAL**: that the texts
+/// are scaled with the interface.
 pub fn draw(
-    interface: DrawList, o: &Overlay, (width, height): (f32, f32), text: impl Fn(u32) -> String, res: &mut UiResources,
+    interface: DrawList, o: &Overlay, display: &DisplaySize, text: impl Fn(u32) -> String, res: &mut UiResources,
 ) -> DrawList {
+    let (width, height) = (display.width, display.height);
     let mut list = interface;
+    list.set_scale(display.scale);
     for quad in &mut list.quads {
         quad.color[3] *= o.interface;
     }
@@ -714,7 +717,8 @@ pub fn draw(
     if let Some(color) = o.cover {
         list.fill(screen, color, &screen);
     }
-    let (top, side) = o.bars;
+    // Worked out in the window's pixels.
+    let (top, side) = display.to_ui(o.bars);
     let black = [0.0, 0.0, 0.0, o.bars_alpha];
     for bar in [
         Rect::new(0.0, 0.0, width, top),

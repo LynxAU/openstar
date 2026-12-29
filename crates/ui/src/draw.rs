@@ -1,5 +1,6 @@
 //! The draw list the window tree produces each frame: textured, tinted quads
-//! in screen pixels, already clipped on the CPU, in back-to-front order.
+//! already clipped on the CPU, in back-to-front order. They are in the units the UI is laid out in, which the renderer
+//! brings to the window's pixels by the list's [`scale`](DrawList::scale).
 //!
 //! The order is not the one the quads are added in: like the client's
 //! renderer, the list keeps a [`Depth`] that the drawing windows raise, and
@@ -164,6 +165,8 @@ pub struct DrawList {
     saturation: Option<f32>,
     /// The quads that keep only a part of it, as `turned` ([`saturation`](Self::saturation)).
     greyed: Vec<(usize, f32)>,
+    /// `None` for 1.
+    scale: Option<f32>,
 }
 
 impl DrawList {
@@ -179,6 +182,16 @@ impl DrawList {
         self.masked.clear();
         self.saturation = None;
         self.greyed.clear();
+    }
+
+    /// The pixels of the window a unit of the list is (`crate::scale`); 1 for a list drawn in pixels. It outlasts
+    /// [`clear`](Self::clear).
+    pub fn scale(&self) -> f32 {
+        self.scale.unwrap_or(1.0)
+    }
+
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = Some(scale);
     }
 
     /// Transform what follows by `t` within the transform in force. Returns that one, for
