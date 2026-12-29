@@ -1591,8 +1591,8 @@ impl Units {
         self.pending.borrow_mut().clear();
         self.vending.borrow_mut().stock.clear();
         self.loot.borrow_mut().clear();
-        // 0x00AD wipes both ability containers (FUN_1403baba0, FUN_1403b7f50).
-        self.abilities.borrow_mut().clear();
+        // 0x00AD wipes both ability containers (FUN_1403baba0, FUN_1403b7f50), not the current spec or its action set.
+        self.abilities.borrow_mut().change_world();
         self.cooldowns.borrow_mut().clear();
         self.threat.borrow_mut().clear();
         // And the public events the player was in, with their votes (`FUN_140575c50`).

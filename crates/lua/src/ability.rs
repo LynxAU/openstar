@@ -97,9 +97,14 @@ pub(crate) struct Abilities {
 }
 
 impl Abilities {
-    /// Forgets the character's abilities, not the tables.
-    pub(crate) fn clear(&mut self) {
-        *self = Abilities { amp_table: std::mem::take(&mut self.amp_table), ..Abilities::default() };
+    /// What an in-world 0x00AD wipes (`FUN_1403b6de0`, `spec/protocol/0x00AD-WorldEntryPrepare.md`): the active
+    /// ability list (`FUN_1403b7f50`), the Ability Book (`FUN_1403baba0`) and the shortcut bars (`FUN_1403c2230`).
+    /// The rest stays, above all the current spec and the unlocked AMPs: only 0x025E, which a world change does not
+    /// repeat, and 0x0175 SpecChanged tell them.
+    pub(crate) fn change_world(&mut self) {
+        self.list.clear();
+        self.book.clear();
+        self.shortcut_bars = Default::default();
     }
 
     /// Drops the staged tiers (`world + 0x1458`) and points (`+0x6DDC`).
