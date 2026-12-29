@@ -80,3 +80,45 @@ fn display_string_is_the_rows_name() {
         .unwrap();
     assert_eq!(format!("{s:?}"), format!("{:?}", rt.eval("t", "return 'Breath|||'").unwrap()));
 }
+
+#[test]
+fn notices_fire_the_events() {
+    let rows = vec![
+        HazardRow { id: 3, name: "Breath".into(), flags: 0x18, ..Default::default() },
+        HazardRow { id: 7, name: "Heat".into(), flags: 0x8, ..Default::default() },
+    ];
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_hazards(rows));
+    units.insert(50, openstar_lua::UnitState::default());
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.eval(
+        "t",
+        "Log = {} H = setmetatable({}, { __index = function(_, name) return function(_, ...) \
+             local s = name for i = 1, select('#', ...) do local v = select(i, ...) \
+                 s = s .. ' ' .. (type(v) == 'userdata' and 'unit' .. v:GetId() or tostring(v)) end \
+             Log[#Log + 1] = s end end }) \
+         for _, e in ipairs({ 'HazardEnabled', 'HazardRemoved', 'HazardUpdated', 'HazardShowMinimapUnit', \
+             'HazardRemoveMinimapUnit' }) do Apollo.RegisterEventHandler(e, e, H) end",
+    )
+    .unwrap();
+    let notify = |hazard_id, action| {
+        units.apply(&AnyMessage::HazardNotify(HazardNotify { hazard_id, action }));
+        rt.fire_unit_events();
+        let log = rt.eval("t", "local s = table.concat(Log, '|') Log = {} return s").unwrap();
+        log.into_iter().next().and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap()
+    };
+    // Nothing without an active entry.
+    assert_eq!(notify(3, 0), "");
+    let mut marked = entry(3, 0, 1.0, 2.0);
+    (marked.has_minimap_unit, marked.minimap_unit_id) = (true, 50);
+    units.apply(&AnyMessage::HazardStateUpdate(HazardStateUpdate { entries: vec![marked, entry(7, 1, 0.0, 1.0)] }));
+    assert_eq!(notify(3, 0), "HazardEnabled 3 Breath|HazardShowMinimapUnit 3 unit50 true");
+    assert_eq!(notify(7, 0), "HazardEnabled 7 Heat");
+    // The second request inside 50 ms waits for the interval's end.
+    assert_eq!(notify(7, 2), "HazardUpdated");
+    assert_eq!(notify(7, 2), "");
+    units.set_clock(60);
+    rt.fire_unit_events();
+    assert_eq!(notify(3, 1), "HazardUpdated|HazardRemoved 3|HazardRemoveMinimapUnit 3 unit50");
+    assert_eq!(notify(0, 3), "HazardRemoved 7|HazardRemoveMinimapUnit 7 nil");
+}
