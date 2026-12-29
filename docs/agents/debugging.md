@@ -81,6 +81,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   the origin through its first sequence and prints the live counts and boxes, and the ribbons' two ends.
 - `openstar --gen-natives-todo <out.md>` regenerates `docs/LUA_NATIVES_TODO.md` (the libraries' natives, the in-game
   globals and the object classes' methods); it needs the game data.
+- `openstar --gen-events-todo <out.md>` regenerates `docs/LUA_EVENTS_TODO.md` (the events the addons wait for, and
+  which Openstar fires); it needs the game data. The headless `unfired` command lists those of a session's handlers.
 - Frame profiling (`crates/client/src/frame_profile.rs`, log target `perf`):
   `OPENSTAR_FRAME_PROFILE=<frames>` logs the fps and each frame phase's
   average and worst time (world tick, Lua, egui, and the renderer's fence

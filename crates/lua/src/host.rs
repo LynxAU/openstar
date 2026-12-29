@@ -545,6 +545,15 @@ impl Host {
         out
     }
 
+    /// Each event with a handler, in name order, with the addon of each of its handlers.
+    pub fn registered_events(&self) -> Vec<(String, Vec<Option<AddonId>>)> {
+        let events = self.events.borrow();
+        let listed = events.iter().filter(|(_, l)| !l.is_empty());
+        let mut out: Vec<_> = listed.map(|(name, l)| (name.clone(), l.iter().map(|h| h.addon).collect())).collect();
+        out.sort();
+        out
+    }
+
     pub fn register_handler(&self, event: &str, handler: Handler) {
         let mut events = self.events.borrow_mut();
         let list = events.entry(event.to_owned()).or_default();

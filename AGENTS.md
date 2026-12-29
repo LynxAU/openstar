@@ -92,6 +92,8 @@ the root `Cargo.toml` `[workspace.dependencies]`; crates use `dep.workspace = tr
   addons call it. It is **generated**: regenerate with
   `cargo run -p openstar-client -- --gen-natives-todo docs/LUA_NATIVES_TODO.md` (needs the game data) instead of
   hand-editing it, after building natives. The headless `unbuilt` command lists the same natives in a live session.
+- `docs/LUA_EVENTS_TODO.md`: the events the stock addons wait for and whether Openstar fires them. **Generated**:
+  `cargo run -p openstar-client -- --gen-events-todo docs/LUA_EVENTS_TODO.md`; headless `unfired` lists them live.
 - `docs/CONTROLS.md`: how a key reaches the game through the client's bindings, the input actions we do not act on
   yet, and saving rebinds.
 - `docs/OPTIONS_SETTINGS.md`: how the Options screen's console variables reach the game: the shared plumbing,

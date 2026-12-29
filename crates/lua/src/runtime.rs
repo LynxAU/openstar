@@ -650,6 +650,11 @@ impl LuaRuntime {
 
     // --- events, timers, input ---
 
+    /// Each event with a handler, by name, with the addon of each of its handlers: for the headless `unfired` report.
+    pub fn registered_events(&self) -> Vec<(String, Vec<Option<AddonId>>)> {
+        self.host.registered_events()
+    }
+
     /// Fire an event from native code to every running handler. Handler
     /// errors are caught and recorded on their addon. Returns each handler's
     /// results (for events with a return format, e.g. `LoginError` `"S>b"`).

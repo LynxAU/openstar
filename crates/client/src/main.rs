@@ -44,6 +44,7 @@ mod nav_ground;
 mod nav_walk;
 mod nav_worker;
 mod natives_todo;
+mod events_todo;
 mod near;
 mod options_ui;
 mod outline;
@@ -1984,6 +1985,14 @@ fn main() -> anyhow::Result<()> {
         let out = args.get(i + 1).map_or("docs/LUA_NATIVES_TODO.md", String::as_str);
         let fs = std::sync::Arc::new(FileSystem::mount(data_cfg.resolve_data_dir())?);
         return natives_todo::generate(fs, std::path::Path::new(out));
+    }
+
+    // Dev tool: `--gen-events-todo <out.md>` writes the list of the events the addons wait for (`events_todo.rs`),
+    // offline.
+    if let Some(i) = args.iter().position(|a| a == "--gen-events-todo") {
+        let out = args.get(i + 1).map_or("docs/LUA_EVENTS_TODO.md", String::as_str);
+        let fs = FileSystem::mount(data_cfg.resolve_data_dir())?;
+        return events_todo::generate(&fs, std::path::Path::new(out));
     }
 
     log::info!("server target {}:{}", cfg.host, cfg.port);
