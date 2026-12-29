@@ -99,19 +99,29 @@ impl mlua::UserData for LuaTime {
             Ok(matches!((time_of(&a), time_of(&b)), (Some(a), Some(b)) if a < b))
         });
         m.add_meta_method(mlua::MetaMethod::ToString, |lua, this, ()| {
-            let Some(t) = civil_from_filetime(this.0) else {
-                return Err(mlua::Error::runtime("Could not convert time to a SDateTime"));
-            };
             let clock = crate::unit::units(lua).and_then(|u| u.wall_clock.borrow().clone());
-            let time = clock.and_then(|c| c.format_time(&t)).unwrap_or_else(|| {
-                format!("{}:{:02}:{:02}", t.hour, t.minute, t.second)
-            });
-            Ok(format!("{}/{}/{} {time}", t.month, t.day, t.year))
+            let clock = clock.as_ref().map(|c| &**c as &dyn WallClock);
+            date_time_text(clock, this.0)
+                .ok_or_else(|| mlua::Error::runtime("Could not convert time to a SDateTime"))
         });
     }
 }
 
+/// A `FILETIME` as [`LuaTime`] prints it, `None` for one that is no date.
+fn date_time_text(clock: Option<&dyn WallClock>, ft: u64) -> Option<String> {
+    let t = civil_from_filetime(ft)?;
+    let time = clock.and_then(|c| c.format_time(&t));
+    let time = time.unwrap_or_else(|| format!("{}:{:02}:{:02}", t.hour, t.minute, t.second));
+    Some(format!("{}/{}/{} {time}", t.month, t.day, t.year))
+}
+
 impl crate::unit::Units {
+    /// A `FILETIME` as text ([`LuaTime`]), by the store's wall clock.
+    pub(crate) fn date_time_text(&self, ft: u64) -> Option<String> {
+        let clock = self.wall_clock.borrow().clone();
+        date_time_text(clock.as_ref().map(|c| &**c as &dyn WallClock), ft)
+    }
+
     /// Gives the store the host's wall clock, which the path manager's last change (0x06BC, `mgr + 0x30`) is
     /// timed by. Shared across threads, as the store is built on a loading thread.
     pub fn set_wall_clock(&self, clock: std::sync::Arc<dyn WallClock + Send + Sync>) {

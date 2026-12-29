@@ -88,6 +88,10 @@ pub enum EventArg {
     Table(Vec<(&'static str, EventArg)>),
     /// A list (`{ [1] = ..., [2] = ... }`).
     List(Vec<EventArg>),
+    /// `Group_UpdatePosition`'s members ([`crate::group_events`]).
+    GroupPositions(Vec<crate::group_events::MemberPosition>),
+    /// The list `GroupLib.GetMentoringList` gives.
+    MentoringList,
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
     /// A `Game.Money`.
@@ -162,6 +166,11 @@ impl EventArg {
                     }
                 }
                 Value::Table(t)
+            }
+            EventArg::GroupPositions(rows) => crate::group_events::positions_table(lua, &rows)?,
+            EventArg::MentoringList => {
+                let list = crate::unit::units(lua).map(|u| crate::group::mentoring_list(lua, &u)).transpose()?;
+                list.flatten().map_or(Value::Nil, Value::Table)
             }
             EventArg::Money(m) => Value::UserData(lua.create_userdata(m)?),
             EventArg::ObjectiveProgress { quest, index, progress } => {

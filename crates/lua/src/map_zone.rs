@@ -676,6 +676,19 @@ fn zone_table(lua: &Lua, zones: &MapZones, z: &MapZoneRow) -> mlua::Result<Table
     Ok(t)
 }
 
+/// The table of the zone a place in a world and `WorldZone` lies on (§3, §4), none without one or on a hidden continent.
+pub(crate) fn zone_map_at(
+    lua: &Lua,
+    u: &Units,
+    world: u32,
+    zone: u32,
+    [x, _, z]: [f32; 3],
+) -> mlua::Result<Option<Table>> {
+    let zones = u.map_zones();
+    let found = zones.find(world, zone, hex_at(x, z), None, |a, b| u.zone_within(a, b));
+    found.filter(|m| zones.shown(m)).map(|m| zone_table(lua, zones, m)).transpose()
+}
+
 /// `ZoneMapWindow:GetContinentZoneInfo` (`FUN_14052feb0`): a sequence of the continent's zone tables, empty for
 /// an unknown or unlisted continent.
 pub(crate) fn continent_zone_tables(lua: &Lua, continent: u32) -> mlua::Result<Table> {
@@ -776,13 +789,8 @@ pub(crate) fn add_map_zone_natives(lua: &Lua, t: &Table, world: impl Fn() -> u32
                 }
             };
             let Some(u) = units(lua) else { return Ok(MultiValue::new()) };
-            let zones = u.map_zones();
-            match zones.find(world, zone, hex_at(x, z), None, |a, b| u.zone_within(a, b)) {
-                Some(m) if zones.shown(m) => {
-                    Ok(MultiValue::from_vec(vec![Value::Table(zone_table(lua, zones, m)?)]))
-                }
-                _ => Ok(MultiValue::new()),
-            }
+            let map = zone_map_at(lua, &u, world, zone, [x, 0.0, z])?;
+            Ok(map.map(Value::Table).into_iter().collect())
         })?,
     )?;
     // 0x1407055f0: the zone's explored share in percent (module docs).

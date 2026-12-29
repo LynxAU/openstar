@@ -43,6 +43,7 @@ pub mod dialog;
 pub mod floater;
 pub mod forced_move;
 pub mod group;
+pub mod group_events;
 pub mod matching;
 pub mod pvp_rating;
 pub mod public_event;

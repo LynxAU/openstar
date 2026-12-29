@@ -495,6 +495,8 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::LeaveGame(m) => net.send(&m),
         ClientRequest::MatchVoteSurrenderInitiate(m) => net.send(&m),
         ClientRequest::LeaveAllQueues(m) => net.send(&m),
+        ClientRequest::RaidInfoRequest(m) => net.send(&m),
+        ClientRequest::ResetInstancesSlashRequest(m) => net.send(&m),
         ClientRequest::QueueForMatch(m) => net.send(&m),
         ClientRequest::QueuePartyForMatch(m) => net.send(&m),
         ClientRequest::QueueRandomMatch(m) => net.send(&m),
