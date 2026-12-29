@@ -250,7 +250,7 @@ impl Scene {
         static LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let window = self.updated_ms as u64 / 5000;
         if crate::frame_profile::enabled() && LOGGED.swap(window, std::sync::atomic::Ordering::Relaxed) != window {
-            log::info!(target: "perf", "shadow map: {} casters, {draws} draws", shadow.casters.len());
+            crate::frame_profile::note("shadow map", format!("{} casters, {draws} draws", shadow.casters.len()));
         }
         texture_barrier(
             device, cb, pass.map.image, range, vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL, SHADOW_READ,

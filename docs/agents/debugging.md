@@ -160,7 +160,11 @@ Document any `OPENSTAR_*` variable you add for others to use here.
 - `RUST_LOG=info,ui::preview=trace` names every costume window drawn each frame (its windows' names from the root, its
   place, opacity and what it shows): which preview is on screen when one shows where none should.
   In the client, F9 toggles the profiler overlay (`OPENSTAR_LUA_OVERLAY=1`
-  opens it at startup) and `OPENSTAR_LUA_SCRIPT=<file.lua>` runs a Lua file at
+  opens it at startup). Its Lua tab is the scripts' profile; its Client tab (`OPENSTAR_PROFILE_OVERLAY=1` opens the
+  overlay on it) is the frame profile, live: the rate, the frame's average and worst time over the last half second, the
+  median and 99th percentile of the last 360 frames with a bar for each, every phase's average and worst time a frame
+  (the main thread's and the scene's, then the GPU's), and the scene's counts. The phases are timed while that tab shows,
+  with no `OPENSTAR_FRAME_PROFILE` needed, and cost nothing while it does not (`frame_profile::set_live`). And `OPENSTAR_LUA_SCRIPT=<file.lua>` runs a Lua file at
   startup (`crates/client/src/lua_host.rs`); `OPENSTAR_OPTIONS_SCRIPT=<file.lua>`
   runs one in the Options screen's environment each time it opens, e.g. to pick
   a page for a capture (`crates/client/src/options_ui.rs`). F8 toggles the dev log

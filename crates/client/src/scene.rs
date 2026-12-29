@@ -2830,23 +2830,21 @@ impl Scene {
                     let each = mesh.opaque_draws.len() + mesh.alpha_draws.len() + mesh.additive_draws.len() + mesh.modulate_draws.len();
                     if skin.is_some() { skinned += each } else if !mesh.terrain { plain += each }
                 }
-                log::info!(target: "perf", "scene draw: {skinned} draws of skinned items, {plain} of plain ones");
+                crate::frame_profile::note(format!("scene draws ({part:?})"), format!("{skinned} of skinned items, {plain} of plain ones"));
                 if let Some(h) = &frame.horizon {
                     let (asked, hidden) = h.counts();
-                    log::info!(
-                        target: "perf",
-                        "horizon: {} cells of land with {} stretches of curtain; of {asked} props and cells in view it hides {hidden}",
+                    crate::frame_profile::note("horizon", format!(
+                        "{} cells of land with {} stretches of curtain; of {asked} props and cells in view it hides {hidden}",
                         h.cells, h.stretches,
-                    );
+                    ));
                 }
                 let alone = uses.remove(&std::ptr::null()).map_or(0, |u| u.0);
                 let shared: usize = uses.values().filter(|u| u.0 > 1).map(|u| u.0).sum();
                 let instanced: usize = uses.values().map(|u| u.1).sum();
-                log::info!(
-                    target: "perf",
-                    "scene draw ({part:?}): {items} items, {draws} draws, {triangles} triangles; {} meshes without a skin, {shared} items share one, {alone} skinned or terrain, {instanced} draws if each mesh were drawn once",
+                crate::frame_profile::note(format!("scene draw ({part:?})"), format!(
+                    "{items} items, {draws} draws, {triangles} triangles; {} meshes without a skin, {shared} items share one, {alone} skinned or terrain, {instanced} draws if each mesh were drawn once",
                     uses.len(),
-                );
+                ));
             }
         }
     }
