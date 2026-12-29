@@ -576,6 +576,8 @@ pub struct Units {
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
     /// The characters and realms the server was asked for (`name_lookup`).
     pub(crate) name_lookups: RefCell<crate::name_lookup::NameLookups>,
+    /// The last `/who` (`who`).
+    pub(crate) who_search: RefCell<crate::who::WhoSearch>,
     /// The speech bubbles, the countdown and the story panels' table (`speech`).
     pub(crate) speech: RefCell<crate::speech::Speech>,
     /// The tracked things, hex groups and generic map nodes (`map_overlay`).
@@ -1119,6 +1121,9 @@ pub enum ClientRequest {
     /// 0x0597 and 0x059C, who a character is and what a realm is called (`FUN_1403f8660`, `FUN_1403f87b0`; `name_lookup`).
     CharacterInfo(openstar_wire::CharacterInfoRequest),
     RealmName(openstar_wire::RealmNameLookupRequest),
+    /// 0x0959 and 0x0693, from `/who` and `/played` (`FUN_140409b60`, `FUN_14063d010`; `who`).
+    Who(openstar_wire::WhoRequest),
+    PlayedTime(openstar_wire::PlayedTimeRequest),
     /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
     MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
@@ -1283,6 +1288,7 @@ impl Units {
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
             name_lookups: RefCell::default(),
+            who_search: RefCell::default(),
             speech: RefCell::default(),
             map_overlays: RefCell::default(),
             generic_unlocks: RefCell::default(),

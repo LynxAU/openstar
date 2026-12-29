@@ -332,6 +332,8 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::LogoutRequest(m) => net.send(&m),
         ClientRequest::LogoutConfirm(m) => net.send(&m),
         ClientRequest::MapPing(m) => net.send(&m),
+        ClientRequest::Who(m) => net.send(&m),
+        ClientRequest::PlayedTime(m) => net.send(&m),
         ClientRequest::CharacterInfo(m) => net.send(&m),
         ClientRequest::RealmName(m) => net.send(&m),
         ClientRequest::Resurrect(m) => net.send(&m),

@@ -48,7 +48,8 @@
 //! hash does not have them yet. Lua slash commands (`Apollo.RegisterSlashCommand`) are handlers of the event
 //! `SlashCmd_<name>`. `FUN_14063fb40` registers `c` and `cc`, whose handler `FUN_14063fb10` sends the rest of the
 //! line as 0x03E0 ServerConsoleCommand (`spec/protocol/0x03E0-ServerConsoleCommand.md`), for the server's console
-//! commands (`/c character level 50`); they are registered here after the chat manager's.
+//! commands (`/c character level 50`); they are registered here after the chat manager's, and so are `/who` and `/played`
+//! ([`crate::who`]).
 //!
 //! - `SplitInput(strText)` (`FUN_140730dc0`) returns `{strCommand, strMessage, channelCommand, bValidCommand}`. For
 //!   a line starting with `/` it splits the rest at the first run of whitespace (`FUN_14018fbd0`, delimiters
@@ -560,6 +561,9 @@ pub enum SlashTarget {
     Emote(usize),
     /// Sends the rest of the line to the server as 0x03E0 ServerConsoleCommand (`FUN_14063fb10`).
     ServerConsole,
+    /// `/who` and `/played` ([`crate::who`]).
+    Who,
+    Played,
 }
 
 /// The server console commands `FUN_14063fb40` registers (`0x1409f40cc` `c`, `0x140b254b4` `cc`), both handled by
@@ -619,6 +623,13 @@ impl Units {
         }
         for name in SERVER_CONSOLE_COMMANDS {
             out.register(name, SlashTarget::ServerConsole);
+        }
+        drop(cc);
+        for (id, target) in [(crate::who::WHO_COMMAND, SlashTarget::Who), (crate::who::PLAYED_COMMAND, SlashTarget::Played)] {
+            let name = self.chat_text(id);
+            if !name.is_empty() {
+                out.register(&name, target);
+            }
         }
         out
     }
@@ -812,6 +823,8 @@ pub(crate) fn run_command(lua: &Lua, text: &str) -> String {
     match u.slash_commands().get(&command) {
         Some(SlashTarget::Channel { kind, unique_id }) => channel_send(lua, kind, unique_id, &rest),
         Some(SlashTarget::Emote(row)) => log::debug!(target: "lua", "emote command /{command} (row {row}): not built"),
+        Some(SlashTarget::Who) => u.who(&rest),
+        Some(SlashTarget::Played) => u.played(),
         Some(SlashTarget::ServerConsole) => {
             u.push_request(ClientRequest::ServerConsoleCommand(openstar_wire::ServerConsoleCommand {
                 command: rest.as_str().into(),

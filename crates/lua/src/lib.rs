@@ -116,6 +116,7 @@ pub mod settler_hub;
 pub mod soldier_event;
 mod stored;
 mod name_lookup;
+pub mod who;
 pub mod speech;
 pub mod live_event;
 pub mod content_finder;
