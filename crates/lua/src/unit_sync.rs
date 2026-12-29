@@ -190,6 +190,10 @@ impl Units {
                     self.generic_error(m.error.into());
                 }
             }
+            AnyMessage::StunBreakoutDirection(m) => self.stun_breakout_direction(m.required_mask),
+            AnyMessage::UnitEvaded(m) => self.unit_evaded(m),
+            AnyMessage::MountUnlocked(m) => self.mount_unlocked(m.spell_id),
+            AnyMessage::ElderPointsLimitReached(_) => self.elder_points_limit_reached(),
             AnyMessage::TutorialPopup(m) => self.show_tutorial(m.tutorial_page_id),
             AnyMessage::DialogStart(m) => self.dialog_start(m),
             AnyMessage::DialogEnd(_) => self.dialog_ended(),
@@ -210,6 +214,7 @@ impl Units {
             AnyMessage::ScanBotState(m) => self.scan_bot_state(m),
             AnyMessage::PetCustomizationSnapshot(m) => self.pet_customization_snapshot(m),
             AnyMessage::PetCustomizationUpdate(m) => self.pet_customization_update(m),
+            AnyMessage::PetCustomizationFailed(m) => self.pet_customization_failed(m),
             AnyMessage::PetFlairUnlocked(m) => self.pet_flair_unlocked(u32::from(m.flair_id)),
             AnyMessage::PetFlairCleared(_) => self.pet_flairs_cleared(),
             AnyMessage::P2PTradeInvite(m) => self.trade_invite(m.initiator_unit_id),
@@ -361,7 +366,13 @@ impl Units {
             other if self.apply_entitlement(other, true) => {}
             other if self.apply_unlocks(other) => {}
             other if self.apply_spell_threshold(other) => {}
-            other => return self.apply_spell(other),
+            other => {
+                let taken = self.apply_spell(other);
+                if taken {
+                    self.note_worn_effects();
+                }
+                return taken;
+            }
         }
         true
     }

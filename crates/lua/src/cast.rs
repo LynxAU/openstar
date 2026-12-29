@@ -348,7 +348,7 @@ impl Units {
         true
     }
 
-    fn new_cast(&self) -> Cast {
+    pub(crate) fn new_cast(&self) -> Cast {
         Cast {
             casting_id: 0,
             spell4_id: 0,

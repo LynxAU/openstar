@@ -42,9 +42,9 @@ code between was not read, so treat the trigger as **PROVISIONAL** until it is.
 | `UnitDestroyed` | `U` | `FUN_14045ef50` | before it calls the removal, so a unit removed this way is announced twice |
 | `UnitDestroyed` | `U` | `FUN_14047dcf0(unit, 1)` | `unit + 0x54` goes from 1 to 2, unless it is the player's target |
 | `UnitDestroyed` | `U` | `FUN_14055b150` | the old target has `unit + 0x54 > 1` and `FUN_14045a950` refuses it |
-| `UnitNameChanged` | `US` | `0x14045b4b6` | spell effects 82 and 99 change the shown name ([spell-effects.md](spell-effects.md) §2.2); its other callers were not read |
-| `UnitLevelChanged` | `U` | `FUN_14045ffd0`, which sets the unit's level (`unit + 0x38`); `0x140460215` | always, after `StanceChanged` when it is the player's; the second was not read |
-| `UnitGibbed` | `U` | `0x1405d7fe5` | not read |
+| `UnitNameChanged` | `US` | `0x14045b4b6` in `FUN_14045b030` | the unit had a name and gets another: spell effects 82 and 99 ([spell-effects.md](spell-effects.md) §2.2); its other callers were not read |
+| `UnitLevelChanged` | `U` | `FUN_14045ffd0`, which sets the unit's level (`unit + 0x38`); `0x140460215` in `FUN_140460070`, which sets its scaled one (`+0x3c`) | always; a new level of the player's own fires `StanceChanged` first when they have a class object (`world + 0x6d90`), a scaled one has every item of theirs rebuilt (`FUN_14056a430`) first |
+| `UnitGibbed` | `U` | `0x1405d7fe5` in `FUN_1405d79f0` | a critical hit kills the unit and tears it apart ([creature-presentation.md](creature-presentation.md) §5.2) |
 | `UnitMemberOfGuildChange` | `U` | `FUN_140584240`, 0x04D4 UnitGuildMembershipsUpdate | on the message |
 | `UnitTextBubbleCreate` | `USbf` | `FUN_140475fd0`, `0x140476211` | a unit's speech bubble ([creature-presentation.md](creature-presentation.md)) |
 | `UnitTextBubblesDestroyed` | `U` | `0x140476389` in `FUN_1404762c0` | the bubble is culled or over |

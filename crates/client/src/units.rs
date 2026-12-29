@@ -336,6 +336,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut housing_tables = openstar_lua::housing::HousingTables::default();
     let mut hazards = Vec::new();
     let mut unit_tooltips = openstar_lua::unit_tooltip::UnitTooltipTables::default();
+    let mut unit_extras = openstar_lua::unit_extras::UnitExtraTables::default();
     let mut activations = openstar_lua::activation::ActivationTables::default();
     let mut interactions = fs.map(|fs| csi_tables(fs, spell4_base.as_ref(), &|_| String::new())).unwrap_or_default();
     let mut tutorials = BTreeMap::new();
@@ -447,6 +448,11 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 reward_tracks = Some(reward_track_tables(fs, &text));
                 unit_tooltips = unit_tooltip_tables(fs, creature2.as_ref(), &text);
                 activations = activation_tables(fs, creature2.as_ref(), &text);
+                let open = crate::unit_tables::Open {
+                    creature2: creature2.as_ref(),
+                    spell4_effects: spell4_effects.as_ref(),
+                };
+                unit_extras = crate::unit_tables::load(fs, open, &text);
                 interactions = csi_tables(fs, spell4_base.as_ref(), &text);
                 datacubes = datacube_tables(fs, &text);
                 achievement_categories = achievement_category_rows(fs, &text);
@@ -482,6 +488,9 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                     .into_iter()
                     .chain([openstar_lua::reputation::FACTION_FLOATER_TEXT])
                 {
+                    ui_texts.insert(id, text(id));
+                }
+                for id in openstar_lua::unit_extras::UNIT_TEXTS {
                     ui_texts.insert(id, text(id));
                 }
                 for id in openstar_lua::leaderboard::LEADERBOARD_TEXTS {
@@ -671,6 +680,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_tutorials(tutorials)
             .with_hazards(hazards)
             .with_unit_tooltip_tables(unit_tooltips)
+            .with_unit_extras(unit_extras)
             .with_shortcut_sets(fs.map(shortcut_sets).unwrap_or_default())
             .with_taxi_nodes(taxi_nodes)
             .with_generic_unlocks(generic_unlocks)

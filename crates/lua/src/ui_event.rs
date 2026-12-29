@@ -375,6 +375,7 @@ impl Units {
                     // 0x07F6 goes through FUN_14053f3f0, which gives the clone effect type 8 and makes no
                     // combat-log entry (0x0247 kind 5 logs a reflect).
                     let involved = self.number_shows(*caster, *target);
+                    self.note_gib(*caster, *target, damage);
                     if *reflected {
                         if involved {
                             self.damage_or_healing(*spell4_id, 8, *caster, *target, damage);
@@ -415,9 +416,11 @@ impl Units {
                 // "iU" (0x14045d5ab / 0x14045dcbb).
                 CombatEvent::CcApplied { unit, state } => {
                     self.fire("ApplyCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
+                    self.note_stun(*unit, *state, true);
                 }
                 CombatEvent::CcRemoved { unit, state } => {
                     self.fire("RemoveCCState", vec![EventArg::Int((*state).into()), self.unit_arg(*unit)]);
+                    self.note_stun(*unit, *state, false);
                 }
                 CombatEvent::ThreatList { .. } => self.fire("TargetThreatListUpdated", Vec::new()),
                 // The combat-log records 0x16 / 0x17 the client makes itself (FUN_14045ec90).

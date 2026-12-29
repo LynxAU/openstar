@@ -58,6 +58,10 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `hit`: the damage and healing on its way to a unit: its number, combat-log entry and flash wait for the missile or the swing, timed by the host (`Units::time_hits`).
 - `ui_throttle`: the UI manager's throttled events (`UpdateInventory`, `PlayerCurrencyChanged`, `AccountCurrencyChanged`, `MoneyTradeLimitChanged`, `Group_Updated`, `PersonaUpdateCharacterStats`, `UpdateRewardProperties`), asked for with `Units::request_event` and fired by `Units::set_clock`.
 - `death`: the local player's death state, its `ShowResurrectDialog` / `UpdateResurrectDialog` events and its resurrect requests.
+- `stun_breakout`: tapping out of a stun: 0x00C4, the steps that count the Stun Breakout keys, their four events and 0x00C3.
+- `combat_reward`: `CombatMomentum` and `CombatLogString` (0x0919 types 23 to 28), `UnitEvaded` (0x0897) and the Elder Points cap (0x00EE).
+- `unit_effects`: the names and shield overloads spells put on units (`UnitNameChanged`, `ShieldsOverloaded`) and `UnitGibbed`.
+- `unit_extras`: the table rows and the state behind these, `item_methods`, `spell_methods` and `quest_methods`, in one field of `Units`; the client reads the rows in `unit_tables.rs`.
 - `gamelib`: `GameLib` over that store, and a drag's item location, `DragDropDataToItemLocation` / `ItemLocationToDragDropData`.
 
 ## Game state and libraries

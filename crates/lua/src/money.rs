@@ -364,6 +364,7 @@ impl Units {
                     self.set_trade_limit(m.value);
                     self.request_event(Throttled::MoneyTradeLimitChanged);
                 }
+                t if Units::is_combat_reward(t) => self.combat_reward(m),
                 _ => {}
             },
             // FUN_140005600: slots 4..18 are zeroed, then each entry in that range is set.

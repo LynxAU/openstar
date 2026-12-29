@@ -15,6 +15,10 @@
 pub mod ability;
 pub mod account_inventory;
 pub mod innate;
+pub mod combat_reward;
+pub mod stun_breakout;
+pub mod unit_effects;
+pub mod unit_extras;
 pub mod prerequisite;
 pub mod account_item;
 pub mod entitlement;

@@ -15,7 +15,7 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |
 | **Not yet specified** | **157** | **64** with a known world handler, sender or Lua binding; 93 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
-| Game rule specs (`spec/rules/`) | **71** | |
+| Game rule specs (`spec/rules/`) | **72** | |
 
 Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDEX-opcodes.json`](INDEX-opcodes.json)
 
@@ -115,6 +115,7 @@ Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDE
 | [`rules/word-filter.md`](rules/word-filter.md) | Word Filter and the Chat Profanity Filter | `derived` | 99 | 10 | WordFilter.tbl |  |
 | [`rules/prop-culling.md`](rules/prop-culling.md) | Leaving out what shows too small: world.propScreenHeightPercentMin | `derived` | 65 | 3 |  |  |
 | [`rules/horizon-occlusion.md`](rules/horizon-occlusion.md) | What the land hides: the horizon and the curtains | `derived` | 146 | 7 |  |  |
+| [`rules/stun-breakout.md`](rules/stun-breakout.md) | Breaking Out of a Stun (the tapped key, its count and its events) | `derived` | 67 | 6 | GameFormula.tbl, InputAction.tbl | `0x00C3`, `0x00C4` |
 
 ### Protocol Topic Docs (`spec/protocol/_*.md`)
 

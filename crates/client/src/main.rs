@@ -76,6 +76,7 @@ mod unit_sound;
 mod unit_track;
 mod unit_effects;
 mod unit_marks;
+mod unit_tables;
 mod units;
 mod user_data;
 mod video;
@@ -2431,6 +2432,7 @@ fn world_action(
         openstar_lua::loot::ACTION_VACUUM_LOOT if ev.down => {
             game.units.vacuum_loot();
         }
+        200..=203 => game.units.stun_breakout_key(ev.action, ev.down),
         play::ACTION_TOGGLE_WALK => play::toggle_walk(lua.cvars()),
         play::ACTION_TOGGLE_WEAPONS => session.toggle_weapon(&game.units),
         openstar_lua::input_dispatch::ACTION_ESCAPE => lua.escape(ev.down),

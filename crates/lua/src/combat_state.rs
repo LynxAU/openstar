@@ -294,6 +294,22 @@ impl Units {
         0
     }
 
+    /// How long state `state` lasts in all, in ms (`FUN_14045e4f0`). **PROVISIONAL**: taken to be the time of the effect
+    /// whose remaining time [`Units::cc_time_remaining_ms`] gives, the table's where the server sent none; 0 for one that
+    /// never runs out.
+    pub fn cc_total_time_ms(&self, unit: u32, state: u8) -> u32 {
+        let Some(u) = self.get(unit) else { return 0 };
+        let casts = self.casts.borrow();
+        let on_unit = || casts.values().flat_map(|c| &c.targets).filter(|t| t.unit == unit).flat_map(|t| &t.effects);
+        let mut entries = u.cc.iter().filter(|e| e.state == state);
+        let effect = entries.find_map(|entry| on_unit().find(|e| e.instance_id == entry.instance_id));
+        effect.map_or(0, |e| match e.end_ms {
+            _ if e.duration_ms != 0 => e.duration_ms,
+            openstar_rules::buff::FOREVER => 0,
+            end => end.saturating_sub(e.delay_ms),
+        })
+    }
+
     /// `FUN_1403a8420` (`GameLib.GetCCStateStunTimeRemaining`): the ms left on the local player's first Stun (state
     /// 0) entry. Its effect is looked for among the player's effects (`unit + 0x15d0` / `+0x15d8`) by the entry's
     /// cast (`+0x18`, against the effect's cast `+0x50 -> +0x5c`) and instance (`+0x1c`, against `+0x64`), a zero in
