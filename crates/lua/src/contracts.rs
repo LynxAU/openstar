@@ -9,8 +9,8 @@
 //!   is absent or not an integer (value type 1).
 //! - `GetActiveContracts` (`FUN_140762ac0`) and `GetPeriodicContracts` (`FUN_140762620`) return
 //!   `{ [1] = {...}, [2] = {...} }`, one list per `ContractType`, of `Game.Contract` objects: the active quests that are
-//!   contracts, and the rolled ones, a `Good` one only when 0x0252 names it for its type. **PROVISIONAL**: both lists
-//!   are ordered by group and quest ID; the two functions were not read past what the specs say of them.
+//!   contracts, and what the board offers ([`Units::periodic_contracts`]). **PROVISIONAL**: the active ones are in quest
+//!   ID order, the key of the active map; what `FUN_1405fd1d0` lists them by was not read.
 //! - `IsAtContractBoard` (`FUN_140762ed0`) is the station map's entry `0x55` ([`Units::at_station`]).
 //!
 //! [`LuaContract`]'s methods are at `0x1406a3050`..`0x1406a3ba0`. `Accept` and `Complete` first want a contract board in
@@ -43,25 +43,10 @@ const TRACK_VALUES: [u32; 4] = [20, 100, 200, 500];
 impl Units {
     /// The contracts of `kind` (`ContractType`) in the quest log.
     pub fn active_contracts(&self, kind: u32) -> Vec<u32> {
-        let quests: Vec<u32> = self.quest_log().active.keys().copied().collect();
-        self.contracts_of(quests, kind)
-    }
-
-    /// The contracts of `kind` offered this period, whatever the player has done with them.
-    pub fn periodic_contracts(&self, kind: u32) -> Vec<u32> {
-        let offered = self.offered_contracts();
-        self.contracts_of(offered, kind)
-    }
-
-    /// Those of `quests` that are contracts of `kind`, by group and quest.
-    fn contracts_of(&self, quests: Vec<u32>, kind: u32) -> Vec<u32> {
-        let mut out: Vec<(u32, u32)> = quests
-            .into_iter()
-            .filter(|&q| self.is_contract(q))
-            .filter_map(|q| Some((self.contract_group(q).filter(|g| g.contract_type == kind)?.id, q)))
-            .collect();
+        let of_kind = |q: u32| self.is_contract(q) && self.contract_group(q).is_some_and(|g| g.contract_type == kind);
+        let mut out: Vec<u32> = self.quest_log().active.keys().copied().filter(|&q| of_kind(q)).collect();
         out.sort_unstable();
-        out.into_iter().map(|(_, q)| q).collect()
+        out
     }
 
     /// The reward track points a contract of `quality` gives (`FUN_1406a3340`), 0 for a quality past `Legendary`.

@@ -564,7 +564,7 @@ impl Units {
 
     /// `FUN_14056d0d0`: how much of the mission is done, by its type. The mission's vtable `+0x40` (`0x140575a80`)
     /// is the record's progress (`+0x1c`) and `+0x48` (`0x140575a90`) the number of its set bits.
-    fn mission_num_completed(&self, mission: u32) -> mlua::Result<u32> {
+    pub(crate) fn mission_num_completed(&self, mission: u32) -> mlua::Result<u32> {
         let (Some(row), Some(r)) = (self.path_data.mission(mission), self.mission_record(mission)) else {
             return Ok(0);
         };
@@ -607,7 +607,7 @@ impl Units {
 
     /// `FUN_14056d330`: how much the mission needs, by its type, from its `PathMission.tbl` row and objective
     /// table ([`PathData::needed`]); 0 for a type without one.
-    fn mission_num_needed(&self, mission: u32) -> mlua::Result<u32> {
+    pub(crate) fn mission_num_needed(&self, mission: u32) -> mlua::Result<u32> {
         let Some(row) = self.path_data.mission(mission) else { return Ok(0) };
         Ok(match row.mission_type {
             2 | 0xe | 0x10 => 100,
@@ -647,7 +647,7 @@ impl Units {
     /// `FUN_1403d7c30(mission, player, 1)`: whether the local player sees the mission. Its path must be unlocked
     /// (`mgr + 0x0c`), its faction the player's (`unit + 0x110`), and its prerequisite met. The shipped missions' ask
     /// types 2, 7 and 250 alone; one that cannot be told counts as not met.
-    fn mission_listed(&self, row: &PathMissionRow) -> bool {
+    pub(crate) fn mission_listed(&self, row: &PathMissionRow) -> bool {
         let (Some(paths), Some(player)) = (self.paths(), self.player()) else { return false };
         if (paths.unlocked >> (mission_path(row.mission_type) & 0x1f)) & 1 == 0 {
             return false;

@@ -28,11 +28,12 @@
 //! **PROVISIONAL**: that the parents come first, that any of `archiveLinkFlags` counts (the node's `+0x24`), and that the
 //! string (`0x140b2ee38`) is empty.
 //!
-//! Not yet: `Entry:GetProgress` (`FUN_140499b40`, how much of an entry's `ArchiveEntryUnlockRule.tbl` rule is done).
+//! `Entry:GetProgress()` (`FUN_14066d280` -> `FUN_140499b40`) is how much of the entry's `ArchiveEntryUnlockRule.tbl`
+//! rules is done, in percent ([`Units::entry_progress`]).
 
 use std::collections::{BTreeMap, HashMap};
 
-use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
+use mlua::{Lua, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{AnyMessage, GalacticArchiveSetViewed};
 
 use crate::module::ApiModule;
@@ -49,6 +50,8 @@ const ENTRY_SCIENTIST_TEXT: u32 = 1;
 const ENTRY_HIDDEN: u32 = 2;
 /// The path manager's `+0x08` for the Scientist.
 const PATH_SCIENTIST: u32 = 2;
+/// `FUN_1405fbc40`'s state of a completed quest.
+const QUEST_COMPLETED: u32 = 3;
 
 /// One `ArchiveArticle.tbl` row (`DAT_140c65998`), as the archive and the article object read it.
 #[derive(Debug, Clone, Default)]
@@ -100,6 +103,23 @@ pub struct EntryRow {
     pub title_reward: u32,
 }
 
+/// An `ArchiveEntryUnlockRule.tbl` row: what unlocks an entry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnlockRule {
+    /// `archiveEntryUnlockRuleEnum` (`+0x08`): [`RULE_ACHIEVEMENT`], [`RULE_PATH_MISSION`] or [`RULE_QUEST`].
+    pub kind: u32,
+    /// `archiveEntryUnlockRuleFlags` (`+0x0c`): bit 0 wants every object, else one is enough.
+    pub flags: u32,
+    /// `object00..05` (`+0x10`), 0 for none.
+    pub objects: [u32; 6],
+}
+
+pub const RULE_ACHIEVEMENT: u32 = 0;
+pub const RULE_PATH_MISSION: u32 = 1;
+pub const RULE_QUEST: u32 = 2;
+/// [`UnlockRule::flags`] bit 0.
+const RULE_ALL: u32 = 1;
+
 /// An `ArchiveLink.tbl` row.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LinkRow {
@@ -118,6 +138,8 @@ pub struct ArchiveTables {
     pub categories: Vec<(u32, String)>,
     /// `ArchiveLink.tbl` in row order.
     pub links: Vec<LinkRow>,
+    /// `ArchiveEntryUnlockRule.tbl` in row order, by `archiveEntryId` (`DAT_140c65998 + 0xe8`).
+    pub rules: HashMap<u32, Vec<UnlockRule>>,
 }
 
 /// What `GetLinks` lists.
@@ -278,6 +300,62 @@ impl Units {
         let (article, slot) = self.archive_tables.entry_article(entry)?;
         let state = self.archive.borrow().get(&article).copied()?;
         Some((row, slot, state))
+    }
+
+    /// `FUN_140499b40`: how much of entry `entry` is done, in percent; 100 for an unlocked one. `None` without a player or
+    /// for an article the server has not sent, which the native answers with false.
+    ///
+    /// The best of the entry's rules counts. A rule that wants every object is as far as they are on average, a path
+    /// mission the player does not see left out; another is as far as its best one.
+    pub fn entry_progress(&self, entry: u32) -> Option<u32> {
+        let (_, slot, state) = self.sent_entry(entry)?;
+        if state.unlocked & (1 << slot) != 0 {
+            return Some(100);
+        }
+        let mut best = 0.0f32;
+        for rule in self.archive_tables.rules.get(&entry).into_iter().flatten() {
+            let objects = rule.objects.iter().filter(|&&o| o != 0);
+            if rule.flags & RULE_ALL == 0 {
+                best = objects.filter_map(|&o| self.rule_progress(rule, o)).fold(best, f32::max);
+            } else {
+                let done: Vec<f32> = objects.filter_map(|&o| self.rule_progress(rule, o)).collect();
+                if !done.is_empty() {
+                    best = best.max(done.iter().sum::<f32>() / done.len() as f32);
+                }
+            }
+            if best == 1.0 {
+                break;
+            }
+        }
+        Some((best * 100.0) as u32)
+    }
+
+    /// How much of `object` of an unlock rule is done, 1 for all of it; `None` when a rule for every object leaves it out.
+    /// **PROVISIONAL**: a path mission whose counts are not built (types 0xd and 0x12) is at 0, and an achievement's
+    /// count is the record's `value_b` (`crate::achievement`).
+    fn rule_progress(&self, rule: &UnlockRule, object: u32) -> Option<f32> {
+        let share = |done: u32, needed: u32| if needed != 0 { done as f32 / needed as f32 } else { 0.0 };
+        Some(match rule.kind {
+            RULE_ACHIEVEMENT => {
+                let a = self.achievements.borrow();
+                match (a.progress.get(&object), a.rows.get(&object)) {
+                    (Some(r), _) if r.value_c != 0 => 1.0,
+                    (Some(r), Some(row)) => share(r.value_b, row.value),
+                    _ => 0.0,
+                }
+            }
+            RULE_PATH_MISSION => match self.mission_record(object) {
+                Some(r) if r.complete => 1.0,
+                Some(_) => {
+                    let count = |n: mlua::Result<u32>| n.unwrap_or(0);
+                    share(count(self.mission_num_completed(object)), count(self.mission_num_needed(object)))
+                }
+                None if self.path_data.mission(object).is_some_and(|m| !self.mission_listed(m)) => return None,
+                None => 0.0,
+            },
+            RULE_QUEST if self.quest_known(object) && self.quest_state(object) == QUEST_COMPLETED => 1.0,
+            _ => 0.0,
+        })
     }
 
     /// An unlocked article's entries for `GetEntries` (`FUN_14066b6f0`): those unlocked (the entry's `+0x58`
@@ -498,18 +576,13 @@ impl UserData for LuaArchiveEntry {
             let title = units(lua).and_then(|u| u.unlocked_entry(this.0).map(|e| e.title_reward));
             Ok(title.filter(|&t| t != 0).map(crate::character_title::CharacterTitle))
         });
-        for &(name, addr) in ENTRY_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!(
-                    "GalacticArchiveEntry:{name} is not implemented (client FUN_{addr:x})"
-                )))
-            });
-        }
+        // FUN_14066d280: false without a player or for an article the server has not sent.
+        m.add_method("GetProgress", |lua, this, ()| {
+            let progress = units(lua).and_then(|u| u.entry_progress(this.0));
+            Ok(progress.map_or(Value::Boolean(false), |p| Value::Integer(p.into())))
+        });
     }
 }
-
-/// The `Game.GalacticArchiveEntry` methods not built here.
-const ENTRY_NOT_BUILT: &[(&str, u64)] = &[("GetProgress", 0x14066d280)];
 
 /// `GalacticArchiveArticle` (preloaded, `FUN_14066aa40`).
 pub struct GalacticArchiveArticleLib;

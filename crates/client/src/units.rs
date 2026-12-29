@@ -142,6 +142,7 @@ const ARCHIVE_ARTICLE: &str = "ClientData://DB/ArchiveArticle.tbl";
 const ARCHIVE_CATEGORY: &str = "ClientData://DB/ArchiveCategory.tbl";
 const ARCHIVE_LINK: &str = "ClientData://DB/ArchiveLink.tbl";
 const ARCHIVE_ENTRY: &str = "ClientData://DB/ArchiveEntry.tbl";
+const ARCHIVE_ENTRY_UNLOCK_RULE: &str = "ClientData://DB/ArchiveEntryUnlockRule.tbl";
 const PUBLIC_EVENT: &str = "ClientData://DB/PublicEvent.tbl";
 const PUBLIC_EVENT_OBJECTIVE: &str = "ClientData://DB/PublicEventObjective.tbl";
 const PUBLIC_EVENT_VOTE: &str = "ClientData://DB/PublicEventVote.tbl";
@@ -1967,10 +1968,13 @@ fn achievement_rows(fs: &FileSystem) -> Vec<(u32, openstar_lua::AchievementRow)>
         "localizedTextIdDesc",
         "localizedTextIdProgress",
     ];
-    let more = ["worldZoneId", "value", "characterTitleId", "achievementGroupId", "achievementSubGroupId"];
+    let more = [
+        "worldZoneId", "value", "characterTitleId", "achievementGroupId", "achievementSubGroupId", "objectIdAlt",
+        "prerequisiteIdObjective",
+    ];
     let (
         Some([id, flags, points, category, perc, prerequisite, type_id, object, parent, title, desc, progress]),
-        Some([zone, value, character_title, group, sub_group]),
+        Some([zone, value, character_title, group, sub_group, object_alt, objective]),
     ) = (columns(&t, ACHIEVEMENT, cols), columns(&t, ACHIEVEMENT, more))
     else {
         return Vec::new();
@@ -1985,6 +1989,8 @@ fn achievement_rows(fs: &FileSystem) -> Vec<(u32, openstar_lua::AchievementRow)>
                 prerequisite: t.u32(r, prerequisite),
                 type_id: t.u32(r, type_id),
                 object_id: t.u32(r, object),
+                object_alt: t.u32(r, object_alt),
+                prerequisite_objective: t.u32(r, objective),
                 parent_tier: t.u32(r, parent),
                 texts: [t.u32(r, title), t.u32(r, desc), t.u32(r, progress)],
                 zone: t.u32(r, zone),
@@ -2011,11 +2017,11 @@ fn achievement_detail_tables(
         ..AchievementDetails::default()
     };
     if let Some(t) = table(fs, ACHIEVEMENT_CHECKLIST) {
-        if let Some([achievement, bit, object]) =
-            columns(&t, ACHIEVEMENT_CHECKLIST, ["achievementId", "bit", "objectId"])
+        if let Some([achievement, bit, object, preq]) =
+            columns(&t, ACHIEVEMENT_CHECKLIST, ["achievementId", "bit", "objectId", "prerequisiteId"])
         {
             for r in 0..t.row_count {
-                let row = ChecklistRow { bit: t.u32(r, bit), object: t.u32(r, object) };
+                let row = ChecklistRow { bit: t.u32(r, bit), object: t.u32(r, object), prerequisite: t.u32(r, preq) };
                 out.checklists.entry(t.u32(r, achievement)).or_default().push(row);
             }
         }
@@ -2338,7 +2344,7 @@ fn archive_texts(ids: impl IntoIterator<Item = u32>, text: &dyn Fn(u32) -> Strin
 /// `ArchiveArticle.tbl` (`DAT_140c65998`), `ArchiveEntry.tbl` and `ArchiveCategory.tbl`, for the Galactic
 /// Archive's articles, entries and `GalacticArchiveArticle.GetAllCategories`.
 fn archive_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::galactic_archive::ArchiveTables {
-    use openstar_lua::galactic_archive::{ArchiveTables, ArticleRow, EntryRow, LinkRow};
+    use openstar_lua::galactic_archive::{ArchiveTables, ArticleRow, EntryRow, LinkRow, UnlockRule};
     let mut out = ArchiveTables::default();
     if let Some(t) = table(fs, ARCHIVE_ARTICLE) {
         let entry_names: [String; 16] = std::array::from_fn(|i| format!("archiveEntryId{i:02}"));
@@ -2420,6 +2426,20 @@ fn archive_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua
     if let Some(t) = table(fs, ARCHIVE_CATEGORY) {
         if let Some([id, name]) = columns(&t, ARCHIVE_CATEGORY, ["ID", "localizedTextId"]) {
             out.categories = (0..t.row_count).map(|r| (t.u32(r, id), text(t.u32(r, name)))).collect();
+        }
+    }
+    if let Some(t) = table(fs, ARCHIVE_ENTRY_UNLOCK_RULE) {
+        let object_names: [String; 6] = std::array::from_fn(|i| format!("object{i:02}"));
+        let cols = ["archiveEntryId", "archiveEntryUnlockRuleEnum", "archiveEntryUnlockRuleFlags"];
+        if let (Some([entry, kind, flags]), Some(objects)) = (
+            columns(&t, ARCHIVE_ENTRY_UNLOCK_RULE, cols),
+            columns(&t, ARCHIVE_ENTRY_UNLOCK_RULE, object_names.each_ref().map(String::as_str)),
+        ) {
+            for r in 0..t.row_count {
+                let objects = objects.map(|c| t.u32(r, c));
+                let rule = UnlockRule { kind: t.u32(r, kind), flags: t.u32(r, flags), objects };
+                out.rules.entry(t.u32(r, entry)).or_default().push(rule);
+            }
         }
     }
     if let Some(t) = table(fs, ARCHIVE_LINK) {
@@ -3165,9 +3185,11 @@ fn reward_track_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opensta
         }
         let names = [
             "ID", "localizedTextId", "localizedTextIdSummary", "assetPathImage", "assetPathButtonImage",
-            "rewardTrackIdParent", "flags",
+            "rewardTrackIdParent", "flags", "prerequisiteId",
         ];
-        if let Some([id, name, summary, image, button, parent, flags]) = columns(&t, REWARD_TRACK, names) {
+        if let Some([id, name, summary, image, button, parent, flags, preq]) = columns(&t, REWARD_TRACK, names) {
+            let prerequisites = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, preq)));
+            out.prerequisites = prerequisites.filter(|&(_, preq)| preq != 0).collect();
             let rows: Vec<_> = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, parent), t.u32(r, flags))).collect();
             for r in 0..t.row_count {
                 let texts = openstar_lua::reward_track::RewardTrackTexts {

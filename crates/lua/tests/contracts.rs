@@ -62,7 +62,8 @@ fn the_contract_lists_are_per_type_and_empty() {
 const PLAYER: u32 = 1;
 const BOARD: u32 = 2;
 
-/// Contracts of PvE (2 and 3 of quality 2, 5 of quality 1) and PvP (7, of quality 3), and a plain daily (1).
+/// Contracts of PvE (2 and 3 of quality 2, 5 of quality 1, 9 of quality 4) and PvP (7, of quality 3), and a plain daily
+/// (1).
 fn contract_quests() -> QuestData {
     let group = |id, contract_type, quality| PeriodicGroupRow {
         id,
@@ -83,10 +84,11 @@ fn contract_quests() -> QuestData {
             quest(3, 2, 0x8_0000),
             quest(5, 3, 0x8_0000),
             quest(7, 4, 0x8_0000),
+            quest(9, 5, 0x8_0000),
         ]
         .into(),
         periodic: PeriodicData {
-            groups: vec![group(1, 0, 0), group(2, 2, 2), group(3, 2, 1), group(4, 1, 3)],
+            groups: vec![group(1, 0, 0), group(2, 2, 2), group(3, 2, 1), group(4, 1, 3), group(5, 2, 4)],
             sets: [(1, PeriodicSetRow { category: 1, offered: 9, weight: 1 })].into(),
             categories: [(1, 1)].into(),
         },
@@ -145,7 +147,8 @@ fn the_board_lists_what_was_rolled_and_the_named_good_contract() {
     let args = &fired.iter().find(|e| e.name == "ContractGoodQualityChanged").unwrap().args;
     assert_eq!(*args, [EventArg::Nil, EventArg::Contract(5)]);
     set_state(&units, 2, 1);
-    assert_eq!(eval(&rt, lists), "7 |2 3 5 ||2 ");
+    // The good one first; the one of quality 4 is not on the board.
+    assert_eq!(eval(&rt, lists), "7 |5 2 3 ||2 ");
 }
 
 #[test]

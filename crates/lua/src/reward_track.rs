@@ -19,9 +19,9 @@
 //! ([`crate::store_ui`]).
 //!
 //! `RewardTrack:ClaimRewardPoint(nRewardIdx, nChoiceIdx)` (`FUN_1406bb960` -> `FUN_1404d1490`) sends 0x07CE with the
-//! entry's reward at that milestone and the choice (-1 without one); generic error 0x8b for a milestone the track does
-//! not have and a track without an entry. **PROVISIONAL**: that a milestone claimed or not reached sends nothing and
-//! says nothing, as `FUN_1404d1490` was not read.
+//! entry's reward at that milestone and the choice: 0 for a reward with one choice, whatever was asked. Generic error 0x8b
+//! for a milestone the track does not have, that is claimed or not reached, and for a track without an entry; 0x8c for a
+//! choice the reward does not have.
 //!
 //! **PROVISIONAL / not built:** the points-gained notice `FUN_1404d13a0` raises through `FUN_1404283d0`,
 //! `GetAllRewardTracks`, `ChooseRewardTrack`.
@@ -59,12 +59,15 @@ pub struct RewardTrackTables {
     pub children: BTreeMap<u32, Vec<u32>>,
     /// `RewardTrack.tbl` `ID` -> `flags` (`+0x54`).
     pub flags: BTreeMap<u32, u32>,
+    /// `RewardTrack.tbl` `ID` -> `prerequisiteId` (`+0x08`), of the rows with one.
+    pub prerequisites: BTreeMap<u32, u32>,
 }
 
 /// `RewardTrack.flags` 0x1: one child at most (`RewardTrack:IsLinear`).
 const TRACK_LINEAR: u32 = 1;
-/// The generic error of a claim that cannot be (`FUN_1406bb960`).
+/// The generic error of a claim that cannot be (`FUN_1406bb960`, `FUN_1404d1490`), and of one for a choice there is not.
 const ERROR_CLAIM: u32 = 0x8b;
+const ERROR_CLAIM_CHOICE: u32 = 0x8c;
 
 /// The texts and sprites of a `RewardTrack.tbl` row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -254,23 +257,41 @@ impl Units {
         }
     }
 
-    /// `FUN_1404d1d50`: whether a track is open to the player: one without a parent, or whose parent they completed
-    /// (`completion_count` above 0). **PROVISIONAL**: the row's `prerequisiteId` is not asked.
+    /// `FUN_1404d1d50`: whether a track is open to the player: it has a template, its `prerequisiteId` is 0 or passes and,
+    /// for a track with [`TRACK_LINEAR`] and a parent, they completed the parent (`completion_count` not 0).
     pub fn reward_track_unlocked(&self, id: u32) -> bool {
-        let Some(parent) = self.reward_track_tables.parents.get(&id) else { return true };
+        let tables = &self.reward_track_tables;
+        if !tables.costs.contains_key(&id) {
+            return false;
+        }
+        if let Some(&preq) = tables.prerequisites.get(&id) {
+            if self.check_prerequisite(self.player().unwrap_or(0), preq) != Some(true) {
+                return false;
+            }
+        }
+        let linear = tables.flags.get(&id).is_some_and(|f| f & TRACK_LINEAR != 0);
+        let Some(parent) = tables.parents.get(&id).filter(|_| linear) else { return true };
         self.reward_tracks().get(*parent).is_some_and(|e| e.completion_count > 0)
     }
 
-    /// `FUN_1406bb960` (module docs).
+    /// `FUN_1406bb960` -> `FUN_1404d1490` (module docs).
     pub fn claim_reward_point(&self, id: u32, milestone: i32, choice: i32) {
         let cost = usize::try_from(milestone).ok().and_then(|i| self.reward_track_tables.costs.get(&id)?.get(i).copied());
         let entry = self.reward_tracks().get(id).cloned();
         let (Some(cost), Some(entry)) = (cost, entry) else { return self.generic_error(ERROR_CLAIM) };
         let claimed = entry.claimed_mask >> (milestone as u32 & 31) & 1 != 0;
+        // The client reads the reward of a reached milestone without asking whether the entry has one.
         let Some(&reward) = entry.rewards.get(milestone as usize).filter(|_| !claimed && cost <= entry.points) else {
-            return;
+            return self.generic_error(ERROR_CLAIM);
         };
-        let m = ClaimRewardTrackPoint { reward_id: (reward & 0x3fff) as u16, choice_index: choice as u32 };
+        let choices = self.reward_track_tables.reward_rows.get(&reward).map_or(0, |r| r.choices.len());
+        let choice_index = match choices {
+            0 => u32::MAX,
+            1 => 0,
+            n if choice as u32 as usize >= n => return self.generic_error(ERROR_CLAIM_CHOICE),
+            _ => choice as u32,
+        };
+        let m = ClaimRewardTrackPoint { reward_id: (reward & 0x3fff) as u16, choice_index };
         self.push_request(ClientRequest::ClaimRewardTrackPoint(m));
     }
 

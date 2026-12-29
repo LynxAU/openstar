@@ -3,13 +3,16 @@
 
 use std::rc::Rc;
 
-use openstar_lua::galactic_archive::{ArchiveState, ArchiveTables, ArticleRow, EntryRow, LinkRow};
+use openstar_lua::galactic_archive::{
+    ArchiveState, ArchiveTables, ArticleRow, EntryRow, LinkRow, UnlockRule, RULE_ACHIEVEMENT, RULE_PATH_MISSION, RULE_QUEST,
+};
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
-    AnyMessage, GalacticArchiveArticleUpdate, GalacticArchiveReset, GalacticArchiveSetViewed,
+    AchievementList, AchievementRecord, AnyMessage, GalacticArchiveArticleUpdate, GalacticArchiveReset,
+    GalacticArchiveSetViewed,
 };
 use openstar_lua::unit::ClientRequest;
-use openstar_lua::{GalacticArchiveArticleLib, GalacticArchiveEntryLib, LuaRuntime, UnitState, Units};
+use openstar_lua::{AchievementRow, GalacticArchiveArticleLib, GalacticArchiveEntryLib, LuaRuntime, UnitState, Units};
 
 fn update(units: &Units, article_id: u16, unlock_mask: u32, viewed_mask: u32) -> Vec<String> {
     assert!(units.apply(&AnyMessage::GalacticArchiveArticleUpdate(GalacticArchiveArticleUpdate {
@@ -55,6 +58,7 @@ fn units() -> Rc<Units> {
         entries: [(900, entry("First", 2)), (902, entry("Third", 1))].into(),
         categories: vec![(1, "Lore".into()), (2, "Creatures".into())],
         links: vec![link(5, 7, 0), link(7, 5, 2), link(5, 99, 1)],
+        ..Default::default()
     };
     Rc::new(Units::new(Formulas::from_rows([])).with_archive_tables(tables))
 }
@@ -233,4 +237,49 @@ fn articles_link_to_each_other_and_entries_tell_their_look() {
     assert_eq!(entry("l:GetHeaderStyle(), l:GetHeaderIcon(), l:GetCompletionTitle()"), "nil|nil|nil");
     update(&units, 5, 0x8000_0005, 0);
     assert_eq!(ask("a:IsComplete()"), "true");
+}
+
+#[test]
+fn an_entry_is_as_far_as_the_best_of_its_unlock_rules() {
+    let rule = |kind, flags, objects: &[u32]| {
+        let mut all = [0; 6];
+        all[..objects.len()].copy_from_slice(objects);
+        UnlockRule { kind, flags, objects: all }
+    };
+    let entry = |id| (id, EntryRow::default());
+    let mut entries = [0; 16];
+    entries[..5].copy_from_slice(&[900, 901, 902, 903, 904]);
+    let tables = ArchiveTables {
+        articles: [(5, ArticleRow { entries, ..Default::default() })].into(),
+        entries: [entry(900), entry(901), entry(902), entry(903), entry(904), entry(905)].into(),
+        rules: [
+            // Any of the achievements 10 (1 of 4) and 11 (3 of 4): the best. The quest and the mission are not known.
+            (900, vec![rule(RULE_ACHIEVEMENT, 0, &[10, 11]), rule(RULE_QUEST, 0, &[7]), rule(RULE_PATH_MISSION, 0, &[8])]),
+            // All of them: their average, 1 for the completed 12.
+            (901, vec![rule(RULE_ACHIEVEMENT, 1, &[10, 11, 12])]),
+            (902, vec![rule(RULE_ACHIEVEMENT, 1, &[12])]),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let row = AchievementRow { value: 4, perc_to_show: 50.0, ..Default::default() };
+    let units = Units::new(Formulas::from_rows([])).with_archive_tables(tables).with_achievements([(10, row), (11, row), (12, row)]);
+    let units = Rc::new(units);
+    let record = |achievement_id, value_b, value_c| AchievementRecord { achievement_id, value_a: 0, value_b, value_c };
+    let achievements = vec![record(10, 1, 0), record(11, 3, 0), record(12, 0, 9)];
+    units.apply(&AnyMessage::AchievementList(AchievementList { achievements }));
+    assert_eq!(units.entry_progress(900), None, "no player");
+    units.insert(1, UnitState { kind: 20, ..Default::default() });
+    units.set_player(Some(1));
+    assert_eq!(units.entry_progress(900), None, "the article was not sent");
+    // Entry 904 is unlocked.
+    update(&units, 5, 0x8000_0010, 0);
+    let progress = [900, 901, 902, 903, 904, 905].map(|e| units.entry_progress(e));
+    assert_eq!(progress, [Some(75), Some(66), Some(100), Some(0), Some(100), None]);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.register(GalacticArchiveArticleLib).unwrap();
+    rt.register(GalacticArchiveEntryLib).unwrap();
+    let r = rt.eval("t", "return require('GalacticArchiveArticle').GetArticles()[1]:GetEntries()[1]:GetProgress()").unwrap();
+    assert_eq!(format!("{r:?}"), "MultiValue([Integer(75)])");
 }

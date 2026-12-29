@@ -77,13 +77,12 @@ const RAID_TEXT: u32 = 0xa2dde;
 const RAID_TIER_TEXT: u32 = 0xa2de1;
 /// "Do you want to abandon $n?", without and with a tier's rewards earned.
 const ABANDON_TEXT: u32 = 0x238d8;
-const ABANDON_TIER_TEXT: u32 = 0x238d9;
 
 /// Every text above, for the host to load.
-pub const CHALLENGE_TEXTS: [u32; 15] = [
+pub const CHALLENGE_TEXTS: [u32; 14] = [
     TIER_TEXTS[0], TIER_TEXTS[1], TIER_TEXTS[2], FAILED_TEXT, COMPLETED_TEXT, TIME_OUT_TEXT, TIME_OUT_TIER_TEXT,
     LEFT_FAILED_TEXT, COOLDOWN_TEXT, RESTRICTION_TEXT, LEFT_AREA_TEXT, RAID_TEXT, RAID_TIER_TEXT,
-    ABANDON_TEXT, ABANDON_TIER_TEXT,
+    ABANDON_TEXT,
 ];
 
 /// The tutorials 0x00C6 raises: a challenge unlocked, and one completed or ended with a tier.
@@ -867,12 +866,13 @@ impl Units {
     }
 
     /// `FUN_14048db10`: `ChallengeAbandon(idChallenge, strDescription)` with the question whether to abandon it, which
-    /// abandons nothing. **PROVISIONAL**: from the client's own documentation of the native (`LuaDocData`) and the two
-    /// questions beside the manager's other texts; the function was not read, nor what it asks of the challenge.
+    /// abandons nothing. Nothing for a challenge the server has not sent.
     pub fn show_abandon_challenge(&self, id: u32) {
         let Some(def) = self.challenge_tables.defs.get(&id) else { return };
-        let earned = self.challenges.borrow().get(id).is_some_and(|e| e.current_tier != 0);
-        let text = self.ui_texts.get(&if earned { ABANDON_TIER_TEXT } else { ABANDON_TEXT }).cloned().unwrap_or_default();
+        if self.challenges.borrow().get(id).is_none() {
+            return;
+        }
+        let text = self.ui_texts.get(&ABANDON_TEXT).cloned().unwrap_or_default();
         let question = self.format_args(&text, &[Arg::text(&def.name)]);
         self.fire("ChallengeAbandon", vec![EventArg::Int(id.into()), EventArg::Str(question)]);
     }

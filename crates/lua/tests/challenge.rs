@@ -521,10 +521,10 @@ fn a_challenge_tells_where_it_starts_and_how_often_it_was_done() {
         name: "Kill".into(),
         ..Default::default()
     };
-    let tables = ChallengeTables { defs: [(100, def(2, 1)), (101, def(-1, 0))].into() };
+    let tables = ChallengeTables { defs: [(100, def(2, 1)), (101, def(-1, 0)), (102, def(-1, 0))].into() };
     let place = |x| WorldLocation { position: [x, 0.0, 0.0], radius: 5.0, ..Default::default() };
     let paths = PathData { world_locations: [(50, place(100.0)), (51, place(200.0))].into(), ..Default::default() };
-    let texts = [(0x238ae, "Bronze"), (0x238d8, "Leave $n?"), (0x238d9, "Take $n and leave?")];
+    let texts = [(0x238ae, "Bronze"), (0x238d8, "Leave $n?")];
     let units = Units::new(Formulas::from_rows([(0x416, FormulaRow { ints: [20_000, 0, 0, 0, 0], ..Default::default() })]))
         .with_challenge_tables(tables)
         .with_path_data(paths)
@@ -555,9 +555,9 @@ fn a_challenge_tells_where_it_starts_and_how_often_it_was_done() {
 
     let fired = || units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect::<Vec<_>>();
     fired();
-    ask("ChallengesLib.ShowAbandonChallenge(100), ChallengesLib.ShowAbandonChallenge(101)");
+    ask("ChallengesLib.ShowAbandonChallenge(100), ChallengesLib.ShowAbandonChallenge(101), ChallengesLib.ShowAbandonChallenge(102)");
     let ask_leave = |id, text: &str| ("ChallengeAbandon", vec![EventArg::Int(id), EventArg::Str(text.into())]);
-    assert_eq!(fired(), [ask_leave(100, "Take Kill and leave?"), ask_leave(101, "Leave Kill?")]);
+    assert_eq!(fired(), [ask_leave(100, "Leave Kill?"), ask_leave(101, "Leave Kill?")]);
     assert!(units.drain_requests().is_empty());
     units.apply(&AnyMessage::ChallengeSharedPrompt(ChallengeSharedPrompt { challenge_id: 100, sharer_unit_id: 2 }));
     units.apply(&AnyMessage::ChallengeShareTimedOut(ChallengeShareTimedOut { challenge_id: 100 }));

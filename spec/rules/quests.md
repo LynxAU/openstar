@@ -380,6 +380,11 @@ It holds the `Quest2` ID (`+0x08`). `GetQuality` and `GetType` are the periodic 
 or a quality. `IsAvailable` is §1.3.5, `IsAccepted` / `IsAchieved` the quest's state 1 / 2, `IsCompleted` whether the group's
 completed set (`+0x48`) has it.
 
+`ContractsLib.GetPeriodicContracts` (`FUN_140762620`) lists, for the types 1 and 2, the good contract 0x0252 named
+(`mgr + 0x120 + 4*type`), rolled or not, then for the qualities 2 and 3 what the last group of the type and quality (the
+table `mgr + 0x88`) draws, drawn again (`FUN_14048ae40`) and in the order drawn. Quality 4 is never listed, and an id without
+a quest is left out. `GetActiveContracts` (`FUN_140762ac0`) lists what `FUN_1405fd1d0` gives for the type (not read).
+
 `Accept()` and `Complete([idReward])` first want a contract board in range (the station map's `0x55`,
 [interaction.md](interaction.md) §1.4): without one, `GenericFloater` with text `0x9ef9e` and nil. `Accept` then runs
 `FUN_140552550(quest, 0xffffffff)`: 3 shows text `0x1860c`, 15 `0x54007`, any other `0x1860d`; 0 sends 0x0365 for a Botched

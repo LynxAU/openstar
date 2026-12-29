@@ -70,6 +70,8 @@ pub enum EventArg {
     Quest(u32),
     /// A `Game.Achievement` (`Achievement.tbl` id).
     Achievement(u32),
+    /// How far an achievement is, or what it needs, by the checklist as it is when the event is fired.
+    AchievementCount { id: u32, needed: bool },
     /// A `Game.Contract` (`Quest2.tbl` id).
     Contract(u32),
     /// A `Game.ChatChannel` handle: (type, unique id).
@@ -141,6 +143,13 @@ impl EventArg {
             EventArg::Challenge(id) => Value::UserData(lua.create_userdata(crate::challenge::LuaChallenge(id))?),
             EventArg::Quest(id) => Value::UserData(lua.create_userdata(crate::quest::LuaQuest(id))?),
             EventArg::Achievement(id) => Value::UserData(lua.create_userdata(crate::achievement::Achievement(id))?),
+            EventArg::AchievementCount { id, needed } => {
+                let count = crate::unit::units(lua).map_or(0, |u| match needed {
+                    true => u.achievement_needed(lua, id),
+                    false => u.achievement_completed(lua, id),
+                });
+                Value::Integer(count.into())
+            }
             EventArg::Contract(id) => Value::UserData(lua.create_userdata(crate::contracts::LuaContract(id))?),
             EventArg::ArchiveEntry(id) => Value::UserData(lua.create_userdata(crate::galactic_archive::LuaArchiveEntry(id))?),
             EventArg::ChatChannel(kind, unique_id) => {
