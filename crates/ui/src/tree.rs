@@ -732,6 +732,8 @@ pub struct WindowTree {
     pub(crate) zone_map_wheels: Vec<(WindowId, f32, (i32, i32))>,
     /// The left button going down on zone maps, the same way ([`WindowTree::take_zone_map_presses`]).
     pub(crate) zone_map_presses: Vec<(WindowId, (i32, i32))>,
+    /// Clicks on grids' headers: the column, which the host sorts by ([`WindowTree::take_grid_sorts`]).
+    pub(crate) grid_sorts: Vec<(WindowId, usize)>,
     /// The right button going down on minimaps, the same way ([`WindowTree::take_mini_map_presses`]).
     pub(crate) mini_map_presses: Vec<(WindowId, (i32, i32))>,
     /// The tooltip showing ([`crate::tooltip`]).
@@ -820,6 +822,7 @@ impl WindowTree {
             shortcut_signals: Vec::new(),
             zone_map_wheels: Vec::new(),
             zone_map_presses: Vec::new(),
+            grid_sorts: Vec::new(),
             mini_map_presses: Vec::new(),
             tip: Default::default(),
             tab_held: None,

@@ -1264,18 +1264,59 @@ pub fn layout_aml(
     default_color: Color,
     width: f32,
 ) -> Vec<(Layout, Align)> {
+    layout_paragraphs(res, doc, default_font, width, |res, _, r| {
+        r.color.as_deref().and_then(|c| res.colors.resolve(c)).unwrap_or(default_color)
+    })
+}
+
+/// The link of `w`'s document (`<text Link="Location:19398">`) under the point `(x, y)` of the screen.
+pub fn link_at(res: &mut UiResources, w: &Window, x: f32, y: f32) -> Option<String> {
+    let doc = w.ml.as_ref().filter(|d| d.iter().any(|p| p.runs.iter().any(|r| r.link.is_some())))?;
+    if !w.client.contains(x, y) {
+        return None;
+    }
+    let rect = whole(w.client.translate(-w.scroll_offset().0, -w.scroll_offset().1));
+    // The glyphs are laid out in the number of their run for a colour, to tell whose they are.
+    let layouts = layout_paragraphs(res, doc, &w.font, rect.width(), |_, run, _| Color::rgba(run as f32, 0.0, 0.0, 1.0));
+    let mut top = rect.top;
+    for (p, (layout, align)) in doc.iter().zip(&layouts) {
+        for (run, r) in p.runs.iter().enumerate().filter(|(_, r)| r.link.is_some()) {
+            let font = res.fonts.table.resolve(r.font.as_deref().unwrap_or(&w.font));
+            let (ascent, _, height) = res.fonts.line_metrics(&font);
+            let on_line = |line: usize| {
+                let left = line_x(layout, line, rect, *align);
+                let mut glyphs = layout.glyphs.iter().filter(|g| g.line == line && g.color.r == run as f32);
+                let first = glyphs.next()?;
+                let last = glyphs.next_back().unwrap_or(first);
+                let up = top + first.baseline - ascent;
+                Some(Rect::new(left + first.x, up, left + last.x + last.glyph.advance, up + height))
+            };
+            if (0..layout.line_widths.len()).filter_map(on_line).any(|r| r.contains(x, y)) {
+                return r.link.clone();
+            }
+        }
+        top += layout.height;
+    }
+    None
+}
+
+/// [`layout_aml`] with each run in the colour `color` gives it.
+fn layout_paragraphs(
+    res: &mut UiResources,
+    doc: &[crate::aml::Paragraph],
+    default_font: &str,
+    width: f32,
+    color: impl Fn(&UiResources, usize, &crate::aml::Run) -> Color,
+) -> Vec<(Layout, Align)> {
     doc.iter()
         .map(|p| {
             let styles: Vec<TextStyle> = p
                 .runs
                 .iter()
-                .map(|r| TextStyle {
+                .enumerate()
+                .map(|(i, r)| TextStyle {
                     font: res.fonts.table.resolve(r.font.as_deref().unwrap_or(default_font)),
-                    color: r
-                        .color
-                        .as_deref()
-                        .and_then(|c| res.colors.resolve(c))
-                        .unwrap_or(default_color),
+                    color: color(res, i, r),
                 })
                 .collect();
             let runs: Vec<(&str, &TextStyle)> = p
@@ -1423,6 +1464,25 @@ mod tests {
         tree.draw(&mut res, &mut list);
         let tops: Vec<f32> = list.quads.iter().map(|q| q.dst.top).collect();
         assert_eq!(tops, [0.0, 17.0]);
+    }
+
+    #[test]
+    fn a_link_is_where_its_text_is() {
+        let mut res = with_font();
+        let doc = FormDoc::parse(
+            r#"<Forms><Form Class="MLWindow" Name="M" Font="C" LAnchorOffset="10" RAnchorOffset="110" BAnchorOffset="90"/></Forms>"#,
+        )
+        .unwrap();
+        let mut tree = WindowTree::default();
+        let m = tree.create_form(&doc.forms[0], Parent::Default, None, &res);
+        let text = r#"<P>AA</P><P>A<text Link="Location:7">AA</text>A</P>"#;
+        tree.get_mut(m).unwrap().ml = Some(crate::aml::parse(text));
+        tree.draw(&mut res, &mut DrawList::default());
+        // Cells of 9 by 16: the second line's second and third, from 17 down.
+        let mut at = |x, y| link_at(&mut res, tree.get(m).unwrap(), x, y);
+        assert_eq!(at(20.0, 25.0).as_deref(), Some("Location:7"));
+        assert_eq!(at(36.0, 25.0).as_deref(), Some("Location:7"));
+        assert_eq!([at(15.0, 25.0), at(40.0, 25.0), at(20.0, 5.0), at(20.0, 60.0)], [None, None, None, None]);
     }
 
     #[test]

@@ -489,6 +489,63 @@ fn set_prop(lua: &Lua, id: WindowId, key: &'static str, v: Value) -> mlua::Resul
     Ok(())
 }
 
+/// Sorts grid `id` by `column`; the cells' Lua data goes with the rows.
+fn sort_grid(lua: &Lua, id: WindowId, column: Option<usize>, ascending: bool) -> mlua::Result<()> {
+    let order = write_grid(lua, id, |g| {
+        (g.sort_column, g.sort_ascending) = (column, ascending);
+        g.sort_rows()
+    })?;
+    if let (Some(order), Some(cells)) = (order, ui(lua)?.cells.borrow_mut().get_mut(&id)) {
+        let old = std::mem::take(cells);
+        let row = |r: usize| order.iter().position(|&o| o + 1 == r).map_or(r, |new| new + 1);
+        cells.extend(old.into_iter().map(|((r, c), v)| ((row(r), c), v)));
+    }
+    Ok(())
+}
+
+/// Changes a grid's data, `None` for another window.
+fn write_grid<R>(lua: &Lua, id: WindowId, f: impl FnOnce(&mut openstar_ui::tree::GridData) -> Option<R>) -> mlua::Result<Option<R>> {
+    with_tree(lua, |t, _| f(t.get_mut(id)?.grid.as_mut()?))
+}
+
+/// `FUN_140431a00`: a click on a link in a window's text. `Location:<WorldLocation2 id>` shows the place on the zone map
+/// (`crate::map_overlay`) and `Schematic:<id>` fires `WorkOrderLocate(nSchematicId)`. Not yet: `Archive:<title>`.
+/// **PROVISIONAL**: that it is the left button's release on the window the press was on.
+fn link_click(lua: &Lua, id: WindowId) -> mlua::Result<()> {
+    let link = {
+        let host = ui(lua)?;
+        let tree = host.tree.borrow();
+        let (x, y) = tree.mouse();
+        let mut res = host.res.borrow_mut();
+        tree.get(id).and_then(|w| openstar_ui::render::link_at(&mut res, w, x, y))
+    };
+    let Some(link) = link else { return Ok(()) };
+    let (kind, rest) = link.split_once(':').unwrap_or((&link, ""));
+    match (kind, rest.trim().parse::<u32>()) {
+        ("Location", Ok(location)) => crate::map_overlay::show_location(lua, location)?,
+        ("Schematic", Ok(schematic)) => {
+            let args = MultiValue::from_vec(vec![Value::Integer(schematic.into())]);
+            host(lua).fire(lua, "WorkOrderLocate", &args);
+        }
+        _ => log::debug!(target: "lua", "link {link}: not built"),
+    }
+    Ok(())
+}
+
+/// The clicks on the grids' headers: a sort by that column, the other way round when it is by it already, then
+/// `GridSort(iCol)`.
+fn run_grid_sorts(lua: &Lua) -> mlua::Result<()> {
+    let clicks = ui(lua)?.tree.borrow_mut().take_grid_sorts();
+    for (id, column) in clicks {
+        let ascending = write_grid(lua, id, |g| Some(g.sort_column != Some(column) || !g.sort_ascending))?;
+        if let Some(ascending) = ascending {
+            sort_grid(lua, id, Some(column), ascending)?;
+            ui(lua)?.tree.borrow_mut().push_event("GridSort", id, vec![EventArg::Int(column as i64 + 1)]);
+        }
+    }
+    Ok(())
+}
+
 /// Keep `v` for the cell (row, column) of the grid `id`.
 fn set_cell(lua: &Lua, id: WindowId, at: (usize, usize), v: Value) -> mlua::Result<()> {
     let v = Stored::new(lua, v)?;
@@ -1177,6 +1234,7 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
         run_zone_map_wheels(lua)?;
         run_zone_map_presses(lua)?;
         crate::mini_map::run_presses(lua)?;
+        run_grid_sorts(lua)?;
         calls += ability_actions(lua)?;
         calls += drag_update(lua)?;
         calls += tooltip_update(lua)?;
@@ -1200,6 +1258,9 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
                 "MouseButtonUp" => {
                     if let Some(EventArg::Int(button)) = ev.args.first() {
                         crate::buff_window::mouse_up(lua, ev.target, *button);
+                        if *button == 0 {
+                            link_click(lua, ev.target)?;
+                        }
                     }
                 }
                 "ButtonSignal" => {
@@ -3341,12 +3402,7 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             .flatten())
     });
     m.add_method("SetSortColumn", |lua, this, (col, asc): (Option<usize>, Option<bool>)| {
-        write(lua, this.0, |w| {
-            if let Some(g) = &mut w.grid {
-                g.sort_column = col.and_then(|c| c.checked_sub(1));
-                g.sort_ascending = asc.unwrap_or(true);
-            }
-        })
+        sort_grid(lua, this.0, col.and_then(|c| c.checked_sub(1)), asc.unwrap_or(true))
     });
     m.add_method("IsSortAscending", |lua, this, ()| {
         Ok(read(lua, this.0, |w| w.grid.as_ref().is_some_and(|g| g.sort_ascending))?

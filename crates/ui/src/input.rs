@@ -752,7 +752,13 @@ impl WindowTree {
     /// without it the current cell comes first (as the client passes them).
     /// A press on the header would sort; not built.
     fn grid_press(&mut self, id: WindowId, button: i64, double: bool) {
-        let Some((Some(r), c)) = self.grid_hit(id) else { return };
+        let (r, c) = match self.grid_hit(id) {
+            Some((Some(r), c)) => (r, c),
+            // A click on the header sorts by its column: `Who` keeps the sort the player left in `GetSortColumn`. Which
+            // buttons do, and a row's own handling of it, is not read (**PROVISIONAL**: the left one).
+            Some((None, c)) if button == MouseButton::Left as i64 => return self.grid_sorts.push((id, c)),
+            _ => return,
+        };
         let Some(g) = self.get_mut(id).and_then(|w| w.grid.as_mut()) else { return };
         if !g.row_enabled(r) || c >= g.rows[r].cells.len() {
             return;
@@ -764,6 +770,11 @@ impl WindowTree {
         let mut args: Vec<EventArg> = order.iter().flatten().map(|v| EventArg::Int(*v)).collect();
         args.push(EventArg::Int(button));
         self.push_event("GridSelChanging", id, args);
+    }
+
+    /// The columns whose headers were clicked since the last call.
+    pub fn take_grid_sorts(&mut self) -> Vec<(WindowId, usize)> {
+        std::mem::take(&mut self.grid_sorts)
     }
 
     /// After `GridSelChanging`: an allowed change makes the cell current and
@@ -1301,6 +1312,8 @@ mod tests {
         click(&mut tree, 310.0, 400.0);
         assert!(grid_events(&mut tree).is_empty());
         assert_eq!(data(&tree).focus_row, None);
+        // The header's click is a sort by its column, for the host.
+        assert_eq!(tree.take_grid_sorts(), [(g, 0)]);
     }
 
     #[test]

@@ -255,6 +255,29 @@ impl GridData {
         None
     }
 
+    /// Puts the rows in the order of the sort column, by each cell's sort text or, without one, its text; rows that compare the
+    /// same stay as they were. Returns where each row was, `None` when nothing moved. The current, the focused and the clicked
+    /// row go with theirs. **PROVISIONAL**: the client's comparison is not read; taken as one of text without case, which is
+    /// why the stock addons pad the numbers they sort by (`PublicEventStats`: `"%8d"`).
+    pub fn sort_rows(&mut self) -> Option<Vec<usize>> {
+        let col = self.sort_column?;
+        let key = |r: &GridRow| {
+            r.cells.get(col).map(|c| if c.sort_text.is_empty() { &c.text } else { &c.sort_text }.to_lowercase())
+        };
+        let mut order: Vec<usize> = (0..self.rows.len()).collect();
+        let keys: Vec<Option<String>> = self.rows.iter().map(key).collect();
+        order.sort_by(|&a, &b| if self.sort_ascending { keys[a].cmp(&keys[b]) } else { keys[b].cmp(&keys[a]) });
+        if order.iter().enumerate().all(|(new, old)| new == *old) {
+            return None;
+        }
+        let mut old: Vec<Option<GridRow>> = std::mem::take(&mut self.rows).into_iter().map(Some).collect();
+        self.rows = order.iter().filter_map(|&r| old[r].take()).collect();
+        let moved = |row: Option<usize>| row.and_then(|r| order.iter().position(|&o| o == r));
+        (self.current_row, self.focus_row) = (moved(self.current_row), moved(self.focus_row));
+        self.pending = self.pending.and_then(|c| moved(Some(c.row)).map(|row| GridClick { row, ..c }));
+        Some(order)
+    }
+
     pub fn is_selected(&self, row: usize) -> bool {
         if self.multi_select {
             self.rows.get(row).is_some_and(|r| r.selected)
@@ -412,6 +435,23 @@ mod tests {
         assert_eq!(g.hit(45.0, 90.0, client, (0.0, 0.0)), Some((Some(1), 1)));
         assert_eq!(g.hit(45.0, 30.0, client, (0.0, 0.0)), Some((None, 1)));
         assert_eq!(g.hit(45.0, 250.0, client, (0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn rows_sort_by_text_and_keep_their_marks() {
+        let mut g = grid();
+        for (row, (text, sort)) in g.rows.iter_mut().zip([("b", ""), ("C", ""), ("x", "a")]) {
+            (row.cells[1].text, row.cells[1].sort_text) = (text.into(), sort.into());
+        }
+        (g.current_row, g.sort_column) = (Some(0), Some(1));
+        assert_eq!(g.sort_rows(), Some(vec![2, 0, 1]));
+        assert_eq!(g.rows.iter().map(|r| r.cells[1].text.as_str()).collect::<Vec<_>>(), ["x", "b", "C"]);
+        assert_eq!(g.current_row, Some(1));
+        assert_eq!(g.sort_rows(), None);
+        g.sort_ascending = false;
+        assert_eq!(g.sort_rows(), Some(vec![2, 1, 0]));
+        g.sort_column = None;
+        assert_eq!(g.sort_rows(), None);
     }
 
     #[test]
