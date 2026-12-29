@@ -30,6 +30,11 @@ fn some_or_nothing(v: Option<u32>) -> MultiValue {
     v.map_or_else(MultiValue::new, |v| MultiValue::from_vec(vec![Value::Integer(i64::from(v))]))
 }
 
+/// The table, or no value at all.
+fn maybe(t: Option<mlua::Table>) -> MultiValue {
+    t.map(Value::Table).into_iter().collect()
+}
+
 /// `ChatChannel.tbl` `Datachron`, the type `FUN_14050d0b0` posts on.
 const DATACHRON_CHANNEL: u32 = 0x17;
 
@@ -88,6 +93,11 @@ fn native(lua: &Lua, name: &str) -> mlua::Result<Option<Function>> {
         "Pet_GetStance" => lua.create_function(|lua, v: Value| {
             let id = crate::costume::int_arg(lua, v, 0, "Pet_GetStance")? as u32;
             Ok(some_or_nothing(units(lua).and_then(|u| u.pet_stance(id))))
+        })?,
+        // FUN_140511c80 ([`crate::map_overlay`]).
+        "GetMapTrackedUnitData" => lua.create_function(|lua, id: Value| {
+            let id = crate::chat::check_integer(&id, 1, "GetMapTrackedUnitData")? as u32;
+            Ok(maybe(crate::map_overlay::tracked_unit_data(lua, id)?))
         })?,
         // FUN_14050bcd0, both names: the current zone's name (`crate::zone`).
         "GetCurrentZoneName" | "GetCurrentSubZoneName" => {

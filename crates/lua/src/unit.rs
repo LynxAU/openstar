@@ -574,6 +574,8 @@ pub struct Units {
     pub(crate) taxi_unlocked: RefCell<std::collections::BTreeSet<u32>>,
     /// 0x01B4's explored hexes per map zone (`map_zone`).
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
+    /// The tracked things, hex groups and generic map nodes (`map_overlay`).
+    pub(crate) map_overlays: RefCell<crate::map_overlay::MapOverlays>,
     /// The generic unlock manager (`DAT_140c65910`, `generic_unlock`).
     pub(crate) generic_unlocks: RefCell<crate::generic_unlock::GenericUnlocks>,
     /// `Class.tbl` name text ids by `ID` (`player_info`).
@@ -1110,6 +1112,8 @@ pub enum ClientRequest {
     VendorRepair(openstar_wire::VendorRepair),
     /// 0x01AD: take the loot around ([`Units::vacuum_loot`]).
     LootVacuum(openstar_wire::LootVacuumRequest),
+    /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
+    MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
     SpellInteraction(openstar_wire::SpellInteractionResult),
 }
@@ -1271,6 +1275,7 @@ impl Units {
             taxi_nodes: Default::default(),
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
+            map_overlays: RefCell::default(),
             generic_unlocks: RefCell::default(),
             class_names: HashMap::new(),
             race_names: HashMap::new(),

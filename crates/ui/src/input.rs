@@ -384,6 +384,7 @@ impl WindowTree {
                 .is_some_and(|(w, t)| w == target && self.time - t < DOUBLE_CLICK);
             self.last_click = Some((target, self.time));
             self.press_passed = (Vec::new(), button as u8, double);
+            self.mini_map_press(button);
             self.press(target, button, double);
             true
         } else {
@@ -539,14 +540,7 @@ impl WindowTree {
     /// and lays a plain window over it, so it is taken to reach every shown minimap under the mouse whose form the
     /// mouse is over. `FUN_1406bcfb0`, which then holds the zoom to what the tiles allow, is not built.
     fn mini_map_wheel(&mut self, notches: f32) -> bool {
-        let Some(root) = self.with_ancestors(self.hover).last().copied() else { return false };
-        let (x, y) = self.mouse;
-        let maps: Vec<WindowId> = self
-            .descendants(root)
-            .into_iter()
-            .filter(|id| self.get(*id).is_some_and(|w| w.mini_map.is_some() && w.client.contains(x, y)))
-            .filter(|id| self.is_visible(*id))
-            .collect();
+        let maps = self.mini_maps_under_mouse();
         for &id in &maps {
             if let Some(m) = self.get_mut(id).and_then(|w| w.mini_map.as_mut()) {
                 let step = if notches >= 1.0 { -0.25 } else { 0.25 };
@@ -554,6 +548,33 @@ impl WindowTree {
             }
         }
         !maps.is_empty()
+    }
+
+    /// The shown minimaps with the mouse in their client rect whose form it is over.
+    fn mini_maps_under_mouse(&self) -> Vec<WindowId> {
+        let Some(root) = self.with_ancestors(self.hover).last().copied() else { return Vec::new() };
+        let (x, y) = self.mouse;
+        self.descendants(root)
+            .into_iter()
+            .filter(|id| self.get(*id).is_some_and(|w| w.mini_map.is_some() && w.client.contains(x, y)))
+            .filter(|id| self.is_visible(*id))
+            .collect()
+    }
+
+    /// The right button going down on a MiniMapWindow (vtable `+0x140`, `FUN_1406bfa00`), which the host acts on; the window
+    /// gets its event all the same. **PROVISIONAL**: it is taken to reach the map as the wheel does.
+    fn mini_map_press(&mut self, button: MouseButton) {
+        if button == MouseButton::Right {
+            for id in self.mini_maps_under_mouse() {
+                let (x, y) = self.local(id);
+                self.mini_map_presses.push((id, (x as i32, y as i32)));
+            }
+        }
+    }
+
+    /// Where the right button went down on minimaps since the last call.
+    pub fn take_mini_map_presses(&mut self) -> Vec<(WindowId, (i32, i32))> {
+        std::mem::take(&mut self.mini_map_presses)
     }
 
     /// The wheel over an enabled ZoneMapWindow (vtable `+0x150`, `FUN_14052e4a0`) is the host's to act on, as the

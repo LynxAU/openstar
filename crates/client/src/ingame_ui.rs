@@ -331,6 +331,7 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
     match request {
         ClientRequest::LogoutRequest(m) => net.send(&m),
         ClientRequest::LogoutConfirm(m) => net.send(&m),
+        ClientRequest::MapPing(m) => net.send(&m),
         ClientRequest::Resurrect(m) => net.send(&m),
         ClientRequest::ItemMove(m) => net.send(&m),
         ClientRequest::ItemSplit(m) => net.send(&m),

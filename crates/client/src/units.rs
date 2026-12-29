@@ -115,6 +115,10 @@ const MAP_ZONE_HEX: &str = "ClientData://DB/MapZoneHex.tbl";
 const MAP_ZONE_WORLD_JOIN: &str = "ClientData://DB/MapZoneWorldJoin.tbl";
 const MAP_ZONE_POI: &str = "ClientData://DB/MapZonePOI.tbl";
 const MAP_ZONE_SPRITE: &str = "ClientData://DB/MapZoneSprite.tbl";
+const MAP_ZONE_HEX_GROUP: &str = "ClientData://DB/MapZoneHexGroup.tbl";
+const MAP_ZONE_HEX_GROUP_ENTRY: &str = "ClientData://DB/MapZoneHexGroupEntry.tbl";
+const TRACKING_SLOT: &str = "ClientData://DB/TrackingSlot.tbl";
+const GENERIC_MAP_NODE: &str = "ClientData://DB/GenericMapNode.tbl";
 const ITEM2: &str = "ClientData://DB/Item2.tbl";
 const ITEM_DISPLAY_SOURCE: &str = "ClientData://DB/ItemDisplaySourceEntry.tbl";
 const TRADESKILL_SCHEMATIC2: &str = "ClientData://DB/TradeskillSchematic2.tbl";
@@ -328,6 +332,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut account_items = openstar_lua::AccountItemTables::default();
     let mut key_bindings = openstar_lua::keybinding::KeyBindings::default();
     let mut map_zones = openstar_lua::map_zone::MapZones::default();
+    let mut map_overlays = openstar_lua::map_overlay::MapOverlayTables::default();
     let mut path_data = openstar_lua::path_episode::PathData::default();
     let mut pet_flairs = openstar_lua::PetFlairs::default();
     let mut bug_categories = Vec::new();
@@ -408,6 +413,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 account_items = account_item_tables(fs, &text);
                 key_bindings = input_map(fs, &text);
                 map_zones = map_zone_tables(fs, &text);
+                map_overlays = map_overlay_tables(fs, &text);
                 path_data = path_tables(fs, &text, &dialog.vo);
                 pet_flairs = pet_flair_rows(fs, &text);
                 bug_categories = bug_category_tables(fs, &text);
@@ -645,6 +651,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_level_ability_points(fs.map(level_ability_points).unwrap_or_default())
             .with_key_bindings(key_bindings)
             .with_map_zones(map_zones)
+            .with_map_overlays(map_overlays)
             .with_path_levels(fs.map(path_levels).unwrap_or_default())
             .with_scanbot_profiles(fs.map(scanbot_profiles).unwrap_or_default())
             .with_path_rewards(fs.map(path_rewards).unwrap_or_default())
@@ -765,6 +772,57 @@ fn loot_tables(fs: &FileSystem, formulas: &Formulas) -> Option<openstar_lua::ope
 /// Run one stage of [`load`]'s builder chain in a frame of its own.
 fn stage(units: Units, f: impl FnOnce(Units) -> Units) -> Units {
     f(units)
+}
+
+/// `TrackingSlot.tbl`, `MapZoneHexGroup.tbl` with its hexes and `GenericMapNode.tbl` (`openstar_lua::map_overlay`).
+fn map_overlay_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::map_overlay::MapOverlayTables {
+    use openstar_lua::map_overlay::{GenericMapNodeRow, HexGroupRow, MapOverlayTables, TrackingSlotRow};
+    let mut out = MapOverlayTables::default();
+    if let Some(t) = table(fs, TRACKING_SLOT) {
+        if let Some([id, label, icon]) = columns(&t, TRACKING_SLOT, ["ID", "localizedTextIdLabel", "iconPath"]) {
+            let row = |r| (t.u32(r, id), TrackingSlotRow { label: text(t.u32(r, label)), icon: t.str(r, icon) });
+            out.tracking_slots = (0..t.row_count).map(row).collect();
+        }
+    }
+    if let Some(t) = table(fs, MAP_ZONE_HEX_GROUP) {
+        if let Some([id, zone]) = columns(&t, MAP_ZONE_HEX_GROUP, ["ID", "mapZoneId"]) {
+            let row = |r| (t.u32(r, id), HexGroupRow { map_zone: t.u32(r, zone), hexes: Vec::new() });
+            out.hex_groups = (0..t.row_count).map(row).collect();
+        }
+    }
+    if let Some(t) = table(fs, MAP_ZONE_HEX_GROUP_ENTRY) {
+        let cols = ["mapZoneHexGroupId", "hexX", "hexY"];
+        if let Some([group, x, y]) = columns(&t, MAP_ZONE_HEX_GROUP_ENTRY, cols) {
+            for r in 0..t.row_count {
+                if let Some(g) = out.hex_groups.get_mut(&t.u32(r, group)) {
+                    g.hexes.push((t.u32(r, x) as i32, t.u32(r, y) as i32));
+                }
+            }
+        }
+    }
+    if let Some(t) = table(fs, GENERIC_MAP_NODE) {
+        let cols = [
+            "ID",
+            "genericMapId",
+            "worldLocation2Id",
+            "localizedTextIdName",
+            "localizedTextIdDescription",
+            "spritePath",
+            "genericMapNodeTypeEnum",
+        ];
+        if let Some([id, map, location, name, description, sprite, kind]) = columns(&t, GENERIC_MAP_NODE, cols) {
+            let row = |r| GenericMapNodeRow {
+                map: t.u32(r, map),
+                location: t.u32(r, location),
+                name: text(t.u32(r, name)),
+                description: text(t.u32(r, description)),
+                sprite: t.str(r, sprite),
+                kind: t.u32(r, kind),
+            };
+            out.generic_nodes = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+        }
+    }
+    out
 }
 
 /// `MapZone.tbl` with its worlds (`MapZoneWorldJoin.tbl`) and hexes (`MapZoneHex.tbl`), the continents' `flags`

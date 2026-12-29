@@ -74,6 +74,12 @@ pub enum EventArg {
     PetCustomization(u32, u32),
     /// A `Game.PetFlair` (`PetFlair.tbl` id).
     PetFlair(u32),
+    /// A `Game.HexGroups`.
+    HexGroup(crate::map_overlay::LuaHexGroup),
+    /// A `Game.GenericMapNode` (`GenericMapNode.tbl` id).
+    GenericMapNode(u32),
+    /// A `Vector3`.
+    Vector3([f32; 3]),
     /// A `Game.PathMission` (`PathMission.tbl` id).
     PathMission(u32),
     /// A `Game.PathEpisode` (`PathEpisode.tbl` id).
@@ -144,6 +150,11 @@ impl EventArg {
                 Value::UserData(lua.create_userdata(crate::collectibles::LuaPetCustomization { pet_type, pet_id })?)
             }
             EventArg::PetFlair(id) => Value::UserData(lua.create_userdata(crate::collectibles::LuaPetFlair(id))?),
+            EventArg::HexGroup(g) => Value::UserData(lua.create_userdata(g)?),
+            EventArg::GenericMapNode(id) => {
+                Value::UserData(lua.create_userdata(crate::map_overlay::LuaGenericMapNode(id))?)
+            }
+            EventArg::Vector3(at) => crate::vector::new_vector3(lua, at)?,
             EventArg::PathMission(id) => Value::UserData(lua.create_userdata(crate::path_episode::LuaPathMission(id))?),
             EventArg::PathEpisode(id) => Value::UserData(lua.create_userdata(crate::path_episode::LuaPathEpisode(id))?),
             EventArg::SoldierEvent(id) => {

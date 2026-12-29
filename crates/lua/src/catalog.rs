@@ -98,7 +98,9 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.Episode": crate::quest_log::LuaEpisode,
         "Game.GalacticArchiveArticle": crate::galactic_archive::LuaArchiveArticle,
         "Game.GalacticArchiveEntry": crate::galactic_archive::LuaArchiveEntry,
+        "Game.GenericMapNode": crate::map_overlay::LuaGenericMapNode,
         "Game.Guild": crate::guild::LuaGuild,
+        "Game.HexGroups": crate::map_overlay::LuaHexGroup,
         "Game.IncidentReport": crate::incident_report::LuaIncidentReport,
         "Game.ItemData": crate::item::LuaItem,
         "Game.LiveEvent": crate::live_event::LuaLiveEvent,
@@ -321,8 +323,10 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "LiveEvent" => Some(|ud: &AnyUserData| ud.is::<crate::live_event::LuaLiveEvent>()),
         "PublicEventObjective" => Some(|ud: &AnyUserData| ud.is::<crate::public_event::LuaPublicEventObjective>()),
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
+        "GenericMapNode" => Some(|ud: &AnyUserData| ud.is::<crate::map_overlay::LuaGenericMapNode>()),
+        "HexGroups" => Some(|ud: &AnyUserData| ud.is::<crate::map_overlay::LuaHexGroup>()),
         "Achievement" | "ApolloCursor" | "Contract"
-        | "GenericMapNode" | "HexGroups" | "HousingPlot" | "ICComm"
+        | "HousingPlot" | "ICComm"
         | "ItemAuction" | "Residence"
         | "ScientistScanBotProfile" | "SoldierImprovement" => None,
         _ => return None,

@@ -1176,6 +1176,7 @@ pub fn dispatch(lua: &Lua) -> mlua::Result<usize> {
         crate::action_bar::run_mouse_signals(lua)?;
         run_zone_map_wheels(lua)?;
         run_zone_map_presses(lua)?;
+        crate::mini_map::run_presses(lua)?;
         calls += ability_actions(lua)?;
         calls += drag_update(lua)?;
         calls += tooltip_update(lua)?;
