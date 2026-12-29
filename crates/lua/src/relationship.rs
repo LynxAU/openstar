@@ -12,9 +12,10 @@
 //! - `nPartyIndex`: the primary group member's position (`FUN_140605380`, in `GroupLib.GetGroupMember`'s order)
 //!   plus 1, when there is a primary group and a member with the name.
 //!
-//! **PROVISIONAL:** `tSuggested` (the suggested friends at `world + 0x6aa8`, `FUN_1405dbaa0`) is never set: the
-//! suggested list is not kept ([`crate::friendship`]). The character friends' and neighbors' names are not resolved
-//! yet (both stay ""), so `tFriend` and `tNeighbor` only match an empty name.
+//! - `tSuggested`: the first suggested friend (`world + 0x6aa8`) with the name, `FUN_1405dbaa0`'s table
+//!   ([`crate::friend_suggestion`]).
+//!
+//! **PROVISIONAL:** the neighbors' names are not resolved yet (they stay ""), so `tNeighbor` only matches an empty name.
 
 use mlua::{Lua, Table, Value};
 
@@ -47,6 +48,10 @@ fn search(lua: &Lua, u: &Units, name: &str) -> mlua::Result<Table> {
     let friend = u.friendships.borrow().friends.iter().find(|f| fold(&f.name) == name).map(Friend::fields);
     if let Some(fields) = friend {
         out.set("tFriend", crate::ui_event::EventArg::Table(fields).into_value(lua)?)?;
+    }
+    let suggested = u.friendships.borrow().suggested.iter().find(|s| fold(&s.name) == name).map(|s| s.fields());
+    if let Some(fields) = suggested {
+        out.set("tSuggested", crate::ui_event::EventArg::Table(fields).into_value(lua)?)?;
     }
     let neighbor = u.housing_neighbors.borrow().list.iter().find(|n| fold(&n.name) == name).cloned();
     if let Some(n) = neighbor {

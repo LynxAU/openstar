@@ -371,8 +371,11 @@ impl Units {
     pub(crate) fn group_left(&self, m: &GroupLeft) {
         let left = {
             let mut groups = self.groups.borrow_mut();
-            if groups.primary.as_ref().is_some_and(|g| g.id == m.group_id) {
+            if let Some(g) = groups.primary.take_if(|g| g.id == m.group_id) {
                 groups.primary = groups.secondary.take();
+                let me = groups.me;
+                drop(groups);
+                g.members.iter().filter(|x| Some(x.identity) != me).for_each(|x| self.suggest_member(x));
                 true
             } else {
                 if groups.secondary.as_ref().is_some_and(|g| g.id == m.group_id) {
@@ -419,13 +422,30 @@ impl Units {
             match g.find(identity(&m.member)) {
                 Ok(i) => {
                     let gone = g.members.remove(i);
-                    primary.then_some(gone.name)
+                    primary.then_some(gone)
                 }
                 Err(_) => None,
             }
         };
-        if let Some(name) = removed {
-            self.fire("Group_Remove", vec![EventArg::Str(name), EventArg::Int(m.reason.into())]);
+        if let Some(gone) = removed {
+            self.suggest_member(&gone);
+            self.fire("Group_Remove", vec![EventArg::Str(gone.name), EventArg::Int(m.reason.into())]);
+        }
+    }
+
+    /// Suggests a member the player is no longer grouped with as a friend, if it is of the player's realm
+    /// ([`crate::friend_suggestion`]).
+    fn suggest_member(&self, m: &Member) {
+        let (realm_id, character_id) = m.identity;
+        if self.player_character().is_some_and(|(realm, _)| realm == realm_id) {
+            self.suggest_friend(crate::friend_suggestion::Suggestion {
+                character: ItemCharacterIdentity { realm_id, character_id },
+                name: m.name.clone(),
+                class_id: m.class_id,
+                path_id: m.path,
+                level: m.level,
+                ..Default::default()
+            });
         }
     }
 

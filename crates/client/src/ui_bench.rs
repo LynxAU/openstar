@@ -254,7 +254,24 @@ mod tests {
             PlayedTimeResponse { creation_filetime: 1 << 57, session_seconds: 1, total_seconds: 2, level_seconds: 3 }.into(),
             WhoResponse { results: vec![player], result: 0 }.into(),
         ];
-        for m in messages {
+        // A group with someone of the player's realm, which the player leaves: a suggested friend.
+        b.game.units.update(OFFLINE_PLAYER, |u| u.character = Some((1, 1)));
+        let me = CharacterIdentity { realm_id: 1, character_id: 1 };
+        let member = |character_id, name: &str| GroupMember {
+            identity: CharacterIdentity { character_id, ..me.clone() },
+            info: GroupMemberInfo { name: name.into(), class_id: 1, level: 9, ..Default::default() },
+            ..Default::default()
+        };
+        let members = vec![member(1, "Offline Player"), member(5, "Cy Dee")];
+        let group = GroupInfo { group_id: 7, flags: 1, max_size: 5, members, leader: me.clone(), ..Default::default() };
+        let parted = [
+            GroupJoined { self_identity: me, group }.into(),
+            GroupLeft { group_id: 7, reason: 3 }.into(),
+        ];
+        // The friends list's tab of them, while they come in.
+        let tab = b.lua.debug_eval("Apollo.GetAddon('FriendsList'):DrawList(4) return 'drawn'");
+        assert_eq!(tab, r#"String("drawn")"#);
+        for m in messages.into_iter().chain(parted) {
             assert!(b.game.units.apply(&m), "{m:?}");
             b.frames(3);
             let new: Vec<String> = errors(&b).into_iter().filter(|e| !before.contains(e)).collect();
@@ -267,8 +284,12 @@ mod tests {
         let shown = b.lua.debug_eval(
             "local hazards, who = Apollo.GetAddon('Hazards'), Apollo.GetAddon('Who') \
              return tostring(hazards.tHazardWnds[1] == nil and hazards.tHazardWnds[2] ~= nil) .. ' ' .. \
-                 #who.tSearchResultsPlayers .. ' ' .. require('FriendshipLib').GetList()[1].strCharacterName",
+                 #who.tSearchResultsPlayers .. ' ' .. require('FriendshipLib').GetList()[1].strCharacterName .. ' ' .. \
+                 Apollo.GetAddon('FriendsList').tWndRefs.wndListContainer:GetChildren()[1]:FindChild('Name'):GetText()",
         );
-        assert_eq!(shown, r#"String("true 1 Ana Bee")"#);
+        assert_eq!(shown, r#"String("true 1 Ana Bee Cy Dee")"#);
+        // The unit that spoke keeps its nameplate: no bubble is drawn in its place.
+        let plate = b.lua.debug_eval("return Apollo.GetAddon('Nameplates').arUnit2Nameplate[1000].bSpeechBubble");
+        assert!(matches!(plate.as_str(), "Nil" | "Boolean(false)"), "{plate}");
     }
 }

@@ -902,3 +902,88 @@ mod setters {
         assert_eq!(results(&rt), r#"MultiValue([String("nil:0;nil:0")])"#);
     }
 }
+
+/// The suggested friends: the group's members the player parts with.
+mod suggested {
+    use openstar_lua::openstar_wire::{
+        CharacterIdentity, GroupInfo, GroupJoined, GroupLeft, GroupMember, GroupMemberInfo, GroupMemberRemoved,
+    };
+    use openstar_lua::{ClientRequest, UnitState};
+
+    use super::*;
+
+    fn member(realm_id: u16, character_id: u64, name: &str) -> GroupMember {
+        let info = GroupMemberInfo { name: name.into(), class_id: 3, path: 2, level: 14, ..Default::default() };
+        GroupMember { identity: CharacterIdentity { realm_id, character_id }, info, ..Default::default() }
+    }
+
+    /// The player (1) grouped with Bob (2), Cy (3) and Di of another realm (4).
+    fn grouped() -> (LuaRuntime, Rc<Units>) {
+        let (rt, units) = runtime();
+        units.insert(9, UnitState { kind: 20, character: Some((1, 1)), ..Default::default() });
+        units.set_player(Some(9));
+        join(&units);
+        (rt, units)
+    }
+
+    fn join(units: &Units) {
+        let members = vec![member(1, 1, "Me"), member(1, 2, "Bob"), member(1, 3, "Cy"), member(2, 4, "Di")];
+        let leader = CharacterIdentity { realm_id: 1, character_id: 2 };
+        let group = GroupInfo { group_id: 7, flags: 1, max_size: 5, members, leader, ..Default::default() };
+        let me = CharacterIdentity { realm_id: 1, character_id: 1 };
+        assert!(units.apply(&AnyMessage::GroupJoined(GroupJoined { self_identity: me, group })));
+        events(units);
+    }
+
+    fn events(units: &Units) -> Vec<String> {
+        units.drain_ui_events().iter().map(|e| format!("{} {:?}", e.name, e.args)).collect()
+    }
+
+    const NAMES: &str =
+        "local s = {} for i, t in ipairs(FriendshipLib.GetSuggestedList()) do s[i] = t.nId .. t.strCharacterName end return table.concat(s, ' ')";
+
+    #[test]
+    fn those_who_leave_the_players_group_are_suggested() {
+        let (rt, units) = grouped();
+        let who = CharacterIdentity { realm_id: 1, character_id: 3 };
+        units.apply(&AnyMessage::GroupMemberRemoved(GroupMemberRemoved { group_id: 7, member: who, ..Default::default() }));
+        let fired = events(&units);
+        assert!(fired[0].starts_with("FriendshipSuggestedAdd [Int(1)]") && fired[1].starts_with("Group_Remove"), "{fired:?}");
+        units.apply(&AnyMessage::GroupLeft(GroupLeft { group_id: 7, reason: 0 }));
+        // Not the player, nor one of another realm; Cy was gone already.
+        let fired = events(&units);
+        assert_eq!(fired.len(), 2, "{fired:?}");
+        assert!(fired[0].starts_with("FriendshipSuggestedAdd [Int(2)]") && fired[1].starts_with("Group_Left"), "{fired:?}");
+        assert_eq!(eval(&rt, NAMES), r#"MultiValue([String("1Cy 2Bob")])"#);
+        assert_eq!(
+            eval(&rt, "local t = FriendshipLib.GetSuggestedById(2) return t.nClassId, t.nPathId, t.nLevel, FriendshipLib.GetSuggestedById(5)"),
+            "MultiValue([Integer(3), Integer(2), Integer(14), Nil])"
+        );
+        // Again: they are told of as changed.
+        join(&units);
+        units.apply(&AnyMessage::GroupLeft(GroupLeft { group_id: 7, reason: 0 }));
+        let fired = events(&units);
+        assert_eq!(fired.iter().filter(|e| e.starts_with("FriendshipSuggestedUpdate")).count(), 2, "{fired:?}");
+    }
+
+    #[test]
+    fn a_suggestion_ends_when_it_is_taken() {
+        let (rt, units) = grouped();
+        units.apply(&AnyMessage::GroupLeft(GroupLeft { group_id: 7, reason: 0 }));
+        assert_eq!(eval(&rt, NAMES), r#"MultiValue([String("1Bob 2Cy")])"#);
+        units.drain_requests();
+        rt.eval("t", "FriendshipLib.AddBySuggested(0, 1, 'hi')").unwrap();
+        let sent = units.drain_requests();
+        assert!(matches!(&sent[..], [ClientRequest::FriendshipAddByIdentity(m)] if m.target.character_id == 2), "{sent:?}");
+        events(&units);
+        units.apply(&AnyMessage::FriendshipAdded(FriendshipAdded { entry: entry(5, 2, 0, "hi") }));
+        let fired = events(&units);
+        assert!(fired[0].starts_with("FriendshipAdd ") && fired[1].starts_with("FriendshipSuggestedRemove [Int(1)]"), "{fired:?}");
+        // A friend is not suggested, and a stranger is no longer once ignored.
+        join(&units);
+        units.apply(&AnyMessage::GroupLeft(GroupLeft { group_id: 7, reason: 0 }));
+        assert_eq!(eval(&rt, NAMES), r#"MultiValue([String("2Cy")])"#);
+        units.apply(&AnyMessage::FriendshipAdded(FriendshipAdded { entry: entry(6, 3, 1, "") }));
+        assert_eq!(eval(&rt, NAMES), r#"MultiValue([String("")])"#);
+    }
+}

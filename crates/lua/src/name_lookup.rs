@@ -11,9 +11,9 @@
 //! What is asked for while the world loads is sent once the player is in it (`FUN_1403f8940`, after 0x00F2; here with
 //! 0x0061). The names the loot rolls keep (`world + 0x67e8`) are in [`crate::loot`].
 //!
-//! **PROVISIONAL**: neither `FUN_1403f8660` nor `FUN_1403f87b0` is read: the lookup's kind is 1 for an ignored character, 2
-//! for a friend and 3 for a rival, as the codec's source has it; a realm's name is kept once it is known, and a realm is not
-//! asked for again while an answer is out.
+//! A character's lookup has a kind, 2 for a friend (and rival), 3 for a rival and 1 for any other entry (`FUN_1405dfe00`,
+//! `FUN_1405e0080`), and is not sent again while one of the same kind is out; an answer is for all kinds. A realm's name is kept
+//! once it is known and tells whoever asks at once; realm 0 has none, and a realm is not asked for again while an answer is out.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,8 +28,8 @@ const REALM_UNIT_KINDS: [u32; 2] = [0x14, 0x17];
 /// What was asked for.
 #[derive(Debug, Default)]
 pub(crate) struct NameLookups {
-    /// The characters an answer is out for.
-    characters: BTreeSet<(u16, u64)>,
+    /// The characters an answer is out for, with the lookup's kind.
+    characters: BTreeSet<((u16, u64), u8)>,
     /// The names of the realms.
     realms: BTreeMap<u16, String>,
     /// The realms an answer is out for, with the units whose script waits for it.
@@ -56,7 +56,7 @@ impl Units {
 
     /// `FUN_1403f8660`: asks what character `who` is, as `kind` (module docs).
     pub(crate) fn request_character_info(&self, who: &ItemCharacterIdentity, kind: u8) {
-        if self.name_lookups.borrow_mut().characters.insert((who.realm_id, who.character_id)) {
+        if self.name_lookups.borrow_mut().characters.insert(((who.realm_id, who.character_id), kind)) {
             let character = ChatCharacterIdentity { realm_id: who.realm_id, character_id: who.character_id };
             self.send_lookup(ClientRequest::CharacterInfo(CharacterInfoRequest { kind, character }));
         }
@@ -111,7 +111,7 @@ impl Units {
         match msg {
             AnyMessage::CharacterInfoReply(m) => {
                 let who = (m.character.realm_id, m.character.character_id);
-                self.name_lookups.borrow_mut().characters.remove(&who);
+                self.name_lookups.borrow_mut().characters.retain(|(c, _)| *c != who);
                 self.friend_info(who, m);
                 false
             }

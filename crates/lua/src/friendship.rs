@@ -25,7 +25,8 @@
 //! - 0x03B5 FriendshipAdded (`FUN_1405dfe00`): adds the entry unless its uuid is known, fires `FriendshipAdd(nId)`.
 //! - 0x03C3 FriendshipRemoved (`FUN_1405e04b0`): fires `FriendshipRemove(nId)`, drops the entry, fires
 //!   `FriendshipPostRemove()`.
-//! - 0x03CB FriendshipTypeUpdated (`FUN_1405e0080`): sets the type, fires `FriendshipUpdate(nId)`.
+//! - 0x03CB FriendshipTypeUpdated (`FUN_1405e0080`): sets the type, fires `FriendshipUpdate(nId)` and asks for the character
+//!   again.
 //! - 0x03CA FriendshipOnlineStatusUpdate (`FUN_1405e01d0`): by character identity; clears the last-online time for
 //!   0.0, else sets it that many days back, marks `FriendshipUpdateOnline` pending (`+0xfc`) and asks for the character
 //!   again; the event fires after `FriendshipUpdate` when the answer comes (`FUN_1405e2a30`).
@@ -38,8 +39,8 @@
 //! lookup (`FUN_1403f87b0`, callback `FUN_1405e2c10`; both in `crate::name_lookup`). Until the answers arrive
 //! [`Friend::info`] and [`Friend::realm_name`] are unset and the tables leave those keys out or show the defaults
 //! `FUN_1405da9f0` writes. An answer that found nobody names the character with text 0x6c and leaves the rest unset.
-//! **PROVISIONAL**: that text's id, and that a realm's name tells the UI of the entry with `FriendshipUpdate` (an account
-//! friend's character: `FriendshipAccountDataUpdate`).
+//! A realm's name tells the UI of the entry with `FriendshipUpdate`, an account friend's character with
+//! `FriendshipAccountDataUpdate`; one the client has already says nothing. **PROVISIONAL**: that text's id.
 //!
 //! **PROVISIONAL:** `fLastOnline` and `fDaysUntilExpired` are the day counts as received; the client keeps a
 //! timestamp (`FUN_1401e82f0`) and counts from it at each call (`FUN_1401e83a0`), which is not done here.
@@ -136,10 +137,7 @@
 //!
 //! `PrepareInfractionReportInvite` (`FUN_14070f5d0`) builds a report from an invite (`incident_report`).
 //!
-//! Not yet: the suggested friends (`world + 0x6aa8`). `FUN_1405e2530(mgr, character, name, .., class, path, level)` adds or
-//! updates one (`FriendshipSuggestedAdd` / `FriendshipSuggestedUpdate(nId)`) and past `GameFormula` 0x345's `dataint0` of them
-//! (50) drops the oldest (`FriendshipSuggestedRemove(nId)`, as `FUN_1405e28c0` does for one that became a friend), but what
-//! calls it is not known, so `GetSuggestedList` is empty and `GetSuggestedById` finds nothing.
+//! The suggested friends (`world + 0x6aa8`) are in [`crate::friend_suggestion`].
 
 use mlua::{Lua, LuaString, Table, Value};
 use openstar_wire::{
@@ -546,6 +544,8 @@ pub struct Friendships {
     pub accounts: Vec<AccountFriend>,
     /// `+0x280`, newest first.
     pub account_invites: Vec<AccountInvite>,
+    /// `+0x270`, oldest first.
+    pub suggested: Vec<crate::friend_suggestion::Suggestion>,
     /// `+0x288`: the last id given out.
     pub last_id: u32,
     /// `+0x28c`: 0x03BE has arrived.
@@ -583,7 +583,7 @@ pub struct PersonalStatus {
 }
 
 impl Friendships {
-    fn next_id(&mut self) -> u32 {
+    pub(crate) fn next_id(&mut self) -> u32 {
         self.last_id += 1;
         self.last_id
     }
@@ -670,6 +670,7 @@ impl Units {
                 if let Some(id) = f.add(&m.entry) {
                     ask.push((m.entry.character.clone(), u32::from(m.entry.friendship_type)));
                     self.fire("FriendshipAdd", vec![EventArg::Int(id.into())]);
+                    self.unsuggest(&mut f, &m.entry.character);
                 }
             }
             AnyMessage::FriendshipRemoved(m) => {
@@ -683,6 +684,11 @@ impl Units {
                 if let Some(e) = f.friends.iter_mut().find(|e| e.uuid == m.friendship_uuid) {
                     e.kind = u32::from(m.friendship_type);
                     self.fire("FriendshipUpdate", vec![EventArg::Int(e.id.into())]);
+                    let (who, kind) = (e.character.clone(), e.kind);
+                    ask.push((who.clone(), kind));
+                    if crate::friend_suggestion::ends_suggestion(kind) {
+                        self.unsuggest(&mut f, &who);
+                    }
                 }
             }
             AnyMessage::FriendshipOnlineStatusUpdate(m) => {
@@ -915,7 +921,8 @@ impl Units {
         Some(first.unwrap_or_else(|| (name.to_string(), String::new())))
     }
 
-    /// `FUN_1405e21b0`: whether a character of that name and realm is an account friend's.
+    /// `FUN_1405e21b0`: whether a character of that name and realm is an account friend's, compared without case
+    /// (`FUN_14018e2c0`); one whose realm has no name yet is not.
     pub(crate) fn account_character(&self, name: &str, realm: &str) -> bool {
         let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
         let f = self.friendships.borrow();
@@ -930,9 +937,9 @@ impl Units {
     /// Asks for an entry's character and, when it has none, its realm's name.
     fn look_up_friend(&self, who: &ItemCharacterIdentity, kind: u32) {
         let lookup = match kind {
-            TYPE_IGNORE => LOOKUP_IGNORE,
+            TYPE_FRIEND | TYPE_FRIEND_RIVAL => LOOKUP_FRIEND,
             TYPE_RIVAL => LOOKUP_RIVAL,
-            _ => LOOKUP_FRIEND,
+            _ => LOOKUP_IGNORE,
         };
         self.request_character_info(who, lookup);
         if let Some(name) = self.realm_name(who.realm_id) {
@@ -1427,10 +1434,25 @@ impl ApiModule for FriendshipLib {
             "IsLocked",
             lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.character_flags() & 0x02 != 0)))?,
         )?;
-        // FUN_14070f180 walks the suggested friends (world + 0x6aa8). Nothing fills that list, so it is empty.
-        t.set("GetSuggestedList", lua.create_function(|lua, ()| lua.create_table())?)?;
-        // FUN_14070f370: the suggested friend with that nId (FUN_1405e29a0), none since the list is empty.
-        t.set("GetSuggestedById", lua.create_function(|_, _id: Value| Ok(Value::Nil))?)?;
+        // FUN_14070f180: the suggested friends (world + 0x6aa8), oldest first.
+        t.set(
+            "GetSuggestedList",
+            lua.create_function(|lua, ()| {
+                let rows = units(lua)
+                    .map(|u| u.friendships.borrow().suggested.iter().map(crate::friend_suggestion::Suggestion::fields).collect())
+                    .unwrap_or_default();
+                sequence(lua, rows)
+            })?,
+        )?;
+        // FUN_14070f370: the suggested friend with that nId (FUN_1405e29a0), nil when there is none.
+        t.set(
+            "GetSuggestedById",
+            lua.create_function(|lua, v: Value| {
+                let Some(u) = units(lua) else { return Ok(Value::Nil) };
+                let row = u.friendships.borrow().suggestion(id_arg(&v)).map(|s| s.fields());
+                row.map_or(Ok(Value::Nil), |r| EventArg::Table(r).into_value(lua))
+            })?,
+        )?;
         // FUN_14070e880: the account friends (world + 0x6ab0), newest first.
         t.set(
             "GetAccountList",
@@ -1725,15 +1747,17 @@ impl ApiModule for FriendshipLib {
             })?,
         )?;
         // FUN_14070d5c0: `AddBySuggested(eType, nId[, strNote])` looks the suggested friend up (FUN_1405e29a0) and
-        // sends FUN_1405de590 with it. No message fills the suggested list (module docs), so every nId is unknown
-        // and fires `FriendshipResult(nil, 0)`.
+        // sends FUN_1405de590 with it; an unknown nId fires `FriendshipResult(nil, 0)`.
         t.set(
             "AddBySuggested",
-            lua.create_function(|lua, (kind, v): (Value, Value)| {
-                check_integer(lua, &kind, 1)?;
-                check_integer(lua, &v, 2)?;
-                if let Some(u) = units(lua) {
-                    friendship_result(&u, RESULT_NOT_FOUND);
+            lua.create_function(|lua, (kind, v, note): (Value, Value, Value)| {
+                let kind = check_integer(lua, &kind, 1)?;
+                let id = check_integer(lua, &v, 2)?;
+                let Some(u) = units(lua) else { return Ok(()) };
+                let who = u.friendships.borrow().suggestion(id).map(|s| s.character.clone());
+                match who {
+                    Some(who) => add_by_identity(lua, &u, who, kind, &string_or(lua, note, "")),
+                    None => friendship_result(&u, RESULT_NOT_FOUND),
                 }
                 Ok(())
             })?,
