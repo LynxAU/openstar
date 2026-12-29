@@ -117,8 +117,8 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `dye`: `GameLib.GetKnownDyes` over the type-1 generic unlocks, `GetUnknownDyes` (empty: no store link resolves) and `GetDyeCost`.
 - `entitlement`: The account's and the character's entitlements from 0x0968 / 0x0973 / 0x0918 and `AccountItemLib.GetEntitlementCount`.
 - `friendship`: The character friends, ignores, rivals and friend invites from 0x03BE / 0x03B5 / 0x03C3 / 0x03CB / 0x03CA / 0x03BA / 0x03BB, `FriendshipLib.GetList` / `GetById` / `GetInviteList` / `GetInviteById` / `IsLoaded` / `IsLocked`, the account friends and invites from 0x03A3 / 0x03B0 / 0x039F / 0x03A0 with `GetAccountById` / `GetAccountInviteById`, the `AddByName` / `Remove` / `RespondToInvite` requests, and the note, type, lock, account-invite, display-name, private-note and residence setters. Who the entries are comes from `name_lookup`; 0x03C0 / 0x03C4 / 0x03C6 / 0x03C9 and the updates of one account friend (0x0399 to 0x03B2) fire their events.
-- `friend_suggestion`: The suggested friends (`world + 0x6aa8`) from the group's members the player parts with, `FriendshipSuggestedAdd` / `Update` / `Remove`.
-- `name_lookup`: Who a character is (0x0597 / 0x0599) and what a realm is called (0x059C / 0x059D), for the friend lists and `PlayerRealmName`; what is asked for while the world loads waits for 0x0061.
+- `friend_suggestion`: The suggested friends (`world + 0x6aa8`) from the group's members the player parts with and the other side of a finished trade, `FriendshipSuggestedAdd` / `Update` / `Remove`.
+- `name_lookup`: Who a character is (0x0597 / 0x0598 / 0x0599), with the names the server gave, and what a realm is called (0x059C / 0x059D), for the friend lists, the guild logs, the mails, the PvP kill feed and `PlayerRealmName`; what is asked for while the world loads waits for 0x0061.
 - `galactic_archive`: The Galactic Archive's articles from 0x0104 / 0x0102, `GalacticArchiveArticle.GetArticles` and the article and entry objects with their links, looks and progress (`ArchiveEntryUnlockRule.tbl`).
 - `game_command`: The game commands of `GameLib.GetGameCommand`.
 - `game_exit`: The exit manager's logout countdown from 0x0092 and its end, `GameLib.GetGameExitInfo`, and `Camp`, `CancelExit`, `ConfirmCamp`, `ExitGame` and `ExitNow` with 0x00BF / 0x00C0.
@@ -205,7 +205,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `tooltip`: The `Tooltip` library's placeholder form natives.
 - `tradeskill`: The static tradeskill database, the professions from 0x0856..0x0861, the current craft from 0x0854 / 0x0853 and the supply satchel from 0x025E / 0x0199.
 - `trading`: `PathMission` and `P2PTrading` over the player-to-player trade from 0x0193 / 0x018E / 0x0195 / 0x0196 / 0x0198: both sides, commit flags, items and money, and the initiate, accept, add, remove, money and commit requests.
-- `hint_arrow`: the arrow that leads to a quest's next place, the nav point, or the place of a path mission or public event, moved on each frame, `HintArrowDistanceUpdate` (`spec/rules/quests.md` §4.3).
+- `hint_arrow`: the arrow that leads to a quest's next place, the nav point, a unit, or the place of a path mission or public event, moved on each frame, `HintArrowDistanceUpdate` (`spec/rules/quests.md` §4.3).
 - `tutorial`: raising a tutorial (0x0179, `Event_ShowTutorial` and the client's own for quests and calls), `ShowTutorial`, the viewed and pending sets and `Tutorials.xml` (`spec/rules/tutorials.md`); `TutorialLayout.tbl`, `GameLib.GetTutorialLayouts`, `GameLib.GetPendingTutorials`, the tutorials of `Tutorial.tbl` / `TutorialPage.tbl` with `GameLib.GetAllTutorials` / `GetTutorial`, the tutorial visibility flags, the tutorial sound and `TutorialAnchor.tbl` with `GameLib.GetTutorialAnchorInfo`.
 - `unit_identity`: A unit's name, race, class and sex.
 - `unit_lib`: The `Unit` library and its enums.
