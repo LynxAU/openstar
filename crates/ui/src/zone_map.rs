@@ -376,7 +376,7 @@ fn frame_of(res: &UiResources, name: &str, t: f32, depth: usize) -> Option<Frame
 }
 
 /// Where `name` goes at its own size with its hotspot at `at`.
-fn hotspot_rect(res: &UiResources, name: &str, at: (f32, f32), t: f32) -> Option<Rect> {
+pub fn hotspot_rect(res: &UiResources, name: &str, at: (f32, f32), t: f32) -> Option<Rect> {
     let f = frame_of(res, name, t, 0)?;
     let (l, top) = (at.0 - f.hotspot.0, at.1 - f.hotspot.1);
     Some(Rect::new(l, top, l + f.x[5] - f.x[0], top + f.y[5] - f.y[0]))

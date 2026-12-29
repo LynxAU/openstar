@@ -53,13 +53,22 @@ client_functions:
   - FUN_1405373c0
   - FUN_140537500
   - FUN_1405375a0
+  - FUN_14052b980
+  - FUN_14052bab0
+  - FUN_14076eeb0
+  - FUN_14076f600
+  - FUN_14076f910
   - FUN_140770e90
   - FUN_140770fc0
   - FUN_1407711c0
+  - FUN_140772910
   - FUN_140772c80
   - FUN_140773080
   - FUN_140773320
   - FUN_140773a90
+  - FUN_140774a40
+  - FUN_140774bf0
+  - FUN_140775220
 tables:
   - MapZone.tbl
   - MapContinent.tbl
@@ -153,8 +162,8 @@ highlights them: what they look like is the overlay type's border and interior c
 - `GetAllNemesisRegionInfo()` (`FUN_140530210`): a list of the same tables for the loaded zone, by the same conditions; an
   empty one when none is left. The shared index has a range for each zone (its 0x30-byte record of the manager's `+0x48`,
   `+0x28..+0x2c`) in the list at the manager's `+0x70`, of `MapZoneNemesisRegion.tbl` row numbers (`FUN_140449a00` counts them,
-  `FUN_140449890` gives the n-th). **PROVISIONAL**: what puts them there (`FUN_140446360`) is not read; taken as the rows
-  whose hex group is the zone's, the only link between the two tables, in table order.
+  `FUN_140449890` gives the n-th). **PROVISIONAL**: what puts them there (`FUN_140446530`, from `FUN_140446360`) is not read;
+  taken as the rows whose hex group is the zone's, the only link between the two tables, in table order.
 - `GetLevelBandRegionInfo(idMapZone)` (`FUN_140530990`): a list of `{ id, hexGroupId }` from `+0x640`, empty for a zone
   without any. `MapZoneLevelBand.tbl` has no rows in build 16042 `[data]`, so it always is.
 - `ShowLevelBandLabels(bShow)` (`FUN_14052ecd0`): `+0x538`, for the labels of §5.
@@ -298,8 +307,16 @@ The natives, with the names the stock addons give the arguments `[addons]`:
 An object or region belongs to one map zone, the loaded one unless its user data, the unit or `nWorldZoneId` names
 another, and shows only while that zone, or its continent in the Continent mode, is on the map.
 
-`AddRegion` goes by the user data first: a `Game.Challenges`' zone is that of `FUN_14052bab0`, a `Game.PublicEvent`'s or
-`Game.PublicEventObjective`'s that of `FUN_14052b980`, a `Game.HexGroups`' its row's `mapZoneId`. For any other, quests and
+`AddRegion` goes by the user data first. For three kinds what the map shows only counts as the search's hint:
+
+- `Game.Challenges` (`FUN_14052bab0`): the search of [map-zones.md](map-zones.md) §3 in the world and at the place of its
+  `worldLocation2IdIndicator`, with its `worldZoneId`; zone 0 without that location;
+- `Game.PublicEvent` and `Game.PublicEventObjective` (`FUN_14052b980`): the search in the `worldId` and `worldZoneId` of the
+  event's `PublicEvent.tbl` row, at its `worldLocation2Id`, or at (0, 0, 0) without one; zone 0 for a `publicEventTypeEnum` of
+  0x10. **PROVISIONAL**: that an objective stands for its event;
+- `Game.HexGroups`: its row's `mapZoneId`.
+
+What goes on zone 0 shows on no map, and so does what the search finds no zone for. For any other user data, quests and
 missions among them, an `nWorldZoneId` that is not 0 asks the search of [map-zones.md](map-zones.md) §3 for the zone at the
 first hex, with the loaded zone as the hint, and without one, or when it finds none, it is the loaded zone. A type that is
 no number counts as 0; an entry of `tHexes` that is no table, or whose `x` or `y` is not a number, is left out.
@@ -334,11 +351,24 @@ wider than high such an object stops short of the side `[code]`. Openstar does t
 - `tInfo`'s keys are those of [minimap-window.md](minimap-window.md) §7 (`FUN_140770630`); what reads `tOptions`
   (`FUN_140770490`) was not seen. A missing colour is taken as
   white; no option is known for bit `0x40`.
-- A region's marker is 32 pixels square, starts visible and is not highlighted (its constructor is in `FUN_140772910`, not
-  read). `[capture]` The three Scientist missions'
-  icons are 32 pixels square at the missions' indicators, and their hexes are not lit.
 
-### 6.1 Lines `[code]`
+### 6.1 Regions `[code]`
+
+`FUN_14076f600` makes one (0xe0 bytes): visible (`+0xd8` is 1), not highlighted (`+0xdc` is 0), with the next number of
+`DAT_140c8a07c`, which the lines count on too (§6.2), and its type's two sprites. Its two markers (`FUN_14076f910`) are objects
+with the flags 0x12, a square of half the side 16 that never shows on the map's edge, in white, with the region's text.
+`[capture]` The three Scientist missions' icons are 32 pixels square at the missions' indicators, and their hexes are not
+lit.
+
+**Regions grow together.** `FUN_140772910` first offers the new hexes to each region of the zone's store. One of the same type
+and with equal user data takes them when `FUN_14076f0f0` agrees; `AddRegion` then gives that region's id. If a second region
+takes them too, its hexes go to the first and it is gone. A region of several such parts has one marker, at the indicator
+nearest to the centre of the hex half way between its bounds.
+
+**PROVISIONAL**: what `FUN_14076f0f0` wants of the hexes is not read (it gets a list `FUN_14076eff0` makes of them, so
+probably that they touch). Openstar keeps every region apart: neighbouring areas of one quest have a marker each.
+
+### 6.2 Lines `[code]`
 
 A line (0xf0 bytes) belongs to the zone loaded when it was put on, in the store's map by id at `+0x330`. No stock addon has
 any.
@@ -347,7 +377,9 @@ any.
 |--------|--------|
 | `AddLine(locFrom, locTo, fWidth, crLine, strSpriteFrom, strSpriteTo)` (`FUN_140536f30`) | puts one on and gives its table; nothing without both places. The id counts up over all maps (`DAT_140c8a07c`), a missing colour is white |
 | `RemoveLine(id)` (`FUN_1405372e0`), `RemoveAllLines()` (`FUN_140537500`) | of every zone |
-| `GetLineInfo(id)` (`FUN_1405373c0`) | its table (`FUN_140774a40`), of any zone's; nothing for an unknown id |
+| `GetLineInfo(id)` (`FUN_1405373c0`) | its table (`FUN_140774a40`): `id`, `locFrom`, `locTo`, `fWidth`, `crLine`. Of any zone's; nothing for an unknown id |
+| `GetAllLines()` (`FUN_140537910`, `FUN_140775220`) | a list of the tables of the loaded zone's lines, by id |
+| `GetLinesAt(tPoint, bFrom, bTo, bLine)` (`FUN_140537710`, `FUN_140774bf0`) | those of them the point is on |
 | `SetLineColor(id, crLine)` (`FUN_1405375a0`) | nothing without a colour |
 
 `FUN_140773a90` draws those of a zone in the order of their ids. The ends are put on the map as objects are, but not held at
@@ -356,11 +388,17 @@ width, turned by the angle from the first end to the second and moved to the fir
 upper edge, not its middle. The length is that of the way in the world, its height too, over the scale; the width is in
 pixels. Then, two depths higher, the sprites at the first and at the second end, by their hotspots, in white.
 
-**PROVISIONAL**: a line's table has the names `id`, `locFrom`, `locTo`, `fWidth` and `crLine`; `FUN_140774a40` is not read
-further, and Openstar gives the line's fields of that meaning, the places as `Vector3`. `GetLinesAt` (`FUN_140537710`, which
-leaves the work to `FUN_140774bf0`) and `GetAllLines` (`FUN_140537910`, `FUN_140775220`) are not built.
+`GetLinesAt` holds the ends at the map's edge, as objects are (`FUN_1407711c0`), unlike the paint. The point is on a line when
+it is in the rect of the sprite at the first end (`bFrom`), in that of the one at the second (`bTo`), or, with `bLine`, near
+the way between the ends `a` and `b`: `a.x <= x <= b.x`, or `b.x <= x <= a.x` and `a.y <= y <= b.y`, or `b.y <= y <= a.y`, and
+with `dx` and `dy` how far the way is off across and down, `dx² dy² / (dx² + dy²) < fWidth²`. A point exactly on the way gives
+0 / 0 and is not near it, nor is any point near a way that goes straight across or down, for which the client asks for a
+distance below 0.
 
-### 6.2 Not read
+**PROVISIONAL**: that `locFrom` and `locTo` are `Vector3`s (`FUN_1400f0170` is not read), and that the three flags are those
+arguments' truth, in this order.
+
+### 6.3 Not read
 
 Built from their names and the stock addons' calls: `RemoveObject`, `RemoveUnit`, `RemoveAllObjects`,
 `RemoveAllRegions`, the `Remove`, `Show`, `Hide`, `Highlight` and `Unhighlight` natives `...ByType` and `...ByUserData`,
@@ -422,12 +460,12 @@ interest and their labels, and the player.
 
 - The player's zone of §1.3 is taken as `GetCurrentZoneMap`'s search, and a continent holds a world when one of its zones
   is joined to it. Whether the player is inside a building is not known, so those rules are not applied.
-- Which zone an object belongs to when its user data is a quest, a mission or an event (`FUN_14052b980`,
-  `FUN_14052bab0`) is taken as the loaded zone when it holds the place, else the zone found there.
+- Which zone `AddObject` gives an object by its user data: for a public event, one of its objectives and a challenge it is
+  taken as `AddRegion`'s (§6), for a quest and a mission as the loaded zone when it holds the place, else the zone found there.
 - The byte at `+0x548` is taken as set.
 - Ghost mode is only remembered (`SetGhostWindow`, `IsShowingGhostWindow`): its alpha table `DAT_140c4a0b0` is all zero in
   the file, and what writes it is not read.
 - Any move of the player centres the map (§2.1).
 
-Not built: `GetLinesAt` and `GetAllLines`, the level bands' labels (the table has no rows to draw or check them with), and
+Not built: regions that grow together (§6.1), the level bands' labels (the table has no rows to draw or check them with), and
 dragging the map with the mouse. The hex sprites of §1.2 are only remembered.

@@ -2547,6 +2547,9 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
             .map(|r| (t.u32(r, id), t.u32(r, failure)))
             .collect();
     }
+    if let Some([world, zone]) = columns(&t, PUBLIC_EVENT, ["worldId", "worldZoneId"]) {
+        out.places = (0..t.row_count).map(|r| (t.u32(r, id), (t.u32(r, world), t.u32(r, zone)))).collect();
+    }
     if let Some([parent]) = columns(&t, PUBLIC_EVENT, ["publicEventIdParent"]) {
         out.parents =
             (0..t.row_count).filter(|&r| t.u32(r, parent) != 0).map(|r| (t.u32(r, id), t.u32(r, parent))).collect();

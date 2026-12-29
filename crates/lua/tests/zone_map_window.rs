@@ -9,6 +9,9 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::map_zone::{hex_corner, MapContinentRow, MapZonePoi, MapZoneRow, MapZones};
+use openstar_lua::challenge::{ChallengeDef, ChallengeTables, LuaChallenge};
+use openstar_lua::path_episode::{PathData, WorldLocation};
+use openstar_lua::public_event::{LuaPublicEvent, PublicEventTables};
 use openstar_lua::map_overlay::{HexGroupRow, LevelBandRow, MapOverlayTables, NemesisRegionRow};
 use openstar_lua::openstar_rules::{Factions, Formulas};
 use openstar_lua::quest_log::{QuestData, RewardFaction};
@@ -233,7 +236,7 @@ impl Drawn {
             ..Default::default()
         };
         // The continent's other end.
-        let east = MapZoneRow { id: 10, continent: 6, name: "East".into(), hex_min: (8, 0), hex_lim: (15, 7), ..Default::default() };
+        let east = MapZoneRow { id: 10, continent: 6, name: "East".into(), hex_min: (8, 0), hex_lim: (15, 7), worlds: vec![426], ..Default::default() };
         let child = |id, flags| MapZoneRow { id, continent: 6, parent: 7, flags, ..Default::default() };
         let mut zones = MapZones::new(vec![row, child(8, 2), child(9, 0), east], HashMap::from([(6, 4)]), HashMap::new());
         zones.continent_rows = vec![MapContinentRow {
@@ -259,7 +262,20 @@ impl Drawn {
         let named = RewardFaction { name: "Marauders".into(), ..Default::default() };
         let quests = QuestData { factions: HashMap::from([(30, named)]), ..Default::default() };
         let units = Units::new(Formulas::from_rows([])).with_map_zones(zones).with_map_overlays(overlays);
-        let units = Rc::new(units.with_factions(factions).with_quest_data(quests));
+        // An event and a challenge in the east, an event of the type without a zone and a challenge without a place.
+        let (x, z) = middle((9, 1));
+        let mut paths = PathData::default();
+        paths.world_locations.insert(70, WorldLocation { position: [x, 0.0, z], world: 426, ..Default::default() });
+        let events = PublicEventTables {
+            places: [(50, (426, 0)), (51, (426, 0))].into(),
+            locations: [(50, 70), (51, 70)].into(),
+            types: [(50, 1), (51, 0x10)].into(),
+            ..Default::default()
+        };
+        let challenge = |indicator| ChallengeDef { indicator, ..Default::default() };
+        let challenges = ChallengeTables { defs: [(60, challenge(70)), (61, challenge(0))].into() };
+        let units = units.with_factions(factions).with_quest_data(quests).with_path_data(paths);
+        let units = Rc::new(units.with_public_event_tables(events).with_challenge_tables(challenges));
         let (x, z) = middle((1, 1));
         units.set_player_position([x, 0.0, z]);
         units.set_player_yaw(0.5);
@@ -476,6 +492,16 @@ fn lines_join_their_places_until_they_are_removed() {
     assert!((l.from.0 - arrow.0 as f32).abs() <= 1.0 && (l.from.1 - arrow.1 as f32).abs() <= 1.0, "{l:?} {arrow:?}");
     let way = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2) + 100.0f32.powi(2)).sqrt();
     assert!((l.length - way * 200.0 / 249.4153).abs() < 0.01, "{l:?}");
+    // Under a point: by the sprite at either end, of which none is loaded here, or by the way between them.
+    let mid = (((l.from.0 + l.to.0) * 0.5) as i32, ((l.from.1 + l.to.1) * 0.5) as i32);
+    let at = |x: i32, y: i32, what: &str| eval(&d.rt, &format!("local t = M:GetLinesAt({{x = {x}, y = {y}}}, {what}) return #t, t[1] and t[1].id == A.id"));
+    assert_eq!(at(mid.0, mid.1, "false, false, true"), "MultiValue([Integer(1), Boolean(true)])");
+    assert_eq!(at(mid.0, mid.1, "true, true"), "MultiValue([Integer(0), Nil])");
+    assert_eq!(at(mid.0 + 12, mid.1, "true, true, true"), "MultiValue([Integer(0), Nil])");
+    assert_eq!(
+        eval(&d.rt, "local t = M:GetAllLines() return #t, t[1].id == A.id, t[2].id == B.id, (pcall(M.GetLinesAt, M, 1))"),
+        "MultiValue([Integer(2), Boolean(true), Boolean(true), Boolean(false)])"
+    );
     // They belong to the zone they were put on.
     d.rt.eval("t", "M:SetLineColor(A.id, {r = 0, g = 1, b = 0, a = 1}) M:SetLineColor(B.id, nil) M:RemoveLine(B.id) M:SetZone(10)").unwrap();
     assert!(d.frame().lines.is_empty());
@@ -521,12 +547,34 @@ fn a_hex_groups_region_goes_on_its_own_zone() {
     d.units.apply(&AnyMessage::ZoneMapUpdateHexGroup(m));
     d.rt.fire_unit_events();
     // The group is zone 10's, the map shows 7. Entries that name no hex are left out.
-    d.rt.eval("t", "T = M:CreateOverlayType() M:AddRegion(T, 0, {{x = 9, y = 1}, 'no', {x = '1', y = 1}}, G) \
-        M:HighlightRegionsByType(T)").unwrap();
+    let at = place((9, 1));
+    d.rt.eval("t", &format!("T = M:CreateOverlayType() M:AddRegion(T, 0, {{{{x = 9, y = 1}}, 'no', {{x = '1', y = 1}}}}, G, {at}) \
+        M:HighlightRegionsByType(T)")).unwrap();
     let lit = |d: &Drawn| d.frame().picture.unwrap().0.cells.iter().filter(|c| c[1] == 6).count();
     assert_eq!((lit(&d), d.frame().marks.len()), (0, 0));
     d.rt.eval("t", "M:SetZone(10)").unwrap();
     assert_eq!((lit(&d), d.frame().marks.len()), (1, 1));
+}
+
+#[test]
+fn an_events_and_a_challenges_region_go_where_those_are() {
+    let d = Drawn::new();
+    let g = d.rt.lua().globals();
+    for (name, event) in [("East", 50), ("Nowhere", 51)] {
+        g.set(name, LuaPublicEvent(event)).unwrap();
+    }
+    for (name, challenge) in [("Race", 60), ("Lost", 61)] {
+        g.set(name, LuaChallenge(challenge)).unwrap();
+    }
+    d.rt.eval("t", "T = M:CreateOverlayType()").unwrap();
+    // How many hexes of a region put on while the map shows zone 7 are lit on zone 10, where the hex lies.
+    let lit = |data: &str| {
+        d.rt.eval("t", &format!(
+            "M:RemoveAllRegions() M:SetZone(7) M:AddRegion(T, 0, {{{{x = 9, y = 1}}}}, {data}) M:HighlightRegionsByType(T) M:SetZone(10)"
+        )).unwrap();
+        d.frame().picture.unwrap().0.cells.iter().filter(|c| c[1] == 6).count()
+    };
+    assert_eq!(["East", "Race", "Nowhere", "Lost", "'other'"].map(lit), [1, 1, 0, 0, 0]);
 }
 
 #[test]
@@ -743,6 +791,11 @@ fn regions_mark_their_place_and_light_their_hexes() {
     assert_eq!(marks(&d)[0].1, "New");
     d.rt.eval("t", "M:RemoveRegionByUserData(T, 'q')").unwrap();
     assert!(marks(&d).is_empty());
+    // A marker past the map's edge does not show, whatever is there of its hexes.
+    let (x, z) = middle((2, 1));
+    d.rt.eval("t", &format!("M:AddRegion(T, 0, {{{{x = 1, y = 0}}}}, 'far', {{x = {x}, y = 0, z = {}}}) M:HighlightRegionsByType(T)", z - 9000.0)).unwrap();
+    assert!(marks(&d).is_empty());
+    assert_eq!(over(&d).iter().filter(|&&c| c == 6).count(), 1);
 }
 
 #[test]

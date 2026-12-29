@@ -7,11 +7,11 @@
 //! A `MiniMapWindow` has the same objects in one store of its own (`+0x400`), with natives of the same names
 //! ([`crate::mini_map`]).
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use mlua::{Lua, MultiValue, Table, UserDataMethods, Value, Variadic};
 use openstar_ui::mini_map::{held_in_rect, EDGE_MARGIN};
-use openstar_ui::zone_map::{HexColors, MapLine, MapMark, OVERLAY_DEFAULT};
+use openstar_ui::zone_map::{hotspot_rect, HexColors, MapLine, MapMark, OVERLAY_DEFAULT};
 use openstar_ui::{Color, WindowId};
 
 use crate::map_zone::{hex_at, MapZoneRow};
@@ -98,8 +98,8 @@ struct Region {
 
 /// A line between two places (0xf0 bytes).
 struct Line {
-    /// `+0x00`, counted over all maps (`DAT_140c8a07c`).
-    id: u32,
+    /// `+0x00`.
+    id: i32,
     zone: u32,
     /// `+0x10` and `+0x20`.
     from: [f32; 3],
@@ -119,7 +119,6 @@ pub(crate) struct Marks {
     types: Vec<OverlayType>,
     objects: Vec<MapObject>,
     regions: Vec<Region>,
-    last_id: i32,
     /// Counts the changes to the overlay's hexes and colours (`+0x620`).
     pub(crate) version: u32,
 }
@@ -131,18 +130,18 @@ impl Default for Marks {
             objects: Vec::new(),
             regions: Vec::new(),
             lines: Vec::new(),
-            last_id: 0,
             version: 0,
         }
     }
 }
 
-impl Marks {
-    fn next_id(&mut self) -> i32 {
-        self.last_id += 1;
-        self.last_id
-    }
+/// `DAT_140c8a07c`, which numbers the regions (`FUN_14076f600`) and the lines of all maps; here the objects too.
+fn next_id() -> i32 {
+    static LAST: AtomicI32 = AtomicI32::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
 
+impl Marks {
     /// The palette rows of the overlay types. Row 0 is also what lies past the zone's bounds.
     pub(crate) fn colors(&self) -> Vec<HexColors> {
         const CLEAR: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
@@ -166,14 +165,14 @@ impl Marks {
     }
 
     /// What the zones that `shows` accepts draw over `area`, from the bottom up: the regions' markers
-    /// (`FUN_140773080`), then the objects (`FUN_140773320`), of each unit the first one that is not hidden, those above
+    /// (`FUN_140773080`, their options 0x12: 32 pixels square and not past the map's edge), then the objects (`FUN_140773320`), of each unit the first one that is not hidden, those above
     /// the overlay last.
     pub(crate) fn drawn(&self, area: &Area, unit_at: impl Fn(u32) -> Option<[f32; 3]>, shows: impl Fn(u32) -> bool) -> Vec<MapMark> {
         let mut out = Vec::new();
         let place = |x: f32, z: f32| area.place(x, z);
         let plan = MapPlan { place: &place, level: None };
         for r in self.regions.iter().filter(|r| r.visible && shows(r.zone)) {
-            let (at, _) = area.place(r.indicator[0], r.indicator[2]);
+            let (at, None) = area.place(r.indicator[0], r.indicator[2]) else { continue };
             let kind = &self.types[r.kind.clamp(0, self.types.len() as i32 - 1) as usize];
             let sprite = if r.lit { kind.lit.clone() } else { kind.sprite.clone() };
             out.push(MapMark { at, sprite, half: Some(HALF_SIDES[0].1), text: r.text.clone(), ..MapMark::default() });
@@ -335,9 +334,34 @@ fn object(lua: &Lua, kind: i32, place: Place, name: String, args: [Option<&Value
     })
 }
 
-/// The zone a thing at `hex` belongs to. **PROVISIONAL**: the client goes by what the user data is (a quest, a
-/// mission or an event, `FUN_14052b980`, `FUN_14052bab0`), and else takes the loaded zone; those are not read. Here it is
-/// the loaded zone, unless that does not hold the hex and the search finds another.
+/// The map zone of an event's, one of its objectives' or a challenge's marks, whatever the map shows, `None` for any other
+/// user data. The search (`FUN_140448be0`), with the loaded zone as the hint, goes by
+/// - an event's row (`FUN_14052b980`): its world, its `WorldZone` and its location, the middle of the world without one;
+/// - a challenge's indicator (`FUN_14052bab0`): that location's world and place, and the challenge's `WorldZone`.
+///
+/// 0, a zone no map shows, for an event of type 0x10, a challenge without an indicator and when nothing is found.
+fn data_zone(u: &Units, hint: Option<u32>, data: Option<&Value>) -> Option<u32> {
+    let Some(Value::UserData(d)) = data else { return None };
+    let find = |world, zone, [x, _, z]: [f32; 3]| {
+        u.map_zones().find(world, zone, hex_at(x, z), hint, |a, b| u.zone_within(a, b)).map_or(0, |z| z.id)
+    };
+    let location = |id: &u32| u.path_data.world_locations.get(id);
+    if let Ok(c) = d.borrow::<crate::challenge::LuaChallenge>() {
+        let def = u.challenge_tables.defs.get(&c.0).map(|d| (d.indicator, d.zone));
+        return Some(def.and_then(|(at, zone)| location(&at).map(|l| find(l.world, zone, l.position))).unwrap_or(0));
+    }
+    let t = &u.public_event_tables;
+    let event = match d.borrow::<crate::public_event_object::LuaPublicEventObjective>() {
+        Ok(o) => t.objectives.get(&o.0).map_or(0, |r| r.event),
+        Err(_) => d.borrow::<crate::public_event::LuaPublicEvent>().ok()?.0,
+    };
+    let place = t.places.get(&event).filter(|_| t.types.get(&event) != Some(&0x10));
+    let at = t.locations.get(&event).and_then(location).map_or([0.0; 3], |l| l.position);
+    Some(place.map_or(0, |&(world, zone)| find(world, zone, at)))
+}
+
+/// The zone a quest's or a mission's object at `hex` belongs to. **PROVISIONAL**: how `AddObject` (`FUN_140532e50`) goes by
+/// those is not known. Here it is the loaded zone, unless that does not hold the hex and the search finds another.
 fn zone_of(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, hex: (i32, i32)) -> u32 {
     let here = world(lua);
     if let Some(z) = loaded.filter(|z| !z.worlds.contains(&here) || (z.holds(hex) && z.hex_flags(hex) & 1 == 0)) {
@@ -347,15 +371,15 @@ fn zone_of(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, hex: (i32, i32)) -
     found.or(loaded).map_or(0, |z| z.id)
 }
 
-/// Whether `v` is one of the things whose zone the client asks them for.
-fn has_own_zone(v: Option<&Value>) -> bool {
+/// Whether `v` is a quest or a mission.
+fn is_quest_or_mission(v: Option<&Value>) -> bool {
     let Some(Value::UserData(d)) = v else { return false };
-    d.is::<crate::quest::LuaQuest>() || d.is::<crate::path_episode::LuaPathMission>() || d.is::<crate::public_event::LuaPublicEvent>()
+    d.is::<crate::quest::LuaQuest>() || d.is::<crate::path_episode::LuaPathMission>()
 }
 
 fn add_object(lua: &Lua, id: WindowId, o: MapObject) -> mlua::Result<i32> {
     with_state(lua, id, |s| {
-        let id = s.marks.next_id();
+        let id = next_id();
         s.marks.objects.push(MapObject { id, ..o });
         id
     })
@@ -376,7 +400,7 @@ pub(crate) fn add_indicator(
 }
 
 /// The map zone `AddRegion` puts a region in (`FUN_140533770`), 0 for none: a hex group's (`FUN_140213040`); a public
-/// event's, one of its objectives' or a challenge's, by [`zone_of`]; else, with a `nWorldZoneId`, the one the search
+/// event's, one of its objectives' or a challenge's ([`data_zone`]); else, with a `nWorldZoneId`, the one the search
 /// (`FUN_140448be0`) finds at the first hex, the loaded zone being the hint; and the loaded zone.
 fn region_zone(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, first: (i32, i32), world_zone: u32, data: Option<&Value>) -> u32 {
     let hint = loaded.map(|z| z.id);
@@ -384,10 +408,9 @@ fn region_zone(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, first: (i32, i
         if let Ok(g) = d.borrow::<crate::map_overlay::LuaHexGroup>() {
             return u.hex_group_zone(g.id).or(hint).unwrap_or(0);
         }
-        let event = d.is::<crate::public_event::LuaPublicEvent>() || d.is::<crate::public_event_object::LuaPublicEventObjective>();
-        if event || d.is::<crate::challenge::LuaChallenge>() {
-            return zone_of(lua, u, loaded, first);
-        }
+    }
+    if let Some(zone) = data_zone(u, hint, data) {
+        return zone;
     }
     let found = (world_zone != 0).then(|| u.map_zones().find(world(lua), world_zone, first, hint, |a, b| u.zone_within(a, b)));
     found.flatten().map(|z| z.id).or(hint).unwrap_or(0)
@@ -426,7 +449,7 @@ fn add_region(lua: &Lua, id: WindowId, args: &[Value]) -> mlua::Result<Option<i3
         lit: false,
     };
     with_state(lua, id, |s| {
-        let id = s.marks.next_id();
+        let id = next_id();
         s.marks.regions.push(Region { id, ..region });
         s.marks.version += 1;
         Some(id)
@@ -520,8 +543,8 @@ fn is_map(lua: &Lua, w: &Wnd) -> mlua::Result<bool> {
     Ok(window::is_zone_map(lua, w.0)? || crate::mini_map::is_mini_map(lua, w.0)?)
 }
 
-/// The table of a line (`FUN_140774a40`), `{ id, locFrom, locTo, fWidth, crLine }`. **PROVISIONAL**: that function is not
-/// read, only the names it gives; the values are the line's own fields of that meaning, the places as `Vector3`.
+/// The table of a line (`FUN_140774a40`), `{ id, locFrom, locTo, fWidth, crLine }`. **PROVISIONAL**: that the places are
+/// `Vector3`s (`FUN_1400f0170` is not read).
 fn line_table(lua: &Lua, l: &Line) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set("id", l.id)?;
@@ -532,11 +555,55 @@ fn line_table(lua: &Lua, l: &Line) -> mlua::Result<Table> {
     Ok(t)
 }
 
-/// The natives of a zone map's lines. `GetLinesAt` (`FUN_140537710`) and `GetAllLines` (`FUN_140537910`) are not built:
-/// what they answer is in `FUN_140774bf0` and `FUN_140775220`, not read.
+/// Whether a point is on a line from `a` to `b` (`FUN_140774bf0`): between its ends across or down the map, and nearer to it
+/// than `width`, on either side. A point exactly on a slanted line is not (the client divides 0 by 0), nor any on one that
+/// goes straight across or down (it wants a distance below 0).
+fn on_line((x, y): (f32, f32), a: (f32, f32), b: (f32, f32), width: f32) -> bool {
+    if a.0 == b.0 || a.1 == b.1 {
+        return false;
+    }
+    let down = a.1 <= y && y <= b.1;
+    let beside = (a.0 <= x && x <= b.0) || (b.0 <= x && x <= a.0 && down) || (b.1 <= y && y <= a.1);
+    let slope = (b.1 - a.1) / (b.0 - a.0);
+    let dx = x - ((b.0 - a.0) / (b.1 - a.1) * (y - a.1) + a.0);
+    let dy = y - (slope * (x - a.0) + a.1);
+    beside && (dy * dy * dx * dx) / (dx * dx + dy * dy) < width * width
+}
+
+/// `GetLinesAt(tPoint, bFrom, bTo, bLine)` (`FUN_140537710`, `FUN_140774bf0`): the ids of the loaded zone's lines whose sprite
+/// at the first end, at the second end or whose way between them the point is on, each only when asked for. The ends are
+/// held at the map's edge here as an object is, where the paint does not hold them.
+fn lines_at(lua: &Lua, id: WindowId, zone: u32, args: &[Value]) -> mlua::Result<Vec<i32>> {
+    let Some(Value::Table(p)) = args.first() else {
+        return Err(mlua::Error::runtime("bad argument #1 to 'GetLinesAt' (Vector2 expected)"));
+    };
+    let of = |key| Ok::<_, mlua::Error>(int_arg(Some(&p.get(key)?)) as f32);
+    let (x, y) = (of("x")?, of("y")?);
+    let [from, to, line] = [1, 2, 3].map(|i| args.get(i).is_some_and(truthy));
+    let Some(map) = crate::zone_map::shown_area(lua, id)? else { return Ok(Vec::new()) };
+    let ui = ui(lua)?;
+    let res = ui.res.borrow();
+    let over = |sprite: &str, at| hotspot_rect(&res, sprite, at, 0.0).is_some_and(|r| r.contains(x, y));
+    with_state(lua, id, |s| {
+        let under = |l: &&Line| {
+            let (a, b) = (map.area.place(l.from[0], l.from[2]).0, map.area.place(l.to[0], l.to[2]).0);
+            (from && over(&l.ends[0], a)) || (to && over(&l.ends[1], b)) || (line && on_line((x, y), a, b, l.width))
+        };
+        s.marks.lines.iter().filter(|l| l.zone == zone).filter(under).map(|l| l.id).collect()
+    })
+}
+
+/// The tables of the lines `pick` picks, in order.
+fn line_tables(lua: &Lua, id: WindowId, pick: impl Fn(&Line) -> bool) -> mlua::Result<MultiValue> {
+    let list = lua.create_table()?;
+    with_state(lua, id, |s| {
+        s.marks.lines.iter().filter(|l| pick(l)).try_for_each(|l| list.raw_push(line_table(lua, l)?))
+    })??;
+    Ok(MultiValue::from_vec(vec![Value::Table(list)]))
+}
+
+/// The natives of a zone map's lines.
 fn add_line_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
-    /// `DAT_140c8a07c`: the last line's id.
-    static LAST_LINE: AtomicU32 = AtomicU32::new(0);
     // FUN_140536f30: `(locFrom, locTo, fWidth, crLine, strSpriteFrom, strSpriteTo)`: a line on the loaded zone, white
     // without a colour; gives its table. Nothing without both places, nor without a zone, which the client does not check.
     m.add_method("AddLine", |lua, this, args: Variadic<Value>| {
@@ -546,7 +613,7 @@ fn add_line_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             return Ok(MultiValue::new());
         };
         let line = Line {
-            id: LAST_LINE.fetch_add(1, Ordering::Relaxed) + 1,
+            id: next_id(),
             zone: zone.id,
             from: place_arg(args.first())?,
             to: place_arg(args.get(1))?,
@@ -560,19 +627,30 @@ fn add_line_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     });
     // FUN_1405372e0 (FUN_140774850 of each zone's store) / FUN_140537500 (FUN_140774990).
     m.add_method("RemoveLine", |lua, this, args: Variadic<Value>| {
-        let id = id_arg(&args, "RemoveLine")?;
+        let id = id_arg(&args, "RemoveLine")? as i32;
         with_state(lua, this.0, |s| s.marks.lines.retain(|l| l.id != id))
     });
     m.add_method("RemoveAllLines", |lua, this, _: Variadic<Value>| with_state(lua, this.0, |s| s.marks.lines.clear()));
     // FUN_1405373c0: nothing for an unknown line.
     m.add_method("GetLineInfo", |lua, this, args: Variadic<Value>| {
-        let id = id_arg(&args, "GetLineInfo")?;
+        let id = id_arg(&args, "GetLineInfo")? as i32;
         let t = with_state(lua, this.0, |s| s.marks.lines.iter().find(|l| l.id == id).map(|l| line_table(lua, l)))?;
         Ok(t.transpose()?.map(Value::Table).into_iter().collect::<MultiValue>())
     });
+    // FUN_140537910 (FUN_140775220) and FUN_140537710: lists of tables, of the loaded zone's lines. Without a zone, which
+    // the client does not check, nothing.
+    m.add_method("GetAllLines", |lua, this, _: Variadic<Value>| {
+        let Some(zone) = window::zone_map_row(lua, this.0)? else { return Ok(MultiValue::new()) };
+        line_tables(lua, this.0, |l| l.zone == zone.id)
+    });
+    m.add_method("GetLinesAt", |lua, this, args: Variadic<Value>| {
+        let Some(zone) = window::zone_map_row(lua, this.0)? else { return Ok(MultiValue::new()) };
+        let under = lines_at(lua, this.0, zone.id, &args)?;
+        line_tables(lua, this.0, |l| under.contains(&l.id))
+    });
     // FUN_1405375a0: `(idLine, crLine)`; nothing without a colour.
     m.add_method("SetLineColor", |lua, this, args: Variadic<Value>| {
-        let id = id_arg(&args, "SetLineColor")?;
+        let id = id_arg(&args, "SetLineColor")? as i32;
         let Some(color) = args.get(1).and_then(|v| color_arg(lua, v)) else { return Ok(()) };
         with_state(lua, this.0, |s| s.marks.lines.iter_mut().filter(|l| l.id == id).for_each(|l| l.color = color))
     });
@@ -613,7 +691,9 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         let rest = [args.get(3), args.get(4), args.get(5), args.get(6)];
         let mut o = object(lua, int_arg(args.first()), Place::At(at), string_arg(args.get(2)), rest)?;
         let loaded = window::zone_map_row(lua, this.0)?;
-        o.zone = if has_own_zone(args.get(6)) {
+        o.zone = if let Some(zone) = data_zone(&u, loaded.as_ref().map(|z| z.id), args.get(6)) {
+            zone
+        } else if is_quest_or_mission(args.get(6)) {
             zone_of(lua, &u, loaded.as_deref(), hex_at(at[0], at[2]))
         } else {
             loaded.map_or(0, |z| z.id)
