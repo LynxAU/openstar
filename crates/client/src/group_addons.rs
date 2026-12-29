@@ -63,6 +63,8 @@ impl Ui {
         }));
         let mut lua = LuaHost::new(Some(fs), |_| {});
         lua.enter_world(Rc::clone(&game.units), Rc::clone(&game.info), Rc::clone(&game.items), |_| {});
+        // The names the client lacks are asked for in the world alone.
+        game.units.entered_world();
         let mut ui = Ui { game, lua };
         // `MM` is the MatchMaker's own table: `Apollo.GetAddon` gives the first its folder registers, ConfirmRole's.
         ui.eval(

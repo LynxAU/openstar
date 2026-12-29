@@ -19,7 +19,7 @@ use crate::play::OFFLINE_PLAYER;
 
 /// The in-game screen for a level 50 Exile with a period's contracts, every achievement and article, two professions,
 /// three challenges and the first reward tracks.
-fn world() -> (GameState, LuaHost) {
+pub(super) fn world() -> (GameState, LuaHost) {
     let fs = FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap();
     let fs = Arc::new(fs);
     let game = GameState::new(Some(&fs), GameTablesLoad::new(Some(Arc::clone(&fs))).take());
@@ -93,7 +93,7 @@ fn world() -> (GameState, LuaHost) {
     (game, host)
 }
 
-fn frames(game: &mut GameState, host: &mut LuaHost, n: u32) {
+pub(super) fn frames(game: &mut GameState, host: &mut LuaHost, n: u32) {
     for _ in 0..n {
         game.tick([0.0; 3], Some(0));
         host.fire_unit_events();
@@ -172,7 +172,7 @@ fn errors(host: &LuaHost) -> Vec<String> {
 }
 
 /// Runs `code` and gives the string it returns.
-fn run(host: &LuaHost, code: &str) -> String {
+pub(super) fn run(host: &LuaHost, code: &str) -> String {
     let rt = host.runtime.as_ref().unwrap();
     rt.lua().load(code).eval::<Option<String>>().unwrap_or_else(|e| panic!("{code}: {e}")).unwrap_or_default()
 }
