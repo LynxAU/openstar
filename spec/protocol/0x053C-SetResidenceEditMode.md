@@ -21,7 +21,7 @@ Toggles housing edit mode on the current residence (`HousingLib.SetEditMode`). S
 | 0 | struct | HousingResidenceIdentity | `residence` | Current residence `(realm_id, residence_id)` (`+0x00..+0x0f`, `FUN_140085170`) |
 | 1 | 1 | bool | `enabled` | `1` = enter edit mode, `0` = exit edit mode (`+0x10`) |
 
-`HousingLib.SetEditMode(b)` (`FUN_140736a50` -> `FUN_1404b59b0`) sends `0x053C` only when the edit-mode flag changes and the local player holds edit privileges on the current residence (see [0x0533](0x0533-HousingResidenceValue.md)), firing `HousingEditModeChanged` locally.
+`HousingLib.SetEditMode(b)` (`FUN_140736a50` -> `FUN_1404b59b0`) runs when the edit-mode flag changes: it stores the flag, sends `0x053C` if the local player holds edit privileges on the current residence (see [0x0533](0x0533-HousingResidenceValue.md)), and fires `HousingEditModeChanged` whether it was sent or not, also with no residence.
 
 ## Second-reading verification
 

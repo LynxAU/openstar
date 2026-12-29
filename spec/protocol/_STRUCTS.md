@@ -3006,7 +3006,7 @@ Inline element of [0x0954 WarPartyMatchResults](0x0954-WarPartyMatchResults.md) 
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
-| 0 | 32 | u32 | `unknown_0` | unread by plot handlers; array position is the plot index (`+0x00`) |
+| 0 | 32 | u32 | `unknown_0` | the array position is the plot index the plot handlers use; `FUN_1404ba200` tells the plots apart by this word (`+0x00`), so it has to be the index too |
 | 1 | 32 | u32 | `plug_item_id` | `HousingPlugItem.tbl` row ID, or `0` when empty (`+0x04`, local plot `+0x0c`) |
 | 2 | 32 | u32 | `plug_facing` | plug rotation code (`+0x08`, `HousingPlot:GetPlugFacing`) |
 | 3 | 32 | u32 | `plot_info_id` | `HousingPlotInfo.tbl` row ID (`+0x0c`, local plot `+0x08`) |
