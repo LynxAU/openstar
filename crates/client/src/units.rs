@@ -90,6 +90,10 @@ const PRIMAL_MATRIX_NODE: &str = "ClientData://DB/PrimalMatrixNode.tbl";
 const PRIMAL_MATRIX_REWARD: &str = "ClientData://DB/PrimalMatrixReward.tbl";
 const RESOURCE_CONVERSION_GROUP: &str = "ClientData://DB/ResourceConversionGroup.tbl";
 const ACHIEVEMENT_CATEGORY: &str = "ClientData://DB/AchievementCategory.tbl";
+const ACHIEVEMENT_CHECKLIST: &str = "ClientData://DB/AchievementChecklist.tbl";
+const ACHIEVEMENT_GROUP: &str = "ClientData://DB/AchievementGroup.tbl";
+const ACHIEVEMENT_SUB_GROUP: &str = "ClientData://DB/AchievementSubGroup.tbl";
+const ACHIEVEMENT_TEXT: &str = "ClientData://DB/AchievementText.tbl";
 const TRADESKILL_ACHIEVEMENT_LAYOUT: &str = "ClientData://DB/TradeskillAchievementLayout.tbl";
 const CHARACTER_TITLE: &str = "ClientData://DB/CharacterTitle.tbl";
 const CHARACTER_TITLE_CATEGORY: &str = "ClientData://DB/CharacterTitleCategory.tbl";
@@ -366,6 +370,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     let mut reward_tracks = None;
     let mut datacubes = openstar_lua::datacube::DatacubeTables::default();
     let mut achievement_categories = Vec::new();
+    let mut achievement_details = openstar_lua::achievement::AchievementDetails::default();
     let mut public_event_votes = HashMap::new();
     let mut public_event_texts = openstar_lua::public_event::PublicEventTables::default();
     let mut live_events = openstar_lua::live_event::LiveEventTables::default();
@@ -450,6 +455,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 interactions = csi_tables(fs, spell4_base.as_ref(), &text);
                 datacubes = datacube_tables(fs, &text);
                 achievement_categories = achievement_category_rows(fs, &text);
+                achievement_details = achievement_detail_tables(fs, &text);
                 costume_tables = costume_table_rows(fs, &text);
                 pvp_rating_floors = pvp_rating_floor_rows(fs, &text);
                 prerequisite_failures = prerequisite_failure_texts(fs, &text);
@@ -680,6 +686,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
     });
     let units = stage(units, move |u| {
         u.with_achievement_categories(achievement_categories)
+            .with_achievement_details(achievement_details)
             .with_tradeskill_layouts(fs.map(tradeskill_achievement_layouts).unwrap_or_default())
             .with_titles(titles.0, titles.1)
             .with_emotes(emotes)
@@ -1957,8 +1964,11 @@ fn achievement_rows(fs: &FileSystem) -> Vec<(u32, openstar_lua::AchievementRow)>
         "localizedTextIdDesc",
         "localizedTextIdProgress",
     ];
-    let Some([id, flags, points, category, perc, prerequisite, type_id, object, parent, title, desc, progress]) =
-        columns(&t, ACHIEVEMENT, cols)
+    let more = ["worldZoneId", "value", "characterTitleId", "achievementGroupId", "achievementSubGroupId"];
+    let (
+        Some([id, flags, points, category, perc, prerequisite, type_id, object, parent, title, desc, progress]),
+        Some([zone, value, character_title, group, sub_group]),
+    ) = (columns(&t, ACHIEVEMENT, cols), columns(&t, ACHIEVEMENT, more))
     else {
         return Vec::new();
     };
@@ -1974,10 +1984,40 @@ fn achievement_rows(fs: &FileSystem) -> Vec<(u32, openstar_lua::AchievementRow)>
                 object_id: t.u32(r, object),
                 parent_tier: t.u32(r, parent),
                 texts: [t.u32(r, title), t.u32(r, desc), t.u32(r, progress)],
+                zone: t.u32(r, zone),
+                value: t.u32(r, value),
+                character_title: t.u32(r, character_title),
+                group: t.u32(r, group),
+                sub_group: t.u32(r, sub_group),
             };
             (t.u32(r, id), row)
         })
         .collect()
+}
+
+/// The achievements' checklists, groups and sub groups (`openstar_lua::achievement`).
+fn achievement_detail_tables(
+    fs: &FileSystem,
+    text: &dyn Fn(u32) -> String,
+) -> openstar_lua::achievement::AchievementDetails {
+    use openstar_lua::achievement::{AchievementDetails, ChecklistRow};
+    let mut out = AchievementDetails {
+        checklist_texts: text_column(fs, ACHIEVEMENT_TEXT, "localizedTextId", text),
+        groups: text_column(fs, ACHIEVEMENT_GROUP, "localizedTextId", text),
+        sub_groups: text_column(fs, ACHIEVEMENT_SUB_GROUP, "localizedTextId", text),
+        ..AchievementDetails::default()
+    };
+    if let Some(t) = table(fs, ACHIEVEMENT_CHECKLIST) {
+        if let Some([achievement, bit, object]) =
+            columns(&t, ACHIEVEMENT_CHECKLIST, ["achievementId", "bit", "objectId"])
+        {
+            for r in 0..t.row_count {
+                let row = ChecklistRow { bit: t.u32(r, bit), object: t.u32(r, object) };
+                out.checklists.entry(t.u32(r, achievement)).or_default().push(row);
+            }
+        }
+    }
+    out
 }
 
 /// `AchievementCategory.tbl` in table order, named, for the category tree (`FUN_1406431b0`).
@@ -2929,23 +2969,34 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
         }
     }
     if let Some(t) = table(fs, TRADESKILL_BONUS) {
-        let names = ["ID", "iconPath", "localizedTextIdName", "localizedTextIdTooltip"];
-        if let Some([id, icon, name, tooltip]) = columns(&t, TRADESKILL_BONUS, names) {
+        let names = ["ID", "iconPath", "localizedTextIdName", "localizedTextIdTooltip", "achievementId"];
+        if let Some([id, icon, name, tooltip, achievement]) = columns(&t, TRADESKILL_BONUS, names) {
             let row = |r| openstar_lua::tradeskill::BonusRow {
                 icon: t.str(r, icon),
                 name: text(t.u32(r, name)),
                 tooltip: text(t.u32(r, tooltip)),
             };
             out.bonuses = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();
+            for r in (0..t.row_count).filter(|&r| t.u32(r, achievement) != 0) {
+                out.bonuses_of_achievement.entry(t.u32(r, achievement)).or_default().push(t.u32(r, id));
+            }
         }
     }
     if let Some(t) = table(fs, TRADESKILL_ACHIEVEMENT_REWARD) {
         let names: [String; 8] = std::array::from_fn(|i| format!("tradeSkillSchematicId{i:02}"));
-        if let (Some([achievement]), Some(schematics)) = (
-            columns(&t, TRADESKILL_ACHIEVEMENT_REWARD, ["achievementId"]),
+        let own = ["achievementId", "faction2Id", "factionIdAmount", "talentPoints"];
+        if let (Some([achievement, faction, faction_amount, talent_points]), Some(schematics)) = (
+            columns(&t, TRADESKILL_ACHIEVEMENT_REWARD, own),
             columns(&t, TRADESKILL_ACHIEVEMENT_REWARD, names.each_ref().map(String::as_str)),
         ) {
             for r in 0..t.row_count {
+                let row = openstar_lua::tradeskill::AchievementRewardRow {
+                    faction: t.u32(r, faction),
+                    faction_amount: t.u32(r, faction_amount),
+                    talent_points: t.u32(r, talent_points),
+                    schematics: schematics.map(|c| t.u32(r, c)),
+                };
+                out.rewards_of_achievement.entry(t.u32(r, achievement)).or_insert(row);
                 for c in schematics {
                     let s = t.u32(r, c);
                     if s != 0 {

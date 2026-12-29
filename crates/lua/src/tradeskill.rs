@@ -153,6 +153,19 @@ pub struct BonusRow {
     pub tooltip: String,
 }
 
+/// A `TradeskillAchievementReward.tbl` row: what a tradeskill achievement gives.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AchievementRewardRow {
+    /// `factionId` (`+0x08`), 0 for none.
+    pub faction: u32,
+    /// How much reputation with it (`+0x0c`).
+    pub faction_amount: u32,
+    /// `talentPoints` (`+0x10`).
+    pub talent_points: u32,
+    /// `tradeSkillSchematicId00..07` (`+0x14`).
+    pub schematics: [u32; 8],
+}
+
 /// The static tradeskill database.
 #[derive(Debug, Clone, Default)]
 pub struct TradeskillTables {
@@ -169,6 +182,10 @@ pub struct TradeskillTables {
     pub bonuses: HashMap<u32, BonusRow>,
     /// `TradeskillAchievementReward.tbl`: schematic id -> `achievementId`.
     pub achievement_rewards: HashMap<u32, u32>,
+    /// `TradeskillAchievementReward.tbl` by `achievementId` (`+0x30`).
+    pub rewards_of_achievement: HashMap<u32, AchievementRewardRow>,
+    /// The `TradeskillBonus.tbl` rows by their `achievementId`, in table order (`+0x50`).
+    pub bonuses_of_achievement: HashMap<u32, Vec<u32>>,
     /// `TradeskillMaterial.tbl` in table order: `(ID, item2IdStatRevolution)`.
     pub materials: Vec<(u32, u32)>,
     /// `TradeskillMaterial.tbl`'s `tradeskillMaterialCategoryId` by material ID.

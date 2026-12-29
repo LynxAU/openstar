@@ -3,8 +3,16 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use openstar_lua::achievement::{AchievementDetails, ChecklistRow};
+use openstar_lua::crafting::CraftingTables;
+use openstar_lua::dialog::DialogData;
+use openstar_lua::item::{ItemData, ItemDef};
 use openstar_lua::openstar_rules::Formulas;
-use openstar_lua::openstar_wire::{AchievementList, AchievementRecord, AnyMessage};
+use openstar_lua::openstar_wire::{AchievementList, AchievementRecord, AchievementUpdate, AnyMessage};
+use openstar_lua::quest_log::{QuestData, QuestText};
+use openstar_lua::tradeskill::{AchievementRewardRow, BonusRow, SchematicRow, TradeskillDef, TradeskillTables};
+use openstar_lua::ui_event::EventArg;
+use openstar_lua::zone::ZoneRow;
 use openstar_lua::{AchievementCategoryRow, AchievementRow, AchievementsLib, LuaRuntime, Units};
 
 fn category(id: u32, name: &str, parent: u32) -> AchievementCategoryRow {
@@ -124,7 +132,6 @@ fn recent_completions_come_newest_first_as_achievement_objects() {
         "MultiValue([Integer(2), Nil, Boolean(true), Boolean(true)])"
     );
     assert_eq!(ask(&format!("{one}:IsGuildAchievement(), {one}:IsCurrencyShown(), {one}:GetCategoryId()")), "MultiValue([Boolean(false), Boolean(false), Integer(10)])");
-    assert!(rt.eval("t", "return R[1]:GetNumNeeded()").unwrap_err().to_string().contains("not implemented"));
 }
 
 #[test]
@@ -236,4 +243,168 @@ fn the_category_of_a_matching_game() {
     assert_eq!(ask("TypeOnly"), r#"MultiValue([String("71/Stormtalon")])"#);
     // Not an entry.
     assert_eq!(ask("{}"), r#"MultiValue([String("nil")])"#);
+}
+
+/// Type 6 (kind 1) checks quests off, 35 (kind 0) counts crafted items, 44 (kind 5) learned schematics.
+fn detailed() -> (LuaRuntime, Rc<Units>) {
+    let row = |type_id, category, value| AchievementRow {
+        type_id,
+        category,
+        value,
+        texts: [1, 2, 3],
+        point_enum: 1,
+        perc_to_show: 50.0,
+        ..Default::default()
+    };
+    let rows = HashMap::from([
+        (10, AchievementRow { zone: 7, character_title: 40, group: 1, sub_group: 2, ..row(6, 30, 0) }),
+        (11, AchievementRow { object_id: 500, zone: 8, ..row(35, 51, 3) }),
+        (12, row(44, 51, 0)),
+        // Flag 2: tells nothing but that it was granted.
+        (13, AchievementRow { flags: 2, ..row(35, 30, 1) }),
+    ]);
+    let details = AchievementDetails {
+        checklists: HashMap::from([
+            // Out of order, one quest without a row and one bit past the mask.
+            (10, vec![check(2, 902), check(0, 900), check(1, 999), check(32, 900)]),
+            (12, vec![check(0, 70), check(1, 71)]),
+        ]),
+        groups: HashMap::from([(1, "Weaponsmith".into())]),
+        sub_groups: HashMap::from([(2, "Novice".into())]),
+        ..Default::default()
+    };
+    let mut tradeskill = TradeskillTables::default();
+    tradeskill.schematics.insert(70, SchematicRow { output: 500, ..Default::default() });
+    tradeskill.schematics.insert(71, SchematicRow { output: 501, ..Default::default() });
+    tradeskill.tradeskills.insert(1, TradeskillDef { achievement_category: 50, ..Default::default() });
+    let mut schematics = [0; 8];
+    schematics[..3].copy_from_slice(&[70, 99, 71]);
+    let reward = AchievementRewardRow { faction: 0, faction_amount: 0, talent_points: 2, schematics };
+    tradeskill.rewards_of_achievement.insert(11, reward);
+    tradeskill.bonuses_of_achievement.insert(11, vec![5]);
+    tradeskill.bonuses.insert(5, BonusRow { icon: "Icon".into(), name: "Thrift".into(), tooltip: "Tip".into() });
+    let quest = |title: &str| QuestText { title: title.into(), ..Default::default() };
+    let quests = QuestData { texts: [(900, quest("First")), (902, quest("Third"))].into(), ..Default::default() };
+    let categories = vec![category(30, "Quests", 0), category(5, "Tradeskills", 0), category(50, "Smith", 5), category(51, "Novice", 50)];
+    let zones = [(7, "Algoroc"), (8, "Galeras")].map(|(id, name)| (id, ZoneRow { name: name.into(), ..Default::default() }));
+    let text = |id| Some(if id == 0x83ee { "Granted: $1n" } else { "" }.to_string());
+    let units = Units::new(Formulas::from_rows([]))
+        .with_achievements(rows)
+        .with_achievement_texts(HashMap::from([(1, "Title".into()), (2, "Done".into()), (3, "Do".into())]))
+        .with_achievement_categories(categories)
+        .with_achievement_details(details)
+        .with_crafting_tables(CraftingTables { tradeskill, ..Default::default() })
+        .with_quest_data(quests)
+        .with_world_zones(zones.into())
+        .with_dialog_data(DialogData { text: Some(std::sync::Arc::new(text)), ..Default::default() });
+    let units = Rc::new(units);
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    let item = |id| ItemDef { id, ..Default::default() };
+    rt.attach_items(Rc::new(ItemData { items: [(500, item(500)), (501, item(501))].into(), ..Default::default() }));
+    rt.register(AchievementsLib).unwrap();
+    let records = [record(10, 0b101, 0, 0), record(11, 0, 2, 0), record(12, 0b10, 0, 0)];
+    units.apply(&AnyMessage::AchievementList(AchievementList { achievements: records.into() }));
+    rt.eval("t", "A = require 'AchievementsLib' B = {} for _, a in ipairs(A.GetAchievements()) do B[a:GetId()] = a end \
+        for _, a in ipairs(A.GetTradeskillAchievements(1)) do B[a:GetId()] = a end").unwrap();
+    (rt, units)
+}
+
+fn check(bit: u32, object: u32) -> ChecklistRow {
+    ChecklistRow { bit, object }
+}
+
+fn record(achievement_id: u16, value_a: u32, value_b: u32, value_c: u64) -> AchievementRecord {
+    AchievementRecord { achievement_id, value_a, value_b, value_c }
+}
+
+fn ask(rt: &LuaRuntime, e: &str) -> String {
+    let v = rt.eval("t", &format!("return {e}")).unwrap();
+    v.iter().map(|v| v.to_string().unwrap()).collect::<Vec<_>>().join("|")
+}
+
+#[test]
+fn an_achievement_tells_its_category_zone_counts_and_rewards() {
+    let (rt, units) = detailed();
+    assert_eq!(ask(&rt, "B[10]:GetCategory(), B[10]:GetGroup(), B[10]:GetSubGroup(), B[10]:GetSubGroupId()"), "Quests|Weaponsmith|Novice|2");
+    assert_eq!(ask(&rt, "B[10]:GetWorldZoneId(), B[11]:GetGroup(), B[10].GetCategory(nil), B[10].GetSubGroupId(nil)"), "7|||0");
+    // Three entries fit the mask, two of them checked; the crafted items are counted.
+    assert_eq!(ask(&rt, "B[10]:GetNumCompleted(), B[10]:GetNumNeeded()"), "2|3");
+    assert_eq!(ask(&rt, "B[11]:GetNumCompleted(), B[11]:GetNumNeeded()"), "2|3");
+    assert_eq!(ask(&rt, "B[12]:GetNumCompleted(), B[12]:GetNumNeeded()"), "1|2");
+    assert_eq!(ask(&rt, "B[10]:GetRewards().strTitle ~= nil, next(B[11]:GetRewards())"), "true|nil");
+    assert_eq!(ask(&rt, "B[10]:GetDateCompleted()"), "");
+    // 2015-03-14 00:00 UTC.
+    units.apply(&AnyMessage::AchievementList(AchievementList { achievements: vec![record(10, 0, 0, 130_707_648_000_000_000)] }));
+    assert_eq!(ask(&rt, "B[10]:GetDateCompleted()"), "3/14/2015");
+}
+
+#[test]
+fn a_checklist_names_what_each_bit_asks_for() {
+    let (rt, _units) = detailed();
+    let list = |id: u32| {
+        let code = format!(
+            "local s = {{}} for _, c in ipairs(B[{id}]:GetChecklistItems()) do s[#s + 1] = c.strChecklistEntry .. '/' .. \
+             tostring(c.bIsComplete) .. '/' .. tostring(c.idSchematic) end return table.concat(s, ' ')"
+        );
+        rt.eval("t", &code).unwrap()[0].to_string().unwrap()
+    };
+    assert_eq!(list(10), "First/true/nil Third/true/nil");
+    assert_eq!(list(12), "/false/70 /true/71");
+    assert_eq!(ask(&rt, "B[11]:GetChecklistItems()"), "nil");
+}
+
+#[test]
+fn a_tradeskill_achievement_tells_its_schematics_and_bonuses() {
+    let (rt, _units) = detailed();
+    assert_eq!(ask(&rt, "B[10]:GetTradeskillRewards(), #B[10]:GetTradeskillSchematicsRequired()"), "nil|0");
+    rt.eval("t", "R = B[11]:GetTradeskillRewards()").unwrap();
+    // Schematic 99 has no row.
+    assert_eq!(ask(&rt, "R.nTalentPoints, R.idFaction, #R.arSchematics, R.arSchematics[2].idSchematic"), "2|nil|2|71");
+    assert_eq!(ask(&rt, "R.arSchematics[1].itemCrafted ~= nil, #R.arBonuses, R.arBonuses[1].strName"), "true|1|Thrift");
+    assert_eq!(ask(&rt, "#B[11]:GetTradeskillSchematicsRequired(), B[11]:GetTradeskillSchematicsRequired()[1]"), "1|70");
+}
+
+#[test]
+fn the_library_lists_by_kind_tradeskill_and_zone() {
+    let (rt, _units) = detailed();
+    // Under the tradeskill root an achievement is only its tradeskill's.
+    assert_eq!(ask(&rt, "#A.GetAchievements(), #A.GetAchievements(true), #A.GetTradeskillAchievements(1)"), "1|0|2");
+    assert_eq!(ask(&rt, "select('#', A.GetTradeskillAchievements(2))"), "0");
+    assert_eq!(ask(&rt, "#A.GetAchievementZones(), A.GetAchievementZones()[1].nId, A.GetAchievementZones()[1].strName"), "1|7|Algoroc");
+    assert_eq!(ask(&rt, "#A.GetCategoriesForZone(8), A.GetCategoriesForZone(7)[1].strCategoryName"), "0|Quests");
+}
+
+#[test]
+fn updates_tell_progress_completion_and_revocation() {
+    let (_rt, units) = detailed();
+    let update = |flag, records: Vec<AchievementRecord>| {
+        units.drain_ui_events();
+        units.apply(&AnyMessage::AchievementUpdate(AchievementUpdate { flag, achievements: records }));
+        units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect::<Vec<_>>()
+    };
+    let (ach, int) = (EventArg::Achievement, EventArg::Int);
+    assert_eq!(
+        update(false, vec![record(11, 0, 1, 0)]),
+        [
+            ("TradeskillAchievementUpdate", vec![ach(11), int(1), int(3)]),
+            ("ProfessionAchievementUpdated", vec![ach(11)]),
+        ]
+    );
+    // A tradeskill's checklist tells no counts.
+    assert_eq!(update(false, vec![record(12, 1, 0, 0)]), [("ProfessionAchievementUpdated", vec![ach(12)])]);
+    let done = update(false, vec![record(10, 7, 0, 9), record(11, 0, 3, 9)]);
+    let names: Vec<_> = done.iter().map(|e| e.0).filter(|n| !n.contains("Tutorial")).collect();
+    assert_eq!(
+        names,
+        [
+            "AlertAchievement", "AchievementGranted", "AchievementUpdated", "AlertAchievement",
+            "TradeskillAchievementComplete", "AchievementGranted", "ProfessionAchievementUpdated",
+        ]
+    );
+    assert_eq!(done[0].1, [EventArg::Str("Granted: Title".into())]);
+    // A hidden one is only granted; a revoked one only updated; an unknown one ends the message.
+    assert_eq!(update(false, vec![record(13, 0, 1, 9)]), [("AchievementGranted", vec![ach(13)])]);
+    assert_eq!(update(true, vec![record(10, 0, 0, 0)]), [("AchievementUpdated", vec![ach(10)])]);
+    assert_eq!(update(false, vec![record(99, 0, 0, 0), record(10, 0, 0, 0)]), []);
 }

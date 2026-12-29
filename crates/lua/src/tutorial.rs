@@ -171,6 +171,8 @@ pub(crate) mod raised {
     pub const DIALOG_OFFER: u32 = 0x162;
     /// A quest offered over the communicator is declined (`FUN_140556de0`).
     pub const COMM_DECLINED: u32 = 0xb1;
+    /// An achievement was completed (`FUN_140643f00`).
+    pub const ACHIEVEMENT: u32 = 0x48;
 }
 
 /// `tutorial.visibilityFlags`.
