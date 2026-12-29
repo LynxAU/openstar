@@ -62,7 +62,6 @@
 //! ([`Units::achievement_completed`], [`Units::achievement_needed`]), and a checklist's `value` is never read.
 //!
 //! **PROVISIONAL**:
-//! - that the count of a record without a checklist is its `value_b` (`FUN_140642b30` was not read);
 //! - the alert's text (its id is lost to the decompiler) and that the manager's send limit (`FUN_1400a7fd0`), whose window
 //!   `FUN_140642d10` sets, never holds one back;
 //! - `GetDateCompleted`'s format, `12/26/2026 11:01:06 PM`, is what the real client gave on 2026-12-29 on a machine set to
@@ -413,22 +412,22 @@ impl Units {
     }
 
     /// `FUN_14048c3d0`: how far achievement `id` is, 0 without a progress entry: the checked entries of a checklist, the
-    /// player's reputation with the faction or level, else the record's count. At 0 a tier tells how far the one before
-    /// it is.
+    /// player's reputation with the faction or level, else the record's count, the word a checklist has its mask in
+    /// (checked against the real client on 2026-12-29). At 0 a tier tells how far the one before it is.
     pub fn achievement_completed(&self, lua: &Lua, id: u32) -> u32 {
         let mut id = id;
         // The client recurses; the bound is for a cycle in the data.
         for _ in 0..32 {
-            let (row, mask, count) = {
+            let (row, progress) = {
                 let a = self.achievements.borrow();
                 let (Some(row), Some(r)) = (a.rows.get(&id), a.progress.get(&id)) else { return 0 };
-                (*row, r.value_a, r.value_b)
+                (*row, r.value_a)
             };
             let done = match self.checklist_entries(lua, id) {
-                Some(entries) => entries.iter().filter(|(c, _)| mask >> c.bit & 1 != 0).count() as u32,
+                Some(entries) => entries.iter().filter(|(c, _)| progress >> c.bit & 1 != 0).count() as u32,
                 None if row.type_id == TYPE_REPUTATION => self.reputation(row.object_id).unwrap_or(0.0).max(0.0) as u32,
                 None if row.type_id == TYPE_LEVEL => self.player().and_then(|p| self.get(p)).map_or(0, |p| p.level),
-                None => count,
+                None => progress,
             };
             if done != 0 || row.parent_tier == 0 {
                 return done;
@@ -605,10 +604,7 @@ impl Units {
 
     /// What `FUN_140643f00` says of a record that is not silent (module docs).
     fn announce_achievement(&self, id: u32, row: &AchievementRow, complete: bool) {
-        let (root, title) = {
-            let a = self.achievements.borrow();
-            (a.root_category(row.category), a.text(id, 0))
-        };
+        let root = self.achievements.borrow().root_category(row.category);
         if row.flags & 2 == 0 && row.texts[0] != 0 {
             if !complete {
                 if root == ROOT_TRADESKILL && progress_kind(row.type_id) != KIND_TRADESKILL_CHECKLIST {
@@ -617,10 +613,7 @@ impl Units {
                     self.fire("TradeskillAchievementUpdate", args);
                 }
             } else {
-                // The title is formatted with the player's sex, and is the argument `achievement` of the text.
-                let title = self.format_args(&title, &self.player_arg().into_iter().collect::<Vec<_>>());
-                let arg = Arg { keys: vec!["achievement".into()], ..Arg::text(&title) };
-                self.fire("AlertAchievement", vec![EventArg::Str(self.format_args(&self.dialog_text(TEXT_GRANTED), &[arg]))]);
+                self.fire("AlertAchievement", vec![EventArg::AchievementGranted(id)]);
                 self.show_tutorial(crate::tutorial::raised::ACHIEVEMENT);
                 if root == ROOT_TRADESKILL {
                     self.fire("TradeskillAchievementComplete", vec![EventArg::Int(id.into())]);
@@ -1084,6 +1077,15 @@ impl Achievement {
     pub(crate) fn of(lua: &Lua, id: u32) -> Option<Achievement> {
         units(lua).filter(|u| u.achievements.borrow().rows.contains_key(&id)).map(|_| Achievement(id))
     }
+}
+
+/// The text of `AlertAchievement`: the title, formatted with the player's sex, is the argument `achievement`. It is made
+/// when the event reaches the scripts, as a title may name an item (`$(item=81281)`).
+pub(crate) fn granted_text(lua: &Lua, id: u32) -> String {
+    let Some(u) = units(lua) else { return String::new() };
+    let title = Achievement(id).text(lua, 0);
+    let arg = Arg { keys: vec!["achievement".into()], ..Arg::text(&title) };
+    crate::spell_tokens::format(lua, &u.dialog_text(TEXT_GRANTED), &[arg])
 }
 
 impl UserData for Achievement {

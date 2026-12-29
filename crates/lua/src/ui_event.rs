@@ -76,6 +76,8 @@ pub enum EventArg {
     Achievement(u32),
     /// How far an achievement is, or what it needs, by the checklist as it is when the event is fired.
     AchievementCount { id: u32, needed: bool },
+    /// The alert that an achievement was granted, as text.
+    AchievementGranted(u32),
     /// A `Game.Contract` (`Quest2.tbl` id).
     Contract(u32),
     /// A `Game.ChatChannel` handle: (type, unique id).
@@ -178,6 +180,7 @@ impl EventArg {
                 });
                 Value::Integer(count.into())
             }
+            EventArg::AchievementGranted(id) => crate::achievement::granted_text(lua, id).into_lua(lua)?,
             EventArg::Contract(id) => Value::UserData(lua.create_userdata(crate::contracts::LuaContract(id))?),
             EventArg::ArchiveEntry(id) => Value::UserData(lua.create_userdata(crate::galactic_archive::LuaArchiveEntry(id))?),
             EventArg::ChatChannel(kind, unique_id) => {

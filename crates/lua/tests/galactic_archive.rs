@@ -265,7 +265,7 @@ fn an_entry_is_as_far_as_the_best_of_its_unlock_rules() {
     let row = AchievementRow { value: 4, perc_to_show: 50.0, ..Default::default() };
     let units = Units::new(Formulas::from_rows([])).with_archive_tables(tables).with_achievements([(10, row), (11, row), (12, row)]);
     let units = Rc::new(units);
-    let record = |achievement_id, value_b, value_c| AchievementRecord { achievement_id, value_a: 0, value_b, value_c };
+    let record = |achievement_id, value_a, value_c| AchievementRecord { achievement_id, value_a, value_b: 0, value_c };
     let achievements = vec![record(10, 1, 0), record(11, 3, 0), record(12, 0, 9)];
     units.apply(&AnyMessage::AchievementList(AchievementList { achievements }));
     assert_eq!(units.entry_progress(900), None, "no player");

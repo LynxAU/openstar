@@ -63,7 +63,8 @@ achievement's `achievementTypeId`, and nothing for a bit without a row, a type n
 - for the progress kinds 1, 3 and 5 (`FUN_1406428d0`), the bits 0 to 31 that have an entry text and are set in the mask;
 - for type `0x2a`, the player's reputation with faction `objectId`, truncated, 0 when not above 0;
 - for type `0x36`, the player's level (`unit + 0x38`);
-- else `FUN_140642b30(record)`, taken to be the record's count (not read);
+- else `FUN_140642b30(record)`, the record's count: the word a checklist has its mask in (the function was not read; checked
+  against the real client on 2026-12-29);
 - and when that gives 0, the same of the tier before it (`achievementIdParentTier`).
 
 `FUN_14048c320`, how much it needs, is the number of entries with a text for the kinds 1, 3 and 5, whatever `value` says (the

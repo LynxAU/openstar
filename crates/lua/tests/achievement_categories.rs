@@ -318,7 +318,7 @@ fn detailed() -> (LuaRuntime, Rc<Units>) {
     rt.register(AchievementsLib).unwrap();
     // Bit 1 of 10 is no entry, whatever the mask says.
     let records = [
-        record(10, 0b111, 0, 0), record(11, 0, 2, 0), record(12, 0b10, 0, 0), record(14, 0, 0, 0), record(15, 0, 1, 0),
+        record(10, 0b111, 0, 0), record(11, 2, 0, 0), record(12, 0b10, 0, 0), record(14, 0, 0, 0), record(15, 1, 0, 0),
         record(16, 0, 0, 0),
     ];
     units.apply(&AnyMessage::AchievementList(AchievementList { achievements: records.into() }));
@@ -418,7 +418,7 @@ fn updates_tell_progress_completion_and_revocation() {
     let ach = EventArg::Achievement;
     let count = |needed| EventArg::AchievementCount { id: 11, needed };
     assert_eq!(
-        update(false, vec![record(11, 0, 1, 0)]),
+        update(false, vec![record(11, 1, 0, 0)]),
         [
             ("TradeskillAchievementUpdate", vec![ach(11), count(false), count(true)]),
             ("ProfessionAchievementUpdated", vec![ach(11)]),
@@ -427,7 +427,7 @@ fn updates_tell_progress_completion_and_revocation() {
     assert_eq!(ask(&rt, "B[11]:GetNumCompleted(), B[11]:GetNumNeeded()"), "1|3");
     // A tradeskill's checklist tells no counts.
     assert_eq!(update(false, vec![record(12, 1, 0, 0)]), [("ProfessionAchievementUpdated", vec![ach(12)])]);
-    let done = update(false, vec![record(10, 7, 0, 9), record(11, 0, 3, 9)]);
+    let done = update(false, vec![record(10, 7, 0, 9), record(11, 3, 0, 9)]);
     let names: Vec<_> = done.iter().map(|e| e.0).filter(|n| !n.contains("Tutorial")).collect();
     assert_eq!(
         names,
@@ -436,9 +436,20 @@ fn updates_tell_progress_completion_and_revocation() {
             "TradeskillAchievementComplete", "AchievementGranted", "ProfessionAchievementUpdated",
         ]
     );
-    assert_eq!(done[0].1, [EventArg::Str("Granted: Title".into())]);
+    assert_eq!(done[0].1, [EventArg::AchievementGranted(10)]);
     // A hidden one is only granted; a revoked one only updated; an unknown one ends the message.
-    assert_eq!(update(false, vec![record(13, 0, 1, 9)]), [("AchievementGranted", vec![ach(13)])]);
+    assert_eq!(update(false, vec![record(13, 1, 0, 9)]), [("AchievementGranted", vec![ach(13)])]);
     assert_eq!(update(true, vec![record(10, 0, 0, 0)]), [("AchievementUpdated", vec![ach(10)])]);
     assert_eq!(update(false, vec![record(99, 0, 0, 0), record(10, 0, 0, 0)]), []);
+}
+
+#[test]
+fn a_granted_achievement_is_told_by_its_title() {
+    let (rt, units) = detailed();
+    let handler = "O = {} function O:On(s) Seen = s end Apollo.RegisterEventHandler('AlertAchievement', 'On', O)";
+    rt.eval("t", handler).unwrap();
+    let achievements = vec![record(10, 7, 0, 9)];
+    units.apply(&AnyMessage::AchievementUpdate(AchievementUpdate { flag: false, achievements }));
+    rt.fire_unit_events();
+    assert_eq!(ask(&rt, "Seen"), "Granted: Title");
 }
