@@ -447,6 +447,8 @@ pub struct WorldSession {
     models: VecDeque<LoadedModel>,
     models_making: usize,
     models_uploaded: usize,
+    /// The scene is still making the terrain of tiles handed to it.
+    terrain_making: bool,
     /// Humanoid units' assembled figures and creature units' held items waiting for the scene, by key.
     figures: VecDeque<(String, entities::Assembled)>,
     /// The tiles that must arrive before the loading screen goes.
@@ -900,6 +902,7 @@ impl WorldSession {
             models: VecDeque::new(),
             models_making: 0,
             models_uploaded: 0,
+            terrain_making: false,
             figures: VecDeque::new(),
             loading: true,
             loading_since: now,
@@ -2158,7 +2161,8 @@ impl WorldSession {
         self.hear_units(units);
         if self.loading {
             let (tiles, _) = self.streamer.queued();
-            let ground = self.spawn_tiles.iter().all(|t| self.areas.contains_key(t));
+            // The tiles are read, and the scene has made their terrain.
+            let ground = self.spawn_tiles.iter().all(|t| self.areas.contains_key(t)) && !self.terrain_making;
             let props =
                 self.models.is_empty() && self.models_making == 0 && self.streamer.models_outstanding() == 0 && self.creature.is_none();
             let timed_out = self.loading_since.elapsed() > LOADING_TIMEOUT;
@@ -2311,14 +2315,14 @@ impl WorldSession {
         };
         for loaded in polled {
             match loaded {
-                Loaded::Tile(tile) => {
+                Loaded::Tile(mut tile) => {
                     self.swimming.tables.get_or_insert_with(|| tile.water_tables.clone());
                     // A tile can arrive after it went out of range.
                     if !self.streamer.is_requested(tile.id) {
                         continue;
                     }
                     let _s = crate::frame_profile::span("stream: collision tile");
-                    self.collision.add_tile(tile.id, &tile.area);
+                    self.collision.add_tile_placed(tile.id, &tile.area, std::mem::take(&mut tile.placements));
                     self.areas.insert(tile.id, tile.area.clone());
                     tiles_changed = true;
                     self.tiles.push_back(*tile);
@@ -2378,7 +2382,7 @@ impl WorldSession {
             self.streamer.want_props([&*tile.area], self.near.ids(), focus);
             if let Some(scene) = gfx.scene_mut() {
                 let _s = crate::frame_profile::span("stream: scene tile");
-                scene.world_add_tile(&tile);
+                scene.world_add_tile(tile);
             }
             if !self.loading {
                 break;
@@ -2453,6 +2457,7 @@ impl WorldSession {
             self.models_making -= 1;
             self.model_taken(scene, m);
         }
+        self.terrain_making = scene.world_making_tiles();
     }
 
     /// The scene has taken the streamed model `m`: its textures that the scene holds need not be decoded again.

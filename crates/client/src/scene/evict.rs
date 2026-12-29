@@ -203,7 +203,9 @@ impl WorldView {
         let playing: HashSet<usize> = self.effect_poses.values().map(|p| p.mesh).collect();
         let effects = self.effect_models.iter().filter(|(_, mesh)| mesh.is_some_and(|m| playing.contains(&m)));
         let effects: HashSet<Arc<str>> = effects.map(|(path, _)| path.clone()).collect();
-        let ground: HashSet<u32> = self.tile_layers.values().flatten().copied().collect();
+        // Also those a tile's terrain is being made with.
+        let making = self.tiles_making.iter().flat_map(|(_, layers)| layers);
+        let ground: HashSet<u32> = self.tile_layers.values().flatten().chain(making).copied().collect();
         let clouds = self.skies.cloud_models_drawn();
 
         let k = &mut self.keeping;
@@ -211,7 +213,8 @@ impl WorldView {
         let effects = k.effects.stale(self.effect_models.keys().cloned(), &effects, now, keep);
         let figures = k.figures.stale(self.characters.keys().cloned(), &figures, now, keep);
         let held = k.held.stale(self.held.keys().cloned(), &held, now, keep);
-        let ground = k.ground.stale(self.ground.keys().copied(), &ground, now, keep);
+        let held_ground: Vec<u32> = self.ground.borrow().keys().copied().collect();
+        let ground = k.ground.stale(held_ground, &ground, now, keep);
         let clouds = k.clouds.stale(self.skies.cloud_models(), &clouds, now, keep);
         self.retired_meshes.extend(self.skies.drop_cloud_models(&clouds).map(|mesh| (FRAMES_IN_FLIGHT + 1, mesh)));
         let buildings = k.buildings.stale(self.buildings.keys().map(|key| key.as_str().into()), &buildings, now, keep);
@@ -232,7 +235,7 @@ impl WorldView {
             self.buildings.remove(&**key);
         }
         for id in ground {
-            let images = self.ground.remove(&id).map(|g| g.maps).into_iter().flatten().flatten();
+            let images = self.ground.borrow_mut().remove(&id).map(|g| g.maps).into_iter().flatten().flatten();
             self.retired_images.extend(images.map(|image| (FRAMES_IN_FLIGHT + 1, image)));
         }
         self.keeping.gone.keys.extend(models.into_iter().chain(buildings).chain(figures).chain(held));

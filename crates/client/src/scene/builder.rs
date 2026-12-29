@@ -1,4 +1,4 @@
-//! The world's models, figures and held items, made into meshes on a thread of their own.
+//! The world's models, terrain, figures and held items, made into meshes on a thread of their own.
 //!
 //! Making one is a single piece of work: the vertices are laid out, buffers and images are created and filled, the
 //! descriptor sets written, and for a model its animator, picking shape and render states read. On the main thread
@@ -8,7 +8,8 @@
 //! submit ([`upload::hand_over`]) before it draws with the mesh.
 //!
 //! The thread touches nothing of the scene but what it is handed: the device (creating objects on one needs no
-//! lock), the allocator and the world's texture cache behind theirs, and a descriptor pool it makes for each thing.
+//! lock), the allocator, the world's texture cache and its ground layers behind theirs, and a descriptor pool it
+//! makes for each thing.
 //! Its uploads are recorded apart ([`upload::apart`]). A texture it puts in the cache is the main thread's to draw
 //! with once that has the batch ([`PathCache::unsent`]).
 //!
@@ -19,11 +20,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread::JoinHandle;
 
-use super::world_view::{figure_sets, sets_needed, HeldSet, PickShape};
+use super::world_view::{figure_sets, land_cells, sets_needed, terrain_bounds, Ground, GroundTexture, HeldSet, LandCell, PickShape};
 use super::*;
 use crate::costume::Piece;
 use crate::particles::MeshStates;
-use crate::world::{DecodedTextures, LoadedModel};
+use crate::world::{DecodedTextures, LoadedModel, LoadedTile, TileId};
 
 /// Something to make.
 pub(super) enum Job {
@@ -47,13 +48,18 @@ pub(super) enum Job {
         points: HashMap<u16, Anchor>,
         bones: usize,
     },
+    /// A streamed tile's terrain, and the ground layers it is drawn with that the world does not hold yet
+    /// ([`Scene::world_add_tile`]).
+    Tile(Box<LoadedTile>),
 }
 
-/// A job with what of the scene it is made with: the sets every mesh draws on, and the world's textures.
+/// A job with what of the scene it is made with: the sets every mesh draws on, the world's textures and its ground
+/// layers.
 pub(super) struct Order {
     pub job: Job,
     pub sets: SharedSets,
     pub cache: Arc<Locked<TextureCache>>,
+    pub ground: Arc<Locked<Ground>>,
 }
 
 /// What became of a [`Job`].
@@ -61,6 +67,8 @@ pub(super) enum Made {
     Model(Box<LoadedModel>, Box<MadeModel>),
     Figure { key: String, figure: Result<Box<Character>> },
     Held { key: String, set: HeldSet, missed: bool },
+    /// The terrain of tile `id`; `None` where it has none or it could not be made.
+    Tile { id: TileId, terrain: Option<Box<MadeTerrain>> },
     /// Nothing: the world was left before its turn came.
     Left,
 }
@@ -85,6 +93,13 @@ pub(super) struct MadeModel {
     pub creature: Option<(Animator, Option<MeshStates>)>,
 }
 
+/// A tile's terrain as one mesh, with the land a cell at a time for the horizon and its bounding sphere.
+pub(super) struct MadeTerrain {
+    pub mesh: Mesh,
+    pub cells: Vec<LandCell>,
+    pub bounds: (Vec3, f32),
+}
+
 /// What was made, the uploads that fill it, and the textures of the cache the main thread has the uploads of with
 /// them ([`PathCache::sent`]).
 pub(super) struct Done {
@@ -105,10 +120,10 @@ struct Hands {
 impl Hands {
     /// Make `order`'s job on this thread, or nothing when the world was `left`.
     fn make(&self, order: Order, left: bool) -> Done {
-        let Order { job, sets, cache } = order;
+        let Order { job, sets, cache, ground } = order;
         let (device, allocator) = (&self.device, &self.allocator);
         let maker = Maker { device, allocator, queue: self.queue, command_pool: self.command_pool, sets, start: self.start };
-        let made = if left { Made::Left } else { maker.make(job, &cache) };
+        let made = if left { Made::Left } else { maker.make(job, &cache, &ground) };
         let batch = upload::take_apart(device);
         let sent = if upload::is_apart() { cache.borrow().unsent() } else { Vec::new() };
         Done { made, batch, sent }
@@ -259,8 +274,17 @@ pub(super) fn own_pool(
 }
 
 impl Maker<'_> {
-    fn make(&self, job: Job, cache: &Locked<TextureCache>) -> Made {
+    fn make(&self, job: Job, cache: &Locked<TextureCache>, ground: &Locked<Ground>) -> Made {
         match job {
+            Job::Tile(tile) => {
+                self.ground(&tile, ground);
+                let terrain = (!tile.terrain.indices.is_empty()).then(|| self.terrain(&tile, ground)).and_then(|mesh| {
+                    let id = format!("{:02x}{:02x}", tile.id.1, tile.id.0);
+                    let mesh = mesh.inspect_err(|e| gpu_memory::log_failure("world: terrain of tile", &id, e)).ok()?;
+                    Some(Box::new(MadeTerrain { mesh, cells: land_cells(&tile), bounds: terrain_bounds(&tile) }))
+                });
+                Made::Tile { id: tile.id, terrain }
+            }
             Job::Model(loaded) => {
                 let made = Box::new(self.model(&loaded, cache));
                 Made::Model(loaded, made)
@@ -397,5 +421,159 @@ impl Maker<'_> {
         }
         log::debug!("world: held items {key} on {model}: {} pieces", set.attachments.len());
         (set, missed)
+    }
+
+    /// Upload the ground layers of `tile` that the world does not hold. One there was no memory for is tried again
+    /// with the next tile that has it.
+    fn ground(&self, tile: &LoadedTile, ground: &Locked<Ground>) {
+        let (device, allocator) = (self.device, self.allocator);
+        for layer in &tile.layers {
+            if ground.borrow().contains_key(&layer.id) {
+                continue;
+            }
+            let upload = |map: &Option<openstar_vfs::tex::Levels>| {
+                let upload = |map| GpuImage::upload(device, allocator, self.queue, self.command_pool, map, "world.ground");
+                map.as_ref().map(upload).transpose()
+            };
+            let maps = upload(&layer.colour).and_then(|colour| match upload(&layer.normal) {
+                Ok(normal) => Ok([colour, normal]),
+                Err(e) => {
+                    // No frame has drawn it: it goes with the uploads it is in.
+                    upload::discard(device, allocator, Vec::new(), colour.into_iter().collect());
+                    Err(e)
+                }
+            });
+            match maps {
+                Ok(maps) => _ = ground.borrow_mut().insert(layer.id, GroundTexture { maps, surface: layer.surface }),
+                Err(e) => gpu_memory::log_failure("world: ground layer", &layer.id.to_string(), &e),
+            }
+        }
+    }
+
+    /// A tile's terrain as one static mesh in world space, drawn opaque through the shader's terrain path
+    /// (`scene.wgsl`, `light_dir.w` = 3), one draw per cell. Set 2 carries the cell's four layer colour maps (images
+    /// 0..3) and normal maps (4..7), the tile's blend and colour map atlases (8, 9) and the layers' constants
+    /// ([`MaterialUniform::set_land_layer`]); each distinct set of four layers in the tile gets one set.
+    fn terrain(&self, tile: &LoadedTile, ground: &Locked<Ground>) -> Result<Mesh> {
+        let mut combos: Vec<[u32; 4]> = Vec::new();
+        for cell in &tile.terrain.cells {
+            if !combos.contains(&cell.layers) {
+                combos.push(cell.layers);
+            }
+        }
+        let pool = create_descriptor_pool(self.device, combos.len() as u32)?;
+        self.terrain_mesh(tile, &combos, pool, ground)
+            .map(|mesh| Mesh { pool: Some(pool), ..mesh })
+            .inspect_err(|_| unsafe { self.device.destroy_descriptor_pool(pool, None) })
+    }
+
+    /// [`Maker::terrain`]'s mesh, with the sets of the tile's `combos` of layers from `pool`.
+    fn terrain_mesh(
+        &self, tile: &LoadedTile, combos: &[[u32; 4]], pool: vk::DescriptorPool, ground: &Locked<Ground>,
+    ) -> Result<Mesh> {
+        let terrain = &tile.terrain;
+        let shared = &self.sets;
+        let (device, allocator) = (self.device, self.allocator);
+        let mut making = Making::new(device, allocator, None);
+
+        let side = world::TILE_MAP_SIDE as u32;
+        let upload = |rgba: &[u8], name: &str| {
+            GpuImage::upload_rgba(device, allocator, self.queue, self.command_pool, side, side, rgba, name)
+        };
+        for (rgba, name) in [(&tile.maps.blend, "world.blend"), (&tile.maps.colour, "world.colour")] {
+            making.images.push(upload(rgba, name)?);
+        }
+
+        let mut uniforms = vec![0u8; combos.len() * MATERIAL_UNIFORM_STRIDE];
+        let mut sets = Vec::with_capacity(combos.len());
+        // The layers stay while the tile is being made ([`WorldView::tiles_making`]), so their views do.
+        let ground = ground.borrow();
+        for (i, combo) in combos.iter().enumerate() {
+            let mut views = [shared.white_view; MATERIAL_VIEWS];
+            let mut material = MaterialUniform::LEGACY;
+            for (k, id) in combo.iter().enumerate() {
+                let Some(g) = ground.get(id) else { continue };
+                for (at, map) in g.maps.iter().enumerate() {
+                    if let Some(map) = map {
+                        views[at * 4 + k] = map.view;
+                    }
+                }
+                material.set_land_layer(k, &g.surface, g.maps[1].is_some());
+            }
+            views[8] = making.images[0].view;
+            views[9] = making.images[1].view;
+            let offset = i * MATERIAL_UNIFORM_STRIDE;
+            let bytes = bytemuck_cast(std::slice::from_ref(&material));
+            uniforms[offset..offset + bytes.len()].copy_from_slice(bytes);
+            sets.push((offset, views));
+        }
+        drop(ground);
+        making.buffers.push(upload_buffer(
+            device, allocator, &uniforms, vk::BufferUsageFlags::UNIFORM_BUFFER, "world.terrain.material",
+        )?);
+        let constants = making.buffers[0].buffer;
+        let sets: Vec<vk::DescriptorSet> = sets
+            .into_iter()
+            .map(|(offset, views)| {
+                allocate_material_set(device, pool, shared.material_set_layout, constants, offset as u64, views)
+            })
+            .collect::<Result<_>>()?;
+
+        making.buffers.push(device_buffer(
+            device, allocator, self.command_pool, bytemuck_cast(&tile.gpu_vertices.0),
+            vk::BufferUsageFlags::VERTEX_BUFFER, "world.terrain.vertices",
+        )?);
+        making.buffers.push(device_buffer(
+            device, allocator, self.command_pool, bytemuck_cast(&terrain.indices), vk::BufferUsageFlags::INDEX_BUFFER,
+            "world.terrain.indices",
+        )?);
+        let draws = terrain
+            .cells
+            .iter()
+            .map(|cell| DrawCall {
+                first_index: cell.first_index,
+                index_count: cell.index_count,
+                vertex_offset: 0,
+                descriptor_set: shared.white_set,
+                params: [0.0; 4],
+                glow: [0.0; 2],
+                uv_scale: 1.0,
+                two_sided: false,
+                submesh: 0,
+                decal: false,
+                skin: None,
+                material_set: sets[combos.iter().position(|c| *c == cell.layers).unwrap_or(0)],
+                layered: false,
+            })
+            .collect();
+        let cells = terrain.cells.iter().map(|cell| shadow_pass::cell_sphere(terrain, cell)).collect();
+        let [material_buffer, vertex_buffer, index_buffer] = std::array::from_fn(|_| making.buffers.remove(0));
+        Ok(Mesh {
+            vertex_buffer,
+            index_buffer,
+            textures: std::mem::take(&mut making.images),
+            shared: Vec::new(),
+            lacks: false,
+            pool: None,
+            opaque_draws: draws,
+            alpha_draws: Vec::new(),
+            additive_draws: Vec::new(),
+            modulate_draws: Vec::new(),
+            shadow_draws: shadow_pass::terrain_casters(terrain),
+            billboard: false,
+            anchor: Vec3::ZERO,
+            rotation: Mat4::IDENTITY,
+            tint: Vec4::ONE,
+            skin_set: shared.identity_skin_set,
+            skin_buffer: None,
+            skin_stride: 0,
+            material_buffer: Some(material_buffer),
+            material_stride: 0,
+            texture_animators: Vec::new(),
+            dome: false,
+            terrain: true,
+            far_land: false,
+            cells,
+        })
     }
 }

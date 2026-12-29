@@ -123,9 +123,10 @@ Document any `OPENSTAR_*` variable you add for others to use here.
 - Hitches: `OPENSTAR_FRAME_SLOW_MS=10` on a run through a town tells what each slow frame was made of. What shows
   in them: the list of placed props, made again when a tile, a building or a sector comes or a tile goes (`places:`,
   on several threads, some 6 ms in a town; a prop's model that comes is added to it and models let go of are taken
-  out of it); the models let go of every few seconds (`stream: let go`, 5 ms); a tile's terrain, one piece on the
-  main thread (`stream: scene tile`); and the walk's own step now and then (`tick: walk`, 5 ms).
-  A streamed model, a figure and a creature's held items are made into meshes on a thread of their own
+  out of it); the models let go of every few seconds (`stream: let go`, 5 ms); a tile's collision (`stream: collision
+  tile`) and the listing of what it places (`tile: placed` within `stream: scene tile`); and the walk's own step now
+  and then (`tick: walk`, 5 ms).
+  A streamed model, a tile's terrain with its ground layers, a figure and a creature's held items are made into meshes on a thread of their own
   (`scene/builder.rs`), and the frame only takes them (`stream: take made`, within `play::upload_budget`, a quarter of
   the last frame's time between 2 and 6 ms). `OPENSTAR_UPLOAD_THREAD=0` makes them on the main thread as they come, to
   compare.
