@@ -2168,6 +2168,7 @@ impl UserData for Wnd {
         crate::bag_window::add_bag_methods(m);
         crate::item_slot_window::add_item_slot_methods(m);
         crate::costume_window::add_costume_methods(m);
+        crate::customize::add_methods(m);
         crate::movie_window::add_movie_methods(m);
         // The CostumeWindow and the MatrixWindow both have these; each does nothing on a window of another class.
         m.add_method("SetZoom", |lua, this, args: Variadic<Value>| {

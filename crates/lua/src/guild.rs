@@ -326,6 +326,8 @@ pub struct GuildStandardPartRow {
     pub part_type: u32,
     /// `localizedTextIdName` (`+0x08`) as text.
     pub name: String,
+    /// `itemDisplayIdStandard` (`+0x0c`): what it paints on the banner.
+    pub display: u32,
 }
 
 /// The pending guild invite 0x0491 keeps.

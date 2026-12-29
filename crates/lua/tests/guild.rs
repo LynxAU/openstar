@@ -134,7 +134,7 @@ mod natives {
             standard_parts: [4, 9].into_iter().collect(),
             standard_part_rows: [(9, 4, "Star"), (4, 3, "Plain"), (12, 3, "Stripes"), (7, 1, "Cloth")]
                 .into_iter()
-                .map(|(id, part_type, name)| GuildStandardPartRow { id, part_type, name: name.into() })
+                .map(|(id, part_type, name)| GuildStandardPartRow { id, part_type, name: name.into(), display: 0 })
                 .collect(),
             ..Default::default()
         };

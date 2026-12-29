@@ -1459,6 +1459,8 @@ struct CharacterAtlas {
     armor: Option<AtlasMaps>,
     /// The hoverboard's: substitution slots 11 and 12, of the board's own models.
     board: Option<AtlasMaps>,
+    /// The guild banner's: substitution slots 9 and 10.
+    banner: Option<AtlasMaps>,
 }
 
 /// One of a character's atlases on the GPU.
@@ -1481,6 +1483,8 @@ impl CharacterAtlas {
             ARMOR_NORMAL_SLOT => self.armor.map(|a| a.normal),
             BOARD_COLOUR_SLOT => self.board.map(|a| a.colour),
             BOARD_NORMAL_SLOT => self.board.map(|a| a.normal),
+            BANNER_COLOUR_SLOT => self.banner.map(|a| a.colour),
+            BANNER_NORMAL_SLOT => self.banner.map(|a| a.normal),
             _ => None,
         }
     }
@@ -1519,6 +1523,10 @@ const ARMOR_NORMAL_SLOT: u16 = 6;
 /// The M3 texture substitution slots of the hoverboard atlas's colour and normal maps.
 const BOARD_COLOUR_SLOT: u16 = 11;
 const BOARD_NORMAL_SLOT: u16 = 12;
+
+/// The M3 texture substitution slots of the guild banner atlas's colour and normal maps (`PRP_HoloBanner_000.m3`).
+const BANNER_COLOUR_SLOT: u16 = 9;
+const BANNER_NORMAL_SLOT: u16 = 10;
 
 /// A character standing on the character-select stage: its skinned body mesh,
 /// the animator looping its idle, the costume pieces attached to the body
@@ -2414,8 +2422,10 @@ impl Maker<'_> {
         let skin = upload_atlas(costume.skin.as_ref(), first_levels[0], "skin.atlas")?;
         let armor = upload_atlas(costume.armor.as_ref(), first_levels[1], "armor.atlas")?;
         let board = upload_atlas(costume.board.as_ref(), 0, "board.atlas")?;
-        let atlas_set = (skin.is_some() || armor.is_some()).then_some(CharacterAtlas { skin, armor, board: None });
-        let board_set = board.map(|board| CharacterAtlas { skin: None, armor: None, board: Some(board) });
+        let banner = upload_atlas(costume.banner.as_ref(), 0, "banner.atlas")?;
+        let worn = skin.is_some() || armor.is_some() || banner.is_some();
+        let atlas_set = worn.then_some(CharacterAtlas { skin, armor, board: None, banner });
+        let board_set = board.map(|board| CharacterAtlas { skin: None, armor: None, board: Some(board), banner: None });
 
         let atlases = std::mem::take(&mut making.images);
         let mesh = match self.build_character_mesh(model, pose.as_deref(), atlas_set, layered, fs, pool, cache) {
@@ -3987,6 +3997,7 @@ fn build_mesh(
             match texture.and_then(|t| t.slot) {
                 Some(ARMOR_COLOUR_SLOT | ARMOR_NORMAL_SLOT) => a.armor.or(a.skin),
                 Some(BOARD_COLOUR_SLOT | BOARD_NORMAL_SLOT) => a.board,
+                Some(BANNER_COLOUR_SLOT | BANNER_NORMAL_SLOT) => a.banner,
                 _ => a.skin.or(a.armor),
             }
             .map(|a| a.set)
@@ -6586,7 +6597,7 @@ mod tests {
         let texture = |slot, path: &str| openstar_vfs::m3::TextureRef {
             slot, path: path.to_string(), address: Default::default(), density: 1.0,
         };
-        let atlas = CharacterAtlas { skin: Some(maps(1, 2)), armor: Some(maps(5, 6)), board: None };
+        let atlas = CharacterAtlas { skin: Some(maps(1, 2)), armor: Some(maps(5, 6)), board: None, banner: Some(maps(9, 10)) };
         // `AMR_Raid_Spellslinger_002_Head`: its first layer has no maps, the second the armour's.
         let (colour, normal) = (texture(Some(ARMOR_COLOUR_SLOT), "a_color.tex"), texture(Some(ARMOR_NORMAL_SLOT), "a_normal.tex"));
         assert_eq!(LayerMap::of(Some(&atlas), None), LayerMap::Blank);
@@ -6595,6 +6606,7 @@ mod tests {
         // Its own where it is in no slot (the glass of `AMR_Raid_Medic_002_Head`), or the wearer has no such atlas.
         assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(None, "glass.tex"))), LayerMap::File("glass.tex"));
         assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(Some(BOARD_COLOUR_SLOT), "b.tex"))), LayerMap::File("b.tex"));
+        assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(Some(BANNER_COLOUR_SLOT), "b.tex"))), LayerMap::Atlas(view(9)));
         assert_eq!(LayerMap::of(None, Some(&colour)), LayerMap::File("a_color.tex"));
         assert_eq!(LayerMap::of(Some(&atlas), Some(&texture(None, ""))), LayerMap::Blank);
     }

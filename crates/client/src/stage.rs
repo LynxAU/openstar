@@ -14,7 +14,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3, Vec4Swizzles};
 use openstar_lua::openstar_rules::customization::{self, Availability, Customizations};
 use openstar_lua::openstar_rules::spell_visual::SequenceRemap;
-use openstar_lua::stage::{ActorId, Dress, Figure, Matrix, Play, StageHost};
+use openstar_lua::stage::{ActorId, Dress, FaceLimits, Figure, Matrix, Play, StageHost};
 use openstar_lua::{ActorLook, ItemData, ScreenPoint, Units};
 use openstar_net::{Character, ItemVisual};
 use openstar_vfs::ltex::LanguageFile;
@@ -101,6 +101,11 @@ struct GearTables {
 }
 
 impl GearTables {
+    /// The `ItemSlot` of a display's item type.
+    fn slot_of(&self, display: u32) -> Option<u32> {
+        self.type_slots.get(self.display_types.get(&display)?).copied()
+    }
+
     fn load(fs: &FileSystem) -> GearTables {
         let ids = |path: &str, id: &str, value: &str| -> HashMap<u32, u32> {
             let Some(t) = table(fs, path) else { return HashMap::new() };
@@ -144,6 +149,9 @@ pub struct FileModel {
     pub fx: Option<Arc<FxModel>>,
 }
 
+/// What the account can be, and how much it had of each entitlement that opens any of it.
+type Available = (Rc<Availability>, Vec<(u32, u32)>);
+
 /// The path and model a decoding thread hands back.
 type Decoded = (String, FileModel);
 
@@ -163,9 +171,12 @@ pub struct StageModels {
     /// The customization's tables and texts, read when the first figure is made.
     customizations: OnceCell<Rc<Customizations>>,
     texts: OnceCell<Option<LanguageFile>>,
-    /// The account whose entitlements open races and classes, and what they open, worked out when a code is first read.
+    /// The account whose entitlements open races and classes, and what they open, worked out when it is first asked for, with
+    /// how much there was of each entitlement that opens any.
     account: RefCell<Option<Rc<Units>>>,
-    availability: RefCell<Option<Rc<Availability>>>,
+    availability: RefCell<Option<Available>>,
+    /// The limits of the faces' bones, by the face's `ItemDisplay`.
+    faces: RefCell<HashMap<u32, Rc<FaceLimits>>>,
     pub(crate) posed: RefCell<HashMap<ActorId, PosedActor>>,
     /// The camera and the screen's size the stage was last seen with.
     seen: Cell<(Mat4, (f32, f32))>,
@@ -192,6 +203,7 @@ impl StageModels {
             texts: OnceCell::new(),
             account: RefCell::default(),
             availability: RefCell::default(),
+            faces: RefCell::default(),
             posed: RefCell::default(),
             seen: Cell::new((Mat4::IDENTITY, (1.0, 1.0))),
             decoding: RefCell::default(),
@@ -208,8 +220,8 @@ impl StageModels {
         *self.items.borrow_mut() = Some(items);
     }
 
-    /// A character screen begins for this account. The client works the races and classes out as it makes each actor
-    /// (`FUN_14002e8d0`); an entitlement that comes while the screen is up is taken with the next one here.
+    /// A character screen or the world begins for this account. The client works the races and classes out as it makes each
+    /// actor and costume window (`FUN_14002e8d0`), here they are worked out anew once an entitlement changed.
     pub fn set_account(&self, units: Rc<Units>) {
         self.account.replace(Some(units));
         self.availability.replace(None);
@@ -379,8 +391,7 @@ impl StageHost for StageModels {
     /// FUN_14004aed0: each display in its item type's slot.
     fn gear_set(&self, set: u32, class: u32) -> Option<Vec<(u32, u32)>> {
         let gear = self.gear();
-        let slot = |display: &u32| gear.type_slots.get(gear.display_types.get(display)?).copied();
-        Some(gear.sets.get(&(set, class))?.iter().filter_map(|d| Some((slot(d)?, *d))).collect())
+        Some(gear.sets.get(&(set, class))?.iter().filter_map(|&d| Some((gear.slot_of(d)?, d))).collect())
     }
 
     fn is_drawable(&self, actor: ActorId) -> bool {
@@ -420,11 +431,28 @@ impl StageHost for StageModels {
     }
 
     fn availability(&self) -> Rc<Availability> {
-        Rc::clone(self.availability.borrow_mut().get_or_insert_with(|| {
-            let account = self.account.borrow();
-            let entitlement = |id| account.as_ref().map_or(0, |a| a.account_entitlement(id));
-            Rc::new(customized::availability(&self.fs, &self.customizations(), entitlement).unwrap_or_default())
-        }))
+        let account = self.account.borrow();
+        let entitlement = |id| account.as_ref().map_or(0, |a| a.account_entitlement(id));
+        let mut known = self.availability.borrow_mut();
+        if let Some((available, _)) = known.as_ref().filter(|(_, asked)| asked.iter().all(|&(id, n)| entitlement(id) == n)) {
+            return Rc::clone(available);
+        }
+        let asked = RefCell::new(BTreeMap::new());
+        let ask = |id| *asked.borrow_mut().entry(id).or_insert_with(|| entitlement(id));
+        let available = Rc::new(customized::availability(&self.fs, &self.customizations(), ask).unwrap_or_default());
+        *known = Some((Rc::clone(&available), asked.into_inner().into_iter().collect()));
+        available
+    }
+
+    fn face_limits(&self, figure: &customization::Figure) -> Rc<FaceLimits> {
+        let face = customized::face(&self.customizations(), figure);
+        let mut faces = self.faces.borrow_mut();
+        let read = || Rc::new(customized::face_limits(&self.fs, face).unwrap_or_default());
+        Rc::clone(faces.entry(face).or_insert_with(read))
+    }
+
+    fn display_slot(&self, display: u32) -> Option<u32> {
+        self.gear().slot_of(display)
     }
 
     fn text(&self, id: u32) -> String {

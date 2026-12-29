@@ -5,6 +5,7 @@ use glam::{Mat4, Quat, Vec3};
 use openstar_lua::openstar_rules::customization::{
     self, Availability, BoneChanges, Customizations, CustomizationTables, Figure,
 };
+use openstar_lua::stage::FaceLimits;
 use openstar_tables::format::Tbl as Table;
 use openstar_vfs::m3::{Bone, Model};
 use openstar_vfs::FileSystem;
@@ -64,17 +65,27 @@ pub(super) fn visuals(tables: &Customizations, figure: &Figure) -> Vec<Visual> {
     shown.map(|v| Visual::new(v.slot as u16, v.display)).collect()
 }
 
+/// The `ItemDisplay` of the face `figure` shows, 0 for none.
+pub fn face(tables: &Customizations, figure: &Figure) -> u32 {
+    visuals(tables, figure).into_iter().find(|v| v.slot == slot::BODY_FACE).map_or(0, |v| v.display)
+}
+
+/// How far the model of the face `display` lets each of its bones be changed; `None` when it is not to be had.
+pub fn face_limits(fs: &FileSystem, display: u32) -> Option<FaceLimits> {
+    let displays = super::read_tbl(fs, "ClientData://DB/ItemDisplay.tbl")?;
+    let row = super::ItemDisplayRow::lookup(&displays, display)?;
+    let model = super::load_model(fs, &super::rewrite_skinned_path(row.skinned_model.as_deref()?)?)?;
+    let of = limits(&model);
+    let bones = model.bone_limits.iter().map(|l| u32::from(model.bones[l.bone].id));
+    Some(bones.filter_map(|id| Some((id, of(id)?))).collect())
+}
+
 /// The `bones` a creation of `figure` sends (`0x025B`): the changes its sliders make to the bones of its face's model,
 /// all 0 when the model is not to be had.
 pub fn creation_bones(fs: &FileSystem, tables: &Customizations, figure: &Figure) -> Vec<f32> {
-    let face = visuals(tables, figure).into_iter().find(|v| v.slot == slot::BODY_FACE);
-    let model = face.and_then(|v| {
-        let displays = super::read_tbl(fs, "ClientData://DB/ItemDisplay.tbl")?;
-        let row = super::ItemDisplayRow::lookup(&displays, v.display)?;
-        super::load_model(fs, &super::rewrite_skinned_path(row.skinned_model.as_deref()?)?)
-    });
-    let changes = model.map(|m| tables.bone_changes(figure.race(), figure.sex(), figure.sliders(), limits(&m)));
-    tables.wire_bones(figure.race(), figure.sex(), &changes.unwrap_or_default())
+    let limits = face_limits(fs, face(tables, figure)).unwrap_or_default();
+    let changes = tables.bone_changes(figure.race(), figure.sex(), figure.sliders(), |id| limits.get(&id).copied());
+    tables.wire_bones(figure.race(), figure.sex(), &changes)
 }
 
 /// The limits `model` gives the bone of a key bone id.

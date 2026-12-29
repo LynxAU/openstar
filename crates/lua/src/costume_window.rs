@@ -5,8 +5,8 @@
 //! The bodies of `SetCostumeFromCostumeWindow`, `IsSheathed`, `StopTalkSequence` and `SetFallbackCamera` are not
 //! read: **PROVISIONAL**, what they do comes from their names and from how the stock addons call them.
 //!
-//! Not built (logged no-ops): `SetOverlay`, `SetFrame`, `SetSpeed`, `SetToolEquipped`,
-//! `SetCostumeToGuildStandard`, `SetVisualFromItem`, `IsDirty` and the character customization's natives.
+//! The character customization's natives are in [`crate::customize`]. Not built (logged no-ops): `SetOverlay`,
+//! `SetFrame`, `SetSpeed`, `SetQuality`, `SetToolEquipped`, `SetGuildStandardPart` and `SetVisualFromItem`.
 
 use std::rc::Rc;
 
@@ -19,10 +19,10 @@ use crate::stage::{actor_arg, Dress, Figure, Stage};
 use crate::unit::{units, LuaUnit};
 use crate::window::{read, string_arg, ui, wnd_arg, Wnd};
 
-type Args = Variadic<Value>;
+pub(crate) type Args = Variadic<Value>;
 
 /// Runs `f` on a costume window's state; nothing on a window of another class.
-fn with(lua: &Lua, id: WindowId, f: impl FnOnce(&mut CostumeData)) -> mlua::Result<()> {
+pub(crate) fn with(lua: &Lua, id: WindowId, f: impl FnOnce(&mut CostumeData)) -> mlua::Result<()> {
     let ui = ui(lua)?;
     if let Some(c) = ui.tree.borrow_mut().costume_mut(id) {
         f(c);
@@ -30,11 +30,11 @@ fn with(lua: &Lua, id: WindowId, f: impl FnOnce(&mut CostumeData)) -> mlua::Resu
     Ok(())
 }
 
-fn int(lua: &Lua, args: &Args, i: usize) -> i64 {
+pub(crate) fn int(lua: &Lua, args: &Args, i: usize) -> i64 {
     args.get(i).map_or(0, |v| to_integer(lua, v))
 }
 
-fn number(lua: &Lua, args: &Args, i: usize) -> f32 {
+pub(crate) fn number(lua: &Lua, args: &Args, i: usize) -> f32 {
     args.get(i).and_then(|v| lua.coerce_number(v.clone()).ok().flatten()).map_or(0.0, |n| n as f32)
 }
 
@@ -122,15 +122,43 @@ pub(crate) fn add_costume_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             }
         })
     });
+    // 0x1404f9580: the banner's model with each layer's `itemDisplayIdStandard` in the slot of its item type (`FUN_1404f75d0`),
+    // dyed as the layer's three `DyeColorRamp` ids say, seen by the `Paperdoll` camera. What is no standard is a bare
+    // banner. PROVISIONAL: `FUN_14057aa00`, which makes the dye word, was not read; no layer of the tables has a dye map.
+    m.add_method("SetCostumeToGuildStandard", |lua, this, args: Args| {
+        let host = crate::customize::host(lua);
+        let layers = match (args.first(), units(lua)) {
+            (Some(Value::Table(t)), Some(u)) => {
+                let guilds = u.guilds();
+                let s = crate::guild::standard(t, &guilds.tables().standard_parts)?;
+                let layer = |l: openstar_wire::GuildStandardPartGroup| {
+                    let part = guilds.tables().standard_part_rows.iter().find(|r| r.id == u32::from(l.part_id))?;
+                    let slot = host.as_ref()?.display_slot(part.display)?;
+                    let dye = u.costume_tables.pack([l.dye_ramp_1, l.dye_ramp_2, l.dye_ramp_3].map(u32::from));
+                    Some((slot as u16, CostumeItem { display: part.display, color_set: 0, dye }))
+                };
+                [s.background_icon, s.foreground_icon, s.scan_lines].into_iter().filter_map(layer).collect()
+            }
+            _ => Vec::new(),
+        };
+        with(lua, this.0, |c| {
+            c.show(CostumeSource::GuildStandard);
+            for (slot, item) in layers {
+                c.set_item(slot, Some(item));
+            }
+            c.set_camera("Paperdoll");
+        })
+    });
     // 0x1404f9970: true when the other window has a model to copy.
     m.add_method("SetCostumeFromCostumeWindow", |lua, this, args: Args| {
-        let Some(from) = args.first().and_then(wnd_arg) else { return Ok(false) };
-        let from = read(lua, from, |w| w.costume.clone())?.flatten().filter(|c| c.look.source != CostumeSource::None);
+        let Some(other) = args.first().and_then(wnd_arg) else { return Ok(false) };
+        let from = read(lua, other, |w| w.costume.clone())?.flatten().filter(|c| c.look.source != CostumeSource::None);
         let Some(from) = from else { return Ok(false) };
         with(lua, this.0, |c| {
             c.show(from.look.source);
             (c.look, c.sequence, c.sheathed) = (from.look, from.sequence, from.sheathed);
         })?;
+        crate::customize::copy(lua, other, this.0)?;
         Ok(true)
     });
     // 0x1404fa0b0, 0x1404fa280 (an item or a table of them and three `DyeColorRamp` ids; a channel whose id has no

@@ -27,12 +27,16 @@ pub enum Look {
     /// A creature model, its geosets switched on, the textures put in its substitution slots, and the item models it
     /// holds.
     Creature { path: String, mesh_keys: Vec<u16>, textures: Vec<(u16, String)>, visuals: Vec<Visual> },
+    /// The guild banner with the displays of its layers.
+    Banner(Vec<Visual>),
 }
 
 /// A [`Look`] read and assembled, ready to upload.
 pub enum PreviewModel {
-    /// With the textures of its body and pieces, decoded.
-    Figure(Box<Costume>, DecodedTextures),
+    /// With the textures of its body and pieces, decoded, and the `ModelSequence` it stands in with its weapon drawn.
+    Figure(Box<Costume>, DecodedTextures, Option<u16>),
+    /// The guild banner.
+    Banner(Box<Costume>, DecodedTextures),
     /// `textures` are the model's and the pieces'.
     Creature { model: Box<Model>, textures: DecodedTextures, pieces: Vec<Piece> },
 }
@@ -44,18 +48,43 @@ fn place(pieces: &mut [Piece], sheathed: bool) {
     }
 }
 
-/// What a costume window that shows a race's figure is made of ([`CostumeSource::Figure`]).
+/// The races a character can be of (`CharacterCustomizationSelection.tbl`, labels 26 and 27).
+const PLAYER_RACES: [u8; 7] = [1, 3, 4, 5, 12, 13, 16];
+
+/// How a player's figure stands with a weapon of `item2_type` drawn (`FUN_1404ffdd0`), for the `Paperdoll` camera.
+fn weapon_stand(item2_type: u32) -> Option<u16> {
+    Some(match item2_type {
+        45 => 452,   // Pistols_Stand
+        46 => 1455,  // Psyblade_Stand
+        51 => 94,    // 2H_Stand
+        79 => 1322,  // ShockPaddles_Stand
+        204 => 7198, // HeavyGun_Stand
+        348 => 1151, // Claws_Stand
+        _ => return None,
+    })
+}
+
+/// A window's own customization of a face.
+pub fn face(face: &CostumeFace) -> FaceBones {
+    match face {
+        CostumeFace::Sliders(s) => FaceBones::Sliders(s.clone()),
+        CostumeFace::Bones(b) => FaceBones::Wire(b.clone()),
+    }
+}
+
+/// What a costume window that shows a race's figure or the guild banner is made of ([`CostumeSource::Figure`],
+/// [`CostumeSource::GuildStandard`]).
 pub fn figure(costume: &CostumeLook) -> Option<Look> {
-    let CostumeSource::Figure { race, sex } = costume.source else { return None };
     let visuals = costume.items.iter().filter_map(|(&slot, item)| {
         let CostumeItem { display, color_set, dye } = item.filter(|i| i.display != 0)?;
         Some(Visual { slot, display, color_set, dye })
     });
-    let bones = match &costume.face {
-        CostumeFace::Sliders(s) => FaceBones::Sliders(s.clone()),
-        CostumeFace::Bones(b) => FaceBones::Wire(b.clone()),
+    let (race, sex) = match costume.source {
+        CostumeSource::Figure { race, sex } => costume.body.unwrap_or((race, sex)),
+        CostumeSource::GuildStandard => return Some(Look::Banner(visuals.collect())),
+        _ => return None,
     };
-    Some(Look::Figure(Appearance { bones, ..Appearance::dressed(race, sex, visuals) }))
+    Some(Look::Figure(Appearance { bones: face(&costume.face), ..Appearance::dressed(race, sex, visuals) }))
 }
 
 fn assemble(fs: &Arc<FileSystem>, look: &Look, sheathed: bool) -> Option<PreviewModel> {
@@ -65,7 +94,15 @@ fn assemble(fs: &Arc<FileSystem>, look: &Look, sheathed: bool) -> Option<Preview
             place(&mut costume.pieces, sheathed);
             let models = std::iter::once(&costume.body).chain(costume.pieces.iter().map(|p| &p.model));
             let textures = DecodedTextures::decode_all(Arc::clone(fs), models);
-            Some(PreviewModel::Figure(Box::new(costume), textures))
+            let weapon = appearance.visuals.iter().find(|v| v.slot == costume::WEAPON_PRIMARY);
+            let drawn = weapon.filter(|_| !sheathed && PLAYER_RACES.contains(&appearance.race));
+            let stand = drawn.and_then(|v| weapon_stand(costume::display_type(fs, v.display)));
+            Some(PreviewModel::Figure(Box::new(costume), textures, stand))
+        }
+        Look::Banner(visuals) => {
+            let banner = costume::guild_banner(fs, visuals)?;
+            let textures = DecodedTextures::decode_all(Arc::clone(fs), std::iter::once(&banner.body));
+            Some(PreviewModel::Banner(Box::new(banner), textures))
         }
         Look::Creature { path, mesh_keys, textures, visuals } => {
             let mut model = costume::load_model(fs, &crate::backdrop::qualify(path))?;
@@ -196,6 +233,18 @@ mod tests {
         // A mount's part.
         let part = HoldPoints { sheathed: 89, drawn: 89 };
         assert_eq!([placed(part, false), placed(part, true)], [[89; 2]; 2]);
+    }
+
+    /// The Holo-Wardrobe's and the Character window's player holds its weapon ready; the banner is its layers.
+    #[test]
+    fn a_weapon_has_its_stand() {
+        // A sword, resonators and what a figure does not hold.
+        assert_eq!([51, 79, 0x31].map(weapon_stand), [Some(94), Some(1322), None]);
+        let mut data = openstar_lua::openstar_ui::CostumeData::default();
+        data.show(CostumeSource::GuildStandard);
+        assert_eq!(figure(&data.look), Some(Look::Banner(Vec::new())));
+        data.set_item(54, Some(CostumeItem { display: 2634, color_set: 0, dye: 0 }));
+        assert_eq!(figure(&data.look), Some(Look::Banner(vec![Visual { slot: 54, display: 2634, color_set: 0, dye: 0 }])));
     }
 
     #[test]

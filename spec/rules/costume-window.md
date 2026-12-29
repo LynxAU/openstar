@@ -1,7 +1,7 @@
 ---
 title: The Costume Window (3D models inside windows)
 status: partial
-date: 2026-12-22
+date: 2026-12-29
 client_functions:
   - FUN_1400c9c30
   - FUN_1401e6820
@@ -37,6 +37,7 @@ client_functions:
   - FUN_1404f92a0
   - FUN_1404f9360
   - FUN_1404f9390
+  - FUN_1404f9580
   - FUN_1404fa0b0
   - FUN_1404fa200
   - FUN_1404fa280
@@ -52,6 +53,7 @@ client_tables:
   - Creature2DisplayInfo.tbl
   - Creature2OutfitGroupEntry.tbl
   - DyeColorRamp.tbl
+  - GuildStandardPart.tbl
   - Item2Type.tbl
   - ItemColorSet.tbl
   - ItemDisplay.tbl
@@ -122,6 +124,7 @@ drag and a spin do not. No stock window that is not animated takes the mouse, so
 | `SetCostumeToCreatureId(id)` `0x1404f8b00` | the `Creature2` row's (`FUN_1404f7960`) |
 | `SetCostumeToRaceGender(race, sex)` `0x1404f9390` | a race's body with no items or customization (`FUN_1404f7040`) |
 | `SetCostumeFromCostumeWindow(wnd)` `0x1404f9970` | the other window's |
+| `SetCostumeToGuildStandard(tStandard)` `0x1404f9580` | the guild banner (below) |
 
 - A unit whose `Creature2.creature2DisplayInfoIdPortraitOverride` is not 0 is shown by that display
   (`FUN_1404670b0`, [nameplate-placement.md](nameplate-placement.md) §5) `[code]`.
@@ -131,6 +134,14 @@ drag and a spin do not. No stock window that is not animated takes the mouse, so
 - The display's `assetTexture00..05` go into the model's texture slots `modelTextureId00..05`. The Arctic Shredder
   (creature 73309, display 38270) is the plain skiff model with a texture in slot 1; without it the model shows its
   own miner's paint `[table][capture]`.
+
+**The guild banner** (`0x1404f9580`, `FUN_1404f75d0`) `[code]`: the model `Art\Prop\Custom_Banners\Models\PRP_HoloBanner_000.m3`
+through the camera 5 (`Paperdoll`). Each layer of the standard, `tBackgroundIcon`, `tForegroundIcon` and `tScanLines`, with a
+`GuildStandardPart.tbl` row puts the row's `itemDisplayIdStandard` in the slot of the display's `Item2Type` (52 to 56), with a dye
+word made of the layer's three colours (`FUN_14057aa00`, not read; no such display has a dye map). What is no table is a bare
+banner. The displays are crops for the regions `Guild_Main`, `Guild_Trim` and `Guild_Scanlines` (`ComponentRegion.componentMap` 2,
+layout 1), and the model samples them in its texture slots 9 and 10 `[table]`. **PROVISIONAL**: that nothing lies under them; the
+model's own colour map is the picture of the first foreground icon and would show behind every other.
 
 What the model wears in this window only `[code]`. All of it goes to the window's costume (`+0x878`): its `+0x50`
 takes a slot, an `ItemDisplay` and a dye word, its `+0x58` empties a slot.
@@ -243,7 +254,8 @@ camera: nearer along its view, that much of the way to the model's centre, up to
   | 204 | 7198 `HeavyGun_Stand` |
   | 348 | 1151 `Claws_Stand` |
 
-  Openstar plays 150 `Default_Stand` for all of these.
+  So the figure in the Character window, whose script calls `SetSheathed(false)` until its button is pressed `[lua]`, holds
+  its weapon ready (checked against the real client on 2026-12-29). Openstar has the same table (`preview.rs`, `weapon_stand`).
 - It plays at `Speed`, or at 0 unless `Animated` / `SetAnimated` (`+0x414`, `FUN_1404f8bb0`) `[code]`. **PROVISIONAL**: that a
   model that is not animated is held at the sequence's first frame.
 - How far it is turned is one angle in radians, `+0x8f0`. `FUN_1404f5aa0` turns the camera about the model's Y axis by as
@@ -284,10 +296,10 @@ The paint of most hoverboards: their displays name region crops (`skinColorMap`,
 `Hoverboard_*` regions) for the model's texture slots 11 and 12, which Openstar does not put together, so such a board is
 white `[table]`.
 
-`SetOverlay`, `SetToolEquipped`, `SetVisualFromItem`, `SetCostumeToGuildStandard` and `SetGuildStandardPart`, `SetQuality`, `SetFrame`, `SetSpeed`, and
-the bones, looks, slider codes, races and prices of the character customisation (what the first three do is in
-[character-customization.md](character-customization.md)). Calling one logs once and does
-nothing. Particle effects of the models are not drawn either.
+`SetOverlay`, `SetToolEquipped`, `SetVisualFromItem`, `SetGuildStandardPart`, `SetQuality`, `SetFrame`, `SetSpeed`, and of the
+character customisation ([character-customization.md](character-customization.md) §7) `GetBoneValue`, `ResetBone`,
+`GetCostForCustomizationSelection` and `GetCostForBoneChanges`. Calling one logs once and does nothing. Particle effects of the
+models are not drawn either.
 
 `SetCostumeToActor` (`0x1404f9500`) and `SetItemsByCreationId` (`0x1404f9ee0`) are built: the second adds the row's items
 without taking off what is worn, unlike the actor's (`FUN_14004adb0`) `[code]`.

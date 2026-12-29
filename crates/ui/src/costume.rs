@@ -79,6 +79,8 @@ pub enum CostumeSource {
     /// A race's figure: undressed (`SetCostumeToRaceGender`), or in what an actor of the PreGame stage or a character
     /// of the list wears ([`CostumeData::dress`]).
     Figure { race: u8, sex: u8 },
+    /// The guild banner (`SetCostumeToGuildStandard`), its layers the items put on it.
+    GuildStandard,
 }
 
 /// An item put on the model over what its source wears.
@@ -101,6 +103,9 @@ pub struct CostumeLook {
     pub pick: u32,
     /// What `SetItem` and `SetAttachment` (an item) and `RemoveItem` (`None`) changed, by `ItemSlot`.
     pub items: BTreeMap<u16, Option<CostumeItem>>,
+    /// The race and sex the window's customization gave the figure of `source`, once it changed anything of it; `face` is
+    /// then its sliders in place of the unit's own face.
+    pub body: Option<(u8, u8)>,
     pub face: CostumeFace,
 }
 
@@ -194,6 +199,16 @@ impl CostumeData {
         self.show(CostumeSource::Figure { race, sex });
         self.look.items = items.into_iter().map(|(slot, item)| (slot, Some(item))).collect();
         self.look.face = face;
+    }
+
+    /// The figure's customization changed: it is of this race and sex, with these sliders and, by `ItemSlot`, these
+    /// displays of its looks, 0 for none.
+    pub fn customize(&mut self, body: (u8, u8), sliders: Vec<(u32, u32)>, displays: impl IntoIterator<Item = (u16, u32)>) {
+        self.look.body = Some(body);
+        self.look.face = CostumeFace::Sliders(sliders);
+        for (slot, display) in displays {
+            self.set_item(slot, (display != 0).then(|| CostumeItem { display, ..CostumeItem::default() }));
+        }
     }
 
     /// `SetItem` / `RemoveItem`.

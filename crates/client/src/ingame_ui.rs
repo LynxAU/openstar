@@ -430,6 +430,7 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::SetCostumeIndex(m) => net.send(&m),
         ClientRequest::PetSetFlairInSlot(m) => net.send(&m),
         ClientRequest::CostumeSave(m) => net.send(&m),
+        ClientRequest::CommitCustomization(m) => net.send(&m),
         ClientRequest::CostumeUnlock(m) => net.send(&m),
         ClientRequest::CostumeForget(m) => net.send(&m),
         ClientRequest::TradeskillLearn(m) => net.send(&m),

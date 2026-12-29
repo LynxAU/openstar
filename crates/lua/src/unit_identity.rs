@@ -73,7 +73,7 @@ const KIND_NAMES: [&str; 37] = [
 ];
 
 /// The class of a unit without one.
-const NO_CLASS: u32 = 0x17;
+pub(crate) const NO_CLASS: u32 = 0x17;
 
 /// Kinds `FUN_140458a40` does not name from the creature (they name themselves).
 const SELF_NAMED: [u32; 6] = [0x12, 0x14, 0x16, 0x17, 0x18, 0x1b];
@@ -115,6 +115,7 @@ impl Units {
             u.race = b.race.into();
             u.class_id = b.class.into();
             u.sex = b.sex.into();
+            u.face_bones = b.words_68.iter().map(|&w| f32::from_bits(w)).collect();
             // `0x140456be5`: 0xff is stored as 0.
             u.premium_tier = if b.unknown_74 == 0xff { 0 } else { b.unknown_74 };
             self.set_unit_title(u, b.unknown_78.into());

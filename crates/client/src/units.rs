@@ -1791,14 +1791,15 @@ fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_l
         }
     }
     if let Some(t) = table(fs, GUILD_STANDARD_PART) {
-        let names = ["ID", "guildStandardPartTypeEnum", "localizedTextIdName"];
-        if let Some([id, kind, name]) = columns(&t, GUILD_STANDARD_PART, names) {
+        let names = ["ID", "guildStandardPartTypeEnum", "localizedTextIdName", "itemDisplayIdStandard"];
+        if let Some([id, kind, name, display]) = columns(&t, GUILD_STANDARD_PART, names) {
             out.standard_parts = (0..t.row_count).map(|r| t.u32(r, id)).collect();
             out.standard_part_rows = (0..t.row_count)
                 .map(|r| openstar_lua::guild::GuildStandardPartRow {
                     id: t.u32(r, id),
                     part_type: t.u32(r, kind),
                     name: text(t.u32(r, name)),
+                    display: t.u32(r, display),
                 })
                 .collect();
         }

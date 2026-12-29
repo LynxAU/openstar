@@ -14,8 +14,18 @@ use openstar_vfs::m3::Camera;
 use super::*;
 use crate::preview::PreviewModel;
 
-/// The stand every model is shown in, `ModelSequence` 150.
-const STAND: u16 = 150;
+/// The stand every model is shown in, `ModelSequence` 1543 `Camera_Stand`, and 150 for a model without it
+/// (`FUN_1404ffdd0`).
+const STAND: [u16; 2] = [1543, 150];
+/// The `ModelCamera` a figure stands ready with its weapon for, `Paperdoll`.
+const PAPERDOLL: u16 = 5;
+
+/// What a model plays in a window: the sequence a script chose, else through the paper doll's camera the one its `weapon`
+/// has it stand in, and what stands in for one it lacks (`FUN_1404ffdd0`).
+fn sequences(data: &CostumeData, weapon: Option<u16>) -> Vec<u16> {
+    let ready = weapon.filter(|_| data.camera == PAPERDOLL);
+    data.sequence.or(ready).into_iter().chain(STAND).collect()
+}
 /// The vertical field of view a model with none of the cameras is looked at with: the portrait cameras' own (20°).
 const FRAME_FOV: f32 = 0.349;
 /// Frames a window may go undrawn before its model is let go.
@@ -44,8 +54,10 @@ enum Retired {
 struct Preview {
     key: u64,
     character: Character,
-    /// A creature model, drawn unculled as in the world.
+    /// A creature model or the guild banner, drawn unculled as in the world.
     creature: bool,
+    /// The sequence a figure stands in with its weapon drawn.
+    weapon_stand: Option<u16>,
     cameras: Vec<Camera>,
     /// The bounds' centre and radius, standing.
     bounds: (Vec3, f32),
@@ -186,8 +198,7 @@ impl Preview {
         let mut skin = match &mut c.animator {
             Some(anim) => {
                 let before = anim.current().id;
-                let sequences = [data.sequence.unwrap_or(STAND), STAND];
-                anim.play(&sequences, now_ms, &HashMap::new(), None, if data.animated { None } else { Some(0.0) });
+                anim.play(&sequences(data, self.weapon_stand), now_ms, &HashMap::new(), None, if data.animated { None } else { Some(0.0) });
                 if anim.current().id != before {
                     self.still_ms = now_ms;
                 }
@@ -247,7 +258,7 @@ impl Scene {
             self.previews.lighting = Some((lighting, pool));
         }
         let pool_size = match model {
-            PreviewModel::Figure(costume, _) => world_view::figure_sets(costume),
+            PreviewModel::Figure(costume, ..) | PreviewModel::Banner(costume, _) => world_view::figure_sets(costume),
             PreviewModel::Creature { model, pieces, .. } => {
                 world_view::sets_needed(model) + pieces.iter().map(|p| world_view::sets_needed(&p.model)).sum::<u32>()
             }
@@ -255,7 +266,7 @@ impl Scene {
         let pool = create_descriptor_pool(&self.device, pool_size)?;
         let built = match model {
             // Its textures were decoded with it, off this thread: read here they held the frame up for 30 ms and more.
-            PreviewModel::Figure(costume, textures) => self
+            PreviewModel::Figure(costume, textures, _) | PreviewModel::Banner(costume, textures) => self
                 .build_character(costume, Some(textures as &dyn TextureSource), pool, None, LayeredMaterials::All, None, [0; 2])
                 .map(|c| (c, &costume.body)),
             PreviewModel::Creature { model, textures, pieces } => {
@@ -265,7 +276,7 @@ impl Scene {
         let (mut character, body) = built.inspect_err(|_| unsafe { self.device.destroy_descriptor_pool(pool, None) })?;
         let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
         if let Some(anim) = &mut character.animator {
-            anim.play(&[STAND], now_ms, &HashMap::new(), None, Some(0.0));
+            anim.play(&STAND, now_ms, &HashMap::new(), None, Some(0.0));
         }
         let skin = character.animator.as_ref().map(|a| a.pose(now_ms));
         let (centre, half) = posed_bounds(body, skin.as_deref());
@@ -277,7 +288,11 @@ impl Scene {
         });
         let preview = Preview {
             key,
-            creature: matches!(model, PreviewModel::Creature { .. }),
+            creature: !matches!(model, PreviewModel::Figure(..)),
+            weapon_stand: match model {
+                PreviewModel::Figure(_, _, stand) => *stand,
+                _ => None,
+            },
             character,
             cameras: body.cameras.clone(),
             bounds: (centre, half.length()),
@@ -591,6 +606,18 @@ mod tests {
             id, bone, aspect: 1.0, fov: vec![(0, 0.1 * f32::from(id))], orthographic: false, ortho_size: 0.1, near: 0.01,
             far: 100.0,
         }
+    }
+
+    #[test]
+    fn a_weapon_is_held_ready_for_the_paper_doll_alone() {
+        let mut data = CostumeData::default();
+        data.camera = PAPERDOLL;
+        assert_eq!(sequences(&data, None), [1543, 150]);
+        assert_eq!(sequences(&data, Some(94)), [94, 1543, 150]);
+        data.sequence = Some(5612);
+        assert_eq!(sequences(&data, Some(94)), [5612, 1543, 150]);
+        (data.sequence, data.camera) = (None, PORTRAIT);
+        assert_eq!(sequences(&data, Some(94)), [1543, 150]);
     }
 
     #[test]

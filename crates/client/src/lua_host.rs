@@ -853,7 +853,11 @@ impl LuaHost {
             Screen::InGame,
             crate::ingame_ui::INGAME_STRATA,
             ScreenAddons::InGame(&session),
-            move |rt, _| {
+            move |rt, host| {
+                if let Some(models) = &host.models {
+                    models.set_account(Rc::clone(&units));
+                    rt.attach_customization(Rc::clone(models) as Rc<dyn StageHost>);
+                }
                 *slot.borrow_mut() = Some(crate::ingame_ui::register_ingame_libs(rt, &fs, units, info, items));
                 Ok(())
             },
