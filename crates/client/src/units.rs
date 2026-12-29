@@ -171,6 +171,7 @@ const BUG_SUBCATEGORY: &str = "ClientData://DB/BugSubcategory.tbl";
 const TICKET_CATEGORY: &str = "ClientData://DB/TicketCategory.tbl";
 const TICKET_SUBCATEGORY: &str = "ClientData://DB/TicketSubCategory.tbl";
 const GUILD_PERMISSION: &str = "ClientData://DB/GuildPermission.tbl";
+const GUILD_PERK: &str = "ClientData://DB/GuildPerk.tbl";
 const GUILD_STANDARD_PART: &str = "ClientData://DB/GuildStandardPart.tbl";
 const COLOR_SHIFT: &str = "ClientData://DB/ColorShift.tbl";
 const HOUSING_MANNEQUIN_POSE: &str = "ClientData://DB/HousingMannequinPose.tbl";
@@ -1533,7 +1534,7 @@ fn bug_category_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> Vec<ope
         .collect()
 }
 
-/// `GuildPermission.tbl` and `GuildStandardPart.tbl` in row order with their texts, for `GuildLib`.
+/// `GuildPermission.tbl`, `GuildPerk.tbl` and `GuildStandardPart.tbl` in row order with their texts, for `GuildLib`.
 fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::guild::GuildTables {
     let mut out = openstar_lua::guild::GuildTables::default();
     let names =
@@ -1548,6 +1549,34 @@ fn guild_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_l
                     description: text(t.u32(r, desc)),
                     type_flags: t.u32(r, flags),
                     display_index: t.u32(r, index),
+                })
+                .collect();
+        }
+    }
+    if let Some(t) = table(fs, GUILD_PERK) {
+        let names = [
+            "ID",
+            "localizedTextIdTitle",
+            "localizedTextIdDescription",
+            "luaSprite",
+            "purchaseInfluenceCost",
+            "activateInfluenceCost",
+            "achievementIdRequired",
+        ];
+        let required = ["guildPerkIdRequired00", "guildPerkIdRequired01", "guildPerkIdRequired02"];
+        if let (Some([id, title, desc, sprite, buy, activate, achievement]), Some(required)) =
+            (columns(&t, GUILD_PERK, names), columns(&t, GUILD_PERK, required))
+        {
+            out.perks = (0..t.row_count)
+                .map(|r| openstar_lua::guild::GuildPerkRow {
+                    id: t.u32(r, id),
+                    title: text(t.u32(r, title)),
+                    description: text(t.u32(r, desc)),
+                    sprite: t.str(r, sprite),
+                    purchase_cost: t.u32(r, buy),
+                    activate_cost: t.u32(r, activate),
+                    required: required.map(|c| t.u32(r, c)),
+                    achievement: t.u32(r, achievement),
                 })
                 .collect();
         }

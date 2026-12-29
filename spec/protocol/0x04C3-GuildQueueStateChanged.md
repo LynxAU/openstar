@@ -27,3 +27,4 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 ## Confidence and open questions
 
 - Wire layout (`GuildIdentity` + `3`-bit `queue_state` via `FUN_140092920`), `LocalizedText` `0x6a6f5..0x6a6fc`, and `FUN_14057c970` (`GuildQueueStateChanged` `"Z"`) are `[code][lua][table]`-proven.
+- The event's arguments are unproven: the catalogue's scan reads the format `"Zii"` at the fire site `0x14057c9a0` inside `FUN_14057c970`, not `"Z"`; the two integers were not read `[unproven]`.

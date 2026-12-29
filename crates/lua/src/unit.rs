@@ -115,6 +115,8 @@ pub struct UnitState {
     pub guild_name: Option<String>,
     /// The guild's `GuildLib.GuildType_*` (`unit + 0x98`), 0 for none.
     pub guild_type: u32,
+    /// The ids of the guilds it is a member of, of those the server tells of (`unit + 0xa0`, 0x04D4).
+    pub guilds: Vec<u64>,
     /// Each property's base (`unit + 0x5c0 + id * 8`) as 0x0262's entries and 0x093A last set it
     /// (`unit_property`).
     pub prop_bases: HashMap<u32, f32>,
@@ -629,6 +631,8 @@ pub struct Units {
     pub(crate) costume_tables: crate::costume::CostumeTables,
     /// The guild list (`DAT_140c7de18`, `crate::guild`).
     pub(crate) guilds: RefCell<crate::guild::Guilds>,
+    /// The character names the guild logs wait for (`crate::guild_roster`).
+    pub(crate) guild_names: RefCell<crate::guild_roster::GuildNames>,
     /// 0x010E's owned residence and privacy flags (`crate::housing`).
     pub(crate) housing_basics: Cell<crate::housing::HousingBasics>,
     /// The housing neighbors from 0x0507 / 0x0519 (`DAT_140c659f0 + 0x1f0`, `crate::housing`).
@@ -821,6 +825,20 @@ pub enum ClientRequest {
     ChatWhisperSend(openstar_wire::ChatWhisperSend),
     /// 0x03E0, from the `/c` and `/cc` slash commands (`FUN_14063fb10`; `chat`).
     ServerConsoleCommand(openstar_wire::ServerConsoleCommand),
+    /// 0x01D2, from `ChatChannel:RequestMembers` (`FUN_1406928b0`; `chat`).
+    ChatChannelRequestMembers(openstar_wire::ChatChannelRequestMembers),
+    /// 0x01BE, from `ChatChannel:Leave` (`FUN_140692bc0`).
+    ChatChannelLeave(openstar_wire::ChatChannelLeave),
+    /// 0x01BD, from `ChatChannel:Kick` (`FUN_140692c40`).
+    ChatChannelKick(openstar_wire::ChatChannelKick),
+    /// 0x01CF, from `ChatChannel:PassOwner` (`FUN_140692a60`).
+    ChatChannelPassOwner(openstar_wire::ChatChannelPassOwner),
+    /// 0x01CD, from `ChatChannel:SetModerator` (`FUN_1406921c0`).
+    ChatChannelSetModerator(openstar_wire::ChatChannelSetModerator),
+    /// 0x01CE, from `ChatChannel:SetMute` (`FUN_140692930`).
+    ChatChannelSetMute(openstar_wire::ChatChannelSetMute),
+    /// 0x01D0, from `ChatChannel:SetPassword` (`FUN_140692d20`).
+    ChatChannelSetPassword(openstar_wire::ChatChannelSetPassword),
     /// 0x01BA, from `ChatSystemLib.JoinChannel` (`FUN_140730c30`; `chat`).
     ChatChannelJoin(openstar_wire::ChatChannelJoinRequest),
     /// 0x03ED, from `MarketplaceLib.RequestOwnedItemAuctions` (`FUN_1407607f0`).
@@ -1002,6 +1020,26 @@ pub enum ClientRequest {
     SetInteraction(openstar_wire::SetInteraction),
     /// 0x0490, from `GuildLib.Accept` / `Decline` (`FUN_14075bcc0` / `FUN_14075bcf0`).
     GuildInviteRespond(openstar_wire::GuildInviteRespond),
+    /// 0x04A6, from `Guild:Modify` (`FUN_140696a00` -> `FUN_14057e670`; `guild_object`).
+    GuildModifyStandard(openstar_wire::GuildModifyStandard),
+    /// 0x04CF, from `Guild:SetStandard` (`FUN_140698880`).
+    GuildSetStandard(openstar_wire::GuildSetStandard),
+    /// 0x04B2, from `Guild:ActivatePerk` (`FUN_14069b590` -> `FUN_14057fc00`).
+    GuildActivatePerk(openstar_wire::GuildActivatePerk),
+    /// 0x04B3, from `Guild:RenameBankTab` (`FUN_1406999c0` -> `FUN_14057f920`).
+    GuildRenameBankTab(openstar_wire::GuildRenameBankTab),
+    /// 0x04A8, from `Guild:DepositMoney` / `WithdrawMoney` (`FUN_14057fb20`).
+    GuildBankTransferMoney(openstar_wire::GuildBankTransferMoney),
+    /// 0x0477, from `Guild:OpenBankTab` (`FUN_14057ee50`; `guild_bank`).
+    GuildBankOpenTab(openstar_wire::GuildBankOpenTab),
+    /// 0x0471, an item moved within a guild's bank (`FUN_14057f0b0`; `guild_bank`).
+    GuildBankMoveItem(openstar_wire::GuildBankMoveItem),
+    /// 0x0473, an item moved between a guild's bank and the inventory (`FUN_14057f0b0`; `guild_bank`).
+    GuildBankTransferItem(openstar_wire::GuildBankTransferItem),
+    /// 0x0956, from `Guild:ListBossTokens` (`FUN_14057ef20`).
+    WarPartyListBossTokens(openstar_wire::WarPartyListBossTokensRequest),
+    /// 0x0597, for a name in a guild's log the client does not have (`FUN_1403f82f0`; `guild_roster`).
+    CharacterInfo(openstar_wire::CharacterInfoRequest),
     /// 0x0481, from `GuildLib.Create` (`FUN_14075bd20` -> `FUN_140584490`).
     GuildCreate(openstar_wire::GuildCreate),
     /// 0x00C5, from `ChallengesLib.ActivateChallenge` / `AbandonChallenge` (`FUN_140710c10` / `FUN_140710d60`).
@@ -1298,6 +1336,7 @@ impl Units {
             wardrobe: RefCell::default(),
             costume_tables: Default::default(),
             guilds: RefCell::default(),
+            guild_names: RefCell::default(),
             housing_basics: Cell::default(),
             housing_neighbors: RefCell::default(),
             housing_random_residences: RefCell::default(),

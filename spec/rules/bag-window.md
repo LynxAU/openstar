@@ -176,7 +176,7 @@ drops it there.
    | 0x28, 0x29 conversion | nothing: `FUN_1403c2630` only deals with 0x31 |
    | 0x42, 0x43 bank, shared realm bank | 0x00B6 with `to_bank` true |
    | 0x44 mailbox | event `MailAddAttachment(count << 16 \| location << 8 \| slot)`, for an item that can be traded or has `Item2.flags & 0x40000` or instance flag 0x40; needs the `Trading` reward property |
-   | 0x48, 0x49 guild bank, war party bank | 0x0473 to the open tab (guild `+0x280`), slot 0, the whole stack (`FUN_14057f0b0`); needs `Trading`. Not built: the open tab is not kept |
+   | 0x48, 0x49 guild bank, war party bank | 0x0473 to the open tab (guild `+0x280`), slot 0, the whole stack (`FUN_14057f0b0`); needs `Trading` |
    | any, with a trade (`world + 0x6718`) | 0x018D once the trade is accepted, for an item that can be traded or that `FUN_140569a20` lets its owner trade though bound (`FUN_1403a6b50`) |
    | 0x45, 0x56 dyes, barber | event `UnlockCostumeItem(item)`, for an `ItemSlot` 1 to 6 or 20 the wardrobe does not have unlocked (`FUN_1403b91d0`) |
 
@@ -210,7 +210,7 @@ count (`FUN_1406d4d50`).
 | `DDItemSplitStack` | Accept on an empty cell or the same `Item2`, else Invalid | 0x017D; the whole stack onto an empty cell is a move |
 | `DDUseItemWithInventory` | Accept on an item the spell can take | 0x0943 with that item's place |
 | `DDSupplySatchelItem` | Accept on a cell | 0x0184 (not built) |
-| `DDGuildBankItem`, `DDWarPartyBankItem` | Accept on a cell | the guild bank's requests (not built) |
+| `DDGuildBankItem`, `DDWarPartyBankItem` | Accept on a cell | the guild bank's requests for the picked item (`../protocol/0x0473-GuildBankTransferItem.md`) |
 | others | Ignore | |
 
 ## 10. Moves (`FUN_1403c17d0`, checked by `FUN_1403ad100`)

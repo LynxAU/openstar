@@ -288,3 +288,64 @@ fn a_realm_first_is_announced_on_the_realm_channel() {
     );
     assert_eq!(segments_text(&ev[2].args[1]), "Guild Unknown has earned: Big !");
 }
+
+#[test]
+fn a_joined_channels_members_and_requests() {
+    use openstar_lua::openstar_wire as w;
+    let (rt, units) = runtime();
+    let channel = ChatChannelId { r#type: 18, id: 9 };
+    units.apply(&AnyMessage::ChatChannelJoined(ChatChannelJoined {
+        channel: channel.clone(),
+        name: "Den".into(),
+        ..Default::default()
+    }));
+    units.apply(&AnyMessage::ChatChannelMemberList(w::ChatChannelMemberList {
+        channel: channel.clone(),
+        member_names: vec!["Ann Bo".into(), "Cy Dee".into()],
+        member_flags: vec![1, 6],
+        ..Default::default()
+    }));
+    let code = "for _, c in ipairs(ChatSystemLib.GetChannels()) do \
+            if c:GetType() == 18 then C = c elseif c:GetType() == 4 then Say = c end end \
+        local s = tostring(C:CanLeave()) .. tostring(Say:CanLeave()) .. #C:GetBans() \
+        for _, m in ipairs(C:GetMembers()) do s = s .. ' ' .. m.strMemberName .. ' ' .. tostring(m.bIsChannelOwner) \
+            .. ' ' .. tostring(m.bIsModerator) .. ' ' .. tostring(m.bIsMuted) end return s";
+    let v = rt.eval("t", code).unwrap();
+    assert_eq!(format!("{:?}", v[0]), "String(\"truefalse0 Ann Bo true false false Cy Dee false true true\")");
+
+    let named = "C:RequestMembers() C:Kick('Ann Bo') C:PassOwner('Ann Bo') C:SetModerator('Ann Bo', 1) \
+        C:SetModerator('Ann Bo') C:SetMute('Ann Bo', 1) C:SetPassword('') C:Leave() C:Kick('not a name 1')";
+    rt.eval("t", named).unwrap();
+    let who = || w::WString::from("Ann Bo");
+    let c = || channel.clone();
+    assert_eq!(
+        units.drain_requests(),
+        [
+            ClientRequest::ChatChannelRequestMembers(w::ChatChannelRequestMembers { channel: c() }),
+            ClientRequest::ChatChannelKick(w::ChatChannelKick { channel: c(), target_name: who() }),
+            ClientRequest::ChatChannelPassOwner(w::ChatChannelPassOwner { channel: c(), target_name: who() }),
+            ClientRequest::ChatChannelSetModerator(w::ChatChannelSetModerator {
+                channel: c(),
+                target_name: who(),
+                moderator: true,
+            }),
+            ClientRequest::ChatChannelSetModerator(w::ChatChannelSetModerator {
+                channel: c(),
+                target_name: who(),
+                moderator: false,
+            }),
+            ClientRequest::ChatChannelSetMute(w::ChatChannelSetMute { channel: c(), target_name: who(), mute: true }),
+            ClientRequest::ChatChannelSetPassword(w::ChatChannelSetPassword { channel: c(), password: "".into() }),
+            ClientRequest::ChatChannelLeave(w::ChatChannelLeave { channel: c() }),
+        ]
+    );
+    // A channel that is gone gives nothing and sends nothing.
+    units.apply(&AnyMessage::ChatChannelLeft(ChatChannelLeft { channel: c(), ..Default::default() }));
+    // The handlers of `ChatLeave` can still ask its name.
+    let watch = "Obj = { Left = function(_, c) Name = c:GetName() end } Apollo.RegisterEventHandler('ChatLeave', 'Left', Obj)";
+    rt.eval("t", watch).unwrap();
+    rt.fire_unit_events();
+    rt.eval("t", "assert(Name == 'Den')").unwrap();
+    rt.eval("t", "assert(C:GetMembers() == nil and C:CanLeave() == false) C:Leave() C:Kick()").unwrap();
+    assert_eq!(units.drain_requests(), []);
+}

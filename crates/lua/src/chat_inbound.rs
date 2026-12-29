@@ -34,6 +34,14 @@
 //! `ChatAction(channel, eAction, strActor, strActedOn)`, 0x01BB `ChatJoinResult(strChanName, eResult)` and 0x01C0
 //! keeps the member list (`ChatList(channel)`).
 //!
+//! ## Guild channels
+//!
+//! A guild brings the channels of its type (`FUN_14057b840` -> `FUN_140403e90`), whose unique id is the guild's: Guild (15) and
+//! GuildOfficer (16), Society (17) for a circle, WarParty (29) and WarPartyOfficer (30), Community (47); an arena team
+//! has none. They are named after the guild (`FUN_140404090` renames them with it) and numbered as the joinable ones,
+//! and each new one fires `ChatJoin` (`0x140404056`). They go with the guild, with `ChatLeave(channel, false, false)`
+//! (`0x1404041e0`).
+//!
 //! Profanity: the word filter ([`crate::word_filter`], `spec/rules/word-filter.md`) marks a line's hits as type-7
 //! ranges when `chat.filter` or the channel's own flag is on.
 //!
@@ -41,9 +49,11 @@
 //! pending line's item guid links (type 9) into full items (type 8) are not applied, as the segments carry no link
 //! fields yet; the report ring's size (`+0xd8`) is not known, so no slot is reused; a Society channel's number saved
 //! in the preferences (`DAT_140c7b310`) is not read; a joined channel's commands are checked against the command map
-//! only, not the Lua slash commands (`FUN_1400ec7d0`); the support window's results on channel 19 are not routed;
-//! `GetMembers` is not built over the kept member list. The events are queued with the other UI events, so a
-//! `ChatLeave` handler finds its channel already gone, where the client fires it first.
+//! only, not the Lua slash commands (`FUN_1400ec7d0`); the support window's results on channel 19 are not routed.
+//! Of `FUN_140403e90` only its callers and its event are read: that both of a guild's channels come whatever the
+//! player's rank may do, that the name is the guild's from the start, and that a channel the manager has already is not
+//! announced again. The events are queued with the other UI events: a channel that went answers its getters until
+//! its `ChatLeave` has fired, as the client fires it before it lets the channel go.
 
 use openstar_wire::{AnyMessage, ChatChannelId, ChatFormatBody, WString};
 
@@ -64,6 +74,8 @@ const BUBBLE: u32 = 0x10;
 const ZONE_SCOPED: u32 = 0x400;
 /// `ChatChannel_Society`, whose number may come from the preferences.
 const SOCIETY: u32 = 0x11;
+/// `LocalizedText` "Unknown", a character without a name.
+const UNKNOWN_TEXT: u32 = 0x6c;
 /// The highest channel number (`FUN_140407990`).
 const MAX_NUMBER: u32 = 99;
 
@@ -82,6 +94,17 @@ pub(crate) fn format_of(f: &openstar_wire::ChatFormat) -> Format {
         B::Unknown0(_) | B::RolePlay(_) | B::Unknown3(_) => (0, none),
     };
     Format { kind: f.body.tag(), start: f.start, end: f.end, value, nav }
+}
+
+/// The chat channels a guild of `kind` (`GuildLib.GuildType_*`) brings, that of all its members first.
+fn guild_channel_types(kind: u32) -> &'static [u32] {
+    match kind {
+        1 => &[0xf, 0x10],
+        2 => &[SOCIETY],
+        3 => &[0x1d, 0x1e],
+        7 => &[0x2f],
+        _ => &[],
+    }
 }
 
 fn channel_arg(c: &ChatChannelId) -> EventArg {
@@ -204,7 +227,7 @@ impl Units {
         let title = self.achievements.borrow().texts.get(&title_id).cloned().unwrap_or_else(|| self.chat_text(title_id));
         let mut name = m.achiever_name.to_string_lossy();
         if name.is_empty() {
-            name = self.chat_text(0x6c);
+            name = self.unknown_name();
         }
         let template = self.chat_text(if m.is_guild { 0x8361f } else { 0x8361e });
         let args = [
@@ -217,6 +240,69 @@ impl Units {
             "RealmFirstAchievementAnnounce",
             vec![EventArg::Int(id.into()), EventArg::Bool(m.is_guild), EventArg::Str(name), EventArg::Str(text)],
         );
+    }
+
+    /// "Unknown", for a character the client has no name of.
+    pub(crate) fn unknown_name(&self) -> String {
+        self.chat_text(UNKNOWN_TEXT)
+    }
+
+    /// The chat channel of all of a guild's members (`FUN_140580040`), when the manager has it.
+    pub(crate) fn guild_channel(&self, guild: u64) -> Option<(u32, u64)> {
+        let kind = *guild_channel_types(self.guilds().get(guild)?.kind).first()?;
+        self.chat.borrow().find(kind, guild).map(|_| (kind, guild))
+    }
+
+    /// `FUN_140403e90` for each channel of guild `guild` (module docs).
+    pub(crate) fn join_guild_channels(&self, guild: u64) {
+        let Some((kinds, name)) = self.guilds().get(guild).map(|g| (guild_channel_types(g.kind), g.name.clone())) else {
+            return;
+        };
+        for &kind in kinds {
+            let mut channel = {
+                let cc = self.chat.borrow();
+                let Some(row) = cc.row_index(kind).filter(|_| cc.find(kind, guild).is_none()) else { continue };
+                Channel { name: name.clone(), ..Channel::new(row, &cc.rows[row], guild) }
+            };
+            self.number_channel(&mut channel, 0);
+            self.add_channel(channel);
+            self.fire("ChatJoin", vec![EventArg::ChatChannel(kind, guild)]);
+        }
+    }
+
+    /// The channels of a guild the player is no longer in go.
+    pub(crate) fn leave_guild_channels(&self, guild: u64) {
+        let kinds = self.guilds().get(guild).map_or(&[][..], |g| guild_channel_types(g.kind));
+        for &kind in kinds {
+            let at = self.chat.borrow().find(kind, guild);
+            if let Some(at) = at {
+                self.chat.borrow_mut().take_out(at);
+                self.fire(
+                    "ChatLeave",
+                    vec![EventArg::ChatChannel(kind, guild), EventArg::Bool(false), EventArg::Bool(false)],
+                );
+            }
+        }
+    }
+
+    /// `FUN_140404090`: a guild's new name on its channels.
+    pub(crate) fn name_guild_channels(&self, guild: u64, name: &str) {
+        let kinds = self.guilds().get(guild).map_or(&[][..], |g| guild_channel_types(g.kind));
+        let mut cc = self.chat.borrow_mut();
+        for &kind in kinds {
+            if let Some(at) = cc.find(kind, guild) {
+                cc.channels[at].name = name.to_string();
+            }
+        }
+    }
+
+    /// Puts a channel in its place in the manager's order (`FUN_140407590`).
+    fn add_channel(&self, channel: Channel) {
+        let mut cc = self.chat.borrow_mut();
+        let key = |cc: &crate::chat::ChatChannels, c: &Channel| (cc.row(c).id, c.unique_id);
+        let new = key(&cc, &channel);
+        let at = cc.channels.iter().position(|c| key(&cc, c) > new).unwrap_or(cc.channels.len());
+        cc.channels.insert(at, channel);
     }
 
     /// The row flags of the channel `c` names, `None` when the manager has no such channel.
@@ -389,10 +475,7 @@ impl Units {
                 c
             };
             self.number_channel(&mut channel, m.unknown_20);
-            let mut cc = self.chat.borrow_mut();
-            let key = |cc: &crate::chat::ChatChannels, c: &Channel| (cc.row(c).id, c.unique_id);
-            let at = cc.channels.iter().position(|c| key(&cc, c) > (kind, unique_id)).unwrap_or(cc.channels.len());
-            cc.channels.insert(at, channel);
+            self.add_channel(channel);
         }
         self.fire("ChatJoin", vec![EventArg::ChatChannel(kind, unique_id)]);
     }
@@ -439,7 +522,7 @@ impl Units {
             if cc.row(&cc.channels[i]).flags & JOINABLE == 0 {
                 return;
             }
-            cc.channels.remove(i);
+            cc.take_out(i);
         }
         self.fire(
             "ChatLeave",

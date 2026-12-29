@@ -825,7 +825,7 @@ fn place(inventory_id: u64) -> (u16, u32) {
 }
 
 impl ItemInstance {
-    fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
+    pub(crate) fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
         ItemInstance {
             rune_layout: r.unknown_30,
             runes: rune_list(&r.unknown_88),
@@ -918,9 +918,10 @@ impl Units {
         v
     }
 
-    /// The item `guid`.
+    /// The item `guid`: one of the local player's, or of the bank of one of their guilds (`crate::guild_bank`).
     pub fn item(&self, guid: u64) -> Option<ItemInstance> {
-        self.inventory.borrow().get(&guid).copied()
+        let own = self.inventory.borrow().get(&guid).copied();
+        own.or_else(|| self.guild_bank_item(guid))
     }
 
     /// The item at `location` / `slot`.

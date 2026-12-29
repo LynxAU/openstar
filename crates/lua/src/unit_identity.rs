@@ -111,6 +111,8 @@ impl Units {
             u.pvp_flags = b.unknown_70.into();
             u.character = Some((b.unknown_10, b.character_key_08));
             set_guild(u, &b.string_48.to_string_lossy(), b.unknown_50.into());
+            // PROVISIONAL: the 64-bit words after the guild tag are taken to be the ids 0x04D4 later replaces.
+            u.guilds = b.words_58.clone();
             return;
         }
         let Some(creature) = self.creature_names.get(&u.creature_id).filter(|_| u.creature_id != 0) else { return };

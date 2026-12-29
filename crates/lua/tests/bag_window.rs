@@ -434,12 +434,33 @@ fn a_right_click_puts_into_the_open_bank() {
 }
 
 #[test]
-fn a_right_click_with_a_guild_bank_open_uses_nothing() {
+fn a_right_click_puts_into_the_open_guild_bank_tab() {
+    use openstar_lua::openstar_wire::{GuildBankTabSnapshot, GuildBankTransferItem, GuildIdentity, GuildInfo, GuildJoined};
     let s = Setup::new();
     s.add(7, HELMET, 1, 0, 1);
     s.visit(3);
+    s.property(14, 1);
+    let info = GuildInfo { guild_id: 5, guild_type: 1, bank_tab_count: 2, ..Default::default() };
+    s.units.apply(&AnyMessage::GuildJoined(GuildJoined { info, ..Default::default() }));
     s.click(0, MouseButton::Right, 0);
-    assert!(s.sent().is_empty());
+    assert!(s.sent().is_empty(), "no tab is open");
+    let guild = GuildIdentity { guild_id: 5, ..Default::default() };
+    let tab = GuildBankTabSnapshot { guild: guild.clone(), tab_location: 101, items: Vec::new() };
+    s.units.apply(&AnyMessage::GuildBankTabSnapshot(tab));
+    s.click(0, MouseButton::Right, 0);
+    assert_eq!(
+        s.sent(),
+        [ClientRequest::GuildBankTransferItem(GuildBankTransferItem {
+            guild,
+            bank_item_guid: 0,
+            inventory_item_guid: 7,
+            bank_item_id: 0,
+            dest_location: at(101, 0),
+            source_location: at(1, 0),
+            auto_place: true,
+            stack_count: 0,
+        })]
+    );
 }
 
 #[test]

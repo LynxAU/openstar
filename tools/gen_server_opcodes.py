@@ -139,7 +139,17 @@ DONE = {
     0x052E,  # RequestReturnHome (HousingLib.RequestTakeMeHome)
     0x0513,  # AnswerNeighborInvite (HousingLib.NeighborInviteAccept / NeighborInviteDecline)
     0x0515,  # EvictHousingNeighbor (HousingLib.NeighborEvict)
-    0x04B1,  # GuildOperation (HousingLib.ReserveCommunityPlot / RemoveCommunityPlotReservation)
+    0x04B1,  # GuildOperation (Game.Guild's operations, HousingLib.ReserveCommunityPlot / RemoveCommunityPlotReservation)
+    0x04B2,  # GuildActivatePerk (Guild:ActivatePerk)
+    0x04B3,  # GuildRenameBankTab (Guild:RenameBankTab)
+    0x04A6,  # GuildModifyStandard (Guild:Modify)
+    0x04CF,  # GuildSetStandard (Guild:SetStandard)
+    0x04A8,  # GuildBankTransferMoney (Guild:DepositMoney / WithdrawMoney)
+    0x0471,  # GuildBankMoveItem (Guild:EndBankItemTransfer within the bank)
+    0x0473,  # GuildBankTransferItem (Guild:EndBankItemTransfer / MoveBankItemToInventory, a right click in the bag)
+    0x0477,  # GuildBankOpenTab (Guild:OpenBankTab)
+    0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
+    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs)
     0x052A,  # RequestHousingPlacedResidences (HousingLib.RequestCommunityPlacedResidencesList)
     0x0531,  # VisitHousingResidence (HousingLib.RequestVisitPlayer and the other visits)
     0x04E7,  # DepositDecorItem (HousingLib.AddItemToCrate)
@@ -162,6 +172,13 @@ DONE = {
     0x018F,  # P2PTradeCancel
     0x0191,  # P2PTradeDeclineInvite
     0x01BA,  # ChatChannelJoinRequest
+    0x01BD,  # ChatChannelKick (ChatChannel:Kick)
+    0x01BE,  # ChatChannelLeave (ChatChannel:Leave)
+    0x01CD,  # ChatChannelSetModerator (ChatChannel:SetModerator)
+    0x01CE,  # ChatChannelSetMute (ChatChannel:SetMute)
+    0x01CF,  # ChatChannelPassOwner (ChatChannel:PassOwner)
+    0x01D0,  # ChatChannelSetPassword (ChatChannel:SetPassword)
+    0x01D2,  # ChatChannelRequestMembers (ChatChannel:RequestMembers)
     0x01D4,  # ChatWhisperSend
     0x0255,  # CostumeSaveRequest
     0x0256,  # SetActiveCostumeIndex
@@ -246,7 +263,6 @@ TOPICS = [
     ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
     ("Items, inventory, vendors and loot", r"Item|Bank|Vendor|Buyback|Loot|Costume|Salvage|SupplySatchel|ConvertResource|Corpse|EldanForge|Rune|PendingItem|PendingGift|AccountItem|ConfirmPartialUnlock|SummonVanityPet|PetSetFlair"),
     ("Quests, paths, challenges and events", r"Quest|Path|Challenge|Achievement|GalacticArchive|PublicEvent|Explorer|Scientist|Settler|Holdout|ScannerName|Fortunes|RewardTrack|RewardRotation|Cinematic|GenericMapNode|PlayerLevelUp"),
-    ("Chat and social", r"Chat|Friendship|Guild|Mail|Who|ICComm|Inspect|P2PTrade|RandomRoll|PlayedTime|Report|Support|Suggestion|Survey|Bug|SetCharacterTitle|SetIgnoreDuel"),
     ("Groups, matching and instances", r"Group|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
     ("Housing", r"Housing|Residence|Decor|Neighbor|Community|Plug|Wallpaper|Holomark|ReturnHome"),
     ("Tradeskills and crafting", r"Tradeskill|Craft"),
