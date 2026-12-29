@@ -30,6 +30,7 @@ fn tables() -> TradeskillTables {
         max_additives: 0,
         achievement_category: required_xp + 1,
         relearn_cost,
+        ..TierRow::default()
     };
     let mut t = TradeskillTables::default();
     t.tradeskills.insert(

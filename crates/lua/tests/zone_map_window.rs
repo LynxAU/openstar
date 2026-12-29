@@ -266,6 +266,11 @@ impl Drawn {
         let (x, z) = middle((9, 1));
         let mut paths = PathData::default();
         paths.world_locations.insert(70, WorldLocation { position: [x, 0.0, z], world: 426, ..Default::default() });
+        // The same place in this world and in another.
+        let (px, pz) = middle((1, 1));
+        for (id, world) in [(60, 426), (61, 51)] {
+            paths.world_locations.insert(id, WorldLocation { position: [px, 0.0, pz], world, ..Default::default() });
+        }
         let events = PublicEventTables {
             places: [(50, (426, 0)), (51, (426, 0))].into(),
             locations: [(50, 70), (51, 70)].into(),
@@ -740,6 +745,10 @@ fn objects_show_by_type_and_user_data() {
         eval(&d.rt, &format!("local t = {at} return #t, t[1].eType == T, t[1].strName, t[1].userData, #M:GetObjectsAt(0, 0)")),
         r#"MultiValue([Integer(1), Boolean(true), String("Near"), String("a"), Integer(0)])"#
     );
+    assert_eq!(
+        eval(&d.rt, &format!("local o = {at}[1] return o.loc.x == o.ptMap.x, o.loc.z == o.ptMap.z, type(o.strIcon)")),
+        r#"MultiValue([Boolean(true), Boolean(true), String("string")])"#
+    );
     d.rt.eval("t", "M:SetObjectsVisibility({U})").unwrap();
     assert_eq!(only(&d), [("Dot".to_owned(), Some(16.0))]);
     d.rt.eval("t", "M:SetObjectsVisibility({T}, {'b'}, {'a'})").unwrap();
@@ -749,6 +758,12 @@ fn objects_show_by_type_and_user_data() {
     assert_eq!(only(&d).len(), 1);
     d.rt.eval("t", "M:RemoveObjectsByUserData(U, 'b')").unwrap();
     assert!(only(&d).is_empty());
+    // A location of another world is on none of this one's maps.
+    for (location, shown) in [(60, 1), (61, 0)] {
+        d.rt.eval("t", &format!("L = M:AddObjectByWorldLocId(T, {location}, 'Portal', {{strIcon = 'Pin'}})")).unwrap();
+        assert_eq!(only(&d).len(), shown, "{location}");
+        d.rt.eval("t", "M:RemoveObject(L)").unwrap();
+    }
     // Another zone's objects are not on this map.
     d.rt.eval("t", &format!("M:SetZone(9) M:AddObject(T, {near}, '', {{strIcon = 'Pin'}}) M:SetZone(7)")).unwrap();
     assert!(only(&d).is_empty());

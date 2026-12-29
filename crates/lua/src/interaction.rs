@@ -153,9 +153,10 @@ fn open_event(kind: u32, unit: u32) -> Option<(&'static str, Vec<EventArg>)> {
     let u = || vec![EventArg::Unit(unit)];
     Some(match kind {
         rows::CONVERT_ITEM | rows::CONVERT_REP => ("ResourceConversionOpen", u()),
-        rows::TRAINER => ("ToggleAbilitiesWindow", Vec::new()),
+        // Whether it is at a trainer, which opens the trainer's window and not the ability builder.
+        rows::TRAINER => ("ToggleAbilitiesWindow", vec![EventArg::Bool(true)]),
         rows::TRADESKILL_TRAINER => ("InvokeTradeskillTrainerWindow", u()),
-        rows::CRAFTING_STATION => ("InvokeCraftingWindow", Vec::new()),
+        rows::CRAFTING_STATION => ("InvokeCraftingWindow", u()),
         rows::SHUTTLE => ("InvokeShuttlePrompt", u()),
         rows::FLIGHT_PATH_SETTLER..=rows::FLIGHT_PATH => {
             ("InvokeTaxiWindow", vec![EventArg::Unit(unit), EventArg::Bool(kind == rows::FLIGHT_PATH_SETTLER)])
@@ -165,16 +166,16 @@ fn open_event(kind: u32, unit: u32) -> Option<(&'static str, Vec<EventArg>)> {
         0x43 => ("ShowRealmBank", Vec::new()),
         rows::MAIL => ("MailBoxActivate", Vec::new()),
         0x45 => ("ShowDye", Vec::new()),
-        rows::GUILD_REGISTRAR => ("GuildRegistrarOpen", Vec::new()),
-        rows::WAR_PARTY_REGISTRAR => ("WarPartyRegistrarOpen", Vec::new()),
-        0x48 => ("GuildBankerOpen", Vec::new()),
-        0x49 => ("WarPartyBankerOpen", Vec::new()),
+        rows::GUILD_REGISTRAR => ("GuildRegistrarOpen", u()),
+        rows::WAR_PARTY_REGISTRAR => ("WarPartyRegistrarOpen", u()),
+        0x48 => ("GuildBankerOpen", u()),
+        0x49 => ("WarPartyBankerOpen", u()),
         0x4B => ("ToggleMarketplaceWindow", Vec::new()),
         0x4C => ("ToggleAuctionWindow", Vec::new()),
         0x4F => ("TradeskillEngravingStationOpen", Vec::new()),
         0x50 => ("HousingMannequinOpen", Vec::new()),
         0x52 => ("ToggleCREDDExchangeWindow", Vec::new()),
-        0x54 => ("CommunityRegistrarOpen", Vec::new()),
+        0x54 => ("CommunityRegistrarOpen", u()),
         0x55 => ("ContractBoardOpen", Vec::new()),
         0x56 => ("BarberOpen", Vec::new()),
         0x57 => ("MasterCraftsmanOpen", Vec::new()),

@@ -125,10 +125,10 @@ impl Units {
         rows(&|r| r.event == id).or_else(|| rows(&|r| r.event == 0 && Some(&r.event_type) == kind)).unwrap_or_default()
     }
 
-    /// `arCustomStats`: `{ strName, strIcon, nValue }` of each custom stat of the event with a name.
+    /// `arCustomStats`: `{ strName, strIcon, nValue }` of each custom stat of the event, one without a name too (every
+    /// event of type 0 has one such; checked against the real client on 2026-12-29).
     fn custom_stats(&self, id: u32, stats: &BTreeMap<u32, u32>) -> EventArg {
-        let mut rows = self.custom_stat_rows(id);
-        rows.retain(|r| !r.name.is_empty());
+        let rows = self.custom_stat_rows(id);
         let table = |r: &CustomStatRow| {
             EventArg::Table(vec![
                 ("strName", EventArg::Str(r.name.clone())),
@@ -148,10 +148,12 @@ impl Units {
         EventArg::Table(fields)
     }
 
-    /// The player's own, with their name.
-    pub(crate) fn my_stats_table(&self, id: u32, stats: &BTreeMap<u32, u32>) -> EventArg {
+    /// The player's own, with their name as `name_key` (`strPlayerName` for `GetMyStats`, `strName` in `PublicEventEnd`) and
+    /// their team's.
+    pub(crate) fn my_stats_table(&self, id: u32, stats: &BTreeMap<u32, u32>, name_key: &'static str) -> EventArg {
         let name = self.player().and_then(|p| self.get(p)).map_or(String::new(), |p| p.name.clone());
-        self.stats_table(id, stats, vec![("strName", EventArg::Str(name))])
+        let team = self.public_events().get(&id).and_then(|e| self.team_name(e.team)).unwrap_or(EventArg::Nil);
+        self.stats_table(id, stats, vec![(name_key, EventArg::Str(name)), ("strTeamName", team)])
     }
 
     /// `arTeamStats`' or `arParticipantStats`' part for a team: its name, `None` without a row.

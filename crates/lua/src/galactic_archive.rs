@@ -344,7 +344,6 @@ impl Units {
     }
 
     /// How much of `object` of an unlock rule is done, 1 for all of it; `None` when a rule for every object leaves it out.
-    /// **PROVISIONAL**: an achievement's count is the record's `value_b` (`crate::achievement`).
     fn rule_progress(&self, rule: &UnlockRule, object: u32) -> Option<f32> {
         let share = |done: u32, needed: u32| if needed != 0 { done as f32 / needed as f32 } else { 0.0 };
         Some(match rule.kind {
@@ -352,7 +351,7 @@ impl Units {
                 let a = self.achievements.borrow();
                 match (a.progress.get(&object), a.rows.get(&object)) {
                     (Some(r), _) if r.value_c != 0 => 1.0,
-                    (Some(r), Some(row)) => share(r.value_b, row.value),
+                    (Some(r), Some(row)) => share(r.value_a, row.value),
                     _ => 0.0,
                 }
             }

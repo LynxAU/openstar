@@ -1147,7 +1147,8 @@ impl Units {
             }
             s.role_check_active = false;
         }
-        self.system_text(0x57e58, &[]);
+        // "You're now queued for matchmaking. ..." (checked against the real client on 2026-12-29).
+        self.system_text(0x4b85a, &[]);
         self.fire("MatchingJoinQueue", vec![EventArg::Int(key.into())]);
     }
 }

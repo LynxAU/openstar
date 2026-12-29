@@ -98,10 +98,11 @@ fn an_added_item_says_what_and_why() {
     assert_eq!(fired(&units, add(7, POTION, 1, 0, 5, 15)), [("ItemAdded", gained), loot, refresh]);
     // Many more items in that interval, one more refresh at its end.
     units.apply(&add(8, POTION, 1, 1, 1, 15));
-    // Reason 49 adds silently but still refreshes. The item a new one replaces goes as removed with that reason.
+    // Reason 49 tells nothing in the chat. The item a new one replaces goes first, as removed with that reason.
     drain(&units);
     let replaced = ("ItemRemoved", vec![EventArg::Item(POTION), int(1), int(49)]);
-    assert_eq!(fired(&units, add(9, SWORD, 1, 1, 1, 49)), [replaced]);
+    let added = ("ItemAdded", vec![EventArg::Item(SWORD), int(1), int(49), EventArg::ItemInstance(9)]);
+    assert_eq!(fired(&units, add(9, SWORD, 1, 1, 1, 49)), [replaced, added]);
     assert_eq!(throttled(&units), ["UpdateInventory"]);
     assert_eq!(units.item(8), None);
 }
@@ -118,7 +119,7 @@ fn an_ability_record_is_no_item() {
 fn a_stack_count_adds_or_removes_the_difference() {
     let units = store();
     units.apply(&add(7, POTION, 1, 0, 5, 49));
-    assert_eq!(throttled(&units), ["UpdateInventory"]);
+    assert_eq!(throttled(&units), ["ItemAdded", "UpdateInventory"]);
     let count = |item_guid, stack_count, reason| AnyMessage::ItemStackCount(ItemStackCount { item_guid, stack_count, reason });
     let more = vec![EventArg::Item(POTION), int(3), int(7), EventArg::ItemInstance(7)];
     assert_eq!(fired(&units, count(7, 8, 7)), [("ItemAdded", more), ("UpdateInventory", vec![])]);
@@ -135,7 +136,7 @@ fn a_removed_item_says_how_many() {
     let units = store();
     units.apply(&add(7, POTION, 1, 0, 5, 49));
     units.apply(&add(8, SWORD, 1, 1, 1, 49));
-    assert_eq!(throttled(&units), ["UpdateInventory", "UpdateInventory"]);
+    assert_eq!(throttled(&units), ["ItemAdded", "UpdateInventory", "ItemAdded", "UpdateInventory"]);
     let remove = |item_guid, reason| AnyMessage::ItemRemove(ItemRemove { item_guid, reason });
     let removed = ("ItemRemoved", vec![EventArg::Item(POTION), int(5), int(1)]);
     assert_eq!(fired(&units, remove(7, 1)), [removed, ("UpdateInventory", vec![])]);
@@ -180,7 +181,7 @@ fn moving_items_refreshes_the_bags_and_the_character() {
     let units = store();
     units.apply(&add(7, POTION, 1, 0, 5, 49));
     units.apply(&add(8, SWORD, 1, 1, 1, 49));
-    assert_eq!(throttled(&units), ["UpdateInventory", "UpdateInventory"]);
+    assert_eq!(throttled(&units), ["ItemAdded", "UpdateInventory", "ItemAdded", "UpdateInventory"]);
     units.apply(&AnyMessage::ItemMove(ItemMove { item_guid: 7, inventory_id: 0x105 }));
     assert_eq!(throttled(&units), ["UpdateInventory", "PersonaUpdateCharacterStats"]);
     let mut swap = ItemSwap::default();
@@ -569,11 +570,13 @@ fn entering_and_changing_world() {
     let events = drain(&units);
     assert_eq!(events.last(), Some(&("PlayerChanged", vec![])));
     units.entered_world();
-    assert_eq!(drain(&units), [("PlayerEnteredWorld", vec![])]);
+    // On a map without residences the housing panels close.
+    let closed = [("PlayerEnteredWorld", vec![]), ("HousingPanelControlClose", vec![]), ("WarPartyBattleClose", vec![])];
+    assert_eq!(drain(&units), closed);
     // A teleport: the old world's units go, the windows hear of it.
     units.change_world(870);
     assert!(units.get(PLAYER).is_none());
-    let teleport = [("PendingWorldRemovalCancel", vec![]), ("P2PCancelTrade", vec![int(1)]), ("ChangeWorld", vec![])];
+    let teleport = [("PendingWorldRemovalCancel", vec![]), ("P2PCancelTrade", vec![int(1)]), ("HousingPanelControlClose", vec![]), ("ChangeWorld", vec![])];
     // The old world's units are announced as destroyed too (`unit_presence`); where among these was not read.
     let mut events = drain(&units);
     events.retain(|e| e.0 != "UnitDestroyed");

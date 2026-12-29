@@ -989,6 +989,8 @@ fn map_zone_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lu
                     world_order.entry(j.u32(r, world)).or_default().push(z.id);
                 }
             }
+            // A map zone no world has is none to the client: eleven rows (checked against the real client on 2026-12-29).
+            zones.retain(|_, z| !z.worlds.is_empty());
         }
     }
     if let Some(h) = table(fs, MAP_ZONE_HEX) {
@@ -3463,10 +3465,12 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
     }
     if let Some(t) = table(fs, TRADESKILL_TIER) {
         let cols = [
-            "tradeSkillId", "tier", "requiredXp", "learnXp", "craftXp", "failXp", "maxAdditives", "relearnCost",
+            "ID", "tradeSkillId", "tier", "requiredXp", "learnXp", "craftXp", "failXp", "maxAdditives", "relearnCost",
             "achievementCategoryId",
         ];
-        if let Some([skill, tier, required, learn, craft, fail, additives, relearn, category]) = columns(&t, TRADESKILL_TIER, cols) {
+        if let Some([id, skill, tier, required, learn, craft, fail, additives, relearn, category]) =
+            columns(&t, TRADESKILL_TIER, cols)
+        {
             for r in 0..t.row_count {
                 let tier = t.u32(r, tier) as usize;
                 let Some(def) = out.tradeskills.get_mut(&t.u32(r, skill)) else { continue };
@@ -3477,6 +3481,7 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
                     def.tiers.resize(tier, TierRow::default());
                 }
                 def.tiers[tier - 1] = TierRow {
+                    id: t.u32(r, id),
                     required_xp: t.u32(r, required),
                     learn_xp: t.u32(r, learn),
                     craft_xp: t.u32(r, craft),

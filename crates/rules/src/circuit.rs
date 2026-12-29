@@ -173,11 +173,18 @@ impl Socket {
 }
 
 /// `FUN_140592020` and `FUN_140592140`: what the sockets come to for an item of `power` budget points, with a power core of
-/// `core_quality` (0 without one).
+/// `core_quality`. Without a core the craft is sure to fail, but at a Master Craftsman's, which takes none (checked against
+/// the real client on 2026-12-29).
 ///
-/// **PROVISIONAL**: that a socket without a property uses nothing, and that the item's budget is the sum of the sockets'
-/// shares (`FUN_1405918a0` was not read; the shares of the crafted items add up to 1).
-pub fn craft(f: &Formulas, s: &CircuitSettings, sockets: &[Socket; SOCKETS], power: f32, core_quality: u32) -> CircuitResult {
+/// **PROVISIONAL**: that the item's budget is the sum of the sockets' shares (`FUN_1405918a0` was not read; the shares of
+/// the crafted items add up to 1).
+pub fn craft(
+    f: &Formulas,
+    s: &CircuitSettings,
+    sockets: &[Socket; SOCKETS],
+    power: f32,
+    core_quality: Option<u32>,
+) -> CircuitResult {
     let mut out = CircuitResult::default();
     for (socket, r) in sockets.iter().zip(&mut out.sockets).filter(|(s, _)| s.kind != 0) {
         r.budget = socket.weight * power;
@@ -188,11 +195,15 @@ pub fn craft(f: &Formulas, s: &CircuitSettings, sockets: &[Socket; SOCKETS], pow
         out.budget += r.budget;
         out.crafted_budget += r.crafting;
     }
+    if core_quality.is_none() && !s.universal {
+        (out.unbuffed_fail_chance, out.fail_chance) = (1.0, 1.0);
+        return out;
+    }
     let over = out.crafted_budget / out.budget;
     let free = out.crafted_budget <= out.budget || (s.universal && over < f.float(UNIVERSAL_GRACE, 0, 1.1));
     if !free {
         let first = f.int(CORE_QUALITY, 0, 3);
-        let steps = (core_quality + 1).saturating_sub(first) as f32;
+        let steps = (core_quality.unwrap_or(0) + 1).saturating_sub(first) as f32;
         let core = 1.0 - f.float(CORE_QUALITY, 0, 0.05) * steps;
         let chance = (over - 1.0) * f.float(FAILURE, 4, 5.0) * core * (1.0 - s.overcharge_bonus);
         out.unbuffed_fail_chance = chance.clamp(0.0, 1.0);
@@ -239,13 +250,14 @@ mod tests {
         let f = Formulas::from_rows([]);
         let s = normal(&f);
         let mut b = board();
-        assert_eq!(craft(&f, &s, &b, 40.0, 3).fail_chance, 0.0);
+        assert_eq!(craft(&f, &s, &b, 40.0, Some(3)).fail_chance, 0.0);
+        assert_eq!(craft(&f, &s, &b, 40.0, None).fail_chance, 1.0, "no core");
         b[0].charge_delta = 1;
-        let r = craft(&f, &s, &b, 40.0, 3);
+        let r = craft(&f, &s, &b, 40.0, Some(3));
         assert_eq!((r.budget, r.crafted_budget, percent(r.fail_chance)), (40.0, 42.5, 29));
         assert!(r.fail_chance <= s.fail_cap);
         b[0].charge_delta = 2;
-        let r = craft(&f, &s, &b, 40.0, 3);
+        let r = craft(&f, &s, &b, 40.0, Some(3));
         assert_eq!(percent(r.fail_chance), 59);
         assert!(r.fail_chance > s.fail_cap);
     }
@@ -256,11 +268,11 @@ mod tests {
         let s = normal(&f);
         let mut b = board();
         b[0].group = 0b100;
-        let r = craft(&f, &s, &b, 40.0, 2);
+        let r = craft(&f, &s, &b, 40.0, Some(2));
         assert_eq!((r.sockets[0].used, r.sockets[0].crafting), (40.0, 50.0));
         // The group for any property, and a talent of 10 percent.
         b[0].group = ANY_GROUP;
-        assert_eq!(craft(&f, &s, &b, 40.0, 2).crafted_budget, 40.0);
+        assert_eq!(craft(&f, &s, &b, 40.0, Some(2)).crafted_budget, 40.0);
         let bonuses = CircuitBonuses { mismatch: 10.0, ..Default::default() };
         assert!((settings(&f, bonuses, false, 0.0, false, 0).mismatch_penalty - 0.15).abs() < 1e-6);
     }
@@ -291,9 +303,9 @@ mod tests {
         assert_eq!((s.fail_cap, s.overcharge_bonus, s.fail_chance_buff), (0.0, 0.0, 0.75));
         let mut b = board();
         b[0].charge_delta = 6;
-        assert_eq!(craft(&f, &s, &b, 40.0, 0).fail_chance, 0.0, "48 / 512 over");
+        assert_eq!(craft(&f, &s, &b, 40.0, None).fail_chance, 0.0, "48 / 512 over");
         b[0].charge_delta = 7;
-        assert!(craft(&f, &s, &b, 40.0, 0).fail_chance > 0.0);
+        assert!(craft(&f, &s, &b, 40.0, None).fail_chance > 0.0);
     }
 
     #[test]

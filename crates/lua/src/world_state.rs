@@ -446,7 +446,7 @@ impl Units {
 
     /// 0x00AD WorldEntryPrepare for `World.tbl` row `world`: the old world's units and casts go. A player already in
     /// a world changes it (`FUN_1403b6de0`), which also ends the removal warning and the trade and fires
-    /// `PendingWorldRemovalCancel`, `P2PCancelTrade(1)` and `ChangeWorld`; entering from the character screen is
+    /// `PendingWorldRemovalCancel`, `P2PCancelTrade(1)`, `HousingPanelControlClose` and `ChangeWorld`; entering from the character screen is
     /// another handler, which fires none of them.
     ///
     /// Until 0x0061 the world loads, and the UI has no frames ([`Units::is_world_loading`]).
@@ -458,6 +458,8 @@ impl Units {
             self.cancel_world_removal();
             *self.trade.borrow_mut() = None;
             self.fire("P2PCancelTrade", vec![EventArg::Int(1)]);
+            // The old world's housing panels close first (checked against the real client on 2026-12-29).
+            self.fire("HousingPanelControlClose", Vec::new());
             self.fire("ChangeWorld", Vec::new());
         }
     }

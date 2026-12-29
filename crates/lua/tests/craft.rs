@@ -88,7 +88,7 @@ fn items() -> ItemData {
         ItemDef { tradeskill_catalyst: 5, ..credits(CATALYST, 1) },
         ItemDef { tradeskill_catalyst: 6, ..credits(TRIAL_CATALYST, 1) },
         ItemDef { category: 143, quality: 3, power_level: 10, ..credits(CORE, 1) },
-        ItemDef { stat: 440, budget: 60, support_power: -0.5, required_item_level: 20, ..credits(HELMET, 1000) },
+        ItemDef { stat: 440, budget: 60, support_power: -0.5, required_item_level: 20, required_level: 14, ..credits(HELMET, 1000) },
         ItemDef { family: 0x21, ..credits(900, 40) },
     ] {
         d.items.insert(item.id, item);
@@ -329,7 +329,7 @@ fn a_circuit_board_tells_what_the_choices_come_to() {
     let info = format!("C.GetSchematicInfo({BOARD})");
     assert_eq!(ask(&rt, &format!("#{info}.arStats, {info}.arStats[1].eItemStatType, #{info}.arStats[1].arCraftingGroups")), "1|4|6");
     // An eighth of the price.
-    assert_eq!(ask(&rt, &format!("{info}.monMaxCraftingCost:GetAmount(), {info}.nPowerCoreMaximumLevel")), "125|20");
+    assert_eq!(ask(&rt, &format!("{info}.monMaxCraftingCost:GetAmount(), {info}.nPowerCoreMaximumLevel")), "125|14");
     // The server drew the group 2 (bit 1) and put property 3 in the socket.
     current(&units, BOARD, CraftingCurrentCraft { packed_groups: 1 | 2 << 8, packed_parameters: 4, ..Default::default() });
     let craft = |made: &str, e: &str| ask(&rt, &format!("(function(t) return {e} end)(C.GetCurrentCraft({made}))"));
@@ -341,6 +341,18 @@ fn a_circuit_board_tells_what_the_choices_come_to() {
         format!("{{ itemPowerCore = Item.GetDataFromId({CORE}), arStats = {{ {{ nChargeDelta = {charge}, eProperty = {property} }} }} }}")
     };
     assert_eq!(craft("{ arStats = {} }", "t.arStats[1].eProperty, t.tResult.bIsValidCraft"), "nil|false");
+    let empty = "t.arStats[1].fBudget, t.arStats[1].fValue, t.tResult.nBudget, t.tResult.nFailChance, t.tResult.monCraftingCost";
+    assert_eq!(craft("{ arStats = {} }", empty), "0|nil|0|100|nil");
+    assert_eq!(ask(&rt, &format!("C.GetPreviewInfo({BOARD}, {{ arStats = {{}} }})")), "nil");
+    // Without a power core it is sure to fail, but there is a fee.
+    let bare = "{ arStats = { { nChargeDelta = 0, eProperty = 4 } } }";
+    assert_eq!(craft(bare, "t.tResult.nFailChance, t.tResult.bIsValidCraft, t.tResult.monCraftingCost:GetAmount()"), "100|false|125");
+    // The split goes from 0 to its step.
+    let split = |n: i32| {
+        let made = format!("{{ nApSpSplitDelta = {n}, itemPowerCore = Item.GetDataFromId({CORE}), arStats = {{ {{ eProperty = 4 }} }} }}");
+        craft(&made, "t.tResult.bIsValidCraft")
+    };
+    assert_eq!([-1, 0, 1, 2].map(split), ["false", "true", "true", "false"]);
     let result = "t.tResult.nFailChance, t.tResult.nFailCap, t.tResult.bIsValidCraft, t.tResult.monCraftingCost:GetAmount()";
     // Property 4 is of the group: no risk, then 29 percent for a step past the budget, then too much.
     assert_eq!(craft(&made("4", 0), result), "0|30|true|125");

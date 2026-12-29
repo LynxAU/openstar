@@ -361,3 +361,50 @@ fn uncommit_and_commit_send_0x0190() {
     let fired: Vec<_> = units.drain_ui_events().into_iter().map(|e| e.name).collect();
     assert_eq!(fired, ["P2PTradeCommit"]);
 }
+
+/// The trade window's Commit button, a confirm button with `CommitTrade` for its action.
+#[test]
+fn the_commit_button_commits() {
+    use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
+    use std::cell::RefCell;
+
+    struct Files;
+    impl UiFiles for Files {
+        fn read(&self, _path: &str) -> Option<Vec<u8>> {
+            let form = r#"<Forms><Form Class="ActionConfirmButton" Name="Accept" ButtonType="PushButton" LAnchorOffset="10"
+                TAnchorOffset="10" RAnchorOffset="50" BAnchorOffset="50"/></Forms>"#;
+            Some(form.as_bytes().to_vec())
+        }
+        fn list(&self, _dir: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+    let (mut rt, units) = runtime();
+    open_trade(&rt, &units);
+    units.drain_requests();
+    let tree = Rc::new(RefCell::new(WindowTree::new(&["DefaultStratum"])));
+    let res = Rc::new(RefCell::new(UiResources::empty()));
+    rt.attach_ui(tree.clone(), res.clone(), Rc::new(Files));
+    let script = br#"W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Accept", nil, {}) W:SetActionData(2)"#;
+    rt.exec("Test", "t.lua", script).unwrap();
+    tree.borrow_mut().set_screen_size(800.0, 600.0);
+    tree.borrow_mut().layout(&res.borrow());
+    tree.borrow_mut().mouse_move(20.0, 20.0);
+    tree.borrow_mut().mouse_button(MouseButton::Left, true);
+    tree.borrow_mut().mouse_button(MouseButton::Left, false);
+    rt.dispatch_ui_events();
+    assert!(matches!(units.drain_requests().as_slice(), [ClientRequest::CommitTrade(_)]));
+    assert_eq!(units.drain_ui_events().last().map(|e| e.name), Some("P2PTradeCommit"));
+}
+
+/// A trade that went through is told on the System channel before its event.
+#[test]
+fn a_finished_trade_is_told_in_the_chat() {
+    use openstar_lua::chat::ChatChannelRow;
+    let system = ChatChannelRow { id: 2, flags: 0x8, name: "System".into(), ..Default::default() };
+    let text: std::sync::Arc<dyn Fn(u32) -> Option<String> + Send + Sync> = std::sync::Arc::new(|id| (id == 0x54ecb).then(|| "Trade completed successfully.".into()));
+    let units = Units::new(Formulas::from_rows([])).with_chat_channels(vec![system]).with_chat_text_opt(Some(text));
+    units.apply(&AnyMessage::P2PTradeResult(P2PTradeResult { result_code: 11, cancel_trade: true }));
+    let fired: Vec<_> = units.drain_ui_events().into_iter().map(|e| e.name).collect();
+    assert_eq!(fired, ["ChatMessage", "P2PTradeResult", "P2PCancelTrade"]);
+}

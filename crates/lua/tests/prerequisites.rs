@@ -4,9 +4,13 @@
 use std::collections::HashMap;
 
 use openstar_lua::openstar_rules::formula::{FormulaRow, Formulas};
-use openstar_lua::openstar_wire::{AmpList, AnyMessage, PathInitialization, PrimalMatrixStateUpdate};
+use openstar_lua::crafting::CraftingTables;
+use openstar_lua::openstar_wire::{
+    AmpList, AnyMessage, PathInitialization, PrimalMatrixStateUpdate, ProfessionUpdate, TradeskillRecord,
+};
 use openstar_lua::prerequisite::{PrerequisiteEntry, PrerequisiteRow, AMP_POWER_LEVEL_FORMULA};
 use openstar_lua::primal_matrix::{MatrixNodeRow, PrimalMatrixTables};
+use openstar_lua::tradeskill::{TierRow, TradeskillDef, TradeskillTables};
 use openstar_lua::{UnitState, Units};
 
 const PLAYER: u32 = 1;
@@ -126,6 +130,27 @@ fn an_amp_is_the_local_players_in_the_current_spec() {
         assert_eq!(got, Some(want), "unit {unit}, AMP {amp}, comparison {comparison}");
         u = next;
     }
+}
+
+#[test]
+fn a_tradeskill_compares_its_tier_to_the_rows() {
+    const SMITH: u32 = 1;
+    let tier = |id, required_xp| TierRow { id, required_xp, ..TierRow::default() };
+    let def = TradeskillDef { tiers: vec![tier(60, 0), tier(61, 100), tier(62, 500)], ..TradeskillDef::default() };
+    let tradeskill = TradeskillTables { tradeskills: [(SMITH, def)].into(), ..Default::default() };
+    let u = empty().with_crafting_tables(CraftingTables { tradeskill, ..Default::default() });
+    let (u, got) = check(u, PLAYER, None, 19, AT_LEAST, 60, 1);
+    assert_eq!(got, Some(false), "not learned");
+    let record = TradeskillRecord { tradeskill_id: SMITH, xp: 100, flags: 1, ..Default::default() };
+    u.apply(&AnyMessage::ProfessionUpdate(ProfessionUpdate { record }));
+    let (u, got) = check(u, PLAYER, None, 19, AT_LEAST, 60, 1);
+    assert_eq!(got, Some(true));
+    let (u, got) = check(u, PLAYER, None, 19, EQUAL, 61, 1);
+    assert_eq!(got, Some(true));
+    let (u, got) = check(u, PLAYER, None, 19, AT_LEAST, 62, 1);
+    assert_eq!(got, Some(false));
+    let (_, got) = check(u, PLAYER, None, 19, NOT_EQUAL, 99, 1);
+    assert_eq!(got, Some(false), "no such row");
 }
 
 #[test]

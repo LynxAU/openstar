@@ -139,7 +139,7 @@ The condition picks a part from 0; past the end, the last one.
 | `e(arg)` | 0 when the argument exists, else 1 |
 | `f` | 0 for faction 166, 1 for 167, else 2 |
 | `g`, `g(arg)` | the argument's sex |
-| `p` | 0 in a group, 1 in an instance group, 2 in none |
+| `p` | 0 in a group, 1 in an instance group, 2 in none ("You join a party.", checked against the real client on 2026-12-29) |
 | `q` | 1 when the count is not 0 |
 | `c` | 0 while the communicator's dialog is open (`0x140c7dc68`, the creature it shows, which `FUN_140554580` sets and an NPC's dialog clears) or the text of a 0x073A is being made (`0x140c7cd68`, `FUN_14043b880`), else 1 (the context's vtable `+0x88`, `0x1404de690`) `[code]` |
 
@@ -264,7 +264,7 @@ compared with the real client's.
 - The columns a creature argument's sex (`+0x15b & 3`) and race (`+0x15a`) come from; Openstar leaves both out, along
   with the player's `title` and the properties named after its race and path.
 - How the client reads the malformed closings some quest texts have (`< /text>`); Openstar takes them as `</text>`.
-- Openstar finds no group for `$?p`, reads only the name of a unit or item argument from Lua, prints nothing for a row
+- Openstar reads only the name of a unit or item argument from Lua, prints nothing for a row
   without a text, and does not act on a click on a link.
 - The player's modified copy of an effect (`world + 0x7d38`) and the factor `FUN_1402479c0` gives effect type 11's item
   budget are not modelled.

@@ -476,6 +476,18 @@ mod joined {
     }
 
     #[test]
+    fn joining_tells_of_each_location_and_texts_may_be_missing() {
+        let (rt, units) = event();
+        let join = PublicEventJoin { public_event_id: 5, joined_team_id: 1, location_ids: vec![700, 701], ..Default::default() };
+        units.apply(&AnyMessage::PublicEventJoin(join));
+        assert_eq!(names(&units), ["PublicEventLocationAdded", "PublicEventLocationAdded", "PublicEventStart"]);
+        // 50 has a join banner and no start banner; the event has no end text.
+        rt.lua().globals().set("O", openstar_lua::public_event::LuaPublicEventObjective(50)).unwrap();
+        let banners = "return O:GetJoinMessage(), tostring(O:GetStartMessage()), tostring(e:GetEndMessage())";
+        assert_eq!(lua(&rt, banners), "Joined nil nil");
+    }
+
+    #[test]
     fn locations_and_stats() {
         let (rt, units) = event();
         join(&units);
@@ -497,7 +509,7 @@ mod joined {
         let one = PublicEventSingleStatUpdate { public_event_id: 5, stat_enum: 13, value: 500 };
         units.apply(&AnyMessage::PublicEventSingleStatUpdate(one));
         assert_eq!(names(&units), ["PublicEventStatsUpdate", "PublicEventStatsUpdate"]);
-        let mine = "local s = e:GetMyStats() return e:GetStat(13), e:GetStat(4), s.nDamage, s.nDeaths, s.strName, \
+        let mine = "local s = e:GetMyStats() return e:GetStat(13), e:GetStat(4), s.nDamage, s.nDeaths, s.strPlayerName, \
                     #s.arCustomStats";
         assert_eq!(lua(&rt, mine), "500 2 900 2 Me 0");
     }

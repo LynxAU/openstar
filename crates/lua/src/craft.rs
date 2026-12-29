@@ -383,15 +383,18 @@ impl Choices {
 
 /// A circuit board: its schematic's output, the choices and what they come to.
 ///
-/// **PROVISIONAL**, as `FUN_1405918a0`, `FUN_140592380` and `FUN_1405a0660` were not read past what the spec says of them:
-/// the output is made at the power core's `powerLevel`, its own without one; a craft is valid when every socket has a
-/// property that may be in it, no charge is past its limit and the chance to fail is not above the cap; and the fee is
-/// taken from the output's price at that level.
+/// Checked against the real client on 2026-12-29 with boards of one and two sockets: the output is made at the power core's
+/// `powerLevel`, its own without one, and its price at that level gives the fee; choices that leave a socket without a
+/// property that may be in it come to nothing at all, with no fee and no preview; a craft is valid when no charge and no
+/// split is past its limit (a split goes from 0 up) and the chance to fail is not above the cap. **PROVISIONAL**: the same
+/// for a Master Craftsman's, which was not seen.
 pub(crate) struct Circuit {
     settings: CircuitSettings,
     result: CircuitResult,
     sockets: [Socket; SOCKETS],
     valid: bool,
+    /// Whether every socket has a property, or the server says what is in them.
+    pub(crate) complete: bool,
     /// The fee in copper; `None` at a Master Craftsman's, which has none.
     fee: Option<i64>,
 }
@@ -436,7 +439,7 @@ impl Circuit {
         let (kinds, data) = items.stats.get(&output.stat).copied().unwrap_or_default();
         let weights = items.budgets.get(&output.budget).copied().unwrap_or_default();
         let properties = &u.rune_tables().properties;
-        let mut valid = true;
+        let (mut valid, mut complete) = (true, true);
         let sockets: [Socket; SOCKETS] = std::array::from_fn(|i| {
             let mut s = Socket { kind: kinds[i], weight: weights[i], charge_delta: made.charge_deltas[i], ..Socket::default() };
             match s.kind {
@@ -447,17 +450,26 @@ impl Circuit {
                     // `UnitProperty2.flags` 0x204: a property an item may have and a circuit board may take.
                     let row = properties.iter().find(|p| Some(p.id) == s.property && p.flags & 0x204 == 0x204);
                     s.property_groups = row.map_or(0, |p| p.group_mask);
-                    valid &= row.is_some_and(|p| p.slot_flags == 0 || p.slot_flags & output.slot_flags != 0);
+                    let fits = row.is_some_and(|p| p.slot_flags == 0 || p.slot_flags & output.slot_flags != 0);
+                    valid &= fits;
+                    if made.given && !fits {
+                        (s.property, complete) = (None, false);
+                    }
                 }
                 _ => return s,
             }
             valid &= s.charge_delta.unsigned_abs() <= settings.charge_max_delta;
             s
         });
-        let result = circuit::craft(f, &settings, &sockets, power(u, items, output, level), core.map_or(0, |c| c.quality));
+        valid &= (0..=settings.split_max_delta as i32).contains(&made.split_delta);
+        if !complete {
+            let result = CircuitResult { fail_chance: 1.0, unbuffed_fail_chance: 1.0, ..CircuitResult::default() };
+            return Some(Circuit { settings, result, sockets, valid: false, complete, fee: None });
+        }
+        let result = circuit::craft(f, &settings, &sockets, power(u, items, output, level), core.map(|c| c.quality));
         valid &= result.fail_chance <= settings.fail_cap;
         let fee = circuit_fee(u, items, row, output, level);
-        Some(Circuit { settings, result, sockets, valid, fee })
+        Some(Circuit { settings, result, sockets, valid, complete, fee })
     }
 
     /// `arStats`, `tSettings` and `tResult` of `GetCurrentCraft(tSocketInfo)` (`FUN_1405a0660`).
@@ -465,13 +477,16 @@ impl Circuit {
         let stats = lua.create_table()?;
         for (s, r) in self.sockets.iter().zip(&self.result.sockets).filter(|(s, _)| s.kind != 0) {
             let st = lua.create_table()?;
-            st.set("eProperty", s.property)?;
             st.set("eCraftingGroup", s.group)?;
             st.set("fBudget", r.budget)?;
-            st.set("nUsedBudget", r.used)?;
-            st.set("nCraftingBudget", r.crafting)?;
-            let per_point = s.property.and_then(|p| items.stat_properties.get(&p)).map_or(0.0, |p| p.value_per_point);
-            st.set("fValue", r.used * per_point)?;
+            if let Some(property) = s.property {
+                st.set("eProperty", property)?;
+                st.set("nUsedBudget", r.used)?;
+                st.set("nCraftingBudget", r.crafting)?;
+                // The part it counts for, with the penalty of another group.
+                let per_point = items.stat_properties.get(&property).map_or(0.0, |p| p.value_per_point);
+                st.set("fValue", r.crafting * per_point)?;
+            }
             stats.raw_push(st)?;
         }
         t.set("arStats", stats)?;
@@ -525,7 +540,8 @@ pub(crate) fn circuit_info(lua: &Lua, u: &Units, items: &ItemData, t: &Table, ro
         stats.raw_push(st)?;
     }
     t.set("arStats", stats)?;
-    t.set("nPowerCoreMaximumLevel", output.required_item_level)?;
+    // The level the made item asks for (108 schematics checked against the real client on 2026-12-29).
+    t.set("nPowerCoreMaximumLevel", output.required_level)?;
     let fee = circuit_fee(u, items, row, output, output.required_item_level);
     t.set("monMaxCraftingCost", fee.filter(|&fee| fee > 0).map(Money::credits))
 }

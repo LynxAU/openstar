@@ -54,7 +54,7 @@ struct GameTokens<'a> {
 
 impl Tokens for GameTokens<'_> {
     /// **PROVISIONAL**: a creature, item, virtual item or achievement whose row has no text at all prints
-    /// "##-- Creature 12 not found -##" and the like in the client, and nothing here; `$?p` finds no group.
+    /// "##-- Creature 12 not found -##" and the like in the client, and nothing here.
     fn token(&self, kind: &str, id: u32, prop: Option<&str>) -> Option<String> {
         let u = self.units;
         let data = &u.tooltip_data;
@@ -90,6 +90,10 @@ impl Tokens for GameTokens<'_> {
 
     fn bind_point(&self) -> Option<String> {
         self.units.bind_point_name().map(str::to_string)
+    }
+
+    fn group(&self) -> usize {
+        self.units.group_choice()
     }
 
     fn over_communicator(&self) -> bool {

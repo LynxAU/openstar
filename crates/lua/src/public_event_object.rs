@@ -49,9 +49,9 @@ impl Units {
     }
 
     /// The `WorldLocation2` ids of an event (`vtable + 0x158`): its row's and, for one the player joined, the
-    /// server's; those of this world and phase.
+    /// server's, twice when both name it (checked against the real client on 2026-12-29); those of this world and phase.
     pub(crate) fn event_locations(&self, world: u32, id: u32) -> Vec<u32> {
-        let mut locations: BTreeSet<u32> = self.public_event_tables.locations.get(&id).copied().into_iter().collect();
+        let mut locations: Vec<u32> = self.public_event_tables.locations.get(&id).copied().into_iter().collect();
         if let Some(e) = self.public_events().get(&id) {
             locations.extend(&e.locations);
         }
@@ -274,12 +274,12 @@ impl UserData for LuaPublicEvent {
         m.add_function("GetMyStats", |lua, this: Value| {
             let Some((id, u)) = with_player(lua, &this) else { return Ok(Value::Nil) };
             let Some(stats) = u.public_events().get(&id).map(|e| e.stats.clone()) else { return Ok(Value::Nil) };
-            u.my_stats_table(id, &stats).into_value(lua)
+            u.my_stats_table(id, &stats, "strPlayerName").into_value(lua)
         });
-        // 0x14068bff0: `localizedTextIdEnd`'s text.
+        // 0x14068bff0: `localizedTextIdEnd`'s text, nil without one.
         m.add_function("GetEndMessage", |lua, this: Value| {
             let (Some(e), Some(u)) = (event_of(&this), units(lua)) else { return Ok(None) };
-            Ok(Some(u.public_event_tables.end_texts.get(&e.0).cloned().unwrap_or_default()))
+            Ok(u.public_event_tables.end_texts.get(&e.0).filter(|t| !t.is_empty()).cloned())
         });
         // FUN_140689580: `(bOn)`, any value but nil and false (`crate::public_event_stats`).
         m.add_function("RequestScoreboard", |lua, (this, on): (Value, Value)| {
@@ -408,15 +408,22 @@ impl UserData for LuaPublicEventObjective {
         // 0x14068df30, 0x14068e020: milliseconds; the total is `failureTimeMs`.
         getter(m, "GetElapsedTime", |u, id, _| u.event_objective_elapsed(id));
         getter(m, "GetTotalTime", |_, _, r| r.failure_time_ms);
-        // 0x14068d5b0, 0x14068d8a0.
-        getter(m, "GetDescription", |u, id, _| u.objective_text(id, false));
-        getter(m, "GetShortDescription", |u, id, _| u.objective_text(id, true));
-        // 0x140690f20, 0x140691150: the banners' texts.
+        // 0x14068d5b0, 0x14068d8a0: with the items and creatures the text names (`$m(item=6200)`).
+        for (name, short) in [("GetDescription", false), ("GetShortDescription", true)] {
+            m.add_function(name, move |lua, this: Value| {
+                let read: fn(&Units, u32, &PublicEventObjectiveRow) -> String = match short {
+                    false => |u, id, _| u.objective_text(id, false),
+                    true => |u, id, _| u.objective_text(id, true),
+                };
+                Ok(of_objective(lua, &this, read).map(|t| crate::spell_tokens::format(lua, &t, &[])))
+            });
+        }
+        // 0x140690f20, 0x140691150: the banners' texts, nil without one.
         getter(m, "GetJoinMessage", |u, id, _| {
-            u.public_event_tables.objective_texts.get(&id).map(|t| t.join.clone())
+            u.public_event_tables.objective_texts.get(&id).map(|t| t.join.clone()).filter(|t| !t.is_empty())
         });
         getter(m, "GetStartMessage", |u, id, _| {
-            u.public_event_tables.objective_texts.get(&id).map(|t| t.start.clone())
+            u.public_event_tables.objective_texts.get(&id).map(|t| t.start.clone()).filter(|t| !t.is_empty())
         });
         // 0x140690330, 0x140690410.
         getter(m, "ShouldShowOnMinimap", |_, _, r| r.flags & OBJECTIVE_ON_MINIMAP != 0);

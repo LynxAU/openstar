@@ -796,13 +796,17 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         o.zone = object_zone(&u, loaded.as_deref(), args.get(6));
         add_object(lua, this.0, o).map(Some)
     });
-    // 0x140532880: the same with a `WorldLocation2` id. **PROVISIONAL**: not read.
+    // 0x140532880: the same with a `WorldLocation2` id, in the zone the location lies in: one of another world is not on
+    // this one's maps (checked against the real client on 2026-12-29). **PROVISIONAL**: not read.
     m.add_method("AddObjectByWorldLocId", |lua, this, args: Variadic<Value>| {
         let Some(u) = units(lua).filter(|_| is_map(lua, this).unwrap_or(false)) else { return Ok(None) };
         let Some(l) = u.path_data.world_locations.get(&(int_arg(args.get(1)) as u32)) else { return Ok(None) };
         let rest = [args.get(3), args.get(4), args.get(5), args.get(6)];
         let mut o = object(lua, int_arg(args.first()), Place::At(l.position), string_arg(args.get(2)), rest)?;
-        o.zone = window::zone_map_row(lua, this.0)?.map_or(0, |z| z.id);
+        let loaded = window::zone_map_row(lua, this.0)?.filter(|z| z.worlds.contains(&l.world));
+        let hex = hex_at(l.position[0], l.position[2]);
+        let found = u.map_zones().find(l.world, l.zone, hex, None, |a, b| u.zone_within(a, b));
+        o.zone = found.or(loaded.as_deref()).map_or(0, |z| z.id);
         add_object(lua, this.0, o).map(Some)
     });
     // FUN_140535130: `(unit, eType, tInfo, tOptions, bHidden, userData)`: an object that goes with the unit, in the zone
@@ -943,7 +947,8 @@ fn unit_arg(u: &Units, v: Option<&Value>) -> Option<u32> {
     d.borrow::<crate::unit::LuaUnit>().ok().map(|x| x.0).filter(|&id| u.get(id).is_some())
 }
 
-/// The objects whose sprite is under the point, `{ eType, strName, id, userData, unit }` each.
+/// The objects whose sprite is under the point, `{ eType, strName, strIcon, id, loc, ptMap, userData, unit }` each: the
+/// place twice (checked against the real client on 2026-12-29).
 fn objects_at(lua: &Lua, id: WindowId, x: i32, y: i32) -> mlua::Result<Option<Table>> {
     if !window::is_zone_map(lua, id)? {
         return Ok(None);
@@ -967,23 +972,33 @@ pub(crate) fn objects_under(
     let ui = ui(lua)?;
     let found = with_state(lua, id, |s| {
         let res = ui.res.borrow();
+        let at = |o: &MapObject| match o.place {
+            Place::At(p) => Some(p),
+            Place::Unit(unit) => u.unit_position(unit),
+        };
         let under = |o: &&MapObject| {
-            let at = match o.place {
-                Place::At(p) => Some(p),
-                Place::Unit(unit) => u.unit_position(unit),
-            };
+            let at = at(o);
             let mark = at.and_then(|at| object_mark(o, plan, at));
             mark.and_then(|m| m.rect(&res, 0.0)).is_some_and(|r| r.contains(x as f32, y as f32))
         };
         let shown = s.marks.objects.iter().filter(|o| !o.hidden && shows(o.zone));
-        shown.filter(under).map(|o| Ok((o.id, o.kind, o.name.clone(), o.place, o.data.get(lua)?))).collect::<mlua::Result<Vec<_>>>()
+        shown
+            .filter(under)
+            .map(|o| Ok((o.id, o.kind, (o.name.clone(), o.sprite.clone()), o.place, at(o), o.data.get(lua)?)))
+            .collect::<mlua::Result<Vec<_>>>()
     })??;
-    for (id, kind, name, place, data) in found {
+    for (id, kind, (name, icon), place, at, data) in found {
         let t = lua.create_table()?;
         t.set("id", id)?;
         t.set("eType", kind)?;
         t.set("strName", name)?;
+        t.set("strIcon", icon)?;
         t.set("userData", data)?;
+        if let Some(at) = at {
+            for key in ["loc", "ptMap"] {
+                t.set(key, crate::unit_methods::place(lua, at)?)?;
+            }
+        }
         if let Place::Unit(unit) = place {
             t.set("unit", crate::unit::LuaUnit(unit))?;
         }

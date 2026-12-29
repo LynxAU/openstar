@@ -43,8 +43,9 @@ pub const INVENTORY_LOCATION: u16 = 1;
 /// The containers `GetItemFromInventoryLoc` looks in (`FUN_140416080`).
 pub(crate) const LOOKUP_LOCATIONS: [u16; 7] = [0, 1, 2, 10, 5, 8, 9];
 
-/// The `Item.CodeEnumItemUpdateReason` that fires no `ItemAdded` or `AbilityBookChange`, and that goes with the item
-/// a new one replaces.
+/// The `Item.CodeEnumItemUpdateReason` that tells nothing in the chat and fires no `AbilityBookChange`, and that goes with
+/// the item a new one replaces. `ItemAdded` fires with it too: a purchase from a vendor has it (checked against the real
+/// client on 2026-12-29).
 const SILENT_REASON: u8 = 49;
 /// `Item.CodeEnumItemUpdateReason.HousingCrate`.
 const HOUSING_CRATE_REASON: u8 = 24;
@@ -1032,8 +1033,8 @@ impl Units {
     }
 
     /// 0x0111 (`FUN_1403b8380`): the new item, then `ItemAdded(itemData, nCount, eReason, itemInstance)`
-    /// (`FUN_1403b8060`, `"oiiO"`) unless the reason is [`SILENT_REASON`], and `UpdateInventory`. An ability record
-    /// is not an item and fires `AbilityBookChange` instead. What the new item replaces goes first, as an item removed
+    /// (`FUN_1403b8060`, `"oiiO"`), with its line in the chat unless the reason is [`SILENT_REASON`], and
+    /// `UpdateInventory`. An ability record is not an item and fires `AbilityBookChange` instead. What the new item replaces goes first, as an item removed
     /// with [`SILENT_REASON`] (`FUN_1403b7d40`).
     /// **PROVISIONAL**: the fourth argument is taken to be the instance (no stock handler reads it). Some
     /// reasons add `ChannelUpdate_Loot` or `ChannelUpdate_Crafting` ([`crate::loot`]).
@@ -1055,14 +1056,14 @@ impl Units {
     }
 
     fn fire_item_gained(&self, item_id: u32, count: u32, reason: u8, guid: u64) {
+        let args = vec![
+            EventArg::Item(item_id),
+            EventArg::Int(count.into()),
+            EventArg::Int(reason.into()),
+            EventArg::ItemInstance(guid),
+        ];
+        self.fire("ItemAdded", args);
         if reason != SILENT_REASON {
-            let args = vec![
-                EventArg::Item(item_id),
-                EventArg::Int(count.into()),
-                EventArg::Int(reason.into()),
-                EventArg::ItemInstance(guid),
-            ];
-            self.fire("ItemAdded", args);
             self.tell_item_gained(EventArg::ItemInstance(guid), count, reason);
         }
     }
@@ -1089,7 +1090,10 @@ impl Units {
                     self.unlock_moves();
                     let old = std::mem::replace(&mut i.stack_count, m.stack_count);
                     if m.stack_count > old {
-                        self.fire_item_gained(i.item_id, m.stack_count - old, m.reason, m.item_guid);
+                        // PROVISIONAL: silent with that reason, as only a new item was seen to fire with it.
+                        if m.reason != SILENT_REASON {
+                            self.fire_item_gained(i.item_id, m.stack_count - old, m.reason, m.item_guid);
+                        }
                     } else {
                         self.fire_item_lost(i.item_id, old - m.stack_count, m.reason);
                     }

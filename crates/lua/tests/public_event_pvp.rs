@@ -31,6 +31,7 @@ fn event() -> (LuaRuntime, Rc<Units>) {
         custom_stats: vec![
             CustomStatRow { event_type: 6, index: 1, name: "Captures".into(), icon: "Flag".into(), ..Default::default() },
             CustomStatRow { event_type: 6, index: 0, name: "Bombs".into(), ..Default::default() },
+            CustomStatRow { event_type: 6, index: 2, ..Default::default() },
             CustomStatRow { event_type: 7, index: 0, name: "Other".into(), ..Default::default() },
         ],
         stat_displays: vec![
@@ -144,7 +145,7 @@ fn the_scoreboard_is_asked_for_once_and_kept() {
                         t[1].unitParticipant ~= nil, f.strName, f.unitParticipant, f.strTeamName, f.nKills, f.eClass, \
                         f.ePlayerPath, #f.arCustomStats, f.arCustomStats[1].strName, f.arCustomStats[1].nValue, \
                         f.arCustomStats[2].strIcon, f.rptParticipant";
-    assert_eq!(lua(&rt, participants), "2 Me true Foe nil Red 3 7 3 2 Bombs 9 Flag nil");
+    assert_eq!(lua(&rt, participants), "2 Me true Foe nil Red 3 7 3 3 Bombs 9 Flag nil");
     let report = "local r = E:PrepareInfractionReport(2) return r:GetName(), r:GetSource(), r:GetReason(), \
                   E:PrepareInfractionReport(2, 1):GetReason(), E:PrepareInfractionReport(0), E:PrepareInfractionReport(4)";
     assert_eq!(lua(&rt, report), "Foe 7 3 1 nil nil");
@@ -159,7 +160,13 @@ fn the_scoreboard_is_asked_for_once_and_kept() {
         ..Default::default()
     };
     units.apply(&AnyMessage::PublicEventEnd(end));
-    let e = units.drain_ui_events().into_iter().find(|e| e.name == "PublicEventEnd").unwrap();
+    let events = units.drain_ui_events();
+    // The player's stats are told first.
+    assert_eq!(events[0].name, "PublicEventStatsUpdate");
+    let e = events.into_iter().find(|e| e.name == "PublicEventEnd").unwrap();
+    let mine = e.args[2].get("arPersonalStats").unwrap();
+    let name = |key| mine.get(key).cloned();
+    assert_eq!((name("strName"), name("strTeamName")), (Some(EventArg::Str("Me".into())), Some(EventArg::Str("Blue".into()))));
     let list = |key| match e.args[2].get(key) {
         Some(EventArg::List(l)) => l.clone(),
         other => panic!("{other:?}"),

@@ -621,11 +621,11 @@ impl Units {
 
     /// `FUN_1404b54e0`, run as the world is loaded, right after 0x00F2 (`FUN_1403e8000`): on a map with residences,
     /// `HousingNamePropertyOpen` for the player's own residence and for the warplot when it has no name yet, then the
-    /// panels.
+    /// panels. On any other map the panels close (checked against the real client on 2026-12-29).
     pub(crate) fn housing_world_entered(&self) {
         let kind = self.map_zones().world_type(self.current_world());
         if !kind.is_some_and(|k| k <= 8 && RESIDENCE_WORLD_TYPES >> k & 1 != 0) {
-            return;
+            return self.refresh_housing_panel();
         }
         let unnamed = |pick: &dyn Fn(&Residence) -> bool| {
             self.residences.borrow().list.iter().any(|r| pick(r) && r.name.is_empty())

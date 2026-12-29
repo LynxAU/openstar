@@ -89,6 +89,7 @@ Nothing remembers a result. What depends on one is asked again when something ch
 | 23 | 346 | `+0x408` | `FUN_14049f4d0` | the same of slot 1 |
 | 33 to 36 | 138/77/66/16 | `+0x408` | `FUN_14049f4d0` | the same of slots 2 to 5 |
 | 24 | 90 | `+0x290` | `0x14049e640` | == / !=: bit `value` of the phases the player sees (`world + 0x6750`) |
+| 19 | 243 | - | `FUN_14049f0f0` | the tier of the tradeskill of `TradeskillTier` row `objectId` (`+0x54` of the profession, 0 when not active) compares to the row's tier; `value` is not read (read in passing; checked against the real client on 2026-12-29 by the 40 cooking achievements prerequisite 1048 lists) |
 | 25 | 44 | `+0x298` | `0x14049e640` | the same |
 | 26 | 619 | `+0x2a0` | `FUN_14049e680` | == / !=: the current zone (`world + 0x74ec`) is `value` or under it (`FUN_1403c92e0`) |
 | 28 | 230 | inline (`0x1404a3045`) | - | == / !=: the unit is in combat (`+0x2ac`); `value` is not read; no unit fails |
@@ -165,7 +166,7 @@ Whatever the comparison, != included. Only a server can tell these.
 
 ### 2.3 Not built in Openstar
 
-A prerequisite that needs one of these is unknown there, and each caller says what it makes of that. 26979 of the 32131 rows
+A prerequisite that needs one of these is unknown there, and each caller says what it makes of that. 27221 of the 32131 rows
 can be answered (those whose conditions are all of §2.1 and §2.2, not following type 11).
 
 The most used, with what the check reads. **PROVISIONAL**, but for 214 and 275: the checks were read in passing and the
@@ -180,7 +181,6 @@ functions they call mostly not, so read them again before building one.
 | 5 | 280 | `0x1404a25aa` | the standing of the unit's faction object with `objectId` (vtable `+0x20`) |
 | 245 | 249 | `FUN_1404a1790` | `FUN_1403c16e0(objectId)`: a row, its entry in a manager and its own prerequisite |
 | 54 | 248 | `FUN_14049fdc0` | the path manager offers mission `value` (`FUN_1404a1950`) |
-| 19 | 243 | `FUN_14049f0f0` | the tier of the tradeskill of `TradeskillTier` row `objectId` (`+0x54` of the profession, 0 when not active) against the row's tier |
 | 44 | 201 | `FUN_14049ee40` | `FUN_1403b4a20` over the units, by target group `value` |
 | 31 | 175 | `FUN_14049ed50` | a unit of creature `objectId` within `value` metres |
 | 16 | 134 | `FUN_14049e490` | the distance to `WorldLocation2` row `objectId` |

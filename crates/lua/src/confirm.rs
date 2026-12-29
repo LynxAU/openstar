@@ -54,6 +54,8 @@ use crate::window::ui;
 
 /// `GameLib.CodeEnumConfirmButtonType.SaveKeyBinding`.
 pub const CONFIRM_SAVE_KEY_BINDING: i64 = 35;
+/// `CodeEnumConfirmButtonType.CommitTrade`.
+const CONFIRM_COMMIT_TRADE: i64 = 2;
 /// `CodeEnumConfirmButtonType.DeleteItem`, `SalvageItem` and `EquipItem`.
 const CONFIRM_DELETE_ITEM: i64 = 3;
 const CONFIRM_SALVAGE_ITEM: i64 = 4;
@@ -88,6 +90,7 @@ pub(crate) enum ActionData {
     EquipItem(i64, i64),
     /// The drop.
     LootItem(i64),
+    CommitTrade,
     CraftingAbandon,
     /// The item's place.
     UnlockCostumeItem(i64),
@@ -127,6 +130,7 @@ pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, args: MultiVal
         CONFIRM_SALVAGE_ITEM => ActionData::SalvageItem(place(&data)),
         CONFIRM_EQUIP_ITEM => ActionData::EquipItem(place(&data), place(&more)),
         CONFIRM_LOOT_ITEM => ActionData::LootItem(place(&data)),
+        CONFIRM_COMMIT_TRADE => ActionData::CommitTrade,
         CONFIRM_CRAFTING_ABANDON => ActionData::CraftingAbandon,
         CONFIRM_UNLOCK_COSTUME_ITEM => ActionData::UnlockCostumeItem(place(&data)),
         CONFIRM_FORGET_COSTUME_ITEM => ActionData::ForgetCostumeItem(place(&data)),
@@ -208,6 +212,11 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
         ActionData::LootItem(drop) => {
             if units(lua).is_some_and(|u| u.request_loot(drop as u32, true)) {
                 ui.tree.borrow_mut().push_event("LootItemRequested", id, vec![EventArg::Int(drop)]);
+            }
+        }
+        ActionData::CommitTrade => {
+            if let Some(u) = units(lua) {
+                u.commit_trade(true);
             }
         }
         ActionData::CraftingAbandon => {

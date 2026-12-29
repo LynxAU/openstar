@@ -479,7 +479,7 @@ fn add_places<M: UserDataMethods<LuaUnit>>(m: &mut M) {
     });
 }
 
-fn place(lua: &Lua, at: [f32; 3]) -> mlua::Result<Table> {
+pub(crate) fn place(lua: &Lua, at: [f32; 3]) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     for (k, v) in ["x", "y", "z"].into_iter().zip(at) {
         t.set(k, v)?;

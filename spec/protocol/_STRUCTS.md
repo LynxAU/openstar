@@ -1887,8 +1887,8 @@ Read inline by `FUN_140080710` (two `FUN_14006c090(.., 0x20)` per element), fixe
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | 15 | bits | `achievement_id` | `Achievement.tbl` row ID (`+0x00`, `maxid = 8306`) |
-| 1 | 32 | u32 | `checklist_bitmask` | 32-bit checklist completion mask (`+0x04`, stored at `progress + 0x14`; bits `0..31` tested by `FUN_140642a00` for `Achievement:GetChecklistItems`) |
-| 2 | 32 | u32 | `progress_count` | numeric progress counter (`+0x08`, stored at `progress + 0x18`, read by `Achievement:GetNumCompleted`) |
+| 1 | 32 | u32 | `checklist_bitmask` | 32-bit checklist completion mask (`+0x04`, stored at `progress + 0x14`; bits `0..31` tested by `FUN_140642a00` for `Achievement:GetChecklistItems`), or the count of an achievement without a checklist, which `Achievement:GetNumCompleted` returns (checked against the real client on 2026-12-29: records with 2 and 20 here and 0 in the next word read 2/20 and 20/20) |
+| 2 | 32 | u32 | `progress_high` | the high word of the same 64-bit progress (`+0x08`, stored at `progress + 0x18`); the prerequisite checks read the two as one mask |
 | 3 | 64 | u64 | `completed_filetime` | Windows `FILETIME` of completion (`+0x10`, stored at `progress + 0x20`; `0` = incomplete, nonzero = completed in `Achievement:IsComplete` and formatted by `Achievement:GetDateCompleted`) |
 
 ## ZoneCompletionEntry
