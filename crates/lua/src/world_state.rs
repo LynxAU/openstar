@@ -113,6 +113,7 @@ use openstar_wire::{
     PlayerPrimeLevels, ResetSingleInstance, SelectInstanceSettings, ServerTimeOfDay, WorldSettings,
 };
 
+use crate::hint_arrow::PlaceOf;
 use crate::interaction::END_INTERACTION;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
@@ -396,12 +397,15 @@ impl Units {
     }
 
     /// Shows the hint arrow of the object `SetInteractHintArrowObject` keeps (`FUN_1404d9450`): a quest's (with the extra
-    /// data as the objective), a challenge's or the nav point's. **PROVISIONAL**: a path mission's (`FUN_14056f370`), a
-    /// public event's and its objective's, and a unit's (`FUN_14047ea60`) are not built.
+    /// data as the objective), a path mission's (`FUN_14056f370`), a public event's or its objective's, a challenge's or
+    /// the nav point's. **PROVISIONAL**: a unit's (`FUN_14047ea60`) is not built.
     pub(crate) fn show_interact_hint_arrow(&self) {
         let (kind, id, extra) = self.world.borrow().hint_arrow;
         match kind {
             HINT_QUEST if self.quest_known(id) => self.show_quest_hint_arrow(id, u32::try_from(extra).ok()),
+            HINT_PATH_MISSION => _ = self.show_place_arrow(PlaceOf::Mission(id)),
+            HINT_PUBLIC_EVENT => _ = self.show_place_arrow(PlaceOf::Event(id)),
+            HINT_OBJECTIVE if self.event_objective_active(id) => _ = self.show_place_arrow(PlaceOf::Objective(id)),
             HINT_CHALLENGE => self.show_challenge_hint_arrow(id),
             HINT_NAV_POINT => self.show_nav_point_hint_arrow(),
             _ => {}

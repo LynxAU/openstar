@@ -14,6 +14,7 @@ use openstar_lua::path_explorer::{ExplorerDoorRow, PowerMapRow, ScavengerClueRow
 use openstar_lua::path_scientist::{ExperimentRow, PatternRow};
 use openstar_lua::settler_hub::SettlerHubRow;
 use openstar_lua::ui_event::EventArg;
+use openstar_lua::world_state::NavArrow;
 use openstar_lua::zone::ZoneRow;
 use openstar_lua::{CastResultRow, ClientRequest, GameInfo, GameLib, LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, UnitState, Units};
 
@@ -66,7 +67,7 @@ impl Game {
                 (AIMED, SpellCast { base_id: 51, cast_method: 3, ..Default::default() }),
             ]))
             .with_path_rewards(rewards);
-        units.insert(PLAYER, UnitState { kind: 20, path: path.into(), ..Default::default() });
+        units.insert(PLAYER, UnitState { kind: 20, path: path.into(), name: "Me".into(), ..Default::default() });
         units.insert(UNIT, UnitState { creature_id: CREATURE, ..Default::default() });
         units.set_player(Some(PLAYER));
         units.set_player_position([0.0; 3]);
@@ -89,7 +90,7 @@ impl Game {
         }));
         let record = |&(mission_id, ..): &(u16, u32, u32)| PathMissionRecord { mission_id, ..Default::default() };
         let missions = missions.iter().map(record).collect();
-        units.apply(&AnyMessage::PathEpisodeSnapshot(PathEpisodeSnapshot { episode_id: 8, missions, ..Default::default() }));
+        units.apply(&AnyMessage::PathEpisodeSnapshot(PathEpisodeSnapshot { episode_id: 8, missions }));
         units.apply(&AnyMessage::PathSetCurrentEpisode(PathSetCurrentEpisode { episode_id: 8, ..Default::default() }));
         let game = Game { rt, units };
         game.settle();
@@ -222,16 +223,13 @@ fn the_clues_of_a_hunt_tell_how_near_they_are() {
 #[test]
 fn the_path_action_searches_for_the_nearest_dig() {
     let g = hunt();
-    g.units.path_action(0);
-    assert!(g.units.drain_requests().is_empty());
-    g.set(62, 0, 0x4000_0000);
     let search = || match &g.units.drain_requests()[..] {
         [ClientRequest::CastTableSpell(m)] => (m.proximity, m.clue_id),
         other => panic!("{other:?}"),
     };
-    // Far from both: the first, with the shortest search.
+    // Neither is anywhere yet.
     g.units.path_action(0);
-    assert_eq!(search(), (0, 3));
+    assert!(g.units.drain_requests().is_empty());
     g.apply(ScavengerClueLocation { world_location_id: 200, clue_id: 3 });
     g.apply(ScavengerClueLocation { world_location_id: 201, clue_id: 4 });
     g.units.path_action(0);
@@ -239,6 +237,31 @@ fn the_path_action_searches_for_the_nearest_dig() {
     g.units.set_player_position([0.0, 0.0, 5.0]);
     g.units.path_action(0);
     assert_eq!(search(), (2, 4));
+    // Far from both, the shortest search, for the one whose edge is the nearer.
+    g.units.set_player_position([0.0, 0.0, 60.0]);
+    g.units.path_action(0);
+    assert_eq!(search(), (0, 4));
+}
+
+#[test]
+fn a_power_map_and_a_node_go_by_their_mission() {
+    let mut data = PathData::default();
+    data.power_maps.insert(30, PowerMapRow::default());
+    data.explorer_areas.insert(50, vec![ExplorerNodeRow { id: 1, world_location: 300, ..Default::default() }]);
+    data.world_locations.insert(300, place([0.0, 0.0, 1.0], 8.0));
+    let g = Game::new(3, &[(61, 0x12, 30), (63, 15, 50)], data);
+    let act = || {
+        g.units.path_action(0);
+        g.units.drain_requests()
+    };
+    // The way to the node ends as it is placed, and is the explorer's arrow even there.
+    assert_eq!(g.lua("return M[63]:ShowHintArrow()"), "true");
+    assert_eq!(g.units.hint_arrow_views()[0].model, NavArrow::Explorer);
+    let placed = ClientRequest::PathNodeActivate(PathNodeActivate { mission_id: 63, node_index: 0 });
+    assert_eq!(act(), [placed]);
+    assert!(g.units.hint_arrow_views().is_empty());
+    g.apply(PowerMapEntered { power_map_id: 30 });
+    assert_eq!(act(), [ClientRequest::PowerMapStart(PowerMapStartRequest { power_map_id: 30 })]);
 }
 
 #[test]
@@ -332,6 +355,8 @@ fn studies_and_surveys_list_what_they_ask() {
 fn a_scan_tells_what_came_in() {
     let mut data = PathData::default();
     data.scientist.icons.insert(5, "Icon_Herb".to_string());
+    let summary = "Look, $n(target)!".to_string();
+    data.missions.insert(67, PathMissionRow { mission_type: 2, object_id: 5, episode: 8, summary, ..Default::default() });
     let g = Game::new(2, &[(67, 2, 5)], data);
     g.set(67, 0, 1);
     g.settle();
@@ -342,6 +367,7 @@ fn a_scan_tells_what_came_in() {
     assert_eq!(list[0].get("nCompleted"), Some(&EventArg::Int(40)));
     assert_eq!(list[0].get("nNeeded"), Some(&EventArg::Int(100)));
     assert_eq!(list[0].get("strIcon"), Some(&EventArg::Str("Icon_Herb".into())));
+    assert_eq!(list[0].get("strSummary"), Some(&EventArg::Str("Look, Me!".into())));
     // Only when it grows.
     let events = g.apply(PathMissionUpdate { mission_id: 67, complete: false, progress: 30, state: 1 });
     assert!(events.iter().all(|(name, _)| *name != "PlayerPathScientistScanData"));
@@ -382,11 +408,13 @@ fn an_experiment_is_solved_here() {
              return #Seen, Seen[#Seen]"
         ))
     };
-    assert_eq!(attempt([3, 2, 1, 4]), "1 211");
+    assert_eq!(attempt([3, 2, 1, 4]), "1 2110");
+    // Not four: no guess. And there is still one to take, so no new solution.
+    g.lua("M[69]:AttemptScientistExperimentation(3, { Choice1 = 3, Choice2 = 1, Choice3 = 3 }) M[69]:RefreshScientistExperimentation()");
     assert!(g.units.drain_requests().is_empty());
-    assert_eq!(attempt([4, 4, 4, 4]), "2 ");
+    assert_eq!(attempt([4, 4, 4, 4]), "2 0000");
     // Two attempts were all.
-    assert_eq!(attempt([3, 1, 3, 2]), "2 ");
+    assert_eq!(attempt([3, 1, 3, 2]), "2 0000");
     g.lua("M[69]:RefreshScientistExperimentation()");
     let again = ClientRequest::SetInteraction(SetInteraction { unit_id: UNIT, interaction_type: 0x1d });
     assert_eq!(g.units.drain_requests(), [again]);
@@ -409,8 +437,8 @@ fn missions_tell_their_reward_and_place() {
     assert_eq!(g.lua("return #M[63]:GetSettlerResourceRegions(2) > 0, #M[63]:GetSettlerResourceRegions(1)"), "true 0");
     // The arrow leads to the nearest place, and says so once there.
     assert_eq!(g.lua("return M[61]:ShowHintArrow(), M[62]:ShowHintArrow()"), "true false");
-    assert!(g.units.hint_arrow_views().is_empty(), "the last call's arrow leads nowhere");
-    assert_eq!(g.lua("return M[61]:ShowHintArrow()"), "true");
+    // The one that leads nowhere leaves the other's be.
+    assert_eq!(g.units.hint_arrow_views().len(), 1);
     let view = g.units.hint_arrow_views()[0];
     assert_eq!(view.target, [10.0, 0.0, 0.0]);
     g.units.set_player_position([9.0, 0.0, 0.0]);
@@ -425,16 +453,22 @@ fn missions_tell_their_reward_and_place() {
 fn missions_come_during_an_episode() {
     let mut data = PathData::default();
     let late = |episode| PathMissionRow { mission_type: 9, episode, ..Default::default() };
-    data.missions.extend([(71, late(8)), (72, late(8)), (73, late(8)), (74, late(9))]);
+    data.missions.extend([(71, late(8)), (72, late(8)), (73, late(8)), (74, late(9)), (75, late(8)), (76, late(8))]);
     data.episodes.insert(9, PathEpisodeRow { path_type: 1, ..Default::default() });
     let g = Game::new(1, &[(61, 9, 0)], data);
     let record = |mission_id, group| PathMissionUnlockRecord { mission_id, reason: 1, group, ..Default::default() };
-    // 61 is known already and 74 of another episode.
-    let missions = vec![record(61, 0), record(71, 0), record(72, 5), record(73, 5), record(74, 0)];
+    // 61 is known already.
+    let missions = vec![record(61, 0), record(71, 0), record(72, 5), record(73, 5)];
     let events = g.apply(PathMissionsUnlocked { missions });
-    let names: Vec<_> = events.iter().map(|(name, _)| *name).filter(|n| *n != "PlayerPathMissionActivate").collect();
-    assert_eq!(names, ["PlayerPathMissionUnlocked", "PlayerPathMissionUpdate", "PlayerPathAdd"]);
+    let names: Vec<_> = events.iter().map(|(name, _)| name.trim_start_matches("PlayerPath")).collect();
+    let update = ["MissionActivate", "MissionUpdate"];
+    assert_eq!(names, [&["MissionUnlocked"][..], &update, &update, &update, &["MissionUnlockedSound", "Add"]].concat());
     let both = EventArg::List(vec![EventArg::PathMission(72), EventArg::PathMission(73)]);
     assert_eq!(events.last().unwrap().1, [both, EventArg::Int(5)]);
     assert_eq!(g.lua("return M[71]:IsStarted(), M[72]:IsStarted(), M[61]:IsStarted()"), "true true true");
+    // 74 is of another episode, which ends it: 75 does not come. One that is complete says so.
+    let done = PathMissionUnlockRecord { mission_id: 76, complete: true, ..Default::default() };
+    let events = g.apply(PathMissionsUnlocked { missions: vec![done, record(74, 0), record(75, 0)] });
+    let names: Vec<_> = events.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["PlayerPathMissionComplete", "PlayerPathMissionUpdate"]);
 }

@@ -39,8 +39,6 @@
 //! - a depot named by two improvement groups keeps the first group's hub;
 //! - an improvement group of 0x066D is left out when it has no row or its hub has none (the client tests the pointer
 //!   at the group's `+0x20`, taken to be the hub); the depot's UI sound 0x62 is not played;
-//! - a tier costs its `countResource0N`, or its `countRecontributionResource0N` while it stands (`FUN_140684a40` was not
-//!   read, nor `FUN_1406848f0`, whose answer it takes);
 //! - 0x0674 stores the state where the client calls the infrastructure's vtable `+8` with it (on a change).
 
 use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
@@ -130,8 +128,8 @@ pub const FOREVER: u32 = u32::MAX;
 pub struct SettlerImprovementRow {
     /// `countResource00..02` (`+0x04`): what it takes to build, of the hub's resources.
     pub cost: [u32; 3],
-    /// `countRecontributionResource00..02` (`+0x10`): and to keep it.
-    pub upkeep: [u32; 3],
+    /// `countRecontributionResource00..02` (`+0x10`): and for a player who has done all of the hub's missions.
+    pub recontribution: [u32; 3],
     /// `spell4IdDisplay` (`+0x1c`).
     pub spell: u32,
 }
@@ -195,6 +193,32 @@ impl crate::path_episode::PathData {
 }
 
 impl Units {
+    /// `FUN_1406848f0`: whether every mission of the hub that the player sees is complete.
+    fn hub_missions_done(&self, hub: u32) -> bool {
+        self.path_data.hub_missions(hub).into_iter().all(|m| {
+            let listed = self.path_data.mission(m).is_some_and(|row| self.mission_listed(row));
+            !listed || self.mission_record(m).is_some_and(|r| r.complete)
+        })
+    }
+
+    /// `FUN_140684a40`: what building `tier` takes of each resource: its own `countResource0N` and those of the tiers between
+    /// the standing one and it, or with the hub's missions `done` the `countRecontributionResource0N`. Nothing when a tier the
+    /// group does not have stands.
+    fn tier_cost(&self, group: &SettlerImprovementGroupRow, standing: Option<u32>, tier: u32, done: bool) -> [u32; 3] {
+        let mut cost = [0u32; 3];
+        if standing.is_some_and(|s| s as usize >= group.tiers.len()) {
+            return cost;
+        }
+        let first = standing.map_or(0, |s| s + 1).min(tier);
+        for improvement in &group.tiers[first as usize..=tier as usize] {
+            let of = self.path_data.settler_improvements.get(improvement).copied().unwrap_or_default();
+            for (sum, count) in cost.iter_mut().zip(if done { of.recontribution } else { of.cost }) {
+                *sum = sum.wrapping_add(count);
+            }
+        }
+        cost
+    }
+
     /// 0x08B7 (`FUN_140611eb0`): a known hub's three avenue totals, then `SettlerHubUpdated`.
     pub(crate) fn settler_hub_values_received(&self, m: &SettlerHubValues) {
         let hub = u32::from(m.hub_id);
@@ -478,8 +502,8 @@ fn group(lua: &Lua, id: u32) -> Option<(SettlerImprovementGroupRow, Option<u32>,
 
 /// `SettlerImprovement:GetImprovements()` (`FUN_140681700`): a table a tier, in order, empty without a local player or the
 /// group's hub:
-/// - `arItems`: `{ itemResource, nCount, bHasEnough }` for each of the hub's resources it takes any of; left out when it
-///   takes none. Only a hub of a public event (`flags & 1`, none shipped) has `arObjectives` in its place, not built;
+/// - `arItems`: `{ itemResource, nCount, bHasEnough }` for each of the hub's resources it takes any of ([`Units::tier_cost`]);
+///   left out when it takes none. Only a hub of a public event (`flags & 1`, none shipped) has `arObjectives` in its place, not built;
 /// - `splDisplay`, `idImprovement`, `bIsPublicEvent` (the hub's flag);
 /// - `bIsActive`: it stands; `bObsolete`: a higher one does;
 /// - `bCanPlace`: the outpost it needs stands, else `setRequiredOutpost` names it; there is enough of everything; and none
@@ -491,11 +515,12 @@ fn improvements(lua: &Lua, id: u32) -> mlua::Result<mlua::Table> {
     let items = crate::item::data(lua);
     let outpost = u.path_data.settler_groups.get(&row.outpost);
     let outpost = outpost.filter(|o| u.path_data.settler_hubs.contains_key(&o.hub));
+    let done = u.hub_missions_done(row.hub);
     let outpost_missing = outpost.is_some() && u.settler_group_state(row.outpost).0.is_none();
     for (tier, improvement) in row.tiers.iter().enumerate() {
         let tier = tier as u32;
         let of = u.path_data.settler_improvements.get(improvement).copied().unwrap_or_default();
-        let counts = if standing == Some(tier) { of.upkeep } else { of.cost };
+        let counts = u.tier_cost(&row, standing, tier, done);
         let needed = lua.create_table()?;
         let mut enough = true;
         for (&item, count) in hub.resources.iter().zip(counts) {

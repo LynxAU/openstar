@@ -5,19 +5,19 @@
 //! the console (row 29 `ScientistActivate`), brings the solution, which the experiment manager (`DAT_140c65950`) keeps
 //! with the patterns to choose from: the solution's own, filled up to four from the experiment's and shuffled.
 //! `AttemptScientistExperimentation` judges a guess here (`FUN_140619220`): only a right one goes to the server (0x066A).
-//! Either way `ScientistExperimentationResult` tells, in a list, of each pattern in its place (2,
-//! `ScientistExperimentationResult_Correct`) and each one elsewhere (1, `_CorrectPattern`). After `numAttempts` wrong
-//! ones no more are taken until `RefreshScientistExperimentation` (`FUN_1406195b0`) asks the console again.
+//! Either way `ScientistExperimentationResult` tells of it in a list as long as the solution: a 2 for each pattern in its
+//! place (`ScientistExperimentationResult_Correct`), then a 1 for each one elsewhere (`_CorrectPattern`), then a 0 for each
+//! that is wrong. After `numAttempts` guesses, right or wrong, no more are taken, and only then does
+//! `RefreshScientistExperimentation` (`FUN_1406195b0`) ask the console again, while its interaction lasts and the mission is
+//! not complete.
 //!
 //! **A scan** tells of what came in: `PlayerPathScientistScanData` (`FUN_14056b600`, `FUN_1406eed00`) when a scan mission's
-//! progress grows.
+//! progress grows. It has a list of one entry for a Scientist, an empty one for another: the creature's icon, the mission's
+//! name and summary (with the player as its `target`), its progress as the server counts it, and how much came in.
 //!
-//! **PROVISIONAL**:
-//! - a pattern that is wrong altogether has no entry in the list (`PathScientistExperimentation.lua` counts the other two);
-//! - asking the console again is 0x07EA with the same interaction;
-//! - the scan's table is a list of one entry, as `PathTracker.lua` takes it, with the fields named beside `FUN_1406eed00`'s
-//!   literals (`0x140b3ed70..0x140b3edf8`); that `eType` is the mission's type and the rest the mission's is read off the
-//!   names, as no stock addon reads them.
+//! **PROVISIONAL**: the decompiler left out the values of the entry's last three fields. `nReceived` is what the function is
+//! given to tell; that `nNeeded` is `GetNumNeeded`'s and `eType` the mission's type is read off the names, as no stock addon
+//! reads them.
 
 use std::collections::HashMap;
 
@@ -39,6 +39,9 @@ const DATACUBE_DISCOVERY: u32 = 0x18;
 /// `PathMission.ScientistExperimentationResult_*`.
 const CORRECT: i64 = 2;
 const CORRECT_PATTERN: i64 = 1;
+const WRONG: i64 = 0;
+/// `DAT_140c65970 + 0x08` of a Scientist.
+const SCIENTIST: u32 = 2;
 
 /// The Scientist's tables, by ID.
 #[derive(Debug, Clone, Default)]
@@ -83,11 +86,12 @@ pub struct Experiment {
     solution: [u32; 4],
     /// The patterns to choose from (`+0x58`).
     palette: Vec<u32>,
-    /// The wrong guesses so far.
+    /// The guesses so far (`+0x68`).
     attempts: u32,
 }
 
-/// What a guess is worth: a 2 for each pattern in its place, then a 1 for each that is elsewhere, each counted once.
+/// What a guess is worth: a 2 for each pattern in its place, then a 1 for each that is elsewhere, each counted once, and a 0
+/// for each of the rest.
 fn judge(guess: &[u32], solution: &[u32]) -> Vec<i64> {
     let right = |i: usize| guess.get(i).is_some_and(|g| solution.get(i) == Some(g));
     let mut left: Vec<u32> = (0..solution.len()).filter(|&i| !right(i)).map(|i| solution[i]).collect();
@@ -98,6 +102,7 @@ fn judge(guess: &[u32], solution: &[u32]) -> Vec<i64> {
             results.push(CORRECT_PATTERN);
         }
     }
+    results.resize(solution.len(), WRONG);
     results
 }
 
@@ -124,30 +129,42 @@ impl Units {
         self.fire("InvokeScientistExperimentation", vec![EventArg::PathMission(mission)]);
     }
 
-    /// `FUN_140619220`: judges a guess (module docs).
+    /// Whether the experiment at hand takes guesses (`DAT_140c65950 + 0x70`).
+    fn experiment_open(&self) -> bool {
+        let e = self.experiment.borrow();
+        let most = self.path_data.scientist.experiments.get(&e.row).map_or(0, |r| r.attempts);
+        e.unit != 0 && e.attempts < most
+    }
+
+    /// `FUN_140619220`: judges a guess (module docs); one of another length than the solution is none.
     pub(crate) fn attempt_experiment(&self, guess: &[u32]) {
         let results = {
-            let mut e = self.experiment.borrow_mut();
-            let most = self.path_data.scientist.experiments.get(&e.row).map_or(0, |r| r.attempts);
-            if e.unit == 0 || e.attempts >= most {
+            if !self.experiment_open() {
                 return;
             }
-            let results = judge(guess, &e.solution);
+            let mut e = self.experiment.borrow_mut();
+            if guess.len() != e.solution.len() {
+                return;
+            }
+            e.attempts += 1;
             if guess == e.solution {
                 self.push_request(ClientRequest::ExperimentationSolved(ExperimentationSolved { pattern: e.solution }));
-            } else {
-                e.attempts += 1;
             }
-            results
+            judge(guess, &e.solution)
         };
         let results = results.into_iter().map(EventArg::Int).collect();
         self.fire("ScientistExperimentationResult", vec![EventArg::List(results)]);
     }
 
-    /// `FUN_1406195b0`: asks the console for another solution.
+    /// `FUN_1406195b0`: asks the console for another solution once no more guesses are taken (`FUN_1403a71f0`, which sends
+    /// 0x07EA again for an interaction without a window of its own).
     pub(crate) fn refresh_experiment(&self) {
-        let unit = self.experiment.borrow().unit;
-        if self.get(unit).is_some() {
+        let (unit, kind) = self.interaction();
+        if self.experiment_open() || kind != SCIENTIST_ACTIVATE {
+            return;
+        }
+        let row = self.creature_activation(unit).experimentation;
+        if self.open_experiment(row).is_some() && self.interaction_holds(unit, kind) {
             let again = SetInteraction { unit_id: unit, interaction_type: SCIENTIST_ACTIVATE as u8 };
             self.push_request(ClientRequest::SetInteraction(again));
         }
@@ -159,13 +176,17 @@ impl Units {
         if !matches!(row.mission_type, SCAN | SCAN_CHECKLIST) || old.progress >= new.progress {
             return;
         }
+        if self.paths().is_none_or(|p| p.active != SCIENTIST) || self.player().is_none() {
+            self.fire("PlayerPathScientistScanData", vec![EventArg::List(Vec::new())]);
+            return;
+        }
         let icon = self.path_data.scientist.icons.get(&row.object_id).cloned().unwrap_or_default();
-        let (completed, needed) = self.mission_counts(mission);
+        let (_, needed) = self.mission_counts(mission);
         let entry = EventArg::Table(vec![
             ("strIcon", EventArg::Str(icon)),
             ("strName", EventArg::Str(row.name.clone())),
-            ("strSummary", EventArg::Str(row.summary.clone())),
-            ("nCompleted", EventArg::Int(completed.into())),
+            ("strSummary", EventArg::Str(self.path_text(&row.summary, true))),
+            ("nCompleted", EventArg::Int(new.progress.into())),
             ("nNeeded", EventArg::Int(needed.into())),
             ("nReceived", EventArg::Int((new.progress - old.progress).into())),
             ("eType", EventArg::Int(row.mission_type.into())),
@@ -260,7 +281,7 @@ pub(crate) fn add_mission_methods<M: UserDataMethods<LuaPathMission>>(m: &mut M)
     m.add_function("AttemptScientistExperimentation", |lua, (this, n, code): (Value, u32, Option<Table>)| {
         let Some((u, _, object)) = of_type(lua, &this, EXPERIMENTATION) else { return Ok(()) };
         let Some(code) = code.filter(|_| u.path_data.scientist.experiments.contains_key(&object)) else { return Ok(()) };
-        // More choices than an experiment has are never the solution.
+        // More choices than an experiment has are no guess.
         let choices = (1..=n.min(16)).map(|i| code.get::<Option<u32>>(format!("Choice{i}")).map(Option::unwrap_or_default));
         let guess = choices.collect::<mlua::Result<Vec<u32>>>()?;
         crate::ui_event::fire_now(lua, &u, || u.attempt_experiment(&guess));
@@ -284,8 +305,8 @@ mod tests {
         assert_eq!(judge(&[1, 2, 3, 4], &[1, 2, 3, 4]), [2, 2, 2, 2]);
         assert_eq!(judge(&[4, 3, 2, 1], &[1, 2, 3, 4]), [1, 1, 1, 1]);
         // The solution has one 1, which is in its place; the other 1s are for nothing.
-        assert_eq!(judge(&[1, 1, 1, 1], &[1, 2, 3, 4]), [2]);
-        assert_eq!(judge(&[2, 2, 5, 1], &[1, 2, 2, 3]), [2, 1, 1]);
-        assert_eq!(judge(&[5, 6, 7, 8], &[1, 2, 3, 4]), [0i64; 0]);
+        assert_eq!(judge(&[1, 1, 1, 1], &[1, 2, 3, 4]), [2, 0, 0, 0]);
+        assert_eq!(judge(&[2, 2, 5, 1], &[1, 2, 2, 3]), [2, 1, 1, 0]);
+        assert_eq!(judge(&[5, 6, 7, 8], &[1, 2, 3, 4]), [0; 4]);
     }
 }

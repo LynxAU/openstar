@@ -456,8 +456,7 @@ impl UserData for LuaSoldierEvent {
         m.add_function("GetDefendUnits", |lua, this: Value| unit_list(lua, &this, 0));
         m.add_function("GetAuxiliaryUnits", |lua, this: Value| unit_list(lua, &this, 1));
         m.add_function("GetEscapingUnits", |lua, this: Value| unit_list(lua, &this, 2));
-        // FUN_140683dd0, by what `spec/rules/paths.md` §5.1 tells of it: the event's tower defense rows. PROVISIONAL: in ID
-        // order.
+        // FUN_140683dd0: the event's tower defense rows (the multimap `DAT_140c65958 + 0x08`), in the table's order.
         m.add_function("GetImprovements", |lua, this: Value| {
             let list = lua.create_table()?;
             let (Some((u, ..)), Some(event)) = (ready(lua, &this), event_of(&this)) else { return Ok(list) };

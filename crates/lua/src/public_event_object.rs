@@ -79,7 +79,7 @@ impl Units {
     }
 
     /// `GetContestedAreaRatio` (`FUN_14068e520`), in percent: how far the point is from the player's team's side, below 0 when
-    /// no team has it and it goes to the other. PROVISIONAL: the team it goes to then is its row's (its vtable `+0x170`).
+    /// no team has it and the objective is not of that team (its row's, vtable `+0x170`, `FUN_1405f6c40`).
     fn contested_ratio(&self, id: u32, row: &PublicEventObjectiveRow) -> f32 {
         let (state, mine) = (self.event_objective(id), self.public_events().get(&row.event).map_or(0, |e| e.team));
         let ratio = match state.count {
@@ -89,6 +89,13 @@ impl Units {
             _ => state.ratio,
         };
         ratio * 100.0
+    }
+
+    /// How many teams the event has (`event + 0xa8`), 1 when it lists none. **PROVISIONAL**: what fills that list is not read.
+    /// It is taken to be the teams of the event's objectives: two for the shipped PvP events, and one or none for the others.
+    fn event_team_count(&self, id: u32) -> usize {
+        let of_event = self.public_event_tables.objectives.values().filter(|r| r.event == id && r.team != 0);
+        of_event.map(|r| r.team).collect::<BTreeSet<_>>().len().max(1)
     }
 
     /// The units the event (0x08BB, 0x08BC) or, with `objective`, the objective marks, in id order.
@@ -285,12 +292,10 @@ impl UserData for LuaPublicEvent {
         m.add_function("GetJoinedTeam", |lua, this: Value| {
             Ok(with_player(lua, &this).and_then(|(id, u)| u.public_events().get(&id).map(|e| e.team)).unwrap_or(0))
         });
-        // FUN_140689fd0. PROVISIONAL: what its vtable `+0x178` counts is taken to be the team's participants (0x0135).
+        // FUN_140689fd0 (vtable `+0x178`, `0x1405f4210`), 0 for an event the player is not in.
         m.add_function("GetTeamCount", |lua, this: Value| {
-            let size = |(id, u): (u32, std::rc::Rc<Units>)| {
-                u.public_events().get(&id).filter(|e| e.result.is_none()).map(|e| e.team_size)
-            };
-            Ok(with_player(lua, &this).and_then(size).unwrap_or(0))
+            let joined = with_player(lua, &this).filter(|(id, u)| u.in_public_event(*id));
+            Ok(joined.map_or(0, |(id, u)| u.event_team_count(id)))
         });
         // FUN_14068a090: the map zone at the row's `worldLocation2Id` (`FUN_140448be0`), 0 for none.
         m.add_function("GetMapZone", |lua, this: Value| {
@@ -416,9 +421,11 @@ impl UserData for LuaPublicEventObjective {
         // 0x140690330, 0x140690410.
         getter(m, "ShouldShowOnMinimap", |_, _, r| r.flags & OBJECTIVE_ON_MINIMAP != 0);
         getter(m, "ShouldShowOnMinimapEdge", |_, _, r| r.flags & OBJECTIVE_ON_MINIMAP_EDGE != 0);
-        // 0x14068dc10. **PROVISIONAL**: where an objective's spell comes from is not read; none is given, so the
-        // tracker shows no shortcut.
-        m.add_function("GetSpell", |_, _: MultiValue| Ok(Value::Nil));
+        // 0x14068dc10: the spell of the objective's 0x0176 shortcut (owner type 3), nil without one. **PROVISIONAL**: that it
+        // asks nothing of the objective's status.
+        getter(m, "GetSpell", |u, id, _| {
+            Some(u.context_spell(3, id)).filter(|&spell| spell != 0).map(crate::buff::LuaSpell)
+        });
         // 0x14068f2f0.
         m.add_function("GetLocations", |lua, this: Value| {
             let (Some(o), Some(u)) = (objective_of(&this), units(lua)) else { return lua.create_table() };
@@ -440,9 +447,11 @@ impl UserData for LuaPublicEventObjective {
         });
         // 0x14068f200 (vtable `+0x208`): the team that has a capture point, 0 for one nobody has or that is not under way.
         getter(m, "GetOwningTeam", |u, id, _| if u.event_objective_active(id) { u.event_objective(id).owner } else { 0 });
-        // 0x14068fff0 (vtable `+0x1f8`, `FUN_1405f2130`).
+        // 0x14068fff0 (vtable `+0x1f8`, `0x1405f1b60`), of an objective under way.
         getter(m, "ShowHintArrow", |u, id, _| {
-            u.show_place_arrow(PlaceOf::Objective(id));
+            if u.event_objective_active(id) {
+                u.show_place_arrow(PlaceOf::Objective(id));
+            }
             Value::Nil
         });
         // 0x140690500: the units here of the objective's own (`+0xa0`).

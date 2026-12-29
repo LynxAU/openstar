@@ -402,8 +402,7 @@ impl Units {
         }
         match p.active {
             SOLDIER => self.cast_mission_spells(),
-            SETTLER => drop(self.place_node(true)),
-            EXPLORER => self.explorer_action(),
+            SETTLER | EXPLORER => self.node_action(p.active == EXPLORER),
             _ => {}
         }
         if p.active == SCIENTIST {

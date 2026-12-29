@@ -255,7 +255,7 @@ impl Units {
     /// `FUN_1403add00(player, unit, range)`: whether an interaction of type `kind` holds: both known and alive, not
     /// hostile, and their edges within the row's reach plus 3 m. A unit the host has no position for is taken to be
     /// near.
-    fn interaction_holds(&self, unit: u32, kind: u32) -> bool {
+    pub(crate) fn interaction_holds(&self, unit: u32, kind: u32) -> bool {
         let Some(player) = self.player() else { return false };
         let alive = |id: u32| self.get(id).is_some_and(|u| !u.dead);
         let reach = crate::activation::ACTIVATION_TABLE.get(kind as usize).map_or(5.0, ActivationRow::reach);

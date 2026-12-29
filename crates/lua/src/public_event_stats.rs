@@ -13,11 +13,10 @@
 //! (`rptParticipant`), as no scoreboard is left then for `PrepareInfractionReport` to make one from.
 //!
 //! **PROVISIONAL**:
-//! - the field names are the literals of `0x140b22e80..0x140b230f8`; which of the two lists has `rptParticipant` is told by
-//!   `PublicEventStats.lua`, which prepares a report itself when there is none;
+//! - which of the two lists has `rptParticipant` (`FUN_1405f0f90` makes it when `FUN_1405f8760`, not read, asks for it) is
+//!   told by `PublicEventStats.lua`, which prepares a report itself when there is none;
 //! - a participant who is not here is known by the name their unit had when the server last told of them, not by the client's
-//!   cache of characters' names (`world + 0x67e8`);
-//! - an event's own custom stats and columns go before its type's (`FUN_1405f6f90`, `FUN_1405f13f0`).
+//!   cache of characters' names (`world + 0x67e8`, `FUN_1405f1540`).
 
 use std::collections::BTreeMap;
 
@@ -114,21 +113,22 @@ pub(crate) fn stat_values(set: &PublicEventStatSet) -> BTreeMap<u32, u32> {
 }
 
 impl Units {
-    /// The rows for event `id`: its own, or else its type's.
-    fn rows_for<'a, T>(&self, id: u32, rows: &'a [T], of: impl Fn(&T) -> (u32, u32)) -> Vec<&'a T> {
-        let own: Vec<&T> = rows.iter().filter(|r| of(r).1 == id).collect();
-        if !own.is_empty() {
-            return own;
-        }
+    /// The custom stats of event `id` by index (`FUN_1405f6f90`): its own rows, or else its type's. Rows without one of index 0
+    /// are passed over, and there are six at most.
+    fn custom_stat_rows(&self, id: u32) -> Vec<&CustomStatRow> {
         let kind = self.public_event_tables.types.get(&id);
-        rows.iter().filter(|r| of(r).1 == 0 && kind == Some(&of(r).0)).collect()
+        let rows = |of: &dyn Fn(&CustomStatRow) -> bool| {
+            let mut rows: Vec<_> = self.public_event_tables.custom_stats.iter().filter(|r| of(r) && r.index < 6).collect();
+            rows.sort_by_key(|r| r.index);
+            Some(rows).filter(|rows| rows.first().is_some_and(|r| r.index == 0))
+        };
+        rows(&|r| r.event == id).or_else(|| rows(&|r| r.event == 0 && Some(&r.event_type) == kind)).unwrap_or_default()
     }
 
-    /// `arCustomStats`: `{ strName, strIcon, nValue }` of each custom stat of the event with a name (`FUN_1405f6f90`).
+    /// `arCustomStats`: `{ strName, strIcon, nValue }` of each custom stat of the event with a name.
     fn custom_stats(&self, id: u32, stats: &BTreeMap<u32, u32>) -> EventArg {
-        let mut rows = self.rows_for(id, &self.public_event_tables.custom_stats, |r| (r.event_type, r.event));
+        let mut rows = self.custom_stat_rows(id);
         rows.retain(|r| !r.name.is_empty());
-        rows.sort_by_key(|r| r.index);
         let table = |r: &CustomStatRow| {
             EventArg::Table(vec![
                 ("strName", EventArg::Str(r.name.clone())),
@@ -247,10 +247,13 @@ impl Units {
         IncidentReport::new(&self.ui_texts, name, None, reason, SOURCE_PUBLIC_EVENT, p.unit.into(), p.character)
     }
 
-    /// `PublicEvent:GetStatsToDisplay` (`FUN_1405f13f0`): the names of the stats whose columns the event shows.
+    /// `PublicEvent:GetStatsToDisplay` (`FUN_1405f13f0`): the names of the stats whose columns the event shows, by its own row,
+    /// or else the last of its type.
     pub(crate) fn stats_to_display(&self, id: u32) -> Vec<&'static str> {
-        let rows = self.rows_for(id, &self.public_event_tables.stat_displays, |r| (r.event_type, r.event));
-        let flags = rows.first().map_or(0, |r| r.flags);
+        let rows = &self.public_event_tables.stat_displays;
+        let kind = self.public_event_tables.types.get(&id);
+        let of_type = || rows.iter().rfind(|r| r.event == 0 && Some(&r.event_type) == kind);
+        let flags = rows.iter().find(|r| r.event == id).or_else(of_type).map_or(0, |r| r.flags);
         STAT_FIELDS.iter().enumerate().filter(|(bit, _)| flags >> bit & 1 != 0).map(|(_, f)| f.1).collect()
     }
 }

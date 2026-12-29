@@ -395,40 +395,58 @@ impl Units {
         self.fire("PlayerPathRefresh", Vec::new());
     }
 
-    /// 0x06BA (`FUN_14056ed20`): missions of the current episode the player had not. One that comes by itself (group 0) calls
-    /// with its unlock text (reason 1) or its communicator text (6), then `PlayerPathMissionUnlocked` and
-    /// `PlayerPathMissionUpdate`; those of another group come together in `PlayerPathAdd(missions, nGroup)`.
-    /// **PROVISIONAL**: a new mission that is not complete becomes active first, and one that is only raises the update.
+    /// 0x06BA (`FUN_14056ed20`): missions of the current episode the player had not. The first shows the path's tutorial (but
+    /// a Scientist's, which has none). For each:
+    /// - one that is complete does what a mission does as it completes ([`Self::mission_completes`]);
+    /// - one that comes by itself (group 0) calls with its unlock text (reason 1) or its communicator text (6), then
+    ///   `PlayerPathMissionUnlocked`, which a scan that is not revealed does without;
+    /// - then it becomes active, and `PlayerPathMissionUpdate`.
+    ///
+    /// At the end `PlayerPathMissionUnlockedSound()` if any was unlocked, and `PlayerPathAdd(missions, nGroup)` for those of
+    /// each other group. A mission without a row or of another episode ends it there, without these two.
     pub(crate) fn path_missions_unlocked(&self, m: &PathMissionsUnlocked) {
         let mut groups: BTreeMap<u32, Vec<EventArg>> = BTreeMap::new();
+        let (mut first, mut unlocked) = (true, false);
         for r in &m.missions {
             let mission = u32::from(r.mission_id);
-            let Some(row) = self.path_data.mission(mission) else { continue };
+            let row = self.path_data.mission(mission).filter(|row| self.path_episodes.borrow().current == Some(row.episode));
+            let Some(row) = row else { return };
+            if std::mem::take(&mut first) {
+                match self.paths().map(|p| p.active) {
+                    Some(0) => self.show_tutorial(0x4e),
+                    Some(SETTLER) => self.show_tutorial(0x5f),
+                    Some(EXPLORER) => self.show_tutorial(0x57),
+                    _ => {}
+                }
+            }
             {
                 let mut e = self.path_episodes.borrow_mut();
-                if e.current != Some(row.episode) {
-                    continue;
-                }
                 let records = e.episodes.entry(row.episode).or_default();
                 if records.contains_key(&mission) {
                     continue;
                 }
                 records.insert(mission, MissionRecord { complete: r.complete, progress: r.progress, state: r.state });
             }
-            self.activate_mission(mission);
-            if r.group != 0 && !r.complete {
+            if r.complete {
+                self.mission_completes(mission, row);
+            } else if r.group != 0 {
                 groups.entry(r.group).or_default().push(EventArg::PathMission(mission));
-                continue;
-            }
-            if !r.complete {
+            } else {
                 match r.reason {
                     1 => self.path_call(mission, row, &row.unlock, row.voices[0]),
                     6 => self.path_call(mission, row, &row.completed, row.voices[1]),
                     _ => {}
                 }
-                self.fire("PlayerPathMissionUnlocked", vec![EventArg::PathMission(mission)]);
+                if !matches!(row.mission_type, 2 | 0xe) || r.state & 1 != 0 {
+                    self.fire("PlayerPathMissionUnlocked", vec![EventArg::PathMission(mission)]);
+                    unlocked = true;
+                }
             }
+            self.activate_mission(mission);
             self.fire("PlayerPathMissionUpdate", vec![EventArg::PathMission(mission)]);
+        }
+        if unlocked {
+            self.fire("PlayerPathMissionUnlockedSound", Vec::new());
         }
         for (group, missions) in groups {
             self.fire("PlayerPathAdd", vec![EventArg::List(missions), EventArg::Int(group.into())]);
@@ -436,7 +454,7 @@ impl Units {
     }
 
     /// The missions the player has of the current episode, in ID order.
-    fn current_missions(&self) -> Vec<u32> {
+    pub(crate) fn current_missions(&self) -> Vec<u32> {
         let e = self.path_episodes.borrow();
         e.current.and_then(|c| e.episodes.get(&c)).map_or_else(Vec::new, |r| r.keys().copied().collect())
     }
@@ -485,8 +503,7 @@ impl Units {
     /// - State bit 0 set: a scan is revealed (tutorial 0x5d, after `PlayerPathMissionUnlocked` and its unlock call
     ///   unless bit 1 is set too), and a Soldier's mission of types 4 to 7 starts (tutorials 0x53 to 0x56,
     ///   `FUN_14056d920`).
-    /// - State bit 30 set on a scavenger hunt: it has started, `PlayerPathExplorerScavengerHuntStarted` (`0x14056b6c4`;
-    ///   **PROVISIONAL**: that this is when, and here).
+    /// - State bit 30 set on a scavenger hunt: it has started, `PlayerPathExplorerScavengerHuntStarted` (`0x14056b690`).
     /// - Once complete, `PlayerPathRewardAvailable(episode)` and tutorial 0x4c when that completes the episode
     ///   (`FUN_140573130`), else `PlayerPathMissionCompleteSound(mission)`.
     /// - Last `PlayerPathMissionUpdate` (`FUN_14056b530`), but not for a mission that was complete before.
@@ -504,9 +521,7 @@ impl Units {
         let fire = |event| self.fire(event, vec![EventArg::PathMission(mission)]);
         let completes = new.complete && !old.complete;
         if completes {
-            fire("PlayerPathMissionComplete");
-            self.path_call(mission, row, &row.completed, row.voices[1]);
-            self.show_tutorial(0x4b);
+            self.mission_completes(mission, row);
             self.deactivate_mission(mission);
         } else {
             fire("PlayerPathMissionUpdate");
@@ -546,6 +561,13 @@ impl Units {
         }
     }
 
+    /// The mission's vtable `+0x98` (`FUN_14056d690`): `PlayerPathMissionComplete`, its communicator call and tutorial 0x4b.
+    fn mission_completes(&self, mission: u32, row: &PathMissionRow) {
+        self.fire("PlayerPathMissionComplete", vec![EventArg::PathMission(mission)]);
+        self.path_call(mission, row, &row.completed, row.voices[1]);
+        self.show_tutorial(0x4b);
+    }
+
     /// `FUN_14056f210`: the path's contact, or the mission's own, calls with this text, if there is one.
     fn path_call(&self, mission: u32, row: &PathMissionRow, text: &str, voice: u32) {
         if text.is_empty() {
@@ -560,7 +582,7 @@ impl Units {
     }
 
     /// `text` with the player as the only argument, called `target` too when `named`.
-    fn path_text(&self, text: &str, named: bool) -> String {
+    pub(crate) fn path_text(&self, text: &str, named: bool) -> String {
         let player = self.player_arg().map(|mut p| {
             if named {
                 p.keys.push("target".into());
@@ -700,7 +722,7 @@ impl Units {
     /// `FUN_1403d7c30(mission, player, 1)`: whether the local player sees the mission. Its path must be unlocked
     /// (`mgr + 0x0c`), its faction the player's (`unit + 0x110`), and its prerequisite met. The shipped missions' ask
     /// types 2, 7 and 250 alone; one that cannot be told counts as not met.
-    fn mission_listed(&self, row: &PathMissionRow) -> bool {
+    pub(crate) fn mission_listed(&self, row: &PathMissionRow) -> bool {
         let (Some(paths), Some(player)) = (self.paths(), self.player()) else { return false };
         if (paths.unlocked >> (mission_path(row.mission_type) & 0x1f)) & 1 == 0 {
             return false;
@@ -967,22 +989,27 @@ impl Units {
         self.nearest_place(self.mission_locations(mission, world, true))
     }
 
-    /// Where the mission's slot `slot` (from 0) is, 0 for a slot that is done or nowhere: by its quest direction, else its
-    /// location, as [`Self::mission_locations`] has them. A sheriff's slot is its quest's way.
+    /// Where the arrow to slot `slot` (from 0) of a field study, specimen survey or mayor leads (`FUN_140571400`), 0 for a
+    /// slot that is done, a mission that does not show or one of another type, a sheriff's too: a study's to its location,
+    /// in whatever world that is; the others' where the slot's quest direction does (no goals passed, inactive but in state
+    /// 3, the slot's location its candidate), or to the location when the direction has no row.
     pub(crate) fn mission_slot_place(&self, mission: u32, slot: u32, world: u32) -> u32 {
         let (Some(row), Some(r)) = (self.path_data.mission(mission), self.mission_record(mission)) else { return 0 };
-        if r.complete || r.progress >> (slot & 31) & 1 != 0 {
+        let state = self.mission_state(mission).unwrap_or(0);
+        if state < 2 || r.progress >> (slot & 31) & 1 != 0 {
             return 0;
         }
-        let key = (row.mission_type, row.object_id);
-        if let Some(board) = self.path_data.settler_boards.get(&key).filter(|_| row.mission_type == 0x1a) {
-            return board.quests.get(slot as usize).map_or(0, |&q| self.quest_location(q));
-        }
-        let slots = self.path_data.slot_locations.get(&key);
+        let slots = self.path_data.slot_locations.get(&(row.mission_type, row.object_id));
         let Some(&(location, direction)) = slots.and_then(|s| s.get(slot as usize)) else { return 0 };
-        let mut out = Vec::new();
-        self.push_directed(&mut out, mission, world, direction, location);
-        out.first().copied().unwrap_or(0)
+        // The manager has an empty direction 0, whose answer is the candidate.
+        let directed = row.mission_type != 0x14
+            && (direction == 0 || self.quest_directions.directions.contains_key(&direction));
+        let place = if directed {
+            self.resolve_quest_direction(direction, world, 0, state != 3, &[location], true).location
+        } else {
+            location
+        };
+        if self.path_data.world_locations.contains_key(&place) { place } else { 0 }
     }
 
     /// The nearest of the places to the player by `distance - radius`, of those with a row, with that distance.
@@ -1541,7 +1568,8 @@ fn add_reward_and_place_methods<M: UserDataMethods<LuaPathMission>>(m: &mut M) {
         Ok(shows.is_some_and(|(u, id, _)| u.show_place_arrow(PlaceOf::Mission(id))))
     });
     // FUN_14067dca0: `(nSlot)`: the way to one of its slots (`FUN_140571400`), nil for a mission without any.
-    // PROVISIONAL: the vtable's `+0x30` is taken to ask just that, and the slot to count from 1, as the addons' lists do.
+    // PROVISIONAL: the vtable's `+0x30` (`0x14056b260`, not read) is taken to ask just that, and the slot to count from 1, as
+    // the addons' lists do: `FUN_140571400` counts from 0, and the decompiler left out what is passed to it.
     m.add_function("ShowPathChecklistHintArrow", |lua, (this, slot): (Value, i32)| {
         let Some((u, id, s)) = mission_state(lua, &this) else { return Ok(None) };
         let slots = u.path_data().mission(id).is_some_and(|r| matches!(r.mission_type, 0x14 | 0x17 | 0x19 | 0x1a));

@@ -67,7 +67,7 @@ fn data() -> PathData {
         depot: 5000,
     });
     d.settler_depots.insert(DEPOT, OTHER_HUB);
-    // A kiosk with a time, in two tiers of 2 and 5 lumber, 1 to keep; and an outpost that stays and is needed for a third.
+    // A kiosk with a time, in two tiers of 2 and 5 lumber, 1 each once the hub's missions are done; and an outpost that stays and is needed for a third.
     let group = |name: &str, duration_ms, outpost, tiers| SettlerImprovementGroupRow {
         hub: OTHER_HUB,
         name: name.into(),
@@ -83,7 +83,7 @@ fn data() -> PathData {
     d.settler_groups.insert(40, group("Kiosk", 60_000, 0, vec![1, 2]));
     d.settler_groups.insert(41, group("Outpost", FOREVER, 0, vec![1, 2]));
     d.settler_groups.insert(42, group("Guard", 60_000, 41, vec![3]));
-    let improvement = |lumber, spell| SettlerImprovementRow { cost: [lumber, 0, 0], upkeep: [1, 0, 0], spell };
+    let improvement = |lumber, spell| SettlerImprovementRow { cost: [lumber, 0, 0], recontribution: [1, 0, 0], spell };
     d.settler_improvements.extend([(1, improvement(2, 24941)), (2, improvement(5, 0)), (3, improvement(0, 0))]);
     for id in 1..=4 {
         let loc = WorldLocation { radius: 5.0, position: [id as f32, 0.0, 0.0], world: 0, phases: 1, ..Default::default() };
@@ -314,22 +314,23 @@ fn a_depots_improvements_tell_their_tiers() {
              return table.concat(out, '|')"
         ))
     };
-    assert_eq!(tiers("Kiosk"), "1:2+place spell |2:5-");
+    // The second tier takes the first's too.
+    assert_eq!(tiers("Kiosk"), "1:2+place spell |2:7-");
     // The guard needs the outpost.
     assert_eq!(tiers("Guard"), "3:Outpost");
 
-    // The first tier of each stands: the kiosk's can be kept for 1, the outpost's not.
+    // The first tier of each stands: the kiosk's can be kept, the outpost's not.
     let statuses = SettlerHubStatus { hub_id: OTHER_HUB as u16, groups: vec![group(40, Some(0), 30_000), group(41, Some(0), 0)] };
     units.apply(&AnyMessage::SettlerHubStatus(statuses));
     let events: Vec<_> = units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect();
     let update = vec![EventArg::Int(OTHER_HUB.into()), EventArg::Unit(DEPOT_UNIT)];
     assert_eq!(events, [("SettlerBuildStatusUpdate", update)]);
     assert_eq!(text(&rt, state), "0 30000 false true 20 35 0 0");
-    assert_eq!(tiers("Kiosk"), "1:1+active place spell |2:5-");
-    assert_eq!(tiers("Outpost"), "1:1+active spell |2:5-");
+    assert_eq!(tiers("Kiosk"), "1:2+active place spell |2:5-");
+    assert_eq!(tiers("Outpost"), "1:2+active spell |2:5-");
     assert_eq!(tiers("Guard"), "3:place ");
     units.apply(&AnyMessage::SettlerGroupStatus(SettlerGroupStatus { hub_id: OTHER_HUB as u16, group: group(40, Some(1), 9) }));
-    assert_eq!(tiers("Kiosk"), "1:2+old spell |2:1+active place ");
+    assert_eq!(tiers("Kiosk"), "1:2+old spell |2:5-active ");
     // Another hub's group is not this one's.
     units.drain_ui_events();
     units.apply(&AnyMessage::SettlerGroupStatus(SettlerGroupStatus { hub_id: HUB as u16, group: group(40, None, 0) }));

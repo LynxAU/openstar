@@ -4328,11 +4328,11 @@ fn settler_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String, data: &mut open
     let path = "ClientData://DB/PathSettlerImprovement.tbl";
     if let Some(t) = table(fs, path) {
         let costs = numbered_columns::<3>(&t, path, "countResource");
-        let upkeep = numbered_columns::<3>(&t, path, "countRecontributionResource");
-        if let (Some([id, spell]), Some(costs), Some(upkeep)) = (columns(&t, path, ["ID", "spell4IdDisplay"]), costs, upkeep) {
+        let recontribution = numbered_columns::<3>(&t, path, "countRecontributionResource");
+        if let (Some([id, spell]), Some(costs), Some(again)) = (columns(&t, path, ["ID", "spell4IdDisplay"]), costs, recontribution) {
             let row = |r| SettlerImprovementRow {
                 cost: costs.map(|c| t.u32(r, c)),
-                upkeep: upkeep.map(|c| t.u32(r, c)),
+                recontribution: again.map(|c| t.u32(r, c)),
                 spell: t.u32(r, spell),
             };
             data.settler_improvements = (0..t.row_count).map(|r| (t.u32(r, id), row(r))).collect();

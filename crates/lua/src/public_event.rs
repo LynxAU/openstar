@@ -396,11 +396,10 @@ impl Units {
         }
     }
 
-    /// Whether the objective is under way: the player is in its event, and the server told of it and not as inactive.
-    /// PROVISIONAL: what the objective's own answer (its vtable `+0x68`) is.
+    /// Whether the objective is under way: the player is in its event, and it is active (its vtable `+0x68`, `0x1405f6b40`).
     pub(crate) fn event_objective_active(&self, id: u32) -> bool {
         let event = self.public_event_tables.objectives.get(&id).map_or(0, |r| r.event);
-        self.in_public_event(event) && self.event_objective(id).status != 0
+        self.in_public_event(event) && self.event_objective(id).status == STATUS_ACTIVE
     }
 
     /// 0x0132 (`FUN_1405f3520`): an objective as it is.

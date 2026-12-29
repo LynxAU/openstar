@@ -41,7 +41,7 @@ fn event() -> (LuaRuntime, Rc<Units>) {
             (50, PublicEventObjectiveRow { kind: 30, type_flags: 0x180, medal_points: 250, ..row }),
             (51, PublicEventObjectiveRow { kind: 23, live_event: 10, ..row }),
             (52, PublicEventObjectiveRow { kind: 28, ..row }),
-            (53, PublicEventObjectiveRow { kind: 25, parent: 50, live_event: 9, ..row }),
+            (53, PublicEventObjectiveRow { kind: 25, parent: 50, live_event: 9, team: 3, ..row }),
         ]
         .into(),
         ..Default::default()
@@ -116,8 +116,9 @@ fn the_scoreboard_is_asked_for_once_and_kept() {
     let (rt, units) = event();
     lua(&rt, "E:RequestScoreboard(true)");
     assert!(units.drain_requests().is_empty(), "not joined");
-    assert_eq!(lua(&rt, "return E:GetLiveStats(), E:GetJoinedTeam()"), "nil 0");
+    assert_eq!(lua(&rt, "return E:GetLiveStats(), E:GetJoinedTeam(), E:GetTeamCount()"), "nil 0 0");
     join(&units);
+    assert_eq!(lua(&rt, "return E:GetJoinedTeam(), E:GetTeamCount()"), "3 2");
     lua(&rt, "E:RequestScoreboard(true) E:RequestScoreboard(1) E:RequestScoreboard(false)");
     let ask = |enable| {
         ClientRequest::PublicEventRequestScoreboard(PublicEventRequestScoreboard { public_event_id: 5, enable })
@@ -205,6 +206,11 @@ fn objectives_and_events_tell_what_they_belong_to() {
     assert_eq!(lua(&rt, of), "50 nil Games Play. nil true 4");
     let shown = "return O50:ShouldShowRequiredCount(), O53:ShouldShowRequiredCount(), O50:GetMedalPoints()";
     assert_eq!(lua(&rt, shown), "true false 250");
+    // The spell 0x0176 offers for it.
+    assert_eq!(lua(&rt, "return O50:GetSpell()"), "nil");
+    let shortcut = ContextSpellShortcut { spell4_id: 77, owner_type: 3, owner_id: 50, add: true };
+    units.apply(&AnyMessage::ContextSpellShortcut(shortcut));
+    assert_eq!(lua(&rt, "return O50:GetSpell() ~= nil, O51:GetSpell()"), "true nil");
     // The units marked as theirs, those that are here.
     let mark = |ref_type, target_id| {
         let refs = vec![PublicEventUnitRef { ref_type, target_id }];
@@ -217,6 +223,14 @@ fn objectives_and_events_tell_what_they_belong_to() {
     // The way there.
     lua(&rt, "E:ShowHintArrow()");
     assert_eq!(units.hint_arrow_views()[0].target, [30.0, 0.0, 0.0]);
+    // The objective is nowhere, and has no arrow until it is somewhere.
     lua(&rt, "O50:ShowHintArrow()");
-    assert!(units.hint_arrow_views().is_empty(), "the objective is nowhere");
+    assert_eq!(units.hint_arrow_views().len(), 1);
+    let place = |op, target_id| PublicEventLocationUpdate { op, target_id, world_location_id: 70 };
+    units.apply(&AnyMessage::PublicEventLocationUpdate(place(2, 50)));
+    lua(&rt, "O50:ShowHintArrow()");
+    assert_eq!(units.hint_arrow_views().len(), 2);
+    // It stays when the place goes.
+    units.apply(&AnyMessage::PublicEventLocationUpdate(place(3, 50)));
+    assert_eq!(units.hint_arrow_views().len(), 2);
 }

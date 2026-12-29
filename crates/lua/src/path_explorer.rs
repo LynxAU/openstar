@@ -16,20 +16,21 @@
 //! out, 0x06B7 all of a clue) and places (`mgr + 0xa0`, 0x06B8, gone with 0x06B7). [`Units::clue_ratio`] tells how
 //! near the player is.
 //!
-//! **The path action** (`FUN_14056fbe0`, and the Settler's `FUN_1405700f0`): the first of these that can be done: a
-//! node the player is near enough to is placed (0x00F3), a power map whose start they are in begins (0x00F9), and else the
-//! ground is searched for the best of the open clues to dig for (0x0099, with GameFormula 1012's spell).
+//! **The path action** (`FUN_14056fbe0`, and the Settler's `FUN_1405700f0`): the first mission of the current episode, by
+//! ID and not complete, that something can be done for: a node the player is near enough to is placed (0x00F3), which ends the
+//! missions' hint arrows, or, for an Explorer, a power map whose start they are in begins (0x00F9). Else the Explorer searches
+//! the ground (0x0099, with GameFormula 1012's spell) for the nearest, by its ratio, of the clues to dig for that the server
+//! has given a place (`mgr + 0xa0`), of whatever hunt.
 //!
 //! **PROVISIONAL**:
 //! - a place effect (`visualEffectIdInactive`, `FUN_14056b870`) is not shown;
 //! - a power map whose unit is not here has ratio 0;
 //! - `victoryPauseMS` 0 stands for a formula that was not read; every shipped row has one;
 //! - the state of a power map goes when 0x06B5 rebuilds its episode, whose missions are new objects then;
-//! - of several nodes or power maps that could be acted on, the lowest mission's is; and of a clue's units only those with a
-//!   known place count;
+//! - of a clue's units only those with a known place count;
 //! - someone who rides is asked off before the search, and the search goes out at once.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mlua::{Lua, UserDataMethods, Value};
 use openstar_wire::{
@@ -39,7 +40,7 @@ use openstar_wire::{
 };
 
 use crate::hint_arrow::PlaceOf;
-use crate::path_episode::{is_node_mission, mission_state, node_ratio, LuaPathMission, MissionRecord};
+use crate::path_episode::{mission_state, node_ratio, LuaPathMission, MissionRecord};
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 
@@ -47,7 +48,6 @@ const EXPLORER: u32 = 3;
 /// `pathMissionTypeEnum` of a scavenger hunt, a power map and a Settler's scout.
 const HUNT_MISSION: u32 = 0xd;
 const POWER_MAP_MISSION: u32 = 0x12;
-const SCOUT_MISSION: u32 = 0x1b;
 /// `explorerScavengerClueTypeEnum`: one on units, by how near they are, and one dug for. The rest are at a place.
 const CLUE_ON_UNITS: u32 = 1;
 const CLUE_DIG: u32 = 2;
@@ -126,7 +126,7 @@ pub struct ExplorerState {
     /// `mgr + 0x80`: the `(clue, unit)` pairs.
     clue_units: BTreeSet<(u32, u32)>,
     /// `mgr + 0xa0`: the clues' `WorldLocation2` ids.
-    clue_locations: HashMap<u32, u32>,
+    clue_locations: BTreeMap<u32, u32>,
 }
 
 impl Units {
@@ -239,58 +239,58 @@ impl Units {
         found.filter(|&(_, radius)| radius > 0.0).map_or(0.0, |(at, r)| 1.0 - metres(self.player_position.get(), at) / r)
     }
 
-    /// Where the clue of an open hunt is on the map, 0 once it is found.
-    pub(crate) fn clue_place(&self, mission: u32, index: u32, world: u32) -> u32 {
+    /// Where the arrow to the clue of a started hunt leads (`FUN_14077d240`): its place on the map, in whatever world, 0 once
+    /// it is found.
+    pub(crate) fn clue_place(&self, mission: u32, index: u32) -> u32 {
         let Some(row) = self.path_data.mission(mission).filter(|r| r.mission_type == HUNT_MISSION) else { return 0 };
-        let found = self.mission_record(mission).is_none_or(|r| r.complete || r.progress >> (index & 31) & 1 != 0);
-        let hunt = self.path_data.scavenger_hunts.get(&row.object_id).filter(|_| !found);
+        let found = self.mission_record(mission).is_none_or(|r| r.progress >> (index & 31) & 1 != 0);
+        let hunt = self.path_data.scavenger_hunts.get(&row.object_id);
+        let hunt = hunt.filter(|_| !found && self.mission_state(mission) == Some(3));
         let clue = hunt.and_then(|h| self.path_data.scavenger_clues.get(h.clues.get(index as usize)?));
-        clue.map(|c| c.location).filter(|&l| self.location_in_world(world, l)).unwrap_or(0)
+        clue.map(|c| c.location).filter(|l| self.path_data.world_locations.contains_key(l)).unwrap_or(0)
     }
 
-    /// The missions of the current episode that are active, with their type, object and record, in ID order.
-    fn active_missions(&self) -> Vec<(u32, u32, u32, MissionRecord)> {
-        let active: Vec<u32> = self.path_episodes.borrow().active.iter().copied().collect();
-        let of = |m: u32| {
-            let (row, record) = (self.path_data.mission(m)?, self.mission_record(m)?);
-            Some((m, row.mission_type, row.object_id, record))
-        };
-        active.into_iter().filter_map(of).collect()
-    }
-
-    /// 0x00F3 for the first active node mission (a scout, or one of the Explorer's) whose next node the player is near
-    /// enough to place (`FUN_140720b10`).
-    pub(crate) fn place_node(&self, scout: bool) -> bool {
-        let nodes = |&(_, kind, ..): &(u32, u32, u32, MissionRecord)| is_node_mission(kind) && (kind == SCOUT_MISSION) == scout;
-        let near = self.active_missions().into_iter().filter(nodes).find_map(|(mission, ..)| {
-            let (index, node) = self.next_explorer_node(mission)?;
-            let place = self.path_data.world_locations.get(&node.world_location);
-            node_ratio(place, self.player_position.get()).0.then_some((mission, index))
-        });
-        let Some((mission, index)) = near else { return false };
+    /// 0x00F3 for the mission when it is one of the node engine's and the player is near enough to its next node to place it;
+    /// whether it went out. The missions' arrows end with it.
+    fn place_node(&self, mission: u32) -> bool {
+        let Some((index, node)) = self.next_explorer_node(mission) else { return false };
+        let place = self.path_data.world_locations.get(&node.world_location);
+        if !node_ratio(place, self.player_position.get()).0 {
+            return false;
+        }
+        self.end_mission_arrows();
         let request = PathNodeActivate { mission_id: mission as u16, node_index: index as u32 };
         self.push_request(ClientRequest::PathNodeActivate(request));
         true
     }
 
-    /// The Explorer's path action (`FUN_14056fbe0`).
-    pub(crate) fn explorer_action(&self) {
-        if self.place_node(false) {
+    /// 0x00F9 for a power map mission whose start the player is in; whether it went out.
+    fn start_power_map(&self, mission: u32) -> bool {
+        let row = self.path_data.mission(mission).filter(|r| r.mission_type == POWER_MAP_MISSION);
+        let Some(row) = row.filter(|_| self.power_map(mission).at_start) else { return false };
+        let request = PowerMapStartRequest { power_map_id: row.object_id as u16 };
+        self.push_request(ClientRequest::PowerMapStart(request));
+        true
+    }
+
+    /// The path action of an Explorer (`FUN_14056fbe0`) or a Settler (`FUN_1405700f0`).
+    pub(crate) fn node_action(&self, explorer: bool) {
+        let open = self.current_missions().into_iter().filter(|&m| self.mission_record(m).is_some_and(|r| !r.complete));
+        for mission in open {
+            if self.place_node(mission) || (explorer && self.start_power_map(mission)) {
+                return;
+            }
+        }
+        if !explorer {
             return;
         }
-        let missions = self.active_missions();
-        let ready = missions.iter().find(|&&(m, kind, ..)| kind == POWER_MAP_MISSION && self.power_map(m).at_start);
-        if let Some(&(_, _, id, _)) = ready {
-            let request = PowerMapStartRequest { power_map_id: id as u16 };
-            self.push_request(ClientRequest::PowerMapStart(request));
-            return;
-        }
-        let hunts = missions.iter().filter(|&&(m, kind, ..)| kind == HUNT_MISSION && self.mission_state(m) == Some(3));
-        let open = hunts.flat_map(|&(_, _, id, record)| {
-            let clues = self.path_data.scavenger_hunts.get(&id).map_or(&[][..], |h| &h.clues);
-            clues.iter().enumerate().filter(move |&(i, _)| record.progress >> i & 1 == 0).map(|(_, &clue)| clue)
-        });
-        let digs = open.filter(|c| self.path_data.scavenger_clues.get(c).is_some_and(|r| r.kind == CLUE_DIG));
+        let placed: Vec<u32> = self.explorer.borrow().clue_locations.keys().copied().collect();
+        let located = |c: &u32| {
+            let place = self.explorer.borrow().clue_locations.get(c).copied().unwrap_or(0);
+            self.path_data.world_locations.contains_key(&place)
+        };
+        let dug = |c: &u32| self.path_data.scavenger_clues.get(c).is_some_and(|r| r.kind == CLUE_DIG);
+        let digs = placed.into_iter().filter(|c| dug(c) && located(c));
         let best = digs.map(|c| (c, self.clue_ratio(c))).reduce(|a, b| if b.1 > a.1 { b } else { a });
         if let Some((clue, ratio)) = best {
             self.search_ground(clue, ratio);
