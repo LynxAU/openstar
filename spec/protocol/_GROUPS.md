@@ -201,7 +201,7 @@ Client defaults for a new group object (FUN_140602320): loot_rule 1, threshold_r
 | 0x043E | GroupMentorStart | 3 | u64 group_id, CharacterIdentity mentee | `AcceptMentoring(unit)` FUN_1406050e0 | derived |
 | 0x043B | GroupMentorCancel | 3 | u64 group_id | `CancelMentoring()` FUN_140605210 | derived |
 | [0x0439](0x0439-GroupMentorAreaDialogClosed.md) | GroupMentorAreaDialogClosed | 3 | u64 group_id, CharacterIdentity self (manager+0x50 / +0x58, the self identity of 0x0427) | `CloseMentoringAOIDialog()` FUN_1406052d0: a primary group with members and `world + 0x7258` absent or with `+0x14` 0 | derived |
-| 0x0459 | ZoneMapPing | 3 | CharacterIdentity self, f32 x, f32 y, f32 z | zone map click FUN_1406bfa00 | derived |
+| [0x0459](0x0459-MapPingRequest.md) | MapPingRequest | 3 | CharacterIdentity self, f32 x, f32 y, f32 z | zone map click FUN_1406bfa00 | derived |
 
 ---
 
@@ -413,7 +413,7 @@ Many messages carry a u32 right after `group_id` that **no handler reads** (`unk
 | 0x043A | GroupMentorLeftArea | FUN_14007c340 / FUN_1403cc420 | u32 time_ms, 1 bit flag | `Group_MentorLeftAOI(nSeconds, b)` (`ib`) | derived |
 | 0x0436 | GroupMemberMatchPenalties | FUN_140099530 / FUN_1406029b0 | u64 group_id, u32 unknown_8, CharacterIdentity member, 64 raw bytes (16 x u32) | member+0x134..; `MatchingPenaltyUpdated` | derived |
 | [0x042A](0x042A-GroupLeaderPhaseChanged.md) | GroupLeaderPhaseChanged | FUN_14007ea30 / inline 0x1403ef213 | u32 phase_a, u32 phase_b, 1 bit is_in_other_phase | event `GroupLeaderPhaseChanged(flag, a, b)` (`bii`); 0 stock UI listeners | derived |
-| 0x045A | ZoneMapPing | FUN_140085060 / inline 0x1403f07a3 | CharacterIdentity who, f32 x, y, z | `ZoneMapPing(unitId, vec)`; dropped when the identity is not a known unit | derived |
+| [0x045A](0x045A-ZoneMapPing.md) | ZoneMapPing | FUN_140085060 / inline 0x1403f07a3 | CharacterIdentity who, f32 x, y, z | `ZoneMapPing(unitId, vec)`; dropped when the identity is not a known unit | derived |
 
 ---
 

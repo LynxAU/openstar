@@ -796,6 +796,8 @@ pub enum AnyMessage {
     GroupReferral(GroupReferral),
     GroupRequestResponse(GroupRequestResponse),
     GroupRequestResult(GroupRequestResult),
+    MapPingRequest(MapPingRequest),
+    ZoneMapPing(ZoneMapPing),
     GroupSetMemberOrder(GroupSetMemberOrder),
     GroupMaxSizeChanged(GroupMaxSizeChanged),
     GroupSwapMemberOrder(GroupSwapMemberOrder),
@@ -870,6 +872,8 @@ pub enum AnyMessage {
     SetCurrentInputKeySet(SetCurrentInputKeySet),
     PveLeaderboardData(PveLeaderboardData),
     PvpLeaderboardData(PvpLeaderboardData),
+    RealmNameLookupRequest(RealmNameLookupRequest),
+    RealmNameLookupResponse(RealmNameLookupResponse),
     EldanForgeRequest(EldanForgeRequest),
     MatchingRatedPvpState(MatchingRatedPvpState),
     MatchingEligibilityUpdate(MatchingEligibilityUpdate),
@@ -1785,6 +1789,8 @@ impl AnyMessage {
             GroupReferral::OPCODE => Self::GroupReferral(GroupReferral::decode(&mut r)?),
             GroupRequestResponse::OPCODE => Self::GroupRequestResponse(GroupRequestResponse::decode(&mut r)?),
             GroupRequestResult::OPCODE => Self::GroupRequestResult(GroupRequestResult::decode(&mut r)?),
+            MapPingRequest::OPCODE => Self::MapPingRequest(MapPingRequest::decode(&mut r)?),
+            ZoneMapPing::OPCODE => Self::ZoneMapPing(ZoneMapPing::decode(&mut r)?),
             GroupSetMemberOrder::OPCODE => Self::GroupSetMemberOrder(GroupSetMemberOrder::decode(&mut r)?),
             GroupMaxSizeChanged::OPCODE => Self::GroupMaxSizeChanged(GroupMaxSizeChanged::decode(&mut r)?),
             GroupSwapMemberOrder::OPCODE => Self::GroupSwapMemberOrder(GroupSwapMemberOrder::decode(&mut r)?),
@@ -1859,6 +1865,8 @@ impl AnyMessage {
             SetCurrentInputKeySet::OPCODE => Self::SetCurrentInputKeySet(SetCurrentInputKeySet::decode(&mut r)?),
             PveLeaderboardData::OPCODE => Self::PveLeaderboardData(PveLeaderboardData::decode(&mut r)?),
             PvpLeaderboardData::OPCODE => Self::PvpLeaderboardData(PvpLeaderboardData::decode(&mut r)?),
+            RealmNameLookupRequest::OPCODE => Self::RealmNameLookupRequest(RealmNameLookupRequest::decode(&mut r)?),
+            RealmNameLookupResponse::OPCODE => Self::RealmNameLookupResponse(RealmNameLookupResponse::decode(&mut r)?),
             EldanForgeRequest::OPCODE => Self::EldanForgeRequest(EldanForgeRequest::decode(&mut r)?),
             MatchingRatedPvpState::OPCODE => Self::MatchingRatedPvpState(MatchingRatedPvpState::decode(&mut r)?),
             MatchingEligibilityUpdate::OPCODE => Self::MatchingEligibilityUpdate(MatchingEligibilityUpdate::decode(&mut r)?),
@@ -2775,6 +2783,8 @@ impl AnyMessage {
             Self::GroupReferral(_) => GroupReferral::OPCODE,
             Self::GroupRequestResponse(_) => GroupRequestResponse::OPCODE,
             Self::GroupRequestResult(_) => GroupRequestResult::OPCODE,
+            Self::MapPingRequest(_) => MapPingRequest::OPCODE,
+            Self::ZoneMapPing(_) => ZoneMapPing::OPCODE,
             Self::GroupSetMemberOrder(_) => GroupSetMemberOrder::OPCODE,
             Self::GroupMaxSizeChanged(_) => GroupMaxSizeChanged::OPCODE,
             Self::GroupSwapMemberOrder(_) => GroupSwapMemberOrder::OPCODE,
@@ -2849,6 +2859,8 @@ impl AnyMessage {
             Self::SetCurrentInputKeySet(_) => SetCurrentInputKeySet::OPCODE,
             Self::PveLeaderboardData(_) => PveLeaderboardData::OPCODE,
             Self::PvpLeaderboardData(_) => PvpLeaderboardData::OPCODE,
+            Self::RealmNameLookupRequest(_) => RealmNameLookupRequest::OPCODE,
+            Self::RealmNameLookupResponse(_) => RealmNameLookupResponse::OPCODE,
             Self::EldanForgeRequest(_) => EldanForgeRequest::OPCODE,
             Self::MatchingRatedPvpState(_) => MatchingRatedPvpState::OPCODE,
             Self::MatchingEligibilityUpdate(_) => MatchingEligibilityUpdate::OPCODE,
@@ -3762,6 +3774,8 @@ impl AnyMessage {
             Self::GroupReferral(_) => GroupReferral::NAME,
             Self::GroupRequestResponse(_) => GroupRequestResponse::NAME,
             Self::GroupRequestResult(_) => GroupRequestResult::NAME,
+            Self::MapPingRequest(_) => MapPingRequest::NAME,
+            Self::ZoneMapPing(_) => ZoneMapPing::NAME,
             Self::GroupSetMemberOrder(_) => GroupSetMemberOrder::NAME,
             Self::GroupMaxSizeChanged(_) => GroupMaxSizeChanged::NAME,
             Self::GroupSwapMemberOrder(_) => GroupSwapMemberOrder::NAME,
@@ -3836,6 +3850,8 @@ impl AnyMessage {
             Self::SetCurrentInputKeySet(_) => SetCurrentInputKeySet::NAME,
             Self::PveLeaderboardData(_) => PveLeaderboardData::NAME,
             Self::PvpLeaderboardData(_) => PvpLeaderboardData::NAME,
+            Self::RealmNameLookupRequest(_) => RealmNameLookupRequest::NAME,
+            Self::RealmNameLookupResponse(_) => RealmNameLookupResponse::NAME,
             Self::EldanForgeRequest(_) => EldanForgeRequest::NAME,
             Self::MatchingRatedPvpState(_) => MatchingRatedPvpState::NAME,
             Self::MatchingEligibilityUpdate(_) => MatchingEligibilityUpdate::NAME,
@@ -4750,6 +4766,8 @@ impl AnyMessage {
             Self::GroupReferral(m) => m.encode(&mut w)?,
             Self::GroupRequestResponse(m) => m.encode(&mut w)?,
             Self::GroupRequestResult(m) => m.encode(&mut w)?,
+            Self::MapPingRequest(m) => m.encode(&mut w)?,
+            Self::ZoneMapPing(m) => m.encode(&mut w)?,
             Self::GroupSetMemberOrder(m) => m.encode(&mut w)?,
             Self::GroupMaxSizeChanged(m) => m.encode(&mut w)?,
             Self::GroupSwapMemberOrder(m) => m.encode(&mut w)?,
@@ -4824,6 +4842,8 @@ impl AnyMessage {
             Self::SetCurrentInputKeySet(m) => m.encode(&mut w)?,
             Self::PveLeaderboardData(m) => m.encode(&mut w)?,
             Self::PvpLeaderboardData(m) => m.encode(&mut w)?,
+            Self::RealmNameLookupRequest(m) => m.encode(&mut w)?,
+            Self::RealmNameLookupResponse(m) => m.encode(&mut w)?,
             Self::EldanForgeRequest(m) => m.encode(&mut w)?,
             Self::MatchingRatedPvpState(m) => m.encode(&mut w)?,
             Self::MatchingEligibilityUpdate(m) => m.encode(&mut w)?,
@@ -9666,6 +9686,18 @@ impl From<GroupRequestResult> for AnyMessage {
     }
 }
 
+impl From<MapPingRequest> for AnyMessage {
+    fn from(m: MapPingRequest) -> Self {
+        Self::MapPingRequest(m)
+    }
+}
+
+impl From<ZoneMapPing> for AnyMessage {
+    fn from(m: ZoneMapPing) -> Self {
+        Self::ZoneMapPing(m)
+    }
+}
+
 impl From<GroupSetMemberOrder> for AnyMessage {
     fn from(m: GroupSetMemberOrder) -> Self {
         Self::GroupSetMemberOrder(m)
@@ -10107,6 +10139,18 @@ impl From<PveLeaderboardData> for AnyMessage {
 impl From<PvpLeaderboardData> for AnyMessage {
     fn from(m: PvpLeaderboardData) -> Self {
         Self::PvpLeaderboardData(m)
+    }
+}
+
+impl From<RealmNameLookupRequest> for AnyMessage {
+    fn from(m: RealmNameLookupRequest) -> Self {
+        Self::RealmNameLookupRequest(m)
+    }
+}
+
+impl From<RealmNameLookupResponse> for AnyMessage {
+    fn from(m: RealmNameLookupResponse) -> Self {
+        Self::RealmNameLookupResponse(m)
     }
 }
 

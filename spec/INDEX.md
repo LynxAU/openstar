@@ -9,11 +9,11 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-26), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **978** | **86.2%** (`verified`: 263, `derived`: 710, `complete`: 4, `partial`: 1) |
-| Specified, by direction | | `C2S`: 339, `S2C`: 639 |
-| Specs with **0** `[unproven]` / `unknown_` fields | **880** | 90.0% of specs fully named |
+| Specified (`spec/protocol/0x*.md`) | **982** | **86.5%** (`verified`: 263, `derived`: 714, `complete`: 4, `partial`: 1) |
+| Specified, by direction | | `C2S`: 341, `S2C`: 641 |
+| Specs with **0** `[unproven]` / `unknown_` fields | **884** | 90.0% of specs fully named |
 | Specs with remaining `[unproven]` / `unknown_` fields | **98** | listed below |
-| **Not yet specified** | **157** | **64** with a known world handler, sender or Lua binding; 93 other |
+| **Not yet specified** | **153** | **60** with a known world handler, sender or Lua binding; 93 other |
 | Topic docs (`spec/protocol/_*.md`) | **20** | |
 | Game rule specs (`spec/rules/`) | **71** | |
 
@@ -248,7 +248,7 @@ Total: **99** specified opcodes still have unproven or unknown fields.
 
 ## Unspecified Opcodes Roadmap
 
-### A. With a Known World Handler, Sender or Lua Binding (64)
+### A. With a Known World Handler, Sender or Lua Binding (60)
 
 The easiest to specify next: the client's world dispatcher case, sender call site and/or Lua API name is already known.
 
@@ -285,12 +285,8 @@ The easiest to specify next: the client's world dispatcher case, sender call sit
 | `0x0438` | `S2C` | 40 | `FUN_140083990` | `FUN_140602ed0` | - | - |
 | `0x043A` | `S2C` | 8 | `FUN_14007c340` | `FUN_1403cc420` | - | - |
 | `0x0441` | `S2C` | 56 | `FUN_140083c60` | `FUN_140603a60` | - | - |
-| `0x0459` | `C2S` | 32 | `FUN_140084f80` | - | `FUN_1406bfa00` | - |
-| `0x045A` | `S2C` | 32 | `FUN_140085060` | `FUN_1403d9500`, `FUN_1400ea3e0` | - | - |
 | `0x04DA` | `S2C` | 24 | `FUN_14008ff20` | `FUN_1403aa630` | - | - |
 | `0x0554` | `S2C` | 4 | `FUN_14007ab50` | `FUN_1403f3f10` | - | - |
-| `0x059C` | `C2S` | 4 | `FUN_14007a610` | - | `FUN_1403f87b0`, `FUN_1403f8940` | `RequestRealmName(1)` |
-| `0x059D` | `S2C` | 16 | `FUN_14007a6c0` | `FUN_1403f3e60` | - | - |
 | `0x05A0` | `S2C` | 8 | `FUN_14008da10` | `FUN_1403ac780`, `FUN_1400ea3e0` | - | - |
 | `0x05A1` | `S2C` | 16 | `FUN_140080b00` | `FUN_1405fea40` | - | - |
 | `0x063F` | `S2C` | 4 | `FUN_1400807f0` | `FUN_1403cba60` | - | - |

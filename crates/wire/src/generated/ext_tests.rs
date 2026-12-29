@@ -916,6 +916,16 @@ fn roundtrip_0456_group_request_result() {
 }
 
 #[test]
+fn roundtrip_0459_map_ping_request() {
+    roundtrip::<MapPingRequest>();
+}
+
+#[test]
+fn roundtrip_045a_zone_map_ping() {
+    roundtrip::<ZoneMapPing>();
+}
+
+#[test]
 fn roundtrip_045c_group_set_member_order() {
     roundtrip::<GroupSetMemberOrder>();
 }
@@ -1283,6 +1293,16 @@ fn roundtrip_0579_pve_leaderboard_data() {
 #[test]
 fn roundtrip_057a_pvp_leaderboard_data() {
     roundtrip::<PvpLeaderboardData>();
+}
+
+#[test]
+fn roundtrip_059c_realm_name_lookup_request() {
+    roundtrip::<RealmNameLookupRequest>();
+}
+
+#[test]
+fn roundtrip_059d_realm_name_lookup_response() {
+    roundtrip::<RealmNameLookupResponse>();
 }
 
 #[test]
