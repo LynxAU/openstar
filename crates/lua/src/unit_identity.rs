@@ -92,13 +92,14 @@ impl Units {
         self
     }
 
-    /// `FUN_14045b030`'s raw name: `given`, else the creature's, else "Unknown".
+    /// `FUN_14045b030`: `given`, else the creature's, else "Unknown", as text 0x9160f `$n(unit)` shows it, so without
+    /// the notes of a name like `Bench{p:Benches}`.
     fn unit_name(&self, given: &str, creature: Option<&str>) -> String {
         let name = if given.is_empty() { creature.unwrap_or("") } else { given };
         if name.is_empty() {
             self.ui_texts.get(&UNKNOWN_NAME_TEXT).cloned().unwrap_or_default()
         } else {
-            name.to_string()
+            crate::weasel::plain_name(name)
         }
     }
 
@@ -155,7 +156,7 @@ impl Units {
 /// argument `lua_tointeger` reads as 0. **PROVISIONAL**: a row with no name text gives "".
 pub(crate) fn creature_name(lua: &Lua, id: Value) -> mlua::Result<MultiValue> {
     let id = crate::quest_log::number_arg(&id);
-    let name = units(lua).filter(|_| id != 0).and_then(|u| u.creature_names.get(&id).cloned());
+    let name = units(lua).filter(|_| id != 0).and_then(|u| u.creature_names.get(&id).map(|n| crate::weasel::plain_name(n)));
     match name {
         Some(name) => Ok(MultiValue::from_vec(vec![Value::String(lua.create_string(name)?)])),
         None => Ok(MultiValue::new()),

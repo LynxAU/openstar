@@ -447,6 +447,17 @@ All plug lifecycle mutations send C2S **[0x0510 UpdateHousingPlug](../protocol/0
   - `Decor:Place` (`FUN_1406af9f0`) refuses a decor whose colour is not 0 or the saved one with `GenericError 0x67`: a colour is paid for on the confirm buttons below. It queues the decor and every one linked to it, and theirs (`FUN_1406b0f90`), for one message; one that was not changed ends the edit and fires `HousingMyResidenceDecorChanged` instead. `Decor:Crate` (`FUN_1406afe60`) sends the decor and the unlinking of its children in one message too.
   - The edit methods of `Game.Decor` (`SetPosition`, `SetRotation`, `SetScale`, `SetColor`, `Translate`, `Rotate`, `ResetOrientation`) change the decor being edited (`DAT_140c659f8 + 200`), whichever decor they are called on. `Select` (`FUN_1406afce0`) first gives up every edit and preview (`FUN_1405aaeb0`). Escape gives the edit up as its last step before the Options screen (`FUN_1404d8a90` -> `FUN_1404b8050`, `HousingFreePlaceDecorCancelled`).
   - `ValidatePlacement` (`FUN_1404c2a60`; never for `WarplotFreePlace`, which is always valid): a decor that was outside must stay above the line `GameFormula` `1099` `datafloat0` (`-60`, default `-80`) and at most `GameFormula` `976` `datafloat0` (`100`, default `30`) above the surface, one inside must stay below the line; the terrain's zone under it must be the property's `worldZoneId` (passed when the terrain has none); and it may not touch the box about the property's arrival point (`GameFormula` `772`, `773`) or a plug that allows none (`FUN_1404c3730`).
+  - **Previews** `[code][measured]`: a `HousingFreePlaceDecorPlaced(decor)` comes as soon as there is one (`FUN_1404c19c0`), and
+    `GetPlacedDecorList` lists it with `IsPreview()` true. It follows the mouse
+    (`FUN_1404c19c0`); one a script made stood at the world's origin, taken to be its place while the mouse points at nothing
+    (**PROVISIONAL**). `GetDecorIconInfo` gives that relative to the residence's surface: `(1440, 715, -1472)`, yaw `-90` on property
+    `35`, which puts the surface at world `(1472, -715, 1440)`, the middle of plot 0's `WorldSocket` `1159` (`bounds0..3` in
+    32 m chunks from 1024, `averageHeight / 8 - 2048`), turned by `housingFacingEnum` `2` (**PROVISIONAL**: `FUN_1405b0600`, which makes the
+    surface's transform, and `FUN_1404b7d40` / `FUN_1404b7ec0`, which make the preview, are not read).
+  - A move to a place that `ValidatePlacement` refuses is not made: the decor stays, no `HousingFreePlaceDecorMoving` is fired, and
+    `ValidatePlacement` is false until the next good one (`FUN_1404c3fd0` for the mouse `[code]`; the same after `SetPosition` `[measured]`).
+    Checked against the real client on 2026-12-29. Positions are relative to the surface, so a world position is far
+    outside the residence; the server answers one with `HousingResult` `20`.
   - `mode = 2`: permanently destroys placed (`FUN_1404b9660`) or crated (`FUN_1404b97b0`) decor.
 - **Decor Color Shift (`ColorShift.tbl` & `GameFormula` `2369`) `[code][table][lua]`:**
   - `HousingLib.GetDecorColorOptions()` (`FUN_1407324b0`) enumerates unlocked `ColorShift.tbl` dyes; `HousingLib.GetDecorColorShiftCost(colorShiftId, bUseToken)` (`FUN_140732b20` -> `FUN_1404b8680`) reads `GameFormula.tbl` row `2369` (`dataint0 = 100,000` copper = **`10g`**, fallback `10,000`; `dataint01 = 1` **Service Token**, Account Currency `9`).

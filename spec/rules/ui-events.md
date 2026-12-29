@@ -199,11 +199,12 @@ LootNotificationWindow, MasterLoot, NeedVsGreed) [lua]:
 | `LootRollAllPassed` | `nLootId`, `itemLoot` |
 
 The Vendor addon takes the vendor from `InvokeVendorWindow(unit)` and then asks the unit for its lists. The entries of
-`Unit:GetVendorItems`, `GetBuybackItems` and `GetRepairableItems` have the same keys, as the addon reads them [lua]:
+`Unit:GetVendorItems`, `GetBuybackItems` and `GetRepairableItems` have keys of these [lua], the vendor's all of them but `idLocation`:
 `idUnique` (0x090B's index, the buyback id), `idLocation` (repairs), `eType` (`Item.CodeEnumLootItemType`), `idItem`,
 `strName`, `strIcon`, `itemData` or `splData`, `nStackSize`, `nStockCount` (0 for no limit), `idGroup`, `idPrereq`,
 `bMeetsPreq`, `bIsSpecial`, `bFutureStock` and `tPriceInfo`: for each of two prices, `nAmount1`, `monPrice1` and one of
-`eCurrencyType1` (with `eAltType1`), `itemExchange1` or `eAccountCurrencyType1`. `GetRepairableItems` (`FUN_14065f740`) has only
+`eCurrencyType1` with `eAltType1` (0 and 0 for no price, `FUN_140659eb0`), `itemExchange1` or `eAccountCurrencyType1`.
+`GetBuybackItems` lacks `eType`, `idGroup`, `idPrereq`, `bIsSpecial` and `bFutureStock`, and its `nStockCount` is 1. `GetRepairableItems` (`FUN_14065f740`) has only
 `idLocation`, `idItem`, `nStackSize` and `nStockCount` (1), `bMeetsPreq` (true), `tPriceInfo` (the second price 0 credits),
 `itemData`, `strIcon` and `strName` (checked against the real client on 2026-12-29). `GetVendorGroups` gives
 `{ idGroup, strName }`.

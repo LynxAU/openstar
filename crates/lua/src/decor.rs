@@ -34,7 +34,7 @@
 //!
 //! A place is good (`ValidatePlacement`, `FUN_1406b0a20` -> `FUN_1404c2a60`) for a decor outside while it is above the
 //! line under which houses are and at most `GameFormula` 976 above the surface, for one inside while it is below that
-//! line; a warplot's always is.
+//! line; a warplot's always is. A move to a bad place is not made, but the decor is not valid until the next good one.
 //!
 //! Events from the mouse in the scene, with no scene to raise them here: [`Units::decor_clicked`]
 //! (`HousingFreePlaceDecorSelected` / `HousingFreePlaceDecorQuery`), [`Units::decor_drag`]
@@ -44,9 +44,11 @@
 //! `HousingHookDecorPlaced(decor)` for one on a hook (`FUN_1404c19c0`).
 //!
 //! **PROVISIONAL**, what the object that holds the edit (its class is not read) does with a change, and the scene:
-//! - A preview has no place until it is given one (the client puts it under the mouse), and is not valid before.
-//! - Which side of the line a preview belongs to is taken from the place itself. The zone of the ground under a decor,
-//!   the box about the arrival point and the plugs that allow no decor (`FUN_1404c3730`) are not checked.
+//! - A preview without a place stands at the residence's own origin and is not valid until it is moved. The client puts
+//!   it under the mouse, or at the world's origin when the mouse points at nothing (`spec/rules/housing.md` section 4.2).
+//! - Which side of the line a preview belongs to is taken from the place itself; below `GameFormula` 1099 `datafloat01`
+//!   it is on neither. The zone of the ground under a decor, the box about the arrival point and the plugs that allow no
+//!   decor (`FUN_1404c3730`) are not checked.
 //! - `Translate` and `Rotate` go along the decor's own axes in the `Local` control mode, else the residence's; a scale is
 //!   kept within the decor's; decor linked to the one that moves stay where they are.
 //! - `GetDecorIconInfo` says the decor is off the screen, as nothing draws it. `IsChair` (`+0x28c`) and `IsUsable`
@@ -168,17 +170,25 @@ pub struct Decor {
     pub preview: bool,
     /// Whether it has been given a place.
     pub positioned: bool,
+    /// Whether the last place it was given was not good, so that it stayed where it was.
+    pub refused: bool,
 }
 
 impl Decor {
     pub(crate) fn revert(&mut self) {
         self.edited = self.saved;
         self.edited_color = self.color;
+        self.refused = false;
     }
 
     /// Whether it stands in a house, by the inside's height (`FUN_1404c19c0`); a warplot's never does.
     pub(crate) fn is_inside(&self, line: f32) -> bool {
         self.kind != KIND_WARPLOT && self.edited.position[1] < line
+    }
+
+    /// `ValidatePlacement` (`+0x284` and `+0x288`): it has a place, and the last one it was given was good.
+    fn placement_valid(&self) -> bool {
+        self.positioned && !self.refused
     }
 
     /// Whether it can be moved about (`FUN_1404c5930`).
@@ -266,18 +276,21 @@ impl Units {
         }
     }
 
-    /// `ValidatePlacement` (`+0x284` and `+0x288`): whether the decor may stand where it is now (`FUN_1404c2a60`).
-    fn placement_valid(&self, d: &Decor) -> bool {
-        if !d.positioned || !d.is_free() || d.kind == KIND_WARPLOT {
-            return d.positioned;
-        }
-        let (y, line) = (d.edited.position[1], self.inside_height());
-        if !d.preview && y == d.saved.position[1] {
+    /// Whether the decor `d` may be moved to the height `y` (`FUN_1404c2a60`): one that stays at its height always may.
+    fn height_valid(&self, d: &Decor, y: f32) -> bool {
+        if d.kind == KIND_WARPLOT || (d.positioned && y == d.edited.position[1]) {
             return true;
         }
-        let inside = if d.preview { y < line } else { d.saved.position[1] < line };
+        let line = self.inside_height();
         let highest = self.formulas().row(OUTSIDE_HEIGHT_FORMULA).map_or(OUTSIDE_HEIGHT_DEFAULT, |r| r.floats[0]);
-        if inside { y < line } else { line < y && y <= highest }
+        let outside = line < y && y <= highest;
+        if d.preview {
+            outside || (self.inside_floor() < y && y < line)
+        } else if d.saved.position[1] < line {
+            y < line
+        } else {
+            outside
+        }
     }
 
     /// The entry of `d` as it is now; a mannequin's preview gets the first free slot, in pose 1.
@@ -339,7 +352,7 @@ impl Units {
         let next = {
             let s = self.residences.borrow();
             let Some((r, d)) = s.decor(handle, 0) else { return false };
-            if !self.placement_valid(d) {
+            if !d.placement_valid() {
                 Next::Refuse
             } else if !d.preview && d.edited == d.saved && d.edited_color == d.color {
                 Next::Same
@@ -369,7 +382,7 @@ impl Units {
         let entry = {
             let s = self.residences.borrow();
             let Some((r, d)) = s.decor(handle, 0) else { return };
-            if !self.placement_valid(d) {
+            if !d.placement_valid() {
                 None
             } else if r.main_plot_busy() {
                 return;
@@ -456,7 +469,9 @@ impl Units {
     }
 
     /// Changes the place of the decor being edited, and says so: `HousingFreePlaceDecorMoving(decor)`, and for a preview
-    /// that it was put there. Nothing for a decor that does not move about, or without `on`'s decor and a residence.
+    /// that it was put there. Nothing for a decor that does not move about, or without `on`'s decor and a residence. One
+    /// that may not stand at the new height stays where it is and is no longer well placed, with no event, as when the mouse
+    /// moves it (`FUN_1404c3fd0`); a `SetPosition` of the real client did the same (checked on 2026-12-29).
     fn move_decor(&self, on: &LuaDecor, change: impl FnOnce(&mut Transform, (f32, f32))) {
         let Some(selected) = self.edited_for(on) else { return };
         let scales = self.residences.borrow().decor(selected, 0).and_then(|(_, d)| self.decor_row(d.info));
@@ -467,7 +482,13 @@ impl Units {
             if !d.is_free() {
                 return;
             }
-            change(&mut d.edited, scales);
+            let mut to = d.edited;
+            change(&mut to, scales);
+            d.refused = !self.height_valid(d, to.position[1]);
+            if d.refused {
+                return;
+            }
+            d.edited = to;
             d.positioned = true;
             (d.handle, d.preview)
         };
@@ -496,7 +517,8 @@ impl Units {
         self.fire(event, vec![EventArg::Decor(handle)]);
     }
 
-    /// Puts a preview of the decor info `info` on the current residence, at `place` if it has one: its handle, or 0.
+    /// Puts a preview of the decor info `info` on the current residence, at `place` if it has one: its handle, or 0. Either
+    /// way it is there at once, with the event of [`Units::preview_placed`] (checked against the real client on 2026-12-29).
     fn preview_decor(&self, info: u32, id: u64, color: u32, place: Option<Transform>) -> u32 {
         let Some(kind) = self.decor_row(info).and_then(|row| preview_kind(row.hook_type)) else { return 0 };
         let Some(residence) = self.current_residence() else { return 0 };
@@ -514,7 +536,7 @@ impl Units {
             ..Default::default()
         };
         let handle = self.residences.borrow_mut().add_preview(residence, decor);
-        if handle != 0 && place.is_some() {
+        if handle != 0 {
             self.preview_placed(handle);
         }
         handle
@@ -724,7 +746,7 @@ impl UserData for LuaDecor {
             m.add_method(name, |_, _, _: MultiValue| Ok(false));
         }
         m.add_method("ValidatePlacement", |lua, this, _: MultiValue| {
-            Ok(with(lua, this, |u, d| u.placement_valid(d)).unwrap_or(false))
+            Ok(with(lua, this, |_, d| d.placement_valid()).unwrap_or(false))
         });
 
         m.add_method("IsParent", |lua, this, _: MultiValue| {

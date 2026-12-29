@@ -254,6 +254,11 @@ $$M_{\text{vendor}} = \text{Item2Type}.\text{vendorMultiplier} \times \text{Item
 $$\text{defaultBuyPriceCopper} = \text{repairBaseValueCopper} = \max\!\left(1,\; \left\lfloor 7.5 \cdot P^2 \times \max(1, \text{itemQualityId}) \times M_{\text{vendor}} \right\rfloor\right)$$
 *(Note: for durable Armor/Weapons, `Item2Family` and `Item2Category` multipliers are `1.0`, while `Item2Type.vendorMultiplier` is `1.4` Primary Weapon, `1.25` Chest, `1.125` Legs, `1.0` Head, `0.875` Shoulder/Feet, and `0.75` Hands; in `Item2Family.tbl`, `ID 27` Runes/Decor = `0.05` and `ID 33` = `0.20`.)*
 
+The arithmetic is in 32-bit floats, and the quality is multiplied with $M_{\text{vendor}}$ before the curve: a power level 20, quality 3 weapon
+is worth 12,599 and not 12,600, so its crafting fee is 1,574. Checked against the real client on 2026-12-29: the fees of all 108
+schematics compared agree with this order, 18 are one copper off with the two others, 48 with 64-bit arithmetic. The code of
+`FUN_14040bee0` was not read for it `[measured]`.
+
 ### 4.2 Default Sell Price (`FUN_14040bfb0`, `GF[1026]`) `[code][table]`
 
 Unless overridden on `Item2`, `GameFormula[1026].datafloat0` (`0x402`, `+0x18`) = **`0.15`** (`15%` of buy price):
