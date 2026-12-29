@@ -1850,8 +1850,7 @@ mod tests {
         };
         const ZONE: u32 = 1136;
         const AT: [f32; 3] = [1573.51, -707.93, 1322.66];
-        // The rooms are 200 m below, in a zone of their own.
-        const ROOM: u32 = 412;
+        // The rooms are 200 m below. They have a zone of their own (412), which the hosts, going by the ground, do not give.
         const INSIDE: [f32; 3] = [1573.51, -907.93, 1322.66];
         let fs = FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap();
         let fs = Arc::new(fs);
@@ -2007,9 +2006,9 @@ mod tests {
         // In the house: the interior's remodel and vendor windows.
         run(&host, "g_tPanel = {} function g_tPanel:OnOpen(...) self.last = {...} end
             Apollo.RegisterEventHandler('HousingPanelControlOpen', 'OnOpen', g_tPanel)");
-        place.set((INSIDE, ROOM));
+        place.set((INSIDE, ZONE));
         frames(&mut host);
-        run(&host, "local p = g_tPanel.last assert(p and p[1] == 35 and p[2] == 412 and p[3] == true)");
+        run(&host, "local p = g_tPanel.last assert(p and p[1] == 35 and p[2] == 1136 and p[3] == true)");
         for (id, window) in [(31, "HousingRemodelWindow"), (33, "HousingDecorateWindow")] {
             press(&mut host, id);
             assert_eq!(errors(&host), Vec::<String>::new(), "command {id} inside");

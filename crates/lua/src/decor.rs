@@ -17,10 +17,24 @@
 //! `GetHookType` 0; `GetBuffSpell`, `GetDecorIconInfo`, `GetAttachedUnit`, the colours, `GetChildren` and `GetParent`
 //! nil; `IsPreview` true; the other checks false; and nothing for the edit actions.
 //!
+//! The edit natives (`SetPosition`, `SetRotation`, `SetScale`, `SetColor`, `Translate`, `Rotate`, `ResetOrientation`)
+//! need their object's decor, the current residence and a decor being edited, and change the one being edited
+//! (`DAT_140c659f8 + 200`), whichever object they are called on. `Select` (`FUN_1406afce0`) first gives up every edit
+//! and preview (`FUN_1405aaeb0`), then takes its decor by id: a preview is gone by then. `Deselect` (`FUN_1406afda0`)
+//! only lets go of the decor, `CancelTransform` (`FUN_1406afed0`) also undoes what was done to it.
+//!
 //! An edit is kept beside the saved transform and colour (`+0x90..+0xac` against `+0x200..+0x21c`, `+0x2a0` against
-//! `+0x2a4`) until `Place` sends it as 0x050B UpdateHousingDecor (`spec/protocol/0x050B-UpdateHousingDecor.md`), which
-//! the server answers with 0x04DE. `Place` of a decor that was not changed sends nothing and fires
-//! `HousingMyResidenceDecorChanged(decor)` (`FUN_1404b92a0`); one in a bad place gives `GenericError` 0x67.
+//! `+0x2a4`) until `Place` (`FUN_1406af9f0`) sends it as 0x050B UpdateHousingDecor
+//! (`spec/protocol/0x050B-UpdateHousingDecor.md`), which the server answers with 0x04DE. A colour other than the saved
+//! one is not placed that way (`GenericError` 0x67): it is paid for on a confirm button
+//! ([`Units::confirm_decor_color`], [`Units::buy_preview`]). `Place` puts the decor linked to its own in the same
+//! message. A decor that was not changed sends nothing and fires `HousingMyResidenceDecorChanged(decor)`
+//! (`FUN_1404b92a0`); one in a bad place gives `GenericError` 0x67. `Crate` (`FUN_1406afe60`) sends the decor and the
+//! unlinking of those linked to it at once.
+//!
+//! A place is good (`ValidatePlacement`, `FUN_1406b0a20` -> `FUN_1404c2a60`) for a decor outside while it is above the
+//! line under which houses are and at most `GameFormula` 976 above the surface, for one inside while it is below that
+//! line; a warplot's always is.
 //!
 //! Events from the mouse in the scene, with no scene to raise them here: [`Units::decor_clicked`]
 //! (`HousingFreePlaceDecorSelected` / `HousingFreePlaceDecorQuery`), [`Units::decor_drag`]
@@ -29,16 +43,18 @@
 //! by itself fires `HousingFreePlaceDecorMoving(decor)`, and for a preview `HousingFreePlaceDecorPlaced(decor)`, or
 //! `HousingHookDecorPlaced(decor)` for one on a hook (`FUN_1404c19c0`).
 //!
-//! **PROVISIONAL**: the methods themselves are not read past what they give without a decor; what they do with one is
-//! from the requests' spec and from how the stock housing addons use them:
+//! **PROVISIONAL**, what the object that holds the edit (its class is not read) does with a change, and the scene:
 //! - A preview has no place until it is given one (the client puts it under the mouse), and is not valid before.
-//! - Any place it was given is valid: the property's bounds, the ground and the plugs that allow no decor
-//!   (`FUN_1404c2a60`, `FUN_1404c3730`) are not checked.
-//! - `Translate` and `Rotate` go along the decor's own axes in the `Local` control mode, else the residence's.
-//! - `GetDecorIconInfo` says the decor is off the screen, as nothing draws it. `IsChair` and `IsUsable` are false.
-//! - A preview is gone once its request is sent, and the plot a decor stands on is only known for one the server placed.
+//! - Which side of the line a preview belongs to is taken from the place itself. The zone of the ground under a decor,
+//!   the box about the arrival point and the plugs that allow no decor (`FUN_1404c3730`) are not checked.
+//! - `Translate` and `Rotate` go along the decor's own axes in the `Local` control mode, else the residence's; a scale is
+//!   kept within the decor's; decor linked to the one that moves stay where they are.
+//! - `GetDecorIconInfo` says the decor is off the screen, as nothing draws it. `IsChair` (`+0x28c`) and `IsUsable`
+//!   (`+0x290`) are false: what sets the two flags is not read.
+//! - The decor being edited is let go when the server's record of it comes. The plot a decor stands on is only known for
+//!   one the server placed.
 
-use mlua::{IntoLua, Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
+use mlua::{IntoLua, IntoLuaMulti, Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
 use openstar_wire::{DecorEntry, UpdateHousingDecor};
 
 use crate::buff::LuaSpell;
@@ -56,12 +72,19 @@ pub const KIND_CRATE: u32 = 8;
 const KIND_LANDSCAPE: u32 = 9;
 const KIND_MANNEQUIN: u32 = 10;
 
+/// `CodeEnumConfirmButtonType.DecorColorShift` and `PurchaseDecorColorShift`.
+const CONFIRM_DECOR_COLOR: i64 = 38;
+const CONFIRM_BUY_DECOR: i64 = 39;
+
 /// 0x050B's `mode`.
 pub(crate) const MODE_PLACE: u8 = 0;
 pub(crate) const MODE_MODIFY: u8 = 1;
 pub(crate) const MODE_DESTROY: u8 = 2;
 /// `plot_index` of a decor that stands on no plot.
 const NO_PLOT: u32 = 0x7fff_ffff;
+/// `GameFormula.tbl` row whose `datafloat0` is how far above the surface decor may stand, and the value without the row.
+const OUTSIDE_HEIGHT_FORMULA: u32 = 0x3d0;
+const OUTSIDE_HEIGHT_DEFAULT: f32 = 30.0;
 /// `ResidenceCustomizationMode` in which a click on nothing is not a query (`FUN_1405ad3b0`).
 const CUSTOMIZATION_NO_QUERY: u32 = 1;
 
@@ -232,57 +255,175 @@ impl Units {
 
     /// 0x050B with one entry.
     pub(crate) fn send_decor(&self, mode: u8, entry: DecorEntry, service_tokens: bool) {
-        self.push_request(ClientRequest::UpdateHousingDecor(UpdateHousingDecor {
-            mode,
-            entries: vec![entry],
-            flags: vec![service_tokens],
-        }));
+        self.send_batch(mode, vec![(entry, service_tokens)]);
     }
 
-    /// `Decor:Place([bUseServiceTokens])`: a preview from the vendor is bought and placed (0x050B mode 0,
-    /// `FUN_1404b8b40`), a crated or placed one put where it is now (mode 1, `FUN_1404b92a0` / `FUN_1404b95d0`).
+    /// 0x050B with what was queued (`FUN_1404b95d0`), if anything was.
+    fn send_batch(&self, mode: u8, batch: Vec<(DecorEntry, bool)>) {
+        if !batch.is_empty() {
+            let (entries, flags) = batch.into_iter().unzip();
+            self.push_request(ClientRequest::UpdateHousingDecor(UpdateHousingDecor { mode, entries, flags }));
+        }
+    }
+
+    /// `ValidatePlacement` (`+0x284` and `+0x288`): whether the decor may stand where it is now (`FUN_1404c2a60`).
+    fn placement_valid(&self, d: &Decor) -> bool {
+        if !d.positioned || !d.is_free() || d.kind == KIND_WARPLOT {
+            return d.positioned;
+        }
+        let (y, line) = (d.edited.position[1], self.inside_height());
+        if !d.preview && y == d.saved.position[1] {
+            return true;
+        }
+        let inside = if d.preview { y < line } else { d.saved.position[1] < line };
+        let highest = self.formulas().row(OUTSIDE_HEIGHT_FORMULA).map_or(OUTSIDE_HEIGHT_DEFAULT, |r| r.floats[0]);
+        if inside { y < line } else { line < y && y <= highest }
+    }
+
+    /// The entry of `d` as it is now; a mannequin's preview gets the first free slot, in pose 1.
+    fn decor_entry_of(&self, r: &Residence, d: &Decor) -> DecorEntry {
+        let mut e = entry(self, r, d, wire_type(self.decor_row(d.info).map_or(0, |row| row.hook_type)));
+        if d.preview && d.kind == KIND_MANNEQUIN {
+            let taken = |n: &u32| r.placed().any(|o| o.kind == KIND_MANNEQUIN && o.type_data & 0xffff == *n);
+            e.type_data = (0..).find(|n| !taken(n)).unwrap_or(0) | 0x10000;
+        }
+        e
+    }
+
+    /// `Decor:Place([bUseServiceTokens])` (`FUN_1406af9f0`): a preview from the vendor is bought ([`Units::buy_preview`]),
+    /// any other decor put where it is now, with those linked to it.
     pub(crate) fn place_decor(&self, handle: u32, id: u64, service_tokens: bool) {
-        let send = {
-            let s = self.residences.borrow();
-            let Some((r, d)) = s.decor(handle, id) else { return };
-            if !d.positioned {
-                None
-            } else if !d.preview && d.edited == d.saved && d.edited_color == d.color {
-                let handle = d.handle;
-                drop(s);
-                self.residences.borrow_mut().selected = 0;
-                return self.fire("HousingMyResidenceDecorChanged", vec![EventArg::Decor(handle)]);
-            } else if r.main_plot_busy() || (d.id == 0 && self.decor_is_full(r)) {
-                return;
-            } else {
-                let mut e = entry(self, r, d, wire_type(self.decor_row(d.info).map_or(0, |row| row.hook_type)));
-                if d.preview && d.kind == KIND_MANNEQUIN {
-                    // The first free mannequin slot, in pose 1.
-                    let taken = |n: &u32| r.placed().any(|o| o.kind == KIND_MANNEQUIN && o.type_data & 0xffff == *n);
-                    e.type_data = (0..).find(|n| !taken(n)).unwrap_or(0) | 0x10000;
+        let Some((handle, unpaid, vendor)) = self.residences.borrow().decor(handle, id).map(|(_, d)| {
+            (d.handle, d.edited_color != 0 && d.edited_color != d.color, d.preview && d.id == 0)
+        }) else {
+            return;
+        };
+        if unpaid {
+            return self.generic_error(ERROR_DECOR_PLACE);
+        }
+        if vendor {
+            return self.buy_preview(handle, service_tokens);
+        }
+        let mut batch = Vec::new();
+        self.queue_decor(handle, false, &mut batch);
+        for linked in self.linked_decor(handle) {
+            self.queue_decor(linked, false, &mut batch);
+        }
+        self.send_batch(MODE_MODIFY, batch);
+    }
+
+    /// The decor linked to `handle`, and those linked to them (`FUN_1406b0f90`).
+    fn linked_decor(&self, handle: u32) -> Vec<u32> {
+        let mut found = vec![handle];
+        let mut next = 0;
+        while let Some(&parent) = found.get(next) {
+            next += 1;
+            let id = self.residences.borrow().decor(parent, 0).map_or(0, |(_, d)| d.id);
+            for (child, _) in self.decor_children(id) {
+                if !found.contains(&child) {
+                    found.push(child);
                 }
-                Some((if d.id == 0 { MODE_PLACE } else { MODE_MODIFY }, e, d.preview))
+            }
+        }
+        found.split_off(1)
+    }
+
+    /// `FUN_1404b92a0` with argument 3 clear: queues the decor as it is now, for 0x050B mode 1. One that was not changed
+    /// ends the edit instead. Whether it was queued.
+    fn queue_decor(&self, handle: u32, service_tokens: bool, batch: &mut Vec<(DecorEntry, bool)>) -> bool {
+        enum Next {
+            Refuse,
+            Same,
+            Queue(DecorEntry),
+        }
+        let next = {
+            let s = self.residences.borrow();
+            let Some((r, d)) = s.decor(handle, 0) else { return false };
+            if !self.placement_valid(d) {
+                Next::Refuse
+            } else if !d.preview && d.edited == d.saved && d.edited_color == d.color {
+                Next::Same
+            } else if r.main_plot_busy() || self.decor_row(d.info).is_none() {
+                return false;
+            } else {
+                Next::Queue(self.decor_entry_of(r, d))
             }
         };
-        let Some((mode, e, preview)) = send else { return self.generic_error(ERROR_DECOR_PLACE) };
-        self.send_decor(mode, e, service_tokens);
+        match next {
+            Next::Refuse => self.generic_error(ERROR_DECOR_PLACE),
+            Next::Same => {
+                self.residences.borrow_mut().selected = 0;
+                self.fire("HousingMyResidenceDecorChanged", vec![EventArg::Decor(handle)]);
+            }
+            Next::Queue(e) => {
+                batch.push((e, service_tokens));
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `FUN_1404b8b40`: buys the preview `handle` and places it, 0x050B mode 0. The preview goes, also when the player owns
+    /// too much decor; it stays in a bad place and while the main house is built.
+    pub(crate) fn buy_preview(&self, handle: u32, service_tokens: bool) {
+        let entry = {
+            let s = self.residences.borrow();
+            let Some((r, d)) = s.decor(handle, 0) else { return };
+            if !self.placement_valid(d) {
+                None
+            } else if r.main_plot_busy() {
+                return;
+            } else {
+                Some((!self.decor_is_full(r)).then(|| self.decor_entry_of(r, d)))
+            }
+        };
+        let Some(entry) = entry else { return self.generic_error(ERROR_DECOR_PLACE) };
+        if let Some(e) = entry {
+            self.send_decor(MODE_PLACE, e, service_tokens);
+        }
         let mut s = self.residences.borrow_mut();
         s.selected = 0;
-        if preview {
-            s.drop_previews();
+        s.drop_previews();
+    }
+
+    /// `FUN_1404b8110`, the click on a `DecorColorShift` confirm button: sends the decor being edited with its new colour,
+    /// or gives the edit up when there is nothing to send, and lets go of it.
+    pub(crate) fn confirm_decor_color(&self, service_tokens: bool) {
+        let selected = self.residences.borrow().selected;
+        if selected == 0 || self.current_residence().is_none() {
+            return;
         }
+        let mut batch = Vec::new();
+        let queued = self.queue_decor(selected, service_tokens, &mut batch);
+        self.send_batch(MODE_MODIFY, batch);
+        if !queued {
+            self.cancel_decor_edit();
+        }
+        self.residences.borrow_mut().selected = 0;
+    }
+
+    /// The entry of a decor that is no preview with `change` made to it, unless the main house is being built.
+    fn changed_entry(&self, handle: u32, id: u64, change: impl FnOnce(&mut DecorEntry)) -> Option<DecorEntry> {
+        let s = self.residences.borrow();
+        let (r, d) = s.decor(handle, id).filter(|(r, d)| !d.preview && !r.main_plot_busy())?;
+        let mut e = self.decor_entry_of(r, d);
+        change(&mut e);
+        Some(e)
     }
 
     /// Sends the decor's entry with `change` made to it, as 0x050B mode 1.
     fn modify_decor(&self, handle: u32, id: u64, change: impl FnOnce(&mut DecorEntry)) {
-        let e = {
-            let s = self.residences.borrow();
-            let Some((r, d)) = s.decor(handle, id).filter(|(r, d)| !d.preview && !r.main_plot_busy()) else { return };
-            let mut e = entry(self, r, d, wire_type(self.decor_row(d.info).map_or(0, |row| row.hook_type)));
-            change(&mut e);
-            e
-        };
-        self.send_decor(MODE_MODIFY, e, false);
+        if let Some(e) = self.changed_entry(handle, id, change) {
+            self.send_decor(MODE_MODIFY, e, false);
+        }
+    }
+
+    /// `Decor:Crate()`: the decor with wire type 0 (`FUN_1404b92a0` with argument 3), and those linked to it unlinked.
+    fn crate_decor(&self, handle: u32, id: u64) {
+        let Some(e) = self.changed_entry(handle, id, |e| e.decor_type = 0) else { return };
+        let mut batch = vec![(e, false)];
+        batch.extend(self.unlinked_children(batch[0].0.decor_id));
+        self.send_batch(MODE_MODIFY, batch);
     }
 
     /// The decor linked to `parent` (`FUN_1404b8440`).
@@ -292,10 +433,10 @@ impl Units {
         s.list.iter().flat_map(|r| r.placed()).filter(linked).map(|d| (d.handle, d.id)).collect()
     }
 
-    fn unlink_children(&self, id: u64) {
-        for (handle, id) in self.decor_children(id) {
-            self.modify_decor(handle, id, |e| e.parent_decor_id = 0);
-        }
+    /// The entries that unlink every decor linked to `id` (`FUN_1404b8440`).
+    fn unlinked_children(&self, id: u64) -> Vec<(DecorEntry, bool)> {
+        let unlink = |(handle, id)| self.changed_entry(handle, id, |e| e.parent_decor_id = 0);
+        self.decor_children(id).into_iter().filter_map(unlink).map(|e| (e, false)).collect()
     }
 
     /// Links the decor to another (`FUN_1404b84d0`): both free placed or on the ground (hook types 0xc and 0x16).
@@ -315,15 +456,18 @@ impl Units {
     }
 
     /// Changes the place of the decor being edited, and says so: `HousingFreePlaceDecorMoving(decor)`, and for a preview
-    /// that it was put there. Nothing for a decor that does not move about.
-    fn move_decor(&self, handle: u32, id: u64, change: impl FnOnce(&mut Transform)) {
+    /// that it was put there. Nothing for a decor that does not move about, or without `on`'s decor and a residence.
+    fn move_decor(&self, on: &LuaDecor, change: impl FnOnce(&mut Transform, (f32, f32))) {
+        let Some(selected) = self.edited_for(on) else { return };
+        let scales = self.residences.borrow().decor(selected, 0).and_then(|(_, d)| self.decor_row(d.info));
+        let scales = scales.map_or((0.0, 0.0), |row| (row.min_scale, row.max_scale));
         let moved = {
             let mut s = self.residences.borrow_mut();
-            let Some(d) = s.decor_mut(handle, id) else { return };
+            let Some(d) = s.decor_mut(selected, 0) else { return };
             if !d.is_free() {
                 return;
             }
-            change(&mut d.edited);
+            change(&mut d.edited, scales);
             d.positioned = true;
             (d.handle, d.preview)
         };
@@ -331,6 +475,14 @@ impl Units {
         if moved.1 {
             self.preview_placed(moved.0);
         }
+    }
+
+    /// The decor an edit native changes (`DAT_140c659f8 + 200`), when the one it is called on and a residence are there.
+    fn edited_for(&self, on: &LuaDecor) -> Option<u32> {
+        self.current_residence()?;
+        let s = self.residences.borrow();
+        s.decor(on.handle, on.decor_id)?;
+        Some(s.selected).filter(|&h| h != 0)
     }
 
     /// `FUN_1404c19c0` for a preview: `HousingFreePlaceDecorPlaced(decor)`, or `HousingHookDecorPlaced(decor)`.
@@ -400,8 +552,9 @@ impl Units {
         }
     }
 
-    /// `FUN_1404b8050`: the edit of the selected decor is given up, `HousingFreePlaceDecorCancelled(decor)`.
-    pub fn cancel_decor_edit(&self) {
+    /// `FUN_1404b8050`: the edit of the selected decor is given up, `HousingFreePlaceDecorCancelled(decor)`. Whether one was
+    /// being edited, which keeps Escape from going on (`FUN_1404d8a90`).
+    pub fn cancel_decor_edit(&self) -> bool {
         let selected = {
             let s = self.residences.borrow();
             s.decor(s.selected, 0).map(|(_, d)| d.handle)
@@ -409,6 +562,67 @@ impl Units {
         if let Some(handle) = selected.filter(|_| self.current_residence().is_some()) {
             self.fire("HousingFreePlaceDecorCancelled", vec![EventArg::Decor(handle)]);
             self.revert_decor_edits();
+        }
+        selected.is_some()
+    }
+}
+
+/// What `SetActionData` gave a confirm button about a decor and its colour.
+///
+/// **PROVISIONAL**: the clicks' own functions (`FUN_140522520` / `FUN_140522600`, `FUN_140522a40` / `FUN_140522c10`)
+/// are known by what they send (`spec/protocol/0x050B-UpdateHousingDecor.md`), not read: which of their checks come
+/// first, and that the button then gets the `HousingColorShifted` the stock forms wait for. It does not here for a
+/// decor bought into the crate, where the stock handler would buy a second one without the colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DecorConfirm {
+    /// `DecorColorShift, decor, bServiceTokens`: the colour of the decor being edited.
+    Color { service_tokens: bool },
+    /// `PurchaseDecorColorShift, false, decorPreview, bServiceTokens`.
+    Preview { decor: LuaDecor, service_tokens: bool },
+    /// `PurchaseDecorColorShift, true, idDecorInfo, idColorShift, bServiceTokens`.
+    Crate { info: u32, color: u32, service_tokens: bool },
+    /// A button that was given no decor.
+    Nothing,
+}
+
+impl DecorConfirm {
+    /// Reads the arguments after `eType`, `None` for a type that is not one of the two.
+    pub(crate) fn read(kind: i64, args: &MultiValue) -> Option<DecorConfirm> {
+        let arg = |i: usize| args.get(i).unwrap_or(&Value::Nil);
+        let on = |i: usize| !matches!(arg(i), Value::Nil | Value::Boolean(false));
+        Some(match kind {
+            CONFIRM_DECOR_COLOR if decor_of(arg(0)).is_some() => DecorConfirm::Color { service_tokens: on(1) },
+            CONFIRM_BUY_DECOR if on(0) => {
+                DecorConfirm::Crate { info: int_arg(arg(1)) as u32, color: int_arg(arg(2)) as u32, service_tokens: on(3) }
+            }
+            CONFIRM_BUY_DECOR => decor_of(arg(1))
+                .map_or(DecorConfirm::Nothing, |decor| DecorConfirm::Preview { decor, service_tokens: on(2) }),
+            CONFIRM_DECOR_COLOR => DecorConfirm::Nothing,
+            _ => return None,
+        })
+    }
+}
+
+impl Units {
+    /// A click on a decor's confirm button; whether the button is told.
+    pub(crate) fn decor_confirmed(&self, action: DecorConfirm) -> bool {
+        match action {
+            DecorConfirm::Color { service_tokens } => {
+                let edited = self.residences.borrow().selected != 0;
+                self.confirm_decor_color(service_tokens);
+                edited
+            }
+            DecorConfirm::Preview { decor, service_tokens } => {
+                let find = || self.residences.borrow().decor(decor.handle, decor.decor_id).map(|(_, d)| d.handle);
+                let Some(handle) = find() else { return false };
+                self.buy_preview(handle, service_tokens);
+                find().is_none()
+            }
+            DecorConfirm::Crate { info, color, service_tokens } => {
+                self.buy_into_crate(info, color, service_tokens);
+                false
+            }
+            DecorConfirm::Nothing => false,
         }
     }
 }
@@ -452,10 +666,16 @@ fn three(args: &MultiValue) -> [f64; 3] {
     std::array::from_fn(|i| args.get(i).map_or(0.0, number_arg))
 }
 
-/// `GetDecorIconInfo` (`FUN_1406ae730`): where the decor is and how it is turned and scaled.
-fn icon_info(lua: &Lua, this: &LuaDecor) -> mlua::Result<Value> {
-    let found = with(lua, this, |u, d| (d.edited, u.decor_row(d.info).map(|row| (row.min_scale, row.max_scale))));
-    let Some((place, scales)) = found else { return Ok(Value::Nil) };
+/// `GetDecorIconInfo` (`FUN_1406ae730`): where the decor is and how it is turned and scaled; no value at all without a
+/// current residence, nil without a `HousingDecorInfo.tbl` row.
+fn icon_info(lua: &Lua, this: &LuaDecor) -> mlua::Result<MultiValue> {
+    let Some(place) = with(lua, this, |_, d| d.edited) else { return Value::Nil.into_lua_multi(lua) };
+    if units(lua).is_none_or(|u| u.current_residence().is_none()) {
+        return Ok(MultiValue::new());
+    }
+    let Some((min, max)) = with_row(lua, this, |row| (row.min_scale, row.max_scale)) else {
+        return Value::Nil.into_lua_multi(lua);
+    };
     let t = lua.create_table()?;
     for (key, v) in ["fWorldPosX", "fWorldPosY", "fWorldPosZ"].into_iter().zip(place.position) {
         t.set(key, v)?;
@@ -463,7 +683,6 @@ fn icon_info(lua: &Lua, this: &LuaDecor) -> mlua::Result<Value> {
     for (key, v) in ["fPitch", "fRoll", "fYaw"].into_iter().zip(angles_of(place.rotation)) {
         t.set(key, v)?;
     }
-    let (min, max) = scales.unwrap_or_default();
     t.set("fScaleCurrent", place.scale)?;
     t.set("fScaleMin", min)?;
     t.set("fScaleMax", max)?;
@@ -473,7 +692,7 @@ fn icon_info(lua: &Lua, this: &LuaDecor) -> mlua::Result<Value> {
     for key in ["bOnScreen", "bWasDrawn"] {
         t.set(key, false)?;
     }
-    Ok(Value::Table(t))
+    t.into_lua_multi(lua)
 }
 
 impl UserData for LuaDecor {
@@ -505,7 +724,7 @@ impl UserData for LuaDecor {
             m.add_method(name, |_, _, _: MultiValue| Ok(false));
         }
         m.add_method("ValidatePlacement", |lua, this, _: MultiValue| {
-            Ok(with(lua, this, |_, d| d.positioned).unwrap_or(false))
+            Ok(with(lua, this, |u, d| u.placement_valid(d)).unwrap_or(false))
         });
 
         m.add_method("IsParent", |lua, this, _: MultiValue| {
@@ -525,35 +744,45 @@ impl UserData for LuaDecor {
         });
 
         m.add_method("Select", |lua, this, _: MultiValue| {
-            if let (Some(u), Some(handle)) = (units(lua), with(lua, this, |_, d| d.handle)) {
-                u.residences.borrow_mut().selected = handle;
-            }
+            let (Some(u), Some(id)) = (units(lua), with(lua, this, |_, d| d.id)) else { return Ok(()) };
+            let Some(current) = u.current_residence() else { return Ok(()) };
+            u.revert_decor_edits();
+            let mut s = u.residences.borrow_mut();
+            let found = s.get(current).and_then(|r| r.decor.iter().find(|d| id != 0 && d.id == id)).map(|d| d.handle);
+            s.selected = found.unwrap_or(0);
             Ok(())
         });
-        // An edit that is given up: a preview goes, any other decor is as it was saved.
-        for name in ["Deselect", "CancelTransform"] {
-            m.add_method(name, |lua, this, _: MultiValue| {
-                let (Some(u), Some((handle, preview))) = (units(lua), with(lua, this, |_, d| (d.handle, d.preview))) else {
-                    return Ok(());
-                };
+        m.add_method("Deselect", |lua, this, _: MultiValue| {
+            if let (Some(u), Some(handle)) = (units(lua), with(lua, this, |_, d| d.handle)) {
                 let mut s = u.residences.borrow_mut();
-                if preview {
-                    s.drop_previews();
-                } else if let Some(d) = s.decor_mut(handle, 0) {
-                    d.revert();
-                }
                 if s.selected == handle {
                     s.selected = 0;
                 }
-                Ok(())
-            });
-        }
-        // FUN_1404b92a0 with argument 3: 0x050B mode 1 with wire type 0, then the decor linked to it is unlinked.
+            }
+            Ok(())
+        });
+        // A preview goes (`FUN_1404c7770`), any other decor is as it was saved.
+        m.add_method("CancelTransform", |lua, this, _: MultiValue| {
+            let (Some(u), Some((handle, preview))) = (units(lua), with(lua, this, |_, d| (d.handle, d.preview))) else {
+                return Ok(());
+            };
+            let current = u.current_residence();
+            let mut s = u.residences.borrow_mut();
+            if s.selected == handle {
+                s.selected = 0;
+            }
+            if current.is_none() || s.decor(handle, 0).map(|(r, _)| r.id) != current {
+                return Ok(());
+            }
+            if preview {
+                s.drop_previews();
+            } else if let Some(d) = s.decor_mut(handle, 0) {
+                d.revert();
+            }
+            Ok(())
+        });
         m.add_method("Crate", |lua, this, _: MultiValue| {
-            let Some(u) = units(lua) else { return Ok(()) };
-            let id = with(lua, this, |_, d| d.id).unwrap_or(0);
-            u.modify_decor(this.handle, this.decor_id, |e| e.decor_type = 0);
-            u.unlink_children(id);
+            units(lua).inspect(|u| u.crate_decor(this.handle, this.decor_id));
             Ok(())
         });
         // FUN_1404b9660: 0x050B mode 2 with the decor's ids.
@@ -582,26 +811,26 @@ impl UserData for LuaDecor {
 
         m.add_method("SetPosition", |lua, this, args: MultiValue| {
             let at = three(&args).map(|v| v as f32);
-            units(lua).inspect(|u| u.move_decor(this.handle, this.decor_id, |t| t.position = at));
+            units(lua).inspect(|u| u.move_decor(this, |t, _| t.position = at));
             Ok(())
         });
         m.add_method("SetRotation", |lua, this, args: MultiValue| {
             let rotation = rotation_of(three(&args));
-            units(lua).inspect(|u| u.move_decor(this.handle, this.decor_id, |t| t.rotation = rotation));
+            units(lua).inspect(|u| u.move_decor(this, |t, _| t.rotation = rotation));
             Ok(())
         });
         m.add_method("SetScale", |lua, this, scale: Value| {
             let scale = number_arg(&scale) as f32;
-            let limits = with_row(lua, this, |row| (row.min_scale, row.max_scale)).filter(|(min, max)| min < max);
-            let scale = limits.map_or(scale, |(min, max)| scale.clamp(min, max));
-            units(lua).inspect(|u| u.move_decor(this.handle, this.decor_id, |t| t.scale = scale));
+            units(lua).inspect(|u| {
+                u.move_decor(this, |t, (min, max)| t.scale = if min < max { scale.clamp(min, max) } else { scale });
+            });
             Ok(())
         });
         m.add_method("Translate", |lua, this, args: MultiValue| {
             let by = three(&args).map(|v| v as f32);
             units(lua).inspect(|u| {
                 let local = u.control_mode() == crate::housing::CONTROL_LOCAL;
-                u.move_decor(this.handle, this.decor_id, |t| {
+                u.move_decor(this, |t, _| {
                     let by = if local { turn(t.rotation, by) } else { by };
                     t.position = std::array::from_fn(|i| t.position[i] + by[i]);
                 });
@@ -612,7 +841,7 @@ impl UserData for LuaDecor {
             let by = rotation_of(three(&args));
             units(lua).inspect(|u| {
                 let local = u.control_mode() == crate::housing::CONTROL_LOCAL;
-                u.move_decor(this.handle, this.decor_id, |t| {
+                u.move_decor(this, |t, _| {
                     t.rotation = if local { multiply(t.rotation, by) } else { multiply(by, t.rotation) };
                 });
             });
@@ -620,25 +849,29 @@ impl UserData for LuaDecor {
         });
         m.add_method("ResetOrientation", |lua, this, _: MultiValue| {
             units(lua).inspect(|u| {
-                u.move_decor(this.handle, this.decor_id, |t| t.rotation = Transform::default().rotation);
+                u.move_decor(this, |t, _| t.rotation = Transform::default().rotation);
             });
             Ok(())
         });
 
-        // 0, or a `ColorShift.tbl` row.
+        // 0, or a `ColorShift.tbl` row (**PROVISIONAL**: the check is not in the native, `FUN_1406b08b0`).
         m.add_method("SetColor", |lua, this, color: Value| {
             let color = int_arg(&color) as u32;
             if let Some(u) = units(lua).filter(|u| color == 0 || u.housing_tables.color_shifts.contains_key(&color)) {
-                if let Some(d) = u.residences.borrow_mut().decor_mut(this.handle, this.decor_id) {
+                let selected = u.edited_for(this).unwrap_or(0);
+                if let Some(d) = u.residences.borrow_mut().decor_mut(selected, 0) {
                     d.edited_color = color;
                 }
             }
             Ok(())
         });
+        // Not back to a saved colour that `ColorShift.tbl` has no row for (`FUN_1404b8110` does the same).
         m.add_method("RevertDecorColor", |lua, this, _: MultiValue| {
             if let Some(u) = units(lua) {
                 if let Some(d) = u.residences.borrow_mut().decor_mut(this.handle, this.decor_id) {
-                    d.edited_color = d.color;
+                    if d.color == 0 || u.housing_tables.color_shifts.contains_key(&d.color) {
+                        d.edited_color = d.color;
+                    }
                 }
             }
             Ok(())
@@ -657,7 +890,7 @@ impl UserData for LuaDecor {
         });
         m.add_method("UnlinkAllChildren", |lua, this, _: MultiValue| {
             if let (Some(u), Some(id)) = (units(lua), with(lua, this, |_, d| d.id)) {
-                u.unlink_children(id);
+                u.send_batch(MODE_MODIFY, u.unlinked_children(id));
             }
             Ok(())
         });

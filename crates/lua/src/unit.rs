@@ -645,6 +645,8 @@ pub struct Units {
     pub(crate) housing_decor_rows: HashMap<u32, usize>,
     /// The listed residences with their plots and decor (`DAT_140c7dfb0`), and the edit state (`crate::residence`).
     pub(crate) residences: RefCell<crate::residence::Residences>,
+    /// The realm and id of the character the world is entered with ([`Units::set_own_character`]).
+    pub(crate) own_character: Cell<(u16, u64)>,
     /// `RewardTrack.tbl` types and `RewardTrackRewards.tbl` ids (`crate::reward_track`).
     pub(crate) reward_track_tables: crate::reward_track::RewardTrackTables,
     /// The reward tracks and the active one per type (`DAT_140c65a38`, `crate::reward_track`).
@@ -1337,6 +1339,7 @@ impl Units {
             housing_tables: Default::default(),
             housing_decor_rows: HashMap::default(),
             residences: RefCell::default(),
+            own_character: Cell::default(),
             reward_track_tables: Default::default(),
             reward_tracks: RefCell::default(),
             challenge_tables: Default::default(),

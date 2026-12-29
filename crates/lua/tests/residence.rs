@@ -1,6 +1,7 @@
 //! The housing residences: their messages, `Game.Residence`, `Game.HousingPlot`, `Game.Decor` and the parts of
 //! `HousingLib` that need one (`residence.rs`, `decor.rs`, `housing.rs`).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -10,6 +11,7 @@ use openstar_lua::housing::{
 };
 use openstar_lua::map_zone::MapZones;
 use openstar_lua::openstar_rules::FormulaRow;
+use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::*;
 use openstar_lua::unit::ClientRequest;
 use openstar_lua::{HousingLib, LuaRuntime, UnitState, Units};
@@ -192,6 +194,7 @@ fn the_own_residence_arrives() {
     assert_eq!(
         w.events(),
         [
+            "HousingPanelControlClose[]".into(),
             format!("HousingPanelControlOpen[Int({PROPERTY}), Int({ZONE}), Bool(false)]"),
             "HousingPlotsRecieved[]".into(),
             "HousingOwnershipRecieved[]".into(),
@@ -230,22 +233,63 @@ fn the_current_residence_is_where_the_player_stands() {
 }
 
 #[test]
+fn the_own_residence_is_the_characters() {
+    let w = World::new();
+    // The character the world is entered with, whatever the player's unit says; and of the same realm.
+    w.units.set_own_character(REALM, 77);
+    w.units.apply(&residences(vec![record(HOME, 77)]));
+    assert_eq!(w.eval("return H.IsOnMyResidence()"), "true");
+    w.units.set_own_character(REALM + 1, 77);
+    assert_eq!(w.eval("return H.IsOnMyResidence()"), "false");
+    // 0x010E names the residence that is renamed, not the one that is the player's.
+    w.units.set_own_character(REALM, 78);
+    w.units.apply(&AnyMessage::HousingIdentifiers(HousingIdentifiers { owned_residence_id: HOME, unknown_8: 0, flags: 0 }));
+    assert_eq!(w.eval("return H.IsOnMyResidence()"), "false");
+}
+
+#[test]
+fn the_panels_follow_the_player() {
+    let w = World::home();
+    let open = |inside| format!("HousingPanelControlOpen[Int({PROPERTY}), Int({ZONE}), Bool({inside})]");
+    let refreshed = |w: &World| {
+        w.eval("H.RefreshUI()");
+        w.events()
+    };
+    // Opening them makes the customization simple; one that was chosen stays.
+    assert_eq!(w.eval("return r:GetCustomizationMode()"), "4");
+    assert_eq!(refreshed(&w), ["HousingPanelControlClose[]".to_string(), open(false)]);
+    w.eval("r:SetCustomizationMode(3)");
+    refreshed(&w);
+    assert_eq!(w.eval("return r:GetCustomizationMode()"), "3");
+    // Off the land they close, and nothing is customized.
+    w.units.set_player_zone(9);
+    assert_eq!(w.events(), ["HousingPanelControlClose[]", "WarPartyBattleClose[]"]);
+    assert_eq!(w.eval("return r:GetCustomizationMode()"), "1");
+}
+
+#[test]
 fn a_visitor_may_edit_by_privilege_only() {
     let w = World::new();
     w.units.apply(&residences(vec![record(HOME, 55)]));
     w.events();
-    assert_eq!(w.eval("H.SetEditMode(true); return H.IsInEditMode(), r:GetResidencePrivileges(), r:CanDeleteDecor()"), "false,2,false");
-    assert!(w.requests().is_empty() && w.events().is_empty());
+    // The mode is stored and told all the same, but the server does not hear of it.
+    assert_eq!(w.eval("H.SetEditMode(true); return H.IsInEditMode(), r:GetResidencePrivileges(), r:CanDeleteDecor()"), "true,2,false");
+    assert_eq!(w.events(), ["HousingEditModeChanged[Bool(true)]"]);
+    w.eval("H.SetEditMode(false)");
+    w.events();
+    assert!(w.requests().is_empty());
     let privilege = |p| AnyMessage::HousingResidencePrivilege(HousingResidencePrivilege { residence: ident(HOME), privilege: p });
     w.units.apply(&privilege(1));
-    let open = format!("HousingPanelControlOpen[Int({PROPERTY}), Int({ZONE}), Bool(false)]");
-    assert_eq!(w.events(), ["HousingOwnershipRecieved[]".to_string(), open]);
+    let close = || "HousingPanelControlClose[]".to_string();
+    let open = || format!("HousingPanelControlOpen[Int({PROPERTY}), Int({ZONE}), Bool(false)]");
+    assert_eq!(w.events(), [close(), open(), "HousingOwnershipRecieved[]".into(), close(), open()]);
     assert_eq!(w.eval("H.SetEditMode(true); return H.IsInEditMode()"), "true");
     assert_eq!(w.events(), ["HousingEditModeChanged[Bool(true)]"]);
     let sent = SetResidenceEditMode { residence: ident(HOME), enabled: true };
     assert_eq!(w.requests(), [ClientRequest::SetResidenceEditMode(sent)]);
+    // The panels are for whoever stands there, so they come back when the right goes.
     w.units.apply(&privilege(0));
-    assert_eq!(w.events(), ["HousingPanelControlClose[]", "HousingPanelControlClose[]", "WarPartyBattleClose[]"]);
+    assert_eq!(w.events(), [close(), close(), open(), close(), open()]);
 }
 
 #[test]
@@ -309,6 +353,10 @@ fn upkeep_and_repairs() {
         w.eval("local c = H.GetPlot(3):GetRepairCosts(); return #c, c[1].eType, c[1].nRequiredCost, c[2].eType, c[2].nRequiredCost, c[2].strName"),
         "2,1,0,4,20,Tower"
     );
+    assert_eq!(
+        w.eval("local c = H.GetPlot(3):GetRepairCosts()[2]; return c.nPlotInfoId, c.nRequiredPoints, c.nCurrentPoints, c.nPointValue"),
+        "167,30,10,0"
+    );
     assert_eq!(w.eval("return H.GetPlot(3):GetWarplotPlugInfo().nMaintenanceCost, H.GetPlot(1):GetWarplotPlugInfo()"), "6,nil");
     // No charges left.
     w.units.apply(&plots(vec![plot(165, 20), plot(166, 24)]));
@@ -342,13 +390,17 @@ fn plugs_are_placed_turned_removed_and_repaired() {
     w.eval("H.GetPlot(2):SetPlugRotation(2)");
     assert_eq!(sent(&w), [(1, 166, 21, 2, [0; 5])]);
     w.events();
+    // One that works and needs no repair is left alone.
     w.eval("H.GetPlot(2):RemovePlug(); H.GetPlot(1):RepairPlug()");
-    assert_eq!(sent(&w), [(2, 166, 0, 0, [0; 5]), (4, 165, 0, 0, [500, 0, 0, 0, 0])]);
+    assert_eq!(sent(&w), [(2, 166, 0, 0, [0; 5])]);
+    w.units.apply(&plots(vec![plot(165, 20), plot(166, 21), plot(167, 23)]));
+    w.eval("H.GetPlot(3):RepairPlug()");
+    assert_eq!(sent(&w), [(4, 167, 0, 0, [500, 30, 0, 0, 0])]);
     // The mine needs what the generator gives.
     w.units.apply(&plots(vec![plot(165, 20), plot(166, 21), plot(167, 22)]));
     w.events();
     w.eval("H.GetPlot(2):RemovePlug(); H.GetPlot(2):PlacePlug(23, true)");
-    assert_eq!(w.events(), ["HousingTheseResourcesRequired[]"]);
+    assert_eq!(w.events(), ["HousingTheseResourcesRequired[]", "HousingTheseResourcesRequired[]"]);
     assert!(sent(&w).is_empty());
 }
 
@@ -376,6 +428,8 @@ fn decor_is_placed_and_crated() {
                 return #l, e.nId, e.strName, e.eDecorType, e.nCount, d.nDecorId, d.nDecorIdHi, d.idColorShift"),
         "1,10,Lamp,4,2,5,1,0"
     );
+    // Its cost, but not in what.
+    assert_eq!(w.eval("local e = r:GetDecorCrateList('')[1]; return e.nCost, e.eCurrencyType, e.eGroupCurrencyType"), "0,nil,nil");
     assert_eq!(w.eval("return #r:GetDecorCrateList('lamp'), #r:GetDecorCrateList('am')"), "0,1");
     assert_eq!(w.eval("local l = r:GetPlacedDecorList(); return #l, l[1]:GetName(), l[2]:GetName(), #r:GetPlacedDecorList('Cha')"), "2,Lamp,Chair,1");
     assert_eq!(
@@ -409,9 +463,13 @@ fn placed_decor_is_edited_and_sent() {
     // Not moved: nothing to send.
     w.rt.eval("t", "d = require('HousingLib').GetResidence():GetDecorById(7, 0); d:Select(); d:Place()").unwrap();
     assert!(w.requests().is_empty());
-    assert_eq!(w.events(), [format!("HousingMyResidenceDecorChanged[Decor({handle})]")]);
-    // Moved, turned and scaled within its limits, each told.
-    w.eval("d:Select(); d:SetPosition(4, 5, 6); d:SetScale(9); d:SetRotation(10, 20, 30); d:SetColor(9); d:SetColor(1234)");
+    let changed = format!("HousingMyResidenceDecorChanged[Decor({handle})]");
+    assert_eq!(w.events(), [changed.clone()]);
+    // No decor is being edited now, so there is nothing to move.
+    w.eval("d:SetPosition(4, 5, 6)");
+    assert!(w.events().is_empty());
+    // Moved, turned and scaled within its limits, each told; the one being edited, whichever it is asked of.
+    w.eval("d:Select(); r:GetDecorById(8, 0):SetPosition(4, 5, 6); d:SetScale(9); d:SetRotation(10, 20, 30); d:SetColor(9); d:SetColor(1234)");
     assert_eq!(w.events(), vec![format!("HousingFreePlaceDecorMoving[Decor({handle})]"); 3]);
     assert_eq!(
         w.eval("local i = d:GetDecorIconInfo(); return i.fWorldPosX, i.fWorldPosY, i.fWorldPosZ, i.fScaleCurrent, i.fScaleMax,
@@ -419,12 +477,19 @@ fn placed_decor_is_edited_and_sent() {
                 r:GetSelectedDecor() == d"),
         "4,5,6,2,2,10,20,30,9,0,true"
     );
-    w.eval("d:Place(true)");
+    // A new colour is not placed for nothing.
+    w.eval("d:Place()");
+    assert!(w.requests().is_empty() && w.events()[0].starts_with("GenericError[Int(103)"));
+    w.eval("d:RevertDecorColor(); d:Place(true)");
     let (mode, e, tokens) = one(&w);
-    assert_eq!((mode, e.decor_id, e.decor_type, e.info_id, e.position, e.scale, e.color), (1, 7, 4, 10, [4.0, 5.0, 6.0], 2.0, 9));
-    assert_eq!((tokens, e.residence), (vec![true], ident(HOME)));
+    assert_eq!((mode, e.decor_id, e.decor_type, e.info_id, e.position, e.scale, e.color), (1, 7, 4, 10, [4.0, 5.0, 6.0], 2.0, 0));
+    assert_eq!((tokens, e.residence), (vec![false], ident(HOME)));
+    // The server's record ends the edit.
+    w.units.apply(&decor_records(vec![decor(7, 4, 10, 2.0)]));
     assert_eq!(w.eval("return select('#', r:GetSelectedDecor())"), "0");
-    // Given up.
+    // Let go it stays where it was put, given up it goes back.
+    w.eval("d:Select(); d:SetPosition(4, 5, 6); d:Deselect()");
+    assert_eq!(w.eval("return d:GetDecorIconInfo().fWorldPosX, select('#', r:GetSelectedDecor())"), "4,0");
     w.eval("d:CancelTransform()");
     assert_eq!(w.eval("return d:GetDecorIconInfo().fWorldPosX, d:GetDecorColor()"), "1,0");
     w.eval("d:Crate()");
@@ -440,6 +505,118 @@ fn placed_decor_is_edited_and_sent() {
     w.eval("r:GetDecorById(8, 0):UnlinkAllChildren()");
     let (_, e, _) = one(&w);
     assert_eq!((e.decor_id, e.parent_decor_id), (7, 0));
+    // The other decor goes into the crate and unlinks this one in the same message.
+    w.eval("r:GetDecorById(8, 0):Crate()");
+    let ClientRequest::UpdateHousingDecor(m) = w.requests().remove(0) else { panic!() };
+    let sent: Vec<_> = m.entries.iter().map(|e| (e.decor_id, e.decor_type, e.parent_decor_id)).collect();
+    assert_eq!((m.mode, sent, m.flags), (1, vec![(8, 0, 0), (7, 4, 0)], vec![false, false]));
+    // Placed, it takes the linked one with it, which here did not move.
+    w.events();
+    w.eval("local p = r:GetDecorById(8, 0); p:Select(); p:SetPosition(1, 3, 3); p:Place()");
+    assert_eq!(one(&w).1.decor_id, 8);
+    assert_eq!(w.events().last(), Some(&changed));
+}
+
+#[test]
+fn decor_keeps_to_its_side_of_the_ground() {
+    let w = World::home();
+    w.units.apply(&decor_records(vec![decor(7, 4, 10, 2.0), decor(8, 4, 10, -200.0)]));
+    let valid = |id: u32, y: i32| {
+        w.eval(&format!("local d = r:GetDecorById({id}, 0); d:Select(); d:SetPosition(1, {y}, 3); return d:ValidatePlacement()"))
+    };
+    // Without `GameFormula` 976, 30 above the surface is the highest.
+    assert_eq!([valid(7, 30), valid(7, 31), valid(7, -59), valid(7, -60)], ["true", "false", "true", "false"]);
+    assert_eq!([valid(8, -61), valid(8, -60), valid(8, 5)], ["true", "false", "false"]);
+    w.events();
+    w.eval("r:GetDecorById(8, 0):Place()");
+    assert!(w.requests().is_empty() && w.events()[0].starts_with("GenericError[Int(103)"));
+}
+
+struct Files(&'static str);
+
+impl UiFiles for Files {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        path.eq_ignore_ascii_case("UI/Test/Test.xml").then(|| self.0.as_bytes().to_vec())
+    }
+    fn list(&self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+const FORMS: &str = r#"<Forms>
+  <Form Class="Window" Name="Main" LAnchorPoint="0" TAnchorPoint="0" RAnchorPoint="1" BAnchorPoint="1">
+    <Control Class="ActionConfirmButton" Name="Confirm" ButtonType="PushButton" LAnchorOffset="10" TAnchorOffset="10"
+             RAnchorOffset="50" BAnchorOffset="50">
+      <Event Name="HousingColorShifted" Function="OnShifted"/>
+    </Control>
+    <Control Class="ActionBarButton" Name="Slot" ContentType="SBar" ContentId="85" LAnchorOffset="110" TAnchorOffset="10"
+             RAnchorOffset="150" BAnchorOffset="50"/>
+  </Form>
+</Forms>"#;
+
+/// The forms on the screen, with the confirm button as `F` and how often it was told in `T`.
+fn with_forms(w: &mut World) -> Rc<RefCell<WindowTree>> {
+    let tree = Rc::new(RefCell::new(WindowTree::new(&["DefaultStratum"])));
+    let res = Rc::new(RefCell::new(UiResources::empty()));
+    w.rt.attach_ui(tree.clone(), res.clone(), Rc::new(Files(FORMS)));
+    let script = br#"
+        T = 0
+        X = { OnShifted = function() T = T + 1 end }
+        W = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "Main", nil, X)
+        F = W:FindChild("Confirm")
+    "#;
+    w.rt.exec("Test", "t.lua", script).unwrap();
+    tree.borrow_mut().set_screen_size(800.0, 600.0);
+    tree.borrow_mut().layout(&res.borrow());
+    tree
+}
+
+fn click(w: &World, tree: &RefCell<WindowTree>, x: f32) -> Vec<ClientRequest> {
+    w.events();
+    tree.borrow_mut().mouse_move(x, 20.0);
+    tree.borrow_mut().mouse_button(MouseButton::Left, true);
+    tree.borrow_mut().mouse_button(MouseButton::Left, false);
+    w.rt.dispatch_ui_events();
+    w.requests()
+}
+
+#[test]
+fn a_command_on_a_floating_bar_is_pressed() {
+    let mut w = World::home();
+    let tree = with_forms(&mut w);
+    let bar = ActionBarShortcutDynamic { bar_index: 7, unit_id: 0, object_ids: vec![30, 32], shortcut_types: vec![3, 3] };
+    w.units.apply(&AnyMessage::ActionBarShortcutDynamic(bar));
+    click(&w, &tree, 120.0);
+    assert_eq!(w.events(), ["HousingButtonCrate[]"]);
+    // A shortcut of another type with the same number is no command.
+    let bar = ActionBarShortcutDynamic { bar_index: 7, unit_id: 0, object_ids: vec![30, 32], shortcut_types: vec![6, 6] };
+    w.units.apply(&AnyMessage::ActionBarShortcutDynamic(bar));
+    click(&w, &tree, 120.0);
+    assert!(w.events().is_empty());
+}
+
+#[test]
+fn a_dye_is_paid_for_on_a_confirm_button() {
+    let mut w = World::home();
+    w.units.apply(&decor_records(vec![decor(7, 4, 10, 2.0)]));
+    let tree = with_forms(&mut w);
+    // The decor being edited, in its new colour, for tokens.
+    w.eval("local d = r:GetDecorById(7, 0); d:Select(); d:SetColor(9); F:SetActionData(38, d, true)");
+    let sent = click(&w, &tree, 20.0);
+    let [ClientRequest::UpdateHousingDecor(m)] = sent.as_slice() else { panic!("{sent:?}") };
+    assert_eq!((m.mode, m.entries[0].decor_id, m.entries[0].color, m.flags.clone()), (1, 7, 9, vec![true]));
+    assert_eq!(w.eval("return T, select('#', r:GetSelectedDecor())"), "1,0");
+    // A preview is bought in its colour and goes.
+    w.eval("local p = H.PreviewVendorDecorAtLocation(10, 1, 2, 3, 0, 0, 0, 1); p:SetColor(9); F:SetActionData(39, false, p, false)");
+    let sent = click(&w, &tree, 20.0);
+    let [ClientRequest::UpdateHousingDecor(m)] = sent.as_slice() else { panic!("{sent:?}") };
+    assert_eq!((m.mode, m.entries[0].decor_type, m.entries[0].color, m.flags.clone()), (0, 4, 9, vec![false]));
+    assert_eq!(w.eval("return T, r:GetNumPlacedDecorExterior()"), "2,1");
+    // One into the crate.
+    w.eval("F:SetActionData(39, true, 10, 9, true)");
+    let sent = click(&w, &tree, 20.0);
+    let [ClientRequest::UpdateHousingDecor(m)] = sent.as_slice() else { panic!("{sent:?}") };
+    assert_eq!((m.mode, m.entries[0].decor_type, m.entries[0].info_id, m.entries[0].color, m.flags.clone()), (0, 0, 10, 9, vec![true]));
 }
 
 #[test]
@@ -466,6 +643,11 @@ fn previews_are_placed_where_they_are_put() {
     w.eval("p:Place()");
     let ClientRequest::UpdateHousingDecor(m) = w.requests().remove(0) else { panic!() };
     assert_eq!((m.mode, m.entries[0].decor_id, m.entries[0].decor_type, m.entries[0].scale), (1, 6, 6, 1.5));
+    // It is the decor once the server has placed it.
+    w.units.apply(&decor_records(vec![decor(6, 6, 12, 2.0)]));
+    assert_eq!(w.eval("return p:IsPreview(), r:GetNumCratedDecor(), #r:GetPlacedDecorList()"), "false,0,1");
+    // Selecting any decor drops the preview there is.
+    assert_eq!(w.eval("local q = H.PreviewVendorDecor(10); p:Select(); return q:GetName(), r:GetSelectedDecor() == p"), ",true");
     // No preview of a decor that hangs on a hook, nor of one that is not in the crate.
     assert_eq!(w.eval("return H.PreviewVendorDecor(14):GetHandle(), H.PreviewCrateDecor(66, 0):GetHandle()"), "0,0");
 }
@@ -483,8 +665,8 @@ fn the_mouse_picks_and_moves_decor() {
     w.units.decor_clicked(handle);
     w.units.decor_drag(true);
     w.units.decor_drag(false);
-    w.units.cancel_decor_edit();
-    w.units.cancel_decor_edit();
+    assert!(w.units.cancel_decor_edit());
+    assert!(!w.units.cancel_decor_edit());
     let of = |name: &str| format!("HousingFreePlaceDecor{name}[Decor({handle})]");
     assert_eq!(w.events(), ["HousingFreePlaceDecorQuery[]".to_string(), of("Selected"), of("MoveBegin"), of("MoveEnd"), of("Cancelled")]);
     w.eval("r:SetCustomizationMode(1); r:SetCustomizationMode(5)");
@@ -497,7 +679,7 @@ fn the_mouse_picks_and_moves_decor() {
 fn the_crate_is_filled_emptied_and_donated() {
     let w = World::home();
     w.units.apply(&decor_records(vec![decor(5, 0, 10, 0.0), decor(6, 0, 11, 0.0)]));
-    w.eval("H.PurchaseDecorIntoCrate(10, 9); H.PurchaseDecorIntoCrate(14); H.CrateAllDecor(); r:DestroyDecorFromCrate(5, 0); r:DestroyDecorFromCrate(55, 0)");
+    w.eval("H.PurchaseDecorIntoCrate(10, 9); H.CrateAllDecor(); r:DestroyDecorFromCrate(5, 0); r:DestroyDecorFromCrate(55, 0)");
     let r = w.requests();
     assert_eq!(r.len(), 3, "{r:?}");
     let ClientRequest::UpdateHousingDecor(m) = &r[0] else { panic!() };
@@ -505,15 +687,24 @@ fn the_crate_is_filled_emptied_and_donated() {
     assert_eq!(r[1], ClientRequest::CrateAllDecor(CrateAllDecor { residence: ident(HOME) }));
     let ClientRequest::UpdateHousingDecor(m) = &r[2] else { panic!() };
     assert_eq!((m.mode, m.entries[0].decor_id, m.entries[0].info_id), (2, 5, 10));
-    // Only to a community, and not what cannot be given.
-    assert_eq!(w.eval("return r:CanDonateDecorToCommunity(5, 0)"), "false");
+    // A decor that hangs on a hook is not for the crate.
+    w.events();
+    w.eval("H.PurchaseDecorIntoCrate(14)");
+    assert!(w.requests().is_empty() && w.events()[0].starts_with("GenericError[Int(103)"));
+    // Not what cannot be given; whether there is a community is not asked.
+    assert_eq!(w.eval("return r:CanDonateDecorToCommunity(5, 0), r:CanDonateDecorToCommunity(6, 0)"), "true,false");
     let guild = GuildInfo { guild_id: 70, guild_type: 7, ..Default::default() };
     w.units.apply(&AnyMessage::GuildSnapshot(GuildSnapshot { nameplate_index: u32::MAX, guilds: vec![guild], ..Default::default() }));
-    assert_eq!(w.eval("return r:CanDonateDecorToCommunity(5, 0), r:CanDonateDecorToCommunity(6, 0)"), "true,false");
     w.eval("r:DonateDecorToCommunityFromCrate(5, 0); r:DonateDecorToCommunityFromCrate(6, 0)");
     let r = w.requests();
     let [ClientRequest::DonateDecorToCommunity(m)] = r.as_slice() else { panic!("{r:?}") };
     assert_eq!((m.entries[0].decor_id, m.entries[0].info_id), (5, 10));
+    // Ten a second, counting the two above.
+    w.eval("for i = 1, 12 do r:DonateDecorToCommunityFromCrate(5, 0) end");
+    assert_eq!(w.requests().len(), 8);
+    w.units.set_clock(w.units.clock() + 1001);
+    w.eval("r:DonateDecorToCommunityFromCrate(5, 0)");
+    assert_eq!(w.requests().len(), 1);
     // The community's plots: 1-based in Lua.
     w.eval("H.RequestCommunityPlacement(2); H.RequestCommunityRemoveResidence()");
     assert_eq!(
@@ -567,14 +758,14 @@ fn remodels_are_listed_and_sent() {
         unknown_tail: 1,
     };
     assert_eq!(w.requests(), [ClientRequest::ModifyResidenceDecor(sent)]);
-    // The interior by the zone the player is in; a paper of another option counts as none.
+    // The interior by the zone the player is in; the paper that is there already and one of another option count as none.
     w.units.apply(&decor_records(vec![DecorEntry { hook_sector: ZONE, hook_index: 1, ..decor(40, 3, 30, 0.0) }]));
     assert_eq!(list(&format!("r:GetDecorDetailsBySector({ZONE})")) + &list("r:GetDecorDetailsBySector(1)"), "1:30 ");
-    w.eval("r:PurchaseInteriorWallpaper(30, 31, 30); r:RemoveInteriorWallpaper(1); r:RemoveInteriorWallpaper(2)");
+    w.eval("r:PurchaseInteriorWallpaper(30); r:PurchaseInteriorWallpaper(32, 31, 30); r:RemoveInteriorWallpaper(1); r:RemoveInteriorWallpaper(2)");
     let r = w.requests();
     let [ClientRequest::UpdateInteriorWallpaper(buy), ClientRequest::UpdateInteriorWallpaper(reset)] = r.as_slice() else { panic!("{r:?}") };
     assert_eq!(buy.replaces_existing, [1, 0, 0, 0, 0, 0]);
-    assert_eq!(buy.entries.clone().map(|e| (e.decor_id, e.hook_index, e.info_id)), [(40, 1, 30), (0, 2, 31), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)]);
+    assert_eq!(buy.entries.clone().map(|e| (e.decor_id, e.hook_index, e.info_id)), [(40, 1, 32), (0, 2, 31), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)]);
     assert_eq!((reset.entries[0].decor_id, reset.entries[0].info_id, reset.entries[0].hook_sector), (40, 5, ZONE));
     w.eval("r:PreviewResidenceBakedDecor(1, 2); r:PreviewResidenceSectorDecor(30)");
     assert_eq!(w.units.residences().list[0].preview_exterior, [1, 2, 0, 0, 0, 0, 0]);
@@ -588,14 +779,18 @@ fn residence_options_are_sent() {
         ClientRequest::SetResidenceOptions(SetResidenceOptions { residence: ident(HOME), flags, harvest_split, garden_split: 3 })
     };
     assert_eq!(w.requests(), [options(1, 5), options(0, 2), options(3, 2)]);
+    // Only the residence 0x010E names is renamed.
+    w.eval("r:RenameProperty('New Home')");
+    assert!(w.requests().is_empty());
+    w.units.apply(&AnyMessage::HousingIdentifiers(HousingIdentifiers { owned_residence_id: HOME, unknown_8: 0, flags: 0 }));
+    w.events();
     w.eval("r:SetResidencePrivacyLevel(2); H.RequestVendorList(); r:RenameProperty('New Home')");
     let r = w.requests();
     assert_eq!(r[0], ClientRequest::SetResidencePrivacy(SetResidencePrivacy { privacy_level: 2 }));
     assert_eq!(r[1], ClientRequest::RequestPlugCatalog(RequestPlugCatalog { residence: ident(HOME), kind: 0 }));
     assert_eq!(r[2], ClientRequest::RenameResidence(RenameResidence { residence: ident(HOME), name: "New Home".into() }));
     w.eval("r:RenameProperty('')");
-    assert!(w.requests().is_empty());
-    assert_eq!(w.events(), [r#"HousingResult[Str(""), Int(48)]"#]);
+    assert!(w.requests().is_empty() && w.events().is_empty());
     // The level from 0x010E's flags.
     for (flags, level) in [(0, "0"), (1, "3"), (3, "1"), (4, "2")] {
         w.units.apply(&AnyMessage::HousingIdentifiers(HousingIdentifiers { owned_residence_id: HOME, unknown_8: 0, flags }));

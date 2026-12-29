@@ -1803,7 +1803,8 @@ fn residence_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut
         let names = ["ID", "worldSocketId", "plotType", "housingPropertyInfoId", "housingPropertyPlotIndex"];
         if let Some([id, socket, kind, property, index]) = columns(&t, HOUSING_PLOT_INFO, names) {
             out.plots = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, kind))).collect();
-            let mains = (0..t.row_count).filter(|&r| t.u32(r, index) == 0);
+            // A residence's main plot (`FUN_1405a9f40`).
+            let mains = (0..t.row_count).filter(|&r| t.u32(r, index) == 0 && matches!(t.u32(r, kind), 42 | 52 | 54));
             main_sockets = mains.map(|r| (t.u32(r, property), t.u32(r, socket))).collect();
         }
     }

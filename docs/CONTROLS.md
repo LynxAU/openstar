@@ -74,9 +74,9 @@ The chain from a physical key to an input action follows the client and uses the
      The stock chat addon handles neither, so letting go is the control's. **PROVISIONAL**: the client's edit box was
      not read for what it does with the key itself.
      With no edit box focused, every shown escapable window closes, cancelling an open trade. Failing that, the
-     player's cast is cancelled (0x0801 with reason 6), else the target is cleared (0x0185), else the press opens
-     the Options screen. The modal state, the pending state at `world + 0x6ce8` and two other steps are not
-     modelled.
+     player's cast is cancelled (0x0801 with reason 6), else the target is cleared (0x0185), else the housing decor
+     being edited is given up, else the press opens the Options screen. The modal state, the pending state at
+     `world + 0x6ce8` and the `world + 0x6648` step are not modelled.
    - Targeting (10, 11, 13–23, 176, 177) follows the listener (§6.10.4, [targeting.rs](../crates/lua/src/targeting.rs)).
      The window client picks the unit under the cursor each frame, which `GameLib.GetMouseOverUnit` returns and
      `MouseOverUnitChanged` reports, and sets the context bits from it, the target and the player's motion. A left

@@ -3144,8 +3144,8 @@ fn add_ml_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })
     });
     // `FUN_140526610`, the `ActionConfirmButton`'s action (`crate::confirm`).
-    m.add_method("SetActionData", |lua, this, (kind, data, more): (f64, Value, Value)| {
-        crate::confirm::set_action_data(lua, this.0, kind as i64, data, more)
+    m.add_method("SetActionData", |lua, this, (kind, args): (f64, MultiValue)| {
+        crate::confirm::set_action_data(lua, this.0, kind as i64, args)
     });
     m.add_method("SetDoc", |lua, this, doc: Value| {
         let text = match &doc {

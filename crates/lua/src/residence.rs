@@ -16,19 +16,23 @@
 //!   (`FUN_1404ba470`) names the place outside the residences.
 //!
 //! The current residence (`FUN_1405b1510`, [`Units::current_residence`]) is the warplot, else the one the player stands
-//! in, else none with a community (type 5) listed, else the player's own.
+//! in, else none with a community (type 5) listed, else the player's own (`DAT_140c7dfd8`): the one whose owner is the
+//! character the world was entered with (`DAT_140c635f0 + 0x16a0`, [`Units::set_own_character`]).
 //!
 //! The methods of the two objects look their residence up at each call; what each gives without one is in its comment.
 //!
 //! **PROVISIONAL**:
-//! - The player's own residence is told by the player unit's character id, or by 0x010E's owned residence id, rather
-//!   than by `DAT_140c635f0 + 0x16a0`, which the records come before the unit here.
-//! - The socket the player stands in (`unit + 0x17ec`), by which the client tells whose rooms the player is in, is not
-//!   known: with a single residence listed, no community, the player is taken to be in that one.
+//! - The host gives the zone of the ground under the player for the player's zone (`unit + 0x17e8`), which inside a house
+//!   the client has another for. So a player inside is told by the height too ([`Units::is_inside`]), and the search
+//!   `FUN_1405b16c0` makes by the ground's zone when the player's has no residence is the same search here.
+//! - The socket the player stands on (`unit + 0x17ec`), by which `FUN_1405b1510` also finds the residence that has a plot
+//!   with it, has no writer that is read.
 //! - Without a scene nothing is loaded: the main house's step from built (4) to there (5, `FUN_1405a9980`) follows at
 //!   once, and a plug whose `housingBuildId` has no `HousingBuild.tbl` row is not left waiting.
 //! - The residences are taken to go with the world (0x00AD).
-//! - `HousingPanelControlOpen` ([`Units::refresh_housing_panel`]) also follows a change of the player's zone.
+//! - The plots' states that `HousingBuild.tbl`'s parts give while they are put up are not kept; a plot stays in the state
+//!   the wire gave it when its plug goes.
+//! - The panels ([`Units::refresh_housing_panel`]) also follow a change of the player's zone.
 
 use mlua::{IntoLua, Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{AnyMessage, DecorEntry, HousingIdentity, HousingPlotRecord, HousingResidenceRecord};
@@ -36,6 +40,7 @@ use openstar_wire::{AnyMessage, DecorEntry, HousingIdentity, HousingPlotRecord, 
 use crate::decor::{Decor, Transform};
 use crate::housing::{decor_entry, int_arg, plug_item, wallpaper_entry, PlugItemRow};
 use crate::item::LuaItem;
+use crate::reward_rotation::SendLimit;
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 
@@ -65,13 +70,20 @@ const ERROR_DECOR_OWNED: u32 = 0x7a;
 const ERROR_COMMUNITY_DECOR: u32 = 0xae;
 /// `CodeEnumUserText.HousingResidenceName`.
 const RESIDENCE_NAME_TEXT: i64 = 6;
-/// `HousingLib.HousingResult_InvalidResidenceName` and `MustHaveResidenceName`.
-const RESULT_INVALID_NAME: i64 = 47;
-const RESULT_MUST_HAVE_NAME: i64 = 48;
 /// `HousingWallpaperInfo.tbl` row that stands for no wallpaper.
 pub(crate) const NO_WALLPAPER: u32 = 5;
 /// The `flags` bit a `HousingWallpaperInfo` row needs for each interior option 1..6 (`FUN_1406aca10`).
 pub(crate) const INTERIOR_OPTION_FLAGS: [u32; 6] = [0x1, 0x4, 0x8, 0x10, 0x20, 0x80];
+/// The `GuildPermission.tbl` bit a community member needs for the housing commands (`0x40000000`, `FUN_140780350`).
+const DECORATE_PERMISSION: u32 = 30;
+/// What `FUN_1404b9b80` lets through to a community's crate: 10 in 1000 ms.
+const COMMUNITY_CRATE_SENDS: u32 = 10;
+const COMMUNITY_CRATE_WINDOW_MS: u32 = 1000;
+/// `ResidenceCustomizationMode`: 1 as a residence is made, `Simple` once its panels are open.
+const CUSTOMIZATION_NONE: u32 = 1;
+const CUSTOMIZATION_SIMPLE: u32 = 4;
+/// `World.tbl` type of a warplot battle.
+const WARPLOT_BATTLE_WORLD_TYPE: u32 = 8;
 /// `GuildPermission.tbl` bit that lets a community member delete decor (`0x10000000`, `FUN_1406a94a0`).
 const DELETE_DECOR_PERMISSION: u32 = 28;
 /// `HousingPlugFacing.Default`.
@@ -91,7 +103,7 @@ const SYSTEM_CHANNEL: u32 = 2;
 
 /// The local building state of a plot (`plot + 0xb8`).
 mod plot_state {
-    pub const EMPTY: u32 = 0;
+    /// A plot without a plug starts in state 0. A plug is put there in state 2, which its building state changes at once.
     pub const FINISHED: u32 = 1;
     pub const BUILDING: u32 = 3;
     /// The main house is built and its model loads.
@@ -135,9 +147,6 @@ impl Plot {
         self.upkeep_days = r.upkeep_days;
         self.build_days = r.build_days;
         self.at = now;
-        if self.plug == 0 {
-            self.state = plot_state::EMPTY;
-        }
     }
 
     /// `FUN_1406a5860`: `state & 0xfffffffa` is not 0, or it is 4.
@@ -196,7 +205,8 @@ pub struct Residence {
     pub garden_split: u32,
     /// `+0x70`: a bit per `HousingWallpaperInfo.unlockIndex` that is unlocked (`FUN_1406ad9f0`).
     pub unlocked: [u8; 64],
-    /// `+0xc0`: `HousingLib.ResidenceCustomizationMode`. **PROVISIONAL**: `Simple` (4) until the addon sets it.
+    /// `+0xc0`: `HousingLib.ResidenceCustomizationMode`, 1 as it is made (`FUN_1405a9f40`), `Simple` (4) once its panels
+    /// open.
     pub customization: u32,
     pub plots: Vec<Plot>,
     /// The placed decor, previews included.
@@ -204,7 +214,7 @@ pub struct Residence {
     pub crate_items: Vec<CratedDecor>,
     /// `+0x1f4`: more decor messages are to come.
     pub pending: u32,
-    /// `+0x1f0` as 0x0533 sets it; the player's own needs none.
+    /// `+0x1f0`: the player may edit it at 1 or more. The player's own is made with 2, 0x0533 sets it.
     pub privilege: u32,
     /// The remodel and the wallpapers being tried on (`FUN_1405aa640` / `FUN_1405aa950`), for whatever draws them.
     pub preview_exterior: [u32; 7],
@@ -228,7 +238,7 @@ impl Residence {
             harvest_split: 0,
             garden_split: 0,
             unlocked: [0; 64],
-            customization: 4,
+            customization: CUSTOMIZATION_NONE,
             plots: Vec::new(),
             decor: Vec::new(),
             crate_items: Vec::new(),
@@ -331,8 +341,14 @@ pub struct Residences {
     pub neighborhood_name: String,
     /// The names of 0x0506's neighborhoods (`DAT_140c659f0 + 0x110`).
     pub neighborhoods: Vec<String>,
-    /// The socket of the main plot the panels were last refreshed for (`world + 0x74f8`).
+    /// The zone of the property whose panels the player has (`world + 0x74f4`), and the socket of its main plot
+    /// (`world + 0x74f8`).
+    panel_zone: u32,
     panel_socket: u32,
+    /// Whether the player was inside a house the last frame.
+    panel_inside: bool,
+    /// The limit on what goes to a community's crate (`FUN_1404b9b80`), once used.
+    community_crate_limit: Option<SendLimit>,
     last_slot: u32,
     last_handle: u32,
 }
@@ -388,7 +404,8 @@ impl Residences {
     }
 }
 
-/// What a plot's plug and its building state show and fire (`FUN_1405a9a00`), with whether it is `built`.
+/// What a plot's plug and its building state show and fire (`FUN_1405a9a00`), with whether it is `built`. A plug that is
+/// new to a finished plot ends the old one first (`FUN_1405a9920`).
 fn present(index: usize, plot: &mut Plot, built: bool, events: &mut Vec<(&'static str, EventArg)>) {
     let number = EventArg::Int(index as i64 + 1);
     if !built {
@@ -416,15 +433,28 @@ impl Units {
         let mut s = self.residences.borrow_mut();
         s.list.clear();
         s.selected = 0;
+        s.panel_zone = 0;
         s.panel_socket = 0;
+        s.panel_inside = false;
         s.neighborhoods.clear();
         s.neighborhood_name.clear();
     }
 
-    /// Whether `r` is the player's own (`DAT_140c7dfd8`).
+    /// The character the world is entered with (`DAT_140c635f0 + 0x1680` / `+0x16a0`): its realm and id.
+    pub fn set_own_character(&self, realm: u16, id: u64) {
+        self.own_character.set((realm, id));
+    }
+
+    /// The id of the player's character, else the player unit's when the host gave none.
+    pub(crate) fn own_character_id(&self) -> Option<u64> {
+        Some(self.own_character.get().1).filter(|&id| id != 0).or_else(|| self.player_character().map(|(_, id)| id))
+    }
+
+    /// Whether `r` is the player's own (`DAT_140c7dfd8`, `FUN_1405b0f50`): its owner is the player's character, on the
+    /// same realm.
     pub(crate) fn is_own_residence(&self, r: &Residence) -> bool {
-        let owned = self.housing_basics.get().owned_residence_id;
-        (r.owner != 0 && self.player_character().is_some_and(|(_, id)| id == r.owner)) || (owned != 0 && owned == r.id.1)
+        let realm = self.own_character.get().0;
+        r.owner != 0 && (realm == 0 || r.id.0 == 0 || realm == r.id.0) && self.own_character_id() == Some(r.owner)
     }
 
     /// Whether `r` is the warplot (`DAT_140c7dfe0`): it belongs to the player's first warparty (guild type 3).
@@ -439,9 +469,27 @@ impl Units {
         r.kind == KIND_COMMUNITY && guilds.list().iter().find(|g| g.kind == 7).is_some_and(|g| g.id == r.guild)
     }
 
-    /// Whether the player may edit `r` (`FUN_1404b59b0`): the warplot, a community, or `+0x1f0` at least 1.
+    /// Whether 0x053C is sent for `r` (`FUN_1404b59b0`): the warplot, a community, or `+0x1f0` at least 1.
     pub(crate) fn may_edit(&self, r: &Residence) -> bool {
-        r.kind == KIND_COMMUNITY || r.privilege as i32 >= 1 || self.is_own_residence(r) || self.is_warplot(r)
+        r.kind == KIND_COMMUNITY || r.privilege as i32 >= 1 || self.is_warplot(r)
+    }
+
+    /// Whether the housing commands can be pressed in `r`: on a community with the rank's permission, else in the warplot or
+    /// with `+0x1f0` at least 1, and but for the edit mode (`FUN_140780500`) while the main house is not being built
+    /// (`FUN_140780350`).
+    pub(crate) fn may_decorate(&self, r: &Residence, edit_mode: bool) -> bool {
+        if r.kind == KIND_COMMUNITY {
+            let guilds = self.guilds();
+            return guilds.list().iter().find(|g| g.id == r.guild).is_some_and(|g| g.my_rank_has(DECORATE_PERMISSION));
+        }
+        (edit_mode || !r.main_plot_busy()) && (r.privilege as i32 >= 1 || self.is_warplot(r))
+    }
+
+    /// Whether what goes to a community's crate is held back (`FUN_1404b9b80`), counting it.
+    pub(crate) fn community_crate_limited(&self) -> bool {
+        let now = self.clock();
+        let new = || SendLimit::with(now, COMMUNITY_CRATE_WINDOW_MS, COMMUNITY_CRATE_SENDS, COMMUNITY_CRATE_WINDOW_MS);
+        !self.residences.borrow_mut().community_crate_limit.get_or_insert_with(new).allow(now)
     }
 
     pub(crate) fn has_warplot(&self) -> bool {
@@ -452,30 +500,27 @@ impl Units {
         self.residences.borrow().list.iter().find(|r| self.is_own_residence(r)).map(|r| r.id)
     }
 
+    /// `FUN_1405b16c0`: the residence whose property's zone is `zone`. A later record for the same zone takes its place
+    /// (the residence manager's map at `+0x38`).
+    fn residence_in_zone(&self, zone: u32) -> Option<ResidenceId> {
+        let properties = &self.housing_tables.properties;
+        let here = |r: &&Residence| properties.get(&r.property).is_some_and(|p| p.zone != 0 && p.zone == zone);
+        self.residences.borrow().list.iter().rev().find(here).map(|r| r.id)
+    }
+
     /// `FUN_1405b1510`: the residence `HousingLib` speaks of.
     pub fn current_residence(&self) -> Option<ResidenceId> {
-        let s = self.residences.borrow();
-        if let Some(r) = s.list.iter().find(|r| self.is_warplot(r)) {
+        if let Some(r) = self.residences.borrow().list.iter().find(|r| self.is_warplot(r)) {
             return Some(r.id);
         }
         if self.player().is_some() {
-            let zone = self.zone_state().current;
-            let properties = &self.housing_tables.properties;
-            let here = |r: &&Residence| properties.get(&r.property).is_some_and(|p| p.zone != 0 && p.zone == zone);
-            // A later record for the same zone takes its place (`+0x38`'s map).
-            if let Some(r) = s.list.iter().rev().find(here) {
-                return Some(r.id);
-            }
-            if let [r] = s.list.as_slice() {
-                if r.kind != KIND_COMMUNITY {
-                    return Some(r.id);
-                }
+            if let Some(id) = self.residence_in_zone(self.zone_state().current) {
+                return Some(id);
             }
         }
-        if s.list.iter().any(|r| r.kind == KIND_COMMUNITY) {
+        if self.residences.borrow().list.iter().any(|r| r.kind == KIND_COMMUNITY) {
             return None;
         }
-        drop(s);
         self.own_residence()
     }
 
@@ -485,10 +530,9 @@ impl Units {
         if !matches!(self.map_zones().world_type(self.current_world()), Some(2 | 5)) {
             return None;
         }
+        let here = self.residence_in_zone(zone);
         let s = self.residences.borrow();
-        let properties = &self.housing_tables.properties;
-        let here = s.list.iter().rev().find(|r| properties.get(&r.property).is_some_and(|p| p.zone != 0 && p.zone == zone));
-        let name = here.or_else(|| s.list.first().filter(|r| s.list.len() == 1 && r.kind != KIND_COMMUNITY));
+        let name = here.and_then(|id| s.get(id));
         Some(name.map_or_else(|| s.neighborhood_name.clone(), |r| r.name.clone())).filter(|n| !n.is_empty())
     }
 
@@ -498,15 +542,15 @@ impl Units {
         self.residences.borrow().get(id).map(f)
     }
 
-    /// Whether the player is inside the house of `r`: more than `GameFormula` 1099's `datafloat0` below the surface.
-    /// **PROVISIONAL**: the surface is taken to be where the property's arrival point (`worldLocation2Id`) is; without
-    /// that row the player is inside in any other zone than the property's.
+    /// Whether the player is inside the house of `r` (`FUN_14053adc0`): in any other zone than its property's.
+    /// **PROVISIONAL**: the zone the host gives is the ground's, so more than `GameFormula` 1099's `datafloat0` below the
+    /// property's arrival point (`worldLocation2Id`), taken for the surface, is inside too.
     fn is_inside(&self, r: &Residence) -> bool {
         let Some(p) = self.housing_tables.properties.get(&r.property) else { return false };
-        match self.path_data().world_locations.get(&p.location) {
-            Some(l) => self.player_position.get()[1] - l.position[1] <= self.inside_height(),
-            None => self.zone_state().current != p.zone,
-        }
+        let below = self.path_data().world_locations.get(&p.location).is_some_and(|l| {
+            self.player_position.get()[1] - l.position[1] <= self.inside_height()
+        });
+        below || self.zone_state().current != p.zone
     }
 
     /// How far below the surface the inside of a house starts.
@@ -514,32 +558,70 @@ impl Units {
         self.formulas().row(INSIDE_HEIGHT_FORMULA).map_or(INSIDE_HEIGHT_DEFAULT, |r| r.floats[0])
     }
 
-    /// `FUN_14053adc0` on a map that is no warplot battle: `HousingPanelControlOpen(idPropertyInfo, idZone,
-    /// bPlayerIsInside)` in a residence the player may edit, else `HousingPanelControlClose` and `WarPartyBattleClose`.
+    /// `FUN_14053adc0`: `HousingPanelControlOpen(idPropertyInfo, idZone, bPlayerIsInside)` where the player stands in the
+    /// current residence, whether it may be edited or not, after a `HousingPanelControlClose`; elsewhere that and
+    /// `WarPartyBattleClose`. A warplot battle opens the panels of property 0. Opening them puts a residence that is not
+    /// being customized in `Simple` mode, closing them takes it out.
     pub(crate) fn refresh_housing_panel(&self) {
         if self.player().is_none() {
             return;
         }
-        let open = self.with_current_residence(|r| self.may_edit(r).then(|| (r.property, self.is_inside(r)))).flatten();
-        if let Some((property, inside)) = open {
-            let zone = EventArg::Int(self.zone_state().current.into());
-            self.fire("HousingPanelControlOpen", vec![EventArg::Int(property.into()), zone, EventArg::Bool(inside)]);
-        } else {
+        let zone = self.zone_state().current;
+        let current = self.current_residence();
+        let customize = |from: Option<u32>, to: u32| {
+            if let Some(r) = current.and_then(|id| std::cell::RefMut::filter_map(self.residences.borrow_mut(), |s| s.get_mut(id)).ok()).as_mut() {
+                if from.is_none_or(|from| r.customization == from) {
+                    r.customization = to;
+                }
+            }
+        };
+        let open = |property: u32, inside: bool| {
+            let args = vec![EventArg::Int(property.into()), EventArg::Int(zone.into()), EventArg::Bool(inside)];
+            self.fire("HousingPanelControlOpen", args);
+        };
+        // Without `+0x74f4` the player's own panels are those of the residence the player stands in all the same.
+        let owned = self.residences.borrow().panel_zone;
+        let owned = owned != 0 && owned == zone && current.is_some();
+        if !owned && self.map_zones().world_type(self.current_world()) == Some(WARPLOT_BATTLE_WORLD_TYPE) {
+            customize(None, CUSTOMIZATION_SIMPLE);
+            return open(0, false);
+        }
+        let here = owned || (current.is_some() && self.residence_in_zone(zone) == current);
+        if !here {
+            customize(None, CUSTOMIZATION_NONE);
             self.fire("HousingPanelControlClose", vec![]);
-            self.fire("WarPartyBattleClose", vec![]);
+            return self.fire("WarPartyBattleClose", vec![]);
+        }
+        self.fire("HousingPanelControlClose", vec![]);
+        let inside = self.with_current_residence(|r| self.is_inside(r)) == Some(true);
+        // The player's own by the first property of the zone, another's by its own.
+        let properties = &self.housing_tables.properties;
+        let property = if owned {
+            properties.iter().filter(|(_, p)| p.zone == zone).map(|(&id, _)| id).min()
+        } else {
+            self.with_current_residence(|r| r.property)
+        };
+        if let Some(property) = property {
+            customize(Some(CUSTOMIZATION_NONE), CUSTOMIZATION_SIMPLE);
+            open(property, inside);
         }
     }
 
-    /// The player's zone changed.
-    pub(crate) fn housing_zone_changed(&self) {
-        if !self.residences.borrow().list.is_empty() {
+    /// Once a frame: the panels again when the player's zone changed, or when the player went into the house or came out.
+    pub(crate) fn housing_player_moved(&self, zone_changed: bool) {
+        if self.residences.borrow().list.is_empty() {
+            return;
+        }
+        let inside = self.with_current_residence(|r| self.is_inside(r)) == Some(true);
+        let crossed = std::mem::replace(&mut self.residences.borrow_mut().panel_inside, inside) != inside;
+        if zone_changed || crossed {
             self.refresh_housing_panel();
         }
     }
 
-    /// `FUN_1404b54e0`: on a map with residences, `HousingNamePropertyOpen` for the player's own residence and for the
-    /// warplot when it has no name yet, then the panels. **PROVISIONAL**: run when the world is entered; its caller is
-    /// not traced.
+    /// `FUN_1404b54e0`, run as the world is loaded, right after 0x00F2 (`FUN_1403e8000`): on a map with residences,
+    /// `HousingNamePropertyOpen` for the player's own residence and for the warplot when it has no name yet, then the
+    /// panels.
     pub(crate) fn housing_world_entered(&self) {
         let kind = self.map_zones().world_type(self.current_world());
         if !kind.is_some_and(|k| k <= 8 && RESIDENCE_WORLD_TYPES >> k & 1 != 0) {
@@ -678,8 +760,15 @@ impl Units {
                 s.get(id).map_or((false, false), |r| (self.is_own_residence(r), self.is_warplot(r)))
             };
             if own || warplot {
-                let socket = property.main_socket;
-                if std::mem::replace(&mut self.residences.borrow_mut().panel_socket, socket) != socket {
+                let changed = {
+                    let mut s = self.residences.borrow_mut();
+                    if let Some(r) = s.get_mut(id).filter(|_| own) {
+                        r.privilege = 2;
+                    }
+                    s.panel_zone = property.zone;
+                    std::mem::replace(&mut s.panel_socket, property.main_socket) != property.main_socket
+                };
+                if changed {
                     self.refresh_housing_panel();
                 }
             }
@@ -755,8 +844,12 @@ impl Units {
                     continue;
                 }
                 // FUN_1405ab8c0.
-                let old = s.get(id).and_then(|r| r.placed().find(|d| d.id == e.decor_id)).map(|d| d.handle);
+                // A preview out of the crate becomes the decor; what was being edited is let go.
+                let old = s.get(id).and_then(|r| r.decor.iter().find(|d| d.id == e.decor_id)).map(|d| d.handle);
                 let handle = old.unwrap_or_else(|| s.new_handle(slot));
+                if s.selected == handle {
+                    s.selected = 0;
+                }
                 let decor = Decor::from_entry(e, kind, handle);
                 if let Some(r) = s.get_mut(id) {
                     r.crate_items.retain(|d| d.id != e.decor_id);
@@ -778,18 +871,38 @@ impl Units {
         }
     }
 
-    /// `FUN_1405b1800`: 1 and 2 give the player the right to edit, which opens the panels; any other closes them when it
-    /// is the current residence. 0x0519's removal of a neighbor sets 3 for the neighbor's.
+    /// `FUN_1405b1800`: 1 and 2 give the player the right to edit; any other closes the panels when it is the current
+    /// residence. Then the panels are looked at again. 0x0519's removal of a neighbor sets 3 for the neighbor's.
     pub(crate) fn residence_privilege(&self, id: ResidenceId, privilege: u32) {
-        let found = self.residences.borrow_mut().get_mut(id).map(|r| r.privilege = privilege).is_some();
-        if id.1 == 0 || !found {
+        if id.1 == 0 {
             return;
         }
+        let property = self.residences.borrow_mut().get_mut(id).map(|r| {
+            r.privilege = privilege;
+            r.property
+        });
+        let Some(property) = property else { return };
+        let mut changed = false;
         if privilege.wrapping_sub(1) <= 1 {
+            if let Some(p) = self.housing_tables.properties.get(&property) {
+                let mut s = self.residences.borrow_mut();
+                s.panel_zone = p.zone;
+                changed = std::mem::replace(&mut s.panel_socket, p.main_socket) != p.main_socket;
+            }
+            if changed {
+                self.refresh_housing_panel();
+            }
             self.fire("HousingOwnershipRecieved", vec![]);
         } else if self.current_residence() == Some(id) {
             self.fire("HousingPanelControlClose", vec![]);
-            self.residences.borrow_mut().panel_socket = 0;
+            {
+                let mut s = self.residences.borrow_mut();
+                s.panel_zone = 0;
+                changed = std::mem::take(&mut s.panel_socket) != 0;
+            }
+            if changed {
+                self.refresh_housing_panel();
+            }
         }
         let community = self.residences.borrow().list.iter().find(|r| r.kind == KIND_COMMUNITY).map(|r| r.id);
         if community.is_none_or(|c| c == id) {
@@ -923,20 +1036,26 @@ impl Units {
         self.push_request(ClientRequest::UpdateHousingPlug(m));
     }
 
-    /// `FUN_1404b7540`: 0x0510 op 2 for a plot that is not being built and whose plug no other needs.
+    /// `FUN_1404b7540`: 0x0510 op 2 for a plot whose plug no other needs, else `HousingTheseResourcesRequired`. Whether it
+    /// is being built is not asked.
     fn remove_plug(&self, index: usize) {
         let target = self.with_current_residence(|r| {
-            let plot = r.plots.get(index)?;
-            (!plot.is_building() && self.resources_hold(r, index, 0)).then(|| (r.wire_id(), plot.info))
+            let info = r.plots.get(index)?.info;
+            Some(self.resources_hold(r, index, 0).then(|| (r.wire_id(), info)))
         });
-        if let Some((residence, info)) = target.flatten() {
-            self.send_plug(residence, info, (0, 0), PLUG_REMOVE, 0);
+        match target {
+            Some(Some(Some((residence, info)))) => self.send_plug(residence, info, (0, 0), PLUG_REMOVE, 0),
+            Some(None) => {}
+            None | Some(Some(None)) => self.fire("HousingTheseResourcesRequired", vec![]),
         }
     }
 
-    /// `FUN_1404b7620`: 0x0510 op 4 with the costs of the plug that is there.
+    /// `FUN_1404b7620`: 0x0510 op 4 with the costs of the plug that is there, unless it works and needs no repair.
     fn repair_plug(&self, index: usize) {
-        let target = self.with_current_residence(|r| r.plots.get(index).map(|p| (r.wire_id(), p.info, p.plug)));
+        let target = self.with_current_residence(|r| {
+            let p = r.plots.get(index).filter(|p| !is_active(self, p) || needs_repair(self, p))?;
+            Some((r.wire_id(), p.info, p.plug))
+        });
         if let Some((residence, info, plug)) = target.flatten() {
             self.send_plug(residence, info, (0, 0), PLUG_REPAIR, plug);
         }
@@ -1000,19 +1119,22 @@ impl Units {
     }
 
     /// `FUN_1404b79d0` / `FUN_1404b7bc0`: 0x050D with the wallpaper of each interior option (0 for no change) in the zone
-    /// the player stands in.
+    /// the player stands in. An option that has it already is left out, and nothing is sent when that leaves none.
     fn send_wallpapers(&self, ids: [u32; 6]) {
-        if ids == [0; 6] {
-            return;
-        }
         let sector = self.zone_state().current;
         let message = self.with_current_residence(|r| {
             if r.main_plot_busy() {
                 return None;
             }
             let mut m = openstar_wire::UpdateInteriorWallpaper::default();
+            let mut changed = false;
             for (i, &id) in ids.iter().enumerate().filter(|(_, id)| **id != 0) {
-                let old = r.wallpaper_at(sector, i as u32 + 1).map(|d| d.id);
+                let old = r.wallpaper_at(sector, i as u32 + 1);
+                if old.is_some_and(|d| d.info == id) {
+                    continue;
+                }
+                changed = true;
+                let old = old.map(|d| d.id).filter(|&id| id != 0);
                 m.replaces_existing[i] = old.is_some().into();
                 m.entries[i] = DecorEntry {
                     residence: r.wire_id(),
@@ -1024,7 +1146,7 @@ impl Units {
                     ..Default::default()
                 };
             }
-            Some(m)
+            changed.then_some(m)
         });
         if let Some(m) = message.flatten() {
             self.push_request(ClientRequest::UpdateInteriorWallpaper(Box::new(m)));
@@ -1040,13 +1162,12 @@ impl Units {
         .flatten()
     }
 
-    /// Whether the crated decor may go to the player's community (`FUN_1404b9ae0`): not with `HousingDecorInfo.flags` 8,
-    /// from the player's own crate, and with a community. **PROVISIONAL**: read from what `FUN_1404b9ca0` refuses.
+    /// Whether the crated decor may go to a community (`FUN_1404b9ae0`): one of the current residence's crate without
+    /// `HousingDecorInfo.flags` 8, unless the main house is being built. Whose residence it is, and whether there is a
+    /// community, is left to the addon and the server.
     fn may_donate(&self, id: u64) -> bool {
-        let community = self.guilds().list().iter().any(|g| g.kind == 7);
-        let own = self.with_current_residence(|r| self.is_own_residence(r)) == Some(true);
         let free = |info: u32| self.decor_row(info).is_some_and(|row| row.flags & 8 == 0);
-        community && own && self.crated_entry(id).is_some_and(|(_, info)| free(info))
+        self.crated_entry(id).is_some_and(|(_, info)| free(info))
     }
 }
 
@@ -1161,10 +1282,7 @@ fn sector_details(lua: &Lua, this: &LuaResidence, zone: u32) -> mlua::Result<Val
 
 /// `GetDecorCrateList(strFilter)` (`FUN_1406aac10` -> `FUN_1406ab000`): the current residence's crate, one decor entry
 /// per kind of decor with its `tDecorItems` (`{ nDecorId, nDecorIdHi, idColorShift }`) and how many there are
-/// (`nCount`); hook types 0xc, 0x16 and 0x36, or 0x35 alone with a warplot.
-///
-/// **PROVISIONAL**: `FUN_1406ab000` is not read; the fields are the ones the stock `HousingDecorate` uses, the entries
-/// are in table order within a hook type, and the crate is this residence's rather than the current one's.
+/// (`nCount`), and no currency; hook types 0xc, 0x16 and 0x36, or 0x35 alone with a warplot, each by ascending id.
 fn crate_list(lua: &Lua, this: &LuaResidence, filter: &str) -> mlua::Result<Value> {
     let list = lua.create_table()?;
     let (Some(u), Some(items)) = (units(lua), with(lua, this, |_, r| r.crate_items.clone())) else {
@@ -1188,6 +1306,9 @@ fn crate_list(lua: &Lua, this: &LuaResidence, filter: &str) -> mlua::Result<Valu
                 t.set("nDecorIdHi", high)?;
                 t.set("idColorShift", d.color)?;
                 ids.push(t)?;
+            }
+            for key in ["eCurrencyType", "eGroupCurrencyType"] {
+                e.raw_remove(key)?;
             }
             e.set("nCount", held.len())?;
             e.set("tDecorItems", ids)?;
@@ -1215,30 +1336,18 @@ fn placed_list(lua: &Lua, this: &LuaResidence, filter: &str) -> mlua::Result<Tab
     Ok(list)
 }
 
-/// `RenameProperty(strName)` (`FUN_1406a9670` -> `FUN_1404b6d00`): 0x0529 for the player's own residence. An empty name
-/// fires `HousingResult("", MustHaveResidenceName)`, a bad one `InvalidResidenceName`. **PROVISIONAL**: which of the two
-/// is which, and the word filter's part in it, are not read.
-fn rename(lua: &Lua, this: &LuaResidence, name: String) {
-    let (Some(u), Some((own, residence))) = (units(lua), with(lua, this, |u, r| (u.is_own_residence(r), r.wire_id())))
-    else {
-        return;
-    };
-    if !own {
-        return;
-    }
-    let result = if name.is_empty() {
-        Some(RESULT_MUST_HAVE_NAME)
-    } else {
-        (!crate::user_text::is_valid_text(lua, &name, RESIDENCE_NAME_TEXT)).then_some(RESULT_INVALID_NAME)
-    };
-    match result {
-        Some(r) => u.fire("HousingResult", vec![EventArg::Str(String::new()), EventArg::Int(r)]),
-        None => {
-            u.push_request(ClientRequest::RenameResidence(openstar_wire::RenameResidence {
-                residence,
-                name: name.as_str().into(),
-            }));
-        }
+/// `RenameProperty(strName)` (`FUN_1406a9670` -> `FUN_1404b6d00`): 0x0529 for the residence 0x010E named the player's own,
+/// when it is listed, whichever residence the object is. A name that is no `HousingResidenceName` or that the word filter
+/// has something against, or no player unit, and nothing happens: `HousingResult` 47 and 48 are the server's.
+fn rename(lua: &Lua, name: String) {
+    let Some(u) = units(lua) else { return };
+    let owned = u.housing_basics.get().owned_residence_id;
+    let residence = u.residences().list.iter().find(|r| owned != 0 && r.id.1 == owned).map(|r| r.wire_id());
+    let Some(residence) = residence else { return };
+    let good = crate::user_text::is_valid_text(lua, &name, RESIDENCE_NAME_TEXT)
+        && !u.word_filter_hits(crate::word_filter::STANDARD, &name);
+    if good && u.player().and_then(|p| u.get(p)).is_some_and(|p| p.kind == crate::housing::PLAYER_UNIT_KIND) {
+        u.push_request(ClientRequest::RenameResidence(openstar_wire::RenameResidence { residence, name: name.as_str().into() }));
     }
 }
 
@@ -1253,7 +1362,8 @@ impl UserData for LuaResidence {
             Ok(of(&a).is_some() && of(&a) == of(&b))
         });
         m.add_method("GetPropertyName", |lua, this, ()| Ok(with(lua, this, |_, r| r.name.clone())));
-        // FUN_1405b04e0 finds the owner's name. **PROVISIONAL**: not read; the player's own or a neighbor's, else "".
+        // FUN_1405b04e0: the owner's name from the character name lookup (`FUN_1403f82f0`), "" until it has it.
+        // **PROVISIONAL**: that lookup is not built, so only the player's own and a neighbor's are known.
         m.add_method("GetPropertyOwnerName", |lua, this, ()| {
             Ok(with(lua, this, |u, r| {
                 let known = u.housing_neighbors.borrow().list.iter().find(|n| n.character.1 == r.owner).map(|n| n.name.clone());
@@ -1261,8 +1371,8 @@ impl UserData for LuaResidence {
                 me.or(known).unwrap_or_default()
             }))
         });
-        m.add_method("RenameProperty", |lua, this, name: Value| {
-            rename(lua, this, string_arg(lua, name));
+        m.add_method("RenameProperty", |lua, _, name: Value| {
+            rename(lua, string_arg(lua, name));
             Ok(())
         });
         m.add_method("GetPlotCount", |lua, this, ()| Ok(with(lua, this, |_, r| r.plots.len()).unwrap_or(0)));
@@ -1398,8 +1508,8 @@ impl UserData for LuaResidence {
             }));
             Ok(())
         });
-        // FUN_1406acc30 -> FUN_1404b7bc0: the option's default in place of its wallpaper. **PROVISIONAL**: nothing is
-        // sent for an option that has none.
+        // FUN_1406acc30 -> FUN_1404b7bc0: the option's default in place of its wallpaper. Nothing is sent for
+        // an option that has none or the default already.
         m.add_method("RemoveInteriorWallpaper", |lua, _, option: Value| {
             let option = int_arg(&option) as u32;
             let Some(u) = units(lua) else { return Ok(()) };
@@ -1422,10 +1532,13 @@ impl UserData for LuaResidence {
         m.add_method("CanDonateDecorToCommunity", |lua, _, (low, high): (Value, Value)| {
             Ok(units(lua).is_some_and(|u| u.may_donate(decor_id(&low, &high))))
         });
-        // FUN_1406acea0 -> FUN_1404b9ca0: 0x04F5. **PROVISIONAL**: its limit of 10 a second is not kept.
+        // FUN_1406acea0 -> FUN_1404b9ca0: 0x04F5, of which 10 go in a second.
         m.add_method("DonateDecorToCommunityFromCrate", |lua, _, (low, high): (Value, Value)| {
             let Some(u) = units(lua) else { return Ok(()) };
             let id = decor_id(&low, &high);
+            if u.community_crate_limited() {
+                return Ok(());
+            }
             if let Some((entry, _)) = u.crated_entry(id).filter(|_| u.may_donate(id)) {
                 u.push_request(ClientRequest::DonateDecorToCommunity(openstar_wire::DonateDecorToCommunity {
                     entries: vec![entry],
@@ -1493,8 +1606,10 @@ impl UserData for LuaResidence {
 /// `GetRepairCosts` (`FUN_1406a64b0`): an entry per contribution of the plug, an item's with a list of the items that
 /// count towards it. nil when a contribution has no row.
 ///
-/// **PROVISIONAL**: the names of five numbers of an entry and one of an item's are not read. `eType` and `nRequiredCost`
-/// are the ones the stock addon reads; the cost is taken as what is still missing.
+/// **PROVISIONAL**: which value goes with which name. The names (`nPlotInfoId`, `eType`, `nRequiredPoints`,
+/// `nCurrentPoints` and `nRequiredCost` of an entry, `nPointValue` of one that is money, `itemSource`, `nAvailableCount`
+/// and `nPointValue` of an item) are the literals next to this function's in the binary, one for each value it sets; the
+/// cost is taken as what is still missing.
 fn repair_costs(lua: &Lua, this: &LuaPlot) -> mlua::Result<Value> {
     let Some(row) = with_plug(lua, this, Clone::clone) else { return Ok(Value::Nil) };
     let (Some(u), Some(paid)) = (units(lua), with_plot(lua, this, |_, p| p.contributions)) else { return Ok(Value::Nil) };
@@ -1503,8 +1618,14 @@ fn repair_costs(lua: &Lua, this: &LuaPlot) -> mlua::Result<Value> {
         let Some(c) = u.housing_tables.contributions.get(&id) else { return Ok(Value::Nil) };
         let e = lua.create_table()?;
         e.set("strName", row.name.as_str())?;
+        e.set("nPlotInfoId", this.info)?;
         e.set("eType", c.kind)?;
+        e.set("nRequiredPoints", c.point_requirement)?;
+        e.set("nCurrentPoints", paid)?;
         e.set("nRequiredCost", c.point_requirement.saturating_sub(paid))?;
+        if matches!(c.kind, 1 | 3 | 4) {
+            e.set("nPointValue", c.point_value)?;
+        }
         if c.kind == 2 {
             let items = lua.create_table()?;
             for item in c.items {
@@ -1512,6 +1633,7 @@ fn repair_costs(lua: &Lua, this: &LuaPlot) -> mlua::Result<Value> {
                     let t = lua.create_table()?;
                     t.set("itemSource", LuaItem::Data(item))?;
                     t.set("nAvailableCount", u.item_count(2, item))?;
+                    t.set("nPointValue", c.point_value)?;
                     items.push(t)?;
                 }
             }

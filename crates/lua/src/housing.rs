@@ -5,8 +5,8 @@
 //! gives without one is below.
 //! - `SetEditMode(bEdit)` (`FUN_140736a50`): when `bEdit` differs from the edit flag at `*DAT_140c659f0`
 //!   (`IsInEditMode`, `0x140736ad0`), calls `FUN_1404b59b0`, which stores it, sends 0x053C for a residence the player may
-//!   edit and fires `HousingEditModeChanged` with the new flag (format `"b"`, `DAT_1409ec214`). A residence the player may
-//!   not edit refuses the mode; without a residence it is only stored.
+//!   edit and fires `HousingEditModeChanged` with the new flag (format `"b"`, `DAT_1409ec214`), with or without a residence
+//!   and whether or not the player may edit it.
 //! - `GetControlMode()` (`FUN_140736cb0`): 1 with no residence or one whose `+0xc0` is 4, else `DAT_140c659f0 + 0xd4`.
 //! - `SetControlMode(eMode)` (`FUN_140736d30`): with a residence whose `+0xc0` is not 4, stores the mode (a number,
 //!   else 0) at `DAT_140c659f8 + 0xd4`; nothing otherwise.
@@ -144,21 +144,11 @@ pub struct HousingBasics {
 }
 
 impl Units {
-    /// `HousingLib.RefreshUI` (`FUN_140733330`). The client first asks the community guild (type 3) for its plots when
-    /// the residence manager has a warplot (`DAT_140c7dfe0`), which is not built; then `FUN_14053adc0(world)` updates the
-    /// housing panels: on a warplot map (`World.tbl` `type` 8, `world + 0x7258` `+0x14`)
-    /// `HousingPanelControlOpen(0, idZone, false)` with the player's zone (`unit + 0x17e8`), elsewhere what
-    /// [`Units::refresh_housing_panel`] fires. Nothing without a controlled unit.
-    pub(crate) fn refresh_housing_ui(&self, world_type: Option<u32>) {
-        if self.player().is_none() {
-            return;
-        }
-        if world_type == Some(8) {
-            let zone = EventArg::Int(self.zone_state().current.into());
-            self.fire("HousingPanelControlOpen", vec![EventArg::Int(0), zone, EventArg::Bool(false)]);
-        } else {
-            self.refresh_housing_panel();
-        }
+    /// `HousingLib.RefreshUI` (`FUN_140733330`): updates the housing panels ([`Units::refresh_housing_panel`]). The client
+    /// first asks the community guild (type 3) for its plots when the residence manager has a warplot
+    /// (`DAT_140c7dfe0`), which is not built.
+    pub(crate) fn refresh_housing_ui(&self) {
+        self.refresh_housing_panel();
     }
 
     /// Applies 0x010E, 0x0507, 0x0508, 0x0514, 0x0519, 0x0526, 0x0527 or a residence message
@@ -212,12 +202,6 @@ impl Units {
     pub fn housing_neighbor_inviter(&self) -> Option<NeighborInviter> {
         let n = self.housing_neighbors.borrow();
         (n.inviter.character.0 != 0 && n.inviter.character.1 != 0).then(|| n.inviter.clone())
-    }
-
-    /// The player's character id the neighbor handlers skip (`DAT_140c635f0 + 0x16a0`). **PROVISIONAL**: read from
-    /// the player unit's identity (`unit + 0x1a8`), the same character; nothing is skipped with no player unit.
-    fn own_character_id(&self) -> Option<u64> {
-        self.player_character().map(|(_, id)| id)
     }
 
     /// 0x0507 (`FUN_1404ba660`): clears the list (`FUN_1404b4c40`), adds each record that is not the player's and
@@ -565,12 +549,13 @@ impl Units {
         self.residences().control_mode.filter(|_| free).unwrap_or(CONTROL_LOCAL)
     }
 
-    /// The housing commands of `CodeEnumGameCommandType` (30 to 35) in a residence the player may edit
-    /// (`FUN_140780350`, `FUN_140780500`): the event that opens or closes its window, or the edit mode turned on or off.
-    /// **PROVISIONAL**: the commands' order is theirs in the enumeration; only the crate's, the vendor's and the list's
-    /// event and check are traced, and the edit mode's is taken to toggle it.
+    /// The housing commands of `CodeEnumGameCommandType` (30 to 35) where they can be pressed
+    /// ([`Units::may_decorate`]): the event that opens or closes its window, or the edit mode turned on or off.
+    /// **PROVISIONAL**: when they can is read (`FUN_140780350` for a window's, `FUN_140780500` for the edit mode's), what a
+    /// press does is not: the commands' order is theirs in the enumeration, and the edit mode's is taken to toggle it, as
+    /// its button shows whether it is on.
     pub fn housing_command(&self, command: i32) {
-        if self.with_current_residence(|r| self.may_edit(r)) != Some(true) {
+        if self.with_current_residence(|r| self.may_decorate(r, command == 35)) != Some(true) {
             return;
         }
         let event = match command {
@@ -588,17 +573,12 @@ impl Units {
         self.fire(event, vec![]);
     }
 
-    /// `FUN_1404b59b0`: the edit mode on or off.
+    /// `FUN_1404b59b0`: the edit mode on or off. It is stored and told whether or not the player may edit; 0x053C goes out
+    /// only for a residence the player may.
     fn set_edit_mode(&self, on: bool) {
-        if self.residences().edit_mode == on {
-            return;
-        }
-        let residence = self.with_current_residence(|r| (self.may_edit(r), r.wire_id()));
-        if on && residence.as_ref().is_some_and(|(may, _)| !may) {
-            return;
-        }
         self.residences.borrow_mut().edit_mode = on;
-        if let Some((true, residence)) = residence {
+        let residence = self.with_current_residence(|r| self.may_edit(r).then(|| r.wire_id())).flatten();
+        if let Some(residence) = residence {
             self.push_request(ClientRequest::SetResidenceEditMode(openstar_wire::SetResidenceEditMode {
                 residence,
                 enabled: on,
@@ -607,14 +587,24 @@ impl Units {
         self.fire("HousingEditModeChanged", vec![EventArg::Bool(on)]);
     }
 
-    /// `FUN_1404b8f30`: 0x050B mode 0 for a decor bought into the crate, of a hook type that can be there.
-    /// **PROVISIONAL**: its error texts are not read.
-    fn buy_into_crate(&self, info: u32, color: u32) {
-        let Some(row) = self.decor_row(info).filter(|row| matches!(row.hook_type, 3 | 12 | 22 | 53 | 54)) else { return };
-        let residence = self.with_current_residence(|r| (!r.main_plot_busy() && !self.decor_is_full(r)).then(|| r.wire_id()));
+    /// `FUN_1404b8f30`: 0x050B mode 0 for a decor bought into the crate. An unknown one, or of a hook type that cannot be
+    /// there, gives `GenericError` 0x67; one for a community is held back past 10 in a second.
+    pub(crate) fn buy_into_crate(&self, info: u32, color: u32, service_tokens: bool) {
+        let Some(community) = self.with_current_residence(|r| r.kind == crate::residence::KIND_COMMUNITY) else { return };
+        if community && self.community_crate_limited() {
+            return;
+        }
+        let row = self.decor_row(info);
+        if row.is_some() && self.with_current_residence(|r| r.main_plot_busy()) == Some(true) {
+            return;
+        }
+        let Some(row) = row.filter(|row| matches!(row.hook_type, 3 | 12 | 22 | 53 | 54)) else {
+            return self.generic_error(crate::residence::ERROR_DECOR_PLACE);
+        };
+        let residence = self.with_current_residence(|r| (!self.decor_is_full(r)).then(|| r.wire_id()));
         if let Some(residence) = residence.flatten() {
             let entry = openstar_wire::DecorEntry { residence, info_id: row.id, color: color as u16, ..Default::default() };
-            self.send_decor(crate::decor::MODE_PLACE, entry, false);
+            self.send_decor(crate::decor::MODE_PLACE, entry, service_tokens);
         }
     }
 
@@ -788,7 +778,7 @@ pub(crate) fn decor_fields(lua: &Lua, u: &Units, row: &DecorInfoRow) -> mlua::Re
 /// counts as in use.
 ///
 /// **PROVISIONAL**: a store offer for `accountItemIdUpsell` lists a locked one too, which the store never has here, so
-/// `kUpsellLink` is 0. The names of the numbers are the ones the stock `HousingRemodel` reads; a sixth one's is not known.
+/// `kUpsellLink` is 0. `eGroupCurrencyType` is taken to be 0, as a wallpaper has no group's price.
 pub(crate) fn wallpaper_entry(lua: &Lua, u: &Units, kind: u32, row: &WallpaperRow) -> mlua::Result<Option<Table>> {
     let state = u.with_current_residence(|r| {
         let worn = match row.flags {
@@ -813,6 +803,7 @@ pub(crate) fn wallpaper_entry(lua: &Lua, u: &Units, kind: u32, row: &WallpaperRo
     t.set("nId", row.id)?;
     t.set("nCost", row.cost)?;
     t.set("eCurrencyType", row.currency_type)?;
+    t.set("eGroupCurrencyType", 0)?;
     t.set("eType", kind)?;
     t.set("kUpsellLink", 0)?;
     Ok(Some(t))
@@ -1135,7 +1126,7 @@ fn add_decor_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set(
         "PurchaseDecorIntoCrate",
         lua.create_function(|lua, (info, color): (Value, Value)| {
-            units(lua).inspect(|u| u.buy_into_crate(int_arg(&info) as u32, int_arg(&color) as u32));
+            units(lua).inspect(|u| u.buy_into_crate(int_arg(&info) as u32, int_arg(&color) as u32, false));
             Ok(())
         })?,
     )?;
@@ -1220,7 +1211,7 @@ const OP_RESERVE_COMMUNITY_PLOT: u8 = 0x29;
 /// `GuildOperation`'s op for `RemoveCommunityPlotReservation` (`FUN_14057ff10`).
 const OP_REMOVE_COMMUNITY_PLOT_RESERVATION: u8 = 0x2a;
 /// The unit kind the random list requests need the player unit to be (`unit + 0x80`).
-const PLAYER_UNIT_KIND: u32 = 20;
+pub(crate) const PLAYER_UNIT_KIND: u32 = 20;
 /// The least time between two sends of one random list request, in client ms.
 const RANDOM_LIST_INTERVAL_MS: u32 = 1000;
 
@@ -1627,7 +1618,8 @@ impl ApiModule for HousingLib {
         t.set(
             "SetEditMode",
             lua.create_function(|lua, v: Value| {
-                units(lua).inspect(|u| u.set_edit_mode(!matches!(v, Value::Nil | Value::Boolean(false))));
+                let on = !matches!(v, Value::Nil | Value::Boolean(false));
+                units(lua).filter(|u| u.residences().edit_mode != on).inspect(|u| u.set_edit_mode(on));
                 Ok(())
             })?,
         )?;
@@ -1753,8 +1745,7 @@ impl ApiModule for HousingLib {
             "RefreshUI",
             lua.create_function(|lua, ()| {
                 if let Some(u) = units(lua) {
-                    let world = crate::gamelib::game_info(lua).map_or(0, |i| i.world_id.get());
-                    u.refresh_housing_ui(u.map_zones().world_type(world));
+                    u.refresh_housing_ui();
                 }
                 Ok(())
             })?,

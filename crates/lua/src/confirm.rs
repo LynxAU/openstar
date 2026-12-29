@@ -28,10 +28,13 @@
 //!   and the player has a unit, sends 0x015A with type 0x40 ([`crate::unit::Units::resurrect_with_service_tokens`])
 //!   and fires `WakeHereServiceTokenCompleted` on the button.
 //!
+//! - `DecorColorShift` (38) and `PurchaseDecorColorShift` (39): a dye for a decor, and a dyed decor bought
+//!   ([`crate::decor::DecorConfirm`]).
+//!
 //! Every other type is stored and its click logged, unbuilt. PROVISIONAL: the button also signals `ButtonSignal`
 //! like a push button; whether the client's class does is not traced (the stock forms bind none on it).
 
-use mlua::{Lua, Table, Value};
+use mlua::{Lua, MultiValue, Table, Value};
 use openstar_ui::{EventArg, WindowId};
 
 use crate::costume::Costume;
@@ -75,12 +78,21 @@ pub(crate) enum ActionData {
     /// The costume, if one was given, and whether Service Tokens pay for it.
     SaveCostumeChanges(Option<Box<Costume>>, bool),
     WakeHereService,
+    /// A dyed decor.
+    Decor(crate::decor::DecorConfirm),
     /// A type not built yet.
     Other(i64),
 }
 
 /// `Window:SetActionData(eType, ...)`.
-pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, data: Value, more: Value) -> mlua::Result<()> {
+pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, args: MultiValue) -> mlua::Result<()> {
+    if let Some(action) = crate::decor::DecorConfirm::read(kind, &args) {
+        ui(lua)?.action_data.borrow_mut().insert(id, ActionData::Decor(action));
+        return Ok(());
+    }
+    let mut args = args.into_iter();
+    let mut next = || args.next().unwrap_or(Value::Nil);
+    let (data, more) = (next(), next());
     let place = |v: &Value| crate::costume::to_integer(lua, v);
     let stored = match kind {
         CONFIRM_DELETE_ITEM => ActionData::DeleteItem(place(&data)),
@@ -176,6 +188,11 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
             if let Some((u, request)) = units(lua).and_then(|u| u.resurrect_with_service_tokens().map(|r| (u, r))) {
                 u.push_request(ClientRequest::Resurrect(request));
                 ui.tree.borrow_mut().push_event("WakeHereServiceTokenCompleted", id, Vec::new());
+            }
+        }
+        ActionData::Decor(action) => {
+            if units(lua).is_some_and(|u| u.decor_confirmed(action)) {
+                ui.tree.borrow_mut().push_event("HousingColorShifted", id, Vec::new());
             }
         }
         ActionData::Other(kind) => ui.warn_once(&format!("ActionConfirmButton type {kind}")),

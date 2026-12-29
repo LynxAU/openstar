@@ -204,8 +204,8 @@ impl Units {
         // FUN_14043b3f0: the communicator's zone scan.
         if changed {
             self.communicator_zone_changed(zone);
-            self.housing_zone_changed();
         }
+        self.housing_player_moved(changed);
     }
 }
 
