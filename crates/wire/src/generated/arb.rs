@@ -7692,9 +7692,9 @@ impl Arb for TradeskillResetTalents {
 impl Arb for RuneSlotAdd {
     fn arb(g: &mut Gen) -> Self {
         let f_item_guid = g.uint(64) as u64;
-        let f_flag = g.bool();
-        let f_value = g.uint(5) as u8;
-        Self { item_guid: f_item_guid, flag: f_flag, value: f_value }
+        let f_has_chosen_type = g.bool();
+        let f_microchip_type = g.uint(5) as u8;
+        Self { item_guid: f_item_guid, has_chosen_type: f_has_chosen_type, microchip_type: f_microchip_type }
     }
 }
 
@@ -7702,9 +7702,9 @@ impl Arb for RuneSlotClear {
     fn arb(g: &mut Gen) -> Self {
         let f_item_guid = g.uint(64) as u64;
         let f_slot_index = g.uint(32) as u32;
-        let f_flag_a = g.bool();
-        let f_flag_b = g.bool();
-        Self { item_guid: f_item_guid, slot_index: f_slot_index, flag_a: f_flag_a, flag_b: f_flag_b }
+        let f_save_rune = g.bool();
+        let f_use_service_tokens = g.bool();
+        Self { item_guid: f_item_guid, slot_index: f_slot_index, save_rune: f_save_rune, use_service_tokens: f_use_service_tokens }
     }
 }
 
@@ -7721,8 +7721,8 @@ impl Arb for RuneSlotReroll {
     fn arb(g: &mut Gen) -> Self {
         let f_item_guid = g.uint(64) as u64;
         let f_slot_index = g.uint(32) as u32;
-        let f_value = g.uint(5) as u8;
-        Self { item_guid: f_item_guid, slot_index: f_slot_index, value: f_value }
+        let f_microchip_type = g.uint(5) as u8;
+        Self { item_guid: f_item_guid, slot_index: f_slot_index, microchip_type: f_microchip_type }
     }
 }
 

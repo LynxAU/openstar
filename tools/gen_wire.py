@@ -103,6 +103,9 @@ SUPERSEDED = {0x056F}
 
 # Fields of imported structs the spec has named since: struct -> {imported name: spec name}.
 RENAMED = {
+    "RuneSlotAdd": {"flag": "has_chosen_type", "value": "microchip_type"},
+    "RuneSlotClear": {"flag_a": "save_rune", "flag_b": "use_service_tokens"},
+    "RuneSlotReroll": {"value": "microchip_type"},
     "SpellPositionA": {"unknown_18": "platform_unit_id"},
     "SpellPositionB": {"unknown_1c": "platform_unit_id"},
     "UnitSay": {"bubble_seconds": "bubble_range"},

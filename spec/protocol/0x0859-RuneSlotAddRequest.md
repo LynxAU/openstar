@@ -22,11 +22,12 @@ Requests unlocking/adding an extra rune slot on an item identified by its 64-bit
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
 | 0 | 64 | u64 | `item_guid` | 64-bit unique item instance GUID (`+0x00`, resolved in `world + 0xa0` via `FUN_1403acbb0`) |
-| 1 | 1 | bool | `has_chosen_type` | `1` when the item's quality/rules (`(FUN_14040f320() - 1) < 6`) allow choosing the new slot's rune element (`+0x08`) |
-| 2 | 5 | bits | `microchip_type` | chosen 5-bit rune element/type (`+0x0c`, written via `FUN_1400a74e0`; ignored by UI when `has_chosen_type == 0`) |
+| 1 | 1 | bool | `has_chosen_type` | `1` when an element was chosen for the new slot, one of the six `Item.CodeEnumRuneType` `7..12` (`(FUN_14040f320(type) - 1) < 6`) (`+0x08`) |
+| 2 | 5 | bits | `microchip_type` | that element, `0` for one at random (`+0x0c`, written via `FUN_1400a74e0`) |
 
 Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool` = 1 bit; `f32` = 32-bit IEEE 754 float; `s32` = 32-bit signed integer; `wstring` = length-prefixed UTF-16LE string (`FUN_140336040` / `FUN_140336a40`); nested `struct`s are defined in [_STRUCTS.md](_STRUCTS.md).
 
 ## Confidence and open questions
 
+- The button's data (`FUN_14051f300`) is the item and the element; anything but `7..12` is kept as `0`. The stock `Runecrafting.lua` gives the slot's number instead of an element for the random one `[lua]`, so for an item's seventh and eighth slot it asks for the elements `7` and `8`. `RuneSlotAdded` has the element, `0` without one `[code]`.
 - Wire layout (`64 + 1 + 5 = 70` bits `0x46` in `FUN_1400a53b0` / `FUN_1400a53c0`) and `ActionConfirmButton` sender `FUN_14051ed80` (`RuneSlotAdded`) are `[code]`-proven.
