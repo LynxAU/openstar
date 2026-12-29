@@ -206,6 +206,9 @@ DONE = {
     0x0538,  # SetCommunityPrivacy
     0x05B2,  # MatchingRoleCheckResponse
     0x05B4,  # LeaveAllQueues
+    0x05B5,  # LeaveQueue
+    0x05B6,  # LeaveQueueAsGroup
+    0x05C8,  # MatchReadyResponse
     0x05D1,  # MatchVoteKickInitiate
     0x05D3,  # MatchVoteSurrenderInitiate
     0x05D5,  # LookForMatchReplacements
@@ -215,10 +218,12 @@ DONE = {
     0x0617,  # MatchCastVoteKick
     0x0624,  # MatchCastVoteSurrender
     0x068C,  # ScanBotName
+    0x0719,  # RaidInfoRequest
     0x06EE,  # PublicEventCastVote
     0x078E,  # SetCharacterTitle
     0x078F,  # ClaimDailyLoginRewards
     0x079E,  # ClaimPremiumLockboxKey
+    0x07B4,  # ResetInstancesSlashRequest
     0x07DC,  # RequestItemAuctions
     0x07ED,  # PetSetFlairInSlot
     0x0801,  # CancelCast
@@ -231,6 +236,7 @@ DONE = {
     0x085B,  # RuneInstall
 }
 PARTIAL = {
+    0x0597,  # CharacterNameLookupRequest: for the PvP kill feed (kind 10) only
     0x0000,  # Ping: sent as an in-world keepalive
     0x01C3,  # ChatSend: Say lines without item/quest link formats
     0x012B,  # SetPlayerPreferenceOption: option 1 (GameLib.SetSharedChallengePreference) only

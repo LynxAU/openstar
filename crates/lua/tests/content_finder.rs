@@ -27,6 +27,7 @@ fn game_type(id: u32, match_type: u32, flags: u32, min_level: u32, max_level: u3
         team_size: 5,
         min_level,
         max_level,
+        ..Default::default()
     }
 }
 
@@ -85,7 +86,7 @@ fn data() -> ContentFinderData {
             VeteranTierRow { prime_level: 1, scaling_type: 3, menace: 999 },
             VeteranTierRow { prime_level: 2, scaling_type: 2, menace: 200 },
         ],
-        texts: HashMap::new(),
+        ..Default::default()
     }
 }
 
@@ -207,14 +208,6 @@ fn arena_and_warplot_entries_use_the_game_type_texts() {
     units.update(PLAYER, |u| u.level = 30);
     let got = eval(&rt, "local i = ContentFinderLib.GetSuggestedContent().matchPvP:GetInfo() return i.strName, i.strDescription, i.eMatchType");
     assert_eq!(got, [r#"String("Type12")"#, r#"String("TypeDesc12")"#, "Integer(4)"]);
-}
-
-#[test]
-fn unbuilt_entry_methods_name_the_native() {
-    let (rt, units) = runtime(true);
-    units.update(PLAYER, |u| u.level = 7);
-    let err = rt.eval("t", "ContentFinderLib.GetSuggestedContent().matchPvE:CanQueue()").unwrap_err().to_string();
-    assert!(err.contains("MatchMakingEntry:CanQueue") && err.contains("14073c570"), "{err}");
 }
 
 /// `GetMatchMakingEntries`' entries as names, "random" for the random entry.

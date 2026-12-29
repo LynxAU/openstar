@@ -566,8 +566,7 @@ impl Units {
     }
 
     /// The name of a character, if the client has it (`FUN_1403f82f0` with no callback, so it asks for none).
-    fn character_name(&self, who: &CharacterIdentity) -> Option<String> {
-        let who = (who.realm_id, who.character_id);
+    pub(crate) fn character_name(&self, who: Looter) -> Option<String> {
         let seen = self.unit_of_character(who).and_then(|id| self.get(id).map(|u| u.name.clone()));
         seen.filter(|n| !n.is_empty()).or_else(|| self.loot.borrow().names.get(&who).cloned())
     }
@@ -577,6 +576,12 @@ impl Units {
         if result == 0 && who.0 != 0 && who.1 != 0 {
             self.loot.borrow_mut().names.entry(who).or_insert_with(|| String::from_utf16_lossy(name));
         }
+    }
+
+    /// A lookup's answer (`FUN_1403f3b50`): the name is kept, and a kill that waits for it goes on.
+    fn name_answered(&self, result: u8, who: Looter, name: &[u16]) {
+        self.learn_name(result, who, name);
+        self.pvp_kill_name(who, (result == 0).then(|| String::from_utf16_lossy(name)));
     }
 
     /// The item of a drop, nil for one that is not known or no item.
@@ -594,7 +599,7 @@ impl Units {
         who: &CharacterIdentity,
         more: Vec<(&'static str, EventArg)>,
     ) {
-        let Some(player) = self.character_name(who) else {
+        let Some(player) = self.character_name((who.realm_id, who.character_id)) else {
             log::debug!(target: "loot", "{name} of drop {loot_id}: the character's name is not known");
             return;
         };
@@ -713,10 +718,10 @@ impl Units {
             }
             AnyMessage::LootRollResult(m) => self.roll_result(m),
             AnyMessage::CharacterNameReply(m) => {
-                self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
+                self.name_answered(m.result, (m.character.realm_id, m.character.character_id), &m.name);
             }
             AnyMessage::CharacterInfoReply(m) => {
-                self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
+                self.name_answered(m.result, (m.character.realm_id, m.character.character_id), &m.name);
             }
             // FUN_1403db4a0.
             AnyMessage::LootItemLootable(m) => {

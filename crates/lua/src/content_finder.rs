@@ -36,7 +36,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use mlua::{Lua, MetaMethod, MultiValue, Table, UserData, UserDataMethods, Value};
+use mlua::{Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
 
 use crate::module::ApiModule;
 use crate::unit::{units, Units};
@@ -86,6 +86,35 @@ pub struct MatchingGameTypeRow {
     pub min_level: u32,
     /// `maxLevel` (`+0x1c`).
     pub max_level: u32,
+    /// `preparationTimeMS` (`+0x20`).
+    pub preparation_ms: u32,
+    /// `matchTimeMS` (`+0x24`): 0 for a match without a time limit.
+    pub match_ms: u32,
+    /// `matchingRulesEnum` (`+0x28`): `MatchingGameLib.Rules`.
+    pub rules: u32,
+}
+
+/// A `MatchingRandomReward.tbl` row: what a random queue of a `MatchType` pays ([`crate::match_entry`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MatchingRandomRewardRow {
+    /// `matchTypeEnum` (`+0x04`).
+    pub match_type: u32,
+    /// `item2Id` (`+0x08`) and `itemCount` (`+0x0c`).
+    pub item: u32,
+    pub count: u32,
+    /// `currencyTypeId` (`+0x10`) and `currencyValue` (`+0x14`).
+    pub currency: u32,
+    pub amount: u32,
+    /// `xpEarned` (`+0x18`).
+    pub xp: u32,
+    /// `item2IdLevelScale` .. `xpEarnedLevelScale` (`+0x1c..+0x2c`): the same below the level cap.
+    pub item_scaled: u32,
+    pub count_scaled: u32,
+    pub currency_scaled: u32,
+    pub amount_scaled: u32,
+    pub xp_scaled: u32,
+    /// `worldDifficultyEnum` (`+0x30`): 1 for the veteran random queue.
+    pub difficulty: u32,
 }
 
 /// The `World.tbl` columns `Game.MatchMakingEntry:GetInfo` and the prime-level natives read.
@@ -129,6 +158,8 @@ pub struct ContentFinderData {
     pub worlds: HashMap<u32, MatchWorldRow>,
     /// `VeteranTier.tbl` in table order.
     pub veteran_tiers: Vec<VeteranTierRow>,
+    /// `MatchingRandomReward.tbl` in table order.
+    pub random_rewards: Vec<MatchingRandomRewardRow>,
     /// The texts of the random entries' fixed text ids ([`RANDOM_ENTRY_TEXTS`]) and of the flag-0x40 worlds' names,
     /// by id.
     pub texts: HashMap<u32, String>,
@@ -532,10 +563,15 @@ impl MatchEntry {
         })
     }
 
+    /// Whether it is a random entry (`FUN_14073beb0`): neither a map nor a game type.
+    pub fn is_random(&self) -> bool {
+        self.map.is_none() && self.game_type.is_none()
+    }
+
     /// `FUN_14073aa80`'s `(description, name)` text: a random entry's fixed ids, the game type's for Arena,
     /// Warplot and OpenArena (3, 4, 6), else the map's.
     fn texts(&self, data: Option<&ContentFinderData>) -> (String, String) {
-        if self.map.is_none() && self.game_type.is_none() {
+        if self.is_random() {
             let table = if self.veteran != 0 && matches!(self.match_type, 1 | 8) {
                 RANDOM_VETERAN_TEXTS
             } else {
@@ -594,26 +630,6 @@ pub(crate) fn entry_of(v: &Value) -> Option<MatchEntry> {
     ud.borrow::<MatchEntry>().ok().map(|e| e.clone())
 }
 
-/// The `Game.MatchMakingEntry` methods (`0x140c5eec0`) that are not built here.
-const ENTRY_NOT_BUILT: &[(&str, u64)] = &[
-    ("DoesGroupMeetRequirements", 0x14073a930),
-    ("GetAverageWaitTime", 0x14073a9c0),
-    ("GetPvpRating", 0x14073b2b0),
-    ("GetReward", 0x14073b390),
-    ("GetTimeInQueue", 0x14073b8f0),
-    ("IsCurrentGame", 0x14073b9c0),
-    ("IsMatchTeamQueued", 0x14073ba40),
-    ("IsQueued", 0x14073bc90),
-    ("IsQueuedAsGroup", 0x14073be50),
-    ("LeaveQueue", 0x14073bf80),
-    ("LeaveQueueAsGroup", 0x14073c040),
-    ("GetMatchHash", 0x14073c0b0),
-    ("GetQueuedRoles", 0x14073c150),
-    ("GetRotationRewards", 0x14073c340),
-    ("CanQueue", 0x14073c570),
-    ("CanQueueAsGroup", 0x14073c670),
-];
-
 impl UserData for MatchEntry {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         // FUN_14073a060: both entries with the same rows, `MatchType` and veteran flag.
@@ -642,7 +658,7 @@ impl UserData for MatchEntry {
         });
         // FUN_14073beb0: neither a map nor a game type.
         m.add_function("IsRandom", |_, this: Value| {
-            Ok(entry_of(&this).is_some_and(|e| e.map.is_none() && e.game_type.is_none()))
+            Ok(entry_of(&this).is_some_and(|e| e.is_random()))
         });
         // FUN_14073bf20: the game type's flag 0x20, else the entry's own veteran flag.
         m.add_function("IsVeteran", |_, this: Value| {
@@ -651,11 +667,7 @@ impl UserData for MatchEntry {
                 None => e.veteran != 0,
             }))
         });
-        for &(name, addr) in ENTRY_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("MatchMakingEntry:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        crate::match_entry::add_methods(m);
     }
 }
 

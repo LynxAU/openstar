@@ -434,6 +434,18 @@ impl Units {
         true
     }
 
+    /// The `RewardRotationContent.tbl` id `MatchTypeRewardRotationContent.tbl` gives a `MatchType`'s random queue, in
+    /// its normal or veteran column (`FUN_14073c340`). The table is read from the content index, which holds its rows by
+    /// content id; for a type with several rows the lowest id is taken.
+    pub(crate) fn match_type_rotation_content(&self, match_type: u32, veteran: bool) -> Option<u32> {
+        let links = self.reward_rotation_tables.links.iter();
+        let named = links.filter(|(_, l)| {
+            let types = if veteran { &l.veteran_match_types } else { &l.normal_match_types };
+            types.contains(&match_type)
+        });
+        named.map(|(&id, _)| id).min()
+    }
+
     fn rotation_player_level(&self) -> u32 {
         self.player().and_then(|p| self.get(p).map(|u| u.level)).unwrap_or(0)
     }
@@ -525,6 +537,15 @@ fn reward_array(lua: &Lua, rewards: Vec<Table>) -> mlua::Result<Table> {
         t.push(r)?;
     }
     Ok(t)
+}
+
+/// The rewards of `content_id`'s rotation as `GameLib.GetRewardRotation` lists them, none with no rotation; asks for no
+/// update.
+pub(crate) fn content_rewards(lua: &Lua, u: &Units, content_id: u32, veteran: bool) -> mlua::Result<Option<Table>> {
+    let Some(&kind) = u.reward_rotation_tables.contents.get(&content_id) else { return Ok(None) };
+    let Some(rotation) = u.reward_rotations().rotation(kind as usize, content_id).cloned() else { return Ok(None) };
+    let now = u.utc_now().unwrap_or(0);
+    reward_array(lua, reward_tables(lua, u, &rotation, veteran, now)?).map(Some)
 }
 
 /// `GameLib.GetRewardRotation(nContentId, bVeteran)` (`FUN_140709210` -> `FUN_140636c40`).

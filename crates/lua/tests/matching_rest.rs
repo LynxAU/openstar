@@ -31,6 +31,7 @@ fn game_type(id: u32, match_type: u32, team_size: u32) -> MatchingGameTypeRow {
         team_size,
         min_level: 1,
         max_level: 50,
+        ..Default::default()
     }
 }
 
@@ -342,6 +343,7 @@ fn vote_kick() {
     );
     assert_eq!(eval(&rt, CAN), "Boolean(true) Boolean(false)");
     // Each end message clears the target and fires MatchVoteKickEnd.
+    assert_eq!(log(&rt), r#"String("MatchVoteKickBegin")"#);
     for end in [
         AnyMessage::MatchVoteKickCanceled(MatchVoteKickCanceled {}),
         AnyMessage::MatchVoteKickFailed(MatchVoteKickFailed {}),
@@ -350,7 +352,7 @@ fn vote_kick() {
         units.apply(&AnyMessage::MatchVoteKickBegin(MatchVoteKickBegin { initiator: item_who(2), target: item_who(4) }));
         assert_eq!(eval(&rt, CAN), "Boolean(false) Boolean(true)");
         units.apply(&end);
-        assert_eq!(log(&rt), r#"String("MatchVoteKickEnd")"#);
+        assert_eq!(log(&rt), r#"String("MatchVoteKickBegin MatchVoteKickEnd")"#);
         assert_eq!(eval(&rt, CAN), "Boolean(true) Boolean(false)");
     }
     // A group without flag 0x8 cannot vote kick.
