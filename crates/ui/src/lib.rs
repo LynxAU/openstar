@@ -24,6 +24,7 @@ pub mod alpha;
 pub mod aml;
 pub mod bag;
 pub mod buff;
+mod cash_input;
 mod builtin_colors;
 pub mod color;
 pub mod costume;

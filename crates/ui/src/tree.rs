@@ -177,7 +177,7 @@ pub struct CashCoin {
     pub sprite: String,
 }
 
-/// A `CashWindow`'s amounts and display flags.
+/// A `CashWindow`'s or `CashInput`'s amounts and display flags.
 #[derive(Debug, Clone, Default)]
 pub struct CashData {
     pub slots: [CashSlot; 2],
@@ -187,6 +187,8 @@ pub struct CashData {
     /// Each amount's coins as they are drawn, left to right (largest first), filled by the host that knows the
     /// currencies (`openstar-lua`). Empty until the amount or its currency is set, and so is what is drawn.
     pub coins: [Vec<CashCoin>; 2],
+    /// A `CashInput` whose first amount the player types (`AllowEditing`, [`crate::cash_input`]).
+    pub editable: bool,
 }
 
 pub use crate::grid::{GridCell, GridColumn, GridData, GridRow};
@@ -2118,11 +2120,12 @@ fn window_from_node(node: &FormNode, handler: Option<u32>, template: String, res
         "ProgressBar" => {
             w.progress = Some(Box::new(crate::progress::ProgressData::from_attrs(|k| a(k), color("BarColor"))));
         }
-        "CashWindow" => {
+        "CashWindow" | "CashInput" => {
             w.cash = Some(CashData {
                 slots: Default::default(),
                 skip_zeroes: flag("SkipZeroes") || flag("SkipZeros"),
                 coins: Default::default(),
+                editable: w.class == "CashInput" && flag("AllowEditing"),
             });
         }
         "GridWindow" => {
