@@ -14,7 +14,7 @@ date: 2026-11-18
 
 # 0x0510 UpdateHousingPlug (C2S)
 
-Places, rotates, removes, or repairs a housing plot plug (`FUN_14009d560`, `1169` bits fixed, world selector `3`).
+Places, rotates, removes, or repairs a housing plot plug (`FUN_14009d560`, `1009` bits fixed, world selector `3`).
 
 | # | bits | type | name | meaning |
 |---|---|---|---|---|
@@ -30,8 +30,8 @@ Places, rotates, removes, or repairs a housing plot plug (`FUN_14009d560`, `1169
 | 9 | 20 bytes | u8[20] | `contribution_block_3` | Contribution slot 3 (`+0x60..+0x73`) |
 | 10 | 20 bytes | u8[20] | `contribution_block_4` | Contribution slot 4 (`+0x74..+0x87`) |
 
-For `PlacePlug`/`SetPlugRotation` (`op = 1`) and `RepairPlug` (`op = 4`), the first `u32` of each 20-byte block is populated from `+0x08` (`contributionPointRequirement`) of the `HousingContributionInfo` row referenced at `HousingPlugItem + 0x48 + 4 * i`, with the trailing 16 bytes zeroed (`all zero` for `RemovePlug`, `op = 2`). `RepairPlug` (`FUN_1404b7620`) looks up the currently installed `plug_item_id` from the cached [0x04E1](0x04E1-HousingPlotRecords.md) plot record to fill the contribution blocks, while sending `0` in `plug_item_id` and `facing`.
+For `PlacePlug`/`SetPlugRotation` (`op = 1`) and `RepairPlug` (`op = 4`), the first `u32` of each 20-byte block is populated from `+0x08` (`contributionPointRequirement`) of the `HousingContributionInfo` row referenced at `HousingPlugItem + 0x48 + 4 * i`, with the trailing 16 bytes zeroed (`all zero` for `RemovePlug`, `op = 2`). `RemovePlug` (`FUN_1404b7540`) asks only whether another plug needs what this one provides (`FUN_1404ba200`; else `HousingTheseResourcesRequired`), not whether it is being built; `RepairPlug` sends nothing for a plug that works and needs no repair (`FUN_1404b7020`, `FUN_1404b7130`). `RepairPlug` (`FUN_1404b7620`) looks up the currently installed `plug_item_id` from the cached [0x04E1](0x04E1-HousingPlotRecords.md) plot record to fill the contribution blocks, while sending `0` in `plug_item_id` and `facing`.
 
 ## Second-reading verification
 
-Independent binary re-derivation (`FUN_14006c290` at `0x140076f1f`, `FUN_14009d520`, `FUN_14009d560`, `FUN_1404b73e0`, `FUN_1404b7540`, `FUN_1404b7620`) matched the `1169`-bit layout field-for-field. Set `status: derived` because `unknown_1c` (`0`) and the trailing 16 zero bytes of each 20-byte contribution block remain unproven on the server.
+Independent binary re-derivation (`FUN_14006c290` at `0x140076f1f`, `FUN_14009d520`, `FUN_14009d560`, `FUN_1404b73e0`, `FUN_1404b7540`, `FUN_1404b7620`) matched the layout field-for-field. Its fields come to `78 + 4 × 32 + 3 + 5 × 160 = 1009` bits, and the struct the three senders clear is `0x88` bytes, which the five 20-byte blocks after `+0x24` fill exactly; an earlier `1169` counted a sixth block. Set `status: derived` because `unknown_1c` (`0`) and the trailing 16 zero bytes of each 20-byte contribution block remain unproven on the server.

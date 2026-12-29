@@ -99,6 +99,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.GalacticArchiveArticle": crate::galactic_archive::LuaArchiveArticle,
         "Game.GalacticArchiveEntry": crate::galactic_archive::LuaArchiveEntry,
         "Game.Guild": crate::guild::LuaGuild,
+        "Game.HousingPlot": crate::residence::LuaPlot,
         "Game.IncidentReport": crate::incident_report::LuaIncidentReport,
         "Game.ItemAuction": crate::item_auction::LuaItemAuction,
         "Game.ItemData": crate::item::LuaItem,
@@ -115,6 +116,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.Quest": crate::quest::LuaQuest,
         "Game.QuestCategory": crate::quest_log::LuaQuestCategory,
         "Game.QuestHub": crate::quest_log::LuaQuestHub,
+        "Game.Residence": crate::residence::LuaResidence,
         "Game.RewardTrack": crate::reward_track::LuaRewardTrack,
         "Game.ScientistScanBotProfile": crate::path::ScientistScanBotProfile,
         "Game.SettlerImprovement": crate::settler_hub::LuaSettlerImprovement,
@@ -325,10 +327,11 @@ fn class_is(lib: &str) -> Option<Option<ClassCheck>> {
         "CREDDExchangeOrder" => Some(|ud: &AnyUserData| ud.is::<crate::credd::LuaCreddOrder>()),
         "LiveEvent" => Some(|ud: &AnyUserData| ud.is::<crate::live_event::LuaLiveEvent>()),
         "PublicEventObjective" => Some(|ud: &AnyUserData| ud.is::<crate::public_event::LuaPublicEventObjective>()),
+        "HousingPlot" => Some(|ud: &AnyUserData| ud.is::<crate::residence::LuaPlot>()),
+        "Residence" => Some(|ud: &AnyUserData| ud.is::<crate::residence::LuaResidence>()),
         "Decor" => Some(|ud: &AnyUserData| ud.is::<crate::decor::LuaDecor>()),
         "Achievement" | "ApolloCursor" | "Contract"
-        | "GenericMapNode" | "HexGroups" | "HousingPlot" | "ICComm"
-        | "Residence" => None,
+        | "GenericMapNode" | "HexGroups" | "ICComm" => None,
         _ => return None,
     })
 }

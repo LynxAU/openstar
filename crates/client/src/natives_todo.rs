@@ -277,6 +277,6 @@ mod tests {
         assert_eq!(built("Game.Quest", "Share", 0x140668520), Some(true));
         assert_eq!(built("Game.Quest", "GetGroup", 0x1406633a0), Some(false));
         assert_eq!(built("Game.Quest", "NoSuchMethod", 1), Some(false));
-        assert_eq!(built("Game.Residence", "GetId", 1), None);
+        assert_eq!(built("Game.NoSuchClass", "GetId", 1), None);
     }
 }

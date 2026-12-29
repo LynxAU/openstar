@@ -657,6 +657,12 @@ pub struct Units {
     pub(crate) housing_vendor_list: RefCell<Vec<u32>>,
     /// `ColorShift.tbl` and the housing decor and plug tables (`crate::housing`).
     pub(crate) housing_tables: crate::housing::HousingTables,
+    /// The place in `housing_tables.decor` of each `HousingDecorInfo.tbl` id.
+    pub(crate) housing_decor_rows: HashMap<u32, usize>,
+    /// The listed residences with their plots and decor (`DAT_140c7dfb0`), and the edit state (`crate::residence`).
+    pub(crate) residences: RefCell<crate::residence::Residences>,
+    /// The realm and id of the character the world is entered with ([`Units::set_own_character`]).
+    pub(crate) own_character: Cell<(u16, u64)>,
     /// `RewardTrack.tbl` types and `RewardTrackRewards.tbl` ids (`crate::reward_track`).
     pub(crate) reward_track_tables: crate::reward_track::RewardTrackTables,
     /// The reward tracks and the active one per type (`DAT_140c65a38`, `crate::reward_track`).
@@ -941,6 +947,33 @@ pub enum ClientRequest {
     RequestHousingPlacedResidences(openstar_wire::RequestHousingPlacedResidences),
     /// 0x052E, from `HousingLib.RequestTakeMeHome` (`FUN_140736370`).
     RequestReturnHome(openstar_wire::RequestReturnHome),
+    /// 0x00C9, from `Residence:SetResidencePrivacyLevel` (`FUN_1406ad0b0`).
+    SetResidencePrivacy(openstar_wire::SetResidencePrivacy),
+    /// 0x04EA, from `HousingLib.RequestCommunityRemoveResidence` (`FUN_1404b6c80`).
+    RequestCommunityRemoveResidence(openstar_wire::RequestCommunityRemoveResidence),
+    /// 0x04EC, from `HousingLib.CrateAllDecor` (`FUN_140732450`).
+    CrateAllDecor(openstar_wire::CrateAllDecor),
+    /// 0x04F5, from `Residence:DonateDecorToCommunityFromCrate` (`FUN_1406acea0` -> `FUN_1404b9ca0`).
+    DonateDecorToCommunity(openstar_wire::DonateDecorToCommunity),
+    /// 0x050A, from `Residence:ModifyResidenceDecor` (`FUN_1406ac5e0` -> `FUN_1404b77d0`).
+    ModifyResidenceDecor(openstar_wire::ModifyResidenceDecor),
+    /// 0x050B, from the methods of `Game.Decor` and the crate's (`crate::decor`).
+    UpdateHousingDecor(openstar_wire::UpdateHousingDecor),
+    /// 0x050D, from `Residence:PurchaseInteriorWallpaper` / `RemoveInteriorWallpaper` (`FUN_1404b79d0` /
+    /// `FUN_1404b7bc0`).
+    UpdateInteriorWallpaper(Box<openstar_wire::UpdateInteriorWallpaper>),
+    /// 0x050E, from the residence's options (`FUN_1404b78d0`, `FUN_1404b7950`, `FUN_1406ad3e0`, `FUN_1406ad520`).
+    SetResidenceOptions(openstar_wire::SetResidenceOptions),
+    /// 0x0510, from the methods of `Game.HousingPlot` (`FUN_1404b73e0`, `FUN_1404b7540`, `FUN_1404b7620`).
+    UpdateHousingPlug(openstar_wire::UpdateHousingPlug),
+    /// 0x0525, from `HousingLib.RequestVendorList` (`FUN_1407363b0`).
+    RequestPlugCatalog(openstar_wire::RequestPlugCatalog),
+    /// 0x0529, from `Residence:RenameProperty` (`FUN_1406a9670` -> `FUN_1404b6d00`).
+    RenameResidence(openstar_wire::RenameResidence),
+    /// 0x052B, from `HousingLib.RequestCommunityPlacement` (`FUN_1404b6b90`).
+    RequestCommunityPlacement(openstar_wire::RequestCommunityPlacement),
+    /// 0x053C, from `HousingLib.SetEditMode` (`FUN_1404b59b0`).
+    SetResidenceEditMode(openstar_wire::SetResidenceEditMode),
     /// 0x0513, from `HousingLib.NeighborInviteAccept` / `NeighborInviteDecline` (`FUN_140736050` / `FUN_140736080`).
     AnswerNeighborInvite(openstar_wire::AnswerNeighborInvite),
     /// 0x0515, from `HousingLib.NeighborEvict` (`FUN_140735fb0`).
@@ -1426,6 +1459,9 @@ impl Units {
             housing_random_communities: RefCell::default(),
             housing_vendor_list: RefCell::default(),
             housing_tables: Default::default(),
+            housing_decor_rows: HashMap::default(),
+            residences: RefCell::default(),
+            own_character: Cell::default(),
             reward_track_tables: Default::default(),
             reward_tracks: RefCell::default(),
             challenge_tables: Default::default(),
@@ -1724,6 +1760,7 @@ impl Units {
         // PROVISIONAL: the focus target is kept on the world, whose units are gone.
         self.alternate_target.set(0);
         self.mouse_over.set(0);
+        self.clear_residences();
         self.world_changed();
     }
 

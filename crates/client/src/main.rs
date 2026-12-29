@@ -1556,6 +1556,7 @@ impl App {
                 ) {
                     *game.info.character_name.borrow_mut() = ch.name.clone();
                     game.info.character_id.set(ch.id);
+                    game.units.set_own_character(game.info.realm_id.get(), ch.id);
                     *game.info.character_names.borrow_mut() = self.login.characters.iter().map(|c| c.name.clone()).collect();
                 }
                 self.start_world(cw.world_id, cw.position, cw.yaw, false);

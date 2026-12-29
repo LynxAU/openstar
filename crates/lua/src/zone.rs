@@ -30,8 +30,10 @@
 //! player unit they fire nothing here; 0x08BD's flagging alert (`FUN_140051af0(0, 0xae)`) and sound
 //! (`FUN_140437a10(.., 0x18e, ..)`) are not raised.
 //!
-//! **PROVISIONAL / not modelled:** the housing case (world type 2 or 5, names from the residence,
-//! `FUN_1405b16c0`), the per-zone name overrides at `world + 0x7560` (phasing, `spec/rules/phasing.md`), the
+//! On a neighborhood or skyplot map (`World.tbl` type 2 or 5) the name is the residence's the player stands in, else the
+//! neighborhood's (`crate::residence`).
+//!
+//! **PROVISIONAL / not modelled:** the per-zone name overrides at `world + 0x7560` (phasing, `spec/rules/phasing.md`), the
 //! cinematic gate on the delayed event (`world + 0x71a8` / `+0x7198`, `spec/protocol/0x0219`), the forced
 //! refresh flag `world + 0x7580`, and the 0x063A ZoneChanged report the movement timer sends.
 
@@ -106,6 +108,11 @@ impl Units {
         String::new()
     }
 
+    /// The name shown for being in `zone`: on a housing map the residence's or the neighborhood's, else the zone's.
+    pub(crate) fn shown_zone_name(&self, zone: u32) -> String {
+        self.residence_zone_name(zone).unwrap_or_else(|| self.zone_name(zone))
+    }
+
     /// The current zone's PvP rules (`FUN_1403c9210`): the first non-zero `zonePvpRulesEnum` from the current zone
     /// (`world + 0x74ec`) up its parent chain; failing that, `Pvp` (4) when the player is flagged (`unit + 0x15a8`
     /// bit 0, `FUN_1403b48b0`) and forced (bit 1), else `None` (0).
@@ -175,11 +182,11 @@ impl Units {
         {
             let mut st = self.zone.borrow_mut();
             if zone != st.current {
-                let old_name = self.zone_name(st.current);
+                let old_name = self.shown_zone_name(st.current);
                 st.current = zone;
                 st.pending = zone;
                 st.changed_ms = clock;
-                if old_name == self.zone_name(zone) {
+                if old_name == self.shown_zone_name(zone) {
                     if st.pending != 0 {
                         events.push((st.pending, String::new()));
                     }
@@ -187,7 +194,7 @@ impl Units {
                 }
             }
             if st.pending != 0 && (clock.wrapping_sub(st.changed_ms) as i32) - SUBZONE_DELAY_MS > 0 {
-                events.push((st.pending, self.zone_name(st.current)));
+                events.push((st.pending, self.shown_zone_name(st.current)));
                 st.pending = 0;
             }
         }
@@ -198,13 +205,14 @@ impl Units {
         if changed {
             self.communicator_zone_changed(zone);
         }
+        self.housing_player_moved(changed);
     }
 }
 
 /// `GetCurrentZoneName` / `GetCurrentSubZoneName` (both `FUN_14050bcd0`): the current zone's name, `""` with no
 /// store attached.
 pub(crate) fn current_zone_name(lua: &Lua) -> String {
-    units(lua).map(|u| u.zone_name(u.zone_state().current)).unwrap_or_default()
+    units(lua).map(|u| u.shown_zone_name(u.zone_state().current)).unwrap_or_default()
 }
 
 /// Adds the zone natives to `GameLib`.

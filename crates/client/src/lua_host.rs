@@ -1835,4 +1835,190 @@ mod tests {
         assert_eq!(host.take_actions().pop(), Some(PreGameAction::EnterWorld(12)));
         assert_eq!(errors(&host), Vec::<String>::new());
     }
+
+    /// The stock housing addons on the player's own skyplot, with the plots and decor a server would list: each window
+    /// opens on its command and its own handlers send. Needs game data:
+    /// `OPENSTAR_DATA_PATH=<Patch> cargo test -p openstar-client -- --ignored stock_housing_addons`.
+    #[test]
+    #[ignore]
+    fn stock_housing_addons_run_on_a_skyplot() {
+        use openstar_lua::unit::ClientRequest;
+        use openstar_protocol::wire::{
+            AnyMessage, DecorEntry, HousingDecorRecords, HousingIdentifiers, HousingIdentity, HousingPlotRecord,
+            HousingPlotRecords, HousingPlugCatalog, HousingPlugCatalogEntry, HousingResidenceRecord,
+            HousingResidenceRecords, PathInitialization,
+        };
+        const ZONE: u32 = 1136;
+        const AT: [f32; 3] = [1573.51, -707.93, 1322.66];
+        // The rooms are 200 m below. They have a zone of their own (412), which the hosts, going by the ground, do not give.
+        const INSIDE: [f32; 3] = [1573.51, -907.93, 1322.66];
+        let fs = FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap();
+        let fs = Arc::new(fs);
+        let tables = crate::ingame_ui::GameTablesLoad::new(Some(Arc::clone(&fs))).take();
+        let game = crate::ingame_ui::GameState::new(Some(&fs), tables);
+        let units = Rc::clone(&game.units);
+        game.info.world_id.set(1229);
+        units.set_current_world(1229);
+        game.info.loaded.set(true);
+        units.insert(1, openstar_lua::UnitState {
+            kind: 20,
+            name: "Ztest One".into(),
+            level: 50,
+            scaled_level: 50,
+            faction: 167,
+            initial_faction: 167,
+            character: Some((1, 5)),
+            ..Default::default()
+        });
+        units.set_player(Some(1));
+        let path = PathInitialization { active_path: 0, path_xp: [0; 4], unlocked_paths: 1, last_change_days: 0.0 };
+        units.apply(&AnyMessage::PathInitialization(path));
+        let mut host = LuaHost::new(Some(Arc::clone(&fs)), |line| println!("{line}"));
+        // Not the user's own folder.
+        let dir = std::env::temp_dir().join(format!("openstar-housing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        host.settings = crate::user_data::SettingsFiles::in_dir(&dir);
+        host.enter_world(Rc::clone(&units), Rc::clone(&game.info), Rc::clone(&game.items), |line| println!("{line}"));
+
+        let game = RefCell::new(game);
+        let place = std::cell::Cell::new((AT, ZONE));
+        let frames = |host: &mut LuaHost| {
+            for _ in 0..20 {
+                let (at, zone) = place.get();
+                game.borrow_mut().tick(at, Some(zone));
+                host.fire_unit_events();
+                host.frame(1920.0, 1080.0, None, None);
+                host.end_frame();
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
+        };
+        let run = |host: &LuaHost, code: &str| {
+            let rt = host.runtime.as_ref().unwrap();
+            rt.lua().load(code).eval::<mlua::Value>().unwrap_or_else(|e| panic!("{code}: {e}"))
+        };
+        let errors = |host: &LuaHost| -> Vec<String> {
+            let addons = host.runtime.as_ref().unwrap().addons().into_iter();
+            addons.filter(|a| a.name.contains("Housing") || a.name.contains("Preview")).flat_map(|a| a.errors).collect()
+        };
+        frames(&mut host);
+        assert_eq!(errors(&host), Vec::<String>::new());
+
+        // The house (a cozy one) with a roof, an entryway, a door, a wallpaper, a sky, music and a ground; a garden, a
+        // mine and empty plots; a lamp in the crate and two decor outside.
+        let residence = || HousingIdentity { realm_id: 1, id: 77 };
+        let tables = units.housing_tables();
+        let paper = |flag: u32| tables.wallpapers.iter().find(|w| w.flags & flag != 0 && w.id != 5).unwrap().id;
+        let free = |i: usize| tables.decor.iter().filter(|d| d.hook_type == 12 && d.flags == 0 && !d.name.is_empty()).nth(i).unwrap().id;
+        units.apply(&AnyMessage::HousingIdentifiers(HousingIdentifiers { owned_residence_id: 77, ..Default::default() }));
+        let home = HousingResidenceRecord {
+            residence: residence(),
+            owner_character_id: 5,
+            residence_type: 1,
+            name: "Ztest Home".into(),
+            property_info_id: 35,
+            residence_info_id: 14,
+            exterior_wallpaper: 29,
+            roof: 197,
+            entryway: 190,
+            door: 189,
+            sky: paper(0x40),
+            music: paper(0x100),
+            ground: paper(0x200),
+            ..Default::default()
+        };
+        units.apply(&AnyMessage::HousingResidenceRecords(HousingResidenceRecords { records: vec![home] }));
+        let plot = |(plot_info_id, plug_item_id): (u32, u32)| HousingPlotRecord {
+            plot_info_id,
+            plug_item_id,
+            state: if plug_item_id == 0 { 0 } else { 4 },
+            upkeep_days: 12.5,
+            ..Default::default()
+        };
+        let plots = [(165, 83), (166, 0), (167, 8), (168, 25), (169, 0), (170, 0), (554, 0)].map(plot).to_vec();
+        units.apply(&AnyMessage::HousingPlotRecords(HousingPlotRecords { residence: residence(), plots }));
+        let decor = |id, wire: u32, info, x: f32| DecorEntry {
+            residence: residence(),
+            decor_id: id,
+            decor_type: wire,
+            info_id: info,
+            scale: 1.0,
+            position: [x, 1.0, 2.0],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            ..Default::default()
+        };
+        let entries = vec![decor(1, 0, free(0), 0.0), decor(2, 0, free(0), 0.0), decor(3, 4, free(1), 3.0), decor(4, 4, free(2), 4.0)];
+        units.apply(&AnyMessage::HousingDecorRecords(HousingDecorRecords { pending: 0, entries }));
+        frames(&mut host);
+        assert_eq!(errors(&host), Vec::<String>::new());
+        run(&host, "assert(HousingLib.GetResidence():GetPropertyName() == 'Ztest Home')
+            assert(HousingLib.GetPlotCount == nil and HousingLib.GetResidence():GetPlotCount() == 7)");
+
+        // Each window on its command, twice: it closes again.
+        let press = |host: &mut LuaHost, id| {
+            units.housing_command(id);
+            frames(host);
+        };
+        let windows = [
+            (30, "HousingLandscapeWindow"),
+            (31, "HousingRemodelWindow"),
+            (32, "HousingDecorateWindow"),
+            (33, "HousingDecorateWindow"),
+            (34, "HousingListWindow"),
+        ];
+        for (id, window) in windows {
+            press(&mut host, id);
+            assert_eq!(errors(&host), Vec::<String>::new(), "command {id}");
+            run(&host, &format!("local w = Apollo.FindWindowByName('{window}') assert(w and w:IsShown(), '{window} is shown')"));
+            if id == 30 {
+                // The plugs a server offers, the ones the residence can take listed.
+                let entries = [80, 83, 8, 25, 4].map(|plug_item_id| HousingPlugCatalogEntry { plug_item_id, ..Default::default() });
+                let catalog = HousingPlugCatalog { entries: entries.to_vec(), selector: 0 };
+                units.apply(&AnyMessage::HousingPlugCatalog(catalog));
+                frames(&mut host);
+                assert_eq!(errors(&host), Vec::<String>::new());
+            }
+            press(&mut host, id);
+            assert_eq!(errors(&host), Vec::<String>::new(), "command {id} again");
+        }
+        let sent = units.drain_requests();
+        assert!(sent.iter().any(|r| matches!(r, ClientRequest::RequestPlugCatalog(_))), "{sent:?}");
+        assert!(sent.iter().any(|r| matches!(r, ClientRequest::SetResidenceEditMode(m) if m.enabled)), "{sent:?}");
+
+        // The list's rows, and one decor picked, moved by the addon's own boxes and placed.
+        press(&mut host, 34);
+        run(&host, "local list = Apollo.FindWindowByName('HousingListWindow'):FindChild('StructureList')
+            assert(list:GetRowCount() == 2)");
+        let handle = units.residences().list[0].decor[0].handle;
+        units.decor_clicked(handle);
+        frames(&mut host);
+        run(&host, "local d = HousingLib.GetResidence():GetSelectedDecor() assert(d:GetId() == 3) d:Translate(1, 0, 0)");
+        frames(&mut host);
+        run(&host, "assert(Apollo.FindWindowByName('FreePlaceWindow'):FindChild('PosXTextBox'):GetText() == '4.00')
+            HousingLib.GetResidence():GetSelectedDecor():Place()");
+        assert_eq!(errors(&host), Vec::<String>::new());
+        let sent = units.drain_requests();
+        let placed = sent.iter().find_map(|r| match r {
+            ClientRequest::UpdateHousingDecor(m) => Some((m.mode, m.entries[0].decor_id, m.entries[0].position)),
+            _ => None,
+        });
+        assert_eq!(placed, Some((1, 3, [4.0, 1.0, 2.0])), "{sent:?}");
+
+        // In the house: the interior's remodel and vendor windows.
+        run(&host, "g_tPanel = {} function g_tPanel:OnOpen(...) self.last = {...} end
+            Apollo.RegisterEventHandler('HousingPanelControlOpen', 'OnOpen', g_tPanel)");
+        place.set((INSIDE, ZONE));
+        frames(&mut host);
+        run(&host, "local p = g_tPanel.last assert(p and p[1] == 35 and p[2] == 1136 and p[3] == true)");
+        for (id, window) in [(31, "HousingRemodelWindow"), (33, "HousingDecorateWindow")] {
+            press(&mut host, id);
+            assert_eq!(errors(&host), Vec::<String>::new(), "command {id} inside");
+            run(&host, &format!("local w = Apollo.FindWindowByName('{window}') assert(w and w:IsShown(), '{window} is shown')"));
+            press(&mut host, id);
+        }
+        run(&host, "assert(#HousingLib.GetRemodelWallpaperInteriorList(1) > 0)
+            assert(HousingLib.GetResidence():GetNumPlacedDecorInterior() == 0)
+            assert(HousingLib.GetResidence():GetNumPlacedDecorExterior() == 2)");
+        assert_eq!(errors(&host), Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

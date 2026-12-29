@@ -21,7 +21,7 @@ Renames the player's own housing property (`Residence:RenameProperty`). Sent thr
 | 0 | struct | HousingResidenceIdentity | `residence` | Owned residence `(realm_id, residence_id)` (`+0x00..+0x0f`, `FUN_140085170`) |
 | 1 | str | wstring | `name` | New property display name (`+0x10`, `FUN_140336040`) |
 
-`Residence:RenameProperty` (`FUN_1406a9670` -> `FUN_1404b6d00`) verifies that the target residence matches the locally owned residence at `world+0x7500/+0x7508`, validates `name` through `FUN_1403e1170(..., 6)` and profanity filter `FUN_140351f40` (raising local `HousingResult` codes `47`/`48` on failure), requires player state `0x14`, and sends `0x0529`.
+`Residence:RenameProperty` (`FUN_1406a9670` -> `FUN_1404b6d00`) verifies that the target residence matches the locally owned residence at `world+0x7500/+0x7508`, validates `name` through `FUN_1403e1170(..., 6)` and the word filter (`DAT_140c65890`, class 1), requires player state `0x14`, and sends `0x0529`. Any of these failing ends it without an event: the `HousingResult` codes `47` and `48` only come from the server.
 
 ## Second-reading verification
 

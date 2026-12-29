@@ -311,6 +311,7 @@ fn play(
     let info = Rc::new(GameInfo::default());
     *info.character_name.borrow_mut() = ch.name.clone();
     info.character_id.set(ch.id);
+    units.set_own_character(info.realm_id.get(), ch.id);
     *info.character_names.borrow_mut() = characters.iter().map(|c| c.name.clone()).collect();
     *info.account_name.borrow_mut() = opts.email.clone();
     if let Some((name, token)) = realm.clone() {

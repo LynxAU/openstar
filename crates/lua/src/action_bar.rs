@@ -260,8 +260,8 @@ impl Units {
             ShortcutSignal::ReleasedOutside => 3,
         };
         let now = self.action_bar.borrow().now;
-        if content_type == "GCBar" {
-            self.activate_builtin(content_id, state, settings, now);
+        if let Some(id) = self.button_builtin(content_type, content_id) {
+            self.activate_builtin(id, state, settings, now);
         } else if let Some(slot) = button_slot(content_type, content_id) {
             self.activate_slot(slot, state, settings, now);
         }
@@ -275,7 +275,8 @@ impl Units {
     /// - 17 interact (`FUN_14077f810`) does the Interact key's press on state 0 (`FUN_1404d9450(world, 1)`);
     /// - 8 disembark (`0x14077eff0`) gets the player off what they ride on state 0 (`FUN_14039e400`);
     /// - 23 the warplot boss tokens (`FUN_14077fba0`) fires `WarPartyBattleOpen(guild)` with the player's War Party, nil
-    ///   without one, whatever the state.
+    ///   without one, whatever the state;
+    /// - 30 to 35, the housing windows and the edit mode, on state 0 ([`Units::housing_command`]).
     ///
     /// The others (gadget, sprint, walk, the potion, the dashes, ...) are not built.
     fn activate_builtin(&self, id: i32, state: u8, settings: ActionBarSettings, now: u64) {
@@ -289,11 +290,12 @@ impl Units {
             8 if state == 0 => {
                 self.disembark();
             }
-            8 | 9 | 17 => {}
             23 => {
                 let party = self.guilds().war_party().map(|g| g.id);
                 self.fire("WarPartyBattleOpen", vec![party.map_or(EventArg::Nil, EventArg::Guild)]);
             }
+            30..=35 if state == 0 => self.housing_command(id),
+            8 | 9 | 17 | 30..=35 => {}
             _ => log::debug!(target: "action_bar", "built-in {id}: its activate is not built"),
         }
     }
@@ -764,10 +766,10 @@ impl Units {
     ///
     /// - `LASBar` and `ABar`: [`Units::button_shortcut_spell`] and that spell's `Spell4Base.icon` (`FUN_1405c8600`).
     /// - `GCBar` shows the world's built-in shortcut `content_id` (`DAT_140c89d80[id]`, ids below 36), as its last
-    ///   refresh left it ([`Units::gc_bar`]).
+    ///   refresh left it ([`Units::gc_bar`]); so does an `SBar` or an `RMSBar` whose shortcut is one of them.
     pub(crate) fn button_shortcut(&self, content_type: &str, content_id: i32) -> Option<crate::gc_bar::Builtin> {
-        if content_type == "GCBar" {
-            return self.gc_bar(content_id);
+        if let Some(id) = self.button_builtin(content_type, content_id) {
+            return self.gc_bar(id);
         }
         let spell4_id = self.button_shortcut_spell(content_type, content_id)?;
         Some(crate::gc_bar::Builtin { spell4_id: Some(spell4_id), icon: self.spells.icon(spell4_id).to_owned(), item: None })
