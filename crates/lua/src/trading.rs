@@ -15,8 +15,9 @@
 //! - 0x0196 P2PTradeResult (`FUN_1403a6fa0`) first applies its code: 3 sets `accepted`, 6 / 7 set / clear the
 //!   initiator's commit flag, 8 / 9 the target's, and 11 suggests the other trader as a friend (`FUN_1405e2530`,
 //!   [`crate::friend_suggestion`]). Then it fires `P2PTradeResult(eResult)`, and with `cancel_trade`
-//!   also `P2PCancelTrade(eResult)` and destroys the trade (`spec/protocol/0x0196-P2PTradeResult.md`). **Not
-//!   built:** the codes' system chat lines.
+//!   also `P2PCancelTrade(eResult)` and destroys the trade (`spec/protocol/0x0196-P2PTradeResult.md`). 11 is
+//!   also told on the System channel ("Trade completed successfully.", checked against the real client on 2026-12-29).
+//!   **Not built:** the other codes' line (`0x54ed5`).
 //! - 0x018E P2PTradeItemAdded (inline at `0x1403eca70`), 0x0195 P2PTradeItemRemoved (`FUN_1403a6f10`) and 0x0198
 //!   P2PTradeMoneyChange (inline at `0x1403ecad4`) change the trade only once it is accepted and while the two
 //!   sides are not both committed; then they clear both commit flags and push the entry (`FUN_140718bd0`), erase
@@ -112,6 +113,8 @@ impl Trade {
 const TRADE_ITEM_LOCATIONS: [u16; 7] = [0, 1, 2, 10, 5, 8, 9];
 /// `P2PTrading.P2PTradeResultCode_FinishedSuccess`.
 const FINISHED_SUCCESS: u8 = 11;
+/// "Trade completed successfully."
+const TEXT_TRADED: u32 = 0x54ecb;
 /// `FUN_1403adc30`'s codes.
 const ITEM_NOT_TRADEABLE: u32 = 0x11;
 const ITEM_ALREADY_OFFERED: u32 = 0xd;
@@ -156,6 +159,9 @@ impl Units {
                 9 => t.target_committed = false,
                 _ => {}
             }
+        }
+        if result == FINISHED_SUCCESS {
+            self.system_text(TEXT_TRADED, &[]);
         }
         self.fire("P2PTradeResult", vec![EventArg::Int(result.into())]);
         if cancel {
@@ -341,7 +347,7 @@ impl Units {
     }
 
     /// The trade window's `CommitTrade` (`FUN_1403a6e00`): with a trade, 0x0190 then `P2PTradeCommit()`; whether it
-    /// sent. **Not yet** called by a window. PROVISIONAL: `commit` is not on the wire (0x0190 has a 0-bit payload
+    /// sent ([`crate::confirm`]). PROVISIONAL: `commit` is not on the wire (0x0190 has a 0-bit payload
     /// in `spec/protocol/0x0190-P2PTradeCommitToggle.md`).
     pub fn commit_trade(&self, commit: bool) -> bool {
         let _ = commit;
