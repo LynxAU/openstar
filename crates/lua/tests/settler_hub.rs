@@ -8,13 +8,17 @@ use std::rc::Rc;
 use openstar_lua::openstar_rules::{FormulaRow, Formulas};
 use openstar_lua::openstar_wire::{
     AnyMessage, ItemAdd, ItemLocation, ItemRecord, PathEpisodeSnapshot, PathInitialization, PathMissionRecord,
-    PathSetCurrentEpisode, SettlerHubValues, SettlerInfrastructureStarted, SettlerInfrastructureUpdate,
+    PathSetCurrentEpisode, SettlerBuildResult, SettlerBuildTier, SettlerGroupRecord, SettlerGroupStatus, SettlerHubReward,
+    SettlerHubStatus, SettlerHubValues, SettlerImprovementUsed, SettlerInfrastructureStarted, SettlerInfrastructureUpdate,
 };
 use openstar_lua::path_episode::{PathData, PathEpisodeRow, PathMissionRow, WorldLocation};
-use openstar_lua::settler_hub::{SettlerHubRow, SettlerInfrastructureRow, AVENUE_TEXTS};
+use openstar_lua::settler_hub::{
+    SettlerHubRow, SettlerImprovementGroupRow, SettlerImprovementRow, SettlerInfrastructureRow, AVENUE_TEXTS, FOREVER,
+};
+use openstar_lua::ui_event::EventArg;
 use openstar_lua::zone::ZoneRow;
 use openstar_lua::{
-    Item2Row, ItemData, LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, UnitState, Units,
+    ClientRequest, Item2Row, ItemData, LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, UnitState, Units,
 };
 
 const PLAYER: u32 = 0x10;
@@ -48,6 +52,8 @@ fn data() -> PathData {
         world_zone,
         flags: 0,
         resources: [LUMBER, 901, 0],
+        reward_text: "Well built".into(),
+        ..Default::default()
     };
     d.settler_hubs.insert(HUB, hub(100));
     d.settler_hubs.insert(OTHER_HUB, hub(999));
@@ -61,6 +67,24 @@ fn data() -> PathData {
         depot: 5000,
     });
     d.settler_depots.insert(DEPOT, OTHER_HUB);
+    // A kiosk with a time, in two tiers of 2 and 5 lumber, 1 to keep; and an outpost that stays and is needed for a third.
+    let group = |name: &str, duration_ms, outpost, tiers| SettlerImprovementGroupRow {
+        hub: OTHER_HUB,
+        name: name.into(),
+        depot: DEPOT,
+        contribution: 20,
+        tier_bonus: 15,
+        duration_ms,
+        outpost,
+        tiers,
+        location: 3,
+        ..Default::default()
+    };
+    d.settler_groups.insert(40, group("Kiosk", 60_000, 0, vec![1, 2]));
+    d.settler_groups.insert(41, group("Outpost", FOREVER, 0, vec![1, 2]));
+    d.settler_groups.insert(42, group("Guard", 60_000, 41, vec![3]));
+    let improvement = |lumber, spell| SettlerImprovementRow { cost: [lumber, 0, 0], upkeep: [1, 0, 0], spell };
+    d.settler_improvements.extend([(1, improvement(2, 24941)), (2, improvement(5, 0)), (3, improvement(0, 0))]);
     for id in 1..=4 {
         let loc = WorldLocation { radius: 5.0, position: [id as f32, 0.0, 0.0], world: 0, phases: 1, ..Default::default() };
         d.world_locations.insert(id, loc);
@@ -240,4 +264,104 @@ fn an_infrastructure_mission_points_at_its_state_s_locations() {
     let m = SettlerInfrastructureUpdate { infrastructure_id: INFRA, state: 1, percent: 10.0 };
     units.apply(&AnyMessage::SettlerInfrastructureUpdate(m));
     assert_eq!(eval(&rt, &regions), ["Integer(3)"]);
+}
+
+/// Opens the depot's window and hands its improvements to Lua as `Kiosk`, `Outpost` and `Guard`.
+fn at_depot(rt: &LuaRuntime, units: &Units) {
+    units.set_unit_positions([(DEPOT_UNIT, [1.0, 0.0, 0.0])].into_iter());
+    units.set_player_position([0.0; 3]);
+    units.activations_changed();
+    assert!(units.act_on(DEPOT_UNIT));
+    for (name, id) in [("Kiosk", 40), ("Outpost", 41), ("Guard", 42)] {
+        rt.lua().globals().set(name, openstar_lua::settler_hub::LuaSettlerImprovement(id)).unwrap();
+    }
+    units.drain_ui_events();
+    units.drain_requests();
+}
+
+fn text(rt: &LuaRuntime, code: &str) -> String {
+    rt.eval("t", code).unwrap().iter().map(|v| v.to_string().unwrap()).collect::<Vec<_>>().join(" ")
+}
+
+fn group(group_id: u16, tier: Option<u32>, remaining_ms: u32) -> SettlerGroupRecord {
+    SettlerGroupRecord { group_id, current_tier: tier.unwrap_or(u32::MAX), remaining_ms, ..Default::default() }
+}
+
+#[test]
+fn a_depots_improvements_tell_their_tiers() {
+    let (rt, units) = runtime();
+    at_depot(&rt, &units);
+    let item = ItemRecord {
+        item_guid: 1,
+        item_id: LUMBER,
+        location: ItemLocation { location: 1, slot: 0 },
+        stack_count: 3,
+        ..Default::default()
+    };
+    units.apply(&AnyMessage::ItemAdd(ItemAdd { item, ..Default::default() }));
+    units.drain_ui_events();
+    let state = "return Kiosk:GetCurrentTier(), Kiosk:GetRemainingTime(), Kiosk:IsInfiniteDuration(), \
+                 Outpost:IsInfiniteDuration(), Kiosk:GetContributionValue(1), Kiosk:GetContributionValue(2), \
+                 Kiosk:GetContributionValue(3), Kiosk:GetContributionValue(0)";
+    assert_eq!(text(&rt, state), "-1 0 false true 20 35 0 0");
+    let tiers = |name: &str| {
+        text(&rt, &format!(
+            "local out = {{}} for i, t in ipairs({name}:GetImprovements()) do \
+             local item = t.arItems and t.arItems[1] \
+             out[i] = t.idImprovement .. ':' .. (item and item.nCount .. (item.bHasEnough and '+' or '-') or '') .. \
+             (t.bIsActive and 'active ' or '') .. (t.bCanPlace and 'place ' or '') .. (t.bObsolete and 'old ' or '') .. \
+             (t.splDisplay and 'spell ' or '') .. (t.setRequiredOutpost and t.setRequiredOutpost:GetName() or '') end \
+             return table.concat(out, '|')"
+        ))
+    };
+    assert_eq!(tiers("Kiosk"), "1:2+place spell |2:5-");
+    // The guard needs the outpost.
+    assert_eq!(tiers("Guard"), "3:Outpost");
+
+    // The first tier of each stands: the kiosk's can be kept for 1, the outpost's not.
+    let statuses = SettlerHubStatus { hub_id: OTHER_HUB as u16, groups: vec![group(40, Some(0), 30_000), group(41, Some(0), 0)] };
+    units.apply(&AnyMessage::SettlerHubStatus(statuses));
+    let events: Vec<_> = units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect();
+    let update = vec![EventArg::Int(OTHER_HUB.into()), EventArg::Unit(DEPOT_UNIT)];
+    assert_eq!(events, [("SettlerBuildStatusUpdate", update)]);
+    assert_eq!(text(&rt, state), "0 30000 false true 20 35 0 0");
+    assert_eq!(tiers("Kiosk"), "1:1+active place spell |2:5-");
+    assert_eq!(tiers("Outpost"), "1:1+active spell |2:5-");
+    assert_eq!(tiers("Guard"), "3:place ");
+    units.apply(&AnyMessage::SettlerGroupStatus(SettlerGroupStatus { hub_id: OTHER_HUB as u16, group: group(40, Some(1), 9) }));
+    assert_eq!(tiers("Kiosk"), "1:2+old spell |2:1+active place ");
+    // Another hub's group is not this one's.
+    units.drain_ui_events();
+    units.apply(&AnyMessage::SettlerGroupStatus(SettlerGroupStatus { hub_id: HUB as u16, group: group(40, None, 0) }));
+    assert!(units.drain_ui_events().is_empty());
+    assert_eq!(text(&rt, "return Kiosk:GetCurrentTier()"), "1");
+}
+
+#[test]
+fn a_tier_is_asked_for_and_answered() {
+    let (rt, units) = runtime();
+    at_depot(&rt, &units);
+    rt.eval("t", "Kiosk:BuildTier(2) Kiosk:BuildTier(3) Kiosk:BuildTier(0)").unwrap();
+    let tier = SettlerBuildTier { group_id: 40, tier_index: 1 };
+    assert_eq!(units.drain_requests(), [ClientRequest::SettlerBuildTier(tier)]);
+    let result = |has_name| AnyMessage::SettlerBuildResult(SettlerBuildResult { result: 1, has_name, group_id: 40 });
+    units.apply(&result(1));
+    units.apply(&result(0));
+    units.apply(&AnyMessage::SettlerHubReward(SettlerHubReward { hub_id: HUB as u16 }));
+    let used = SettlerImprovementUsed { group_id: 41, player_name: "Ann".into() };
+    units.apply(&AnyMessage::SettlerImprovementUsed(used));
+    let string = |s: &str| EventArg::Str(s.into());
+    let events: Vec<_> = units.drain_ui_events().into_iter().map(|e| (e.name, e.args)).collect();
+    let expected = [
+        ("SettlerBuildResult", vec![EventArg::Int(1), string("Kiosk")]),
+        ("SettlerBuildResult", vec![EventArg::Int(1), string("")]),
+        ("SettlerHubReward", vec![string("Well built")]),
+        ("SettlerNotifyUse", vec![string("Ann"), string("Outpost")]),
+    ];
+    assert_eq!(events, expected);
+    // Without the window nothing is said of a build.
+    units.end_interaction();
+    units.drain_ui_events();
+    units.apply(&result(1));
+    assert!(units.drain_ui_events().is_empty());
 }

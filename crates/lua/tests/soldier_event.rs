@@ -9,11 +9,13 @@ use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
     AnyMessage, HoldoutUnit, PathEpisodeSnapshot, PathInitialization, PathMissionRecord, PathSetCurrentEpisode,
     RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, SoldierBuildCredits, SoldierHoldoutEnd,
-    SoldierHoldoutNextWave, SoldierHoldoutStatus, SoldierHoldoutUnitAdd,
+    SoldierBuildRequest, SoldierHoldoutNextWave, SoldierHoldoutStatus, SoldierHoldoutUnitAdd, SoldierTowerBuilt,
+    SoldierWhackAMoleBurrows,
 };
 use openstar_lua::path_episode::{PathData, PathEpisodeRow, PathMissionRow};
-use openstar_lua::soldier_event::SoldierEventRow;
-use openstar_lua::{LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, Units};
+use openstar_lua::soldier_event::{SoldierEventRow, TowerDefenseRow};
+use openstar_lua::ui_event::EventArg;
+use openstar_lua::{ClientRequest, LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, Units};
 
 const PLAYER: u32 = 0x10;
 const DEFENDER: u32 = 0x20;
@@ -41,11 +43,18 @@ fn data() -> PathData {
     };
     d.soldier_events.insert(5, event(0, vec![0, 1, 2]));
     d.soldier_events.insert(6, event(2, vec![0]));
+    // Event 5 has the improvements only once it is a tower defense (`tower_defense`).
+    let tower = |event, name: &str| TowerDefenseRow { event, cost: 30, name: name.into(), kind: 4, ..Default::default() };
+    d.tower_defenses.extend([(1, tower(5, "Turret")), (2, tower(6, "Trap")), (3, tower(5, "Mine"))]);
     d
 }
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
-    let units = Rc::new(Units::new(Formulas::from_rows([])).with_path_data(data()).with_ui_texts(HashMap::new()));
+    runtime_with(data())
+}
+
+fn runtime_with(data: PathData) -> (LuaRuntime, Rc<Units>) {
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_path_data(data).with_ui_texts(HashMap::new()));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
     rt.register(PlayerPathLib).unwrap();
@@ -199,4 +208,39 @@ fn the_build_messages_need_setup() {
         holdout(&rt, "return e:GetBuildCredits(), e:GetMaxAuxiliaryHealth(), e:GetAuxiliaryHealth()"),
         ["Integer(40)", "Integer(300)", "Integer(1)"]
     );
+}
+
+#[test]
+fn a_tower_defenses_improvements_are_built_in_its_setup() {
+    let mut d = data();
+    d.soldier_events.get_mut(&5).unwrap().kind = 4;
+    let (rt, units) = runtime_with(d);
+    let list = "local t = e:GetImprovements() local i = t[1] return #t, i:GetName() .. '.', i:GetCost(), i:IsBuilt(), \
+                i:GetEvent() == e, i:GetImprovementType(), t[1] == e:GetImprovements()[1], t[1] == t[2]";
+    let tell = |code: &str| holdout(&rt, code).join(" ");
+    assert_eq!(
+        tell(list),
+        "Integer(2) String(\".\") Integer(0) Boolean(false) Boolean(false) Integer(4) Boolean(true) Boolean(false)"
+    );
+    let build = |rt: &LuaRuntime| _ = holdout(rt, "e:GetImprovements()[2]:Build()");
+    build(&rt);
+    assert!(units.drain_requests().is_empty());
+    units.apply(&AnyMessage::SoldierHoldoutStatus(status(1, 0, 0, 0)));
+    units.apply(&AnyMessage::SoldierTowerBuilt(SoldierTowerBuilt { event_id: 5, tower_id: 1 }));
+    assert_eq!(
+        tell(list),
+        "Integer(2) String(\"Turret.\") Integer(30) Boolean(true) Boolean(true) Integer(4) Boolean(true) Boolean(false)"
+    );
+    build(&rt);
+    assert_eq!(units.drain_requests(), [ClientRequest::SoldierBuild(SoldierBuildRequest { tower_id: 3 })]);
+}
+
+#[test]
+fn burrows_name_the_units_that_are_here() {
+    let (_rt, units) = runtime();
+    let m = SoldierWhackAMoleBurrows { time_ms: 1500, unit_ids: vec![DEFENDER, 0x99] };
+    units.apply(&AnyMessage::SoldierWhackAMoleBurrows(m));
+    let e = units.drain_ui_events().remove(0);
+    assert_eq!(e.name, "PlayerPathSoldierNewWhackAMoleBurrows");
+    assert_eq!(e.args, [EventArg::Float((1500.0f32 * 0.001).into()), EventArg::List(vec![EventArg::Unit(DEFENDER)])]);
 }

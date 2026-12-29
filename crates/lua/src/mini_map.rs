@@ -212,11 +212,7 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
             return Ok(());
         }
         let widest = u.formulas().float(PATH_RADIUS_FORMULA, 0, 5.0);
-        // A mission whose places are not built (`mission_locations`) has no marks rather than stopping the script.
-        let places = u.mission_locations(id, world(lua), false).unwrap_or_else(|e| {
-            log::debug!(target: "lua", "minimap: {e}");
-            Vec::new()
-        });
+        let places = u.mission_locations(id, world(lua), false);
         for l in places.iter().filter_map(|l| u.path_data.world_locations.get(l)) {
             if l.radius <= widest && u.zone_on_minimap(l.zone) {
                 let rest = [args.get(1), args.get(2), args.get(3), args.first()];

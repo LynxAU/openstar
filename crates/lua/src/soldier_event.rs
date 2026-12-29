@@ -12,7 +12,13 @@
 //! - 0x067C SoldierHoldoutEnd (`FUN_140612740`) takes it out of the set; `SoldierHoldoutEnd(event, result)`;
 //! - 0x0678 / 0x067A add and remove a tracked `(unit, kind)` pair, 0x0680 sets the build credits, 0x0681 adds a
 //!   built tower (`UpdateSoldierBuild(event)`), 0x0676 opens the build window with the towers already built
-//!   (`InvokeSoldierBuild(unit, event)`), 0x067F fires `SoldierHoldoutDeath(event)`.
+//!   (`InvokeSoldierBuild(unit, event)`), 0x067F fires `SoldierHoldoutDeath(event)`;
+//! - 0x067E SoldierWhackAMoleBurrows (`FUN_14042db70`) names the units that pop up next,
+//!   `PlayerPathSoldierNewWhackAMoleBurrows(fDelay, units)`.
+//!
+//! A tower defense's `Game.SoldierImprovement`s are the `PathSoldierTowerDefense.tbl` rows naming it
+//! (`SoldierEvent:GetImprovements`). All they tell but their type they tell only while it can be built, in setup.
+//! `Build` asks for one with 0x067D.
 //!
 //! The set decides a holdout mission's state (`FUN_14056b410` type 0, the mission's vtable `+0xd8` at
 //! `0x14056c100`): 3 when it holds the mission's `objectId`, else 2. 0x067B, 0x0679 and 0x067C each refresh the
@@ -28,14 +34,14 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
+use mlua::{Lua, MetaMethod, UserData, UserDataMethods, Value};
 use openstar_wire::{
-    SoldierBuildCredits, SoldierBuildOpen, SoldierHoldoutDeath, SoldierHoldoutEnd, SoldierHoldoutNextWave, SoldierHoldoutStatus,
-    SoldierHoldoutUnitAdd, SoldierHoldoutUnitRemove, SoldierTowerBuilt,
+    SoldierBuildCredits, SoldierBuildOpen, SoldierBuildRequest, SoldierHoldoutDeath, SoldierHoldoutEnd, SoldierHoldoutNextWave, SoldierHoldoutStatus,
+    SoldierHoldoutUnitAdd, SoldierHoldoutUnitRemove, SoldierTowerBuilt, SoldierWhackAMoleBurrows,
 };
 
 use crate::ui_event::EventArg;
-use crate::unit::{units, Units};
+use crate::unit::{units, ClientRequest, Units};
 
 /// A `PathSoldierEvent.tbl` row with its waves.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,6 +59,21 @@ pub struct SoldierEventRow {
     /// The distinct `PathSoldierEventWave.waveIndex` values of the rows whose `pathSoldierEventId` is this row, in
     /// order (the keys of the event's wave map `+0x78`).
     pub waves: Vec<u32>,
+}
+
+/// A `PathSoldierTowerDefense.tbl` row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TowerDefenseRow {
+    /// `pathSoldierEventId` (`+0x04`).
+    pub event: u32,
+    /// `buildCost` (`+0x08`).
+    pub cost: u32,
+    /// `localizedTextIdName` (`+0x0c`) as text.
+    pub name: String,
+    /// `worldLocation2IdDisplay` (`+0x10`).
+    pub location: u32,
+    /// `soldierTowerDefenseImprovementType` (`+0x20`).
+    pub kind: u32,
 }
 
 impl SoldierEventRow {
@@ -284,6 +305,13 @@ impl Units {
         self.fire("UpdateSoldierBuild", vec![EventArg::SoldierEvent(id)]);
     }
 
+    /// 0x067E: the units it knows that pop up in that time, told in seconds.
+    pub(crate) fn soldier_burrows(&self, m: &SoldierWhackAMoleBurrows) {
+        let units = m.unit_ids.iter().filter(|&&u| self.get(u).is_some()).map(|&u| EventArg::Unit(u)).collect();
+        let delay = f64::from(m.time_ms as f32 * 0.001);
+        self.fire("PlayerPathSoldierNewWhackAMoleBurrows", vec![EventArg::Float(delay), EventArg::List(units)]);
+    }
+
     /// Whether a build message applies: a local player and the event in setup (mode 1).
     fn in_setup(&self, id: u32) -> bool {
         self.player().is_some() && self.soldier_event(id).is_some() && self.holdout_status(id).mode == 1
@@ -428,10 +456,65 @@ impl UserData for LuaSoldierEvent {
         m.add_function("GetDefendUnits", |lua, this: Value| unit_list(lua, &this, 0));
         m.add_function("GetAuxiliaryUnits", |lua, this: Value| unit_list(lua, &this, 1));
         m.add_function("GetEscapingUnits", |lua, this: Value| unit_list(lua, &this, 2));
-        m.add_function("GetImprovements", |_, _: MultiValue| -> mlua::Result<()> {
-            Err(mlua::Error::runtime(
-                "SoldierEvent:GetImprovements is not implemented (client FUN_140683dd0: SoldierImprovement objects)",
-            ))
+        // FUN_140683dd0, by what `spec/rules/paths.md` §5.1 tells of it: the event's tower defense rows. PROVISIONAL: in ID
+        // order.
+        m.add_function("GetImprovements", |lua, this: Value| {
+            let list = lua.create_table()?;
+            let (Some((u, ..)), Some(event)) = (ready(lua, &this), event_of(&this)) else { return Ok(list) };
+            for (&id, _) in u.path_data().tower_defenses.iter().filter(|(_, r)| r.event == event) {
+                list.raw_push(LuaSoldierImprovement(id))?;
+            }
+            Ok(list)
         });
+    }
+}
+
+/// A `Game.SoldierImprovement`: the `PathSoldierTowerDefense.tbl` ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LuaSoldierImprovement(pub u32);
+
+/// The improvement's row, when there is a path manager and a local player.
+fn improvement(lua: &Lua, id: u32) -> Option<(std::rc::Rc<Units>, TowerDefenseRow)> {
+    let u = units(lua).filter(|u| u.paths().is_some() && u.player().is_some())?;
+    let row = u.path_data().tower_defenses.get(&id)?.clone();
+    Some((u, row))
+}
+
+/// The same while its event, a tower defense (type 4), can be built (mode 1).
+fn buildable(lua: &Lua, id: u32) -> Option<(std::rc::Rc<Units>, TowerDefenseRow)> {
+    let (u, row) = improvement(lua, id)?;
+    let can = u.soldier_event(row.event).is_some_and(|e| e.kind == 4) && u.holdout_status(row.event).mode == 1;
+    can.then_some((u, row))
+}
+
+impl UserData for LuaSoldierImprovement {
+    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
+        // PROVISIONAL: equal when both name the same row, as the class's siblings.
+        m.add_meta_function(MetaMethod::Eq, |_, (a, b): (Value, Value)| {
+            let id = |v: &Value| Some(v.as_userdata()?.borrow::<LuaSoldierImprovement>().ok()?.0);
+            Ok(id(&a).is_some() && id(&a) == id(&b))
+        });
+        // FUN_1406825b0, FUN_140682840: "" and 0 outside setup.
+        m.add_method("GetName", |lua, this, ()| Ok(buildable(lua, this.0).map_or_else(String::new, |(_, r)| r.name)));
+        m.add_method("GetCost", |lua, this, ()| Ok(buildable(lua, this.0).map_or(0, |(_, r)| r.cost)));
+        // FUN_1406826c0: `worldLocation2IdDisplay` as a `Vector3` when it is in this world, else nil.
+        m.add_method("GetPosition", |lua, this, ()| {
+            let place = buildable(lua, this.0);
+            place.map_or(Ok(Value::Nil), |(u, r)| crate::path_episode::place_vector(lua, &u, r.location))
+        });
+        // FUN_140682900: whether the event's built set has it.
+        m.add_method("IsBuilt", |lua, this, ()| {
+            Ok(buildable(lua, this.0).is_some_and(|(u, r)| u.holdout_status(r.event).built.contains(&this.0)))
+        });
+        // FUN_140682a10.
+        m.add_method("Build", |lua, this, ()| {
+            if let Some((u, _)) = buildable(lua, this.0) {
+                u.push_request(ClientRequest::SoldierBuild(SoldierBuildRequest { tower_id: this.0 as u16 }));
+            }
+            Ok(())
+        });
+        // FUN_140682aa0; FUN_140682b40, at any time.
+        m.add_method("GetEvent", |lua, this, ()| Ok(buildable(lua, this.0).map(|(_, r)| LuaSoldierEvent(r.event))));
+        m.add_method("GetImprovementType", |lua, this, ()| Ok(improvement(lua, this.0).map(|(_, r)| r.kind)));
     }
 }

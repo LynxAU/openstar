@@ -624,7 +624,7 @@ impl Units {
     /// `FUN_1403bd6d0`: a 0x009A CastAbilitySlot for the ability at `index`, which casts `spell4_id`, when the cast
     /// check lets it out (`FUN_14039a040`). A cast that is not queued starts the global cooldown at once
     /// (`FUN_1403988d0`); a queued one, and a 0x04DB press, when the server starts it ([`Units::own_cast_started`]).
-    fn cast_ability(&self, index: u16, spell4_id: u32, settings: ActionBarSettings) {
+    pub(crate) fn cast_ability(&self, index: u16, spell4_id: u32, settings: ActionBarSettings) {
         if self.mount_again(index, spell4_id) || self.disembark_for(spell4_id, crate::vehicle::Held::Cast(index)) {
             return;
         }

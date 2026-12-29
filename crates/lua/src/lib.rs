@@ -149,6 +149,8 @@ pub mod input_dispatch;
 pub mod keybinding;
 pub mod map_zone;
 pub mod path_episode;
+pub mod path_explorer;
+pub mod path_scientist;
 pub mod quest_direction;
 pub mod periodic;
 pub mod quest_log;

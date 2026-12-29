@@ -182,7 +182,7 @@ impl Units {
     }
 
     /// The MSVC C runtime's `rand()`: 15 bits.
-    fn crt_rand(&self) -> u32 {
+    pub(crate) fn crt_rand(&self) -> u32 {
         let s = self.rand_state.get().wrapping_mul(214_013).wrapping_add(2_531_011);
         self.rand_state.set(s);
         (s >> 16) & 0x7fff

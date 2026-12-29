@@ -584,6 +584,9 @@ pub struct Units {
     pub(crate) path_episodes: RefCell<crate::path_episode::Episodes>,
     /// The soldier holdouts' statuses and the active set (`soldier_event`).
     pub(crate) soldier_events: RefCell<crate::soldier_event::SoldierEvents>,
+    /// The Explorer's power maps and clues (`crate::path_explorer`), and the Scientist's experiment.
+    pub(crate) explorer: RefCell<crate::path_explorer::ExplorerState>,
+    pub(crate) experiment: RefCell<crate::path_scientist::Experiment>,
     /// The Settler hubs' avenue totals and the infrastructures' states (`settler_hub`).
     pub(crate) settler: RefCell<crate::settler_hub::SettlerState>,
     /// `Quest2.tbl`, `QuestObjective.tbl`, `Episode.tbl` and `EpisodeQuest.tbl` (`quest_log`).
@@ -1029,6 +1032,16 @@ pub enum ClientRequest {
     ScanBotAction(openstar_wire::ScanBotAction),
     /// 0x068C, from `PlayerPathLib.SetScannerName` (`FUN_1406f0800` -> `FUN_140398540`).
     ScanBotName(openstar_wire::ScanBotName),
+    /// 0x00F3, 0x00F9 and 0x0099: an Explorer's or Settler's path action ([`crate::path_explorer`]).
+    PathNodeActivate(openstar_wire::PathNodeActivate),
+    PowerMapStart(openstar_wire::PowerMapStartRequest),
+    CastTableSpell(openstar_wire::CastTableSpell),
+    /// 0x066A, a Scientist's experiment solved ([`crate::path_scientist`]).
+    ExperimentationSolved(openstar_wire::ExperimentationSolved),
+    /// 0x0670, from `SettlerImprovement:BuildTier` (`FUN_140682320`).
+    SettlerBuildTier(openstar_wire::SettlerBuildTier),
+    /// 0x067D, from `SoldierImprovement:Build` (`FUN_140682a10`).
+    SoldierBuild(openstar_wire::SoldierBuildRequest),
     /// 0x0831, from `GameLib.SupportStuck` (`FUN_140700450` -> `FUN_14053bcc0`).
     SupportStuck(openstar_wire::SupportStuck),
     /// 0x05DA, from `MatchingGameLib.LeaveGame` (`FUN_14076a9f0`).
@@ -1278,6 +1291,8 @@ impl Units {
             race_names: HashMap::new(),
             path_episodes: RefCell::default(),
             soldier_events: RefCell::default(),
+            explorer: RefCell::default(),
+            experiment: RefCell::default(),
             settler: RefCell::default(),
             quest_data: Default::default(),
             quest_log: RefCell::default(),
