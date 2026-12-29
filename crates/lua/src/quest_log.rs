@@ -427,6 +427,8 @@ const SOUND_COMPLETED_TIMED: u32 = 0x7a;
 const OBJECTIVE_OPTIONAL: u32 = 0x20;
 /// `QuestObjective.type` 31: the slot a dynamic objective replaces (`FUN_14054f290`).
 const OBJECTIVE_DYNAMIC: u32 = 31;
+/// The tutorial a quest's first spell button raises.
+const TUTORIAL_QUEST_SPELL: u32 = 0x7e;
 /// `QuestObjective.type` 38: a work order, whose `data` is an item.
 const OBJECTIVE_WORK_ORDER: u32 = 38;
 /// `Episode.flags` 0x10: a task-only episode.
@@ -1520,23 +1522,39 @@ impl Units {
         self.documents_at.set(crate::ui_event::DocumentsAt::Last);
     }
 
-    /// 0x0176 ContextSpellShortcut (`FUN_1403b9fb0`): adds the shortcut unless the same one is there, or removes it.
-    /// Then the owner is refreshed: `QuestStateChanged` for a quest, `QuestObjectiveUpdated` for an objective.
-    /// PROVISIONAL: `AddSpellShortcut` / `RemoveSpellShortcut` and a path mission's `PlayerPathMissionUpdate` are not
-    /// fired.
+    /// 0x0176 ContextSpellShortcut (`FUN_1403b9fb0`): adds the shortcut or removes it; one that is there already, or is
+    /// not there to be removed, changes nothing. Then `AddSpellShortcut` or `RemoveSpellShortcut` `(splShortcut,
+    /// eOwnerType, idOwner)`, for a quest's or an objective's new one the tutorial 0x7e, and the owner is refreshed:
+    /// `PlayerPathMissionUpdate` for a path mission, `QuestStateChanged` for a quest, `QuestObjectiveUpdated` for an
+    /// objective. Nothing without a player.
     pub(crate) fn context_spell_shortcut(&self, m: &ContextSpellShortcut) {
+        if self.player().is_none() {
+            return;
+        }
         let entry = ContextSpell { spell: m.spell4_id, owner_type: m.owner_type, owner_id: m.owner_id };
         {
             let spells = &mut self.quest_log.borrow_mut().context_spells;
+            if spells.contains(&entry) == m.add {
+                return;
+            }
             if m.add {
-                if !spells.contains(&entry) {
-                    spells.push(entry);
-                }
+                spells.push(entry);
             } else {
                 spells.retain(|s| *s != entry);
             }
         }
+        let spell = self.spell_arg(m.spell4_id);
+        if spell != EventArg::Nil {
+            let name = if m.add { "AddSpellShortcut" } else { "RemoveSpellShortcut" };
+            self.fire(name, vec![spell, EventArg::Int(m.owner_type.into()), EventArg::Int(m.owner_id.into())]);
+        }
+        if m.add && matches!(m.owner_type, 1 | 2) {
+            self.show_tutorial(TUTORIAL_QUEST_SPELL);
+        }
         match m.owner_type {
+            0 if self.path_data.mission(m.owner_id).is_some() => {
+                self.fire("PlayerPathMissionUpdate", vec![EventArg::PathMission(m.owner_id)]);
+            }
             1 => self.fire_quest_state(m.owner_id, self.quest_state(m.owner_id)),
             2 => {
                 if let Some((quest, index)) = self.active_objective(m.owner_id) {

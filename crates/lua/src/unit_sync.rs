@@ -438,16 +438,30 @@ impl Units {
 impl Units {
     /// `FUN_1403d9a60`: sets a stat of 0x0938 / 0x0935 and fires what the client fires for its own player:
     /// `SprintEnergyUpdated` (stat 2) and `DashEnergyUpdated` (stat 9) with the amount and its maximum, and
-    /// `UI_EffectiveLevelChanged` with the scaled level (all in `FUN_140429cb0`), and `PlayerLevelChange`
-    /// ([`Units::level_changed`]).
+    /// `UI_LevelChanged` or `UI_EffectiveLevelChanged` with the level or the scaled one (all in `FUN_140429cb0`), and
+    /// `PlayerLevelChange` ([`Units::level_changed`]). Either level tells `UnitLevelChanged(unit)` of any unit
+    /// (`FUN_14045ffd0`, `FUN_140460070`), the player's own after a `StanceChanged`.
     fn stat_changed(&self, id: u32, s: u8, int: u32, float: f32) {
         let mut old_level = 0;
         let known = self.update(id, |u| {
             old_level = u.level;
             set_stat(u, s, int, float);
         });
-        if !known || Some(id) != self.player() {
+        if !known {
             return;
+        }
+        let is_level = matches!(s, stat::LEVEL | stat::SCALED_LEVEL);
+        if Some(id) != self.player() {
+            if is_level {
+                self.fire("UnitLevelChanged", vec![EventArg::Unit(id)]);
+            }
+            return;
+        }
+        if s == stat::LEVEL && self.player_mechanic().is_some() {
+            self.fire("StanceChanged", Vec::new());
+        }
+        if is_level {
+            self.fire("UnitLevelChanged", vec![EventArg::Unit(id)]);
         }
         let energy = |i: usize| {
             let (now, max) =
@@ -458,7 +472,10 @@ impl Units {
             2 => self.fire("SprintEnergyUpdated", energy(0)),
             9 => self.fire("DashEnergyUpdated", energy(7)),
             stat::SCALED_LEVEL => self.fire("UI_EffectiveLevelChanged", vec![EventArg::Int(int.into())]),
-            stat::LEVEL => self.level_changed(old_level, int),
+            stat::LEVEL => {
+                self.fire("UI_LevelChanged", vec![EventArg::Int(int.into())]);
+                self.level_changed(old_level, int);
+            }
             // `FUN_140466490`: the server says how much is left, and the client's own most is 100 (vtable `+0x60`).
             stat::BREATH => self.fire("BreathChanged", vec![EventArg::Int(float as i64), EventArg::Float(100.0)]),
             _ => {}

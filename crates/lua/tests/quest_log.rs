@@ -703,6 +703,9 @@ fn context_spells_answer_get_spell_and_a_group_lets_a_quest_be_shared() {
     let (rt, units) = runtime_with(d);
     // 100 Accepted, 101 Accepted, 102 Achieved.
     init(&units, &[], &[], vec![active(100, 1, 0), active(101, 1, 0), active(102, 2, 0)]);
+    // 0x0176 does nothing without a player.
+    units.insert(1, openstar_lua::UnitState::default());
+    units.set_player(Some(1));
     let shortcut = |spell4_id, owner_type, owner_id, add| {
         units.apply(&AnyMessage::ContextSpellShortcut(ContextSpellShortcut { spell4_id, owner_type, owner_id, add }));
     };
