@@ -112,6 +112,7 @@ pub mod guild;
 pub mod guild_bank;
 pub mod guild_object;
 pub mod guild_roster;
+pub mod iccomm;
 pub mod resource_conversion;
 pub mod reward_track;
 pub mod mail;

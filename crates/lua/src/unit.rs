@@ -633,6 +633,8 @@ pub struct Units {
     pub(crate) guilds: RefCell<crate::guild::Guilds>,
     /// The character names the guild logs wait for (`crate::guild_roster`).
     pub(crate) guild_names: RefCell<crate::guild_roster::GuildNames>,
+    /// The addon communication channels (`crate::iccomm`).
+    pub(crate) iccomm: RefCell<crate::iccomm::IcComms>,
     /// 0x010E's owned residence and privacy flags (`crate::housing`).
     pub(crate) housing_basics: Cell<crate::housing::HousingBasics>,
     /// The housing neighbors from 0x0507 / 0x0519 (`DAT_140c659f0 + 0x1f0`, `crate::housing`).
@@ -1040,6 +1042,12 @@ pub enum ClientRequest {
     WarPartyListBossTokens(openstar_wire::WarPartyListBossTokensRequest),
     /// 0x0597, for a name in a guild's log the client does not have (`FUN_1403f82f0`; `guild_roster`).
     CharacterInfo(openstar_wire::CharacterInfoRequest),
+    /// 0x0546, from `ICCommLib.JoinChannel` (`FUN_140631010`; `iccomm`).
+    ICCommJoin(openstar_wire::ICCommJoinChannelRequest),
+    /// 0x0549, an addon channel nothing holds any more or the client does not know (`FUN_140630340`; `iccomm`).
+    ICCommLeave(openstar_wire::ICCommLeaveChannel),
+    /// 0x054B, from `ICComm:SendMessage` / `SendPrivateMessage` (`FUN_140631240`; `iccomm`).
+    ICCommSend(openstar_wire::ICCommSendMessage),
     /// 0x0481, from `GuildLib.Create` (`FUN_14075bd20` -> `FUN_140584490`).
     GuildCreate(openstar_wire::GuildCreate),
     /// 0x00C5, from `ChallengesLib.ActivateChallenge` / `AbandonChallenge` (`FUN_140710c10` / `FUN_140710d60`).
@@ -1337,6 +1345,7 @@ impl Units {
             costume_tables: Default::default(),
             guilds: RefCell::default(),
             guild_names: RefCell::default(),
+            iccomm: RefCell::default(),
             housing_basics: Cell::default(),
             housing_neighbors: RefCell::default(),
             housing_random_residences: RefCell::default(),

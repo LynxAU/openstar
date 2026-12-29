@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 221 implemented, 6 partial, 159 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 224 implemented, 6 partial, 156 to do (of 386 client → server opcodes; 339 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -208,6 +208,78 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
+## Chat and social  (49/67 done)
+
+| | Opcode | Message | Dir | Status | Spec |
+|---|---|---|---|---|---|
+| [x] | `0x00B8` | FriendshipSetLock | `C2S` | `derived` | [`0x00B8-FriendshipSetLock.md`](../spec/protocol/0x00B8-FriendshipSetLock.md) |
+| [x] | `0x010C` | ShowGuildHolomark | `C2S` | `derived` | [`0x010C-ShowGuildHolomark.md`](../spec/protocol/0x010C-ShowGuildHolomark.md) |
+| [x] | `0x011E` | MailDeleteRequest | `C2S` | `derived` | [`0x011E-MailDeleteRequest.md`](../spec/protocol/0x011E-MailDeleteRequest.md) |
+| [x] | `0x0122` | MailMarkReadRequest | `C2S` | `derived` | [`0x0122-MailMarkReadRequest.md`](../spec/protocol/0x0122-MailMarkReadRequest.md) |
+| [ ] | `0x0123` | MailPayCoDRequest | `C2S` | `derived` | [`0x0123-MailPayCoDRequest.md`](../spec/protocol/0x0123-MailPayCoDRequest.md) |
+| [ ] | `0x0124` | MailReturnRequest | `C2S` | `derived` | [`0x0124-MailReturnRequest.md`](../spec/protocol/0x0124-MailReturnRequest.md) |
+| [x] | `0x0125` | MailTakeAllRequest | `C2S` | `derived` | [`0x0125-MailTakeAllRequest.md`](../spec/protocol/0x0125-MailTakeAllRequest.md) |
+| [ ] | `0x0126` | MailTakeAttachmentRequest | `C2S` | `derived` | [`0x0126-MailTakeAttachmentRequest.md`](../spec/protocol/0x0126-MailTakeAttachmentRequest.md) |
+| [ ] | `0x0127` | MailTakeMoneyRequest | `C2S` | `derived` | [`0x0127-MailTakeMoneyRequest.md`](../spec/protocol/0x0127-MailTakeMoneyRequest.md) |
+| [ ] | `0x0168` | MailSendRequest | `C2S` | `derived` | [`0x0168-MailSendRequest.md`](../spec/protocol/0x0168-MailSendRequest.md) |
+| [x] | `0x018C` | P2PTradeAcceptInvite | `C2S` | `derived` | [`0x018C-P2PTradeAcceptInvite.md`](../spec/protocol/0x018C-P2PTradeAcceptInvite.md) |
+| [x] | `0x018F` | P2PTradeCancel | `C2S` | `derived` | [`0x018F-P2PTradeCancel.md`](../spec/protocol/0x018F-P2PTradeCancel.md) |
+| [x] | `0x0190` | P2PTradeCommitToggle | `C2S` | `derived` | [`0x0190-P2PTradeCommitToggle.md`](../spec/protocol/0x0190-P2PTradeCommitToggle.md) |
+| [x] | `0x0191` | P2PTradeDeclineInvite | `C2S` | `derived` | [`0x0191-P2PTradeDeclineInvite.md`](../spec/protocol/0x0191-P2PTradeDeclineInvite.md) |
+| [x] | `0x0192` | P2PTradeInitiate | `C2S` | `derived` | [`0x0192-P2PTradeInitiate.md`](../spec/protocol/0x0192-P2PTradeInitiate.md) |
+| [x] | `0x0197` | P2PTradeSetMoney | `C2S` | `derived` | [`0x0197-P2PTradeSetMoney.md`](../spec/protocol/0x0197-P2PTradeSetMoney.md) |
+| [x] | `0x01BA` | ChatChannelJoinRequest | `C2S` | `derived` | [`0x01BA-ChatChannelJoinRequest.md`](../spec/protocol/0x01BA-ChatChannelJoinRequest.md) |
+| [x] | `0x01BD` | ChatChannelKick | `C2S` | `derived` | [`0x01BD-ChatChannelKick.md`](../spec/protocol/0x01BD-ChatChannelKick.md) |
+| [x] | `0x01BE` | ChatChannelLeave | `C2S` | `derived` | [`0x01BE-ChatChannelLeave.md`](../spec/protocol/0x01BE-ChatChannelLeave.md) |
+| [~] | `0x01C3` | ChatSend | `C2S` | `derived` | [`0x01C3-ChatSend.md`](../spec/protocol/0x01C3-ChatSend.md) |
+| [x] | `0x01CD` | ChatChannelSetModerator | `C2S` | `derived` | [`0x01CD-ChatChannelSetModerator.md`](../spec/protocol/0x01CD-ChatChannelSetModerator.md) |
+| [x] | `0x01CE` | ChatChannelSetMute | `C2S` | `derived` | [`0x01CE-ChatChannelSetMute.md`](../spec/protocol/0x01CE-ChatChannelSetMute.md) |
+| [x] | `0x01CF` | ChatChannelPassOwner | `C2S` | `derived` | [`0x01CF-ChatChannelPassOwner.md`](../spec/protocol/0x01CF-ChatChannelPassOwner.md) |
+| [x] | `0x01D0` | ChatChannelSetPassword | `C2S` | `derived` | [`0x01D0-ChatChannelSetPassword.md`](../spec/protocol/0x01D0-ChatChannelSetPassword.md) |
+| [x] | `0x01D2` | ChatChannelRequestMembers | `C2S` | `derived` | [`0x01D2-ChatChannelRequestMembers.md`](../spec/protocol/0x01D2-ChatChannelRequestMembers.md) |
+| [x] | `0x01D4` | ChatWhisperSend | `C2S` | `derived` | [`0x01D4-ChatWhisperSend.md`](../spec/protocol/0x01D4-ChatWhisperSend.md) |
+| [ ] | `0x023D` | ClientDiagnosticReport | `C2S` | `derived` | [`0x023D-ClientDiagnosticReport.md`](../spec/protocol/0x023D-ClientDiagnosticReport.md) |
+| [ ] | `0x033F` | CustomerSurveySendResult | `C2S` | `derived` | [`0x033F-CustomerSurveySendResult.md`](../spec/protocol/0x033F-CustomerSurveySendResult.md) |
+| [x] | `0x0397` | FriendshipAccountAddByEmail | `C2S` | `derived` | [`0x0397-FriendshipAccountAddByEmail.md`](../spec/protocol/0x0397-FriendshipAccountAddByEmail.md) |
+| [x] | `0x0398` | FriendshipAccountAddByUpgrade | `C2S` | `derived` | [`0x0398-FriendshipAccountAddByUpgrade.md`](../spec/protocol/0x0398-FriendshipAccountAddByUpgrade.md) |
+| [x] | `0x039B` | FriendshipSetPublicDisplayName | `C2S` | `derived` | [`0x039B-FriendshipSetPublicDisplayName.md`](../spec/protocol/0x039B-FriendshipSetPublicDisplayName.md) |
+| [x] | `0x039D` | FriendshipAccountSetPrivateData | `C2S` | `derived` | [`0x039D-FriendshipAccountSetPrivateData.md`](../spec/protocol/0x039D-FriendshipAccountSetPrivateData.md) |
+| [x] | `0x039E` | FriendshipSetIgnoreStrangerInvites | `C2S` | `derived` | [`0x039E-FriendshipSetIgnoreStrangerInvites.md`](../spec/protocol/0x039E-FriendshipSetIgnoreStrangerInvites.md) |
+| [x] | `0x03A1` | FriendshipAccountInviteRespond | `C2S` | `derived` | [`0x03A1-FriendshipAccountInviteRespond.md`](../spec/protocol/0x03A1-FriendshipAccountInviteRespond.md) |
+| [x] | `0x03A2` | FriendshipAccountInviteMarkSeen | `C2S` | `derived` | [`0x03A2-FriendshipAccountInviteMarkSeen.md`](../spec/protocol/0x03A2-FriendshipAccountInviteMarkSeen.md) |
+| [x] | `0x03A7` | FriendshipSetAccountPresenceState | `C2S` | `derived` | [`0x03A7-FriendshipSetAccountPresenceState.md`](../spec/protocol/0x03A7-FriendshipSetAccountPresenceState.md) |
+| [x] | `0x03AC` | FriendshipSetPublicNote | `C2S` | `derived` | [`0x03AC-FriendshipSetPublicNote.md`](../spec/protocol/0x03AC-FriendshipSetPublicNote.md) |
+| [x] | `0x03AF` | FriendshipAccountRemove | `C2S` | `derived` | [`0x03AF-FriendshipAccountRemove.md`](../spec/protocol/0x03AF-FriendshipAccountRemove.md) |
+| [x] | `0x03B3` | FriendshipAddByIdentity | `C2S` | `derived` | [`0x03B3-FriendshipAddByIdentity.md`](../spec/protocol/0x03B3-FriendshipAddByIdentity.md) |
+| [x] | `0x03B4` | FriendshipAddByName | `C2S` | `derived` | [`0x03B4-FriendshipAddByName.md`](../spec/protocol/0x03B4-FriendshipAddByName.md) |
+| [x] | `0x03B7` | FriendshipSetAutoResponseMessages | `C2S` | `derived` | [`0x03B7-FriendshipSetAutoResponseMessages.md`](../spec/protocol/0x03B7-FriendshipSetAutoResponseMessages.md) |
+| [x] | `0x03BC` | FriendshipInviteRespond | `C2S` | `derived` | [`0x03BC-FriendshipInviteRespond.md`](../spec/protocol/0x03BC-FriendshipInviteRespond.md) |
+| [x] | `0x03BD` | FriendshipInvitesMarkSeen | `C2S` | `derived` | [`0x03BD-FriendshipInvitesMarkSeen.md`](../spec/protocol/0x03BD-FriendshipInvitesMarkSeen.md) |
+| [~] | `0x03BF` | FriendshipGetLocationsRequest | `C2S` | `derived` | [`0x03BF-FriendshipGetLocationsRequest.md`](../spec/protocol/0x03BF-FriendshipGetLocationsRequest.md) |
+| [x] | `0x03C1` | FriendshipRemoveByIdentity | `C2S` | `derived` | [`0x03C1-FriendshipRemoveByIdentity.md`](../spec/protocol/0x03C1-FriendshipRemoveByIdentity.md) |
+| [ ] | `0x03C2` | FriendshipRemoveByName | `C2S` | `derived` | [`0x03C2-FriendshipRemoveByName.md`](../spec/protocol/0x03C2-FriendshipRemoveByName.md) |
+| [x] | `0x03C7` | FriendshipSetNoteByIdentity | `C2S` | `derived` | [`0x03C7-FriendshipSetNoteByIdentity.md`](../spec/protocol/0x03C7-FriendshipSetNoteByIdentity.md) |
+| [ ] | `0x03C8` | FriendshipSetNoteByName | `C2S` | `derived` | [`0x03C8-FriendshipSetNoteByName.md`](../spec/protocol/0x03C8-FriendshipSetNoteByName.md) |
+| [x] | `0x0481` | GuildCreate | `C2S` | `derived` | [`0x0481-GuildCreate.md`](../spec/protocol/0x0481-GuildCreate.md) |
+| [x] | `0x0490` | GuildInviteRespond | `C2S` | `derived` | [`0x0490-GuildInviteRespond.md`](../spec/protocol/0x0490-GuildInviteRespond.md) |
+| [x] | `0x04A6` | GuildModifyStandard | `C2S` | `derived` | [`0x04A6-GuildModifyStandard.md`](../spec/protocol/0x04A6-GuildModifyStandard.md) |
+| [x] | `0x04B1` | GuildOperation | `C2S` | `derived` | [`0x04B1-GuildOperation.md`](../spec/protocol/0x04B1-GuildOperation.md) |
+| [x] | `0x04B2` | GuildActivatePerk | `C2S` | `derived` | [`0x04B2-GuildActivatePerk.md`](../spec/protocol/0x04B2-GuildActivatePerk.md) |
+| [x] | `0x04CF` | GuildSetStandard | `C2S` | `derived` | [`0x04CF-GuildSetStandard.md`](../spec/protocol/0x04CF-GuildSetStandard.md) |
+| [x] | `0x0546` | ICCommJoinChannelRequest | `C2S` | `derived` | [`0x0546-ICCommJoinChannelRequest.md`](../spec/protocol/0x0546-ICCommJoinChannelRequest.md) |
+| [x] | `0x0549` | ICCommLeaveChannel | `C2S` | `derived` | [`0x0549-ICCommLeaveChannel.md`](../spec/protocol/0x0549-ICCommLeaveChannel.md) |
+| [x] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
+| [ ] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
+| [ ] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
+| [ ] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
+| [ ] | `0x06D1` | SubmitSupportTicket | `C2S` | `derived` | [`0x06D1-SubmitSupportTicket.md`](../spec/protocol/0x06D1-SubmitSupportTicket.md) |
+| [ ] | `0x071B` | RandomRollRequest | `C2S` | `derived` | [`0x071B-RandomRollRequest.md`](../spec/protocol/0x071B-RandomRollRequest.md) |
+| [x] | `0x078E` | SetCharacterTitle | `C2S` | `derived` | [`0x078E-SetCharacterTitle.md`](../spec/protocol/0x078E-SetCharacterTitle.md) |
+| [x] | `0x0830` | ReportBug | `C2S` | `derived` | [`0x0830-ReportBug.md`](../spec/protocol/0x0830-ReportBug.md) |
+| [x] | `0x0831` | SupportStuck | `C2S` | `verified` | [`0x0831-SupportStuck.md`](../spec/protocol/0x0831-SupportStuck.md) |
+| [ ] | `0x0833` | SubmitSuggestion | `C2S` | `derived` | [`0x0833-SubmitSuggestion.md`](../spec/protocol/0x0833-SubmitSuggestion.md) |
+| [ ] | `0x0959` | WhoRequest | `C2S` | `derived` | [`0x0959-WhoRequest.md`](../spec/protocol/0x0959-WhoRequest.md) |
+
 ## Groups, matching and instances  (34/40 done)
 
 | | Opcode | Message | Dir | Status | Spec |
@@ -253,12 +325,11 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x07B4` | ResetInstancesSlashRequest | `C2S` | `derived` | [`0x07B4-ResetInstancesSlashRequest.md`](../spec/protocol/0x07B4-ResetInstancesSlashRequest.md) |
 | [x] | `0x0956` | WarPartyListBossTokensRequest | `C2S` | `derived` | [`0x0956-WarPartyListBossTokensRequest.md`](../spec/protocol/0x0956-WarPartyListBossTokensRequest.md) |
 
-## Housing  (11/31 done)
+## Housing  (10/30 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
 | [ ] | `0x00C9` | SetResidencePrivacy | `C2S` | `verified` | [`0x00C9-SetResidencePrivacy.md`](../spec/protocol/0x00C9-SetResidencePrivacy.md) |
-| [x] | `0x010C` | ShowGuildHolomark | `C2S` | `derived` | [`0x010C-ShowGuildHolomark.md`](../spec/protocol/0x010C-ShowGuildHolomark.md) |
 | [ ] | `0x04E6` | UpdateHousingDecorPropTransform | `C2S` | `complete` | [`0x04E6-UpdateHousingDecorPropTransform.md`](../spec/protocol/0x04E6-UpdateHousingDecorPropTransform.md) |
 | [ ] | `0x04EA` | RequestCommunityRemoveResidence | `C2S` | `verified` | [`0x04EA-RequestCommunityRemoveResidence.md`](../spec/protocol/0x04EA-RequestCommunityRemoveResidence.md) |
 | [ ] | `0x04EC` | CrateAllDecor | `C2S` | `verified` | [`0x04EC-CrateAllDecor.md`](../spec/protocol/0x04EC-CrateAllDecor.md) |
@@ -330,14 +401,13 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x01B0` | VehicleBoardRequest | `C2S` | `verified` | [`0x01B0-VehicleBoardRequest.md`](../spec/protocol/0x01B0-VehicleBoardRequest.md) |
 | [ ] | `0x068E` | PetSetStance | `C2S` | `derived` | [`0x068E-PetSetStance.md`](../spec/protocol/0x068E-PetSetStance.md) |
 
-## Client options, telemetry and debug  (4/11 done)
+## Client options, telemetry and debug  (4/10 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
 | [x] | `0x00D5` | ClientOptionFlags | `C2S` | `derived` | [`0x00D5-ClientOptionFlags.md`](../spec/protocol/0x00D5-ClientOptionFlags.md) |
 | [~] | `0x012B` | SetPlayerPreferenceOption | `C2S` | `derived` | [`0x012B-SetPlayerPreferenceOption.md`](../spec/protocol/0x012B-SetPlayerPreferenceOption.md) |
 | [ ] | `0x023C` | ClientEventTelemetry | `C2S` | `derived` | [`0x023C-ClientEventTelemetry.md`](../spec/protocol/0x023C-ClientEventTelemetry.md) |
-| [ ] | `0x023D` | ClientDiagnosticReport | `C2S` | `derived` | [`0x023D-ClientDiagnosticReport.md`](../spec/protocol/0x023D-ClientDiagnosticReport.md) |
 | [ ] | `0x023E` | ClientRenderProfilerStats | `C2S` | `derived` | [`0x023E-ClientRenderProfilerStats.md`](../spec/protocol/0x023E-ClientRenderProfilerStats.md) |
 | [ ] | `0x023F` | NetworkBandwidthStats | `C2S` | `derived` | [`0x023F-NetworkBandwidthStats.md`](../spec/protocol/0x023F-NetworkBandwidthStats.md) |
 | [ ] | `0x0240` | ClientFramePerformanceStats | `C2S` | `derived` | [`0x0240-ClientFramePerformanceStats.md`](../spec/protocol/0x0240-ClientFramePerformanceStats.md) |
@@ -345,76 +415,6 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x03E0` | ServerConsoleCommand | `C2S` | `derived` | [`0x03E0-ServerConsoleCommand.md`](../spec/protocol/0x03E0-ServerConsoleCommand.md) |
 | [x] | `0x0570` | KeyBindingSetRequest | `C2S` | `derived` | [`0x0570-KeyBindingSetRequest.md`](../spec/protocol/0x0570-KeyBindingSetRequest.md) |
 | [x] | `0x0571` | SetCurrentInputKeySet | `C2S` | `derived` | [`0x0571-SetCurrentInputKeySet.md`](../spec/protocol/0x0571-SetCurrentInputKeySet.md) |
-
-## Other  (45/65 done)
-
-| | Opcode | Message | Dir | Status | Spec |
-|---|---|---|---|---|---|
-| [x] | `0x00B8` | FriendshipSetLock | `C2S` | `derived` | [`0x00B8-FriendshipSetLock.md`](../spec/protocol/0x00B8-FriendshipSetLock.md) |
-| [x] | `0x011E` | MailDeleteRequest | `C2S` | `derived` | [`0x011E-MailDeleteRequest.md`](../spec/protocol/0x011E-MailDeleteRequest.md) |
-| [x] | `0x0122` | MailMarkReadRequest | `C2S` | `derived` | [`0x0122-MailMarkReadRequest.md`](../spec/protocol/0x0122-MailMarkReadRequest.md) |
-| [ ] | `0x0123` | MailPayCoDRequest | `C2S` | `derived` | [`0x0123-MailPayCoDRequest.md`](../spec/protocol/0x0123-MailPayCoDRequest.md) |
-| [ ] | `0x0124` | MailReturnRequest | `C2S` | `derived` | [`0x0124-MailReturnRequest.md`](../spec/protocol/0x0124-MailReturnRequest.md) |
-| [x] | `0x0125` | MailTakeAllRequest | `C2S` | `derived` | [`0x0125-MailTakeAllRequest.md`](../spec/protocol/0x0125-MailTakeAllRequest.md) |
-| [ ] | `0x0126` | MailTakeAttachmentRequest | `C2S` | `derived` | [`0x0126-MailTakeAttachmentRequest.md`](../spec/protocol/0x0126-MailTakeAttachmentRequest.md) |
-| [ ] | `0x0127` | MailTakeMoneyRequest | `C2S` | `derived` | [`0x0127-MailTakeMoneyRequest.md`](../spec/protocol/0x0127-MailTakeMoneyRequest.md) |
-| [ ] | `0x0168` | MailSendRequest | `C2S` | `derived` | [`0x0168-MailSendRequest.md`](../spec/protocol/0x0168-MailSendRequest.md) |
-| [x] | `0x018C` | P2PTradeAcceptInvite | `C2S` | `derived` | [`0x018C-P2PTradeAcceptInvite.md`](../spec/protocol/0x018C-P2PTradeAcceptInvite.md) |
-| [x] | `0x018F` | P2PTradeCancel | `C2S` | `derived` | [`0x018F-P2PTradeCancel.md`](../spec/protocol/0x018F-P2PTradeCancel.md) |
-| [x] | `0x0190` | P2PTradeCommitToggle | `C2S` | `derived` | [`0x0190-P2PTradeCommitToggle.md`](../spec/protocol/0x0190-P2PTradeCommitToggle.md) |
-| [x] | `0x0191` | P2PTradeDeclineInvite | `C2S` | `derived` | [`0x0191-P2PTradeDeclineInvite.md`](../spec/protocol/0x0191-P2PTradeDeclineInvite.md) |
-| [x] | `0x0192` | P2PTradeInitiate | `C2S` | `derived` | [`0x0192-P2PTradeInitiate.md`](../spec/protocol/0x0192-P2PTradeInitiate.md) |
-| [x] | `0x0197` | P2PTradeSetMoney | `C2S` | `derived` | [`0x0197-P2PTradeSetMoney.md`](../spec/protocol/0x0197-P2PTradeSetMoney.md) |
-| [x] | `0x01BA` | ChatChannelJoinRequest | `C2S` | `derived` | [`0x01BA-ChatChannelJoinRequest.md`](../spec/protocol/0x01BA-ChatChannelJoinRequest.md) |
-| [x] | `0x01BD` | ChatChannelKick | `C2S` | `derived` | [`0x01BD-ChatChannelKick.md`](../spec/protocol/0x01BD-ChatChannelKick.md) |
-| [x] | `0x01BE` | ChatChannelLeave | `C2S` | `derived` | [`0x01BE-ChatChannelLeave.md`](../spec/protocol/0x01BE-ChatChannelLeave.md) |
-| [~] | `0x01C3` | ChatSend | `C2S` | `derived` | [`0x01C3-ChatSend.md`](../spec/protocol/0x01C3-ChatSend.md) |
-| [x] | `0x01CD` | ChatChannelSetModerator | `C2S` | `derived` | [`0x01CD-ChatChannelSetModerator.md`](../spec/protocol/0x01CD-ChatChannelSetModerator.md) |
-| [x] | `0x01CE` | ChatChannelSetMute | `C2S` | `derived` | [`0x01CE-ChatChannelSetMute.md`](../spec/protocol/0x01CE-ChatChannelSetMute.md) |
-| [x] | `0x01CF` | ChatChannelPassOwner | `C2S` | `derived` | [`0x01CF-ChatChannelPassOwner.md`](../spec/protocol/0x01CF-ChatChannelPassOwner.md) |
-| [x] | `0x01D0` | ChatChannelSetPassword | `C2S` | `derived` | [`0x01D0-ChatChannelSetPassword.md`](../spec/protocol/0x01D0-ChatChannelSetPassword.md) |
-| [x] | `0x01D2` | ChatChannelRequestMembers | `C2S` | `derived` | [`0x01D2-ChatChannelRequestMembers.md`](../spec/protocol/0x01D2-ChatChannelRequestMembers.md) |
-| [x] | `0x01D4` | ChatWhisperSend | `C2S` | `derived` | [`0x01D4-ChatWhisperSend.md`](../spec/protocol/0x01D4-ChatWhisperSend.md) |
-| [ ] | `0x033F` | CustomerSurveySendResult | `C2S` | `derived` | [`0x033F-CustomerSurveySendResult.md`](../spec/protocol/0x033F-CustomerSurveySendResult.md) |
-| [x] | `0x0397` | FriendshipAccountAddByEmail | `C2S` | `derived` | [`0x0397-FriendshipAccountAddByEmail.md`](../spec/protocol/0x0397-FriendshipAccountAddByEmail.md) |
-| [x] | `0x0398` | FriendshipAccountAddByUpgrade | `C2S` | `derived` | [`0x0398-FriendshipAccountAddByUpgrade.md`](../spec/protocol/0x0398-FriendshipAccountAddByUpgrade.md) |
-| [x] | `0x039B` | FriendshipSetPublicDisplayName | `C2S` | `derived` | [`0x039B-FriendshipSetPublicDisplayName.md`](../spec/protocol/0x039B-FriendshipSetPublicDisplayName.md) |
-| [x] | `0x039D` | FriendshipAccountSetPrivateData | `C2S` | `derived` | [`0x039D-FriendshipAccountSetPrivateData.md`](../spec/protocol/0x039D-FriendshipAccountSetPrivateData.md) |
-| [x] | `0x039E` | FriendshipSetIgnoreStrangerInvites | `C2S` | `derived` | [`0x039E-FriendshipSetIgnoreStrangerInvites.md`](../spec/protocol/0x039E-FriendshipSetIgnoreStrangerInvites.md) |
-| [x] | `0x03A1` | FriendshipAccountInviteRespond | `C2S` | `derived` | [`0x03A1-FriendshipAccountInviteRespond.md`](../spec/protocol/0x03A1-FriendshipAccountInviteRespond.md) |
-| [x] | `0x03A2` | FriendshipAccountInviteMarkSeen | `C2S` | `derived` | [`0x03A2-FriendshipAccountInviteMarkSeen.md`](../spec/protocol/0x03A2-FriendshipAccountInviteMarkSeen.md) |
-| [x] | `0x03A7` | FriendshipSetAccountPresenceState | `C2S` | `derived` | [`0x03A7-FriendshipSetAccountPresenceState.md`](../spec/protocol/0x03A7-FriendshipSetAccountPresenceState.md) |
-| [x] | `0x03AC` | FriendshipSetPublicNote | `C2S` | `derived` | [`0x03AC-FriendshipSetPublicNote.md`](../spec/protocol/0x03AC-FriendshipSetPublicNote.md) |
-| [x] | `0x03AF` | FriendshipAccountRemove | `C2S` | `derived` | [`0x03AF-FriendshipAccountRemove.md`](../spec/protocol/0x03AF-FriendshipAccountRemove.md) |
-| [x] | `0x03B3` | FriendshipAddByIdentity | `C2S` | `derived` | [`0x03B3-FriendshipAddByIdentity.md`](../spec/protocol/0x03B3-FriendshipAddByIdentity.md) |
-| [x] | `0x03B4` | FriendshipAddByName | `C2S` | `derived` | [`0x03B4-FriendshipAddByName.md`](../spec/protocol/0x03B4-FriendshipAddByName.md) |
-| [x] | `0x03B7` | FriendshipSetAutoResponseMessages | `C2S` | `derived` | [`0x03B7-FriendshipSetAutoResponseMessages.md`](../spec/protocol/0x03B7-FriendshipSetAutoResponseMessages.md) |
-| [x] | `0x03BC` | FriendshipInviteRespond | `C2S` | `derived` | [`0x03BC-FriendshipInviteRespond.md`](../spec/protocol/0x03BC-FriendshipInviteRespond.md) |
-| [x] | `0x03BD` | FriendshipInvitesMarkSeen | `C2S` | `derived` | [`0x03BD-FriendshipInvitesMarkSeen.md`](../spec/protocol/0x03BD-FriendshipInvitesMarkSeen.md) |
-| [~] | `0x03BF` | FriendshipGetLocationsRequest | `C2S` | `derived` | [`0x03BF-FriendshipGetLocationsRequest.md`](../spec/protocol/0x03BF-FriendshipGetLocationsRequest.md) |
-| [x] | `0x03C1` | FriendshipRemoveByIdentity | `C2S` | `derived` | [`0x03C1-FriendshipRemoveByIdentity.md`](../spec/protocol/0x03C1-FriendshipRemoveByIdentity.md) |
-| [ ] | `0x03C2` | FriendshipRemoveByName | `C2S` | `derived` | [`0x03C2-FriendshipRemoveByName.md`](../spec/protocol/0x03C2-FriendshipRemoveByName.md) |
-| [x] | `0x03C7` | FriendshipSetNoteByIdentity | `C2S` | `derived` | [`0x03C7-FriendshipSetNoteByIdentity.md`](../spec/protocol/0x03C7-FriendshipSetNoteByIdentity.md) |
-| [ ] | `0x03C8` | FriendshipSetNoteByName | `C2S` | `derived` | [`0x03C8-FriendshipSetNoteByName.md`](../spec/protocol/0x03C8-FriendshipSetNoteByName.md) |
-| [x] | `0x0481` | GuildCreate | `C2S` | `derived` | [`0x0481-GuildCreate.md`](../spec/protocol/0x0481-GuildCreate.md) |
-| [x] | `0x0490` | GuildInviteRespond | `C2S` | `derived` | [`0x0490-GuildInviteRespond.md`](../spec/protocol/0x0490-GuildInviteRespond.md) |
-| [x] | `0x04A6` | GuildModifyStandard | `C2S` | `derived` | [`0x04A6-GuildModifyStandard.md`](../spec/protocol/0x04A6-GuildModifyStandard.md) |
-| [x] | `0x04B1` | GuildOperation | `C2S` | `derived` | [`0x04B1-GuildOperation.md`](../spec/protocol/0x04B1-GuildOperation.md) |
-| [x] | `0x04B2` | GuildActivatePerk | `C2S` | `derived` | [`0x04B2-GuildActivatePerk.md`](../spec/protocol/0x04B2-GuildActivatePerk.md) |
-| [x] | `0x04CF` | GuildSetStandard | `C2S` | `derived` | [`0x04CF-GuildSetStandard.md`](../spec/protocol/0x04CF-GuildSetStandard.md) |
-| [ ] | `0x0546` | ICCommJoinChannelRequest | `C2S` | `derived` | [`0x0546-ICCommJoinChannelRequest.md`](../spec/protocol/0x0546-ICCommJoinChannelRequest.md) |
-| [ ] | `0x0549` | ICCommLeaveChannel | `C2S` | `derived` | [`0x0549-ICCommLeaveChannel.md`](../spec/protocol/0x0549-ICCommLeaveChannel.md) |
-| [ ] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
-| [ ] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
-| [ ] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
-| [ ] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
-| [ ] | `0x06D1` | SubmitSupportTicket | `C2S` | `derived` | [`0x06D1-SubmitSupportTicket.md`](../spec/protocol/0x06D1-SubmitSupportTicket.md) |
-| [ ] | `0x071B` | RandomRollRequest | `C2S` | `derived` | [`0x071B-RandomRollRequest.md`](../spec/protocol/0x071B-RandomRollRequest.md) |
-| [x] | `0x078E` | SetCharacterTitle | `C2S` | `derived` | [`0x078E-SetCharacterTitle.md`](../spec/protocol/0x078E-SetCharacterTitle.md) |
-| [x] | `0x0830` | ReportBug | `C2S` | `derived` | [`0x0830-ReportBug.md`](../spec/protocol/0x0830-ReportBug.md) |
-| [x] | `0x0831` | SupportStuck | `C2S` | `verified` | [`0x0831-SupportStuck.md`](../spec/protocol/0x0831-SupportStuck.md) |
-| [ ] | `0x0833` | SubmitSuggestion | `C2S` | `derived` | [`0x0833-SubmitSuggestion.md`](../spec/protocol/0x0833-SubmitSuggestion.md) |
-| [ ] | `0x0959` | WhoRequest | `C2S` | `derived` | [`0x0959-WhoRequest.md`](../spec/protocol/0x0959-WhoRequest.md) |
 
 ## Not yet specified  (2/44 done)
 

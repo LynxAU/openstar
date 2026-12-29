@@ -223,7 +223,7 @@ impl Units {
                     self.bank_item_event(m.guild.guild_id, &item, false);
                 }
             }
-            other => return self.apply_housing(other),
+            other => return self.apply_iccomm(other) || self.apply_housing(other),
         }
         true
     }

@@ -150,6 +150,9 @@ DONE = {
     0x0477,  # GuildBankOpenTab (Guild:OpenBankTab)
     0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
     0x0597,  # CharacterNameLookupRequest (the names in a guild's logs)
+    0x0546,  # ICCommJoinChannelRequest (ICCommLib.JoinChannel)
+    0x0549,  # ICCommLeaveChannel (the last Game.ICComm of a channel gone, or an unknown channel)
+    0x054B,  # ICCommSendMessage (ICComm:SendMessage / SendPrivateMessage)
     0x052A,  # RequestHousingPlacedResidences (HousingLib.RequestCommunityPlacedResidencesList)
     0x0531,  # VisitHousingResidence (HousingLib.RequestVisitPlayer and the other visits)
     0x04E7,  # DepositDecorItem (HousingLib.AddItemToCrate)
@@ -263,6 +266,7 @@ TOPICS = [
     ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
     ("Items, inventory, vendors and loot", r"Item|Bank|Vendor|Buyback|Loot|Costume|Salvage|SupplySatchel|ConvertResource|Corpse|EldanForge|Rune|PendingItem|PendingGift|AccountItem|ConfirmPartialUnlock|SummonVanityPet|PetSetFlair"),
     ("Quests, paths, challenges and events", r"Quest|Path|Challenge|Achievement|GalacticArchive|PublicEvent|Explorer|Scientist|Settler|Holdout|ScannerName|Fortunes|RewardTrack|RewardRotation|Cinematic|GenericMapNode|PlayerLevelUp"),
+    ("Chat and social", r"Chat|Friendship|Guild|Mail|Who|ICComm|Inspect|P2PTrade|RandomRoll|PlayedTime|Report|Support|Suggestion|Survey|Bug|SetCharacterTitle|SetIgnoreDuel"),
     ("Groups, matching and instances", r"Group|Match|Queue|Instance|Raid|Leaderboard|WarParty|LeaveGame"),
     ("Housing", r"Housing|Residence|Decor|Neighbor|Community|Plug|Wallpaper|Holomark|ReturnHome"),
     ("Tradeskills and crafting", r"Tradeskill|Craft"),

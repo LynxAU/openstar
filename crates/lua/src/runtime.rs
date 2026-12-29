@@ -880,6 +880,7 @@ impl LuaRuntime {
         let Some(units) = self.units() else { return 0 };
         let fired = self.fire_queued(units.drain_ui_events());
         units.chat_leaves_told();
+        crate::iccomm::run_calls(&self.lua);
         units.dialog_after_events();
         fired
     }
