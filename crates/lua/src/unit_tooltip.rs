@@ -2,8 +2,8 @@
 //! (`spec/rules/item-data.md` §7.4).
 //!
 //! **PROVISIONAL / not modelled:** the unit flags (`unit + 0x28`: the lockboxes), settler
-//! improvements, warplot structures (unit type 0x11), how long an instance portal stays open, and the challenges and
-//! path missions a unit counts for, so `GetRewardInfo` lists the quests and public events alone. A Scientist's scans need
+//! improvements, warplot structures (unit type 0x11), how long an instance portal stays open, and the
+//! path missions a unit counts for, so `GetRewardInfo` lists the quests, challenges and public events alone. A Scientist's scans need
 //! what 0x08B2 to 0x08B5 bind to the creatures, which is not kept.
 //!
 //! `GetRewardInfo` (`FUN_140655100`) gives an entry for each open objective of the active quests that is after the unit
@@ -14,9 +14,11 @@
 //! objective's from 0x0176, left out without one. The nameplates' and the target frame's reward icons read it (the yellow
 //! "!" beside a unit a quest is after), and the world tooltip.
 //!
+//! Then one for each challenge the unit counts for ([`Units::challenges_after`]): `{ strType = "Challenge", eType = Challenge (1),
+//! idChallenge, strTitle, nCompleted, nNeeded, bActivated }`.
+//!
 //! Then, for a unit a joined public event is after (`FUN_1405f5860`, [`crate::quest_target`]), `{ strType = "PublicEvent",
-//! eType = PublicEvent (6), peoObjective }`: what the reward icons and the world tooltip read of it. **PROVISIONAL**: its
-//! place after the quests, that there is one for a unit and no more, and that it has no other field.
+//! eType = PublicEvent (6), peoObjective, nCompleted, nNeeded }`, one for a unit and no more.
 
 use std::collections::HashMap;
 
@@ -38,6 +40,8 @@ const UI_FLAG_HIDE_NAMEPLATE: u32 = 0x20;
 /// `Quest2.flags` 0x80000: a contract; and `Unit.CodeEnumRewardInfoType`'s quest and contract.
 const QUEST_CONTRACT: u32 = 0x8_0000;
 const REWARD_QUEST: u32 = 0;
+/// `Unit.CodeEnumRewardInfoType.Challenge`.
+const REWARD_CHALLENGE: u32 = 1;
 /// `Unit.CodeEnumRewardInfoType.PublicEvent`.
 const REWARD_PUBLIC_EVENT: u32 = 6;
 const REWARD_CONTRACT: u32 = 11;
@@ -183,11 +187,26 @@ fn reward_info(lua: &Lua, u: &Units, unit: u32) -> mlua::Result<Table> {
         }
         out.raw_push(row)?;
     }
+    for c in u.challenges_after(unit) {
+        let row = lua.create_table()?;
+        row.set("strType", "Challenge")?;
+        row.set("eType", REWARD_CHALLENGE)?;
+        row.set("idChallenge", c.id)?;
+        row.set("strTitle", c.name)?;
+        row.set("nCompleted", c.completed)?;
+        row.set("nNeeded", c.needed)?;
+        row.set("bActivated", c.activated)?;
+        out.raw_push(row)?;
+    }
     if let Some(objective) = u.event_marks(unit).objective {
         let row = lua.create_table()?;
         row.set("strType", "PublicEvent")?;
         row.set("eType", REWARD_PUBLIC_EVENT)?;
         row.set("peoObjective", LuaPublicEventObjective(objective))?;
+        if let Some((completed, needed)) = u.event_objective_counts(objective) {
+            row.set("nCompleted", completed)?;
+            row.set("nNeeded", needed)?;
+        }
         out.raw_push(row)?;
     }
     Ok(out)

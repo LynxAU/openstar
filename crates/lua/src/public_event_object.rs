@@ -38,6 +38,9 @@ const OBJECTIVE_ON_MINIMAP_EDGE: u32 = 0x10000;
 const WARPLOT_NORTH: u32 = 0x80;
 const WARPLOT_RED: u32 = 0x100;
 const WARPLOT_CENTER: u32 = 0x200;
+/// `PublicEventObjectiveType`: the two a team has.
+const CAPTURE_POINT_DEFEND: u32 = 27;
+const CAPTURE_POINT: u32 = 30;
 /// `LiveEvent.flags` 0x8: told nobody of.
 const SILENT_LIVE_EVENT: u32 = 0x8;
 /// `MedalPoints` of `PublicEventStatType`.
@@ -58,10 +61,11 @@ impl Units {
         locations.into_iter().filter(|&l| self.location_in_world(world, l)).collect()
     }
 
-    /// An objective's: the server's and its row's (`FUN_1405f1830`), of this world and phase.
+    /// An objective's (`FUN_1405f1830`): its row's and the server's, twice when both name it, as an event's (the real client
+    /// has two regions where both do, 2026-12-29); those of this world and phase.
     pub(crate) fn objective_locations(&self, world: u32, id: u32) -> Vec<u32> {
         let Some(row) = self.public_event_tables.objectives.get(&id) else { return Vec::new() };
-        let mut locations: BTreeSet<u32> = [row.location].into_iter().filter(|&l| l != 0).collect();
+        let mut locations: Vec<u32> = [row.location].into_iter().filter(|&l| l != 0).collect();
         if let Some(e) = self.public_events().get(&row.event) {
             locations.extend(e.objective_locations.get(&id).into_iter().flatten());
         }
@@ -438,12 +442,20 @@ impl UserData for LuaPublicEventObjective {
             let (Some(o), Some(u)) = (objective_of(&this), units(lua)) else { return lua.create_table() };
             position_list(lua, &u, u.objective_locations(current_world(lua), o.0))
         });
-        // 0x14068f700: the event's regions with the zone each lies in (`nWorldZoneId`). **PROVISIONAL**: the hex
-        // groups 0x0138 gives are not kept.
+        // 0x14068f700: a region for each of its locations, then for each one 0x0138 gave it, with the zone each lies in
+        // (`nWorldZoneId`). **PROVISIONAL**: a location of another world, which the client places by the socket that comes
+        // with it (`FUN_14043e6d0`), is left out.
         m.add_function("GetMapRegions", |lua, this: Value| {
             let t = lua.create_table()?;
             let (Some(o), Some(u)) = (objective_of(&this), units(lua)) else { return Ok(t) };
-            for l in u.objective_locations(current_world(lua), o.0) {
+            let world = current_world(lua);
+            let mut locations = u.objective_locations(world, o.0);
+            let event = u.public_event_tables.objectives.get(&o.0).map_or(0, |r| r.event);
+            if let Some(e) = u.public_events().get(&event) {
+                let regions = e.objective_regions.get(&o.0).into_iter().flatten().map(|r| r.1);
+                locations.extend(regions.filter(|&l| u.location_in_world(world, l)));
+            }
+            for l in locations {
                 let Some(loc) = u.path_data().world_locations.get(&l) else { continue };
                 if let Some(region) = crate::path_episode::map_region(lua, loc, "tHexes")? {
                     region.set("nWorldZoneId", loc.zone)?;
@@ -453,7 +465,13 @@ impl UserData for LuaPublicEventObjective {
             Ok(t)
         });
         // 0x14068f200 (vtable `+0x208`): the team that has a capture point, 0 for one nobody has or that is not under way.
-        getter(m, "GetOwningTeam", |u, id, _| if u.event_objective_active(id) { u.event_objective(id).owner } else { 0 });
+        // **PROVISIONAL**: any other type's own team (`publicEventTeamId`); the slot of their class is not read, the real
+        // client gave 1 for one of type 3 whose row has team 1 (2026-12-29).
+        getter(m, "GetOwningTeam", |u, id, r| match r.kind {
+            _ if !u.event_objective_active(id) => 0,
+            CAPTURE_POINT_DEFEND | CAPTURE_POINT => u.event_objective(id).owner,
+            _ => r.team,
+        });
         // 0x14068fff0 (vtable `+0x1f8`, `0x1405f1b60`), of an objective under way.
         getter(m, "ShowHintArrow", |u, id, _| {
             if u.event_objective_active(id) {

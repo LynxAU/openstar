@@ -57,9 +57,9 @@ fn tables() -> HousingTables {
         wallpapers: vec![paper(5, 29), paper(6, 2), paper(7, 0x40), paper(8, 0x100), paper(9, 0x200), paper(30, 1), paper(31, 4),
             WallpaperRow { prerequisite_unlock: 99, ..paper(32, 1) }, WallpaperRow { prerequisite_unlock: 99, upsell: 236, ..paper(33, 0x40) }],
         properties: HashMap::from([
-            (PROPERTY, PropertyRow { zone: ZONE, location: 0, main_socket: 1159 }),
-            (100, PropertyRow { zone: 1161, location: 0, main_socket: 2304 }),
-            (105, PropertyRow { zone: 1265, location: 0, main_socket: 2381 }),
+            (PROPERTY, PropertyRow { zone: ZONE, main_socket: 1159, ..Default::default() }),
+            (100, PropertyRow { zone: 1161, main_socket: 2304, ..Default::default() }),
+            (105, PropertyRow { zone: 1265, main_socket: 2381, ..Default::default() }),
         ]),
         plots: HashMap::from([(165, 42), (166, 2), (167, 1)]),
         houses: HashMap::from([(1, HouseRow { roof: 1, entryway: 2, door: 3, wallpaper: 6 })]),
@@ -77,6 +77,10 @@ struct World {
 impl World {
     /// The player on a skyplot map.
     fn new() -> World {
+        World::with(tables())
+    }
+
+    fn with(tables: HousingTables) -> World {
         let row = |ints| FormulaRow { ints, ..Default::default() };
         let formulas = Formulas::from_rows([
             (0x40b, row([1000, 100, 5000, 0, 0])),
@@ -86,7 +90,7 @@ impl World {
         ]);
         let types = HashMap::from([(WORLD, 5)]);
         let units = Units::new(formulas)
-            .with_housing_tables(tables())
+            .with_housing_tables(tables)
             .with_store_tables(StoreTables {
                 links: HashMap::from([(226, StoreLinkRow { category: 0, account_item: 236 })]),
                 ..Default::default()
@@ -106,7 +110,11 @@ impl World {
 
     /// The same with the player's own house on it: a house, a generator and an empty plot.
     fn home() -> World {
-        let w = World::new();
+        World::home_with(tables())
+    }
+
+    fn home_with(tables: HousingTables) -> World {
+        let w = World::with(tables);
         w.units.apply(&residences(vec![record(HOME, ME)]));
         w.units.apply(&plots(vec![plot(165, 20), plot(166, 21), plot(167, 0)]));
         w.units.drain_ui_events();
@@ -668,6 +676,24 @@ fn previews_are_placed_where_they_are_put() {
     assert_eq!(w.eval("local q = H.PreviewVendorDecor(10); p:Select(); return q:GetName(), r:GetSelectedDecor() == p"), ",true");
     // No preview of a decor that hangs on a hook, nor of one that is not in the crate.
     assert_eq!(w.eval("return H.PreviewVendorDecor(14):GetHandle(), H.PreviewCrateDecor(66, 0):GetHandle()"), "0,0");
+}
+
+#[test]
+fn a_preview_starts_where_the_player_stands() {
+    let mut tables = tables();
+    let property = tables.properties.get_mut(&PROPERTY).unwrap();
+    (property.main_bounds, property.facing) = ([1069, 1068, 1071, 1070], 2);
+    let w = World::home_with(tables);
+    let place = "local i = H.PreviewVendorDecor(10):GetDecorIconInfo(); return math.floor(i.fWorldPosX + 0.5), i.fWorldPosY, \
+        math.floor(i.fWorldPosZ + 0.5), math.floor(i.fYaw + 0.5), r:GetPlacedDecorList()[1]:ValidatePlacement()";
+    // Ten along the world's x from the middle of the plot is ten along the residence's z.
+    w.units.set_player_position([1482.0, -710.0, 1440.0]);
+    assert_eq!(w.eval(place), "0,5,10,-90,true");
+    // In the house, where it stays on that side of the line.
+    w.units.set_player_position([1472.0, -915.0, 1440.0]);
+    assert_eq!(w.eval(place), "0,-200,0,-90,true");
+    assert_eq!(w.eval("local p = r:GetPlacedDecorList()[1]; p:SetPosition(0, 5, 0); return p:ValidatePlacement()"), "false");
+    assert_eq!(w.eval("local p = r:GetPlacedDecorList()[1]; p:SetPosition(1, -199, 0); return p:ValidatePlacement()"), "true");
 }
 
 #[test]

@@ -135,6 +135,11 @@ Row `101` of `CreatureLevel.tbl` supplies `prop[100 + col]`:
 
 ### 3.1 `Creature2Difficulty.tbl` (24 Rows: Solo, 5-Player, 20-Player) `[table][lua]`
 
+**A cluster's difficulty** (`FUN_140625e00`, `Unit:GetDifficulty` `FUN_140654f40` and `GetClusterInformation().eDifficulty`) `[code]`:
+the sum of `clusterContributionValueDifficulty` over its units (the difficulty row's at `unit + 0x100`, else the creature record's
+`+0x30`), as 0 up to `0.6`, 1 up to `1.3`, 2 up to `1.75`, 3 up to `2.5`, 4 up to `10`, 5 up to `20`, 6 up to `40`, then 7. Worked out
+again when a unit joins or leaves; 0 for a unit without a cluster.
+
 `Creature2Difficulty.tbl` controls both target-frame classification (`rankValue` at `+0x10`, `groupValue` at `+0x14`, `clusterContributionValueDifficulty` at `+0x0c`) and per-property stat multipliers (`+0x18` onward):
 
 | `ID` | Tier / Group (`groupValue`) | `rankValue` | Health & Shield `mult[7, 40, 41]` | AP/SP & Primary `mult[0..4, 35, 36]` | Armor & Resist `mult[26..28, 42]` | Deflect `mult[101]` | Crit & Strikethrough `mult[102, 104]` | Interrupt Armor `mult[44]` | `XpMultiplier` `mult[131]` |

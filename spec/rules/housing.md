@@ -448,12 +448,15 @@ All plug lifecycle mutations send C2S **[0x0510 UpdateHousingPlug](../protocol/0
   - The edit methods of `Game.Decor` (`SetPosition`, `SetRotation`, `SetScale`, `SetColor`, `Translate`, `Rotate`, `ResetOrientation`) change the decor being edited (`DAT_140c659f8 + 200`), whichever decor they are called on. `Select` (`FUN_1406afce0`) first gives up every edit and preview (`FUN_1405aaeb0`). Escape gives the edit up as its last step before the Options screen (`FUN_1404d8a90` -> `FUN_1404b8050`, `HousingFreePlaceDecorCancelled`).
   - `ValidatePlacement` (`FUN_1404c2a60`; never for `WarplotFreePlace`, which is always valid): a decor that was outside must stay above the line `GameFormula` `1099` `datafloat0` (`-60`, default `-80`) and at most `GameFormula` `976` `datafloat0` (`100`, default `30`) above the surface, one inside must stay below the line; the terrain's zone under it must be the property's `worldZoneId` (passed when the terrain has none); and it may not touch the box about the property's arrival point (`GameFormula` `772`, `773`) or a plug that allows none (`FUN_1404c3730`).
   - **Previews** `[code][measured]`: a `HousingFreePlaceDecorPlaced(decor)` comes as soon as there is one (`FUN_1404c19c0`), and
-    `GetPlacedDecorList` lists it with `IsPreview()` true. It follows the mouse
-    (`FUN_1404c19c0`); one a script made stood at the world's origin, taken to be its place while the mouse points at nothing
-    (**PROVISIONAL**). `GetDecorIconInfo` gives that relative to the residence's surface: `(1440, 715, -1472)`, yaw `-90` on property
-    `35`, which puts the surface at world `(1472, -715, 1440)`, the middle of plot 0's `WorldSocket` `1159` (`bounds0..3` in
-    32 m chunks from 1024, `averageHeight / 8 - 2048`), turned by `housingFacingEnum` `2` (**PROVISIONAL**: `FUN_1405b0600`, which makes the
-    surface's transform, and `FUN_1404b7d40` / `FUN_1404b7ec0`, which make the preview, are not read).
+    `GetPlacedDecorList` lists it with `IsPreview()` true. `FUN_1404b7d40` (a vendor's) and
+    `FUN_1404b7ec0` (one from the crate) take the place they are given, or the transform at `DAT_140c659f0 + 0xb0` when that is the
+    identity, and it then follows the mouse (`FUN_1404c19c0`). One a script made stood at the world's origin; what writes `+0xb0` is
+    not read (**PROVISIONAL**: the cursor of the last mouse move). `GetDecorIconInfo` gives that relative to the residence's surface: `(1440, 715, -1472)`, yaw `-90` on property
+    `35`, which puts the surface at world `(1472, -715, 1440)`, the middle of plot 0's `WorldSocket` `1159`.
+  - **The surface's transform** (`FUN_1405b0600`) `[code][table]`: x and z are the mean of `(bounds / 2048 - 0.5) * 65536` over
+    `bounds0` and `bounds2`, and `bounds1` and `bounds3`, of plot 0's `WorldSocket`; y is `-715` for every residence; it is turned about y
+    by the property's `housingFacingEnum`, `2` being 90 degrees `[measured]` (**PROVISIONAL**: the angle of the others, `0`, `1` and `3`,
+    is not known; every property in use has 2). Without a plot, socket or property row it is the identity.
   - A move to a place that `ValidatePlacement` refuses is not made: the decor stays, no `HousingFreePlaceDecorMoving` is fired, and
     `ValidatePlacement` is false until the next good one (`FUN_1404c3fd0` for the mouse `[code]`; the same after `SetPosition` `[measured]`).
     Checked against the real client on 2026-12-29. Positions are relative to the surface, so a world position is far

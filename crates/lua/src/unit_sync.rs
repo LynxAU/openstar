@@ -362,6 +362,7 @@ impl Units {
             AnyMessage::PublicEventObjectiveSecondaryUpdate(m) => self.public_event_objective_notification(m),
             AnyMessage::PublicEventObjectiveStartNotify(m) => self.public_event_objective_start(m),
             AnyMessage::PublicEventLocationUpdate(m) => self.public_event_location(m),
+            AnyMessage::PublicEventObjectiveRegionUpdate(m) => self.public_event_region(m),
             AnyMessage::PublicEventSelfStatsUpdate(m) => self.public_event_stats(m),
             AnyMessage::PublicEventSingleStatUpdate(m) => self.public_event_stat(m),
             AnyMessage::PublicEventAuxValueUpdate(m) => self.public_event_team_size(m),

@@ -44,10 +44,12 @@
 //! `HousingHookDecorPlaced(decor)` for one on a hook (`FUN_1404c19c0`).
 //!
 //! **PROVISIONAL**, what the object that holds the edit (its class is not read) does with a change, and the scene:
-//! - A preview without a place stands at the residence's own origin and is not valid until it is moved. The client puts
-//!   it under the mouse, or at the world's origin when the mouse points at nothing (`spec/rules/housing.md` section 4.2).
-//! - Which side of the line a preview belongs to is taken from the place itself; below `GameFormula` 1099 `datafloat01`
-//!   it is on neither. The zone of the ground under a decor, the box about the arrival point and the plugs that allow no
+//! - **A deliberate deviation**: a preview without a place starts where the player stands, turned as the world is. The client
+//!   puts it where its housing manager's cursor is (`DAT_140c659f0 + 0xb0`, `FUN_1404b7d40`), which follows the mouse, and at
+//!   the world's origin, far from the plot, before there is one (`spec/rules/housing.md` section 4.2). There is no such cursor
+//!   here, and from the origin no small move leads to a place that is allowed. With the player off the residence it stands at
+//!   the residence's own origin and is not valid until it is moved.
+//! - A place below `GameFormula` 1099 `datafloat01` is not good. The zone of the ground under a decor, the box about the arrival point and the plugs that allow no
 //!   decor (`FUN_1404c3730`) are not checked.
 //! - `Translate` and `Rotate` go along the decor's own axes in the `Local` control mode, else the residence's; a scale is
 //!   kept within the decor's; decor linked to the one that moves stay where they are.
@@ -126,6 +128,44 @@ fn wire_type(hook_type: u32) -> u32 {
     }
 }
 
+/// The transform of a residence's surface (`FUN_1405b0600`), which the places of its decor are relative to: the middle of
+/// plot 0's world socket, 715 below the world's origin, turned by the property's facing.
+pub(crate) struct Surface {
+    pub position: [f32; 3],
+    rotation: [f32; 4],
+}
+
+/// The height every residence's surface has.
+const SURFACE_HEIGHT: f32 = -715.0;
+
+impl Surface {
+    /// `None` without the socket. **PROVISIONAL**: the angle of `housingFacingEnum`, which the decompilation loses. For 2, the
+    /// facing of every property in use, it is a quarter turn: the real client gave the world's origin as
+    /// `(1440, 715, -1472)` turned by -90 on property 35 (2026-12-29). 0, 1 and 3 are taken as north, south and west.
+    pub(crate) fn of(p: &crate::housing::PropertyRow) -> Option<Surface> {
+        if p.main_bounds == [0; 4] {
+            return None;
+        }
+        let edge = |i: usize| (p.main_bounds[i] as f32 / 2048.0 - 0.5) * 65536.0;
+        let yaw = match p.facing {
+            0 => 0.0,
+            1 => 180.0,
+            2 => 90.0,
+            _ => 270.0,
+        };
+        let position = [(edge(2) + edge(0)) * 0.5, SURFACE_HEIGHT, (edge(3) + edge(1)) * 0.5];
+        Some(Surface { position, rotation: rotation_of([0.0, 0.0, yaw]) })
+    }
+
+    /// The place of `at` in the world, turned as the world is.
+    pub(crate) fn place(&self, at: [f32; 3]) -> Transform {
+        let [x, y, z, w] = self.rotation;
+        let rotation = [-x, -y, -z, w];
+        let position = turn(rotation, std::array::from_fn(|i| at[i] - self.position[i]));
+        Transform { position, rotation, scale: 1.0 }
+    }
+}
+
 /// Where a decor stands, relative to its residence's surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
@@ -197,15 +237,15 @@ impl Decor {
     }
 }
 
-/// The quaternion of a pitch, a roll and a yaw in degrees (`FUN_140731f40`): yaw backwards about y, then pitch about x,
-/// then roll backwards about z.
+/// The quaternion of a pitch, a roll and a yaw in degrees (`FUN_140731f40`): roll about z, then pitch about x, then yaw about
+/// y (`FUN_1408fe3d0` is the sine and `FUN_1408fc950` the cosine, by the matrix `FUN_1405b0600` makes of them).
 fn rotation_of([pitch, roll, yaw]: [f64; 3]) -> [f32; 4] {
     let half = |deg: f64| (deg as f32 * std::f32::consts::PI * 0.005_555_555_7 * 0.5).sin_cos();
     let ((sp, cp), (sr, cr), (sy, cy)) = (half(pitch), half(roll), half(yaw));
     [
         cr * cy * sp + sy * cp * sr,
-        cy * sp * sr - cr * sy * cp,
-        cr * sy * sp - cy * cp * sr,
+        cr * sy * cp - cy * sp * sr,
+        cy * cp * sr - cr * sy * sp,
         cr * cy * cp + sy * sp * sr,
     ]
 }
@@ -213,9 +253,9 @@ fn rotation_of([pitch, roll, yaw]: [f64; 3]) -> [f32; 4] {
 /// The pitch, roll and yaw of a quaternion in degrees, [`rotation_of`] backwards.
 fn angles_of([x, y, z, w]: [f32; 4]) -> [f64; 3] {
     let [x, y, z, w] = [x, y, z, w].map(f64::from);
-    let pitch = (-2.0 * (y * z - x * w)).clamp(-1.0, 1.0).asin();
-    let yaw = -(2.0 * (x * z + y * w)).atan2(1.0 - 2.0 * (x * x + y * y));
-    let roll = -(2.0 * (x * y + z * w)).atan2(1.0 - 2.0 * (x * x + z * z));
+    let pitch = (2.0 * (x * w - y * z)).clamp(-1.0, 1.0).asin();
+    let yaw = (2.0 * (x * z + y * w)).atan2(1.0 - 2.0 * (x * x + y * y));
+    let roll = (2.0 * (x * y + z * w)).atan2(1.0 - 2.0 * (x * x + z * z));
     [pitch, roll, yaw].map(f64::to_degrees)
 }
 
@@ -276,21 +316,19 @@ impl Units {
         }
     }
 
-    /// Whether the decor `d` may be moved to the height `y` (`FUN_1404c2a60`): one that stays at its height always may.
+    /// Whether the decor `d` may be moved to the height `y` (`FUN_1404c2a60`): one that stays at its height always may, any other
+    /// stays on the side of the line it is saved on, a preview on the one it started on.
     fn height_valid(&self, d: &Decor, y: f32) -> bool {
-        if d.kind == KIND_WARPLOT || (d.positioned && y == d.edited.position[1]) {
-            return true;
-        }
+        let line = self.inside_height();
+        let same = d.positioned && y == d.edited.position[1];
+        d.kind == KIND_WARPLOT || same || (self.height_allowed(y) && (y < line) == (d.saved.position[1] < line))
+    }
+
+    /// Whether decor may stand at the height `y`, outside or inside.
+    fn height_allowed(&self, y: f32) -> bool {
         let line = self.inside_height();
         let highest = self.formulas().row(OUTSIDE_HEIGHT_FORMULA).map_or(OUTSIDE_HEIGHT_DEFAULT, |r| r.floats[0]);
-        let outside = line < y && y <= highest;
-        if d.preview {
-            outside || (self.inside_floor() < y && y < line)
-        } else if d.saved.position[1] < line {
-            y < line
-        } else {
-            outside
-        }
+        self.inside_floor() < y && y != line && y <= highest
     }
 
     /// The entry of `d` as it is now; a mannequin's preview gets the first free slot, in pose 1.
@@ -522,6 +560,7 @@ impl Units {
     fn preview_decor(&self, info: u32, id: u64, color: u32, place: Option<Transform>) -> u32 {
         let Some(kind) = self.decor_row(info).and_then(|row| preview_kind(row.hook_type)) else { return 0 };
         let Some(residence) = self.current_residence() else { return 0 };
+        let place = place.or_else(|| self.with_current_residence(|r| self.place_on(r)).flatten());
         let saved = place.unwrap_or_default();
         let decor = Decor {
             id,
@@ -533,6 +572,7 @@ impl Units {
             color,
             edited_color: color,
             positioned: place.is_some(),
+            refused: kind != KIND_WARPLOT && !self.height_allowed(saved.position[1]),
             ..Default::default()
         };
         let handle = self.residences.borrow_mut().add_preview(residence, decor);
@@ -957,10 +997,22 @@ mod tests {
             let back = angles_of(rotation_of(angles));
             assert!(back.iter().zip(angles).all(|(a, b)| (a - b).abs() < 1e-3), "{angles:?} -> {back:?}");
         }
-        // A pitch alone turns about x; a yaw backwards about y.
+        // A pitch alone turns about x, a yaw about y.
         let [x, y, z, w] = rotation_of([90.0, 0.0, 0.0]);
         assert!((x - 0.5f32.sqrt()).abs() < 1e-6 && y == 0.0 && z == 0.0 && (w - 0.5f32.sqrt()).abs() < 1e-6);
-        assert!(rotation_of([0.0, 0.0, 90.0])[1] < 0.0);
+        assert!(rotation_of([0.0, 0.0, 90.0])[1] > 0.0);
+    }
+
+    /// Where the real client had a preview that stood at the world's origin on a skyplot.
+    #[test]
+    fn places_are_relative_to_the_surface() {
+        let property = crate::housing::PropertyRow { main_bounds: [1069, 1068, 1071, 1070], facing: 2, ..Default::default() };
+        let surface = Surface::of(&property).unwrap();
+        assert_eq!(surface.position, [1472.0, -715.0, 1440.0]);
+        let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        let origin = surface.place([0.0; 3]);
+        assert!(near(origin.position.map(f64::from), [1440.0, 715.0, -1472.0]), "{origin:?}");
+        assert!(near(angles_of(origin.rotation), [0.0, 0.0, -90.0]), "{origin:?}");
     }
 
     #[test]

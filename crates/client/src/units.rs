@@ -194,6 +194,7 @@ const COLOR_SHIFT: &str = "ClientData://DB/ColorShift.tbl";
 const HOUSING_MANNEQUIN_POSE: &str = "ClientData://DB/HousingMannequinPose.tbl";
 const HOUSING_DECOR_INFO: &str = "ClientData://DB/HousingDecorInfo.tbl";
 const HOUSING_WALLPAPER_INFO: &str = "ClientData://DB/HousingWallpaperInfo.tbl";
+const WORLD_SOCKET: &str = "ClientData://DB/WorldSocket.tbl";
 const HOUSING_PROPERTY_INFO: &str = "ClientData://DB/HousingPropertyInfo.tbl";
 const HOUSING_PLOT_INFO: &str = "ClientData://DB/HousingPlotInfo.tbl";
 const HOUSING_RESIDENCE_INFO: &str = "ClientData://DB/HousingResidenceInfo.tbl";
@@ -2090,11 +2091,25 @@ fn residence_table_rows(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut
         }
     }
     if let Some(t) = table(fs, HOUSING_PROPERTY_INFO) {
-        if let Some([id, zone, location]) = columns(&t, HOUSING_PROPERTY_INFO, ["ID", "worldZoneId", "worldLocation2Id"]) {
+        let sockets: HashMap<u32, [u32; 4]> = table(fs, WORLD_SOCKET)
+            .and_then(|t| {
+                let [id, bounds @ ..] = columns(&t, WORLD_SOCKET, ["ID", "bounds0", "bounds1", "bounds2", "bounds3"])?;
+                Some((0..t.row_count).map(|r| (t.u32(r, id), bounds.map(|c| t.u32(r, c)))).collect())
+            })
+            .unwrap_or_default();
+        let names = ["ID", "worldZoneId", "worldLocation2Id", "housingFacingEnum"];
+        if let Some([id, zone, location, facing]) = columns(&t, HOUSING_PROPERTY_INFO, names) {
             out.properties = (0..t.row_count)
                 .map(|r| {
                     let main_socket = main_sockets.get(&t.u32(r, id)).copied().unwrap_or(0);
-                    (t.u32(r, id), PropertyRow { zone: t.u32(r, zone), location: t.u32(r, location), main_socket })
+                    let row = PropertyRow {
+                        zone: t.u32(r, zone),
+                        location: t.u32(r, location),
+                        main_socket,
+                        main_bounds: sockets.get(&main_socket).copied().unwrap_or_default(),
+                        facing: t.u32(r, facing),
+                    };
+                    (t.u32(r, id), row)
                 })
                 .collect();
         }
@@ -3824,12 +3839,14 @@ fn challenge_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_l
         })
         .unwrap_or_default();
     let Some(t) = table(fs, CHALLENGE) else { return out };
-    let Some([id, kind, flags, completion, tier0, tier1, tier2, name, restriction, zone, location, area, progress, trigger, start, indicator, qd_active, qd_inactive, reward_track]) = columns(
+    let Some([id, kind, target, reward_group, flags, completion, tier0, tier1, tier2, name, restriction, zone, location, area, progress, trigger, start, indicator, qd_active, qd_inactive, reward_track]) = columns(
         &t,
         CHALLENGE,
         [
             "ID",
             "challengeTypeEnum",
+            "target",
+            "targetGroupIdRewardPane",
             "challengeFlags",
             "completionCount",
             "challengeTierId00",
@@ -3859,6 +3876,8 @@ fn challenge_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_l
         }
         let def = ChallengeDef {
             kind: t.u32(r, kind),
+            target: t.u32(r, target),
+            reward_group: t.u32(r, reward_group),
             flags: t.u32(r, flags),
             reward_track: t.u32(r, reward_track),
             completion_total: t.u32(r, completion) as i32,

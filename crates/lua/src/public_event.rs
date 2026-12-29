@@ -34,7 +34,8 @@
 //! The scoreboard and the stats' tables are in [`crate::public_event_stats`], the bomb carriers in
 //! [`crate::server_event`].
 //!
-//! Not yet: the map's hex group regions (0x0138).
+//! 0x0138 PublicEventObjectiveRegionUpdate (`FUN_1405f50f0`) adds or takes away a second kind of location of an
+//! objective, one with a world socket, which only `GetMapRegions` reads; it fires the events 0x0131 does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,7 +43,7 @@ use mlua::{Lua, Table, Value};
 use openstar_wire::{
     ActivePublicEventState, PublicEventAuxValueUpdate, PublicEventCastVote, PublicEventEnd, PublicEventJoin, PublicEventLeave,
     PublicEventLocationUpdate, PublicEventObjectiveEntry, PublicEventObjectiveExtra, PublicEventObjectiveSecondaryUpdate,
-    PublicEventObjectiveStartNotify, PublicEventObjectiveStateUpdate, PublicEventSelfStatsUpdate,
+    PublicEventObjectiveRegionUpdate, PublicEventObjectiveStartNotify, PublicEventObjectiveStateUpdate, PublicEventSelfStatsUpdate,
     PublicEventSingleStatUpdate, PublicEventTeamChange, PublicEventTimerUpdate, PublicEventUnitDelta,
     PublicEventUnitSnapshot, PublicEventVoteEnd, PublicEventVoteStart, PublicEventVoteSync, PublicEventVoteTallied,
 };
@@ -53,6 +54,11 @@ use crate::public_event_object::event_of;
 use crate::public_event_stats::{stat_values, CustomStatRow, Scoreboard, StatDisplayRow};
 use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
+
+/// A region's `WorldSocket` and `WorldLocation2` ids; the wire's names are older than the reading of `0x14068f700`.
+fn region(r: &openstar_wire::PublicEventRegionPair) -> (u32, u32) {
+    (r.world_zone_id.into(), r.hex_group_id)
+}
 
 /// A joined event.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -75,6 +81,8 @@ pub struct PublicEventState {
     pub locations: BTreeSet<u32>,
     /// And those it gave each objective (the entries, 0x0131).
     pub objective_locations: BTreeMap<u32, BTreeSet<u32>>,
+    /// The `WorldSocket` and `WorldLocation2` ids of each objective's regions (the entries, 0x0138), in the order they came.
+    pub objective_regions: BTreeMap<u32, Vec<(u32, u32)>>,
     /// `event + 0xec`: the player's own stats by `PublicEventStatType` (0x0137, 0x013B, 0x00D6).
     pub stats: BTreeMap<u32, u32>,
     /// `event + 0xe8`: how many are in the player's team (0x0135).
@@ -379,6 +387,7 @@ impl Units {
         if let Some(row) = self.public_event_tables.objectives.get(&id).filter(|_| known) {
             if let Some(event) = self.public_events.borrow_mut().get_mut(&row.event) {
                 event.objective_locations.insert(id, o.location_ids.iter().copied().collect());
+                event.objective_regions.insert(id, o.regions.iter().map(region).collect());
             }
         }
         self.objective_extra(id, &o.state.extra);
@@ -467,6 +476,26 @@ impl Units {
             };
             self.fire(name, vec![arg]);
         }
+    }
+
+    /// 0x0138 (`FUN_1405f50f0`): a region of an objective comes (op 2) or goes (3).
+    pub(crate) fn public_event_region(&self, m: &PublicEventObjectiveRegionUpdate) {
+        let (id, region) = (m.objective_id, region(&m.region));
+        let Some(event) = self.public_event_tables.objectives.get(&id).map(|r| r.event) else { return };
+        let changed = {
+            let mut events = self.public_events.borrow_mut();
+            let Some(e) = events.get_mut(&event).filter(|e| e.result.is_none()) else { return };
+            let list = e.objective_regions.entry(id).or_default();
+            let at = list.iter().position(|&r| r == region);
+            match (m.op, at) {
+                (2, None) => list.push(region),
+                (3, Some(at)) => drop(list.remove(at)),
+                _ => return,
+            }
+            m.op == 2
+        };
+        let name = if changed { "PublicEventObjectiveLocationAdded" } else { "PublicEventObjectiveLocationRemoved" };
+        self.fire(name, vec![EventArg::PublicEventObjective(id)]);
     }
 
     /// Changes the player's stats in an event he is in and fires `PublicEventStatsUpdate`.

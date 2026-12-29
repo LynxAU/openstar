@@ -1,10 +1,8 @@
 //! The `Unit` methods no other module has. A handle on a unit the client does not know answers as each method says.
 //!
-//! **PROVISIONAL / not built**, each for a function that was not read:
+//! **PROVISIONAL / not built**, for a function that was not read:
 //! - `IsOccluded` (`FUN_140653660`) asks the unit's model, as the nameplates' windows do ([`crate::world_window`]): no
 //!   occlusion is worked out here, so it is always false.
-//! - `GetDifficulty` (`FUN_140654f40`) is the unit's cluster's difficulty ([`crate::cluster`], its `+0x08`), 0 without a
-//!   cluster; `FUN_140625e00`, which works it out, was not read.
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_rules::creature::effective_level;

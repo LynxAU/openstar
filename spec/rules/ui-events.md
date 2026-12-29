@@ -126,8 +126,10 @@ Seen in a live session on the test server (2026-12-23; which client was run is n
 `PlayerCurrencyChanged`; an item added
 `ItemAdded(data, 1, 21, instance)` then `UpdateInventory`; its deletion `ItemRemoved(data, 1, 15)` then
 `UpdateInventory`; a durability change `ItemDurabilityUpdate(item, points before)` for each item and
-`PersonaUpdateCharacterStats`; a level gained `PlayerLevelChange(level, 0, 0)` 2 s after the stat. `ItemModified` was not
-seen.
+`PersonaUpdateCharacterStats`; a level gained `PlayerLevelChange(level, 0, 0)` 2 s after the stat. `ItemModified` comes before
+`ItemAdded` for an item the constructor (`FUN_140569c90`) builds something for: once for gear with rune slots (81281, a `rune_count` of 1),
+twice for a crafted item, never for the others (checked against the real client on 2026-12-29). **PROVISIONAL**: by
+`FUN_14056aa20` for `unknown_70` or `multipliers` and by `FUN_14056aba0` for `runes`; the constructor is not read.
 
 ## 5. Quests
 

@@ -13,9 +13,9 @@
 //! - `GetClusterInformation` (`FUN_140652f30`): `{ eDifficulty, nCount, nIconCount, tUnits }` of the cluster, an empty table
 //!   without one, nil for a missing unit. The decompilation loses the first three names, which are Carbine's own
 //!   (`UI/LuaDocData/data.xml`). PROVISIONAL: `nCount` is taken to be the length of the list. **Not built**
-//!   and left out: `eDifficulty`, the cluster's `+0x08`, which `FUN_140625e00` works out each time a unit joins or leaves
-//!   (`FUN_1403de8c0`, `FUN_1403dea10`) and was not read; and `nIconCount`, for which the cluster (its key, `+0x08` and
-//!   the list) has no field of its own.
+//!   and left out: `nIconCount`, for which the cluster (its key, `+0x08` and the list) has no field of its own.
+//! - `eDifficulty` and `GetDifficulty` (`FUN_140654f40`) are the cluster's `+0x08`, which `FUN_140625e00` works out each time
+//!   a unit joins or leaves (`FUN_1403de8c0`, `FUN_1403dea10`): [`Units::cluster_difficulty`].
 //!
 //! PROVISIONAL: the faction in the key is the unit's at registration; whether 0x0262 sets `unit + 0x118` before
 //! `0x140457ea9` for `faction_id` (`+0xd4`) as it does for `initial_faction_id` is not confirmed.
@@ -23,6 +23,9 @@
 use mlua::{UserDataMethods, Value};
 
 use crate::unit::{push_unit, units, LuaUnit, Units};
+
+/// The sums above which a cluster is of the next difficulty (`FUN_140625e00`).
+const DIFFICULTY_STEPS: [f32; 7] = [0.6, 1.3, 1.75, 2.5, 10.0, 20.0, 40.0];
 
 impl Units {
     /// `FUN_14045ad90(unit, cluster_id)`: leaves the unit's cluster, then joins `cluster_id`'s for its faction.
@@ -67,6 +70,14 @@ impl Units {
         list
     }
 
+    /// `FUN_140625e00`: 0 to 7 by the sum of what the cluster's units contribute (`Creature2Difficulty`, what
+    /// `GetClusterContributionValue` gives); 0 without a cluster.
+    pub(crate) fn cluster_difficulty(&self, id: u32) -> u32 {
+        let row = |&u: &u32| self.creature_row(u).map_or(0.0, |c| c.cluster_contribution);
+        let sum: f32 = self.cluster_list(id).unwrap_or_default().iter().map(row).sum();
+        DIFFICULTY_STEPS.iter().filter(|&&step| sum > step).count() as u32
+    }
+
     /// Every unit of `id`'s cluster, in list order, `None` without one (`FUN_1403dec00`).
     fn cluster_list(&self, id: u32) -> Option<Vec<u32>> {
         let key = self.get(id).map(|u| u.cluster).filter(|&k| k != 0)?;
@@ -86,10 +97,14 @@ pub(crate) fn add_cluster_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         }
         Ok(Value::Table(t))
     });
+    m.add_method("GetDifficulty", |lua, this, ()| {
+        Ok(units(lua).filter(|u| u.get(this.0).is_some()).map(|u| u.cluster_difficulty(this.0)))
+    });
     m.add_method("GetClusterInformation", |lua, this, ()| {
         let Some(u) = units(lua).filter(|u| u.get(this.0).is_some()) else { return Ok(None) };
         let t = lua.create_table()?;
         if let Some(list) = u.cluster_list(this.0) {
+            t.set("eDifficulty", u.cluster_difficulty(this.0))?;
             t.set("nCount", list.len())?;
             let units = lua.create_table()?;
             for (i, id) in (1..).zip(list) {

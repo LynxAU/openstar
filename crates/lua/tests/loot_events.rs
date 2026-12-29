@@ -402,6 +402,22 @@ fn an_item_says_which_channel_it_came_by() {
     assert_eq!(names(&add(3, 7)), ["ItemAdded"]);
 }
 
+/// Item 81281 as the server adds it, and one with what a crafted item is made with too.
+#[test]
+fn what_an_item_is_built_with_modifies_it() {
+    let units = store();
+    let add = |item_guid, unknown_70, unknown_88: Vec<u32>| {
+        let location = ItemLocation { location: 1, slot: item_guid as u32 };
+        let item =
+            ItemRecord { item_guid, item_id: SWORD, location, stack_count: 1, unknown_70, unknown_88, ..Default::default() };
+        let told = fired(&units, AnyMessage::ItemAdd(ItemAdd { item, reason: 7 }));
+        told.iter().map(|e| e.0).filter(|&n| n != "UpdateInventory").collect::<Vec<_>>()
+    };
+    assert_eq!(add(1, 0, vec![]), ["ItemAdded"]);
+    assert_eq!(add(2, 0, vec![0]), ["ItemModified", "ItemAdded"]);
+    assert_eq!(add(3, 12, vec![0]), ["ItemModified", "ItemModified", "ItemAdded"]);
+}
+
 struct Files(HashMap<String, String>);
 
 impl UiFiles for Files {

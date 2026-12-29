@@ -192,6 +192,46 @@ fn tutorial_pages() {
     assert_eq!(eval(&rt, "return GameLib.GetTutorial(7), GameLib.GetTutorial(1)"), ["Nil", "Nil"]);
 }
 
+/// `FUN_1403b77d0`: a new item that can be salvaged, and one that begins a quest.
+#[test]
+fn new_items_raise_tutorials() {
+    use openstar_lua::openstar_wire::{ItemAdd, ItemLocation, ItemRecord};
+    use openstar_lua::{ItemData, ItemDef};
+    let popup = || Tutorial { pages: vec![page(0, "New")], ..Default::default() };
+    let tutorials = [(56, popup()), (343, popup()), (116, popup())];
+    let rows = [(0x40a, FormulaRow { ints: [7, 0, 0, 0, 0], ..Default::default() })];
+    let layouts = vec![TutorialLayout { id: 3, form: "TutorialPrompt_Small".into(), flags: 0 }];
+    let units = Units::new(Formulas::from_rows(rows)).with_tutorial_layouts(layouts);
+    let units = Rc::new(units.with_tutorials(tutorials.into_iter().collect()));
+    let level = |level| units.insert(1, UnitState { kind: 20, level, ..Default::default() });
+    level(6);
+    units.set_player(Some(1));
+    let item = |id, item_type, kind_flags| (id, ItemDef { id, item_type, kind_flags, power_level: 5, ..Default::default() });
+    let items = ItemData {
+        items: [item(80, 9, 0), item(81, 220, 0x100)].into(),
+        salvage: [(9, vec![1])].into(),
+        ..Default::default()
+    };
+    let mut rt = LuaRuntime::new().unwrap();
+    rt.attach_units(Rc::clone(&units));
+    rt.attach_items(Rc::new(items));
+    let add = |item_id, flags| {
+        let location = ItemLocation { location: 1, slot: item_id };
+        let item = ItemRecord { item_guid: item_id.into(), item_id, location, stack_count: 1, flags, ..Default::default() };
+        units.drain_ui_events();
+        units.apply(&AnyMessage::ItemAdd(ItemAdd { item, reason: 21 }));
+        let told = units.drain_ui_events().into_iter().filter(|e| e.name == "ShowTutorial");
+        told.map(|e| format!("{:?}", e.args[0])).collect::<Vec<_>>()
+    };
+    // Not below the level for salvaging, nor one that may not be.
+    assert!(add(80, 0).is_empty());
+    level(7);
+    assert!(add(80, 0x10).is_empty());
+    assert_eq!(add(80, 0), ["Int(56)"]);
+    assert!(add(80, 0).is_empty(), "it waits to be seen");
+    assert_eq!(add(81, 0), ["Int(343)", "Int(116)"]);
+}
+
 #[test]
 fn visibility_flags_and_reset() {
     let mut rt = LuaRuntime::new().unwrap();

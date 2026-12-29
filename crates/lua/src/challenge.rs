@@ -114,6 +114,10 @@ pub const REWARD_TRACK_POINTS_PROPERTY: (u32, u32) = (4, 3);
 pub struct ChallengeDef {
     /// `+0x04`: `challengeTypeEnum`.
     pub kind: u32,
+    /// `+0x08`: `target`, a `TargetGroup.tbl` id for the types 0 and 7.
+    pub target: u32,
+    /// `+0x54`: `targetGroupIdRewardPane`, 0 for none.
+    pub reward_group: u32,
     /// `+0x0c`: `challengeFlags`.
     pub flags: u32,
     /// `+0x14`: `rewardTrackId`, 0 for none.
@@ -222,7 +226,51 @@ fn tier_percent(tiers: usize, e: &ChallengeEntry) -> i32 {
     (f * 100.0) as i32
 }
 
+/// How far a challenge's entry is and how many it takes: in percent, but the time-tiered count, of 100, or in number.
+fn counts(def: &ChallengeDef, e: &ChallengeEntry) -> (i32, i32) {
+    match shows_percent(def, e) {
+        false => (e.current_count as i32, e.total_count as i32),
+        true if def.flags & 0x8 != 0 => (e.progress_or_checklist_bits as i32, 100),
+        true => (tier_percent(def.tier_counts.len(), e), 100),
+    }
+}
+
+/// A challenge a unit counts for, as `Unit:GetRewardInfo` lists it.
+pub(crate) struct ChallengeReward {
+    pub id: u32,
+    pub name: String,
+    pub completed: i32,
+    pub needed: i32,
+    pub activated: bool,
+}
+
 impl Units {
+    /// The challenges `unit` counts for, by id, as `Unit:GetRewardInfo` (`FUN_140655100`) works them out: every one there is an
+    /// entry for, running or not, but none in a raid group. A Combat one (type 0) counts units of its target group, or any
+    /// without one; a ChecklistActivate one (7) those too, unless the entry has the unit's bit already (`FUN_14048d610`);
+    /// every other type those of its reward pane's group, and nothing without one. A time-tiered one that counts in
+    /// percent has neither count (**PROVISIONAL**: 0 of 0, as the function leaves them).
+    pub(crate) fn challenges_after(&self, unit: u32) -> Vec<ChallengeReward> {
+        let raid = self.groups().primary.as_ref().is_some_and(|g| g.flags & crate::group::FLAG_RAID != 0);
+        let Some(index) = self.get(unit).map(|u| u.checklist_index).filter(|_| !raid) else { return Vec::new() };
+        let after = |e: &ChallengeEntry, def: &ChallengeDef| match u32::from(e.challenge_type) {
+            0 => def.target == 0 || self.in_target_group(unit, def.target),
+            7 => {
+                (def.target == 0 || self.in_target_group(unit, def.target))
+                    && e.progress_or_checklist_bits >> (index & 0x1f) & 1 == 0
+            }
+            _ => def.reward_group != 0 && self.in_target_group(unit, def.reward_group),
+        };
+        let held = self.challenges();
+        let listed = held.entries.iter().filter_map(|(&id, e)| {
+            let def = self.challenge_tables.defs.get(&id).filter(|def| after(e, def))?;
+            let timed = shows_percent(def, e) && def.flags & 0x8 != 0;
+            let (completed, needed) = if timed { (0, 0) } else { counts(def, e) };
+            Some(ChallengeReward { id, name: def.name.clone(), completed, needed, activated: e.is_activated })
+        });
+        listed.collect()
+    }
+
     /// Sets the `Challenge.tbl` rows the challenge objects read.
     pub fn with_challenge_tables(mut self, tables: ChallengeTables) -> Units {
         self.challenge_tables = tables;
@@ -572,17 +620,11 @@ impl UserData for LuaChallenge {
         // FUN_140685210: the entry's `current_count`; counting in percent (`FUN_14048f880`), the time-tiered count
         // (`+0x1c`) or the percent through the tier (`FUN_14048f9f0`). 0 without an entry.
         m.add_function("GetCurrentCount", |lua, this: Value| {
-            Ok(with_entry(lua, &this, |d, e, _| match shows_percent(d, e) {
-                false => e.current_count as i32,
-                true if d.flags & 0x8 != 0 => e.progress_or_checklist_bits as i32,
-                true => tier_percent(d.tier_counts.len(), e),
-            })
-            .unwrap_or(0))
+            Ok(with_entry(lua, &this, |d, e, _| counts(d, e).0).unwrap_or(0))
         });
         // FUN_140685330: the entry's `total_count`, 100 counting in percent; 0 without an entry.
         m.add_function("GetTotalCount", |lua, this: Value| {
-            Ok(with_entry(lua, &this, |d, e, _| if shows_percent(d, e) { 100 } else { e.total_count as i32 })
-                .unwrap_or(0))
+            Ok(with_entry(lua, &this, |d, e, _| counts(d, e).1).unwrap_or(0))
         });
         // FUN_140685540: the display tier (`mgr + 0xd0`), 0 with none or no player.
         m.add_function("GetDisplayTier", |lua, this: Value| {

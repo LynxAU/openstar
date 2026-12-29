@@ -88,8 +88,18 @@ The quests, the communicator and the dialog:
 | 353 | an NPC has a quest to offer | `FUN_140555350` |
 | 354 | the dialog shows a quest that is offered | `FUN_140558930` |
 
-Openstar raises those of this table, the challenges' 68 and 70 and the paths' (`path_episode.rs`). **PROVISIONAL**: the others are
-not raised.
+A new item (`FUN_1403b77d0`, 0x0111 for anything but an ability), in this order:
+
+| ID | When |
+|---:|---|
+| 56 | it may be salvaged: `ItemRecord.flags` 0x10 clear and `FUN_1403d67d0` allows it, as 0x015E asks |
+| 343 | its kinds have flag 0x100 (a bag) |
+| 352 | its kinds have flag 0x200, and the quest of `quest2IdActivation` is one the player has no state of |
+| 116 | its `item2TypeId` is 220 |
+| 335 | it is of family 37 with an `itemSpecialId00` whose spell has an effect of type 125, and the spell that effect names (its `+0x40`) has a 5 and after it a 9 in the five words at `+0x198` of its base |
+
+Openstar raises those of both tables but 335, the challenges' 68 and 70 and the paths' (`path_episode.rs`). **PROVISIONAL**: the
+others are not raised.
 
 ## 4. What is remembered `[code]` `[data]`
 
