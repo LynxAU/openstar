@@ -150,6 +150,8 @@ fn summary(what: &str, mut frames: Vec<Duration>) {
 }
 
 pub fn run(fs: Arc<FileSystem>, args: &[String]) -> anyhow::Result<()> {
+    // The stock addons alone, and nothing of the made-up session saved.
+    crate::user_data::only_a_given_folder();
     let number = |i: usize| args.get(i).and_then(|a| a.parse::<u32>().ok());
     let Some(count) = number(0) else { anyhow::bail!("usage: --ui-bench <units> [<frames>] [<Creature2 id>,...]") };
     let frames = number(1).unwrap_or(600);

@@ -183,6 +183,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `Spell4Effects` (179795 is Urgency's blink, 113704 the warrior's Leap) from a place and tells its way, how far each point is over the ground, and where it rests. `open` and `shut` take a prop for a door unit in that state
   (`spec/rules/doors-and-barriers.md` §2.3 has the guid). `save` writes the grid for the examples of `crates/nav`
   (`navstats`, `navbench`).
+- The gated tests and `--ui-bench` have no user folder but the one `OPENSTAR_USER_DIR` names, and tests refuse the user's own
+  even then (`user_data.rs`, `choose_user_dir`), so they neither load its addons nor save into it.
 - `openstar --headless [<email> <password>] [--host <h>] [--roster "a; b"] [--char <i|name>]
   [--cmd "a; b"] [--script <file>] [--verify [<m>]] [--no-ui] [--interactive]`
   enters the world with no window, loads the in-game addons and takes movement

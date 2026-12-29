@@ -25,8 +25,6 @@ pub(super) fn world() -> (GameState, LuaHost) {
 /// The in-game screen for a level 50 player of `faction` with a period's contracts, every achievement and article, two
 /// professions, three challenges and the first reward tracks.
 fn world_as(faction: u32) -> (GameState, LuaHost) {
-    // Not into the files of whoever runs the test.
-    std::env::set_var("OPENSTAR_NO_ADDON_SAVE", "1");
     let fs = FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap();
     let fs = Arc::new(fs);
     let game = GameState::new(Some(&fs), GameTablesLoad::new(Some(Arc::clone(&fs))).take());

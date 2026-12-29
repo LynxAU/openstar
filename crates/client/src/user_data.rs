@@ -1,8 +1,9 @@
-//! The user's WildStar folder, shared with the real client so a player can switch between the two and keep their
-//! addons and settings: `%APPDATA%\NCSOFT\WildStar` on Windows (the client's `"%s\\%s\\%s\\%s"` of the roaming
-//! app-data folder, `NCSOFT`, the product name and a file, `FUN_1404240b0` / `FUN_140539640`), and
-//! `~/.local/share/Wildstar` elsewhere (`$XDG_DATA_HOME/Wildstar` when that is set), which holds the same layout.
-//! `OPENSTAR_USER_DIR` overrides both.
+//! The user's WildStar folder, shared with the real client so a player can switch between the two and keep their addons
+//! and settings: `%APPDATA%\NCSOFT\WildStar` on Windows (the client's `"%s\\%s\\%s\\%s"` of the roaming app-data
+//! folder, `NCSOFT`, the product name and a file, `FUN_1404240b0` / `FUN_140539640`), and `~/.local/share/Wildstar`
+//! elsewhere (`$XDG_DATA_HOME/Wildstar` when that is set), which holds the same layout. `OPENSTAR_USER_DIR` overrides
+//! both. A test, and a tool that plays a session of its own ([`only_a_given_folder`]), has the folder of that variable
+//! or none: it neither reads nor writes the files of whoever runs it.
 //!
 //! What lives there and what Openstar does with it:
 //! - `Addons/<folder>`: downloaded addons. They load in game with the stock ones, through the data path
@@ -25,6 +26,7 @@
 //! - `Tools.ini` is left alone for now.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use openstar_lua::cvars::Layer;
@@ -34,11 +36,21 @@ use openstar_lua::{GameInfo, LuaRuntime};
 /// The data path user addons are read under, as `<USER_ADDONS>/<folder>/...`: it names no archive folder.
 pub(crate) const USER_ADDONS: &str = "User/Addons";
 
-/// The user's WildStar folder, once per run. `None` when the environment names none (no `APPDATA` / `HOME`).
+/// Whether only a folder that `OPENSTAR_USER_DIR` names is used, as in every test.
+static ONLY_GIVEN: AtomicBool = AtomicBool::new(cfg!(test));
+
+/// Leaves the user's own folder alone for this run. To be called before anything asks for [`user_dir`].
+pub(crate) fn only_a_given_folder() {
+    ONLY_GIVEN.store(true, Ordering::Relaxed);
+}
+
+/// The user's WildStar folder, once per run, which everything here reads and writes under. `None` when the environment
+/// names none (no `APPDATA` / `HOME`), or no other than the user's own where that is to be left alone.
 pub(crate) fn user_dir() -> Option<&'static Path> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
-        let dir = resolve_user_dir();
+        let given = std::env::var_os("OPENSTAR_USER_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+        let dir = choose_user_dir(given, own_user_dir(), ONLY_GIVEN.load(Ordering::Relaxed));
         match &dir {
             Some(d) => log::info!("user folder: {}", d.display()),
             None => log::warn!("no user folder (set OPENSTAR_USER_DIR): user addons and saved data are off"),
@@ -48,10 +60,18 @@ pub(crate) fn user_dir() -> Option<&'static Path> {
     .as_deref()
 }
 
-fn resolve_user_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("OPENSTAR_USER_DIR").filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(dir));
+/// The folder `given`, else the user's `own`; with `only_given` never the own one or one in it, not even when that is given.
+fn choose_user_dir(given: Option<PathBuf>, own: Option<PathBuf>, only_given: bool) -> Option<PathBuf> {
+    if !only_given {
+        return given.or(own);
     }
+    let real = |p: &PathBuf| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+    let own = own.as_ref().map(real);
+    given.filter(|g| !own.is_some_and(|own| real(g).starts_with(own)))
+}
+
+/// The folder the real client uses too.
+fn own_user_dir() -> Option<PathBuf> {
     if cfg!(windows) {
         // The client's product name is `WildStar` (`DAT_140c63788 + 0x1320`).
         let appdata = std::env::var_os("APPDATA").filter(|d| !d.is_empty())?;
@@ -199,7 +219,7 @@ pub(crate) fn save_macros(units: &openstar_lua::Units) {
 /// the client's `%APPDATA%\NCSOFT\<product>\Addons.xml`, the user folder here. `OPENSTAR_NO_ADDON_SAVE=1` leaves
 /// it as it is, as it does the addons' data.
 pub(crate) fn save_addons_xml(runtime: &LuaRuntime) {
-    if std::env::var_os("OPENSTAR_NO_ADDON_SAVE").is_some_and(|v| v == "1") {
+    if saving_off() {
         return;
     }
     let Some(path) = user_dir().map(|d| d.join(ADDONS_XML)) else { return };
@@ -218,7 +238,7 @@ pub(crate) fn save_addons_xml(runtime: &LuaRuntime) {
 /// renamed it. `OPENSTAR_NO_ADDON_SAVE=1` leaves the folder as it is.
 pub(crate) fn disable_user_addons() -> bool {
     use openstar_lua::wall_clock::WallClock;
-    if std::env::var_os("OPENSTAR_NO_ADDON_SAVE").is_some_and(|v| v == "1") {
+    if saving_off() {
         log::info!("OPENSTAR_NO_ADDON_SAVE=1: user addons not renamed");
         return false;
     }
@@ -309,7 +329,7 @@ pub(crate) fn restore(runtime: &LuaRuntime, info: &GameInfo) {
 /// settings without an error, such as the Interface addon forgetting the position of a window whose addon did not
 /// register it this session.
 pub(crate) fn save(runtime: &LuaRuntime, info: &GameInfo) {
-    if std::env::var_os("OPENSTAR_NO_ADDON_SAVE").is_some_and(|v| v == "1") {
+    if saving_off() {
         log::info!("OPENSTAR_NO_ADDON_SAVE=1: addon data not saved");
         return;
     }
@@ -450,6 +470,55 @@ impl SettingsFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A gated test plays whole sessions, which save what the player has seen, the addons' list and data: never into the
+    /// folder of whoever runs it.
+    #[test]
+    fn a_test_has_no_user_folder_but_one_it_is_given() {
+        let path = |p: &str| Some(PathBuf::from(p));
+        assert_eq!(choose_user_dir(None, path("own"), true), None);
+        assert_eq!(choose_user_dir(path("given"), path("own"), true), path("given"));
+        assert_eq!(choose_user_dir(path("own"), path("own"), true), None, "the user's own, named on purpose");
+        assert_eq!(choose_user_dir(path("own/Addons"), path("own"), true), None);
+        // Another way to write the same folder.
+        let dir = std::env::temp_dir();
+        assert_eq!(choose_user_dir(Some(dir.join(".")), Some(dir.clone()), true), None);
+        // The client itself falls back on it.
+        assert_eq!(choose_user_dir(None, path("own"), false), path("own"));
+        assert_eq!(choose_user_dir(path("given"), path("own"), false), path("given"));
+
+        // And so it is in this very run.
+        assert!(ONLY_GIVEN.load(Ordering::Relaxed));
+        let given = std::env::var_os("OPENSTAR_USER_DIR").is_some_and(|d| !d.is_empty());
+        assert!(user_dir().is_none() || given);
+        assert_ne!(user_dir().map(Path::to_path_buf), own_user_dir().or(path("")));
+    }
+
+    /// Everything here that writes finds its folder through [`user_dir`] or is handed one, so that the test above holds
+    /// for all of it, and nothing else in the client names the user's folder.
+    #[test]
+    fn nothing_else_finds_the_users_folder() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+                match entry.extension() {
+                    _ if entry.is_dir() => sources(&entry, out),
+                    Some(e) if e == "rs" => out.push(entry),
+                    _ => {}
+                }
+            }
+        }
+        let mut files = Vec::new();
+        for krate in ["client", "lua", "audio", "ui", "net", "vfs"] {
+            sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(krate).join("src"), &mut files);
+        }
+        assert!(files.len() > 100);
+        let named = ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "XDG_DATA_HOME", "HOME", "OPENSTAR_USER_DIR"];
+        let named = named.map(|n| format!("\"{n}\""));
+        for file in files.iter().filter(|f| !f.ends_with("client/src/user_data.rs") && !f.ends_with("group_addons.rs")) {
+            let text = std::fs::read_to_string(file).unwrap();
+            assert!(!named.iter().any(|n| text.contains(n.as_str())), "{} looks for the user's folder", file.display());
+        }
+    }
 
     #[test]
     fn user_addon_paths() {
