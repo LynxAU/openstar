@@ -130,9 +130,7 @@ impl Going {
             let before = body.position;
             mover.advance(body, *velocity * FRAME, FRAME, world);
             if !body.sliding {
-                let moved = (body.position - before) / FRAME;
-                velocity.x = velocity.x.clamp(-moved.x.abs(), moved.x.abs());
-                velocity.z = velocity.z.clamp(-moved.z.abs(), moved.z.abs());
+                *velocity = body.stopped(*velocity, (body.position - before) / FRAME);
             }
         }
         log::trace!(

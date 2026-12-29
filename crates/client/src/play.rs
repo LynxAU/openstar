@@ -2797,12 +2797,8 @@ impl WorldSession {
             // A wall the figure meets takes the speed it stops.
             if dt > 0.0 && !sliding && !self.body.sliding {
                 let moved = (self.body.position - walks_from) / dt;
-                for (v, m) in [(&mut self.velocity.x, moved.x), (&mut self.velocity.z, moved.z)] {
-                    if v.abs() > m.abs() {
-                        *v = m;
-                    }
-                }
-                if !dropped {
+                self.velocity = if dropped { Vec3::ZERO } else { self.body.stopped(self.velocity, moved) };
+                if !dropped && self.body.walled {
                     let stopped = |w: f32, m: f32| w - m.clamp(w.min(0.0), w.max(0.0));
                     self.fall.hit(stopped(went.x, moved.x).hypot(stopped(went.z, moved.z)));
                 }
