@@ -309,8 +309,8 @@ pub(crate) fn update_action_buttons(lua: &Lua) {
         if w.class != "ActionBarButton" {
             return;
         }
-        if let Some(u) = units.as_deref().filter(|_| w.content_type == "GCBar") {
-            crate::gc_bar::refresh(lua, u, w.content_id);
+        if let Some((u, id)) = units.as_deref().and_then(|u| Some((u, u.button_builtin(&w.content_type, w.content_id)?))) {
+            crate::gc_bar::refresh(lua, u, id);
         }
         let shortcut = units.as_deref().and_then(|u| Some((u, u.button_shortcut(&w.content_type, w.content_id)?)));
         let key = shortcut
@@ -1367,10 +1367,11 @@ fn generate_tooltip(lua: &Lua, id: WindowId) -> mlua::Result<usize> {
                     vec![Value::Integer(generate::ITEM_DATA), Value::UserData(item), Value::Integer(1)]
                 }
                 Some((u, _)) => {
-                    let name = crate::game_command::command_name(u, content_id as u32);
+                    let command = u.button_builtin(&content_type, content_id).unwrap_or(content_id);
+                    let name = crate::game_command::command_name(u, command as u32);
                     vec![
                         Value::Integer(generate::GAME_COMMAND),
-                        Value::Integer(i64::from(content_id)),
+                        Value::Integer(i64::from(command)),
                         Value::String(lua.create_string(&name)?),
                     ]
                 }

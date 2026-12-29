@@ -58,6 +58,8 @@ pub type ShortcutSetRow = [(u32, u32); SLOTS];
 const UNIT_SPELL: u32 = 10;
 /// The unit pet command shortcut type.
 const UNIT_PET_COMMAND: u32 = 11;
+/// The shortcut type of a built-in (`CodeEnumGameCommandType`).
+const GAME_COMMAND: u32 = 3;
 /// The pet command that dismisses (`Icon_SkillMisc_UI_ss_recharge`).
 const DISMISS_COMMAND: u32 = 2;
 /// The `Spell4` tag of a vanity pet.
@@ -162,19 +164,32 @@ impl Units {
         Some(STANCES[i])
     }
 
-    /// `FUN_1403b9920`'s slots.
-    pub(crate) fn pet_bar_from_set(&self, m: &ActionBarShortcutBar) {
+    /// `FUN_1403b9920`'s slots: how many the bar has now, `None` for a set without a row.
+    pub(crate) fn pet_bar_from_set(&self, m: &ActionBarShortcutBar) -> Option<usize> {
         let mut p = self.pets.borrow_mut();
         let bar = usize::from(m.bar_index);
         if bar >= BARS {
-            return;
+            return None;
         }
         if m.shortcut_set_id == 0 {
             p.bars[bar] = [None; SLOTS];
-            return;
+            return Some(0);
         }
-        let Some(row) = p.sets.get(&u32::from(m.shortcut_set_id)).copied() else { return };
+        let row = p.sets.get(&u32::from(m.shortcut_set_id)).copied()?;
         p.bars[bar] = row.map(|(kind, object)| build_slot(kind, object, m.unit_id));
+        Some(row.iter().filter(|(kind, _)| *kind != 0).count())
+    }
+
+    /// The world's built-in shortcut an ActionBarButton shows (`FUN_1406c5440`): `GCBar`'s `content_id`, or the object of
+    /// a shortcut of type 3 in the bar `content_id / 12` of an `SBar` or an `RMSBar` (`FUN_1403c1bf0` takes it from the
+    /// same list).
+    pub(crate) fn button_builtin(&self, content_type: &str, content_id: i32) -> Option<i32> {
+        if content_type == "GCBar" {
+            return Some(content_id);
+        }
+        let id = usize::try_from(content_id).ok().filter(|_| matches!(content_type, "SBar" | "RMSBar"))?;
+        let slot = (*self.pets.borrow().bars.get(id / SLOTS)?.get(id % SLOTS)?)?;
+        i32::try_from(slot.object).ok().filter(|_| slot.kind == GAME_COMMAND)
     }
 
     /// `FUN_1403b9c60`'s slots.
