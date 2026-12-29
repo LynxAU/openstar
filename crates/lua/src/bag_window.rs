@@ -428,7 +428,7 @@ fn service_click(lua: &Lua, u: &Units, def: &ItemDef, item: &ItemInstance) -> bo
         _ => {
             if let Some(trade) = u.trade() {
                 if trade.accepted && (u.is_tradeable(def, item) || soulbound_tradeable(def)) {
-                    u.add_trade_item(place as u32);
+                    u.add_trade_item(&crate::item::data(lua), place as u32);
                 }
                 return true;
             }

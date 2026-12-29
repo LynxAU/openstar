@@ -17,6 +17,14 @@ const PLAYER: u32 = 1;
 const OTHER: u32 = 2;
 const SWORD: u32 = 300;
 
+fn items() -> ItemData {
+    let rows = [Item2Row { id: SWORD, ..Default::default() }];
+    let mut items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+    // Its kinds do not bind it.
+    items.items.get_mut(&SWORD).unwrap().kind_flags = 0x80;
+    items
+}
+
 fn runtime() -> (LuaRuntime, Rc<Units>) {
     let units = Rc::new(Units::new(Formulas::from_rows([])));
     for id in [PLAYER, OTHER] {
@@ -27,9 +35,7 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![trading] }));
     let mut rt = LuaRuntime::new().unwrap();
     rt.attach_units(Rc::clone(&units));
-    let rows = [Item2Row { id: SWORD, ..Default::default() }];
-    let items = ItemData::from_rows(&rows, HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
-    rt.attach_items(Rc::new(items));
+    rt.attach_items(Rc::new(items()));
     rt.register(P2PTradingLib).unwrap();
     rt.eval("t", "P2PTrading = require 'P2PTrading'").unwrap();
     rt.lua().globals().set("other", LuaUnit(OTHER)).unwrap();
@@ -242,26 +248,41 @@ fn add_item_checks() {
 
     // Already offered (0xd): true, nothing sent.
     added(&units, 1, PLAYER, 1000);
-    assert_eq!(units.add_trade_item(4), Some(0xd));
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0xd));
     assert_eq!(eval(&rt, "return P2PTrading.AddItem(4)"), "Boolean(true)");
     assert!(units.drain_requests().is_empty());
 
     // The partner's entries do not count towards the player's.
     give_item(&units, 2000, 1, 7, 0);
     added(&units, 2, OTHER, 2000);
-    assert_eq!(units.add_trade_item(1 << 8 | 7), Some(0));
+    assert_eq!(units.add_trade_item(&items(), 1 << 8 | 7), Some(0));
     units.drain_requests();
 
     // Eight of the player's own: 0x15.
     for i in 0..7 {
         added(&units, 10 + i, PLAYER, 100 + u64::from(i));
     }
-    assert_eq!(units.add_trade_item(1 << 8 | 7), Some(0x15));
+    assert_eq!(units.add_trade_item(&items(), 1 << 8 | 7), Some(0x15));
     assert!(units.drain_requests().is_empty());
 
-    // A soulbound item (PROVISIONAL): 0x11.
+    // A bound item, one no one may trade (0x80) and any without the `Trading` property: 0x11.
     give_item(&units, 3000, 0, 9, 1);
-    assert_eq!(units.add_trade_item(9), Some(0x11));
+    assert_eq!(units.add_trade_item(&items(), 9), Some(0x11));
+    give_item(&units, 3001, 0, 10, 0x80);
+    assert_eq!(units.add_trade_item(&items(), 10), Some(0x11));
+    let trading = RewardPropertyEntry { property_id: 14, object_id: 0, value_type: 1, value: 0, ..Default::default() };
+    units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![trading] }));
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0x11));
+}
+
+#[test]
+fn a_finished_trade_suggests_the_other_trader() {
+    let (rt, units) = runtime();
+    units.insert(OTHER, UnitState { kind: 20, name: "Ana".into(), character: Some((3, 10)), ..Default::default() });
+    open_trade(&rt, &units);
+    units.apply(&AnyMessage::P2PTradeResult(P2PTradeResult { result_code: 11, cancel_trade: true }));
+    let events: Vec<_> = units.drain_ui_events().iter().map(|e| e.name).collect();
+    assert_eq!(events, ["FriendshipSuggestedAdd", "P2PTradeResult", "P2PCancelTrade"]);
 }
 
 #[test]

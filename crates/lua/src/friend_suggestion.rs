@@ -9,8 +9,7 @@
 //! - `FUN_1406027e0` (0x0450 GroupMemberRemoved), for the member that left the primary group, and `FUN_140602ae0` (0x042D
 //!   GroupLeft), for every other member of the primary group the player leaves, if they are of the player's realm
 //!   (`DAT_140c635f0 + 0x1680`); before `Group_Remove` and `Group_Left` fire;
-//! - `FUN_1403a6fa0` (0x0196 P2PTradeResult), for the other trader once a trade went through (result 11). **Not called yet**:
-//!   trades between players are not built; [`Units::suggest_unit`] is for them.
+//! - `FUN_1403a6fa0` (0x0196 P2PTradeResult), for the other trader once a trade went through (result 11, [`crate::trading`]).
 //!
 //! `FUN_1405e28c0` drops a suggestion with `FriendshipSuggestedRemove(nId)`: for a character an entry of any type is added for
 //! (`FUN_1405dfe00`, 0x03B5) and one whose entry becomes a friend, a friend and rival or an ignored one (`FUN_1405e0080`,
