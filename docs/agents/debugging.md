@@ -170,7 +170,7 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   [land <x> <y> <z>]... [run <x> <y> <z> <x> <y> <z>]... [head <x> <y> <z> <degrees> <seconds>]... [gravity <multiplier>] [force <effect id> <x> <y> <z> <yaw>]... [open|shut <prop guid>]... [save <file.nav>]` tries the headless client's walkable grid offline (`crates/client/src/nav_walk.rs`): it plans the ways
   asked for, or ways between random floors round the place, walks them with the client's mover as the window client moves the
   figure, and the straight lines too, and tells where the mover gets stuck and what it stands on there. `look` draws the
-  grid round a place, lists the triangles the mover meets and names what stands at the edge of the floor it is on, which
+  grid round a place (`>` in a one-way wall), lists the triangles the mover meets and names what stands at the edge of the floor it is on, which
   tells what closes a place in. `land` drops the mover at a place and tells where it comes to
   rest, to the millimetre, and on what slope; `run` runs it straight from one place to another and tells how high it got: with
   world 1346's ramps and steps, what the player gets up. `head` holds one heading for a time (0 is east, 90 south), as a player with

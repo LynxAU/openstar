@@ -18,7 +18,8 @@
 //!        [complex (8-aligned): column bitmap 16 x u64 (bit c % 64 of word c / 64: cell c has floors of its own),
 //!        rank 16 x u16 (complex columns before each word), first entry u16 x (n + 1), entries x 5 B: top u16 (bit 15:
 //!        EDGE), ceil u8 (quarters above the top, 255 = sky), region u8 (0xFF not walkable, 0xFE walkable in no
-//!        region, else its region: WALK), low u8 (eighths the walkable surface goes down below its top)]   (2-aligned parts; tiles 8-aligned)
+//!        region, 0xF6..=0xFD a one-way wall ([`ONE_WAY`]) by the first of its ways, else its region: WALK), low u8 (eighths the
+//!        walkable surface goes down below its top; of a one-way wall 6 bits, over them how many ways, less one)]   (2-aligned parts; tiles 8-aligned)
 //! region 16 B: y f32 (its representative's floor), tile u32 (index), first edge u32, edges u16, cell u16 (the
 //!        representative cell: x and z are its centre)
 //! edge   4 B: region u32 (the cost is the distance between the representatives, at least 1 m: [`edge_cost`])
@@ -27,10 +28,17 @@
 //! a ceiling of `0xFFFF` is the sky.
 //!
 //! Version 3 keeps how far each floor's surface goes down in its cell, which tells a slope from a ledge ([`step_ok`]),
-//! and marks the cells without terrain in the class map.
+//! and marks the cells without terrain in the class map. Version 4 has the walls that are walls from one side only.
+//!
+//! **One-way walls.** The client's mover does not meet a triangle whose back it sees, so a wall of single triangles lets
+//! through what comes from behind. A floor in the cells of such a wall is of the class [`ONE_WAY`] and has the steps
+//! that may go over it ([`Floor::ways`]): a step onto it and one off it both have to go the wall's way. Each such step
+//! gets nearer to the side the wall faces, so that none of them, in whatever order, leads from there to its back. Nothing
+//! stands in a wall: the floor is not [`Floor::walkable`], is in no region and no search ends on it, but the regions
+//! behind the wall have edges to those before it. The region graph is directed by that alone.
 
 pub const MAGIC: &[u8; 4] = b"NAVG";
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 pub const HEADER_LEN: usize = 96;
 pub const TILE: f32 = 16.0;
 pub const CELLS: usize = 32;
@@ -46,9 +54,13 @@ pub const EDGE_LEN: usize = 4;
 /// The column bitmap and its rank table of a layered tile.
 pub const BITMAP_LEN: usize = 128;
 pub const RANK_LEN: usize = 32;
-/// A floor entry's region byte: not walkable / walkable in no region (its tile's 254 regions were used up).
+/// A floor entry's region byte: not walkable / walkable in no region (its tile's regions were used up).
 pub const REG_BLOCKED: u8 = 0xFF;
 pub const REG_NONE: u8 = 0xFE;
+/// The first of the 8 region bytes of a [`ONE_WAY`] floor ([`ways_code`]), and so the most regions a tile has.
+pub const REG_WAYS: u8 = REG_NONE - 8;
+/// The bits of a [`ONE_WAY`] floor's low byte that say how far down its surface goes.
+pub const WAYS_LOW: u8 = 0x3F;
 /// A floor entry's top: bit 15 is the EDGE class.
 pub const TOP_EDGE: u16 = 0x8000;
 /// A ceiling of open sky.
@@ -62,6 +74,10 @@ pub const MAX_LAYERS: usize = 31;
 pub const WALK: u8 = 1;
 /// A walkable floor next to one that is not (paths keep off it when they can).
 pub const EDGE: u8 = 2;
+/// A floor in a wall that is one from one side only: nothing stands on it, but steps go over it by [`Floor::ways`].
+pub const ONE_WAY: u8 = 4;
+/// Every step ([`Floor::ways`]) but through a one-way wall.
+pub const ALL_WAYS: u8 = 0xFF;
 /// The class of a cell with no terrain (a hole, or none in the map).
 pub const NO_GROUND: u8 = 3;
 
@@ -176,12 +192,21 @@ pub struct Floor {
     pub cls: u8,
     pub region: u8,
     pub layer: u8,
+    /// The steps that may come onto it and leave it, a bit for each of [`MOVES`]: all, but on a [`ONE_WAY`] floor.
+    pub ways: u8,
 }
 
 impl Floor {
+    /// Whether a unit may stand here.
     #[inline]
     pub fn walkable(&self) -> bool {
         self.cls & WALK != 0
+    }
+
+    /// Whether a step may lead here: a walkable floor, or one in a one-way wall.
+    #[inline]
+    pub fn passable(&self) -> bool {
+        self.cls & (WALK | ONE_WAY) != 0
     }
 }
 
@@ -225,15 +250,49 @@ pub fn edge_cost(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt().max(1.0)
 }
 
-/// A floor entry's class and region from its stored top and region byte.
+/// A floor entry's class, region, ways and how far its surface goes down (eighths), from its stored top, region and low.
 #[inline]
-pub fn entry_class(top_raw: u16, reg: u8) -> (u8, u8) {
+pub fn entry_class(top_raw: u16, reg: u8, low: u8) -> (u8, u8, u8, u8) {
     let edge = if top_raw & TOP_EDGE != 0 { EDGE } else { 0 };
     match reg {
-        REG_BLOCKED => (0, NO_REGION),
-        REG_NONE => (WALK | edge, NO_REGION),
-        r => (WALK | edge, r),
+        REG_BLOCKED => (0, NO_REGION, ALL_WAYS, low),
+        REG_NONE => (WALK | edge, NO_REGION, ALL_WAYS, low),
+        REG_WAYS.. => (ONE_WAY, NO_REGION, WAYS[(reg - REG_WAYS) as usize * 4 + (low >> 6) as usize], low & WAYS_LOW),
+        r => (WALK | edge, r, ALL_WAYS, low),
     }
+}
+
+/// The steps of [`MOVES`] in the order they lie round a cell.
+const ROUND: [u8; 8] = [0, 4, 2, 6, 1, 7, 3, 5];
+
+/// The ways a wall can have: one to four steps next to each other round the cell, by the first of them and how many.
+const WAYS: [u8; 32] = {
+    let mut ways = [0; 32];
+    let mut i = 0;
+    while i < 32 {
+        let mut k = 0;
+        while k <= i % 4 {
+            ways[i] |= 1 << ROUND[(i / 4 + k) % 8];
+            k += 1;
+        }
+        i += 1;
+    }
+    ways
+};
+
+/// The region byte of a [`ONE_WAY`] floor with these ways, and the upper bits of its low byte; `None` for ways no wall has.
+pub fn ways_code(ways: u8) -> Option<(u8, u8)> {
+    WAYS.iter().position(|w| *w == ways).map(|i| (REG_WAYS + i as u8 / 4, (i as u8 % 4) << 6))
+}
+
+/// The steps that go through a wall with the horizontal normal (`nx`, `nz`), of length 1, from behind. What goes along it
+/// is left out: a wall is crossed, not walked in.
+pub fn ways_through(nx: f32, nz: f32) -> u8 {
+    const ACROSS: f32 = 0.05;
+    MOVES.iter().enumerate().fold(0, |ways, (k, &(dx, dz, diag))| {
+        let along = (dx as f32 * nx + dz as f32 * nz) * if diag { std::f32::consts::FRAC_1_SQRT_2 } else { 1.0 };
+        ways | u8::from(along > ACROSS) << k
+    })
 }
 
 /// The nav grid of one world (shared bytes, read in place: a pack's own buffer or mapping, or a blob of its own).
@@ -538,7 +597,7 @@ impl Nav {
                     2 => WALK | EDGE,
                     _ => 0,
                 };
-                Floors { nav: self, kind: FloorsKind::One(Some(Floor { top, ceil: f32::INFINITY, low: top - rise, high: top + rise, cls, region: self.terrain_region(t, cell), layer: 0 })) }
+                Floors { nav: self, kind: FloorsKind::One(Some(Floor { top, ceil: f32::INFINITY, low: top - rise, high: top + rise, cls, region: self.terrain_region(t, cell), layer: 0, ways: ALL_WAYS })) }
             }
             None => Floors { nav: self, kind: FloorsKind::One(None) },
         }
@@ -582,12 +641,16 @@ impl Nav {
         Some((n, z.rem_euclid(CELLS as i32) as usize * CELLS + x.rem_euclid(CELLS as i32) as usize))
     }
 
-    /// The walkable floor of a neighbour cell a step from `f` reaches (the nearest in height), with its layer.
+    /// The floor of a neighbour cell the step `k` of [`MOVES`] from `f` reaches (the nearest in height), with its layer.
     #[inline]
-    pub fn step_to(&self, f: &Floor, t: &TileRef, cell: usize, diag: bool) -> Option<Floor> {
+    pub fn step_to(&self, f: &Floor, t: &TileRef, cell: usize, k: usize) -> Option<Floor> {
+        if f.ways >> k & 1 == 0 {
+            return None;
+        }
+        let diag = MOVES[k].2;
         let mut best: Option<Floor> = None;
         for g in self.floors(t, cell) {
-            if g.walkable() && step_ok(f, &g, diag, self.step) && best.is_none_or(|b| (g.top - f.top).abs() < (b.top - f.top).abs()) {
+            if g.passable() && g.ways >> k & 1 != 0 && step_ok(f, &g, diag, self.step) && best.is_none_or(|b| (g.top - f.top).abs() < (b.top - f.top).abs()) {
                 best = Some(g);
             }
         }
@@ -596,11 +659,20 @@ impl Nav {
 
     /// The node standing at `p`: the walkable floor of its cell nearest `p.y` within `down` below and `up` above.
     pub fn node_at(&self, p: [f32; 3], up: f32, down: f32) -> Option<Node> {
+        self.node_of(p, up, down, Floor::walkable)
+    }
+
+    /// [`Nav::node_at`] that takes the floor in a one-way wall too: a point of a path, not a place to stand.
+    pub fn node_on(&self, p: [f32; 3], up: f32, down: f32) -> Option<Node> {
+        self.node_of(p, up, down, Floor::passable)
+    }
+
+    fn node_of(&self, p: [f32; 3], up: f32, down: f32, takes: fn(&Floor) -> bool) -> Option<Node> {
         let (t, cell) = self.cell_at(p[0], p[2])?;
         let mut best: Option<(f32, u8)> = None;
         for f in self.floors(&t, cell) {
             let d = f.top - p[1];
-            if f.walkable() && d <= up && -d <= down && best.is_none_or(|b| d.abs() < b.0) {
+            if takes(&f) && d <= up && -d <= down && best.is_none_or(|b| d.abs() < b.0) {
                 best = Some((d.abs(), f.layer));
             }
         }
@@ -629,14 +701,14 @@ impl Nav {
         best.map(|b| b.1)
     }
 
-    /// The walkable floor height under `p` nearest its height (within `up` above, `down` below).
+    /// The floor height a walker at `p` goes over, nearest its height (within `up` above, `down` below).
     pub fn floor_near(&self, p: [f32; 3], up: f32, down: f32) -> Option<f32> {
         // one pass over the column (the tick path's height lookup)
         let (t, cell) = self.cell_at(p[0], p[2])?;
         let mut best: Option<f32> = None;
         for f in self.floors(&t, cell) {
             let d = f.top - p[1];
-            if f.walkable() && d <= up && -d <= down && best.is_none_or(|b| d.abs() < (b - p[1]).abs()) {
+            if f.passable() && d <= up && -d <= down && best.is_none_or(|b| d.abs() < (b - p[1]).abs()) {
                 best = Some(f.top);
             }
         }
@@ -904,8 +976,8 @@ impl Iterator for Floors<'_> {
                 let b = &self.nav.b;
                 let raw = rd16(b, o);
                 let top = y_of(raw & !TOP_EDGE);
-                let (cls, region) = entry_class(raw, b[o + 3]);
-                let f = Floor { top, ceil: ceil_of(top, b[o + 2]), low: top - b[o + 4] as f32 / 8.0, high: top, cls, region, layer: *i as u8 };
+                let (cls, region, ways, low) = entry_class(raw, b[o + 3], b[o + 4]);
+                let f = Floor { top, ceil: ceil_of(top, b[o + 2]), low: top - low as f32 / 8.0, high: top, cls, region, layer: *i as u8, ways };
                 *i += 1;
                 Some(f)
             }
@@ -918,7 +990,8 @@ pub const MOVES: [(i32, i32, bool); 8] = [(1, 0, false), (-1, 0, false), (0, 1, 
 
 impl Nav {
     /// Every step from floor `f` of (`t`, `cell`): `cb(tile, cell, floor, diagonal)`. A diagonal step needs both
-    /// orthogonal steps beside it (no corner cutting through a wall). Allocation-free.
+    /// orthogonal steps beside it (no corner cutting through a wall). Those from behind a one-way wall lead onto the
+    /// [`ONE_WAY`] floors in it, and from there out before it. Allocation-free.
     #[inline]
     pub fn for_each_move(&self, t: &TileRef, cell: usize, f: &Floor, mut cb: impl FnMut(&TileRef, usize, Floor, bool)) {
         let mut ok = [false; 4];
@@ -935,7 +1008,7 @@ impl Nav {
             if inner {
                 // a neighbour in the same tile (no tile lookup)
                 let nc = ((z + dz) * CELLS as i32 + x + dx) as usize;
-                if let Some(g) = self.step_to(f, t, nc, diag) {
+                if let Some(g) = self.step_to(f, t, nc, k) {
                     if k < 4 {
                         ok[k] = true;
                     }
@@ -944,7 +1017,7 @@ impl Nav {
                 continue;
             }
             let Some((nt, nc)) = self.neighbour(t, cell, dx, dz) else { continue };
-            if let Some(g) = self.step_to(f, &nt, nc, diag) {
+            if let Some(g) = self.step_to(f, &nt, nc, k) {
                 if k < 4 {
                     ok[k] = true;
                 }
@@ -990,8 +1063,8 @@ fn tile_cells(nav: &Nav, t: &TileRef) -> Box<[BoundaryCell]> {
 }
 
 impl Nav {
-    /// The connected parts of the walkable grid (tools, not the tick): each region's component, and each component's
-    /// walkable cells. Components are numbered by their first region.
+    /// The parts of the walkable grid (tools, not the tick): each region's part ([`Nav::region_components`]), and each
+    /// part's walkable cells.
     pub fn components(&self) -> (Vec<u32>, Vec<u64>) {
         let n = self.regions as usize;
         let comp = self.region_components();
@@ -1011,30 +1084,71 @@ impl Nav {
         (comp, cells)
     }
 
-    /// Each region's connected part of the region graph: region -> component, numbered by the component's first
-    /// region. Regions in two components have no walk between them on the grid, so a search from one to the other
-    /// cannot succeed ([`crate::path::route`] between them spends its whole budget to find that out).
+    /// Each region's part of the grid: the regions with a way to it and back, numbered by the first of them. One-way
+    /// walls let a part be reached from another and not the other way round ([`Nav::reachable`]); where neither is,
+    /// a search from one to the other cannot succeed ([`crate::path::route`] between them spends its whole budget to
+    /// find that out).
     pub fn region_components(&self) -> Vec<u32> {
         let n = self.regions as usize;
-        let mut parent: Vec<u32> = (0..n as u32).collect();
-        fn find(p: &mut [u32], mut x: u32) -> u32 {
-            while p[x as usize] != x {
-                p[x as usize] = p[p[x as usize] as usize];
-                x = p[x as usize];
+        // Tarjan's strongly connected components, with a stack of its own: (region, its next edge).
+        const NEW: u32 = u32::MAX;
+        let (mut found, mut low, mut part) = (vec![NEW; n], vec![0u32; n], vec![NEW; n]);
+        let (mut open, mut calls, mut count) = (Vec::new(), Vec::new(), 0);
+        for root in 0..n as u32 {
+            if found[root as usize] != NEW {
+                continue;
             }
-            x
-        }
-        for r in 0..n as u32 {
-            let reg = self.region(r);
-            for k in 0..reg.edges as u32 {
-                let to = self.region_edge(reg.first_edge + k);
-                let (a, b) = (find(&mut parent, r), find(&mut parent, to));
-                if a != b {
-                    parent[a.max(b) as usize] = a.min(b);
+            calls.push((root, 0));
+            while let Some((r, k)) = calls.pop() {
+                let i = r as usize;
+                if k == 0 {
+                    (found[i], low[i]) = (count, count);
+                    count += 1;
+                    open.push(r);
+                }
+                let reg = self.region(r);
+                if k < reg.edges as u32 {
+                    calls.push((r, k + 1));
+                    let to = self.region_edge(reg.first_edge + k);
+                    if found[to as usize] == NEW {
+                        calls.push((to, 0));
+                    } else if part[to as usize] == NEW {
+                        low[i] = low[i].min(found[to as usize]);
+                    }
+                    continue;
+                }
+                if low[i] == found[i] {
+                    let at = open.iter().rposition(|o| *o == r).expect("an open region");
+                    let first = open[at..].iter().copied().min().unwrap_or(r);
+                    open.drain(at..).for_each(|o| part[o as usize] = first);
+                }
+                if let Some(&(up, _)) = calls.last() {
+                    low[up as usize] = low[up as usize].min(low[i]);
                 }
             }
         }
-        (0..n as u32).map(|r| find(&mut parent, r)).collect()
+        part
+    }
+
+    /// Which regions there is a way to from region `from`, itself among them: by the region graph, in the edges'
+    /// direction.
+    pub fn reachable(&self, from: u32) -> Vec<bool> {
+        let mut seen = vec![false; self.regions as usize];
+        let mut open = Vec::new();
+        if let Some(s) = seen.get_mut(from as usize) {
+            *s = true;
+            open.push(from);
+        }
+        while let Some(r) = open.pop() {
+            let reg = self.region(r);
+            for k in 0..reg.edges as u32 {
+                let to = self.region_edge(reg.first_edge + k);
+                if !std::mem::replace(&mut seen[to as usize], true) {
+                    open.push(to);
+                }
+            }
+        }
+        seen
     }
 
     /// The boundary cell of part `part` (a number of [`Nav::region_components`]) nearest to `goal`, in 3D: the tiles

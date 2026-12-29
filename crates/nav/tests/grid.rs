@@ -320,3 +320,109 @@ fn a_long_thin_wall_through_a_slope_blocks_its_cells() {
         assert!(!nav.column(x, z).iter().any(|f| f.walkable() && f.top < -860.0), "at {x} {z}: {:?}", nav.column(x, z));
     }
 }
+
+/// A square of 96 m of level ground at 10 with these triangles on it, each a wall from the side it faces only.
+fn one_sided(tris: Vec<[f32; 9]>) -> Nav {
+    let terrain = (0..36).map(|k| Terrain::from_heights(ORIGIN + k % 6, ORIGIN + k / 6, |_, _| 10.0)).collect();
+    let solids = vec![Solid { tris, prop: true, places: vec![Place::HERE] }];
+    Nav::from_bytes(bake(&Inputs { terrain, solids, max_slope: MAX_SLOPE_DEG, max_step: STEP }, [ORIGIN, ORIGIN, ORIGIN + 5, ORIGIN + 5]).0).unwrap()
+}
+
+/// Whether the cell search, the long route and the region graph find the way from `a` to `b`; they have to agree. With it
+/// how long the search's way is.
+fn joined(nav: &Nav, a: [f32; 3], b: [f32; 3]) -> Option<f32> {
+    let mut s = Search::new(60_000);
+    let cells = s.cells(nav, &Query::new(a, b), &()) == Found::Full;
+    let long: f32 = s.raw.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2])).sum();
+    let mut r = Search::new(60_000);
+    let routed = route(&mut r, nav, a, b, 0.75, 0.0, 64, &()) == Found::Full;
+    let region = |p| nav.region_of(nav.node_at(p, 1.0, 1.0).unwrap()).unwrap();
+    let reached = nav.reachable(region(a))[region(b) as usize];
+    assert_eq!((routed, reached), (cells, cells), "from {a:?} to {b:?}");
+    cells.then_some(long)
+}
+
+#[test]
+fn a_one_way_wall_is_crossed_from_behind_only() {
+    // right across the ground, straight, on a cell's border and slanting, each also turned round
+    let ends = [(40.3, 0.0, 40.3, 96.0), (40.0, 0.0, 40.0, 96.0), (48.0, 0.0, 48.0, 96.0), (30.3, 0.0, 55.1, 96.0), (0.0, 20.7, 96.0, 70.2), (0.0, 0.1, 96.0, 95.9)];
+    for (x0, z0, x1, z1) in ends {
+        for turned in [false, true] {
+            let w = if turned { wall(x1, z1, x0, z0, 9.0, 16.0) } else { wall(x0, z0, x1, z1, 9.0, 16.0) };
+            let nav = one_sided(w.to_vec());
+            // two places on either side of its middle; it faces the first unless turned
+            let (mx, mz, l) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0, (x1 - x0).hypot(z1 - z0));
+            let off = |d: f32| [mx - (z1 - z0) / l * d, 10.0, mz + (x1 - x0) / l * d];
+            let (front, back) = if turned { (off(-8.0), off(8.0)) } else { (off(8.0), off(-8.0)) };
+            let through = joined(&nav, back, front).unwrap_or_else(|| panic!("from behind {w:?}"));
+            assert!(through < 25.0, "straight through: {through}");
+            assert_eq!(joined(&nav, front, back), None, "from the front of {w:?}");
+            assert!(walk_line(&nav, back, front, &(), 0.0) && !walk_line(&nav, front, back, &(), 0.0), "{w:?}");
+            // nothing stands in it, and what stands before it is another part than what stands behind
+            let parts = nav.region_components();
+            let part = |p| parts[nav.region_of(nav.node_at(p, 1.0, 1.0).unwrap()).unwrap() as usize];
+            assert_ne!(part(front), part(back));
+        }
+    }
+}
+
+#[test]
+fn a_one_way_wall_with_an_end_is_gone_round_from_the_front_only() {
+    // it faces -x
+    let nav = one_sided(wall(40.3, 0.0, 40.3, 60.0, 9.0, 16.0).to_vec());
+    let (front, back) = ([35.5, 10.0, 30.5], [45.5, 10.0, 30.5]);
+    assert!(joined(&nav, back, front).unwrap() < 15.0, "through it");
+    assert!(joined(&nav, front, back).unwrap() > 55.0, "round its end");
+    let parts = nav.region_components();
+    let part = |p| parts[nav.region_of(nav.node_at(p, 1.0, 1.0).unwrap()).unwrap() as usize];
+    assert_eq!(part(front), part(back), "there is a way to it and back");
+}
+
+#[test]
+fn a_pocket_is_left_and_not_entered() {
+    // a room whose walls face out of it: they let out and not in; turned round, the other way about
+    let (a, b) = (30.3, 50.3);
+    let out = [wall(b, a, a, a, 9.0, 16.0), wall(b, b, b, a, 9.0, 16.0), wall(a, b, b, b, 9.0, 16.0), wall(a, a, a, b, 9.0, 16.0)].concat();
+    let turn = |t: &[f32; 9]| [t[0], t[1], t[2], t[6], t[7], t[8], t[3], t[4], t[5]];
+    let inward: Vec<[f32; 9]> = out.iter().map(turn).collect();
+    let (within, without) = ([40.5, 10.0, 40.5], [15.5, 10.0, 42.5]);
+    let pocket = one_sided(out.clone());
+    assert!(joined(&pocket, within, without).is_some() && joined(&pocket, without, within).is_none());
+    let trap = one_sided(inward.clone());
+    assert!(joined(&trap, within, without).is_none() && joined(&trap, without, within).is_some());
+    // with both faces it is a room without a door, in one plane or as walls 0.3 m thick
+    let thick: Vec<[f32; 9]> = [wall(a + 0.3, a + 0.3, b - 0.3, a + 0.3, 9.0, 16.0), wall(b - 0.3, a + 0.3, b - 0.3, b - 0.3, 9.0, 16.0),
+        wall(b - 0.3, b - 0.3, a + 0.3, b - 0.3, 9.0, 16.0), wall(a + 0.3, b - 0.3, a + 0.3, a + 0.3, 9.0, 16.0)].concat();
+    for other in [inward, thick] {
+        let nav = one_sided([out.clone(), other].concat());
+        assert!(joined(&nav, within, without).is_none() && joined(&nav, without, within).is_none());
+        for z in 60..=101 {
+            assert!(nav.column(30.45, z as f32 / 2.0 + 0.1)[0].ways == ALL_WAYS, "a solid wall as ever");
+        }
+    }
+}
+
+#[test]
+fn a_wall_is_met_by_the_body_alone() {
+    // a one-way wall that ends over the agent's head is none, one from the middle of its body up is
+    let across = |y0: f32| one_sided(wall(40.3, 0.0, 40.3, 96.0, y0, 20.0).to_vec());
+    let (front, back) = ([35.5, 10.0, 30.5], [45.5, 10.0, 30.5]);
+    let over = across(12.8);
+    assert!(joined(&over, front, back).is_some() && joined(&over, back, front).is_some());
+    let low = across(11.5);
+    assert!(joined(&low, front, back).is_none() && joined(&low, back, front).is_some());
+}
+
+#[test]
+fn every_wall_has_ways_with_a_code_of_their_own() {
+    let mut codes = std::collections::HashSet::new();
+    for degrees in 0..360 {
+        let (nz, nx) = (degrees as f32).to_radians().sin_cos();
+        let ways = ways_through(nx, nz);
+        assert!(ways & 0x0F != 0, "a straight step through a wall at {degrees}");
+        let (code, bits) = ways_code(ways).expect("a code");
+        assert_eq!(entry_class(0, code, bits | 5), (ONE_WAY, NO_REGION, ways, 5));
+        codes.insert(code);
+    }
+    assert!(codes.len() == 8 && codes.iter().all(|c| *c >= REG_WAYS && *c < REG_NONE), "{codes:?}");
+}

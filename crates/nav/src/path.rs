@@ -143,10 +143,12 @@ struct Slot {
     ceil: f32,
     low: f32,
     high: f32,
+    /// [`Floor::ways`].
+    ways: u8,
     closed: bool,
 }
 
-const FREE: Slot = Slot { key: 0, stamp: 0, parent: EMPTY, g: 0.0, pos: [0.0; 3], ceil: 0.0, low: 0.0, high: 0.0, closed: false };
+const FREE: Slot = Slot { key: 0, stamp: 0, parent: EMPTY, g: 0.0, pos: [0.0; 3], ceil: 0.0, low: 0.0, high: 0.0, ways: ALL_WAYS, closed: false };
 
 /// A reusable search with its buffers.
 pub struct Search {
@@ -308,7 +310,7 @@ impl Search {
         let Some((s0, _)) = self.slot(start.key()) else { return Found::NoStart };
         self.t[s0].g = 0.0;
         self.t[s0].pos = sp;
-        (self.t[s0].ceil, self.t[s0].low, self.t[s0].high) = (sf.ceil, sf.low, sf.high);
+        (self.t[s0].ceil, self.t[s0].low, self.t[s0].high, self.t[s0].ways) = (sf.ceil, sf.low, sf.high, sf.ways);
         self.push(h(sp) * q.weight, s0 as u32);
         let (mut best, mut best_h) = (s0, h(sp));
         let mut found = None;
@@ -321,13 +323,16 @@ impl Search {
             }
             self.t[s].closed = true;
             let p = self.t[s].pos;
-            let hp = h(p);
-            if hp < best_h {
-                (best, best_h) = (s, hp);
-            }
-            if reached(p) {
-                found = Some(s);
-                break;
+            // (no path ends in a one-way wall)
+            if self.t[s].ways == ALL_WAYS {
+                let hp = h(p);
+                if hp < best_h {
+                    (best, best_h) = (s, hp);
+                }
+                if reached(p) {
+                    found = Some(s);
+                    break;
+                }
             }
             if self.expanded >= budget {
                 break;
@@ -339,11 +344,11 @@ impl Search {
             }
             let Some(t) = cur.as_ref() else { continue };
             // the node's floor as it was found (all a step reads of it)
-            let Slot { ceil, low, high, .. } = self.t[s];
-            let f = Floor { top: p[1], ceil, low, high, cls: WALK, region: NO_REGION, layer: n.layer };
+            let Slot { ceil, low, high, ways, .. } = self.t[s];
+            let f = Floor { top: p[1], ceil, low, high, cls: WALK, region: NO_REGION, layer: n.layer, ways };
             let gs = self.t[s].g;
             // collect the moves first (the table is borrowed by the closure otherwise)
-            let mut moves: [(u64, [f32; 3], f32, [f32; 3]); 8] = [(0, [0.0; 3], 0.0, [0.0; 3]); 8];
+            let mut moves: [(u64, [f32; 3], f32, [f32; 3], u8); 8] = [(0, [0.0; 3], 0.0, [0.0; 3], ALL_WAYS); 8];
             let mut nm = 0;
             nav.for_each_move(t, n.cell as usize, &f, |nt, nc, g, diag| {
                 let (cx, cz) = nav.tile_corner(nt.tx, nt.tz);
@@ -353,7 +358,8 @@ impl Search {
                 {
                     return;
                 }
-                if let Some(c) = q.corridor {
+                // (a one-way wall is in no region: what lies before it is in the corridor or not)
+                if let Some(c) = q.corridor.filter(|_| g.walkable()) {
                     if g.region == NO_REGION || c.binary_search(&(nt.first_region + g.region as u32)).is_err() {
                         return;
                     }
@@ -369,10 +375,10 @@ impl Search {
                 };
                 let x = costs.extra(np);
                 let cost = len * mul + len * x;
-                moves[nm] = (Node { tile: nt.index, cell: nc as u16, layer: g.layer }.key(), np, cost, [g.ceil, g.low, g.high]);
+                moves[nm] = (Node { tile: nt.index, cell: nc as u16, layer: g.layer }.key(), np, cost, [g.ceil, g.low, g.high], g.ways);
                 nm += 1;
             });
-            for &(key, np, cost, [ceil, low, high]) in &moves[..nm] {
+            for &(key, np, cost, [ceil, low, high], ways) in &moves[..nm] {
                 let Some((ns, _)) = self.slot(key) else { continue };
                 if self.t[ns].closed {
                     continue;
@@ -382,7 +388,7 @@ impl Search {
                     self.t[ns].g = ng;
                     self.t[ns].parent = s as u32;
                     self.t[ns].pos = np;
-                    (self.t[ns].ceil, self.t[ns].low, self.t[ns].high) = (ceil, low, high);
+                    (self.t[ns].ceil, self.t[ns].low, self.t[ns].high, self.t[ns].ways) = (ceil, low, high, ways);
                     self.push(ng + h(np) * q.weight, ns as u32);
                 }
             }
@@ -406,7 +412,7 @@ impl Search {
         }
         if walls.on() {
             for i in 0..self.raw.len() {
-                let c = nav.node_at(self.raw[i], 0.05, 0.05).map_or(0.0, |n| nav.node_clearance(n));
+                let c = nav.node_on(self.raw[i], 0.05, 0.05).map_or(0.0, |n| nav.node_clearance(n));
                 self.raw_clear.push(c);
             }
         }
@@ -576,7 +582,7 @@ pub fn walk_line_clear(nav: &Nav, a: [f32; 3], b: [f32; 3], costs: &impl Costs, 
 #[allow(clippy::too_many_arguments)]
 fn walk_line_within(nav: &Nav, a: [f32; 3], b: [f32; 3], costs: &impl Costs, max_extra: f32, keep: f32, free: f32, climb: f32) -> bool {
     let near = |p: [f32; 3]| free > 0.0 && ((p[0] - a[0]).powi(2) + (p[2] - a[2]).powi(2) < free * free || (p[0] - b[0]).powi(2) + (p[2] - b[2]).powi(2) < free * free);
-    let Some(start) = nav.node_at(a, 0.6, 0.6) else { return false };
+    let Some(start) = nav.node_on(a, 0.6, 0.6) else { return false };
     let Some(mut t) = nav.tile_at_index(start.tile) else { return false };
     let mut cell = start.cell as usize;
     let Some(mut f) = nav.floors(&t, cell).nth(start.layer as usize) else { return false };
@@ -601,14 +607,14 @@ fn walk_line_within(nav: &Nav, a: [f32; 3], b: [f32; 3], costs: &impl Costs, max
             // through a corner: both orthogonal neighbours must be steps too
             for (ox, oz) in [(mx, 0), (0, mz)] {
                 let Some((ot, oc)) = nav.neighbour(&t, cell, ox as i32, oz as i32) else { return false };
-                let Some(o) = nav.step_to(&f, &ot, oc, false) else { return false };
+                let Some(o) = nav.step_to(&f, &ot, oc, move_of(ox, oz)) else { return false };
                 if keep > 0.0 && nav.clearance(&ot, oc, o.layer) < keep && !near(cell_pos(nav, &ot, oc, o.top)) {
                     return false;
                 }
             }
         }
         let Some((nt, nc)) = nav.neighbour(&t, cell, mx as i32, mz as i32) else { return false };
-        let Some(g) = nav.step_to(&f, &nt, nc, mx != 0 && mz != 0) else { return false };
+        let Some(g) = nav.step_to(&f, &nt, nc, move_of(mx, mz)) else { return false };
         let flat = if mx != 0 && mz != 0 { std::f32::consts::SQRT_2 * CELL } else { CELL };
         if g.top - f.top > climb * flat || climb.is_finite() && g.top > f.top && ledge(&f, &g) > LEDGE {
             return false;
@@ -630,6 +636,16 @@ fn walk_line_within(nav: &Nav, a: [f32; 3], b: [f32; 3], costs: &impl Costs, max
         (t, cell, f, gx, gz) = (nt, nc, g, gx + mx, gz + mz);
     }
     (f.top - b[1]).abs() <= 1.5
+}
+
+/// The step of [`MOVES`] by (`dx`, `dz`).
+#[inline]
+fn move_of(dx: i64, dz: i64) -> usize {
+    match (dx, dz) {
+        (_, 0) => (dx < 0) as usize,
+        (0, _) => 2 + (dz < 0) as usize,
+        _ => 4 + 2 * (dx < 0) as usize + (dz < 0) as usize,
+    }
 }
 
 /// A cell's centre at height `y`.
@@ -751,9 +767,9 @@ pub fn wall_gap(nav: &Nav, p: [f32; 3], max: f32) -> Option<f32> {
     seen.insert(start.key());
     cells.insert((sx, sz));
     while let Some((t, cell, f, gx, gz)) = stack.pop() {
-        for &(dx, dz, diag) in &MOVES {
+        for (k, &(dx, dz, _)) in MOVES.iter().enumerate() {
             let (nx, nz) = (gx + dx as i64, gz + dz as i64);
-            let step = nav.neighbour(&t, cell, dx, dz).and_then(|(nt, nc)| nav.step_to(&f, &nt, nc, diag).map(|g| (nt, nc, g)));
+            let step = nav.neighbour(&t, cell, dx, dz).and_then(|(nt, nc)| nav.step_to(&f, &nt, nc, k).map(|g| (nt, nc, g)));
             match step {
                 None => blocked.push((nx, nz)),
                 Some((nt, nc, g)) => {
