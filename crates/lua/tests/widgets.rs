@@ -327,13 +327,21 @@ fn a_linked_item_is_as_its_record_has_it() {
     assert_eq!(ui.ask(&format!("return Item.GetDataFromId({SWORD}):GetPowerLevel()")), "Integer(10)");
 }
 
-/// The client's `SetColor` places the markers, and then the pick of its hue writes over the colour with one near white
-/// (`0x1401810d4`, `0x140181269`).
+/// `SetColor` and `GetColor` go round, where the client's `GetColor` is near white then (`spec/rules/ui-controls.md` section 6).
 #[test]
-fn a_color_picker_tells_what_the_mouse_picks() {
+fn a_color_picker_tells_what_it_is_given_and_what_the_mouse_picks() {
     let ui = Ui::new();
     ui.run("P = W:FindChild('Picker') function Hex(c) c = c:ToTable() return string.format('%.2f %.2f %.2f', c.r, c.g, c.b) end");
-    assert_eq!(ui.ask("P:SetColor(ApolloColor.new('ffff0000')) return Hex(P:GetColor())"), "1.00 1.00 1.00");
+    let told = |set: &str| ui.ask(&format!("P:SetColor({set}) return Hex(P:GetColor())"));
+    for (color, shown) in [("ff336699", "0.20 0.40 0.60"), ("ff000000", "0.00 0.00 0.00"), ("ffff0000", "1.00 0.00 0.00")] {
+        assert_eq!(told(&format!("ApolloColor.new('{color}')")), shown);
+    }
+    // What is no colour is black.
+    for none in ["nil", "7", "'NoSuchColor'"] {
+        told("ApolloColor.new('ffff0000')");
+        assert_eq!(told(none), "0.00 0.00 0.00", "{none}");
+    }
+    told("ApolloColor.new('ffff0000')");
     ui.click(100.0, 200.0, MouseButton::Left);
     ui.rt.dispatch_ui_events();
     // The middle of the field, 179 by 100: a red of about half its saturation and value.
