@@ -196,18 +196,21 @@ impl Units {
 pub(crate) fn add_pvp_rating_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     t.set(
         "GetPvpRatingByType",
-        lua.create_function(|lua, rating_type: i64| {
-            let info = units(lua).map(|u| u.pvp_rating_info(rating_type)).unwrap_or_default();
-            let out = lua.create_table()?;
-            out.set("nRating", info.rating)?;
-            out.set("nWins", info.wins)?;
-            out.set("nLosses", info.losses)?;
-            out.set("nDraws", info.draws)?;
-            out.set("nRatingFloor", info.floor)?;
-            out.set("bRatingGainOnLoss", info.gain_on_loss)?;
-            out.set("strFloorLabel", info.floor_label)?;
-            Ok(Value::Table(out))
-        })?,
+        lua.create_function(|lua, rating_type: i64| rating_table(lua, rating_type))?,
     )?;
     Ok(())
+}
+
+/// `FUN_14076b1c0(L, type)`'s table, which `MatchMakingEntry:GetPvpRating` gives too.
+pub(crate) fn rating_table(lua: &Lua, rating_type: i64) -> mlua::Result<Value> {
+    let info = units(lua).map(|u| u.pvp_rating_info(rating_type)).unwrap_or_default();
+    let out = lua.create_table()?;
+    out.set("nRating", info.rating)?;
+    out.set("nWins", info.wins)?;
+    out.set("nLosses", info.losses)?;
+    out.set("nDraws", info.draws)?;
+    out.set("nRatingFloor", info.floor)?;
+    out.set("bRatingGainOnLoss", info.gain_on_loss)?;
+    out.set("strFloorLabel", info.floor_label)?;
+    Ok(Value::Table(out))
 }

@@ -301,7 +301,19 @@ impl Units {
             AnyMessage::MatchExited(_) => self.match_exited(),
             AnyMessage::MatchFinished(_) => self.match_finished(),
             AnyMessage::PvpDeathmatchPoolUpdate(m) => self.deathmatch_pool_update(m),
+            AnyMessage::PvpMatchStateInit(m) => self.pvp_match_state_init(m),
+            AnyMessage::PvpMatchStateUpdate(m) => self.pvp_match_state(m),
+            AnyMessage::PvpMatchFinished(m) => self.pvp_match_finished(m),
+            AnyMessage::PvpMatchTeamInfo(m) => self.pvp_match_team_info(m),
+            AnyMessage::MatchingPvpInactivityAlert(m) => self.pvp_inactivity_alert(m),
+            AnyMessage::PvpKillNotification(m) => self.pvp_kill(m),
             AnyMessage::MatchLeft(_) => self.match_left(),
+            // Inline at 0x1403f12bf.
+            AnyMessage::MatchingRatedPvpState(m) => self.matching.borrow_mut().unknown_1b0 = m.enabled,
+            AnyMessage::MatchingEligibilityUpdate(m) => self.eligibility_update(m),
+            AnyMessage::RoleCheckStarted(m) => self.role_check_started(m),
+            AnyMessage::MatchRoleCheckMemberNotice(m) => self.role_check_notice(m),
+            AnyMessage::MatchingAverageWaitTimeUpdate(m) => self.average_wait_update(m),
             AnyMessage::QueueState(m) => self.queue_state(m),
             AnyMessage::CharacterFlagsUpdate(m) => self.character_flags_update(m),
             AnyMessage::BindPointSet(m) => self.bind_point.set(u32::from(m.bind_point_id)),
@@ -318,9 +330,10 @@ impl Units {
             AnyMessage::MatchLookingForReplacements(_) => self.looking_for_replacements(),
             AnyMessage::MatchStoppedLookingForReplacements(_) => self.stopped_looking_for_replacements(),
             AnyMessage::MatchVoteKickBegin(m) => self.vote_kick_begin(m),
-            AnyMessage::MatchVoteKickCanceled(_)
-            | AnyMessage::MatchVoteKickFailed(_)
-            | AnyMessage::MatchVoteKickSucceeded(_) => self.vote_kick_end(),
+            AnyMessage::MatchVoteKickCanceled(_) => self.vote_kick_end(0x60350),
+            AnyMessage::MatchVoteKickFailed(_) => self.vote_kick_end(0x6034f),
+            AnyMessage::MatchVoteKickSucceeded(_) => self.vote_kick_end(0x60351),
+            AnyMessage::MatchVoteKickResult(m) => self.vote_kick_result(m),
             AnyMessage::WarplotBattleStateUpdate(m) => self.warplot_battle_state(m),
             AnyMessage::MatchingPenaltyUpdate(m) => self.matching_penalty_update(m),
             AnyMessage::GroupMemberMatchPenalties(m) => self.group_member_match_penalties(m),
@@ -363,6 +376,13 @@ impl Units {
             AnyMessage::GroupJoinRequested(m) => self.group_join_requested(m),
             AnyMessage::GroupReferral(m) => self.group_referral(m),
             AnyMessage::GroupRequestResult(m) => self.group_request_result(m),
+            AnyMessage::GroupMemberFlagsChanged(m) => self.group_member_flags_changed(m),
+            AnyMessage::GroupMemberPositions(m) => self.group_member_positions(m),
+            AnyMessage::GroupTargetMarkerList(m) => self.group_target_marker_list(m),
+            AnyMessage::GroupMemberOrder(m) => self.group_member_order(m),
+            AnyMessage::GroupMentorChanged(m) => self.group_mentor_changed(m),
+            AnyMessage::GroupMentorLeftArea(m) => self.group_mentor_left_area(m),
+            AnyMessage::RaidInfoResponse(m) => self.raid_info(m),
             AnyMessage::GroupMemberStats(m) => self.group_member_stats(m),
             AnyMessage::GroupMemberPlace(m) => self.group_member_place(m),
             AnyMessage::GroupMemberPrimeLevels(m) => self.group_member_prime_levels(m),
@@ -375,6 +395,12 @@ impl Units {
             AnyMessage::StanceChanged(m) => self.stance_changed(m.stance_index),
             AnyMessage::PendingWorldRemovalWarning(m) => self.pending_world_removal(m),
             AnyMessage::InstanceSettingsDialog(m) => self.instance_settings_dialog(m),
+            // Inline at 0x1403ef850 and 0x1403ef82c; neither reads the message's portal. The second's false tells the
+            // window not to answer with 0x00D2.
+            AnyMessage::ShowInstanceRestrictedDialog(_) => self.fire("ShowInstanceRestrictedDialog", Vec::new()),
+            AnyMessage::HideInstanceGameModeDialog(_) => {
+                self.fire("HideInstanceGameModeDialog", vec![EventArg::Bool(false)])
+            }
             AnyMessage::OwnedCommodityOrders(m) => self.owned_commodity_orders(&m.orders),
             // FUN_140402ec0: with the System channel.
             AnyMessage::AccountSupportTicketResult(m) => {

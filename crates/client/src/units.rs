@@ -108,6 +108,7 @@ const WORLD_ZONE: &str = "ClientData://DB/WorldZone.tbl";
 const WORLD: &str = "ClientData://DB/World.tbl";
 const MATCHING_GAME_MAP: &str = "ClientData://DB/MatchingGameMap.tbl";
 const MATCHING_GAME_TYPE: &str = "ClientData://DB/MatchingGameType.tbl";
+const MATCHING_RANDOM_REWARD: &str = "ClientData://DB/MatchingRandomReward.tbl";
 const VETERAN_TIER: &str = "ClientData://DB/VeteranTier.tbl";
 const MAP_ZONE: &str = "ClientData://DB/MapZone.tbl";
 const MAP_CONTINENT: &str = "ClientData://DB/MapContinent.tbl";
@@ -5154,8 +5155,8 @@ pub fn currencies(fs: Option<&FileSystem>) -> CurrencyData {
 }
 
 /// The content finder's tables (`openstar_lua::content_finder`): `MatchingGameMap.tbl` and `MatchingGameType.tbl`
-/// with their names and descriptions as text, the `World.tbl` rows the maps name, `VeteranTier.tbl`, and the random
-/// entries' fixed texts.
+/// with their names and descriptions as text, the `World.tbl` rows the maps name, `VeteranTier.tbl`,
+/// `MatchingRandomReward.tbl`, and the random entries' fixed texts.
 fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::content_finder::ContentFinderData {
     use openstar_lua::content_finder::*;
     let mut data = ContentFinderData::default();
@@ -5191,7 +5192,7 @@ fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opens
         }
     }
     if let Some(t) = table(fs, MATCHING_GAME_TYPE) {
-        if let Some([id, name, desc, kind, flags, team, min, max]) = columns(
+        if let Some([id, name, desc, kind, flags, team, min, max, preparation, time, rules, data_1]) = columns(
             &t,
             MATCHING_GAME_TYPE,
             [
@@ -5203,6 +5204,10 @@ fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opens
                 "teamSize",
                 "minLevel",
                 "maxLevel",
+                "preparationTimeMS",
+                "matchTimeMS",
+                "matchingRulesEnum",
+                "matchingRulesData01",
             ],
         ) {
             data.types = (0..t.row_count)
@@ -5216,8 +5221,51 @@ fn content_finder_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> opens
                         team_size: t.u32(r, team),
                         min_level: t.u32(r, min),
                         max_level: t.u32(r, max),
+                        preparation_ms: t.u32(r, preparation),
+                        match_ms: t.u32(r, time),
+                        rules: t.u32(r, rules),
+                        rules_data_1: t.u32(r, data_1),
                     };
                     (row.id, row)
+                })
+                .collect();
+        }
+    }
+    if let Some(t) = table(fs, MATCHING_RANDOM_REWARD) {
+        if let Some([kind, item, count, currency, amount, xp, item_s, count_s, currency_s, amount_s, xp_s, difficulty]) =
+            columns(
+                &t,
+                MATCHING_RANDOM_REWARD,
+                [
+                    "matchTypeEnum",
+                    "item2Id",
+                    "itemCount",
+                    "currencyTypeId",
+                    "currencyValue",
+                    "xpEarned",
+                    "item2IdLevelScale",
+                    "itemCountLevelScale",
+                    "currencyTypeIdLevelScale",
+                    "currencyValueLevelScale",
+                    "xpEarnedLevelScale",
+                    "worldDifficultyEnum",
+                ],
+            )
+        {
+            data.random_rewards = (0..t.row_count)
+                .map(|r| MatchingRandomRewardRow {
+                    match_type: t.u32(r, kind),
+                    item: t.u32(r, item),
+                    count: t.u32(r, count),
+                    currency: t.u32(r, currency),
+                    amount: t.u32(r, amount),
+                    xp: t.u32(r, xp),
+                    item_scaled: t.u32(r, item_s),
+                    count_scaled: t.u32(r, count_s),
+                    currency_scaled: t.u32(r, currency_s),
+                    amount_scaled: t.u32(r, amount_s),
+                    xp_scaled: t.u32(r, xp_s),
+                    difficulty: t.u32(r, difficulty),
                 })
                 .collect();
         }

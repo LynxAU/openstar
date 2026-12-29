@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 267 implemented, 7 partial, 112 to do (of 386 client → server opcodes; 343 have a spec file).
+**Coverage:** 272 implemented, 7 partial, 107 to do (of 386 client → server opcodes; 343 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -281,7 +281,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0833` | SubmitSuggestion | `C2S` | `derived` | [`0x0833-SubmitSuggestion.md`](../spec/protocol/0x0833-SubmitSuggestion.md) |
 | [ ] | `0x0959` | WhoRequest | `C2S` | `derived` | [`0x0959-WhoRequest.md`](../spec/protocol/0x0959-WhoRequest.md) |
 
-## Groups, matching and instances  (35/41 done)
+## Groups, matching and instances  (40/41 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -308,9 +308,9 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x057C` | LeavePendingRemovalInstance | `C2S` | `verified` | [`0x057C-LeavePendingRemovalInstance.md`](../spec/protocol/0x057C-LeavePendingRemovalInstance.md) |
 | [x] | `0x05B2` | MatchingRoleCheckResponse | `C2S` | `verified` | [`0x05B2-MatchingRoleCheckResponse.md`](../spec/protocol/0x05B2-MatchingRoleCheckResponse.md) |
 | [x] | `0x05B4` | LeaveAllQueues | `C2S` | `verified` | [`0x05B4-LeaveAllQueues.md`](../spec/protocol/0x05B4-LeaveAllQueues.md) |
-| [ ] | `0x05B5` | LeaveQueue | `C2S` | `verified` | [`0x05B5-LeaveQueue.md`](../spec/protocol/0x05B5-LeaveQueue.md) |
-| [ ] | `0x05B6` | LeaveQueueAsGroup | `C2S` | `verified` | [`0x05B6-LeaveQueueAsGroup.md`](../spec/protocol/0x05B6-LeaveQueueAsGroup.md) |
-| [ ] | `0x05C8` | MatchReadyResponse | `C2S` | `verified` | [`0x05C8-MatchReadyResponse.md`](../spec/protocol/0x05C8-MatchReadyResponse.md) |
+| [x] | `0x05B5` | LeaveQueue | `C2S` | `verified` | [`0x05B5-LeaveQueue.md`](../spec/protocol/0x05B5-LeaveQueue.md) |
+| [x] | `0x05B6` | LeaveQueueAsGroup | `C2S` | `verified` | [`0x05B6-LeaveQueueAsGroup.md`](../spec/protocol/0x05B6-LeaveQueueAsGroup.md) |
+| [x] | `0x05C8` | MatchReadyResponse | `C2S` | `verified` | [`0x05C8-MatchReadyResponse.md`](../spec/protocol/0x05C8-MatchReadyResponse.md) |
 | [x] | `0x05D1` | MatchVoteKickInitiate | `C2S` | `derived` | [`0x05D1-MatchVoteKickInitiate.md`](../spec/protocol/0x05D1-MatchVoteKickInitiate.md) |
 | [x] | `0x05D3` | MatchVoteSurrenderInitiate | `C2S` | `derived` | [`0x05D3-MatchVoteSurrenderInitiate.md`](../spec/protocol/0x05D3-MatchVoteSurrenderInitiate.md) |
 | [x] | `0x05D5` | LookForMatchReplacements | `C2S` | `verified` | [`0x05D5-LookForMatchReplacements.md`](../spec/protocol/0x05D5-LookForMatchReplacements.md) |
@@ -321,9 +321,9 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x05F9` | QueueRandomPartyMatch | `C2S` | `derived` | [`0x05F9-QueueRandomPartyMatch.md`](../spec/protocol/0x05F9-QueueRandomPartyMatch.md) |
 | [x] | `0x0602` | StopLookingForMatchReplacements | `C2S` | `verified` | [`0x0602-StopLookingForMatchReplacements.md`](../spec/protocol/0x0602-StopLookingForMatchReplacements.md) |
 | [x] | `0x0606` | TransferIntoMatch | `C2S` | `verified` | [`0x0606-TransferIntoMatch.md`](../spec/protocol/0x0606-TransferIntoMatch.md) |
-| [ ] | `0x0719` | RaidInfoRequest | `C2S` | `derived` | [`0x0719-RaidInfoRequest.md`](../spec/protocol/0x0719-RaidInfoRequest.md) |
+| [x] | `0x0719` | RaidInfoRequest | `C2S` | `derived` | [`0x0719-RaidInfoRequest.md`](../spec/protocol/0x0719-RaidInfoRequest.md) |
 | [ ] | `0x079A` | PveLeaderboardRequest | `C2S` | `derived` | [`0x079A-PveLeaderboardRequest.md`](../spec/protocol/0x079A-PveLeaderboardRequest.md) |
-| [ ] | `0x07B4` | ResetInstancesSlashRequest | `C2S` | `derived` | [`0x07B4-ResetInstancesSlashRequest.md`](../spec/protocol/0x07B4-ResetInstancesSlashRequest.md) |
+| [x] | `0x07B4` | ResetInstancesSlashRequest | `C2S` | `derived` | [`0x07B4-ResetInstancesSlashRequest.md`](../spec/protocol/0x07B4-ResetInstancesSlashRequest.md) |
 | [x] | `0x094F` | WarPartyUseBossToken | `C2S` | `derived` | [`0x094F-WarPartyUseBossToken.md`](../spec/protocol/0x094F-WarPartyUseBossToken.md) |
 | [x] | `0x0956` | WarPartyListBossTokensRequest | `C2S` | `derived` | [`0x0956-WarPartyListBossTokensRequest.md`](../spec/protocol/0x0956-WarPartyListBossTokensRequest.md) |
 

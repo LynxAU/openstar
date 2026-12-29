@@ -33,6 +33,7 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; neste
 ## Behaviour
 
 - `FUN_140426bc0` checks `group_id` against the primary group (`world + 0x6c50`), builds one Lua row `{nIndex, idWorld, bInCombatPvp, bInCombatPve, bInCombat, tZoneMap, tWorldLoc}` per found member, and fires Apollo event `Group_UpdatePosition(arMembers)` (`"T"`) `[code]`.
+- A member is left out unless its zone goes with the player's (`FUN_14043edc0(player's zone, member's zone)`) `[code]`: the two are the same, or both lie in one stretch of the `WorldZone.tbl` tree whose rows agree in `flags` bit `0x8`. It climbs from the member's zone while the parent has the same bit, and looks for the player's zone below the top through children with that bit. A member's zone without a row is left out, unless it is the player's.
 
 ## Evidence
 

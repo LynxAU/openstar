@@ -128,6 +128,14 @@ impl Arb for AccountFriendLocationEntry {
     }
 }
 
+impl Arb for GroupMarkEntry {
+    fn arb(g: &mut Gen) -> Self {
+        let f_marker_id = g.uint(32) as u32;
+        let f_unit_id = g.uint(32) as u32;
+        Self { marker_id: f_marker_id, unit_id: f_unit_id }
+    }
+}
+
 impl Arb for GuildStandardPartGroup {
     fn arb(g: &mut Gen) -> Self {
         let f_part_id = g.uint(14) as u16;
@@ -1704,6 +1712,15 @@ impl Arb for GroupLeaderPhaseChanged {
     }
 }
 
+impl Arb for GroupTargetMarkerList {
+    fn arb(g: &mut Gen) -> Self {
+        let f_group_id = g.uint(64);
+        let n_mark_count = g.len(32);
+        let f_marks = (0..n_mark_count).map(|_| GroupMarkEntry::arb(g)).collect();
+        Self { group_id: f_group_id, marks: f_marks }
+    }
+}
+
 impl Arb for GroupMemberMatchPenalties {
     fn arb(g: &mut Gen) -> Self {
         let f_group_id = g.uint(64);
@@ -1714,11 +1731,30 @@ impl Arb for GroupMemberMatchPenalties {
     }
 }
 
+impl Arb for GroupMemberOrder {
+    fn arb(g: &mut Gen) -> Self {
+        let f_group_id = g.uint(64);
+        let f_unknown_8 = g.uint(32) as u32;
+        let n_count = g.len(32);
+        let f_members = (0..n_count).map(|_| ItemCharacterIdentity::arb(g)).collect();
+        let f_orders = (0..n_count).map(|_| g.uint(32) as u32).collect();
+        Self { group_id: f_group_id, unknown_8: f_unknown_8, members: f_members, orders: f_orders }
+    }
+}
+
 impl Arb for GroupMentorAreaDialogClosed {
     fn arb(g: &mut Gen) -> Self {
         let f_group_id = g.uint(64);
         let f_self_identity = ItemCharacterIdentity::arb(g);
         Self { group_id: f_group_id, self_identity: f_self_identity }
+    }
+}
+
+impl Arb for GroupMentorLeftArea {
+    fn arb(g: &mut Gen) -> Self {
+        let f_time_ms = g.uint(32) as u32;
+        let f_clear = g.bool();
+        Self { time_ms: f_time_ms, clear: f_clear }
     }
 }
 
@@ -1734,6 +1770,17 @@ impl Arb for GroupAcceptMentoring {
         let f_group_id = g.uint(64);
         let f_target = ItemCharacterIdentity::arb(g);
         Self { group_id: f_group_id, target: f_target }
+    }
+}
+
+impl Arb for GroupMentorChanged {
+    fn arb(g: &mut Gen) -> Self {
+        let f_group_id = g.uint(64);
+        let f_unknown_8 = g.uint(32) as u32;
+        let f_member = ItemCharacterIdentity::arb(g);
+        let f_mentee = ItemCharacterIdentity::arb(g);
+        let f_stop = g.bool();
+        Self { group_id: f_group_id, unknown_8: f_unknown_8, member: f_member, mentee: f_mentee, stop: f_stop }
     }
 }
 

@@ -27,6 +27,10 @@ pub(crate) enum Throttled {
     PersonaUpdateCharacterStats,
     /// `+0x12c8`. Its argument lists [`Units::changed_reward_properties`].
     UpdateRewardProperties,
+    /// `+0x1350`.
+    WarplotBattleStateChanged,
+    /// `+0x13d8`.
+    MatchingEligibilityChanged,
 }
 
 impl Throttled {
@@ -39,6 +43,8 @@ impl Throttled {
             Throttled::GroupUpdated => "Group_Updated",
             Throttled::PersonaUpdateCharacterStats => "PersonaUpdateCharacterStats",
             Throttled::UpdateRewardProperties => "UpdateRewardProperties",
+            Throttled::WarplotBattleStateChanged => "WarplotBattleStateChanged",
+            Throttled::MatchingEligibilityChanged => "MatchingEligibilityChanged",
         }
     }
 
@@ -49,7 +55,9 @@ impl Throttled {
             | Throttled::MoneyTradeLimitChanged
             | Throttled::PersonaUpdateCharacterStats => 50,
             Throttled::UpdateInventory | Throttled::AccountCurrencyChanged | Throttled::UpdateRewardProperties => 200,
-            Throttled::GroupUpdated => 1000,
+            Throttled::GroupUpdated
+            | Throttled::WarplotBattleStateChanged
+            | Throttled::MatchingEligibilityChanged => 1000,
         }
     }
 }

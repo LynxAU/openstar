@@ -97,8 +97,8 @@ So a first request goes out at once and further ones within the interval make on
 | `0x11b8` | 1000 ms | `Group_Updated` | 0x0414, 0x0462, 0x0466, 0x0467, 0x0468, for the primary group |
 | `0x1240` | 50 ms | `PersonaUpdateCharacterStats` | 0x0568 ItemSwap, 0x0569 ItemMove, 0x093A UnitProperties, `0x140192440`, `0x1405b5070`, `0x1405b82a0` |
 | `0x12c8` | 200 ms | `UpdateRewardProperties`, with a table (§4) | `FUN_1404297c0`, 0x092C RewardProperties |
-| `0x1350` | 1000 ms | `WarplotBattleStateChanged` | not traced |
-| `0x13d8` | 1000 ms | `MatchingEligibilityChanged` | not traced |
+| `0x1350` | 1000 ms | `WarplotBattleStateChanged` | 0x0958 WarplotBattleStateUpdate |
+| `0x13d8` | 1000 ms | `MatchingEligibilityChanged` | 0x05B8 MatchingEligibilityUpdate |
 
 `AppearanceChanged` and `BonusEventsChanged` have timers of the same kind further on.
 

@@ -90,6 +90,12 @@ pub enum EventArg {
     Table(Vec<(&'static str, EventArg)>),
     /// A list (`{ [1] = ..., [2] = ... }`).
     List(Vec<EventArg>),
+    /// `GroupLib.GetGroupMember`'s table of a member of the primary group, nil for anyone else (`FUN_1404210f0`).
+    GroupMember(crate::group::Identity),
+    /// `Group_UpdatePosition`'s members ([`crate::group_events`]).
+    GroupPositions(Vec<crate::group_events::MemberPosition>),
+    /// The list `GroupLib.GetMentoringList` gives.
+    MentoringList,
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
     /// A `Game.IncidentReport`.
@@ -182,6 +188,12 @@ impl EventArg {
             }
             EventArg::IncidentReport(r) => {
                 Value::UserData(lua.create_userdata(crate::incident_report::LuaIncidentReport::new(*r))?)
+            }
+            EventArg::GroupMember(who) => crate::group::member_value(lua, who)?,
+            EventArg::GroupPositions(rows) => crate::group_events::positions_table(lua, &rows)?,
+            EventArg::MentoringList => {
+                let list = crate::unit::units(lua).map(|u| crate::group::mentoring_list(lua, &u)).transpose()?;
+                list.flatten().map_or(Value::Nil, Value::Table)
             }
             EventArg::Money(m) => Value::UserData(lua.create_userdata(m)?),
             EventArg::ObjectiveProgress { quest, index, progress } => {

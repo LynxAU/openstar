@@ -48,7 +48,8 @@
 //! hash does not have them yet. Lua slash commands (`Apollo.RegisterSlashCommand`) are handlers of the event
 //! `SlashCmd_<name>`. `FUN_14063fb40` registers `c` and `cc`, whose handler `FUN_14063fb10` sends the rest of the
 //! line as 0x03E0 ServerConsoleCommand (`spec/protocol/0x03E0-ServerConsoleCommand.md`), for the server's console
-//! commands (`/c character level 50`); they are registered here after the chat manager's.
+//! commands (`/c character level 50`); they are registered here after the chat manager's. Of the commands
+//! `FUN_14063ae00` registers, `raidinfo` (0x0719) and `resetinstances` (0x07B4) are built.
 //!
 //! - `SplitInput(strText)` (`FUN_140730dc0`) returns `{strCommand, strMessage, channelCommand, bValidCommand}`. For
 //!   a line starting with `/` it splits the rest at the first run of whitespace (`FUN_14018fbd0`, delimiters
@@ -672,7 +673,14 @@ pub enum SlashTarget {
     Emote(usize),
     /// Sends the rest of the line to the server as 0x03E0 ServerConsoleCommand (`FUN_14063fb10`).
     ServerConsole,
+    /// `/raidinfo` (`FUN_14063d040`): asks for the raid lockouts (0x0719).
+    RaidInfo,
+    /// `/resetinstances` (`FUN_14063cfe0`): 0x07B4.
+    ResetInstances,
 }
+
+/// The commands of `FUN_14063ae00` that are built, each by the `LocalizedText` that names it.
+const GROUP_COMMANDS: [(u32, SlashTarget); 2] = [(0x6b2b1, SlashTarget::RaidInfo), (0x54db3, SlashTarget::ResetInstances)];
 
 /// The server console commands `FUN_14063fb40` registers (`0x1409f40cc` `c`, `0x140b254b4` `cc`), both handled by
 /// `FUN_14063fb10` (`spec/protocol/0x03E0-ServerConsoleCommand.md`).
@@ -731,6 +739,13 @@ impl Units {
         }
         for name in SERVER_CONSOLE_COMMANDS {
             out.register(name, SlashTarget::ServerConsole);
+        }
+        drop(cc);
+        for (text, target) in GROUP_COMMANDS {
+            let name = self.chat_text(text);
+            if !name.is_empty() {
+                out.register(&name, target);
+            }
         }
         out
     }
@@ -922,6 +937,12 @@ pub(crate) fn run_command(lua: &Lua, text: &str) -> String {
                 command: rest.as_str().into(),
             }))
         }
+        Some(SlashTarget::RaidInfo) => {
+            u.push_request(ClientRequest::RaidInfoRequest(openstar_wire::RaidInfoRequest {}))
+        }
+        Some(SlashTarget::ResetInstances) => u.push_request(ClientRequest::ResetInstancesSlashRequest(
+            openstar_wire::ResetInstancesSlashRequest {},
+        )),
         None => {
             let unknown = u.ui_texts.get(&UNKNOWN_COMMAND_TEXT).cloned().unwrap_or_default();
             drop(u);

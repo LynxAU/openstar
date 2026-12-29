@@ -151,7 +151,7 @@ DONE = {
     0x094F,  # WarPartyUseBossToken (Guild:UseBossToken)
     0x0956,  # WarPartyListBossTokensRequest (Guild:ListBossTokens)
     0x076F,  # GuildRecruitmentSubscribe (GuildLib.RecruitmentSubscribe / RecruitmentUnsubscribe)
-    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs and of a mail's sender)
+    0x0597,  # CharacterNameLookupRequest (the names in a guild's logs, of a mail's sender and in the PvP kill feed)
     0x0546,  # ICCommJoinChannelRequest (ICCommLib.JoinChannel)
     0x0549,  # ICCommLeaveChannel (the last Game.ICComm of a channel gone, or an unknown channel)
     0x054B,  # ICCommSendMessage (ICComm:SendMessage / SendPrivateMessage)
@@ -257,6 +257,9 @@ DONE = {
     0x0538,  # SetCommunityPrivacy
     0x05B2,  # MatchingRoleCheckResponse
     0x05B4,  # LeaveAllQueues
+    0x05B5,  # LeaveQueue
+    0x05B6,  # LeaveQueueAsGroup
+    0x05C8,  # MatchReadyResponse
     0x05D1,  # MatchVoteKickInitiate
     0x05D3,  # MatchVoteSurrenderInitiate
     0x05D5,  # LookForMatchReplacements
@@ -266,10 +269,12 @@ DONE = {
     0x0617,  # MatchCastVoteKick
     0x0624,  # MatchCastVoteSurrender
     0x068C,  # ScanBotName
+    0x0719,  # RaidInfoRequest
     0x06EE,  # PublicEventCastVote
     0x078E,  # SetCharacterTitle
     0x078F,  # ClaimDailyLoginRewards
     0x079E,  # ClaimPremiumLockboxKey
+    0x07B4,  # ResetInstancesSlashRequest
     0x07DC,  # RequestItemAuctions
     0x07ED,  # PetSetFlairInSlot
     0x0801,  # CancelCast

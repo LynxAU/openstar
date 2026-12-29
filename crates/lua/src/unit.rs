@@ -1180,6 +1180,16 @@ pub enum ClientRequest {
     LeaveGame(openstar_wire::LeaveGame),
     /// 0x05D3, from `MatchingGameLib.InitiateVoteToSurrender` (`FUN_14076a7a0` -> `FUN_1405c1480`).
     MatchVoteSurrenderInitiate(openstar_wire::MatchVoteSurrenderInitiate),
+    /// 0x05B5, from `MatchMakingEntry:LeaveQueue` (`FUN_14073bf80` -> `FUN_1405c35d0`).
+    LeaveQueue(openstar_wire::LeaveQueue),
+    /// 0x05B6, from `MatchMakingEntry:LeaveQueueAsGroup` (`FUN_14073c040` -> `FUN_1405c3660`).
+    LeaveQueueAsGroup(openstar_wire::LeaveQueueAsGroup),
+    /// 0x05C8, from the ready window's buttons ([`Units::respond_to_pending_game`], `FUN_1405c3500`).
+    MatchReadyResponse(openstar_wire::MatchReadyResponse),
+    /// 0x0719, from `/raidinfo` (`FUN_14063d040`).
+    RaidInfoRequest(openstar_wire::RaidInfoRequest),
+    /// 0x07B4, from `/resetinstances` (`FUN_14063cfe0`).
+    ResetInstancesSlashRequest(openstar_wire::ResetInstancesSlashRequest),
     /// 0x05B4, from `MatchMakingLib.LeaveAllQueues` (`FUN_14076c730`).
     LeaveAllQueues(openstar_wire::LeaveAllQueues),
     /// 0x05EF, from `MatchMakingLib.Queue` (`FUN_14076c830(L, 0)`): maps or a game type.

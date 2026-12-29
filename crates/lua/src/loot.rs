@@ -577,13 +577,22 @@ impl Units {
     }
 
     /// The name a lookup answered with (`FUN_1403f8590`): kept unless one is.
-    fn learn_name(&self, result: u8, who: Looter, name: &[u16]) {
-        if result == 0 && who.0 != 0 && who.1 != 0 {
-            // The field is 32 units long with a terminator.
-            let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-            self.loot.borrow_mut().names.entry(who).or_insert_with(|| String::from_utf16_lossy(&name[..end]));
+    fn learn_name(&self, who: Looter, name: Option<&str>) {
+        if let Some(name) = name.filter(|_| who.0 != 0 && who.1 != 0) {
+            self.loot.borrow_mut().names.entry(who).or_insert_with(|| name.to_owned());
         }
+    }
+
+    /// A lookup's answer (`FUN_1403f3b50`): the name is kept, and the guild logs, the mails and the kill that wait for it
+    /// go on.
+    fn lookup_answered(&self, result: u8, who: Looter, name: &[u16]) {
+        // The field is 32 units long with a terminator.
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        let name = (result == 0).then(|| String::from_utf16_lossy(&name[..end]));
+        self.learn_name(who, name.as_deref());
         self.name_answered(who);
+        self.mail_sender_named(who);
+        self.pvp_kill_name(who, name);
     }
 
     /// The item of a drop, nil for one that is not known or no item.
@@ -720,12 +729,10 @@ impl Units {
             }
             AnyMessage::LootRollResult(m) => self.roll_result(m),
             AnyMessage::CharacterNameReply(m) => {
-                self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
-                self.mail_sender_named((m.character.realm_id, m.character.character_id));
+                self.lookup_answered(m.result, (m.character.realm_id, m.character.character_id), &m.name);
             }
             AnyMessage::CharacterInfoReply(m) => {
-                self.learn_name(m.result, (m.character.realm_id, m.character.character_id), &m.name);
-                self.mail_sender_named((m.character.realm_id, m.character.character_id));
+                self.lookup_answered(m.result, (m.character.realm_id, m.character.character_id), &m.name);
             }
             // FUN_1403db4a0.
             AnyMessage::LootItemLootable(m) => {

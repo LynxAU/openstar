@@ -28,6 +28,9 @@
 //!   and the player has a unit, sends 0x015A with type 0x40 ([`crate::unit::Units::resurrect_with_service_tokens`])
 //!   and fires `WakeHereServiceTokenCompleted` on the button.
 //!
+//! - `MatchingGameRespondToPending` (21): whether to join. The click sends 0x05C8
+//!   ([`crate::unit::Units::respond_to_pending_game`]) and fires `MatchingGameRespondedToPending(bResponse)` on the button.
+//!   **PROVISIONAL**: the click's function was not read; the event and its argument are the stock MatchMaker's.
 //! - `DecorColorShift` (38) and `PurchaseDecorColorShift` (39): a dye for a decor, and a dyed decor bought
 //!   ([`crate::decor::DecorConfirm`]).
 //!
@@ -61,6 +64,9 @@ const CONFIRM_SAVE_COSTUME_CHANGES: i64 = 30;
 /// `CodeEnumConfirmButtonType.WakeHereService`.
 const CONFIRM_WAKE_HERE_SERVICE: i64 = 34;
 
+/// `CodeEnumConfirmButtonType.MatchingGameRespondToPending`.
+const CONFIRM_MATCHING_GAME_RESPOND: i64 = 21;
+
 /// What `SetActionData` stored on a button.
 #[derive(Debug, Clone)]
 pub(crate) enum ActionData {
@@ -84,6 +90,8 @@ pub(crate) enum ActionData {
     Market(crate::market_confirm::MarketAction),
     /// A dyed decor.
     Decor(crate::decor::DecorConfirm),
+    /// Whether to join the pending game.
+    RespondToPendingGame(bool),
     /// A type not built yet.
     Other(i64),
 }
@@ -114,6 +122,9 @@ pub(crate) fn set_action_data(lua: &Lua, id: WindowId, kind: i64, args: MultiVal
             ActionData::SaveCostumeChanges(crate::costume::costume_of(&data).map(Box::new), tokens)
         }
         CONFIRM_WAKE_HERE_SERVICE => ActionData::WakeHereService,
+        CONFIRM_MATCHING_GAME_RESPOND => {
+            ActionData::RespondToPendingGame(!matches!(data, Value::Nil | Value::Boolean(false)))
+        }
         CONFIRM_SAVE_KEY_BINDING => ActionData::SaveKeyBinding(match data {
             Value::Table(t) => read_key_bindings(&t)?,
             _ => Vec::new(),
@@ -202,6 +213,12 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId) -> mlua::Result<()> {
         ActionData::Decor(action) => {
             if units(lua).is_some_and(|u| u.decor_confirmed(action)) {
                 ui.tree.borrow_mut().push_event("HousingColorShifted", id, Vec::new());
+            }
+        }
+        ActionData::RespondToPendingGame(accept) => {
+            if units(lua).is_some_and(|u| u.respond_to_pending_game(accept)) {
+                let args = vec![EventArg::Bool(accept)];
+                ui.tree.borrow_mut().push_event("MatchingGameRespondedToPending", id, args);
             }
         }
         ActionData::Other(kind) => ui.warn_once(&format!("ActionConfirmButton type {kind}")),

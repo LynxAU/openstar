@@ -500,6 +500,35 @@ impl Wire for AccountFriendLocationEntry {
     }
 }
 
+/// Nested structure GroupMarkEntry.
+///
+/// Spec: `spec/protocol/_STRUCTS.md` (`## GroupMarkEntry`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GroupMarkEntry {
+    /// `TargetMarker.tbl` row ID (`+0x00`, `1..8`) ``
+    /// Wire: 32 bits.
+    pub marker_id: u32,
+    /// marked world unit ID, or `0` when unassigned (`+0x04`)
+    /// Wire: 32 bits.
+    pub unit_id: u32,
+}
+
+impl Wire for GroupMarkEntry {
+    const MIN_BITS: usize = 32 + 32;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        w.put(self.marker_id as u64, 32);
+        w.put(self.unit_id as u64, 32);
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let f_marker_id = r.read_bits(32)? as u32;
+        let f_unit_id = r.read_bits(32)? as u32;
+        Ok(Self { marker_id: f_marker_id, unit_id: f_unit_id })
+    }
+}
+
 /// Nested structure GuildStandardPartGroup.
 ///
 /// Spec: `spec/protocol/_STRUCTS.md` (`## GuildStandardPartGroup`); read FUN_140090470 / write FUN_140090230.

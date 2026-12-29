@@ -30,6 +30,8 @@ mod frame_profile;
 mod gpu_memory;
 mod graphics;
 mod graphics_preset;
+#[cfg(test)]
+mod group_addons;
 mod headless;
 mod headless_emotes;
 mod highlight;

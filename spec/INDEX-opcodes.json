@@ -3,20 +3,20 @@
     "generated_at": "2026-12-29",
     "total_opcodes": 1135,
     "registry_opcodes": 1132,
-    "reversed_total": 984,
-    "reversed_pct": 86.7,
+    "reversed_total": 988,
+    "reversed_pct": 87.0,
     "status_counts": {
-      "unreversed": 151,
-      "derived": 698,
+      "unreversed": 147,
+      "derived": 702,
       "verified": 265,
       "partial": 1,
       "complete": 4,
       "rig-verified": 16
     },
-    "zero_unknown_fields": 885,
-    "with_unknown_fields": 99,
-    "unreversed_total": 151,
-    "unreversed_with_world_or_lua_leads": 60,
+    "zero_unknown_fields": 887,
+    "with_unknown_fields": 101,
+    "unreversed_total": 147,
+    "unreversed_with_world_or_lua_leads": 56,
     "unreversed_other": 91,
     "topic_docs_count": 20,
     "rules_docs_count": 94,
@@ -11703,10 +11703,10 @@
     {
       "opcode": 1073,
       "opcode_hex": "0x0431",
-      "spec_name": "",
+      "spec_name": "GroupTargetMarkerList",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 24,
       "size_fn": "",
@@ -11717,11 +11717,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0431-GroupTargetMarkerList.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140084740; inspect handler FUN_140607310"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1074,
@@ -11803,11 +11803,11 @@
     {
       "opcode": 1080,
       "opcode_hex": "0x0438",
-      "spec_name": "",
+      "spec_name": "GroupMemberOrder",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-28",
+      "unknown_fields": 2,
       "struct_size": 40,
       "size_fn": "",
       "write_fn": "",
@@ -11817,11 +11817,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0438-GroupMemberOrder.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140083990; inspect handler FUN_140602ed0"
+      "provenance_next_step": "Resolve 2 unproven/unknown field(s) via FUN_140602ed0"
     },
     {
       "opcode": 1081,
@@ -11851,10 +11851,10 @@
     {
       "opcode": 1082,
       "opcode_hex": "0x043A",
-      "spec_name": "",
+      "spec_name": "GroupMentorLeftArea",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-28",
       "unknown_fields": 0,
       "struct_size": 8,
       "size_fn": "",
@@ -11865,11 +11865,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x043A-GroupMentorLeftArea.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_14007c340; inspect handler FUN_1403cc420"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 1083,
@@ -11924,11 +11924,11 @@
     {
       "opcode": 1089,
       "opcode_hex": "0x0441",
-      "spec_name": "",
+      "spec_name": "GroupMentorChanged",
       "direction": "S2C",
-      "spec_status": "unreversed",
-      "date": "",
-      "unknown_fields": 0,
+      "spec_status": "derived",
+      "date": "2026-12-28",
+      "unknown_fields": 2,
       "struct_size": 56,
       "size_fn": "",
       "write_fn": "",
@@ -11938,11 +11938,11 @@
       ],
       "world_senders": [],
       "lua_bindings": [],
-      "spec_file": "",
+      "spec_file": "protocol/0x0441-GroupMentorChanged.md",
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Decompile read=FUN_140083c60; inspect handler FUN_140603a60"
+      "provenance_next_step": "Read FUN_140605020"
     },
     {
       "opcode": 1091,

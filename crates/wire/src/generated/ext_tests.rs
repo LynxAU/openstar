@@ -56,6 +56,11 @@ fn roundtrip_struct_account_friend_location_entry() {
 }
 
 #[test]
+fn roundtrip_struct_group_mark_entry() {
+    roundtrip_value(GroupMarkEntry::arb, None, |_: &GroupMarkEntry| 0, 0);
+}
+
+#[test]
 fn roundtrip_struct_guild_standard_part_group() {
     roundtrip_value(GuildStandardPartGroup::arb, None, |_: &GuildStandardPartGroup| 0, 0);
 }
@@ -911,13 +916,28 @@ fn roundtrip_042a_group_leader_phase_changed() {
 }
 
 #[test]
+fn roundtrip_0431_group_target_marker_list() {
+    roundtrip::<GroupTargetMarkerList>();
+}
+
+#[test]
 fn roundtrip_0436_group_member_match_penalties() {
     roundtrip::<GroupMemberMatchPenalties>();
 }
 
 #[test]
+fn roundtrip_0438_group_member_order() {
+    roundtrip::<GroupMemberOrder>();
+}
+
+#[test]
 fn roundtrip_0439_group_mentor_area_dialog_closed() {
     roundtrip::<GroupMentorAreaDialogClosed>();
+}
+
+#[test]
+fn roundtrip_043a_group_mentor_left_area() {
+    roundtrip::<GroupMentorLeftArea>();
 }
 
 #[test]
@@ -928,6 +948,11 @@ fn roundtrip_043b_group_cancel_mentoring() {
 #[test]
 fn roundtrip_043e_group_accept_mentoring() {
     roundtrip::<GroupAcceptMentoring>();
+}
+
+#[test]
+fn roundtrip_0441_group_mentor_changed() {
+    roundtrip::<GroupMentorChanged>();
 }
 
 #[test]
