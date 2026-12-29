@@ -319,7 +319,9 @@ The candidates are sorted (`FUN_140766060`, comparing by `0x140764400` and `0x14
 
 For a level 3 Exile at (4100, -666, -5166) in Northern Wilds that gives episode 314's hub 22, "Crash
 Site", which the unmodified client shows there. Openstar (`content_finder.rs`) takes the first in this order without
-sorting, and its accept check leaves out bit 4 (reputation, §1.2).
+sorting, and its accept check leaves out bits 4 (reputation), 5, 7, 8, 14 and 15 of those (§1.3).
+**Open** (`[unproven]`): which of the `Quest2 + 0xb0..0xd0` columns holds what in bit 4, what of the player's is compared
+and which way.
 
 ### 1.5 Quest Wire Message Summary `[code]`
 

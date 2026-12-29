@@ -395,6 +395,27 @@ fn suggested_quests_are_ordered_by_level_world_and_distance() {
     assert_eq!((picked(&units, 8), picked(&units, 7), picked(&units, 9)), (Some(2), Some(1), Some(1)));
 }
 
+/// The first key: an episode in state 1 (a quest mentioned) or 2 (accepted) comes before one that is not, whatever
+/// their levels.
+#[test]
+fn suggested_quests_of_episodes_under_way_come_first() {
+    // Quest 3, a second one of episode 20, puts that episode under way: mentioned (5), or accepted (1, which reads
+    // Achieved without objectives).
+    for state in [5, 1] {
+        let (mut d, path) = quest_data(&[(1, at_level(3)), (2, at_level(5))]);
+        d.quests.insert(3, at_level(5));
+        d.episode_quests.push(EpisodeQuestRow { episode: 20, quest: 3, order: 1, flags: 0 });
+        let units = Units::new(Formulas::from_rows([])).with_quest_data(d).with_path_data(path);
+        units.insert(PLAYER, UnitState { kind: 20, level: 3, initial_faction: EXILE, ..Default::default() });
+        units.set_player(Some(PLAYER));
+        let picked = |units: &Units| units.suggested_quest(7).map(|s| s.hub);
+        assert_eq!(picked(&units), Some(1));
+        let m = openstar_lua::openstar_wire::QuestState { quest_id: 3, state, dynamic_objective_id: 0 };
+        units.apply(&AnyMessage::QuestState(m));
+        assert_eq!(picked(&units), Some(2), "quest state {state}");
+    }
+}
+
 #[test]
 fn the_suggested_quest_reaches_lua() {
     use openstar_lua::{EpisodeLib, QuestLib};

@@ -27,7 +27,10 @@
 //!   state with every other `rand()` call and may seed it, so which of several equal rows comes first differs.
 //! - A prerequisite whose condition the checker here cannot evaluate ([`Units::check_prerequisite`] `None`) fails.
 //! - `tQuestInfo` (`FUN_140764a20`): the accept checks are the ones [`Units::quest_accept_check`] has, which leaves out
-//!   the reputation thresholds (`FUN_140552eb0`), and the first such quest of the episode is taken. Of its keys
+//!   these of the client's: the reputation thresholds (bit 4, `FUN_140552eb0`: `quests.md` §1.3 gives only the
+//!   columns' offsets and that it compares with `<` or `>`), the required item (bit 5), the exclusions (bit 7), the
+//!   episode unlock (bit 8) and the daily and contract pools (bits 14 and 15). A quest they would refuse can be
+//!   suggested. The first quest of the episode to pass is taken. Of its keys
 //!   `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize`
 //!   (`Quest2.groupSize`) are set; `bCanCall`, `tLocation` and `tFactionInfo` are not, and no stock addon reads them.
 //!   Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
