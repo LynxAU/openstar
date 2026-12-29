@@ -703,6 +703,7 @@ impl ApiModule for ApolloTimerLib {
                         catch_up: true,
                         running: true,
                         elapsed: 0.0,
+                        carried: 0.0,
                         function,
                         target,
                         addon: h.current_addon(),
