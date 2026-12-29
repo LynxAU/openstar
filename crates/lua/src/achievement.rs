@@ -65,7 +65,8 @@
 //! - that the count of a record without a checklist is its `value_b` (`FUN_140642b30` was not read);
 //! - the alert's text (its id is lost to the decompiler) and that the manager's send limit (`FUN_1400a7fd0`), whose window
 //!   `FUN_140642d10` sets, never holds one back;
-//! - the date's format: `FUN_14048bf80` gives the time in UTC to `FUN_14034bfc0`, which was not read;
+//! - `GetDateCompleted`'s format, `12/26/2026 11:01:06 PM`, is what the real client gave on 2026-12-29 on a machine set to
+//!   American English: `FUN_14034bfc0`, which has the UTC time from `FUN_14048bf80`, was not read;
 //! - the item prerequisites of [`Units::achievement_schematics`] (`FUN_14049c010`);
 //! - which achievements the categories of a zone come from ([`categories_for_zone`]);
 //! - the order of `GetTradeskillAchievements`: its comparator (`0x14074e100`) was not read.
@@ -1002,6 +1003,8 @@ fn checklist_items(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     let out = lua.create_table()?;
     for (c, text) in entries {
         let t = lua.create_table()?;
+        // The texts of type 13 name creatures by their tokens (`$(creature=75460)`).
+        let text = if text.contains('$') { crate::spell_tokens::format(lua, &text, &[]) } else { text };
         t.set("strChecklistEntry", text)?;
         t.set("bIsComplete", mask >> c.bit & 1 != 0)?;
         let schematic = match row.type_id {
@@ -1134,13 +1137,13 @@ impl UserData for Achievement {
         // FUN_1406958a0 / FUN_140695940: type 0x4B shows a currency, its `objectId` the system.
         m.add_method("IsCurrencyShown", |lua, a, ()| Ok(a.row(lua).map(|r| r.type_id == 0x4b)));
         m.add_method("GetCurrencySystem", |lua, a, ()| Ok(a.row(lua).filter(|r| r.type_id == 0x4b).map(|r| r.object_id)));
-        // FUN_140693b00 / FUN_140693c00: the category's text, the same column for both ("" without its row).
-        // PROVISIONAL: the "full name" is no other column in build 16042's table.
-        for name in ["GetCategory", "GetCategoryFullName"] {
-            m.add_function(name, |lua, this: Value| {
-                Ok(named(lua, &this, |a, r| a.categories.get(&r.category).map(|c| &c.name)))
-            });
-        }
+        // FUN_140693b00: the category's text ("" without its row).
+        m.add_function("GetCategory", |lua, this: Value| {
+            Ok(named(lua, &this, |a, r| a.categories.get(&r.category).map(|c| &c.name)))
+        });
+        // FUN_140693c00: a full name no category of build 16042 has, so "" (59 achievements checked against the real client
+        // on 2026-12-29).
+        m.add_function("GetCategoryFullName", |_, _: Value| Ok(""));
         // FUN_140693d70 / FUN_140693ef0.
         m.add_function("GetGroup", |lua, this: Value| Ok(named(lua, &this, |a, r| a.details.groups.get(&r.group))));
         m.add_function("GetSubGroup", |lua, this: Value| {
@@ -1154,7 +1157,10 @@ impl UserData for Achievement {
         m.add_function("GetDateCompleted", |lua, this: Value| {
             let time = Achievement::held(&this).and_then(|a| a.completion(lua));
             let date = time.filter(|&t| t != 0).and_then(crate::wall_clock::civil_from_filetime);
-            Ok(date.map_or_else(String::new, |t| format!("{}/{}/{}", t.month, t.day, t.year)))
+            Ok(date.map_or_else(String::new, |t| {
+                let (hour, half) = (if t.hour % 12 == 0 { 12 } else { t.hour % 12 }, if t.hour < 12 { "AM" } else { "PM" });
+                format!("{}/{}/{} {hour}:{:02}:{:02} {half}", t.month, t.day, t.year, t.minute, t.second)
+            }))
         });
         // FUN_140694800 / FUN_1406948a0: 0 without a progress entry.
         m.add_function("GetNumCompleted", |lua, this: Value| Ok(count(lua, &this, Units::achievement_completed)));

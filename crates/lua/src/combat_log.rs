@@ -284,12 +284,7 @@ impl Units {
             B::BuildSwitch(b) => {
                 self.log_unit(32, "CombatLogBuildSwitch", b.unit_id, vec![("nNewSpecIndex", int(b.spec_index))])
             }
-            B::Datacube(b) => self.log_unit(
-                33,
-                "CombatLogDatacube",
-                b.unit_id,
-                vec![("eDatacubeType", int(b.datacube_type)), ("bHasPieces", EventArg::Bool(b.has_pieces))],
-            ),
+            B::Datacube(b) => self.log_datacube(b.unit_id, b.datacube_type.into(), b.has_pieces),
             // The handler's jump table sends 34 to its exit.
             B::Unused34(_) => {}
             B::HealingAbsorption(b) => self.log_amount(35, "CombatLogHealingAbsorption", b),
@@ -301,6 +296,12 @@ impl Units {
     pub(crate) fn log_unit_record(&self, kind: u8, unit: u32) {
         let name = if kind == 22 { "CombatLogDeath" } else { "CombatLogResurrect" };
         self.log_unit(kind, name, unit, Vec::new());
+    }
+
+    /// Kind 33, from 0x0247 or made by the client itself for a datacube the player gets.
+    pub(crate) fn log_datacube(&self, unit: u32, kind: u32, has_pieces: bool) {
+        let fields = vec![("eDatacubeType", EventArg::Int(kind.into())), ("bHasPieces", EventArg::Bool(has_pieces))];
+        self.log_unit(33, "CombatLogDatacube", unit, fields);
     }
 
     /// The record 0x18 the client makes when the local player goes into or out of stealth (`FUN_14047dcf0` ->

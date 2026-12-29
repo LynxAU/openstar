@@ -98,8 +98,7 @@ fn joined_and_left_update_the_list() {
     assert_eq!(log(&rt), r#"String("change")"#);
     // A held object of a guild that has gone answers nothing.
     assert_eq!(eval(&rt, "return Held:GetName(), Held:GetRanks(), Held:IsNameplate()"), "Nil Nil Boolean(false)");
-    let err = rt.eval("t", "return Held:GetRecruitmentMinLevel()").unwrap_err().to_string();
-    assert!(err.contains("Guild:GetRecruitmentMinLevel is not implemented"), "{err}");
+    assert_eq!(eval(&rt, "return Held:GetRecruitmentMinLevel(), Held:GetRecruitmentDemands()"), "Nil Nil");
 }
 
 mod natives {

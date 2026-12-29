@@ -603,7 +603,8 @@ impl MatchEntry {
             .as_ref()
             .and_then(|m| data.and_then(|d| d.worlds.get(&m.world_id)).copied());
         let t = lua.create_table()?;
-        t.set("strDescription", description)?;
+        // The text's own `\n` marks as line breaks (checked against the real client on 2026-12-29).
+        t.set("strDescription", description.replace("\\n", "\n"))?;
         t.set("strName", name)?;
         t.set("nGameId", self.map.as_ref().map_or(0, |m| m.world_id))?;
         t.set("nRewardRotationContentId", world.map_or(0, |w| w.reward_rotation_content_id))?;

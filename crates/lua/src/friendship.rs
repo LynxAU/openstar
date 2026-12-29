@@ -1411,10 +1411,9 @@ impl ApiModule for FriendshipLib {
             })?,
         )?;
         // FUN_14070e2a0 -> FUN_1405e2d90: `{ nPresenceState, strDisplayName, strPublicNote, bIgnoreStrangerInvites,
-        // strAwayMsg, strBusyMsg }`; an unset string (a null pointer) leaves its key out. PROVISIONAL: the away and
+        // strAwayMsg, strBusyMsg }`, an unset string as "" (checked against the real client on 2026-12-29). PROVISIONAL: the away and
         // busy messages are read at `+0x2b8` / `+0x2d8` here and written at `+0x2b0` / `+0x2d0` by FUN_1405df560 /
-        // FUN_1405de2e0; they are taken to be the same two strings (the text pointer 8 bytes into each), empty
-        // meaning unset.
+        // FUN_1405de2e0; they are taken to be the same two strings (the text pointer 8 bytes into each).
         t.set(
             "GetPersonalStatus",
             lua.create_function(|lua, ()| {
@@ -1424,8 +1423,8 @@ impl ApiModule for FriendshipLib {
                 r.set("strDisplayName", p.display_name)?;
                 r.set("strPublicNote", p.public_note)?;
                 r.set("bIgnoreStrangerInvites", p.ignore_stranger_invites)?;
-                r.set("strAwayMsg", (!p.away_message.is_empty()).then_some(p.away_message))?;
-                r.set("strBusyMsg", (!p.busy_message.is_empty()).then_some(p.busy_message))?;
+                r.set("strAwayMsg", p.away_message)?;
+                r.set("strBusyMsg", p.busy_message)?;
                 Ok(r)
             })?,
         )?;

@@ -47,7 +47,7 @@ fn no_dialog_is_open() {
              return d.GetState(), select('#', d.GetResponses(5)), select('#', d.GetViewableQuest(5)), \
              select('#', d.GetNPC()), select('#', d.GetCommCreatureId()), d.GetResponseText(), select('#', d.IsItemQuestGiver())"
         ),
-        ["Integer(0)", "Integer(0)", "Integer(0)", "Integer(0)", "Integer(0)", "Nil", "Integer(0)"]
+        ["Integer(0)", "Integer(0)", "Integer(0)", "Integer(0)", "Integer(0)", "String(\"\")", "Integer(0)"]
     );
 }
 

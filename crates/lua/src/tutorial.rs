@@ -357,7 +357,8 @@ impl Units {
         Some(vec![
             EventArg::Int(id.into()),
             EventArg::Bool(instant),
-            t.popup.as_deref().map_or(EventArg::Nil, |text| EventArg::Str(self.tutorial_text(text))),
+            // "" without a popup text (checked against the real client on 2026-12-29).
+            EventArg::Str(t.popup.as_deref().map_or_else(String::new, |text| self.tutorial_text(text))),
             EventArg::Int(t.anchor.into()),
             EventArg::Bool(forced),
         ])

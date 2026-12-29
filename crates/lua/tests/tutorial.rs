@@ -325,7 +325,7 @@ fn a_popup_shows_once() {
     assert_eq!(popup(&units, 1), None, "it is pending");
     assert_eq!(units.pending_tutorials(), Some([1].into_iter().collect()));
     // One that shows at once is the addon's to mark.
-    let instant = "ShowTutorial[Int(2), Bool(true), Nil, Int(18), Bool(false)]";
+    let instant = "ShowTutorial[Int(2), Bool(true), Str(\"\"), Int(18), Bool(false)]";
     assert_eq!(popup(&units, 2).as_deref(), Some(instant));
     assert_eq!(popup(&units, 2).as_deref(), Some(instant));
     assert_eq!(units.pending_tutorials(), Some([1].into_iter().collect()));

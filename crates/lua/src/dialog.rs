@@ -1360,7 +1360,10 @@ impl ApiModule for DialogSysLib {
         // FUN_14050fa10: the response text, nil before the client first allocates it.
         t.set(
             "GetResponseText",
-            lua.create_function(|lua, ()| Ok(units(lua).and_then(|u| u.dialog.borrow().response_text.clone())))?,
+            lua.create_function(|lua, ()| {
+                // "" with no dialog (checked against the real client on 2026-12-29).
+                Ok(units(lua).and_then(|u| u.dialog.borrow().response_text.clone()).unwrap_or_default())
+            })?,
         )?;
         // FUN_14050fa60: with an NPC the client has, bit 9 of its flags (`unit + 0x28`); otherwise nothing.
         // **PROVISIONAL**: that flag is not kept on the units yet, so it reads false.

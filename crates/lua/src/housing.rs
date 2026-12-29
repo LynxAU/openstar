@@ -10,10 +10,9 @@
 //! - `GetControlMode()` (`FUN_140736cb0`): 1 with no residence or one whose `+0xc0` is 4, else `DAT_140c659f0 + 0xd4`.
 //! - `SetControlMode(eMode)` (`FUN_140736d30`): with a residence whose `+0xc0` is not 4, stores the mode (a number,
 //!   else 0) at `DAT_140c659f8 + 0xd4`; nothing otherwise.
-//! - `GetDecorColorOptions()` (`FUN_1407324b0`): a list with one `{ id, strName }` per id in the dye set at
-//!   `DAT_140c659f8 + 0xe8` that has a `ColorShift.tbl` row (`strName` from its text id at `+0x10`). The housing
-//!   state's constructor (`FUN_1404c89b0`) makes that set empty. **PROVISIONAL**: what fills it is not traced, so the list
-//!   is empty.
+//! - `GetDecorColorOptions()` (`FUN_1407324b0`): a list with one `{ id, strName, strPreviewSwatch }` per id in the dye set at
+//!   `DAT_140c659f8 + 0xe8` that has a `ColorShift.tbl` row. That set holds every row of the table, by id, outside a
+//!   residence too (checked against the real client on 2026-12-29).
 //!
 //! - 0x010E HousingIdentifiers (`FUN_1403cd6d0`) stores the owned residence id (`world + 0x7508`), fires
 //!   `HousingBasicsUpdated`, and `HousingPrivacyUpdated` when the privacy flags' bit 0x1 changes
@@ -935,6 +934,28 @@ pub(crate) fn plug_item(lua: &Lua, u: &Units, id: u32, row: &PlugItemRow) -> mlu
 }
 
 /// Adds the decor dye, remodel list, warplot and plug natives.
+/// `{ id, strName, strPreviewSwatch }` of a `ColorShift.tbl` row.
+fn color_shift(lua: &Lua, id: u32, row: &ColorShiftRow) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    t.set("id", id)?;
+    t.set("strName", row.name.as_str())?;
+    t.set("strPreviewSwatch", row.preview_swatch.as_str())?;
+    Ok(t)
+}
+
+/// `GetDecorColorOptions()` (module docs).
+fn decor_color_options(lua: &Lua) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    if let Some(u) = units(lua) {
+        let mut rows: Vec<_> = u.housing_tables.color_shifts.iter().collect();
+        rows.sort_unstable_by_key(|(&id, _)| id);
+        for (&id, row) in rows {
+            list.raw_push(color_shift(lua, id, row)?)?;
+        }
+    }
+    Ok(list)
+}
+
 fn add_decor_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
     // FUN_140732910: `{ id, strName, strPreviewSwatch }` for a `ColorShift.tbl` row, else no value at all.
     t.set(
@@ -943,11 +964,7 @@ fn add_decor_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             let id = int_arg(&v) as u32;
             let Some(u) = units(lua) else { return Ok(mlua::MultiValue::new()) };
             let Some(row) = u.housing_tables.color_shifts.get(&id) else { return Ok(mlua::MultiValue::new()) };
-            let t = lua.create_table()?;
-            t.set("id", id)?;
-            t.set("strName", row.name.as_str())?;
-            t.set("strPreviewSwatch", row.preview_swatch.as_str())?;
-            mlua::IntoLuaMulti::into_lua_multi(t, lua)
+            mlua::IntoLuaMulti::into_lua_multi(color_shift(lua, id, row)?, lua)
         })?,
     )?;
     // FUN_140732b20 -> FUN_1404b8680: `{ monPrice1 }`, credits from `GameFormula` 0x941 `dataint0` (10000 without
@@ -1064,6 +1081,8 @@ fn add_decor_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
                 let e = lua.create_table()?;
                 e.set("nId", *id)?;
                 e.set("strName", name.as_str())?;
+                // `luaString` (checked against the real client on 2026-12-29).
+                e.set("strLuaVariable", key.as_str())?;
                 list.push(e)?;
             }
             mlua::IntoLuaMulti::into_lua_multi(list, lua)
@@ -1698,7 +1717,7 @@ impl ApiModule for HousingLib {
             })?,
         )?;
         // The dye set is empty (see the module notes).
-        t.set("GetDecorColorOptions", lua.create_function(|lua, ()| lua.create_table())?)?;
+        t.set("GetDecorColorOptions", lua.create_function(|lua, ()| decor_color_options(lua))?)?;
         // FUN_140736230.
         t.set("GetResidence", lua.create_function(|lua, ()| crate::residence::current_residence_value(lua))?)?;
         // FUN_1407363b0: 0x0525 with the current residence's `+0x08` / `+0x10` and kind 0.

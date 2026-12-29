@@ -123,7 +123,7 @@ fn the_personal_status_from_its_snapshot_and_flags() {
     let (rt, units) = runtime();
     let read = "local p = FriendshipLib.GetPersonalStatus() \
                 return p.nPresenceState, p.strDisplayName, p.strPublicNote, p.bIgnoreStrangerInvites, p.strAwayMsg";
-    assert_eq!(eval(&rt, read), "MultiValue([Integer(0), Nil, Nil, Boolean(false), Nil])");
+    assert_eq!(eval(&rt, read), r#"MultiValue([Integer(0), Nil, Nil, Boolean(false), String("")])"#);
     let snap = FriendshipAccountPersonalStatusSnapshot {
         public_note: "hi".into(),
         display_name: "Pal".into(),
@@ -131,7 +131,7 @@ fn the_personal_status_from_its_snapshot_and_flags() {
         ignore_stranger_invites: false,
     };
     units.apply(&AnyMessage::FriendshipAccountPersonalStatusSnapshot(snap));
-    assert_eq!(eval(&rt, read), r#"MultiValue([Integer(2), String("Pal"), String("hi"), Boolean(false), Nil])"#);
+    assert_eq!(eval(&rt, read), r#"MultiValue([Integer(2), String("Pal"), String("hi"), Boolean(false), String("")])"#);
     // Only bit 1 of the flags is kept.
     units.apply(&AnyMessage::FriendshipAccountPersonalFlagsUpdate(FriendshipAccountPersonalFlagsUpdate { flags: 2 }));
     assert_eq!(eval(&rt, "return FriendshipLib.GetPersonalStatus().bIgnoreStrangerInvites"), "MultiValue([Boolean(true)])");
@@ -566,7 +566,7 @@ mod account_requests {
     fn presence_changes_send_and_fire() {
         let (rt, units) = runtime();
         let status = "local p = FriendshipLib.GetPersonalStatus() return p.nPresenceState, p.strAwayMsg, p.strBusyMsg";
-        assert_eq!(eval(&rt, status), "MultiValue([Integer(0), Nil, Nil])");
+        assert_eq!(eval(&rt, status), r#"MultiValue([Integer(0), String(""), String("")])"#);
         // The empty messages take their defaults and go out; then the presence.
         assert_eq!(eval(&rt, "return FriendshipLib.SetPersonalPresenceState(1)"), "MultiValue([Integer(1)])");
         assert_eq!(sent(&units), ["auto Away/Busy", "presence 1"]);

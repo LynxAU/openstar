@@ -22,9 +22,10 @@
 //! **PROVISIONAL**: which of an event's arguments is the old rank and which the new (the second and the third);
 //! `ModifyRank` never sets bit 0, whatever `bValid` says (`FUN_14057eb50` is not read).
 //!
-//! **Not built**: the recruitment getters no message with a spec fills ([`GUILD_NOT_BUILT`]). No stock addon calls them.
+//! The recruitment getters give an unset guild's values, as no message with a spec fills them ([`add_recruitment`]). No
+//! stock addon calls them.
 
-use mlua::{Lua, MultiValue, Table, UserData, UserDataMethods, Value};
+use mlua::{Lua, Table, UserData, UserDataMethods, Value};
 use openstar_wire::{
     GuildActivatePerk, GuildBankTransferMoney, GuildIdentity, GuildModifyStandard, GuildOperation, GuildRenameBankTab,
     GuildSetStandard, GuildStandard, GuildStandardPartGroup, ItemLocation, WarPartyListBossTokensRequest,
@@ -238,11 +239,7 @@ impl UserData for LuaGuild {
         add_getters(m);
         add_requests(m);
         add_bank_methods(m);
-        for &(name, addr) in GUILD_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Guild:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
+        add_recruitment(m);
     }
 }
 
@@ -900,9 +897,22 @@ fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     Ok(Some(out))
 }
 
-/// The `Game.Guild` methods (`FUN_140695c20`) not built here (module docs).
-const GUILD_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetRecruitmentDescription", 0x14069c9a0),
-    ("GetRecruitmentDemands", 0x14069cb10),
-    ("GetRecruitmentMinLevel", 0x14069d1d0),
-];
+/// `GetRecruitmentDescription` (`FUN_14069c9a0`), `GetRecruitmentMinLevel` (`FUN_14069d1d0`) and `GetRecruitmentDemands`
+/// (`FUN_14069cb10`): what a guild that has set nothing gives (a circle, checked against the real client on
+/// 2026-12-29). **PROVISIONAL**: no message with a spec carries them, so they are always that; a new guild's minimum level
+/// was 282 there, whose source is not known.
+fn add_recruitment<M: UserDataMethods<LuaGuild>>(m: &mut M) {
+    m.add_function("GetRecruitmentDescription", |lua, this: Value| Ok(with_guild(lua, &this, |_| "")));
+    m.add_function("GetRecruitmentMinLevel", |lua, this: Value| Ok(with_guild(lua, &this, |_| 0)));
+    m.add_function("GetRecruitmentDemands", |lua, this: Value| {
+        if with_guild(lua, &this, |_| ()).is_none() {
+            return Ok(None);
+        }
+        let t = lua.create_table()?;
+        for class in ["Engineer", "Esper", "Medic", "Spellslinger", "Stalker", "Warrior"] {
+            t.set(format!("e{class}Assault"), 0)?;
+            t.set(format!("e{class}Support"), 0)?;
+        }
+        Ok(Some(t))
+    });
+}

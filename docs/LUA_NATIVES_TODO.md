@@ -11,9 +11,9 @@
 
 **Coverage:**
 
-- 924 of 1006 library natives built; 730 of the 730 the stock addons name.
+- 925 of 1006 library natives built; 730 of the 730 the stock addons name.
 - 101 of 106 in-game globals built; 66 of the 66 the stock addons name.
-- 1189 of 1208 object methods built; 891 of the 893 the stock addons name.
+- 1192 of 1208 object methods built; 891 of the 893 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
 
@@ -160,11 +160,11 @@ None.
 | [ ] | `SetLightColor` | `FUN_1404e9dd0` |  |  |
 | [x] | `SetLocationColor` | `FUN_1404e9f70` | 2 | Integrations |
 
-### Apollo  (49/70 built)
+### Apollo  (50/70 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetAPIVersion` | `FUN_140119b30` |  |  |
+| [x] | `GetAPIVersion` | `FUN_140119b30` |  |  |
 | [x] | `RegisterEventHandler` | `FUN_140119b60` | 1879 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, Achievements, ActionBarFrame, +139 |
 | [x] | `RemoveEventHandler` | `FUN_140119ce0` | 46 | Challenges, ContractTracker, Costumes, Crafting, MatchTracker, MessageManager, +8 |
 | [x] | `GetAddon` | `FUN_14011a720` | 2 | PathFrame |
@@ -1955,7 +1955,7 @@ None.
 | [x] | `GetSprite` | `FUN_1406a2890` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
 | [x] | `GetType` | `FUN_1406a2b00` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
 
-### Game.Guild  (86/89 built)
+### Game.Guild  (89/89 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2039,13 +2039,13 @@ None.
 | [x] | `RequestBankLogs` | `FUN_14069c420` | 1 | GuildBank |
 | [x] | `Rename` | `FUN_14069c7a0` | 1 | GuildRegistration |
 | [x] | `SetRecruitmentDescription` | `FUN_14069c8a0` |  |  |
-| [ ] | `GetRecruitmentDescription` | `FUN_14069c9a0` |  |  |
+| [x] | `GetRecruitmentDescription` | `FUN_14069c9a0` |  |  |
 | [x] | `SetRecruitmentDemand` | `FUN_14069ca50` |  |  |
-| [ ] | `GetRecruitmentDemands` | `FUN_14069cb10` |  |  |
+| [x] | `GetRecruitmentDemands` | `FUN_14069cb10` |  |  |
 | [x] | `SetGuildClassification` | `FUN_14069cf90` |  |  |
 | [x] | `GetGuildClassification` | `FUN_14069d070` |  |  |
 | [x] | `SetRecruitmentMinLevel` | `FUN_14069d0f0` |  |  |
-| [ ] | `GetRecruitmentMinLevel` | `FUN_14069d1d0` |  |  |
+| [x] | `GetRecruitmentMinLevel` | `FUN_14069d1d0` |  |  |
 | [x] | `SetMyRecruitmentAvailability` | `FUN_14069d250` |  |  |
 | [x] | `GetMyRecruitmentAvailability` | `FUN_14069d350` |  |  |
 

@@ -1964,7 +1964,10 @@ impl ApiModule for MatchMakingLib {
                 if p.self_penalized {
                     t.set("bSelfPenalized", true)?;
                 }
-                t.set("arPenalized", lua.create_sequence_from(p.names)?)?;
+                // Left out with nobody in it (checked against the real client on 2026-12-29).
+                if !p.names.is_empty() {
+                    t.set("arPenalized", lua.create_sequence_from(p.names)?)?;
+                }
                 t.set("fPenaltyDuration", f64::from(p.max_ms as f32 * 0.001))?;
                 Ok(Value::Table(t))
             })?,

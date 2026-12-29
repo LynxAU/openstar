@@ -355,9 +355,12 @@ fn an_achievement_tells_its_category_zone_counts_and_rewards() {
     assert_eq!(ask(&rt, "B[15]:GetNumCompleted(), B[15]:GetNumNeeded()"), "0|8000");
     assert_eq!(ask(&rt, "B[10]:GetRewards().strTitle ~= nil, next(B[11]:GetRewards())"), "true|nil");
     assert_eq!(ask(&rt, "B[10]:GetDateCompleted()"), "");
-    // 2015-03-14 00:00 UTC.
-    units.apply(&AnyMessage::AchievementList(AchievementList { achievements: vec![record(10, 0, 0, 130_707_648_000_000_000)] }));
-    assert_eq!(ask(&rt, "B[10]:GetDateCompleted()"), "3/14/2015");
+    // 2015-03-14 00:00 UTC, and 13:05:09 that day.
+    for (time, date) in [(0, "3/14/2015 12:00:00 AM"), (47_109, "3/14/2015 1:05:09 PM")] {
+        let time = 130_707_648_000_000_000 + time * 10_000_000;
+        units.apply(&AnyMessage::AchievementList(AchievementList { achievements: vec![record(10, 0, 0, time)] }));
+        assert_eq!(ask(&rt, "B[10]:GetDateCompleted()"), date);
+    }
 }
 
 #[test]
