@@ -1042,6 +1042,8 @@ pub enum ClientRequest {
     SettlerBuildTier(openstar_wire::SettlerBuildTier),
     /// 0x067D, from `SoldierImprovement:Build` (`FUN_140682a10`).
     SoldierBuild(openstar_wire::SoldierBuildRequest),
+    /// 0x06FA, from `PublicEvent:RequestScoreboard` (`FUN_140689580`).
+    PublicEventRequestScoreboard(openstar_wire::PublicEventRequestScoreboard),
     /// 0x0831, from `GameLib.SupportStuck` (`FUN_140700450` -> `FUN_14053bcc0`).
     SupportStuck(openstar_wire::SupportStuck),
     /// 0x05DA, from `MatchingGameLib.LeaveGame` (`FUN_14076a9f0`).

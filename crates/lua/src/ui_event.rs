@@ -90,6 +90,8 @@ pub enum EventArg {
     List(Vec<EventArg>),
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
+    /// A `Game.IncidentReport`.
+    IncidentReport(Box<crate::incident_report::IncidentReport>),
     /// A `Game.Money`.
     Money(crate::money::Money),
     /// `"<objective> (<progress>)"`: the short text of the quest's objective in slot `index` with how far it is
@@ -162,6 +164,9 @@ impl EventArg {
                     }
                 }
                 Value::Table(t)
+            }
+            EventArg::IncidentReport(r) => {
+                Value::UserData(lua.create_userdata(crate::incident_report::LuaIncidentReport::new(*r))?)
             }
             EventArg::Money(m) => Value::UserData(lua.create_userdata(m)?),
             EventArg::ObjectiveProgress { quest, index, progress } => {

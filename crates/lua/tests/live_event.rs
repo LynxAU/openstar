@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use openstar_lua::live_event::{LiveEventRow, LiveEventTables};
 use openstar_lua::openstar_rules::Formulas;
-use openstar_lua::openstar_wire::{ActivePublicEventState, AnyMessage};
+use openstar_lua::openstar_wire::{ActivePublicEventState, AnyMessage, PublicEventJoin};
 use openstar_lua::path_episode::{PathData, WorldLocation};
 use openstar_lua::public_event::PublicEventTables;
 use openstar_lua::{LiveEventsLib, LuaRuntime, UnitState, Units};
@@ -106,4 +106,19 @@ fn the_object_answers_its_row() {
     assert_eq!(eval(&rt, at), ["Integer(3)", "Integer(0)"]);
     units.update(PLAYER, |u| u.initial_faction = 166);
     assert_eq!(eval(&rt, at), ["Nil", "Nil"]);
+}
+
+#[test]
+fn live_events_are_listed_but_for_the_silent_ones() {
+    let (rt, units) = runtime();
+    let all = "local l = require 'LiveEventsLib' local v = l.GetVisibleLiveEventList() \
+               return #v, v[1]:GetId(), l.GetLiveEvent(14) == v[1], l.GetLiveEvent(15), l.GetLiveEvent(99)";
+    assert_eq!(eval(&rt, all), ["Integer(1)", "Integer(14)", "Boolean(true)", "Nil", "Nil"]);
+    // The public events the player is in of type 16: 672 is of another, 673's live event silent.
+    let active = "local t = require('LiveEventsLib').GetActiveLiveEvents() return #t, t[1] and t[1]:GetId()";
+    assert_eq!(eval(&rt, active), ["Integer(0)", "Nil"]);
+    for public_event_id in [671, 672, 673] {
+        units.apply(&AnyMessage::PublicEventJoin(PublicEventJoin { public_event_id, joined_team_id: 1, ..Default::default() }));
+    }
+    assert_eq!(eval(&rt, active), ["Integer(1)", "Integer(671)"]);
 }

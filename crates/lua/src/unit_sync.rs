@@ -332,6 +332,7 @@ impl Units {
             AnyMessage::PublicEventSingleStatUpdate(m) => self.public_event_stat(m),
             AnyMessage::PublicEventAuxValueUpdate(m) => self.public_event_team_size(m),
             AnyMessage::PublicEventTimerUpdate(m) => self.public_event_timer(m),
+            AnyMessage::PublicEventLiveStatsUpdate(m) => self.public_event_live_stats(m),
             AnyMessage::PublicEventTeamChange(m) => self.public_event_team(m),
             AnyMessage::PublicEventUnitSnapshot(m) => self.public_event_unit(m),
             AnyMessage::PublicEventUnitDelta(m) => self.public_event_unit_delta(m),

@@ -128,7 +128,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `keybinding`: The input map's key bindings, `GameLib.GetKeyBinding`, the current keyset and the server's keysets from 0x056F laid over the base map, with their 0x0570 / 0x0571 requests, the rebinds saved and sent back as 0x056F, `IsKeyBindable`, `GetInputActionCategories` and `PauseGameActionInput`.
 - `leaderboard`: The PvP leaderboards from 0x057A, their 0x0799 requests and `LeaderboardLib.GetLeaderboard` / `GetNextUpdate`.
 - `level_up`: The level-up unlocks, `GameLib.GetLevelUpUnlock`, `GameLib.GetPendingLevelUpUnlocks`, the class abilities of `SpellLevel.tbl` among them, and the viewed set.
-- `live_event`: `LiveEvent.tbl`, the live events running for the active public events of 0x0700, `LiveEventsLib.GetBonusLiveEventList` with `BonusEventsChanged`, and the `Game.LiveEvent` object.
+- `live_event`: `LiveEvent.tbl`, the live events running for the active public events of 0x0700, `LiveEventsLib` with `BonusEventsChanged`, and the `Game.LiveEvent` object.
 - `loot`: The loot drops, roll set and master-loot map from 0x07F2 / 0x08A2 / 0x08A3, `GameLib.GetLootRolls`, `GameLib.CanVacuum`, `GameLib.IsNeedRollAllowed`, `GameLib.GetMasterLoot`, the roll choices of `RollOnLoot` / `PassOnLoot`, `AssignMasterLoot`'s 0x00B5, the loot units (their fountain, `burst_loot`, and their end), walking over them (0x014F) and the vacuum (`CanVacuum`, 0x01AD), the roll, loot-taken and bind-check events, and `ChannelUpdate_Loot`.
 - `macros`: The player's macros, `MacrosLib.GetMacrosList` / `GetMacro`, `CreateMacro`, `SetMacroData`, `DeleteMacro`, `DoMacro` through the chat commands and `GetMacroIconList` over the `IconSprites` skill folders.
 - `mail`: The mail inbox from 0x05A3 / 0x05A7, `MailSystemLib.GetInbox` / `IsThereUnreadMail`, its mark-read, take-all and delete requests (0x0122 / 0x0125 / 0x011E), `GetItemFromInventoryId` and the `Game.MailSystem` object.
@@ -148,6 +148,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `privilege`: 0x0971's privilege restrictions and `GameLib.IsPrivilegeRestricted`.
 - `public_event`: The joined public events and what the server tells of their objectives, clocks, locations and stats (0x0112, 0x0113, 0x00D6, 0x0131..0x013B, 0x06F9) with the addon events they raise, `PublicEvent.GetActiveEvents`, the public event votes from 0x06F1 / 0x06FE / 0x06FF / 0x06FD with `PublicEvent.GetActiveVote` / `CanVote` / `CastVote`'s 0x06EE, the zone's active events from 0x0700 and `PublicEventsLib.GetActivePublicEventList`.
 - `public_event_object`: the `Game.PublicEvent` and `Game.PublicEventObjective` objects.
+- `public_event_stats`: the public events' live scoreboard (0x06FA, 0x0130), the stat tables of it and of 0x00D6, the custom stats and the stats windows' columns, and the reports on participants.
 - `server_event`: the events the server names: 0x0359 with a `LuaEvent.tbl` row (the adventures' windows and more), and the bomb events of 0x06F5 / 0x06F6.
 - `pvp_rating`: The personal PvP ratings from 0x0140 / 0x05ED with `PvpRatingUpdated` and `MatchMakingLib.GetPvpRatingByType` with its `PvPRatingFloor.tbl` floor.
 - `quest_direction`: The quest direction manager: where a quest direction points the map and the hint arrow (`spec/rules/quests.md` §11).
@@ -176,7 +177,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `tooltip`: The `Tooltip` library's placeholder form natives.
 - `tradeskill`: The static tradeskill database, the professions from 0x0856..0x0861, the current craft from 0x0854 / 0x0853 and the supply satchel from 0x025E / 0x0199.
 - `trading`: `PathMission` and `P2PTrading` over the player-to-player trade from 0x0193 / 0x018E / 0x0195 / 0x0196 / 0x0198: both sides, commit flags, items and money, and the initiate, accept, add, remove, money and commit requests.
-- `hint_arrow`: the arrow that leads to a quest's next place, the nav point, or the place of a path mission, moved on each frame, `HintArrowDistanceUpdate` (`spec/rules/quests.md` §4.3).
+- `hint_arrow`: the arrow that leads to a quest's next place, the nav point, or the place of a path mission or public event, moved on each frame, `HintArrowDistanceUpdate` (`spec/rules/quests.md` §4.3).
 - `tutorial`: raising a tutorial (0x0179, `Event_ShowTutorial` and the client's own for quests and calls), `ShowTutorial`, the viewed and pending sets and `Tutorials.xml` (`spec/rules/tutorials.md`); `TutorialLayout.tbl`, `GameLib.GetTutorialLayouts`, `GameLib.GetPendingTutorials`, the tutorials of `Tutorial.tbl` / `TutorialPage.tbl` with `GameLib.GetAllTutorials` / `GetTutorial`, the tutorial visibility flags, the tutorial sound and `TutorialAnchor.tbl` with `GameLib.GetTutorialAnchorInfo`.
 - `unit_identity`: A unit's name, race, class and sex.
 - `unit_lib`: The `Unit` library and its enums.

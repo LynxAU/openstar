@@ -15,13 +15,14 @@
 //! more, ends it; a place that is another now gets an arrow of its own; and a player who arrived gets the destination's
 //! arrow in its place, which asks nothing. An arrow that is ended before its time plays its death (165).
 //!
-//! A path mission's (`FUN_14056f370`), its slot's (`FUN_140571400`) and a scavenger clue's (`FUN_14077d240`) is one more,
-//! [`PlaceArrow`], at the nearest place of what it is for.
+//! A path mission's (`FUN_14056f370`), its slot's (`FUN_140571400`), a scavenger clue's (`FUN_14077d240`) and a public event's
+//! or objective's (their vtables `+0x188`, `+0x1f8`; `FUN_1405f2130`) is one more, [`PlaceArrow`], at the nearest place of
+//! what it is for.
 //!
 //! The nav point's (`FUN_1403aa1e0`) ends with the nav point and gives way to the destination's the same way.
 //!
-//! **PROVISIONAL**: the functions of the missions' arrows are not read: they are taken to go as the quests', one at a time
-//! among them. A challenge's ([`crate::challenge`]) is not shown: its place is not known here.
+//! **PROVISIONAL**: the functions of the missions' and events' arrows are not read: they are taken to go as the quests',
+//! one at a time among them, and to a `WorldLocation2` place, not to an objective's units or hex groups. A challenge's ([`crate::challenge`]) is not shown: its place is not known here.
 
 use crate::ui_event::EventArg;
 use crate::unit::Units;
@@ -40,7 +41,7 @@ pub(crate) enum ArrowOf {
     Place,
 }
 
-/// What the arrow to a mission's place is for.
+/// What the arrow to a mission's or event's place is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlaceOf {
     Mission(u32),
@@ -48,6 +49,8 @@ pub(crate) enum PlaceOf {
     Slot(u32, u32),
     /// The clue of a hunt, from 0.
     Clue(u32, u32),
+    Event(u32),
+    Objective(u32),
 }
 
 /// That arrow, with the `WorldLocation2` row it leads to.
@@ -205,6 +208,11 @@ impl Units {
             PlaceOf::Mission(mission) => self.mission_place(mission, world),
             PlaceOf::Slot(mission, slot) => return self.mission_slot_place(mission, slot, world),
             PlaceOf::Clue(mission, clue) => return self.clue_place(mission, clue, world),
+            PlaceOf::Event(event) if self.in_public_event(event) => self.nearest_place(self.event_locations(world, event)),
+            PlaceOf::Objective(id) if self.event_objective_active(id) => {
+                self.nearest_place(self.objective_locations(world, id))
+            }
+            PlaceOf::Event(_) | PlaceOf::Objective(_) => None,
         };
         place.map_or(0, |(location, _)| location)
     }

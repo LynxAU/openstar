@@ -496,6 +496,7 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::ExperimentationSolved(m) => net.send(&m),
         ClientRequest::SettlerBuildTier(m) => net.send(&m),
         ClientRequest::SoldierBuild(m) => net.send(&m),
+        ClientRequest::PublicEventRequestScoreboard(m) => net.send(&m),
         ClientRequest::ScanBotName(m) => net.send(&m),
         ClientRequest::SupportStuck(m) => net.send(&m),
         ClientRequest::LeaveGame(m) => net.send(&m),

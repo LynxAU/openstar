@@ -627,6 +627,8 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 names: public_event_texts.names,
                 end_texts: public_event_texts.end_texts,
                 objective_texts: public_event_texts.objective_texts,
+                team_names: public_event_texts.team_names,
+                custom_stats: public_event_texts.custom_stats,
                 ..fs.map(public_event_tables).unwrap_or_default()
             })
             .with_live_event_tables(live_events)
@@ -2147,12 +2149,20 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
             .map(|r| (t.u32(r, id), t.u32(r, failure)))
             .collect();
     }
+    if let Some([parent]) = columns(&t, PUBLIC_EVENT, ["publicEventIdParent"]) {
+        out.parents =
+            (0..t.row_count).filter(|&r| t.u32(r, parent) != 0).map(|r| (t.u32(r, id), t.u32(r, parent))).collect();
+    }
+    out.stat_displays = public_event_stat_displays(fs);
     let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };
     let names = [
         "ID", "publicEventId", "publicEventObjectiveFlags", "publicEventObjectiveTypeSpecificFlags", "publicEventTeamId",
         "publicEventObjectiveTypeEnum", "count", "objectId", "targetGroupIdRewardPane", "liveEventIdCounter",
     ];
-    let shown = ["worldLocation2Id", "failureTimeMs", "publicEventObjectiveCategoryEnum", "displayOrder"];
+    let shown = [
+        "worldLocation2Id", "failureTimeMs", "publicEventObjectiveCategoryEnum", "displayOrder", "publicEventObjectiveIdParent",
+        "medalPointValue",
+    ];
     let (Some(cols), Some(shown)) =
         (columns(&t, PUBLIC_EVENT_OBJECTIVE, names), columns(&t, PUBLIC_EVENT_OBJECTIVE, shown))
     else {
@@ -2160,17 +2170,51 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
     };
     for r in 0..t.row_count {
         let [id, event, flags, type_flags, team, kind, count, object, marked_group, live_event] = cols.map(|c| t.u32(r, c));
-        let [location, failure_time_ms, category, display_order] = shown.map(|c| t.u32(r, c));
+        let [location, failure_time_ms, category, display_order, parent, medal_points] = shown.map(|c| t.u32(r, c));
         let row = openstar_lua::public_event::PublicEventObjectiveRow {
             event, flags, type_flags, team, kind, count, object, marked_group, live_event, location, failure_time_ms,
-            category, display_order,
+            category, display_order, parent, medal_points,
         };
         out.objectives.insert(id, row);
     }
     out
 }
 
-/// The texts of `PublicEvent.tbl` (name, end) and `PublicEventObjective.tbl`, by id.
+/// `PublicEventStatDisplay.tbl`: the columns of the events' stats windows.
+fn public_event_stat_displays(fs: &FileSystem) -> Vec<openstar_lua::public_event_stats::StatDisplayRow> {
+    let path = "ClientData://DB/PublicEventStatDisplay.tbl";
+    let Some(t) = table(fs, path) else { return Vec::new() };
+    let Some([event_type, event, flags]) = columns(&t, path, ["publicEventTypeEnum", "publicEventId", "flags"]) else {
+        return Vec::new();
+    };
+    let row = |r| openstar_lua::public_event_stats::StatDisplayRow {
+        event_type: t.u32(r, event_type),
+        event: t.u32(r, event),
+        flags: t.u32(r, flags),
+    };
+    (0..t.row_count).map(row).collect()
+}
+
+/// `PublicEventCustomStat.tbl` with the stats' names.
+fn public_event_custom_stats(
+    fs: &FileSystem,
+    text: &dyn Fn(u32) -> String,
+) -> Vec<openstar_lua::public_event_stats::CustomStatRow> {
+    let path = "ClientData://DB/PublicEventCustomStat.tbl";
+    let Some(t) = table(fs, path) else { return Vec::new() };
+    let cols = ["publicEventTypeEnum", "publicEventId", "statIndex", "localizedTextIdStatName", "iconPath"];
+    let Some([event_type, event, index, name, icon]) = columns(&t, path, cols) else { return Vec::new() };
+    let row = |r| openstar_lua::public_event_stats::CustomStatRow {
+        event_type: t.u32(r, event_type),
+        event: t.u32(r, event),
+        index: t.u32(r, index),
+        name: text(t.u32(r, name)),
+        icon: t.str(r, icon),
+    };
+    (0..t.row_count).map(row).collect()
+}
+
+/// The texts of `PublicEvent.tbl` (name, end), its teams and custom stats and `PublicEventObjective.tbl`, by id.
 fn public_event_text_rows(
     fs: &FileSystem,
     text: &dyn Fn(u32) -> String,
@@ -2179,6 +2223,8 @@ fn public_event_text_rows(
     let mut out = PublicEventTables {
         names: text_column(fs, PUBLIC_EVENT, "localizedTextIdName", text),
         end_texts: text_column(fs, PUBLIC_EVENT, "localizedTextIdEnd", text),
+        team_names: text_column(fs, "ClientData://DB/PublicEventTeam.tbl", "localizedTextIdName", text),
+        custom_stats: public_event_custom_stats(fs, text),
         ..Default::default()
     };
     let Some(t) = table(fs, PUBLIC_EVENT_OBJECTIVE) else { return out };

@@ -353,6 +353,7 @@ Lua bindings (`FUN_140684850`, `FUN_140762360`, `FUN_1406b8510`) expose:
 
 **Lua getters `[code]`:** both need a local player (`DAT_140c65898 + 0x78`) and look the event up in the client manager (`FUN_140498a40`), which holds one per row.
 - `PublicEvent:GetEventType()` (`FUN_14068b750`): the type (`vt+0x28`, `0x1405f6df0`), for an event the player has not joined too; `nil` when the lookup fails.
+- `PublicEvent:GetLiveStats()` (`FUN_14068afb0` -> `FUN_1405f0430`): nil unless the event is active, else `{ arTeamStats, arParticipantStats }` of the scoreboard `0x0130` filled. A team's entry has the stat fields, `strTeamName` and `bIsMyTeam`; a participant's (`FUN_1405f0f90`) the stat fields, `unitParticipant`, `eClass`, `ePlayerPath`, `strName`, `strTeamName` and, by the literals at `0x140b22e80..0x140b230f8`, `rptParticipant`, which `PublicEventStats.lua` makes with `PrepareInfractionReport(nIndex)` (`FUN_14068bb80`, source `7`, reason `3` unless given) when it is nil `[code][lua]`.
 - `PublicEvent:HasLiveStats()` (`FUN_14068b140`): `false` unless the event is active (`vt+0x68`, `event + 0x18`, set by `0x0112`); then the PvP helper's result, so PvE events never have live stats.
 
 ### 3.2 `PublicEventStatus` & `PublicEventParticipantRemoveReason` `[code][lua]`
@@ -451,9 +452,9 @@ Lua bindings (`FUN_140684850`, `FUN_140762360`, `FUN_1406b8510`) expose:
 | Bit (Hex) | Rows | Client Behavior (`WildStar64.exe`) |
 |---|---|---|
 | `0x000008` (bit 3) | `238` | **`[code]` Team-Scoped Objective** (`FUN_1405f7c00`): objective only applies to `publicEventTeamId`; when `0x013A` (`PublicEventTeamChange`) or `0x0130` changes the player's joined team, `FUN_1405f3c50` resets objectives with bit 3 set. |
-| `0x000080` (bit 7) | `214` | **`[code]` Tracked Unit / Warplot `bNorthSide`** (`FUN_1405f7880`, `FUN_14068e970`). |
-| `0x000100` (bit 8) | `13` | **`[code]` Warplot / CapturePoint `bRedSide`** (`FUN_14068e970`, types `21, 30`). |
-| `0x000200` (bit 9) | `511` | **`[code]` Always Hidden (`IsHidden() == true`) & Warplot `bCenter`** (`FUN_1405f1af0` at `vt+0x1e8`, called by both `PublicEventObjective:IsHidden()` `FUN_140690730` and `PublicEvent:GetObjectives()` `FUN_140689a50`; overloaded as `bCenter` in `FUN_14068e970` only for types `21, 30`). Skips objective in `PublicEventTracker.lua` and `PublicEventStats.lua` `BuildDungeonMedalScreen`! |
+| `0x000080` (bit 7) | `214` | **`[code]` Tracked Unit** (`FUN_1405f7880`). |
+| `0x000100` (bit 8) | `13` | No client reader known. `GetWarplotLocation`'s bits are in `publicEventObjectiveTypeSpecificFlags` (§4.3). |
+| `0x000200` (bit 9) | `511` | **`[code]` Always Hidden (`IsHidden() == true`)** (`FUN_1405f1af0` at `vt+0x1e8`, called by both `PublicEventObjective:IsHidden()` `FUN_140690730` and `PublicEvent:GetObjectives()` `FUN_140689a50`). Skips objective in `PublicEventTracker.lua` and `PublicEventStats.lua` `BuildDungeonMedalScreen`! |
 | `0x000400` (bit 10) | `347` | **`[code]` `ShouldShowOnMinimap()`** (`FUN_1405effb0` -> `FUN_140690330`). |
 | `0x000800` (bit 11) | `97` | **`[code]` Hide While Busy (`IsHidden()` when `IsBusy()`)** (`FUN_1405f1af0` + `vt+0xa0` `FUN_1405f7760`: returns `true` when bit 11 is set and **either** `objective.is_busy != 0` [`+0x28`] **or** `event.timer_paused != 0` [`event + 0x1c` via `event->vt+0x70` `FUN_1405f6e70`]). |
 | `0x001000` (bit 12) | `376` | **`[code]` Overhead Unit Objective Indicator (Primary)** (`FUN_1405f5860`). |
@@ -465,6 +466,9 @@ Lua bindings (`FUN_140684850`, `FUN_140762360`, `FUN_1406b8510`) expose:
 ### 4.3 `publicEventObjectiveTypeSpecificFlags` & Count / HealthBar / Percent Formulas `[code]`
 
 - **`ShowHealthBar()` (`FUN_1405f1a70` -> `FUN_14068ee80`):** Returns `true` iff `publicEventObjectiveTypeEnum` is in `{1, 8, 12, 15, 16, 20}` **and** `(publicEventObjectiveTypeSpecificFlags & 0x02) != 0` (`196` rows, plus combined masks `66` [`0x42`, 22 rows] and `130` [`0x82`, 2 rows]).
+- **`GetWarplotLocation()` (`FUN_14068e970`):** for an objective under way `{ bNorthSide }`, with `bRedSide` and `bCenter` for types `21` and `30`: bits `0x80`, `0x100` and `0x200` of this column (`+0x0c`). The Warplot's (`PE 253`) points and pools `1605..1614` have `0x180`, `0x80`, `0x600`, `0` and `0x100` in it `[code][table]`.
+- **`GetContestedAreaRatio()` (`FUN_14068e520`, type `23`):** in percent, with `ratio` the state's and the owner its count: nobody's, `ratio` when the player's team is the objective's own (vtable `+0x170`) and `-ratio` when not; the player's team's, `1 - ratio`; another's, `ratio`. `GetContestedAreaOwningTeam()` (`FUN_14068e420`) is the count `[code]`.
+- **`ShouldShowRequiredCount()` (`FUN_1406908b0`):** false for types `24`, `25` and `31` `[code]`.
 - **`GetCount()` (`FUN_14068e110`) & `GetRequiredCount()` (`FUN_14068ef30`) Exact Normalization `[code]`:**
   1. **Checklist types (`4` `ActivateTargetGroupChecklist`, `18` `TalkToChecklist`):** `raw_count = popcount32(state.count)` via `vt+0x98` **`FUN_1405f76f0`** (`GetRawCount`; for all other types `FUN_1405f76f0` returns `state.count` directly). Meanwhile `vt+0xd8` **`FUN_1405f7b10`** (`HasRequiredCountOverride`) checks `state.count != 0 && state.required_count != 0` (`0x1405f7b20`) for checklist types `4` and `18`, and `state.required_count != 0` (`*(objective + 0x1c) != 0`) for all other types.
   2. **Base Required Count (`vt+0xd0` `FUN_1405f7a10`):**

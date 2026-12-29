@@ -164,6 +164,7 @@ DONE = {
     0x066A,  # AttemptScientistExperiment (PathMission:AttemptScientistExperimentation, solved)
     0x0670,  # RequestSettlerBuildTier (SettlerImprovement:BuildTier)
     0x067D,  # RequestHoldoutBuild (SoldierImprovement:Build)
+    0x06FA,  # PublicEventRequestScoreboard (PublicEvent:RequestScoreboard)
     0x0180,  # ScanBotSummon
     0x018F,  # P2PTradeCancel
     0x0191,  # P2PTradeDeclineInvite
