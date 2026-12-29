@@ -239,7 +239,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x01D2` | ChatChannelRequestMembers | `C2S` | `derived` | [`0x01D2-ChatChannelRequestMembers.md`](../spec/protocol/0x01D2-ChatChannelRequestMembers.md) |
 | [x] | `0x01D4` | ChatWhisperSend | `C2S` | `derived` | [`0x01D4-ChatWhisperSend.md`](../spec/protocol/0x01D4-ChatWhisperSend.md) |
 | [ ] | `0x023D` | ClientDiagnosticReport | `C2S` | `derived` | [`0x023D-ClientDiagnosticReport.md`](../spec/protocol/0x023D-ClientDiagnosticReport.md) |
-| [ ] | `0x033F` | CustomerSurveySendResult | `C2S` | `derived` | [`0x033F-CustomerSurveySendResult.md`](../spec/protocol/0x033F-CustomerSurveySendResult.md) |
+| [x] | `0x033F` | CustomerSurveySendResult | `C2S` | `derived` | [`0x033F-CustomerSurveySendResult.md`](../spec/protocol/0x033F-CustomerSurveySendResult.md) |
 | [x] | `0x0397` | FriendshipAccountAddByEmail | `C2S` | `derived` | [`0x0397-FriendshipAccountAddByEmail.md`](../spec/protocol/0x0397-FriendshipAccountAddByEmail.md) |
 | [x] | `0x0398` | FriendshipAccountAddByUpgrade | `C2S` | `derived` | [`0x0398-FriendshipAccountAddByUpgrade.md`](../spec/protocol/0x0398-FriendshipAccountAddByUpgrade.md) |
 | [x] | `0x039B` | FriendshipSetPublicDisplayName | `C2S` | `derived` | [`0x039B-FriendshipSetPublicDisplayName.md`](../spec/protocol/0x039B-FriendshipSetPublicDisplayName.md) |

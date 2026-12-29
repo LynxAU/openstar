@@ -92,7 +92,7 @@ pub fn method_built(lua: &Lua, class: &str, name: &str, addr: u64) -> mlua::Resu
         "Game.CommDialog": crate::dialog::LuaCommDialog,
         "Game.CommodityOrder": crate::commodity_order::LuaCommodityOrder,
         "Game.Costume": crate::costume::Costume,
-        "Game.CustomerSurvey": crate::customer_survey::CustomerSurvey,
+        "Game.CustomerSurvey": crate::customer_survey::LuaCustomerSurvey,
         "Game.Decor": crate::decor::LuaDecor,
         "Game.DialogResponse": crate::dialog::LuaDialogResponse,
         "Game.Episode": crate::quest_log::LuaEpisode,

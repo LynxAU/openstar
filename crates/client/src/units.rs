@@ -674,7 +674,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
             .with_shortcut_sets(fs.map(shortcut_sets).unwrap_or_default())
             .with_taxi_nodes(taxi_nodes)
             .with_generic_unlocks(generic_unlocks)
-            .with_customer_survey_types(fs.map(customer_survey_types).unwrap_or_default())
+            .with_customer_surveys(fs.map(customer_surveys).unwrap_or_default())
             .with_achievements(achievements)
             .with_achievement_texts(achievement_texts)
     });
@@ -2014,12 +2014,24 @@ fn tradeskill_achievement_layouts(fs: &FileSystem) -> Vec<openstar_lua::achievem
         .collect()
 }
 
-/// `CustomerSurvey.tbl`'s `customerSurveyTypeEnum` by `ID`, which `Game.CustomerSurvey:GetSurveyType`
-/// (`FUN_14073d1c0`) reads.
-fn customer_survey_types(fs: &FileSystem) -> HashMap<u32, u32> {
+/// `CustomerSurvey.tbl` by `ID`, which the `Game.CustomerSurvey` objects read (`FUN_140240700`).
+fn customer_surveys(fs: &FileSystem) -> HashMap<u32, openstar_lua::customer_survey::SurveyRow> {
     let Some(t) = table(fs, CUSTOMER_SURVEY) else { return HashMap::new() };
-    let Some([id, kind]) = columns(&t, CUSTOMER_SURVEY, ["ID", "customerSurveyTypeEnum"]) else { return HashMap::new() };
-    (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, kind))).collect()
+    let names = [
+        "ID",
+        "customerSurveyTypeEnum",
+        "localizedTextIdOverrideTitle",
+        "localizedTextIdQuestion00",
+        "localizedTextIdQuestion01",
+        "localizedTextIdQuestion02",
+    ];
+    let Some([id, kind, title, questions @ ..]) = columns(&t, CUSTOMER_SURVEY, names) else { return HashMap::new() };
+    (0..t.row_count)
+        .map(|r| {
+            let questions = questions.map(|c| t.u32(r, c));
+            (t.u32(r, id), openstar_lua::customer_survey::SurveyRow { kind: t.u32(r, kind), title: t.u32(r, title), questions })
+        })
+        .collect()
 }
 
 /// `Emotes.tbl`'s `localizedTextIdCommand` texts in row order, as the chat manager's setup (`FUN_1404050c0`) lists
