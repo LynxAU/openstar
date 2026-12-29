@@ -977,11 +977,13 @@ fn map_zone_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lu
             (row.id, row)
         })
         .collect();
+    let mut world_order: HashMap<u32, Vec<u32>> = HashMap::new();
     if let Some(j) = table(fs, MAP_ZONE_WORLD_JOIN) {
         if let Some([zone, world]) = columns(&j, MAP_ZONE_WORLD_JOIN, ["mapZoneId", "worldId"]) {
             for r in 0..j.row_count {
                 if let Some(z) = zones.get_mut(&j.u32(r, zone)) {
                     z.worlds.push(j.u32(r, world));
+                    world_order.entry(j.u32(r, world)).or_default().push(z.id);
                 }
             }
         }
@@ -1043,6 +1045,7 @@ fn map_zone_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lu
         .unwrap_or_default();
     let mut map_zones = MapZones::new(zones.into_values().collect(), continents, world_types);
     map_zones.continent_rows = continent_rows;
+    map_zones.world_order = world_order;
     // `FUN_1404ce7d0`: the zone completion manager's entries.
     if let Some(c) = table(fs, ZONE_COMPLETION) {
         let cols = [

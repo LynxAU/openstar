@@ -58,8 +58,6 @@
 //!
 //! A zone's table carries `rtZoneRewardTrack`, a `RewardTrack` object (`FUN_1406b9790`), when the zone or a parent of
 //! it names a `rewardTrackId` (`FUN_140449570`).
-//!
-//! **PROVISIONAL / not modelled:** the order of a world's zones in the shared index (taken as `ID` order).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -212,6 +210,9 @@ pub struct MapZones {
     pub completion: Vec<ZoneCompletionRow>,
     /// `MapContinent.tbl`, for the zone map's Continent mode.
     pub continent_rows: Vec<MapContinentRow>,
+    /// The zones of each world as `MapZoneWorldJoin.tbl` has them, the order the search goes by; a world that is not here
+    /// has them by `ID`.
+    pub world_order: HashMap<u32, Vec<u32>>,
 }
 
 /// A `ZoneCompletion.tbl` row as `FUN_1404ce7d0` copies it (a 0x2c-byte entry).
@@ -231,7 +232,7 @@ impl MapZones {
     pub fn new(mut zones: Vec<MapZoneRow>, continents: HashMap<u32, u32>, world_types: HashMap<u32, u32>) -> MapZones {
         zones.sort_by_key(|z| z.id);
         let zones = zones.into_iter().map(Arc::new).collect();
-        MapZones { zones, continents, world_types, completion: Vec::new(), continent_rows: Vec::new() }
+        MapZones { zones, continents, world_types, completion: Vec::new(), continent_rows: Vec::new(), world_order: HashMap::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -283,6 +284,14 @@ impl MapZones {
         last
     }
 
+    /// The zones joined to `world`, in the order of the shared index (`FUN_140446530`), which is the join table's.
+    fn zones_in(&self, world: u32) -> Vec<&MapZoneRow> {
+        match self.world_order.get(&world) {
+            Some(ids) => ids.iter().filter_map(|&id| self.get(id).map(|z| &**z)).collect(),
+            None => self.rows().filter(|z| z.worlds.contains(&world)).collect(),
+        }
+    }
+
     fn rows(&self) -> impl Iterator<Item = &MapZoneRow> {
         self.zones.iter().map(|z| &**z)
     }
@@ -320,7 +329,7 @@ impl MapZones {
         let mut best: Option<&MapZoneRow> = None;
         let mut best_distance = u32::MAX;
         let mut candidates: Vec<&MapZoneRow> = Vec::new();
-        for zone in self.rows().filter(|z| z.worlds.contains(&world)) {
+        for zone in self.zones_in(world) {
             let mut z = zone;
             if z.holds(hex) {
                 if z.parent == 0 {

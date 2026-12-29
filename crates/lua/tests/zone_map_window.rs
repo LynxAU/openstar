@@ -557,6 +557,39 @@ fn a_hex_groups_region_goes_on_its_own_zone() {
 }
 
 #[test]
+fn neighbouring_regions_of_one_thing_grow_together() {
+    let d = Drawn::new();
+    d.rt.eval("t", "T = M:CreateOverlayType(nil, nil, 'Pin', 'Pin') U = M:CreateOverlayType()").unwrap();
+    // Puts a region on a hex, its marker in the middle of it, and tells whether that gave `same`.
+    let add = |kind: &str, (x, y): (i32, i32), data: &str| {
+        let at = place((x, y));
+        d.rt.lua().load(format!("return M:AddRegion({kind}, 0, {{{{x = {x}, y = {y}}}}}, {data}, {at})")).eval::<i32>().unwrap()
+    };
+    let count = || d.frame().marks.len();
+    let first = add("T", (1, 1), "'q'");
+    // Beside it: down the column, and in an even column the two hexes at an odd one's height and below.
+    for hex in [(1, 2), (2, 1), (2, 3)] {
+        assert_eq!(add("T", hex, "'q'"), first, "{hex:?}");
+    }
+    assert_eq!(count(), 1);
+    // Another type, another thing, and one with a hex between.
+    assert_ne!(add("U", (1, 1), "'q'"), first);
+    assert_ne!(add("T", (1, 1), "'p'"), first);
+    d.rt.eval("t", "M:RemoveAllRegions()").unwrap();
+    let (a, b) = (add("T", (1, 0), "'q'"), add("T", (3, 0), "'q'"));
+    assert_ne!(a, b);
+    // (2, 0) touches both; (0, 2) none of them.
+    assert_eq!(add("T", (2, 0), "'q'"), a);
+    assert_eq!(count(), 1);
+    assert_ne!(add("T", (0, 2), "'q'"), a);
+    assert_eq!(count(), 2);
+    // The marker stands at the indicator nearest to the hex half way between the bounds, (1, 0) to (4, 1): (2, 0).
+    let at = d.frame().marks[0].at;
+    d.rt.eval("t", &format!("M:RemoveAllRegions() M:AddRegion(T, 0, {{{{x = 2, y = 0}}}}, 'q', {})", place((2, 0)))).unwrap();
+    assert_eq!(d.frame().marks[0].at, at);
+}
+
+#[test]
 fn an_events_and_a_challenges_region_go_where_those_are() {
     let d = Drawn::new();
     let g = d.rt.lua().globals();
@@ -575,6 +608,13 @@ fn an_events_and_a_challenges_region_go_where_those_are() {
         d.frame().picture.unwrap().0.cells.iter().filter(|c| c[1] == 6).count()
     };
     assert_eq!(["East", "Race", "Nowhere", "Lost", "'other'"].map(lit), [1, 1, 0, 0, 0]);
+    // An object goes by an event, but not by a challenge.
+    let marks = |data: &str| {
+        let at = place((9, 1));
+        d.rt.eval("t", &format!("M:RemoveAllObjects() M:SetZone(7) M:AddObject(T, {at}, '', {{strIcon = 'In'}}, {{}}, false, {data}) M:SetZone(10)")).unwrap();
+        d.frame().marks.len()
+    };
+    assert_eq!(["East", "Race", "Nowhere", "'other'"].map(marks), [1, 0, 0, 0]);
 }
 
 #[test]

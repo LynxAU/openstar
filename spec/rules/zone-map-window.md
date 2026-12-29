@@ -56,6 +56,8 @@ client_functions:
   - FUN_14052b980
   - FUN_14052bab0
   - FUN_14076eeb0
+  - FUN_14076eff0
+  - FUN_14076f0f0
   - FUN_14076f600
   - FUN_14076f910
   - FUN_140770e90
@@ -162,8 +164,7 @@ highlights them: what they look like is the overlay type's border and interior c
 - `GetAllNemesisRegionInfo()` (`FUN_140530210`): a list of the same tables for the loaded zone, by the same conditions; an
   empty one when none is left. The shared index has a range for each zone (its 0x30-byte record of the manager's `+0x48`,
   `+0x28..+0x2c`) in the list at the manager's `+0x70`, of `MapZoneNemesisRegion.tbl` row numbers (`FUN_140449a00` counts them,
-  `FUN_140449890` gives the n-th). **PROVISIONAL**: what puts them there (`FUN_140446530`, from `FUN_140446360`) is not read;
-  taken as the rows whose hex group is the zone's, the only link between the two tables, in table order.
+  `FUN_140449890` gives the n-th). `FUN_140446530` puts the rows there by the `mapZoneId` of their hex group, in table order.
 - `GetLevelBandRegionInfo(idMapZone)` (`FUN_140530990`): a list of `{ id, hexGroupId }` from `+0x640`, empty for a zone
   without any. `MapZoneLevelBand.tbl` has no rows in build 16042 `[data]`, so it always is.
 - `ShowLevelBandLabels(bShow)` (`FUN_14052ecd0`): `+0x538`, for the labels of §5.
@@ -307,19 +308,28 @@ The natives, with the names the stock addons give the arguments `[addons]`:
 An object or region belongs to one map zone, the loaded one unless its user data, the unit or `nWorldZoneId` names
 another, and shows only while that zone, or its continent in the Continent mode, is on the map.
 
-`AddRegion` goes by the user data first. For three kinds what the map shows only counts as the search's hint:
+`AddRegion` (`FUN_140533770`) goes by the user data first. For these what the map shows only counts as the search's hint:
 
 - `Game.Challenges` (`FUN_14052bab0`): the search of [map-zones.md](map-zones.md) §3 in the world and at the place of its
   `worldLocation2IdIndicator`, with its `worldZoneId`; zone 0 without that location;
-- `Game.PublicEvent` and `Game.PublicEventObjective` (`FUN_14052b980`): the search in the `worldId` and `worldZoneId` of the
-  event's `PublicEvent.tbl` row, at its `worldLocation2Id`, or at (0, 0, 0) without one; zone 0 for a `publicEventTypeEnum` of
-  0x10. **PROVISIONAL**: that an objective stands for its event;
+- `Game.PublicEvent` (`FUN_14052b980`): the search in the `worldId` and `worldZoneId` of its `PublicEvent.tbl` row, at its
+  `worldLocation2Id`, or at (0, 0, 0) without one; zone 0 for a `publicEventTypeEnum` of 0x10;
 - `Game.HexGroups`: its row's `mapZoneId`.
 
-What goes on zone 0 shows on no map, and so does what the search finds no zone for. For any other user data, quests and
-missions among them, an `nWorldZoneId` that is not 0 asks the search of [map-zones.md](map-zones.md) §3 for the zone at the
+What goes on zone 0 shows on no map, and so does what the search finds no zone for. For any other user data, quests,
+missions and events' objectives among them, an `nWorldZoneId` that is not 0 asks the search of [map-zones.md](map-zones.md) §3 for the zone at the
 first hex, with the loaded zone as the hint, and without one, or when it finds none, it is the loaded zone. A type that is
 no number counts as 0; an entry of `tHexes` that is no table, or whose `x` or `y` is not a number, is left out.
+
+`AddObject` (`FUN_140532e50`) gives an object the loaded zone, but for
+
+- `Game.PathMission` whose `worldLocation2Id00` has a row: the search at that place in the `worldId` and `worldZoneId` of its
+  episode, zone 0 when it finds none;
+- `Game.PublicEvent`, and `Game.PublicEventObjective` by its event: as for a region;
+- the type 4 (`TrackedUnit`): with the number `FUN_1403f4250` gives for the user data, the search in the current world and
+  that `WorldZone` at the object's place, without a hint; the loaded zone when the number is 0 or nothing is found.
+  **PROVISIONAL**: that function is not read (what 0x0849 keeps for the slot is taken for a world), so Openstar leaves these
+  on the loaded zone.
 
 `tInfo` has `strIcon`, `crObject`, and for the map's edge `strIconEdge` and `crEdge`. A region's marker is its type's
 sprite, at `tIndicator`; the lit one while the region is highlighted.
@@ -361,12 +371,14 @@ with the flags 0x12, a square of half the side 16 that never shows on the map's 
 lit.
 
 **Regions grow together.** `FUN_140772910` first offers the new hexes to each region of the zone's store. One of the same type
-and with equal user data takes them when `FUN_14076f0f0` agrees; `AddRegion` then gives that region's id. If a second region
-takes them too, its hexes go to the first and it is gone. A region of several such parts has one marker, at the indicator
-nearest to the centre of the hex half way between its bounds.
+and with equal user data (`FUN_1400f9cb0`) takes them when one of them is its own or beside one of its own (`FUN_14076f0f0`,
+over the runs `FUN_14076eff0` makes of the hexes in each column), or when it has none; `AddRegion` then gives that region's id,
+and it keeps its text and whether it shows and is highlighted. If a second region takes them too, its parts are offered to the
+first in the order they came, once each, and it is gone, with any part that did not touch the first by then.
 
-**PROVISIONAL**: what `FUN_14076f0f0` wants of the hexes is not read (it gets a list `FUN_14076eff0` makes of them, so
-probably that they touch). Openstar keeps every region apart: neighbouring areas of one quest have a marker each.
+A region of several parts has one marker, at the part's indicator nearest to the centre of the hex half way between its bounds
+(the first such). The bounds go from the least column and row to one past the greatest, a first hex that is the greatest
+counting without the one.
 
 ### 6.2 Lines `[code]`
 
@@ -460,12 +472,11 @@ interest and their labels, and the player.
 
 - The player's zone of §1.3 is taken as `GetCurrentZoneMap`'s search, and a continent holds a world when one of its zones
   is joined to it. Whether the player is inside a building is not known, so those rules are not applied.
-- Which zone `AddObject` gives an object by its user data: for a public event, one of its objectives and a challenge it is
-  taken as `AddRegion`'s (§6), for a quest and a mission as the loaded zone when it holds the place, else the zone found there.
+- The zone of a unit's object (`FUN_14052b8d0`) is taken as the loaded one when it holds the place, else the one found there.
 - The byte at `+0x548` is taken as set.
 - Ghost mode is only remembered (`SetGhostWindow`, `IsShowingGhostWindow`): its alpha table `DAT_140c4a0b0` is all zero in
   the file, and what writes it is not read.
 - Any move of the player centres the map (§2.1).
 
-Not built: regions that grow together (§6.1), the level bands' labels (the table has no rows to draw or check them with), and
+Not built: the level bands' labels (the table has no rows to draw or check them with), and
 dragging the map with the mouse. The hex sprites of §1.2 are only remembered.

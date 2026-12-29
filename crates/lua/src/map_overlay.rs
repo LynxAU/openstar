@@ -253,9 +253,8 @@ pub(crate) fn nemesis_region(lua: &Lua, id: u32) -> mlua::Result<Option<Table>> 
 }
 
 /// `ZoneMapWindow:GetAllNemesisRegionInfo` (`FUN_140530210`): the regions of map zone `zone` ([`nemesis_region_table`]),
-/// nothing at all without a player's faction object. The client goes through a list of row numbers the shared zone index
-/// keeps for each zone (`FUN_140449a00`, `FUN_140449890`). **PROVISIONAL**: `FUN_140446530`, which makes that list, is not
-/// read; taken as the rows whose hex group is the zone's, the only link between the two tables, in table order.
+/// nothing at all without a player's faction object. The client goes through a list the shared zone index keeps for each
+/// zone (`FUN_140449a00`, `FUN_140449890`): the rows whose hex group is the zone's, in table order (`FUN_140446530`).
 pub(crate) fn nemesis_regions(lua: &Lua, zone: u32) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua).filter(|u| u.player_faction_object().is_some()) else { return Ok(None) };
     let rows: Vec<_> = {

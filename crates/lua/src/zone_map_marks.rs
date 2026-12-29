@@ -7,6 +7,7 @@
 //! A `MiniMapWindow` has the same objects in one store of its own (`+0x400`), with natives of the same names
 //! ([`crate::mini_map`]).
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use mlua::{Lua, MultiValue, Table, UserDataMethods, Value, Variadic};
@@ -14,7 +15,7 @@ use openstar_ui::mini_map::{held_in_rect, EDGE_MARGIN};
 use openstar_ui::zone_map::{hotspot_rect, HexColors, MapLine, MapMark, OVERLAY_DEFAULT};
 use openstar_ui::{Color, WindowId};
 
-use crate::map_zone::{hex_at, MapZoneRow};
+use crate::map_zone::{hex_at, hex_middle, MapZoneRow};
 use crate::stored::Stored;
 use crate::unit::{units, Units};
 use crate::window::{self, color_arg, int_arg, ui, Wnd};
@@ -84,16 +85,62 @@ pub(crate) struct MapPlan<'a> {
     pub(crate) level: Option<(f32, f32)>,
 }
 
+/// What one `AddRegion` gave a region (`FUN_14076eeb0`, 0x40 bytes).
+#[derive(Clone)]
+struct RegionPart {
+    hexes: Vec<(i32, i32)>,
+    /// `+0x10`.
+    indicator: [f32; 3],
+}
+
 struct Region {
     id: i32,
     kind: i32,
     zone: u32,
-    hexes: Vec<(i32, i32)>,
+    /// `+0x30`.
+    parts: Vec<RegionPart>,
+    /// Where its marker is: the indicator of one of its parts.
     indicator: [f32; 3],
     text: String,
     data: Stored,
     visible: bool,
     lit: bool,
+}
+
+impl Region {
+    fn hexes(&self) -> impl Iterator<Item = &(i32, i32)> {
+        self.parts.iter().flat_map(|p| &p.hexes)
+    }
+
+    /// `FUN_14076f910` for a part of the region's type and user data: takes it when a hex of it is one of the region's or
+    /// beside one (`FUN_14076f0f0`), or the region has none. The marker is then at the indicator nearest to the hex half
+    /// way between the bounds.
+    fn take(&mut self, part: &RegionPart) -> bool {
+        let own: HashSet<(i32, i32)> = self.hexes().copied().collect();
+        let touches = |&(x, y): &(i32, i32)| {
+            // An odd column's hexes stand half a hex lower.
+            let beside = if x & 1 == 0 { [y - 1, y] } else { [y, y + 1] };
+            let next = [x - 1, x + 1].into_iter().flat_map(|x| beside.map(|y| (x, y)));
+            next.chain([(x, y - 1), (x, y), (x, y + 1)]).any(|h| own.contains(&h))
+        };
+        if !own.is_empty() && !part.hexes.iter().any(touches) {
+            return false;
+        }
+        self.parts.push(part.clone());
+        // `+0x50`: the first hex, then up to one past each further one.
+        let bounds = self.hexes().fold(None, |b: Option<[i32; 4]>, &(x, y)| match b {
+            None => Some([x, y, x, y]),
+            Some([x0, y0, x1, y1]) => Some([x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1)]),
+        });
+        if let Some([x0, y0, x1, y1]) = bounds {
+            let (cx, cz) = hex_middle(((x0 + x1) >> 1, (y0 + y1) >> 1));
+            let way = |p: &&RegionPart| (p.indicator[0] - cx).powi(2) + (p.indicator[2] - cz).powi(2);
+            if let Some(nearest) = self.parts.iter().min_by(|a, b| way(a).total_cmp(&way(b))) {
+                self.indicator = nearest.indicator;
+            }
+        }
+        true
+    }
 }
 
 /// A line between two places (0xf0 bytes).
@@ -142,6 +189,35 @@ fn next_id() -> i32 {
 }
 
 impl Marks {
+    /// `FUN_140772910`: puts a new region of one part on the map and gives its id, or that of the region it went into. The
+    /// first of the regions `like` that takes the part ([`Region::take`]) grows by it; any other one that takes it too goes,
+    /// and what of its parts the first one takes goes there. The client offers it those in the order they came, once each,
+    /// so a part that does not touch what the first has by then is lost; so it is here.
+    fn put_region(&mut self, new: Region, part: &RegionPart, like: &[i32]) -> i32 {
+        let mut into: Option<usize> = None;
+        let mut i = 0;
+        while i < self.regions.len() {
+            if !like.contains(&self.regions[i].id) || !self.regions[i].take(part) {
+                i += 1;
+                continue;
+            }
+            let Some(first) = into else {
+                into = Some(i);
+                i += 1;
+                continue;
+            };
+            let gone = self.regions.remove(i);
+            for p in &gone.parts {
+                self.regions[first].take(p);
+            }
+        }
+        if let Some(first) = into {
+            return self.regions[first].id;
+        }
+        self.regions.push(new);
+        self.regions.last().map_or(0, |r| r.id)
+    }
+
     /// The palette rows of the overlay types. Row 0 is also what lies past the zone's bounds.
     pub(crate) fn colors(&self) -> Vec<HexColors> {
         const CLEAR: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
@@ -157,7 +233,7 @@ impl Marks {
         let mut out = std::collections::HashMap::new();
         for r in self.regions.iter().filter(|r| r.zone == zone && r.visible && r.lit) {
             let kind = r.kind.clamp(0, self.types.len() as i32 - 1) as u8;
-            for hex in &r.hexes {
+            for hex in r.hexes() {
                 out.entry(*hex).and_modify(|k: &mut u8| *k = kind.min(*k)).or_insert(kind);
             }
         }
@@ -165,8 +241,8 @@ impl Marks {
     }
 
     /// What the zones that `shows` accepts draw over `area`, from the bottom up: the regions' markers
-    /// (`FUN_140773080`, their options 0x12: 32 pixels square and not past the map's edge), then the objects (`FUN_140773320`), of each unit the first one that is not hidden, those above
-    /// the overlay last.
+    /// (`FUN_140773080`, their options 0x12: 32 pixels square and not past the map's edge), then the objects
+    /// (`FUN_140773320`), of each unit the first one that is not hidden, those above the overlay last.
     pub(crate) fn drawn(&self, area: &Area, unit_at: impl Fn(u32) -> Option<[f32; 3]>, shows: impl Fn(u32) -> bool) -> Vec<MapMark> {
         let mut out = Vec::new();
         let place = |x: f32, z: f32| area.place(x, z);
@@ -334,34 +410,57 @@ fn object(lua: &Lua, kind: i32, place: Place, name: String, args: [Option<&Value
     })
 }
 
-/// The map zone of an event's, one of its objectives' or a challenge's marks, whatever the map shows, `None` for any other
-/// user data. The search (`FUN_140448be0`), with the loaded zone as the hint, goes by
-/// - an event's row (`FUN_14052b980`): its world, its `WorldZone` and its location, the middle of the world without one;
-/// - a challenge's indicator (`FUN_14052bab0`): that location's world and place, and the challenge's `WorldZone`.
-///
-/// 0, a zone no map shows, for an event of type 0x10, a challenge without an indicator and when nothing is found.
-fn data_zone(u: &Units, hint: Option<u32>, data: Option<&Value>) -> Option<u32> {
-    let Some(Value::UserData(d)) = data else { return None };
-    let find = |world, zone, [x, _, z]: [f32; 3]| {
-        u.map_zones().find(world, zone, hex_at(x, z), hint, |a, b| u.zone_within(a, b)).map_or(0, |z| z.id)
-    };
-    let location = |id: &u32| u.path_data.world_locations.get(id);
-    if let Ok(c) = d.borrow::<crate::challenge::LuaChallenge>() {
-        let def = u.challenge_tables.defs.get(&c.0).map(|d| (d.indicator, d.zone));
-        return Some(def.and_then(|(at, zone)| location(&at).map(|l| find(l.world, zone, l.position))).unwrap_or(0));
-    }
-    let t = &u.public_event_tables;
-    let event = match d.borrow::<crate::public_event_object::LuaPublicEventObjective>() {
-        Ok(o) => t.objectives.get(&o.0).map_or(0, |r| r.event),
-        Err(_) => d.borrow::<crate::public_event::LuaPublicEvent>().ok()?.0,
-    };
-    let place = t.places.get(&event).filter(|_| t.types.get(&event) != Some(&0x10));
-    let at = t.locations.get(&event).and_then(location).map_or([0.0; 3], |l| l.position);
-    Some(place.map_or(0, |&(world, zone)| find(world, zone, at)))
+/// The search (`FUN_140448be0`) for the map zone at a place of a world and `WorldZone`, the loaded zone being the hint; 0, a
+/// zone no map shows, when it finds none.
+fn zone_at(u: &Units, hint: Option<u32>, world: u32, zone: u32, [x, _, z]: [f32; 3]) -> u32 {
+    u.map_zones().find(world, zone, hex_at(x, z), hint, |a, b| u.zone_within(a, b)).map_or(0, |z| z.id)
 }
 
-/// The zone a quest's or a mission's object at `hex` belongs to. **PROVISIONAL**: how `AddObject` (`FUN_140532e50`) goes by
-/// those is not known. Here it is the loaded zone, unless that does not hold the hex and the search finds another.
+fn location(u: &Units, id: u32) -> Option<&crate::path_episode::WorldLocation> {
+    u.path_data.world_locations.get(&id)
+}
+
+/// The map zone of a public event's marks (`FUN_14052b980`): by its row's world, `WorldZone` and location, the middle of the
+/// world without one; 0 for one of type 0x10.
+fn event_zone(u: &Units, hint: Option<u32>, event: u32) -> u32 {
+    let t = &u.public_event_tables;
+    let place = t.places.get(&event).filter(|_| t.types.get(&event) != Some(&0x10));
+    let at = t.locations.get(&event).and_then(|&l| location(u, l)).map_or([0.0; 3], |l| l.position);
+    place.map_or(0, |&(world, zone)| zone_at(u, hint, world, zone, at))
+}
+
+/// The map zone of a challenge's marks (`FUN_14052bab0`): by the world and place of its indicator and its own `WorldZone`; 0
+/// without an indicator.
+fn challenge_zone(u: &Units, hint: Option<u32>, id: u32) -> u32 {
+    let def = u.challenge_tables.defs.get(&id);
+    let at = def.and_then(|d| location(u, d.indicator).map(|l| (l, d.zone)));
+    at.map_or(0, |(l, zone)| zone_at(u, hint, l.world, zone, l.position))
+}
+
+/// The map zone `AddObject` puts an object in by its user data (`FUN_140532e50`): a public event's or one of its
+/// objectives' ([`event_zone`]); a mission's by its episode's world and `WorldZone` and its own first location, if it has
+/// one; else the loaded zone. **PROVISIONAL**: a tracked thing (type 4) goes on the loaded zone too, where the client goes
+/// by what `FUN_1403f4250` gives for its id, not read.
+fn object_zone(u: &Units, loaded: Option<&MapZoneRow>, data: Option<&Value>) -> u32 {
+    let hint = loaded.map(|z| z.id);
+    let own = data.and_then(Value::as_userdata).and_then(|d| {
+        if let Ok(m) = d.borrow::<crate::path_episode::LuaPathMission>() {
+            let row = u.path_data.missions.get(&m.0)?;
+            let at = location(u, row.world_locations[0])?;
+            let episode = u.path_data.episodes.get(&row.episode);
+            return Some(episode.map_or(0, |e| zone_at(u, hint, e.world, e.world_zone, at.position)));
+        }
+        if let Ok(e) = d.borrow::<crate::public_event::LuaPublicEvent>() {
+            return Some(event_zone(u, hint, e.0));
+        }
+        let o = d.borrow::<crate::public_event_object::LuaPublicEventObjective>().ok()?;
+        Some(event_zone(u, hint, u.public_event_tables.objectives.get(&o.0).map_or(0, |r| r.event)))
+    });
+    own.or(hint).unwrap_or(0)
+}
+
+/// The zone a unit at `hex` is in. **PROVISIONAL**: `FUN_14052b8d0`, which finds it, is not read; taken as the loaded zone,
+/// unless that does not hold the hex and the search finds another.
 fn zone_of(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, hex: (i32, i32)) -> u32 {
     let here = world(lua);
     if let Some(z) = loaded.filter(|z| !z.worlds.contains(&here) || (z.holds(hex) && z.hex_flags(hex) & 1 == 0)) {
@@ -369,12 +468,6 @@ fn zone_of(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, hex: (i32, i32)) -
     }
     let found = u.map_zones().find(here, u.zone_state().current, hex, None, |a, b| u.zone_within(a, b));
     found.or(loaded).map_or(0, |z| z.id)
-}
-
-/// Whether `v` is a quest or a mission.
-fn is_quest_or_mission(v: Option<&Value>) -> bool {
-    let Some(Value::UserData(d)) = v else { return false };
-    d.is::<crate::quest::LuaQuest>() || d.is::<crate::path_episode::LuaPathMission>()
 }
 
 fn add_object(lua: &Lua, id: WindowId, o: MapObject) -> mlua::Result<i32> {
@@ -399,18 +492,21 @@ pub(crate) fn add_indicator(
     add_object(lua, id, MapObject { text: string_arg(text), ..o })
 }
 
-/// The map zone `AddRegion` puts a region in (`FUN_140533770`), 0 for none: a hex group's (`FUN_140213040`); a public
-/// event's, one of its objectives' or a challenge's ([`data_zone`]); else, with a `nWorldZoneId`, the one the search
-/// (`FUN_140448be0`) finds at the first hex, the loaded zone being the hint; and the loaded zone.
+/// The map zone `AddRegion` puts a region in (`FUN_140533770`), 0 for none: a hex group's (`FUN_140213040`), a public
+/// event's or a challenge's; else, with a `nWorldZoneId`, the one the search (`FUN_140448be0`) finds at the first hex, the
+/// loaded zone being the hint; and the loaded zone.
 fn region_zone(lua: &Lua, u: &Units, loaded: Option<&MapZoneRow>, first: (i32, i32), world_zone: u32, data: Option<&Value>) -> u32 {
     let hint = loaded.map(|z| z.id);
-    if let Some(Value::UserData(d)) = data {
+    if let Some(d) = data.and_then(Value::as_userdata) {
         if let Ok(g) = d.borrow::<crate::map_overlay::LuaHexGroup>() {
             return u.hex_group_zone(g.id).or(hint).unwrap_or(0);
         }
-    }
-    if let Some(zone) = data_zone(u, hint, data) {
-        return zone;
+        if let Ok(e) = d.borrow::<crate::public_event::LuaPublicEvent>() {
+            return event_zone(u, hint, e.0);
+        }
+        if let Ok(c) = d.borrow::<crate::challenge::LuaChallenge>() {
+            return challenge_zone(u, hint, c.0);
+        }
     }
     let found = (world_zone != 0).then(|| u.map_zones().find(world(lua), world_zone, first, hint, |a, b| u.zone_within(a, b)));
     found.flatten().map(|z| z.id).or(hint).unwrap_or(0)
@@ -437,22 +533,28 @@ fn add_region(lua: &Lua, id: WindowId, args: &[Value]) -> mlua::Result<Option<i3
         hexes.retain(|&h| row.hex_flags(h) & 1 == 0);
     }
     // Without an indicator the client's is the origin.
+    let part = RegionPart { hexes, indicator: place_arg(args.get(4))? };
+    let data = args.get(3).cloned().unwrap_or(Value::Nil);
+    // The regions of the same zone, type and user data. Comparing that can run a script, so the state is not held for it.
+    let like = with_state(lua, id, |s| {
+        let like = s.marks.regions.iter().filter(|r| r.zone == zone && r.kind == kind);
+        like.map(|r| Ok((r.id, r.kind, r.data.get(lua)?))).collect::<mlua::Result<Vec<_>>>()
+    })??;
+    let like = Pick::Data(None, vec![data.clone()]).of(like)?;
     let region = Region {
-        id: 0,
+        id: next_id(),
         kind,
         zone,
-        hexes,
-        indicator: place_arg(args.get(4))?,
+        indicator: part.indicator,
+        parts: vec![part.clone()],
         text: string_arg(args.get(5)),
-        data: Stored::new(lua, args.get(3).cloned().unwrap_or(Value::Nil))?,
+        data: Stored::new(lua, data)?,
         visible: true,
         lit: false,
     };
     with_state(lua, id, |s| {
-        let id = next_id();
-        s.marks.regions.push(Region { id, ..region });
         s.marks.version += 1;
-        Some(id)
+        Some(s.marks.put_region(region, &part, &like))
     })
 }
 
@@ -691,13 +793,7 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         let rest = [args.get(3), args.get(4), args.get(5), args.get(6)];
         let mut o = object(lua, int_arg(args.first()), Place::At(at), string_arg(args.get(2)), rest)?;
         let loaded = window::zone_map_row(lua, this.0)?;
-        o.zone = if let Some(zone) = data_zone(&u, loaded.as_ref().map(|z| z.id), args.get(6)) {
-            zone
-        } else if is_quest_or_mission(args.get(6)) {
-            zone_of(lua, &u, loaded.as_deref(), hex_at(at[0], at[2]))
-        } else {
-            loaded.map_or(0, |z| z.id)
-        };
+        o.zone = object_zone(&u, loaded.as_deref(), args.get(6));
         add_object(lua, this.0, o).map(Some)
     });
     // 0x140532880: the same with a `WorldLocation2` id. **PROVISIONAL**: not read.
@@ -903,7 +999,7 @@ fn regions_at(lua: &Lua, id: WindowId, x: i32, y: i32) -> mlua::Result<Option<Ta
     let out = lua.create_table()?;
     let Some(map) = crate::zone_map::shown_area(lua, id)? else { return Ok(Some(out)) };
     let found = with_state(lua, id, |s| {
-        let here = s.marks.regions.iter().filter(|r| r.visible && map.zones.contains(&r.zone) && r.hexes.contains(&hex));
+        let here = s.marks.regions.iter().filter(|r| r.visible && map.zones.contains(&r.zone) && r.hexes().any(|h| *h == hex));
         here.map(|r| Ok((r.id, r.kind, r.data.get(lua)?))).collect::<mlua::Result<Vec<_>>>()
     })??;
     for (id, kind, data) in found {
