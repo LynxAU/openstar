@@ -63,8 +63,10 @@
 //!   the player (code 1), a quest with flag 0x400 that is not in the inactive list (bit 9, code 11), already active /
 //!   completed (bit 0, code 2), faction (bit 12, code 14), race and class (bits
 //!   2 and 3, codes 4 and 5), `preq_level` and `preq_quest0..02` with `preq_flags` (bits 1 and 6, codes 3 and 8), the
-//!   prerequisite (bit 10, code 12), the path (bit 11, code 13) and the active-quest cap (bit 13, `GameFormula` 655,
-//!   code 15); its other checks (episode unlock, exclusions, reputation, housing, the daily and contract pools) pass.
+//!   prerequisite (bit 10, code 12), the path (bit 11, code 13), the active-quest cap (bit 13, `GameFormula` 655,
+//!   code 15), the episode (bit 8, code 10), the exclusions (bit 7, code 9), reputation (bit 4, code 6), the required
+//!   item (bit 5, code 7) and the periodic and contract pools (bits 14 and 15, codes 16 and 17,
+//!   [`crate::periodic`]); every check of the client's is here.
 //! - The scan indexes (`FUN_14043add0`, flag-1 rows left out): `worldZoneId` (`DAT_140c7ccb0`, the zone hook walks
 //!   the zone and its parents), `minLevel` (`DAT_140c7ccd0`, the level hook looks up the new level),
 //!   `factionIdReputation` (`DAT_140c7ccf0`, the reputation hook in 0x01A5's `FUN_1403cae70`,
@@ -136,6 +138,11 @@ const QUEST_COMM_RECEIVED_FROM_REC: u32 = 0x1_0000;
 const QUEST_CONTRACT: u32 = 0x8_0000;
 /// Either flag lets `FUN_14043c700` call an Achieved quest's receiver.
 const REMOTE_TURN_IN: u32 = QUEST_COMM_RECEIVED | QUEST_COMM_RECEIVED_FROM_REC;
+
+/// The item scan of `FUN_140552550` bit 5: worn and carried.
+const ITEMS_HELD: u32 = 0x303;
+/// `preq_flags` 0x20: only all the exclusions together exclude.
+const PREQ_ALL_EXCLUSIONS: u32 = 0x20;
 
 /// The mask `FUN_14043d650` passes `FUN_140552550` (all but bit 9).
 const OFFER_CHECK_MASK: u32 = 0xffff_fdff;
@@ -451,7 +458,7 @@ impl Units {
     }
 
     /// `FUN_140552550(quest, mask)`: 0 when the player may take the quest, else the first failing check's code
-    /// (module docs: only part is built).
+    /// (`quests.md` §1.3). The checks run in the client's order.
     pub fn quest_accept_check(&self, quest: u32, mask: u32) -> u32 {
         let Some((level, faction, race, class)) = self.player_traits() else { return 1 };
         let Some(row) = self.quest_data.quests.get(&quest).copied() else { return 1 };
@@ -488,20 +495,56 @@ impl Units {
         if mask & 0x8 != 0 && gates.class != 0 && class != gates.class {
             return 5;
         }
+        // Bit 8 (FUN_140552d80): the episode.
+        if mask & 0x100 != 0 && !self.episode_allows(quest) {
+            return 10;
+        }
         // Bits 1 and 6 (FUN_140552a70): the level and the quests to have done first, all of them or any with
-        // `preq_flags` 0x1. With 0x2 either of the two checks is enough. Only a completed quest is done: one in the
-        // active list fails even with its objectives met (`0x140552bca`..`0x140552c2e`).
+        // `preq_flags` 0x1. With 0x2 either of the two is enough, and they are checked only with both bits. Only a
+        // completed quest is done: one in the active list fails even with its objectives met
+        // (`0x140552bca`..`0x140552c2e`).
         let mut needed = gates.quests.into_iter().filter(|&q| q != 0).peekable();
         let done = |q: u32| self.quest_state(q) == 3;
         let quests_ok =
             needed.peek().is_none() || if gates.flags & 0x1 != 0 { needed.any(done) } else { needed.all(done) };
         let level_ok = level >= row.min_level;
-        let either = gates.flags & 0x2 != 0 && (level_ok || quests_ok);
-        if mask & 0x2 != 0 && !level_ok && !either {
+        if gates.flags & 0x2 != 0 {
+            if mask & 0x42 == 0x42 && !level_ok && !quests_ok {
+                return 3;
+            }
+        } else if mask & 0x2 != 0 && !level_ok {
             return 3;
-        }
-        if mask & 0x40 != 0 && !quests_ok && !either {
+        } else if mask & 0x40 != 0 && !quests_ok {
             return 8;
+        }
+        // Bit 7 (FUN_140552c80): a quest is held while it is in the log or completed.
+        if mask & 0x80 != 0 {
+            let mut named = gates.exclusions.into_iter().filter(|&q| q != 0).peekable();
+            let held = |q: u32| matches!(self.quest_state(q), 1..=3);
+            let excluded = named.peek().is_some()
+                && if gates.flags & PREQ_ALL_EXCLUSIONS != 0 { named.all(held) } else { named.any(held) };
+            if excluded {
+                return 9;
+            }
+        }
+        // Bit 4 (FUN_140552eb0): reputation levels, which need the player's faction object. The client fails every
+        // quest for a player without one, which it never has in the world; here only a gated quest does, so that a
+        // store without the faction tables still offers the rest.
+        if mask & 0x10 != 0 {
+            let own = self.player_faction_object();
+            let met = gates.reputations.iter().filter(|r| r.faction != 0).all(|r| {
+                own.is_some_and(|own| {
+                    let level = self.player_level_toward(own, r.faction);
+                    if r.at_most { level <= r.level } else { level >= r.level }
+                })
+            });
+            if !met {
+                return 6;
+            }
+        }
+        // Bit 5: the item.
+        if mask & 0x20 != 0 && gates.item != 0 && self.item_count(ITEMS_HELD, gates.item) == 0 {
+            return 7;
         }
         // Bit 10: `Prerequisite.tbl`. PROVISIONAL: a condition the checker here cannot evaluate passes.
         if mask & 0x400 != 0 && gates.prerequisite != 0 {
@@ -526,6 +569,13 @@ impl Units {
             if count as u32 >= cap {
                 return 15;
             }
+        }
+        // Bit 14 (FUN_140552e30) and bit 15 (FUN_14048a2b0): the periodic and contract pools.
+        if mask & 0x4000 != 0 && row.repeat_period != 0 && !self.periodic_available(quest) {
+            return 16;
+        }
+        if mask & 0x8000 != 0 && row.flags & QUEST_CONTRACT != 0 && !self.contract_allowed(quest) {
+            return 17;
         }
         0
     }

@@ -25,6 +25,18 @@ client_functions:
   - FUN_14043d7e0
   - FUN_14043d870
   - FUN_140489aa0
+  - FUN_140488fa0
+  - FUN_1405a7c90
+  - FUN_1404895e0
+  - FUN_14048a580
+  - FUN_14048a9e0
+  - FUN_14048ae40
+  - FUN_1401ae3c0
+  - FUN_14048a170
+  - FUN_1404887a0
+  - FUN_14048a460
+  - FUN_140787760
+  - FUN_140488520
   - FUN_14048a1f0
   - FUN_14048a2b0
   - FUN_1404dd4c0
@@ -156,7 +168,9 @@ tables:
   - QuestDirectionRegion.tbl
   - QuestDirectionFaction.tbl
   - QuestGroup.tbl
-  - DailyQuestGroup.tbl
+  - PeriodicQuestGroup.tbl
+  - PeriodicQuestSet.tbl
+  - PeriodicQuestSetCategory.tbl
   - Episode.tbl
   - EpisodeQuest.tbl
   - CommunicatorMessages.tbl
@@ -256,8 +270,8 @@ Additional `Game.Quest` constants (`FUN_1406625d0`) `[code]`:
 
 **Periodic Repeat Quests on Login (`0x035F`) & Reset (`0x0362`) `[code][table]`:**
 - `Quest2.questRepeatPeriodEnum` (`quest2 + 0x1b4`): `0` = not periodic (3,980 rows), `1` = Daily (1,185 rows), `2` = Weekly/Bi-Daily (12 rows), `3` = Weekly (3 rows), `4` = Monthly/Event (14 rows) `[table]`.
-- In `FUN_1405fb350` (`0x035F QuestInit`), each `QuestInitCompleted` record has `{ quest_id: u15, counts_for_period: bool }`. If `questRepeatPeriodEnum == 0 || counts_for_period != 0`, the client calls `FUN_1405fbdc0(..., 3)`, inserting into the completed set **and** registering completion against `DailyQuestGroup.tbl` (`FUN_14048a1f0`). If `questRepeatPeriodEnum != 0 && counts_for_period == 0`, the client inserts `quest_id` directly into `+0x60` (`FUN_1405a96f0`) **without** calling `FUN_14048a1f0`, so historical completion is preserved while allowing re-acceptance in the current period `[code]`.
-- On periodic reset (**S2C [0x0362-QuestPeriodicReset.md](../protocol/0x0362-QuestPeriodicReset.md)**, `FUN_140611e30` -> `FUN_140489aa0`), completed quests matching the reset `periods` bits are erased from `+0x60` (`FUN_1405fd0b0`) and their episode/communicator/overhead states refresh `[code]`.
+- In `FUN_1405fb350` (`0x035F QuestInit`), each `QuestInitCompleted` record has `{ quest_id: u15, counts_for_period: bool }`. If `questRepeatPeriodEnum == 0 || counts_for_period != 0`, the client calls `FUN_1405fbdc0(..., 3)`, inserting into the completed set **and** registering completion against its periodic group (`FUN_14048a1f0`, §1.3.4). If `questRepeatPeriodEnum != 0 && counts_for_period == 0`, the client inserts `quest_id` directly into `+0x60` (`FUN_1405a96f0`) **without** calling `FUN_14048a1f0`, so historical completion is preserved while allowing re-acceptance in the current period `[code]`.
+- On periodic reset (**S2C [0x0362-QuestPeriodicReset.md](../protocol/0x0362-QuestPeriodicReset.md)**, `FUN_140611e30` -> `FUN_140489aa0`), the periodic pools are rolled anew (§1.3.4); the completed set (`+0x60`) keeps its entries `[code]`.
 
 ### 1.3 Active Quest Cap & Client Prerequisite Evaluator (`FUN_140552550`) `[code][table]`
 
@@ -274,17 +288,89 @@ Additional `Game.Quest` constants (`FUN_1406625d0`) `[code]`:
 | `bit 12` (`0x1000`) | `14` (`0x0e`) | `FUN_1405529c0`: Player faction check via `Quest2 + 0x34` (`0` requires Exile `167` / `0xa7`; `1` requires Dominion `166` / `0xa6`; `2` = Both) `[code][table]`. |
 | `bit 2` (`0x0004`) | `4` | `Quest2.preq_race != 0` (`+0x2c`) and `player.raceId != preq_race` `[code]`. |
 | `bit 3` (`0x0008`) | `5` | `Quest2.preq_class != 0` (`+0xa8`) and `player.classId != preq_class` `[code]`. |
-| `bit 8` (`0x0100`) | `10` (`0x0a`) | `FUN_140552d80`: Quest belongs to `Episode.tbl` (`CQuest + 0x68 != 0`) and no parent episode unlocks this quest yet `[code]`. |
-| `bit 1` (`0x0002`) | `3` | `player.baseLevel < Quest2.preq_level` (`+0x18`). *(Note: if `(Quest2.preq_flags & 0x02) != 0` (`+0x1c`), level and the `preq_quest` columns form an **OR** condition: failing `preq_level` only returns `3` if the `preq_quest` columns also fails!)* `[code]`. |
+| `bit 8` (`0x0100`) | `10` (`0x0a`) | `FUN_140552d80`: the quest's lowest-ID episode does not let it be taken (§1.3.3) `[code]`. |
+| `bit 1` (`0x0002`) | `3` | `player.baseLevel < Quest2.preq_level` (`+0x18`). With `preq_flags & 0x02` see below `[code]`. |
 | `bit 6` (`0x0040`) | `8` | `FUN_140552a70`: `Quest2.preq_quest0`, `preq_quest01`, `preq_quest02` (`+0x20..0x28`) not satisfied. Requires `Completed (3)`: a quest in the active list fails, with its objectives met too (`0x140552bca..0x140552c2e` works out `Achieved (2)` for it and compares that with 3), so a quest that follows another is not offered until that one is handed in (6296 and 8804 in the real-client capture of 2026-12-25). If `(Quest2.preq_flags & 0x01) == 0` -> **AND** (all non-zero required); if `& 0x01 != 0` -> **OR** (any non-zero suffices) `[code]`. |
-| `bit 7` (`0x0080`) | `9` | `FUN_140552c80`: `Quest2.questIdExclusionPreq0..2` (`+0xd4..0xdc`) exclusion check (`preq_flags & 0x20` selects AND vs OR exclusion) `[code]`. |
-| `bit 4` (`0x0010`) | `6` | `FUN_140552eb0`: Reputation thresholds `Quest2 + 0xb0..0xd0` (3 faction slots, `<` or `>` comparison) `[code]`. |
+| `bit 7` (`0x0080`) | `9` | `FUN_140552c80`: the exclusions `questIdExclusionPreq0..2` (`+0xd4..0xdc`, §1.3.2) `[code]`. |
+| `bit 4` (`0x0010`) | `6` | `FUN_140552eb0`: the reputation levels (§1.3.1) `[code]`. |
 | `bit 5` (`0x0020`) | `7` | `Quest2.preq_item != 0` (`+0x30`) and the player has none of that item worn or carried (`FUN_1403ac840` with mask `0x303`, [tradeskills.md](tradeskills.md)) `[code][table]`. |
 | `bit 10` (`0x0400`) | `12` (`0x0c`) | `Quest2.prerequisiteId != 0` (`+0x124`) and `Prerequisite.tbl` evaluator returns `0` `[code]`. |
 | `bit 11` (`0x0800`) | `13` (`0x0d`) | `Quest2.subMissionPathType < 4` (`+0x12c`: `0` Soldier, `1` Settler, `2` Scientist, `3` Explorer; `4`/`5` = Any) and player's active Path does not match `[code][table]`. |
 | `bit 13` (`0x2000`) | `15` (`0x0f`) | Non-contract quest (`!(flags & 0x80000)`) and active non-contract count >= `GameFormula 655` (`40`) `[code][table]`. |
-| `bit 14` (`0x4000`) | `16` (`0x10`) | `FUN_140552e30`: Periodic quest (`questRepeatPeriodEnum != 0`) not currently offered/remaining in `DailyQuestGroup` pool `[code]`. |
-| `bit 15` (`0x8000`) | `17` (`0x11`) | Contract quest (`flags & 0x80000`) and contract pool limit reached (`FUN_14048a2b0 == 0`) `[code]`. |
+| `bit 14` (`0x4000`) | `16` (`0x10`) | `FUN_140552e30`: a periodic quest (`questRepeatPeriodEnum != 0`) its periodic group does not offer (§1.3.4) `[code]`. |
+| `bit 15` (`0x8000`) | `17` (`0x11`) | A contract (`flags & 0x80000`) `FUN_14048a2b0` refuses (§1.3.5) `[code]`. |
+
+**Order** `[code]`: the checks run in the order of the codes' table except as follows: 9, 0, 12, 2, 3, 8, then the level and
+quests (bits 1 and 6), 7, 4, 5, 10, 11, 13, 14, 15. The first failure is returned.
+
+**Level and quests** `[code]`: without `preq_flags & 0x02`, bit 1 returns 3 for too low a level and bit 6 returns 8 for
+quests not done, each on its own. With `preq_flags & 0x02` the two are an OR, evaluated only when the mask has **both**
+bit 1 and bit 6: it returns 3 when the level is too low and `FUN_140552a70` fails too, never 8. A mask that lacks either
+bit skips both.
+
+#### 1.3.1 Reputation (bit 4, `FUN_140552eb0`)
+
+The player's base faction object is `unit + 0x110`; without one the check fails. For each slot `i` in 0..2 whose
+`factionIdPreq0..02` (`+0xb0 + 4i`) is not 0, the player's reputation **level** toward that faction (faction object
+vtable `+0x28`, `FUN_140787760`, 0..10; not the standing) is compared, unsigned, with `factionLevelPreq0..02`
+(`+0xbc + 4i`). `factionLevelCompPreq0..02` (`+0xc8 + 4i`) picks the direction: 0 needs `level >= threshold`, anything
+else `level <= threshold`. Every slot must pass.
+
+#### 1.3.2 Exclusions (bit 7, `FUN_140552c80`)
+
+A quest named in `questIdExclusionPreq0..2` is **held** when its state (`FUN_1405fbc40`) is not 0 and it is not in the
+inactive tree: Accepted, Achieved or Completed (Botched, Mentioned, Abandoned and Ignored do not count). Without
+`preq_flags & 0x20`, any held quest fails the check. With it, the check fails only when there is at least one non-zero ID
+and every non-zero one is held.
+
+#### 1.3.3 Episode unlock (bit 8, `FUN_140552d80`)
+
+`CQuest + 0x60` is an ordered map of episode ID to the quest's `EpisodeQuest` row (`FUN_140723ce0`; a quest no row links
+gets episode 1 from `FUN_1407241f0`). Only the **lowest-ID** episode is asked (the loop returns after the first), with
+episode vtable `+0xb8` (`0x140788aa0`); an empty map passes. A task-only episode (`Episode.flags & 0x10`) passes. Else the
+episode's quest list is walked (`orderIdx` order): the check passes at the first link that is not optional
+(`EpisodeQuest.flags & 0x1`; a link without a row is required) and is either the asked quest or not Completed. It
+fails only when every required quest of the episode is Completed and the asked quest is not one of them.
+
+#### 1.3.4 The periodic quest pools (bit 14, `FUN_140552e30`)
+
+A quest with `questRepeatPeriodEnum != 0` passes only if it was rolled into a periodic group for the current period (the
+manager `DAT_140c65930`, map `+0x108`), the group has room, and the quest is still available in it. A group keeps the
+rolled quests in three sets: available (`+0x08`), accepted (`+0x28`) and completed (`+0x48`). Room is
+`accepted + completed < maxPeriodicQuestsAllowed`.
+
+**Tables** (`FUN_140488fa0`): `PeriodicQuestGroup.tbl` (`periodicQuestSetId`, `periodicQuestsOffered`,
+`maxPeriodicQuestsAllowed`, `weight`, `contractTypeEnum`, `contractQualityEnum`), `PeriodicQuestSet.tbl`
+(`periodicQuestSetCategoryId`, `periodicGroupsOffered`, `weight`) and `PeriodicQuestSetCategory.tbl`
+(`periodicSetsOffered`). A group whose set or category is missing is not offered. The quests of a group are the `Quest2`
+rows with `periodicQuestGroupId` (`+0x1ac`) equal to it, a repeat period and a non-zero `periodicQuestWeight` (`+0x1b0`),
+in table order (`FUN_1405a7c90`). Sets enter their category in the order `PeriodicQuestGroup.tbl` first names them.
+
+**Roll** (`FUN_1404895e0`, on 0x035F and 0x0362): each category offers `periodicSetsOffered` of its sets, each offered set
+`periodicGroupsOffered` of its groups, each offered group `periodicQuestsOffered` of its quests (`FUN_14048a580`,
+`FUN_14048a9e0`, `FUN_14048ae40`, the same code). A container offering at least as many as it has takes all. Otherwise it
+draws without replacement, weighted: entries keyed by cumulative weight in insertion order (zero weights are never
+drawn); for `k` = the number still to draw, counting down, `r = trunc(u * total)` (0 when `total < 2`) with `u` the first
+output of MT19937 (`FUN_1401ae3c0`, vtable `+0x30`: `uint32 / 2^32`) seeded with the low 32 bits of
+`container ID + k + stamp`; the first entry whose cumulative weight is at least `r + 1` is taken and removed. The stamp is
+the 64-bit `periodic_reset_time` of 0x035F / 0x0362 (`DAT_140c65938`).
+
+**Sets** (`FUN_140489aa0`): at each roll, an accepted or achieved rolled quest goes to accepted. A quest that was in a
+group's completed set before the roll and is rolled again stays completed unless `periods` has the bit of its
+`questRepeatPeriodEnum` (1, 2, 3, 4: bits 0x1, 0x2, 0x4, 0x8); 0x035F passes `periods = 1`. Afterwards the state changes
+(`FUN_1405fbdc0`) move a quest: Accepted / Achieved to accepted, Completed to completed (`FUN_14048a1f0`, and for
+`contractQualityEnum` 1 straight back to available, `FUN_1404887a0`), every other state back to available
+(`FUN_14048a170`). The completed quest set (`mgr + 0x60`) is not touched by a reset. 0x0362 is ignored when its stamp
+equals the stored one; otherwise it re-rolls and fires `QuestPeriodicReset` with a boolean for each of the four bits.
+
+#### 1.3.5 Contract limits (bit 15, `FUN_14048a2b0`)
+
+Looked up by the quest's periodic group: it needs `contractTypeEnum` and `contractQualityEnum` non-zero and the room and
+availability of §1.3.4. Quality 4: passes when the group has nothing accepted. Quality 1: only the quest 0x0252
+ContractGoodQualityChanged named for its type (`mgr + 0x120 + 4*type`) goes on. Then `count` is the number of **active**
+quests with `flags & 0x80000` whose periodic group has this contract type, `limit` is the integer reward property 37
+(`FUN_1403abfe0`, 0 when absent). When `count >= limit` and `type < 3`, the accepted count of the type's quality 4 group
+(table `mgr + 0x88`, type by quality) is subtracted. It passes when `count < limit`.
 
 Callers mask out specific bits when appropriate: e.g. `Quest:GetContactInfo` (`FUN_140663eb0`) passes `0xffffdfff` (skips `bit 13` quest-log-full check), overhead low-level quest icons (`FUN_1405a8e40`) pass `0xfffffffd` (skips `bit 1` `preq_level`), and communicator quest-offer validation (`FUN_14043d650`) passes `0xfffffdff` (skips `bit 9`) `[code]`.
 
@@ -319,7 +405,7 @@ The candidates are sorted (`FUN_140766060`, comparing by `0x140764400` and `0x14
 
 For a level 3 Exile at (4100, -666, -5166) in Northern Wilds that gives episode 314's hub 22, "Crash
 Site", which the unmodified client shows there. Openstar (`content_finder.rs`) takes the first in this order without
-sorting, and its accept check leaves out bit 4 (reputation, §1.2).
+sorting.
 
 ### 1.5 Quest Wire Message Summary `[code]`
 
