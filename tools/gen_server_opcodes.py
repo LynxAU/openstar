@@ -159,6 +159,7 @@ DONE = {
     0x0151,  # RespecAmps
     0x015F,  # ScanBotAction
     0x0099,  # CastTableSpell (PlayerPathLib.PathAction, digging for a scavenger clue)
+    0x009D,  # CastSpell (PlayerPathLib.PathAction, a Soldier's mission spell)
     0x00F3,  # PlacePathBeacon (PlayerPathLib.PathAction at a node)
     0x00F9,  # ExplorerPowerMapProgress (PlayerPathLib.PathAction at a power map's start)
     0x066A,  # AttemptScientistExperiment (PathMission:AttemptScientistExperimentation, solved)

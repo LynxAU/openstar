@@ -493,6 +493,7 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::PathNodeActivate(m) => net.send(&m),
         ClientRequest::PowerMapStart(m) => net.send(&m),
         ClientRequest::CastTableSpell(m) => net.send(&m),
+        ClientRequest::CastSpell(m) => net.send(&m),
         ClientRequest::ExperimentationSolved(m) => net.send(&m),
         ClientRequest::SettlerBuildTier(m) => net.send(&m),
         ClientRequest::SoldierBuild(m) => net.send(&m),

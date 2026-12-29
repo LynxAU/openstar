@@ -170,7 +170,7 @@ All five client-consumed `owner_type` values (`0..4` in the 3-bit wire field) ar
      2. **Self (`castMethod == 0`) or ground-reticle (`castMethod == 4`) spells on tracked quests or events/challenges:** prefers entries where `owner_type` is `3` or `4`, or `owner_type` is `1` or `2` and the owning quest is **tracked** (`(active_quest + 0x6c) & 2 != 0` via `FUN_14054f480`).
      3. **Fallback:** untrackable/untracked self or ground-reticle entries matching `mask`.
 3. **Pressing `PathAction` (input action `0x23`):**
-   - `FUN_14056f9f0` calls **`FUN_14039b930(world, 0x01)`** (`mask = 0b00001`, `owner_type == 0` `PathMission` only); if none is castable, falls back to Explorer/Scientist path actions.
+   - `FUN_14056f9f0` calls **`FUN_14039b930(world, 0x01)`** (`mask = 0b00001`, `owner_type == 0` `PathMission` only) for a Soldier alone; the other paths have actions of their own ([paths.md](../rules/paths.md) §1.3).
 4. **Checks & ground-reticle handling inside `FUN_14039b340` (`0x009D` sender):**
    - **Shortcut-tree membership gate:** `FUN_14039b340` scans `world + 0x1480` for `node->spell4_id == spell4_id`; if the spell is not currently registered by `0x0176`, it aborts locally with error `1` (`UnableToCreateSpell`) without sending `0x009D`.
    - **Debounce:** enforces a `200` ms per-`Spell4Base` cast debounce (`FUN_1403a1630` / `FUN_1403a1690`).

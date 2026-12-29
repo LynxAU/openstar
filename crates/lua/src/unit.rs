@@ -1036,6 +1036,7 @@ pub enum ClientRequest {
     PathNodeActivate(openstar_wire::PathNodeActivate),
     PowerMapStart(openstar_wire::PowerMapStartRequest),
     CastTableSpell(openstar_wire::CastTableSpell),
+    CastSpell(openstar_wire::CastSpell),
     /// 0x066A, a Scientist's experiment solved ([`crate::path_scientist`]).
     ExperimentationSolved(openstar_wire::ExperimentationSolved),
     /// 0x0670, from `SettlerImprovement:BuildTier` (`FUN_140682320`).

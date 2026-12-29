@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use openstar_lua::activation::{ActivationTables, CreatureActivation};
-use openstar_lua::openstar_rules::{FormulaRow, Formulas};
+use openstar_lua::openstar_rules::{FormulaRow, Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::*;
 use openstar_lua::path::PathRewardRow;
 use openstar_lua::path_episode::{ExplorerNodeRow, PathData, PathEpisodeRow, PathMissionRow, WorldLocation};
@@ -15,12 +15,15 @@ use openstar_lua::path_scientist::{ExperimentRow, PatternRow};
 use openstar_lua::settler_hub::SettlerHubRow;
 use openstar_lua::ui_event::EventArg;
 use openstar_lua::zone::ZoneRow;
-use openstar_lua::{ClientRequest, GameInfo, GameLib, LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, UnitState, Units};
+use openstar_lua::{CastResultRow, ClientRequest, GameInfo, GameLib, LuaRuntime, PathEpisodeLib, PathMissionLib, PlayerPathLib, UnitState, Units};
 
 const PLAYER: u32 = 1;
 const UNIT: u32 = 2;
 const WORLD: u32 = 7;
 const CREATURE: u32 = 10;
+/// Spells on oneself and, by a `castMethod` that names none, on no unit.
+const PLAIN: u32 = 500;
+const AIMED: u32 = 501;
 
 struct Game {
     rt: LuaRuntime,
@@ -57,6 +60,11 @@ impl Game {
             .with_path_data(data)
             .with_activation_tables(tables)
             .with_world_zones(zones)
+            .with_cast_results(HashMap::from([(14, CastResultRow { text: "No".into(), ..Default::default() })]))
+            .with_spells(SpellCasts::from_spells([
+                (PLAIN, SpellCast { base_id: 50, ..Default::default() }),
+                (AIMED, SpellCast { base_id: 51, cast_method: 3, ..Default::default() }),
+            ]))
             .with_path_rewards(rewards);
         units.insert(PLAYER, UnitState { kind: 20, path: path.into(), ..Default::default() });
         units.insert(UNIT, UnitState { creature_id: CREATURE, ..Default::default() });
@@ -231,6 +239,34 @@ fn the_path_action_searches_for_the_nearest_dig() {
     g.units.set_player_position([0.0, 0.0, 5.0]);
     g.units.path_action(0);
     assert_eq!(search(), (2, 4));
+}
+
+#[test]
+fn a_soldier_casts_what_the_missions_offer() {
+    let g = Game::new(0, &[(61, 4, 0)], PathData::default());
+    let act = || {
+        g.units.path_action(0);
+        let failed = g.units.drain_ui_events().into_iter().filter(|e| e.name == "SpellCastFailed").count();
+        let casts = g.units.drain_requests().into_iter().map(|r| match r {
+            ClientRequest::CastSpell(m) => (m.spell_id, m.target_unit_id),
+            other => panic!("{other:?}"),
+        });
+        (casts.collect::<Vec<_>>(), failed)
+    };
+    let offer = |spell4_id, owner_type, add| {
+        g.units.apply(&AnyMessage::ContextSpellShortcut(ContextSpellShortcut { spell4_id, owner_type, owner_id: 61, add }));
+        g.settle();
+    };
+    assert_eq!(act(), (vec![], 1), "nothing is offered");
+    // A quest's alone is not the path's, and nothing is said of it.
+    offer(PLAIN, 1, true);
+    assert_eq!(act(), (vec![], 0));
+    offer(PLAIN, 1, false);
+    offer(PLAIN, 0, true);
+    assert_eq!(act(), (vec![(PLAIN, PLAYER)], 0));
+    // One with a target goes first.
+    offer(AIMED, 0, true);
+    assert_eq!(act(), (vec![(AIMED, 0)], 0));
 }
 
 #[test]

@@ -637,6 +637,65 @@ impl Units {
         }
     }
 
+    /// The Soldier's path action (`FUN_14039b930(world, 1)`): casts the first it can of the spells the path missions offer
+    /// (0x0176 of owner type 0), those whose `castMethod` is neither 0 nor 4 first, each lot in the order of the shortcuts.
+    /// With nothing cast `SpellCastFailed` tells why: when there is one shortcut in all, of whatever owner, the reason it
+    /// was refused for (nothing if it is not a mission's), else `SpellGlobalCooldown` without a spell, also when none is
+    /// offered.
+    pub(crate) fn cast_mission_spells(&self) {
+        /// `SpellGlobalCooldown`, which `FUN_14039b930` tells of whenever there is not just one shortcut.
+        const GLOBAL_COOLDOWN: u16 = 0xe;
+        const PATH_MISSION: u8 = 0;
+        if self.player().is_none() {
+            return;
+        }
+        let shortcuts = self.context_spells();
+        let offered = shortcuts.iter().filter(|s| s.owner_type == PATH_MISSION && self.spells.get(s.spell).is_some());
+        let (aimed, plain): (Vec<u32>, Vec<u32>) =
+            offered.map(|s| s.spell).partition(|&s| self.spell(s).cast_method & !4 != 0);
+        let mut refused = None;
+        for spell4_id in aimed.into_iter().chain(plain) {
+            match self.cast_context_spell(spell4_id) {
+                Ok(()) => return,
+                Err(reason) => refused = Some((spell4_id, reason)),
+            }
+        }
+        match (shortcuts.len(), refused) {
+            (1, None) => {}
+            (1, Some((spell4_id, reason))) => self.cast_refused(spell4_id, reason),
+            _ => self.cast_failed(0, GLOBAL_COOLDOWN),
+        }
+    }
+
+    /// `FUN_14039b340`: 0x009D for the spell of a context shortcut (0x0176), or why it is refused here. The player gets off
+    /// what they ride first if the spell asks for that. The debounce, the walk into range and the ground reticle of a
+    /// `castMethod` 4 are not built: such a spell is cast where the player stands (**PROVISIONAL**).
+    pub(crate) fn cast_context_spell(&self, spell4_id: u32) -> Result<(), u16> {
+        /// `UnableToCreateSpell`.
+        const NOT_OFFERED: u16 = 1;
+        if !self.context_spells().iter().any(|s| s.spell == spell4_id) {
+            return Err(NOT_OFFERED);
+        }
+        if self.disembark_for(spell4_id, crate::vehicle::Held::Spell(spell4_id)) {
+            return Ok(());
+        }
+        let check = self.cast_check(spell4_id, self.action_bar.borrow().settings.queue_max_ms);
+        if let Some(&reason) = check.failures.first() {
+            return Err(reason);
+        }
+        let target_unit_id = self.cast_target(spell4_id);
+        let [x, y, z] = self.unit_position(target_unit_id).unwrap_or_else(|| self.player_position.get());
+        let client_cast_id = self.next_client_cast();
+        self.begin_own_cast(client_cast_id, spell4_id, target_unit_id);
+        let position = openstar_wire::Vector3 { x, y, z };
+        let request = openstar_wire::CastSpell { client_cast_id, spell_id: spell4_id, target_unit_id, position };
+        self.push_request(ClientRequest::CastSpell(request));
+        if !check.queued {
+            self.start_global_cooldown(self.spell(spell4_id).starts_global_cooldown_when_sent());
+        }
+        Ok(())
+    }
+
     /// `FUN_1403a1630`: whether a press (or a `release`) of the ability with `base_id` goes through now.
     fn debounce(&self, base_id: u32, release: bool, now: u64) -> bool {
         let ms = self.formulas().int(DEBOUNCE_FORMULA, 0, DEBOUNCE_DEFAULT_MS);

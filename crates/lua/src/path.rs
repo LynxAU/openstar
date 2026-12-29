@@ -89,6 +89,7 @@ const PATH_SWAP_FORMULA: u32 = 0x93e;
 const SERVICE_TOKENS: i32 = 9;
 
 /// The paths (`mgr + 0x08`).
+const SOLDIER: u32 = 0;
 const SETTLER: u32 = 1;
 const SCIENTIST: u32 = 2;
 const EXPLORER: u32 = 3;
@@ -385,8 +386,8 @@ impl Units {
     /// The Scientist's action (`FUN_140571200`) sends 0x015F with the scanbot out, else 0x0180 with
     /// `from_action` 1. As in the client, a Scientist with no scanbot out sends 0x0180 twice: once from the toggle
     /// (`from_action` 0) and once from the action (`from_action` 1), since the scanbot only arrives later with
-    /// 0x0669. The Explorer's (`FUN_14056fbe0`) and the Settler's (`FUN_1405700f0`) are in [`crate::path_explorer`]. The
-    /// Soldier's (`FUN_14039b930(world, 1)`) is not traced and does nothing here (**PROVISIONAL**). The UI sound 0x6e the client then plays
+    /// 0x0669. The Explorer's (`FUN_14056fbe0`) and the Settler's (`FUN_1405700f0`) are in [`crate::path_explorer`], and the
+    /// Soldier casts what the missions offer ([`Units::cast_mission_spells`]). The UI sound 0x6e the client then plays
     /// (`FUN_1400518a0`) is not queued: there is no sound system to take it.
     pub fn path_action(&self, profile: u32) {
         let Some(p) = self.paths() else { return };
@@ -400,6 +401,7 @@ impl Units {
             return;
         }
         match p.active {
+            SOLDIER => self.cast_mission_spells(),
             SETTLER => drop(self.place_node(true)),
             EXPLORER => self.explorer_action(),
             _ => {}
