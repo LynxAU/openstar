@@ -1060,7 +1060,10 @@ fn draw_grid(w: &Window, g: &GridData, res: &mut UiResources, opacity: f32, t: f
                 let style = TextStyle { font: font.clone(), color: g.text_color(r, c) };
                 let image_color = cell.image_color.unwrap_or(Color::WHITE);
                 let (text, image) = (&cell.text, &cell.image);
-                grid_content(res, inner, image, image_color, text, &style, col.flags, g, opacity, t, &rows_clip, out);
+                let left = grid_content(res, inner, image, image_color, text, &style, col.flags, g, opacity, t, &rows_clip, out);
+                if !cell.doc.is_empty() {
+                    cell_doc(res, left, &cell.doc, &w.font, style.color, opacity, &rows_clip, out);
+                }
             }
         }
         top += h;
@@ -1085,7 +1088,7 @@ fn grid_content(
     t: f32,
     clip: &Rect,
     out: &mut DrawList,
-) {
+) -> Rect {
     let mut text_rect = rect;
     let fitted = (!image.is_empty())
         .then(|| sprite_size(res, image))
@@ -1101,6 +1104,35 @@ fn grid_content(
         if !clip.is_empty() {
             draw_text(res, &[(text, style)], text_rect, flags, opacity, &clip, out);
         }
+    }
+    text_rect
+}
+
+/// A grid cell's AML in the rect its text would have, cut at the cell's sides like the text. It is centred up and
+/// down whether or not the column has `DT_VCENTER`: the real client's guild news (a column with it) and roster (without)
+/// both are (looked at on 2026-12-29). **PROVISIONAL**: the client's drawing of it was not read.
+#[allow(clippy::too_many_arguments)]
+fn cell_doc(
+    res: &mut UiResources,
+    rect: Rect,
+    doc: &[crate::aml::Paragraph],
+    font: &str,
+    color: Color,
+    opacity: f32,
+    clip: &Rect,
+    out: &mut DrawList,
+) {
+    let clip = Rect::new(clip.left.max(rect.left), clip.top, clip.right.min(rect.right), clip.bottom);
+    if clip.is_empty() {
+        return;
+    }
+    let rect = whole(rect);
+    let layouts = layout_aml(res, doc, font, color, rect.width());
+    let height: f32 = layouts.iter().map(|(l, _)| l.height).sum();
+    let mut top = rect.top + ((rect.height() - height) / 2.0).floor();
+    for (layout, align) in &layouts {
+        emit_layout(layout, rect, top, *align, opacity, &clip, out);
+        top += layout.height;
     }
 }
 

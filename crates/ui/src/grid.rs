@@ -55,6 +55,8 @@ impl GridColumn {
 #[derive(Debug, Clone, Default)]
 pub struct GridCell {
     pub text: String,
+    /// `SetCellDoc`: AML drawn in the text's place.
+    pub doc: Vec<crate::aml::Paragraph>,
     pub sort_text: String,
     pub image: String,
     /// `SetCellImageColor`; white when unset.

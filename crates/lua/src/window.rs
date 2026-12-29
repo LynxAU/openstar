@@ -3462,7 +3462,20 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         grid_cell(lua, this.0, row, col, |c| c.text.clone())
     });
     m.add_method("SetCellText", |lua, this, (row, col, text): (usize, usize, Option<String>)| {
-        grid_cell(lua, this.0, row, col, |c| c.text = text.unwrap_or_default()).map(|_| ())
+        grid_cell(lua, this.0, row, col, |c| {
+            c.text = text.unwrap_or_default();
+            c.doc.clear();
+        })
+        .map(|_| ())
+    });
+    // AML in the cell, in place of its text (the guild's news and roster, the circles' members, the achievements'
+    // checklists). **PROVISIONAL**: that each of the two takes the other's place was not read.
+    m.add_method("SetCellDoc", |lua, this, (row, col, text): (usize, usize, Option<String>)| {
+        grid_cell(lua, this.0, row, col, |c| {
+            c.doc = aml::parse(&text.unwrap_or_default());
+            c.text.clear();
+        })
+        .map(|_| ())
     });
     m.add_method("SetCellSortText", |lua, this, (row, col, text): (usize, usize, Option<String>)| {
         grid_cell(lua, this.0, row, col, |c| c.sort_text = text.unwrap_or_default()).map(|_| ())
@@ -3502,7 +3515,6 @@ fn add_grid_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         "EnsureCellVisible",
         "SelectCellByData",
         "SetCellIconOverlays",
-        "SetCellDoc",
 
         "SetCellBGBase",
         "SetHeaderBGBase",

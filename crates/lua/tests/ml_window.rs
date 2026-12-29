@@ -24,6 +24,29 @@ const FORMS: &str = r#"<Forms>
   <Form Class="MLWindow" Name="Text" TextColor="ff31fcf6" RAnchorOffset="300" BAnchorOffset="40"/>
 </Forms>"#;
 
+/// A grid cell takes AML in place of its text, as the guild's news and the circles' members do.
+#[test]
+fn a_grid_cell_takes_a_document() {
+    let mut rt = LuaRuntime::new().unwrap();
+    let tree = Rc::new(RefCell::new(WindowTree::new(&["DefaultStratum"])));
+    let form = r#"<Forms><Form Class="Grid" Name="G" RAnchorOffset="100" BAnchorOffset="100" RowHeight="20" MultiColumn="1">
+        <Column Name="A" Width="50"/><Column Name="B" Width="50"/></Form></Forms>"#;
+    let files = Files(HashMap::from([("UI/Test/Test.xml".to_owned(), form.to_owned())]));
+    rt.attach_ui(Rc::clone(&tree), Rc::new(RefCell::new(UiResources::empty())), Rc::new(files));
+    let cell = || {
+        let tree = tree.borrow();
+        let cell = tree.get(tree.roots()[0]).unwrap().grid.as_ref().unwrap().rows[0].cells[1].clone();
+        let runs = cell.doc.iter().flat_map(|p| &p.runs);
+        (cell.text.clone(), runs.map(|r| (r.text.clone(), r.color.clone())).collect::<Vec<_>>())
+    };
+    let lua = |code: &str| rt.exec("Test", "t.lua", code.as_bytes()).unwrap();
+    lua(r#"G = Apollo.LoadForm(XmlDoc.CreateFromFile("UI/Test/Test.xml"), "G", nil, {}) G:AddRow("") G:SetCellText(1, 2, "old")"#);
+    lua(r#"G:SetCellDoc(1, 2, '<T TextColor="ff237083">Agent Pheris</T>')"#);
+    assert_eq!(cell(), (String::new(), vec![("Agent Pheris".to_owned(), Some("ff237083".to_owned()))]));
+    lua(r#"G:SetCellText(1, 2, "new")"#);
+    assert_eq!(cell(), ("new".to_owned(), vec![]));
+}
+
 #[test]
 fn only_set_aml_makes_the_text_a_document() {
     let mut rt = LuaRuntime::new().unwrap();
