@@ -796,17 +796,17 @@ pub(crate) fn add_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         o.zone = object_zone(&u, loaded.as_deref(), args.get(6));
         add_object(lua, this.0, o).map(Some)
     });
-    // 0x140532880: the same with a `WorldLocation2` id, in the zone the location lies in: one of another world is not on
-    // this one's maps (checked against the real client on 2026-12-29). **PROVISIONAL**: not read.
+    // FUN_140532880: the same with a `WorldLocation2` id, in the zone the search finds at the location in its own world and
+    // `WorldZone`, the loaded zone being the hint; nothing without one. A minimap's objects have no zone.
     m.add_method("AddObjectByWorldLocId", |lua, this, args: Variadic<Value>| {
         let Some(u) = units(lua).filter(|_| is_map(lua, this).unwrap_or(false)) else { return Ok(None) };
         let Some(l) = u.path_data.world_locations.get(&(int_arg(args.get(1)) as u32)) else { return Ok(None) };
         let rest = [args.get(3), args.get(4), args.get(5), args.get(6)];
         let mut o = object(lua, int_arg(args.first()), Place::At(l.position), string_arg(args.get(2)), rest)?;
-        let loaded = window::zone_map_row(lua, this.0)?.filter(|z| z.worlds.contains(&l.world));
-        let hex = hex_at(l.position[0], l.position[2]);
-        let found = u.map_zones().find(l.world, l.zone, hex, None, |a, b| u.zone_within(a, b));
-        o.zone = found.or(loaded.as_deref()).map_or(0, |z| z.id);
+        o.zone = zone_at(&u, window::zone_map_row(lua, this.0)?.map(|z| z.id), l.world, l.zone, l.position);
+        if o.zone == 0 && window::is_zone_map(lua, this.0)? {
+            return Ok(None);
+        }
         add_object(lua, this.0, o).map(Some)
     });
     // FUN_140535130: `(unit, eType, tInfo, tOptions, bHidden, userData)`: an object that goes with the unit, in the zone
@@ -948,17 +948,16 @@ fn unit_arg(u: &Units, v: Option<&Value>) -> Option<u32> {
 }
 
 /// The objects whose sprite is under the point, `{ eType, strName, strIcon, id, loc, ptMap, userData, unit }` each: the
-/// place twice. Only the loaded zone's, also over a continent, which draws those of all its zones (both checked against the
-/// real client on 2026-12-29).
+/// place twice (checked against the real client on 2026-12-29). Only the loaded zone's, also over a continent, which draws
+/// those of all its zones; nothing without one (`FUN_1405315d0`). **PROVISIONAL**: how near the point has to be
+/// (`FUN_140775350`) is not read; taken as inside the rect it is drawn in.
 fn objects_at(lua: &Lua, id: WindowId, x: i32, y: i32) -> mlua::Result<Option<Table>> {
-    if !window::is_zone_map(lua, id)? {
-        return Ok(None);
-    }
-    let (loaded, map) = (window::zone_map_row(lua, id)?.map(|z| z.id), crate::zone_map::shown_area(lua, id)?);
+    let Some(loaded) = window::zone_map_row(lua, id)? else { return Ok(None) };
+    let map = crate::zone_map::shown_area(lua, id)?;
     let Some((u, map)) = units(lua).zip(map) else { return lua.create_table().map(Some) };
     let place = |x: f32, z: f32| map.area.place(x, z);
     let plan = MapPlan { place: &place, level: None };
-    objects_under(lua, id, &u, &plan, |zone| Some(zone) == loaded, (x, y)).map(Some)
+    objects_under(lua, id, &u, &plan, |zone| zone == loaded.id, (x, y)).map(Some)
 }
 
 /// The same for any map, of its objects in the zones `shows` accepts.
@@ -1009,14 +1008,15 @@ pub(crate) fn objects_under(
     Ok(out)
 }
 
-/// The visible regions that hold the hex under the point, `{ eType, id, userData }` each.
+/// The visible regions that hold the hex under the point, `{ eType, id, userData }` each; of the loaded zone alone, nothing
+/// without one (`FUN_140531780`). **PROVISIONAL**: what it asks of them (`FUN_140771b60`) is not read.
 fn regions_at(lua: &Lua, id: WindowId, x: i32, y: i32) -> mlua::Result<Option<Table>> {
-    let Some((wx, wz)) = window::world_loc_at(lua, id, x, y)? else { return Ok(None) };
+    let loaded = window::zone_map_row(lua, id)?;
+    let Some(((wx, wz), loaded)) = window::world_loc_at(lua, id, x, y)?.zip(loaded) else { return Ok(None) };
     let hex = hex_at(wx, wz);
     let out = lua.create_table()?;
-    let Some(map) = crate::zone_map::shown_area(lua, id)? else { return Ok(Some(out)) };
     let found = with_state(lua, id, |s| {
-        let here = s.marks.regions.iter().filter(|r| r.visible && map.zones.contains(&r.zone) && r.hexes().any(|h| *h == hex));
+        let here = s.marks.regions.iter().filter(|r| r.visible && r.zone == loaded.id && r.hexes().any(|h| *h == hex));
         here.map(|r| Ok((r.id, r.kind, r.data.get(lua)?))).collect::<mlua::Result<Vec<_>>>()
     })??;
     for (id, kind, data) in found {
