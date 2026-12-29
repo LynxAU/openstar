@@ -4731,7 +4731,7 @@ impl Message for GroupAcceptMentoring {
 
 /// 0x0441 GroupMentorChanged (S2C).
 ///
-/// Spec: `spec/protocol/0x0441-GroupMentorChanged.md` (status partial).
+/// Spec: `spec/protocol/0x0441-GroupMentorChanged.md` (status derived).
 ///
 /// Client functions: read `FUN_140083c60 (nested FUN_1400852f0)`; handler `FUN_140603a60`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -8104,10 +8104,10 @@ impl Message for MatchingPenaltyUpdate {
 /// Client functions: read `FUN_140099270`; handler `inline in FUN_1403ec6a0 (world dispatcher case 0x1403efa1f)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PvpDeathmatchPoolUpdate {
-    /// remaining lives for `Team1` (`+0x00`, stored at `DAT_140c65b98 + 0x158`, Lua `tLivesRemaining[1]`)
+    /// remaining lives for `Team1` (`+0x00`, stored at `DAT_140c65b98 + 0x158`, Lua `tLivesRemaining[Team1]`)
     /// Wire: 32 bits.
     pub team1_lives_remaining: u32,
-    /// remaining lives for `Team2` (`+0x04`, stored at `DAT_140c65b98 + 0x15c`, Lua `tLivesRemaining[2]`)
+    /// remaining lives for `Team2` (`+0x04`, stored at `DAT_140c65b98 + 0x15c`, Lua `tLivesRemaining[Team2]`)
     /// Wire: 32 bits.
     pub team2_lives_remaining: u32,
 }
@@ -8399,7 +8399,7 @@ pub struct PvpMatchTeamInfo {
     /// `Team1` and `Team2` names (`+0x00..+0x0f`, loop of 2 `FUN_140336a40` calls; stored at `team[0..1] + 0x00`)
     /// Wire: 2 wide strings.
     pub team_names: [WString; 2],
-    /// `Team1` and `Team2` ratings (`+0x10..+0x17`, read via `FUN_140337160` 8 bytes; stored at `team[0..1] + 0x20`, Lua `tTeams[1..2].nRating`)
+    /// `Team1` and `Team2` ratings (`+0x10..+0x17`, read via `FUN_140337160` 8 bytes; stored at `team[0..1] + 0x20`, Lua `tTeams[0..1].nRating`)
     /// Wire: 2 32-bit values.
     pub team_ratings: [u32; 2],
 }
@@ -8575,7 +8575,7 @@ impl Message for MatchVoteKickFailed {
 pub struct MatchVoteKickBegin {
     /// member `(realm_id, character_id)` who started the vote (`+0x00..+0x0f`; if equal to `playerUnit`, `MatchVoteKickBegin` is suppressed because initiator already voted yes)
     pub initiator: ItemCharacterIdentity,
-    /// member `(realm_id, character_id)` nominated for removal (`+0x10..+0x1f`, stored at `DAT_140c65b98 + 0x138/+0x140` and passed as format `"y"` to `MatchVoteKickBegin`)
+    /// member `(realm_id, character_id)` nominated for removal (`+0x10..+0x1f`, stored at `DAT_140c65b98 + 0x138/+0x140` and passed as format `"y"` to `MatchVoteKickBegin`: `FUN_1404210f0` pushes the `GroupLib.GetGroupMember` table of that member of the primary group, nothing for anyone else)
     pub target: ItemCharacterIdentity,
 }
 
@@ -8608,7 +8608,7 @@ impl Message for MatchVoteKickBegin {
 /// Client functions: read `FUN_14007fcf0`; handler `FUN_1405c1ab0 (world dispatcher case 0x1403efb47)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MatchVoteKickResult {
-    /// `MatchMakingLib.MatchQueueResult` (`+0x00`; codes `20`/`21` format `cooldown_ms` via `0x634f9` `'You must wait $1t until you can initiate another vote kick.'` / `0x66d3a` `'You must wait $1t before you can kick that player.'`, other codes map via `FUN_1405c42c0`)
+    /// `MatchMakingLib.MatchQueueResult` (`+0x00`; codes `20` and `24` format `cooldown_ms` via `0x634f9` `'You must wait $1t until you can initiate another vote kick.'` / `0x66d3a` `'You must wait $1t before you can kick that player.'`, other codes map via `FUN_1405c42c0`)
     /// Wire: 6 bits.
     pub result_code: u8,
     /// remaining vote-kick cooldown in milliseconds when `result_code` is a cooldown code (`+0x04`)
@@ -8838,7 +8838,7 @@ pub struct MatchingAverageWaitTimeUpdate {
     /// `MatchMakingLib.MatchType` (`+0x00`, `0..15`; `FUN_1405c0e00` ignores `>= 16`)
     /// Wire: 5 bits.
     pub match_type: u8,
-    /// average wait time in milliseconds (`+0x04`, stored at `DAT_140c65b98 + match_type * 4 + 0x20`; `FUN_14073a9c0` multiplies by `0.001` to return seconds)
+    /// average wait time in milliseconds (`+0x04`, stored at `+0x48` of the type's queue node, `DAT_140c65b98 + 0x48`, [group-finder.md](../rules/group-finder.md) §1.1; `FUN_14073a9c0` reads it there and multiplies by `0.001` to return seconds). Corrected 2026-12-28: this said `DAT_140c65b98 + match_type * 4 + 0x20`
     /// Wire: 32 bits.
     pub wait_time_ms: u32,
 }

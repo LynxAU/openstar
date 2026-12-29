@@ -407,6 +407,15 @@ For a level 3 Exile at (4100, -666, -5166) in Northern Wilds that gives episode 
 Site", which the unmodified client shows there. Openstar (`content_finder.rs`) takes the first in this order without
 sorting.
 
+`ContentFinderLib.FindQuests(b1, b2, nCount = 3)` (`FUN_1407655c0`) sorts the same way and gives the first `nCount`. With `b1` it
+walks all three lists (`FUN_140764970`), else not the first; `b2` goes, negated, to `FUN_140764640`. Only a player above the level
+cap gets another branch (`FUN_140764ee0`), over the contract manager's (`DAT_140c65930 + 0x10`) quests of
+`questContentFinderTypeEnum` `0` and `3`, or with `b2` `1` to `3`.
+`FUN_140764a20` always sets `bCanCall` (entry `+0x30`), `bInProgress` (`+0x28`), `nRecommendedGroupSize` (`+0x2c`), `tLocation`
+(a `Vector3`) and `tFactionInfo` (`{strName, nCurrent, ...}`, the reputation of the faction at `+0x34`; a third key's name is lost
+in the decompilation) `[code]`. `[unproven]`: what `FUN_140764640` does with its second argument, and how it fills those
+entry fields. Openstar does not build `FindQuests` for want of them; no stock addon calls it.
+
 ### 1.5 Quest Wire Message Summary `[code]`
 
 | Opcode | Dir | Name | Role in Quest Lifecycle |

@@ -27,9 +27,8 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; neste
 
 ## Behaviour
 
-Sets the order of each member the group has and fires `Group_MemberOrderChanged(t)` for the primary group `[code]`. No stock addon handles the event.
+Sets the order of each member the group has. For the primary group it then fires `Group_MemberOrderChanged(tMembers)` (`"T"`): a list with an entry for each member of the message, in its order, that is the member's 1-based index in the group (`0` for one the group lacks) `[code]`. No stock addon handles the event `[lua]`.
 
 ## Confidence and open questions
 
-- From [_GROUPS.md](_GROUPS.md)'s reading of the reader and the handler.
-- `[unproven]`: what the event's table holds.
+- Fields from [_GROUPS.md](_GROUPS.md)'s reading of the reader; the behaviour is read from `FUN_140602ed0`.

@@ -27,5 +27,5 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 
 ## Confidence and open questions
 
-- `MatchTracker.lua` and `Death.lua` index `tLivesRemaining` by `MatchingGameLib.Team`, whose values are `0` and `1` `[lua]`; this spec said `1` and `2` before 2026-12-28. The keys `FUN_140769a00` sets were not re-read.
+- `MatchTracker.lua` and `Death.lua` index `tLivesRemaining` by `MatchingGameLib.Team`, whose values are `0` and `1` `[lua]`; `FUN_140769a00` sets those two keys `[code]`. It gives `tLivesRemaining`, and `nMaxLives` (`MatchingGameType.tbl` `matchingRulesData01`), only for a game type whose `matchingRulesEnum` is `2` `[code]`.
 - Wire layout (`8` raw unaligned bytes = two `u32`s via `FUN_140099270` -> `FUN_140337160(..., 8)`), inline handler `0x1403efa1f` (`PVPDeathmatchPoolUpdated`, format `"ii"`), and `GetPvpMatchState` (`FUN_140769a00` `tLivesRemaining`) are `[code][lua][table]`-proven.

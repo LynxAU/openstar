@@ -18,7 +18,7 @@ Ends the player's membership in the active match.
 |---|---|---|---|---|
 | 0 | 5 | bits | `unknown_0` | Decoded 5-bit value unread by `FUN_1403ef96e` / `FUN_1405c1850` (`+0x00`; likely `MatchType`, unproven) |
 
-Dispatch branch `0x1403ef96e` ignores the decoded 5-bit field and calls `FUN_1405c1850(mgr + 0x108)`, which zeroes `mgr+0x108` (`matching_game_map_id`), `mgr+0x14c` (`looking_for_replacements`), `mgr+0x150` (`in_instance`), and `mgr+0x154` (`finished`), resets `mgr+0x10c = 16` and `mgr+0x110 = 16`, and fires `MatchLeft` (`0x1405c18ba`). Leaving the instance without ending match membership uses [0x05C0](0x05C0-MatchExited.md).
+Dispatch branch `0x1403ef96e` ignores the decoded 5-bit field and calls `FUN_1405c1850(mgr + 0x108)`, which zeroes `mgr+0x108` (`matching_game_map_id`), `mgr+0x14c` (`looking_for_replacements`), `mgr+0x150` (`in_instance`), and `mgr+0x154` (`finished`), resets `mgr+0x10c = 16` and `mgr+0x110 = 16`, and fires `MatchLeft` (`0x1405c18ba`). It also ends the surrender vote (`+0x148`) and forgets the vote-kick target (`+0x138`, `+0x140`) and both vote cooldowns (`+0x120..+0x130`: code `52`, now, no time). The PvP state (`+0x114` on, the lives, the teams) stays until the next match writes it `[code]`. Leaving the instance without ending match membership uses [0x05C0](0x05C0-MatchExited.md).
 
 ## Second-reading verification
 

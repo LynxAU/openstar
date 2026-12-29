@@ -9,7 +9,7 @@ Generated 2026-12-13, updated by hand since (last recount 2026-12-28), from `spe
 | Metric | Count | Detail |
 |---|---|---|
 | Registered + transport opcodes | **1135** | 1132 registered by the client + transport (`0x0000`–`0x0002`) |
-| Specified (`spec/protocol/0x*.md`) | **982** | **86.5%** (`verified`: 263, `derived`: 713, `complete`: 4, `partial`: 2) |
+| Specified (`spec/protocol/0x*.md`) | **982** | **86.5%** (`verified`: 263, `derived`: 714, `complete`: 4, `partial`: 1) |
 | Specified, by direction | | `C2S`: 339, `S2C`: 643 |
 | Specs with **0** `[unproven]` / `unknown_` fields | **882** | 89.8% of specs fully named |
 | Specs with remaining `[unproven]` / `unknown_` fields | **100** | listed below |
@@ -169,7 +169,7 @@ Total: **99** specified opcodes still have unproven or unknown fields.
 | `0x0267` | [CancelCREDDOrder](protocol/0x0267-CancelCREDDOrder.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
 | `0x0437` | [GroupMemberFlagsChanged](protocol/0x0437-GroupMemberFlagsChanged.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140602d20 |
 | `0x0438` | [GroupMemberOrder](protocol/0x0438-GroupMemberOrder.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140602ed0 |
-| `0x0441` | [GroupMentorChanged](protocol/0x0441-GroupMentorChanged.md) | `S2C` | `partial` | 2 | Read FUN_140603a60 |
+| `0x0441` | [GroupMentorChanged](protocol/0x0441-GroupMentorChanged.md) | `S2C` | `derived` | 2 | Read FUN_140605020 |
 | `0x0466` | [GroupMemberStats](protocol/0x0466-GroupMemberStats.md) | `S2C` | `derived` | 2 | Resolve 2 unproven/unknown field(s) via FUN_140603380 |
 | `0x04ED` | [HousingMessage04ED](protocol/0x04ED-HousingMessage04ED.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |
 | `0x0504` | [HousingMessage0504](protocol/0x0504-HousingMessage0504.md) | `C2S` | `derived` | 2 | Resolve 2 unproven/unknown field(s) |

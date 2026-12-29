@@ -11923,7 +11923,7 @@
       "opcode_hex": "0x0441",
       "spec_name": "GroupMentorChanged",
       "direction": "S2C",
-      "spec_status": "partial",
+      "spec_status": "derived",
       "date": "2026-12-28",
       "unknown_fields": 2,
       "struct_size": 56,
@@ -11939,7 +11939,7 @@
       "topic_docs": [
         "protocol/_GROUPS.md"
       ],
-      "provenance_next_step": "Read FUN_140603a60"
+      "provenance_next_step": "Read FUN_140605020"
     },
     {
       "opcode": 1091,
