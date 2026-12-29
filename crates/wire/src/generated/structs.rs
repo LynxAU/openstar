@@ -7913,19 +7913,19 @@ impl Wire for LuaEventInt {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LuaEventString {
     /// passed as a string
-    pub value: WString,
+    pub value: AsciiString,
 }
 
 impl Wire for LuaEventString {
-    const MIN_BITS: usize = 8;
+    const MIN_BITS: usize = <AsciiString as Wire>::MIN_BITS;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.write_wstring(&self.value, "LuaEventString.value")?;
+        self.value.encode(w)?;
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_value = r.read_wstring("LuaEventString.value")?;
+        let f_value = AsciiString::decode(r)?;
         Ok(Self { value: f_value })
     }
 }
