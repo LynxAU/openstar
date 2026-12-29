@@ -129,9 +129,21 @@ impl ApiModule for CraftingLib {
         // FUN_14059b230: the station check for key 0x57, the Master Craftsman (see `at_station`).
         t.set("IsAtMasterCraftsman", lua.create_function(|lua, ()| Ok(at_station(lua, 0x57)))?)?;
         // FUN_1405926d0 -> FUN_1405e69e0: for each active profession, the tutorial manager shows its tradeskill's
-        // `tutorialId` (`def + 0x14`, `FUN_140437a10(.., id, 0, 0, 0, 0, 1)`). **PROVISIONAL**: the
-        // column is not loaded, so nothing is raised.
-        t.set("ShowTradeskillTutorial", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
+        // `tutorialId` (`def + 0x14`, `FUN_140437a10(.., id, 0, 0, 0, 0, 1)`).
+        t.set(
+            "ShowTradeskillTutorial",
+            lua.create_function(|lua, _: MultiValue| {
+                let Some(u) = units(lua) else { return Ok(()) };
+                let active: Vec<u32> =
+                    u.professions.borrow().list.iter().filter(|p| p.active).map(|p| p.tradeskill).collect();
+                for id in active {
+                    if let Some(d) = u.tradeskill_tables().tradeskills.get(&id).filter(|d| d.tutorial != 0) {
+                        u.show_tutorial(d.tutorial);
+                    }
+                }
+                Ok(())
+            })?,
+        )?;
         t.set("GetTradeskillTalents", lua.create_function(|lua, id: Value| tradeskill_talents(lua, to_u32(&id)))?)?;
         t.set(
             "GetTradeskillTalentRespecCost",

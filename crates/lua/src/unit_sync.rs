@@ -249,6 +249,8 @@ impl Units {
             AnyMessage::SettlerInfrastructureStarted(_) => self.settler_infrastructure_started(),
             AnyMessage::QuestInit(m) => self.quest_init(m),
             AnyMessage::QuestPeriodicReset(m) => self.quest_periodic_reset(m),
+            AnyMessage::QuestShareOffer(m) => self.quest_share_offer(m),
+            AnyMessage::QuestShareResult(m) => self.quest_share_result(m),
             AnyMessage::ContractGoodQualityChanged(m) => self.contract_good_quality_changed(m),
             AnyMessage::QuestState(m) => {
                 self.quest_state_message(m);

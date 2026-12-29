@@ -2931,8 +2931,16 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
     }
     if let Some(t) = table(fs, TRADESKILL) {
         let axis: [String; 4] = std::array::from_fn(|i| format!("localizedTextIdAxisName{i:02}"));
-        let cols = ["ID", "localizedTextIdName", "localizedTextIdDescription", "flags", "achievementCategoryId", "maxAdditives"];
-        if let (Some([id, name, desc, flags, category, additives]), Some(axis)) = (
+        let cols = [
+            "ID",
+            "localizedTextIdName",
+            "localizedTextIdDescription",
+            "flags",
+            "achievementCategoryId",
+            "maxAdditives",
+            "tutorialId",
+        ];
+        if let (Some([id, name, desc, flags, category, additives, tutorial]), Some(axis)) = (
             columns(&t, TRADESKILL, cols),
             columns(&t, TRADESKILL, axis.each_ref().map(String::as_str)),
         ) {
@@ -2943,6 +2951,7 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
                     flags: t.u32(r, flags),
                     achievement_category: t.u32(r, category),
                     max_additives: t.u32(r, additives),
+                    tutorial: t.u32(r, tutorial),
                     axis_names: axis.map(|c| text(t.u32(r, c))),
                     ..TradeskillDef::default()
                 };

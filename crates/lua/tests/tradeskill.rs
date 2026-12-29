@@ -40,6 +40,7 @@ fn tables() -> TradeskillTables {
             flags: 9,
             achievement_category: 0,
             max_additives: 3,
+            tutorial: 0,
             axis_names: ["N".into(), "E".into(), "S".into(), "W".into()],
             tiers: vec![tier(0, 0), tier(270, 10000), tier(1710, 50000)],
             talent_tiers: vec![16],

@@ -151,6 +151,7 @@ pub mod path_episode;
 pub mod quest_direction;
 pub mod periodic;
 pub mod quest_log;
+mod quest_share;
 pub mod quest_target;
 pub mod path;
 pub mod pet;

@@ -15,21 +15,27 @@
 //!   tier, then the listed schematic ids are appended (no de-duplication), and the coordinates are kept per
 //!   schematic. The relearn cooldown ends `relearn_cooldown_seconds` from now (none for 0).
 //! - 0x0860 ProfessionUpdate creates the profession when missing, takes the record and on a tier rise learns the
-//!   new tiers' auto-learn schematics it does not know (`FUN_1405e5900`).
+//!   new tiers' auto-learn schematics it does not know (`FUN_1405e5900`). With a player unit it then tells what changed
+//!   (`FUN_1405e52f0`), each on the system channel and in a `TradeSkillFloater(unitPlayer, strText)` (`"US"`): the
+//!   profession learned or dropped, the XP gained and the tier reached. Learning one also shows the tradeskill's tutorial
+//!   and, unless it is a harvesting one or Runecrafting, fires `TradeSkills_Learned(idTradeskill)`. `ProfessionUpdated`
+//!   comes last, except for Runecrafting. A tradeskill without a `Tradeskill.tbl` row tells nothing.
 //! - 0x085F SchematicAddLearned stores the coordinate and learns the schematic (`CraftingSchematicLearned(idTradeskill,
 //!   idSchematic)`); 0x085E SchematicRemoveLearned drops it (`ProfessionUpdated` on a match).
 //! - 0x0861 TradeskillRelearnCooldown restarts or clears the cooldown and fires `ProfessionUpdated`.
 //! - 0x0854 CraftingCurrentCraft installs the current craft (world `+0x1ad0..`) and fires `CraftingUpdateCurrent`;
 //!   0x0853 CraftingFinish fires `CraftingSchematicComplete(idSchematic, bPass, nEarnedXP, arMaterialReturnedIds,
-//!   idSchematicCrafted, idItemCrafted)` and clears it.
+//!   idSchematicCrafted, idItemCrafted)` and clears it; a craft that passed first fires
+//!   `CraftingDiscoveryHotCold(eHotCold, eDirection)` unless it found something (3), and shows tutorial 0x1c.
+//! - 0x085D TradeskillSigilResult (`0x1403ef326`) fires `TradeSkillSigilResult(eResult)`, and 0x04FE
+//!   HousingHarvestItemsSent (`FUN_1404bbb80`) `HarvestItemsSentToOwner({ { item, nCount }, ... })`.
 //! - The supply satchel (world `+0x148`, `spec/rules/tradeskills.md` §4): 0x025E CharacterInitialize's 512 counts,
 //!   then 0x0199 SupplySatchelCount (`FUN_1403c0d70`) per material. Crafting counts a material over the
 //!   inventory, the satchel, the bank and the shared realm bank (scan mask 0x406, `FUN_1403ac840`).
 //!
 //! **PROVISIONAL / not built:** the talent bonuses of 0x084C (`FUN_1405e6140` / `FUN_1405e6300`) are taken as
 //! none: every multiplier is 1 and every additive bonus 0; `CraftingSchematicLearned`
-//! is fired for every 0x085F (the learn path's own checks are not traced); `CraftingDiscoveryHotCold` is not
-//! fired.
+//! is fired for every 0x085F (the learn path's own checks are not traced).
 
 use std::collections::HashMap;
 
@@ -71,6 +77,8 @@ pub struct TradeskillDef {
     pub achievement_category: u32,
     /// `maxAdditives` (`+0x18`).
     pub max_additives: u32,
+    /// `tutorialId` (`+0x14` of the client's entry), 0 for none.
+    pub tutorial: u32,
     /// `localizedTextIdAxisName00..03` (`+0x200`) as texts.
     pub axis_names: [String; 4],
     /// The tiers by `tier - 1`; the length is the max tier (`+0xc`). A tier without a row is all zeros.
@@ -246,6 +254,23 @@ impl TradeskillTables {
         }
     }
 }
+
+/// The system channel.
+const CHANNEL_SYSTEM: u32 = 2;
+/// "Profession learned: %s", "Profession dropped: %s" and "Gained %d %s XP" (`FUN_1405e52f0`).
+const TEXT_LEARNED: u32 = 0xeacc;
+const TEXT_DROPPED: u32 = 0x34baa;
+const TEXT_XP: u32 = 0x2fd72;
+/// "You have reached %s tier %d!". The decompilation loses this id; it is the one text that takes the two in that order.
+const TEXT_TIER: u32 = 0x2fd73;
+/// `Tradeskill.flags` 0x2: a harvesting one.
+const TRADESKILL_HARVESTING: u32 = 2;
+/// The tradeskill Runecrafting.
+const RUNECRAFTING: u32 = 0x16;
+/// `CodeEnumCraftingDiscoveryHotCold.Success`.
+const HOT_COLD_SUCCESS: u32 = 3;
+/// The tutorial of a craft that passed (`FUN_1405e6690`).
+const TUTORIAL_CRAFTED: u32 = 0x1c;
 
 /// Schematic `flags` bit 0: learned with the tier.
 pub const SCHEMATIC_AUTO_LEARN: u32 = 1;
@@ -450,7 +475,7 @@ impl Units {
                     }
                 };
                 let p = &mut pr.list[i];
-                let old_tier = p.tier;
+                let (old_tier, old_xp, was_active) = (p.tier, p.xp, p.active);
                 self.take_record(p, r);
                 if p.tier > old_tier {
                     // FUN_1405e5900: the new tiers' auto-learn schematics not yet known.
@@ -460,6 +485,20 @@ impl Units {
                         }
                     }
                 }
+                let new = p.clone();
+                drop(pr);
+                self.tell_profession(&new, was_active, old_xp, old_tier);
+                true
+            }
+            AnyMessage::TradeskillSigilResult(m) => {
+                self.fire("TradeSkillSigilResult", vec![EventArg::Int(m.result.into())]);
+                true
+            }
+            AnyMessage::HousingHarvestItemsSent(m) => {
+                let sent = m.item_ids.iter().zip(&m.counts).map(|(&item, &count)| {
+                    EventArg::Table(vec![("item", EventArg::Item(item)), ("nCount", EventArg::Int(count.into()))])
+                });
+                self.fire("HarvestItemsSentToOwner", vec![EventArg::List(sent.collect())]);
                 true
             }
             AnyMessage::SchematicAddLearned(m) => {
@@ -523,6 +562,13 @@ impl Units {
             }
             AnyMessage::CraftingFinish(m) => {
                 let active = self.professions.borrow().craft.schematic;
+                if m.passed {
+                    if self.tradeskill_tables().schematics.contains_key(&active) && m.hot_cold != HOT_COLD_SUCCESS {
+                        let args = vec![EventArg::Int(m.hot_cold.into()), EventArg::Int(m.direction.into())];
+                        self.fire("CraftingDiscoveryHotCold", args);
+                    }
+                    self.show_tutorial(TUTORIAL_CRAFTED);
+                }
                 let returned = m.returned_item_ids.iter().filter(|&&id| id != 0).map(|&id| EventArg::Int(id.into()));
                 self.fire(
                     "CraftingSchematicComplete",
@@ -539,6 +585,43 @@ impl Units {
                 true
             }
             other => self.apply_datacube(other),
+        }
+    }
+
+    /// What `FUN_1405e52f0` tells of a profession's new record (module docs).
+    fn tell_profession(&self, p: &Profession, was_active: bool, old_xp: u32, old_tier: u32) {
+        let Some(def) = self.tradeskill_tables().tradeskills.get(&p.tradeskill) else { return };
+        let tell = |line: String| {
+            self.system_line(CHANNEL_SYSTEM, 0, line.encode_utf16().collect(), String::new());
+            if let Some(player) = self.player() {
+                self.fire("TradeSkillFloater", vec![self.unit_arg(player), EventArg::Str(line)]);
+            }
+        };
+        if self.player().is_some() {
+            if p.active != was_active {
+                let text = self.dialog_text(if was_active { TEXT_DROPPED } else { TEXT_LEARNED });
+                tell(text.replacen("%s", &def.name, 1));
+                if p.active {
+                    if def.tutorial != 0 {
+                        self.show_tutorial(def.tutorial);
+                    }
+                    if def.flags & TRADESKILL_HARVESTING == 0 && p.tradeskill != RUNECRAFTING {
+                        self.fire("TradeSkills_Learned", vec![EventArg::Int(p.tradeskill.into())]);
+                    }
+                }
+            }
+            if p.xp != old_xp {
+                let gained = p.xp.wrapping_sub(old_xp) as i32;
+                let text = self.dialog_text(TEXT_XP);
+                tell(text.replacen("%d", &gained.to_string(), 1).replacen("%s", &def.name, 1));
+            }
+            if p.tier != old_tier {
+                let text = self.dialog_text(TEXT_TIER);
+                tell(text.replacen("%s", &def.name, 1).replacen("%d", &p.tier.to_string(), 1));
+            }
+        }
+        if p.tradeskill != RUNECRAFTING {
+            self.fire("ProfessionUpdated", vec![]);
         }
     }
 
