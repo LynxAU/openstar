@@ -170,7 +170,9 @@ pub struct GlyphEntry {
     pub y: u16,
     pub w: u16,
     pub h: u16,
-    /// Offset of the bitmap's left edge from the pen.
+    /// Texels to a unit of the UI ([`Fonts::set_scale`]).
+    pub scale: f32,
+    /// Offset of the bitmap's left edge from the pen, as `top` in texels.
     pub left: f32,
     /// Offset of the bitmap's top edge above the baseline.
     pub top: f32,
@@ -184,6 +186,9 @@ pub struct GlyphEntry {
 struct GlyphKey {
     face: u16,
     px: u16,
+    /// The pixels it is drawn at, `px` but for a scaled UI, and that scale's bits.
+    drawn_px: u16,
+    scale: u32,
     ch: char,
     slanted: bool,
     outlined: bool,
@@ -377,6 +382,8 @@ pub struct Fonts {
     /// atlas of `laid_generation` has them.
     laid: HashMap<u64, Laid>,
     laid_generation: u64,
+    /// See [`set_scale`](Self::set_scale).
+    scale: f32,
 }
 
 /// A layout kept by [`Fonts::layout_text`], and what it is of.
@@ -385,6 +392,7 @@ struct Laid {
     font: FontDef,
     color: Color,
     wrap: Option<f32>,
+    scale: f32,
     layout: Rc<Layout>,
 }
 
@@ -402,7 +410,15 @@ impl Fonts {
             atlas: GlyphAtlas::new(2048, 2048),
             laid: HashMap::new(),
             laid_generation: 0,
+            scale: 1.0,
         }
+    }
+
+    /// Draw the glyphs `scale` times as large, for a UI whose units are that many pixels: they are then as sharp as at
+    /// their own size. What a text measures, and so where it goes and breaks, stays that of its size in the UI.
+    /// **PROVISIONAL**: how the client makes the glyphs of a scaled UI was not read.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
     }
 
     fn face(&mut self, def: &FontDef) -> Option<u16> {
@@ -445,11 +461,19 @@ impl Fonts {
     fn glyph(&mut self, face: u16, def: &FontDef, ch: char) -> Option<GlyphEntry> {
         let px = def.pixel_size() as u16;
         let slanted = slanted(face_file(&def.face, def.bold, def.italic), def.italic);
-        let key = GlyphKey { face, px, ch, slanted, outlined: def.outline };
+        // A bitmap font has the sizes it has: it is stretched.
+        let bitmap = matches!(self.faces[face as usize], Some(Face::Bitmap(..)));
+        let scale = if bitmap { 1.0 } else { self.scale };
+        let drawn_px = if scale == 1.0 { px } else { (f32::from(px) * scale).round().max(1.0) as u16 };
+        let key = GlyphKey { face, px, drawn_px, scale: scale.to_bits(), ch, slanted, outlined: def.outline };
         if let Some(e) = self.atlas.entries.get(&key) {
             return Some(*e);
         }
-        let g = self.faces[face as usize].as_mut()?.glyph(px, ch, slanted)?;
+        let font = self.faces[face as usize].as_mut()?;
+        let mut g = font.glyph(drawn_px, ch, slanted)?;
+        if drawn_px != px {
+            g.advance = font.glyph(px, ch, slanted)?.advance;
+        }
         let ring = (def.outline && !g.coverage.is_empty()).then(|| ring_of(g.width, g.height, &g.coverage));
         let ring = ring.and_then(|ring| self.atlas.insert(g.width + 2, g.height + 2, &ring));
         let had = self.atlas.generation;
@@ -465,6 +489,7 @@ impl Fonts {
             y,
             w: g.width as u16,
             h: g.height as u16,
+            scale,
             left: g.left as f32,
             top: g.top as f32,
             advance: g.advance,
@@ -487,21 +512,21 @@ impl Fonts {
             self.laid.clear();
             self.laid_generation = self.atlas.generation();
         }
-        let of = (text, &*style.font.name, style.font.size.to_bits(), style.color.to_array().map(f32::to_bits), wrap.map(f32::to_bits));
+        let of = (text, &*style.font.name, style.font.size.to_bits(), style.color.to_array().map(f32::to_bits), wrap.map(f32::to_bits), self.scale.to_bits());
         let key = {
             let mut h = self.laid.hasher().build_hasher();
             of.hash(&mut h);
             std::hash::Hasher::finish(&h)
         };
         if let Some(l) = self.laid.get(&key) {
-            if l.text == text && l.font == style.font && l.color == style.color && l.wrap == wrap {
+            if l.text == text && l.font == style.font && l.color == style.color && l.wrap == wrap && l.scale == self.scale {
                 return Rc::clone(&l.layout);
             }
         }
         // Should the atlas fill up meanwhile, its new generation has this one made again too.
         let layout = Rc::new(self.layout(&[(text, style)], wrap));
         let (font, color) = (style.font.clone(), style.color);
-        self.laid.insert(key, Laid { text: text.to_owned(), font, color, wrap, layout: Rc::clone(&layout) });
+        self.laid.insert(key, Laid { text: text.to_owned(), font, color, wrap, scale: self.scale, layout: Rc::clone(&layout) });
         layout
     }
 

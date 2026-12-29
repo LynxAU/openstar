@@ -830,8 +830,8 @@ impl GfxContext {
             // drawn again).
             let mut draw_ui = ui_frame.is_some();
             // The costume windows' models, whose textures the UI's quads name.
-            let costumes = ui_frame.as_ref().map_or(&[][..], |(list, _)| &list.previews);
-            let previews = self.scene.as_mut().map(|s| s.prepare_previews(slot, costumes)).unwrap_or_default();
+            let (costumes, scale) = ui_frame.as_ref().map_or((&[][..], 1.0), |(list, _)| (&list.previews[..], list.scale()));
+            let previews = self.scene.as_mut().map(|s| s.prepare_previews(slot, costumes, scale)).unwrap_or_default();
             if let (Some(ui), Some((list, atlas))) = (self.ui.as_mut(), ui_frame) {
                 let ready = ui.prepare(slot, self.queue, self.command_pool, list, atlas, &previews, movies);
                 // Short of memory the frame goes without the UI, and the next one tries again.

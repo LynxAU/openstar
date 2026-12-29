@@ -1177,10 +1177,12 @@ pub(crate) fn emit_layout(
     out: &mut DrawList,
 ) {
     for g in &layout.glyphs {
-        let x = line_x(layout, g.line, rect, align) + g.x + g.glyph.left;
-        let y = top + g.baseline - g.glyph.top;
         let gw = g.glyph;
-        let dst = Rect::new(x.round(), y.round(), x.round() + gw.w as f32, y.round() + gw.h as f32);
+        // The texels of a scaled UI's glyphs are smaller or larger than its units.
+        let (left, above, w, h) = (gw.left / gw.scale, gw.top / gw.scale, f32::from(gw.w) / gw.scale, f32::from(gw.h) / gw.scale);
+        let (x, y) = (line_x(layout, g.line, rect, align) + g.x, top + g.baseline);
+        let (x, y) = if gw.scale == 1.0 { ((x + left).round(), (y - above).round()) } else { (x.round() + left, y.round() - above) };
+        let dst = Rect::new(x, y, x + w, y + h);
         let src = Rect::new(gw.x as f32, gw.y as f32, (gw.x + gw.w) as f32, (gw.y + gw.h) as f32);
         let a = g.color.a * opacity;
         let quad = |out: &mut DrawList, pass: Pass, dx: f32, dy: f32, color: [f32; 4]| {
@@ -1203,7 +1205,8 @@ pub(crate) fn emit_layout(
             let (x, y) = (f32::from(x), f32::from(y));
             out.push_clipped(
                 Quad {
-                    dst: Rect::new(dst.left - 1.0, dst.top - 1.0, dst.right + 1.0, dst.bottom + 1.0),
+                    // A texel wider and higher on each side.
+                    dst: Rect::new(dst.left - 1.0 / gw.scale, dst.top - 1.0 / gw.scale, dst.right + 1.0 / gw.scale, dst.bottom + 1.0 / gw.scale),
                     src: Rect::new(x, y, x + w, y + h),
                     tile: None,
                     tex: TexRef::Glyphs,
@@ -1320,6 +1323,24 @@ mod tests {
         table.load_xml(r#"<Fonts><Font Name="C" Face="Courier" Size="12"/></Fonts>"#).unwrap();
         res.fonts = crate::font::Fonts::new(table, fon);
         res
+    }
+
+    #[test]
+    fn a_scaled_ui_has_its_glyphs_at_the_window_s_size() {
+        // Made 12 by 15 texels for a scale of 1.5: 8 by 10 units, 2 right of the pen and 8 over the baseline.
+        let glyph = crate::font::GlyphEntry {
+            x: 40, y: 20, w: 12, h: 15, scale: 1.5, left: 3.0, top: 12.0, advance: 9.0, ring: None,
+        };
+        let placed = |x| crate::font::PlacedGlyph {
+            x, baseline: 13.0, glyph, color: Color::WHITE, shadow: false, outline: false, line: 0,
+        };
+        let layout = Layout { glyphs: vec![placed(0.0), placed(9.0)], line_widths: vec![18.0], ..Layout::default() };
+        let screen = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let mut list = DrawList::default();
+        emit_layout(&layout, Rect::new(10.0, 10.0, 90.0, 90.0), 10.0, Align::Left, 1.0, &screen, &mut list);
+        let dst: Vec<_> = list.quads.iter().map(|q| q.dst).collect();
+        assert_eq!(dst, [Rect::new(12.0, 15.0, 20.0, 25.0), Rect::new(21.0, 15.0, 29.0, 25.0)]);
+        assert_eq!(list.quads[0].src, Rect::new(40.0, 20.0, 52.0, 35.0));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Draws the window system's [`DrawList`] (openstar-ui) with Vulkan: one
-//! pipeline, textured quads in screen pixels, blended by their alpha. The
+//! pipeline, textured quads brought from the list's units to the window's pixels, blended by their alpha. The
 //! costume windows' quads show the textures `scene/preview.rs` renders, the movies' the pictures `ui_movie.rs` uploads.
 //!
 //! Sprite textures (`.tex`) are decoded on a background thread (the DCT codec
@@ -26,7 +26,7 @@ use gpu_allocator::MemoryLocation;
 use openstar_lua::openstar_ui::draw::Corner;
 use openstar_lua::openstar_ui::font::GlyphAtlas;
 use openstar_lua::openstar_ui::zone_map::MAP_SIZE;
-use openstar_lua::openstar_ui::{DrawList, PreviewId, TexRef};
+use openstar_lua::openstar_ui::{DrawList, PreviewId, Rect, TexRef};
 use openstar_vfs::FileSystem;
 
 use crate::gpu_memory::{self, LastUse};
@@ -126,6 +126,18 @@ type PreviewKey = (PreviewId, u64, Option<Arc<str>>);
 
 /// A texture read by the loader thread, by path.
 type Decoded = (Arc<str>, Option<openstar_vfs::tex::Levels>);
+
+/// How far a glyph of a scaled UI goes to lie on whole pixels, where the filter leaves it as sharp as it was made. Only one
+/// drawn at its own size does, a texel to the pixel; the solid fills from the same texture stay where they are.
+fn to_texels((x0, y0, x1, y1): (f32, f32, f32, f32), src: &Rect) -> (f32, f32) {
+    let own_size = (x1 - x0 - src.width()).abs() < 0.01 && (y1 - y0 - src.height()).abs() < 0.01;
+    if !own_size || (src.right <= 2.0 && src.bottom <= 2.0) {
+        return (0.0, 0.0);
+    }
+    // By the bitmap's corner, which clipping leaves alone.
+    let off = |at: f32, texel: f32| (at - texel).round() - (at - texel);
+    (off(x0, src.left), off(y0, src.top))
+}
 
 pub struct UiRenderer {
     device: ash::Device,
@@ -354,6 +366,8 @@ impl UiRenderer {
         let (aw, ah) = (atlas_tex.width as f32, atlas_tex.height as f32);
         let (atlas_set, atlas_view) = (atlas_tex.set, atlas_tex.view);
 
+        // The window's pixels to a unit of the list.
+        let scale = list.scale();
         // Build vertices, batching consecutive quads with the same texture.
         let mut verts = std::mem::take(&mut self.built);
         verts.clear();
@@ -512,13 +526,15 @@ impl UiRenderer {
                     }
                 };
                 drawn_masked.insert(key);
-                mask = Some([m.rect.left, m.rect.top, m.rect.width(), m.rect.height()]);
+                mask = Some([m.rect.left, m.rect.top, m.rect.width(), m.rect.height()].map(|v| v * scale));
             }
             if let Some((rect, _)) = movie_rects {
                 mask = Some(rect);
             }
             let (u0, v0, u1, v1) = (q.src.left / w, q.src.top / h, q.src.right / w, q.src.bottom / h);
-            let (x0, y0, x1, y1) = (q.dst.left, q.dst.top, q.dst.right, q.dst.bottom);
+            let [x0, y0, x1, y1] = [q.dst.left, q.dst.top, q.dst.right, q.dst.bottom].map(|v| v * scale);
+            let (dx, dy) = if scale != 1.0 && kind == Kind::Glyphs && !black { to_texels((x0, y0, x1, y1), &q.src) } else { (0.0, 0.0) };
+            let (x0, y0, x1, y1) = (x0 + dx, y0 + dy, x1 + dx, y1 + dy);
             let c = if black { [0.0, 0.0, 0.0, q.color[3]] } else { q.color };
             let tile = mask_rect.or(q.tile.map(|t| [t.left / w, t.top / h, t.width() / w, t.height() / h]));
             let tile = movie_rects.map(|(_, (w, h))| [w, h, 0.0, 0.0]).or(tile).unwrap_or_default();
@@ -533,7 +549,7 @@ impl UiRenderer {
             };
             let first = verts.len() as u32;
             if let Some(corners) = list.corners(i) {
-                let at = |c: &Corner| v(c.pos.0, c.pos.1, c.texel.0 / w, c.texel.1 / h);
+                let at = |c: &Corner| v(c.pos.0 * scale, c.pos.1 * scale, c.texel.0 / w, c.texel.1 / h);
                 for pair in corners[1..].windows(2) {
                     verts.extend_from_slice(&[at(&corners[0]), at(&pair[0]), at(&pair[1])]);
                 }
@@ -1206,7 +1222,21 @@ pub(crate) fn build_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openstar_lua::openstar_ui::{Quad, Rect};
+    use openstar_lua::openstar_ui::Quad;
+
+    #[test]
+    fn glyphs_of_a_scaled_ui_lie_on_whole_pixels() {
+        // A glyph 10 by 12 at 20.3, 40.8.
+        let src = Rect::new(100.0, 50.0, 110.0, 62.0);
+        let (dx, dy) = to_texels((20.3, 40.8, 30.3, 52.8), &src);
+        assert!((dx + 0.3).abs() < 1e-4 && (dy - 0.2).abs() < 1e-4, "{dx} {dy}");
+        // Clipped on the left, it goes as far.
+        let (clipped, _) = to_texels((22.8, 40.8, 30.3, 52.8), &Rect::new(102.5, 50.0, 110.0, 62.0));
+        assert!((clipped - dx).abs() < 1e-4);
+        // Neither one that is stretched nor a fill.
+        assert_eq!(to_texels((20.3, 40.8, 35.3, 58.8), &src), (0.0, 0.0));
+        assert_eq!(to_texels((20.3, 40.8, 21.3, 41.8), &Rect::new(0.5, 0.5, 1.5, 1.5)), (0.0, 0.0));
+    }
 
     #[test]
     fn a_lists_textures_are_its_quads() {

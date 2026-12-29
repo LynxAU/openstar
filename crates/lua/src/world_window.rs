@@ -148,12 +148,14 @@ impl LuaRuntime {
     /// orders them by depth. Not while the world loads, when the client leaves them where they are.
     pub fn place_world_windows(&self, view: &dyn WorldView, which: Placing) {
         let (Ok(ui), Some(units)) = (ui(self.lua()), self.units()) else { return };
+        // The pixels over the UI's scale (`ui + 0x58`), as the client's.
+        let scale = ui.tree.borrow().display().scale;
         // The dialog's NPC, for `Unit:GetOverheadAnchor`.
         let npc = units.dialog_npc();
         let point = view.attachment(npc, ATTACHMENT_TEXT).or_else(|| view.attachment(npc, ATTACHMENT_NAME));
         if let Some(at) = point.or_else(|| units.unit_position(npc)).filter(|_| npc != 0) {
             let p = view.project(at);
-            units.overhead_anchor.set((npc, [p.x, p.y]));
+            units.overhead_anchor.set((npc, [p.x / scale, p.y / scale]));
         }
         let mut windows = ui.world_windows.borrow_mut();
         if windows.is_empty() {
@@ -202,7 +204,8 @@ impl LuaRuntime {
                     }
                 };
                 let p = view.project(at);
-                // A step below the threshold (squared pixels) leaves the window where it is.
+                let p = ScreenPoint { x: p.x / scale, y: p.y / scale, ..p };
+                // A step below the threshold (squared, in the UI's units) leaves the window where it is.
                 let near = |[x, y, _]: [f32; 3]| (p.x - x).powi(2) + (p.y - y).powi(2) < threshold;
                 if !(w.placed && anchor.is_some_and(near)) {
                     tree.set_world_anchor(id, [p.x, p.y, p.depth]);

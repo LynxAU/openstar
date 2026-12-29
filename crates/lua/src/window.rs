@@ -42,8 +42,8 @@ use openstar_ui::render::{cash_count_width, COIN_GAP, COIN_SIZE};
 use openstar_ui::tree::{CashCoin, Pixie, ShortcutCooldown, ShortcutState, TextFlags};
 use openstar_ui::fade::Opacity;
 use openstar_ui::{
-    Color, DragAction, DragResult, EventArg, FormDoc, FormNode, Parent, ProgressData, UiFiles, UiResources, Window,
-    WindowId, WindowTree,
+    Color, DisplaySize, DragAction, DragResult, EventArg, FormDoc, FormNode, Parent, ProgressData, UiFiles, UiResources,
+    Window, WindowId, WindowTree,
 };
 
 use crate::addon::normalize;
@@ -554,6 +554,29 @@ fn rect_table(lua: &Lua, l: f32, t: f32, r: f32, b: f32) -> mlua::Result<Table> 
     tb.set("nWidth", r - l)?;
     tb.set("nHeight", b - t)?;
     Ok(tb)
+}
+
+/// `Apollo.GetDisplaySize`'s table.
+pub(crate) fn display_table(lua: &Lua, d: &DisplaySize) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    t.set("nWidth", d.width)?;
+    t.set("nHeight", d.height)?;
+    t.set("nRawWidth", d.raw_width)?;
+    t.set("nRawHeight", d.raw_height)?;
+    t.set("fScale", d.scale)?;
+    Ok(t)
+}
+
+impl crate::LuaRuntime {
+    /// The UI went from the size `old` to `new`: `ApplicationWindowSizeChanged(tSize)`, whose table has the old size, the
+    /// new one, the picture's and the scale (`FUN_1400e74a0`, `0x1400e7676`).
+    pub fn fire_display_changed(&self, old: &DisplaySize, new: &DisplaySize) -> crate::Result<()> {
+        let t = display_table(self.lua(), new)?;
+        t.set("nOldWidth", old.width)?;
+        t.set("nOldHeight", old.height)?;
+        self.fire_event("ApplicationWindowSizeChanged", t)?;
+        Ok(())
+    }
 }
 
 fn point_table(lua: &Lua, x: f32, y: f32) -> mlua::Result<Table> {
@@ -1691,18 +1714,12 @@ pub(crate) fn install_apollo(lua: &Lua, t: &Table) -> mlua::Result<()> {
         })?,
     )?;
     // FUN_14011c3f0: the UI's size, the picture's in pixels and the scale between them (`ui + 0x58`, which
-    // `FUN_1400e63a0` works out). PROVISIONAL: no UI scaling is built, so the two sizes agree and the scale is 1.
+    // `FUN_1400e63a0` works out: `openstar_ui::scale`).
     t.set(
         "GetDisplaySize",
         lua.create_function(|lua, ()| {
-            let r = ui(lua)?.tree.borrow().screen();
-            let t = lua.create_table()?;
-            t.set("nWidth", r.width())?;
-            t.set("nHeight", r.height())?;
-            t.set("nRawWidth", r.width())?;
-            t.set("nRawHeight", r.height())?;
-            t.set("fScale", 1.0)?;
-            Ok(t)
+            let d = ui(lua)?.tree.borrow().display();
+            display_table(lua, &d)
         })?,
     )?;
     t.set(

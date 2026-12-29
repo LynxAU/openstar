@@ -260,7 +260,7 @@ impl CostumeData {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewDraw {
     pub id: PreviewId,
-    /// The size of its texture in pixels: its client rect's (`+0x428` x `+0x42c`).
+    /// The size of its client rect (`+0x428` x `+0x42c`), of which the renderer makes that of its texture by the UI's scale.
     pub width: u32,
     pub height: u32,
     pub costume: CostumeData,

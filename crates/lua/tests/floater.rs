@@ -7,7 +7,7 @@ use std::rc::Rc;
 use openstar_lua::combat_floater::Floaters;
 use openstar_lua::floater::{FloaterLayer, FloaterStage};
 use openstar_lua::openstar_rules::Formulas;
-use openstar_lua::openstar_ui::Color;
+use openstar_lua::openstar_ui::{Color, DisplaySize};
 use openstar_lua::{CombatFloaterLib, LuaRuntime, LuaUnit, UnitState, Units};
 
 const SCREEN: (f32, f32) = (1000.0, 600.0);
@@ -58,7 +58,7 @@ impl Test {
     fn tick(&mut self, dt: f64) {
         self.layer.tick(&self.queue, dt);
         // Every text is 40 by 20.
-        self.layer.place(&self.stage, SCREEN, &mut |_, _| (40.0, 20.0));
+        self.layer.place(&self.stage, &DisplaySize::unscaled(SCREEN.0, SCREEN.1), &mut |_, _| (40.0, 20.0));
     }
 
     fn places(&self) -> Vec<(f32, f32)> {

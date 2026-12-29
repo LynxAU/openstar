@@ -112,18 +112,19 @@ impl WindowTree {
     }
 }
 
-/// Draw a cursor's texture, `size` pixels large, over all else with its hot spot at `at`, on a screen of `screen` pixels.
+/// Draw a cursor's texture, `size` pixels large, over all else with its hot spot at `at`, on a screen of `screen` pixels:
+/// the system draws it in pixels, whatever scale the list has.
 pub fn draw(list: &mut DrawList, cursor: &CursorDef, size: (u32, u32), at: (f32, f32), screen: (f32, f32)) {
-    let (w, h) = (size.0 as f32, size.1 as f32);
+    let (w, h, s) = (size.0 as f32, size.1 as f32, list.scale());
     let (x, y) = (at.0.floor() - f32::from(cursor.hotspot.0), at.1.floor() - f32::from(cursor.hotspot.1));
     let quad = Quad {
-        dst: Rect::new(x, y, x + w, y + h),
+        dst: Rect::new(x / s, y / s, (x + w) / s, (y + h) / s),
         src: Rect::new(0.0, 0.0, w, h),
         tile: None,
         tex: TexRef::Texture(Arc::clone(&cursor.texture)),
         color: [1.0; 4],
     };
-    list.push_clipped(quad, &Rect::new(0.0, 0.0, screen.0, screen.1));
+    list.push_clipped(quad, &Rect::new(0.0, 0.0, screen.0 / s, screen.1 / s));
 }
 
 #[cfg(test)]
