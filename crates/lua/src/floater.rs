@@ -14,8 +14,8 @@
 //!   in degrees, clockwise.
 //! - A frame's velocity and acceleration hold from its time until a frame that sets them again, each picked once
 //!   within its range.
-//! - Offsets, velocities and accelerations are in metres on the plane that faces the camera, and in pixels with
-//!   `bUseScreenPos`. Directions are in degrees, 0 up and 90 to the left, which is read:
+//! - Offsets, velocities and accelerations are in metres on the plane that faces the camera, and in the UI's units
+//!   with `bUseScreenPos`. Directions are in degrees, 0 up and 90 to the left, which is read:
 //!   `FUN_1403c48e0` turns (0, length) by them, to `length * (-sin, cos)`, and the real client's "+1 XP" (`fOffset` 4 at
 //!   90) is left of the player. On the screen 0 is down instead: the
 //!   addon puts zone names at -280, broadcasts at -180 and errors at -80 from the centre, which read upwards clear the
@@ -37,7 +37,7 @@ use openstar_ui::draw::Transform;
 use openstar_ui::font::TextStyle;
 use openstar_ui::render::draw_text;
 use openstar_ui::tree::TextFlags;
-use openstar_ui::{Color, DrawList, Rect, UiResources};
+use openstar_ui::{Color, DisplaySize, DrawList, Rect, UiResources};
 
 use crate::combat_floater::{FloaterFrame, Floaters, TextFloater};
 
@@ -229,13 +229,13 @@ impl Active {
         self.age_ms >= 0.0 && self.age_ms < self.life_ms
     }
 
-    /// Where it would be on a `screen` this big, before the collision moves it.
-    fn project(&mut self, stage: &dyn FloaterStage, screen: (f32, f32)) -> Option<(f32, f32)> {
+    /// Where it would be in the UI, before the collision moves it.
+    fn project(&mut self, stage: &dyn FloaterStage, display: &DisplaySize) -> Option<(f32, f32)> {
         if self.request.use_screen_pos {
-            return Some((screen.0 / 2.0 + self.position[0], screen.1 / 2.0 + self.position[1]));
+            return Some((display.width / 2.0 + self.position[0], display.height / 2.0 + self.position[1]));
         }
         self.world = stage.anchor(self.request.unit, self.request.location).or(self.world);
-        stage.project(self.world?, self.position)
+        stage.project(self.world?, self.position).map(|at| display.to_ui(at))
     }
 
     /// The box the collision keeps clear, with its centre at `at`.
@@ -333,12 +333,12 @@ impl FloaterLayer {
         }
     }
 
-    /// Find every floater's place on a `screen` this big, and keep the new ones clear of the others. `measure` gives a
-    /// text's width and height in a font.
+    /// Find every floater's place in the UI, and keep the new ones clear of the others. `measure` gives a text's width and
+    /// height in a font.
     pub fn place(
         &mut self,
         stage: &dyn FloaterStage,
-        screen: (f32, f32),
+        display: &DisplaySize,
         measure: &mut dyn FnMut(&str, &str) -> (f32, f32),
     ) {
         for i in 0..self.active.len() {
@@ -347,7 +347,7 @@ impl FloaterLayer {
             if !f.showing() {
                 continue;
             }
-            let Some(at) = f.project(stage, screen) else { continue };
+            let Some(at) = f.project(stage, display) else { continue };
             if f.placed.is_none() {
                 let size = measure(&f.request.text, f.request.font_face.as_deref().unwrap_or_default());
                 let size = [size.0, size.1];
@@ -381,7 +381,8 @@ impl FloaterLayer {
         [if left < right { -left } else { right }, 0.0]
     }
 
-    /// Draw the ones `bShowOnTop` was set for, or the others, where [`place`](Self::place) put them.
+    /// Draw the ones `bShowOnTop` was set for, or the others, where [`place`](Self::place) put them on a UI as big as
+    /// `screen`.
     pub fn draw(&self, on_top: bool, res: &mut UiResources, screen: (f32, f32), out: &mut DrawList) {
         let clip = Rect::new(0.0, 0.0, screen.0, screen.1);
         let flags = TextFlags { center: true, vcenter: true, ..TextFlags::default() };

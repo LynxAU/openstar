@@ -17,6 +17,7 @@ use crate::color::Color;
 use crate::form::FormNode;
 use crate::geom::Rect;
 use crate::resources::UiResources;
+use crate::scale::DisplaySize;
 use crate::sprite::ButtonState;
 
 /// A handle to a window. Stale handles (destroyed windows) resolve to `None`.
@@ -692,6 +693,8 @@ pub struct WindowTree {
     strata: Vec<Stratum>,
     default_stratum: usize,
     pub(crate) screen: Rect,
+    /// What `screen` is of the picture ([`set_display`](Self::set_display)).
+    display: DisplaySize,
     pub(crate) events: Vec<UiEvent>,
     /// The sounds the windows made since the host last asked, by their names in the `Sound` library.
     sounds: Vec<String>,
@@ -792,6 +795,7 @@ impl WindowTree {
             strata,
             default_stratum,
             screen: Rect::new(0.0, 0.0, 1280.0, 720.0),
+            display: DisplaySize::unscaled(1280.0, 720.0),
             events: Vec::new(),
             sounds: Vec::new(),
             interrupting: Default::default(),
@@ -840,16 +844,29 @@ impl WindowTree {
         self.strata.iter().map(|s| s.name.as_str())
     }
 
+    /// Lay the UI out in the picture's own pixels, `width` by `height` of them.
     pub fn set_screen_size(&mut self, width: f32, height: f32) {
-        let r = Rect::new(0.0, 0.0, width, height);
+        self.set_display(DisplaySize::unscaled(width, height));
+    }
+
+    /// Lay the UI out at `display`'s size.
+    pub fn set_display(&mut self, display: DisplaySize) {
+        self.display = display;
+        let r = Rect::new(0.0, 0.0, display.width, display.height);
         if r != self.screen {
             self.screen = r;
             self.dirty_all = true;
         }
     }
 
+    /// The whole UI, in its own units.
     pub fn screen(&self) -> Rect {
         self.screen
+    }
+
+    /// The UI's size, the picture's and the scale between them.
+    pub fn display(&self) -> DisplaySize {
+        self.display
     }
 
     /// Advance the tree clock (sprite animation, caret blink, double clicks).

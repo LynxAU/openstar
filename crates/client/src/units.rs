@@ -74,6 +74,9 @@ const QUEST2_DIFFICULTY: &str = "ClientData://DB/Quest2Difficulty.tbl";
 const LEVEL_DIFFERENTIAL: &str = "ClientData://DB/LevelDifferentialAttribute.tbl";
 const EPISODE: &str = "ClientData://DB/Episode.tbl";
 const EPISODE_QUEST: &str = "ClientData://DB/EpisodeQuest.tbl";
+const PERIODIC_QUEST_GROUP: &str = "ClientData://DB/PeriodicQuestGroup.tbl";
+const PERIODIC_QUEST_SET: &str = "ClientData://DB/PeriodicQuestSet.tbl";
+const PERIODIC_QUEST_SET_CATEGORY: &str = "ClientData://DB/PeriodicQuestSetCategory.tbl";
 const QUEST_CATEGORY: &str = "ClientData://DB/QuestCategory.tbl";
 const LEVEL_UP_UNLOCK: &str = "ClientData://DB/LevelUpUnlock.tbl";
 const LEVEL_UP_UNLOCK_TYPE: &str = "ClientData://DB/LevelUpUnlockType.tbl";
@@ -4218,7 +4221,7 @@ fn path_locations(fs: &FileSystem, data: &mut openstar_lua::path_episode::PathDa
 /// (`openstar_lua::quest_log`).
 fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
     use openstar_lua::quest_log::{
-        EpisodeQuestRow, LevelDifferentialRow, QuestData, QuestDifficultyRow, QuestGates, QuestObjectiveRow,
+        EpisodeQuestRow, LevelDifferentialRow, QuestData, QuestDifficultyRow, QuestGates, ReputationGate, QuestObjectiveRow,
         QuestRewardRow, QuestRow,
     };
     let mut data = QuestData::default();
@@ -4259,6 +4262,15 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
                 "subMissionPathType",
             ];
             let gates = columns(&t, QUEST2, gates);
+            let exclusions = ["questIdExclusionPreq0", "questIdExclusionPreq1", "questIdExclusionPreq2"];
+            let exclusions = columns(&t, QUEST2, exclusions);
+            let reputations: [Option<[usize; 3]>; 3] = ["0", "01", "02"].map(|n| {
+                let names = ["factionIdPreq", "factionLevelPreq", "factionLevelCompPreq"].map(|c| format!("{c}{n}"));
+                let [a, b, c] = names.each_ref().map(|c| t.column_index(c));
+                Some([a?, b?, c?])
+            });
+            let item = t.column_index("preq_item");
+            let periodic = columns(&t, QUEST2, ["periodicQuestGroupId", "periodicQuestWeight"]);
             let suggested = columns(&t, QUEST2, ["questContentFinderTypeEnum", "groupSize"]);
             let turn_in = columns(&t, QUEST2, ["maxTimeAllowedMS", "WorldLocation2IdReceiver", "questDirectionIdCompletion"]);
             let alt_directions: [Option<usize>; 3] =
@@ -4279,8 +4291,27 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
                     share: t.u32(r, share),
                     gates: gates.map_or_else(QuestGates::default, |c| {
                         let [flags, q0, q1, q2, race, faction, class, prerequisite, path] = c.map(|c| t.u32(r, c));
-                        QuestGates { flags, quests: [q0, q1, q2], race, faction, class, prerequisite, path }
+                        QuestGates {
+                            flags,
+                            quests: [q0, q1, q2],
+                            race,
+                            faction,
+                            class,
+                            prerequisite,
+                            path,
+                            item: item.map_or(0, |c| t.u32(r, c)),
+                            reputations: reputations.map(|c| {
+                                c.map_or_else(ReputationGate::default, |[faction, level, at_most]| ReputationGate {
+                                    faction: t.u32(r, faction),
+                                    level: t.u32(r, level),
+                                    at_most: t.u32(r, at_most) != 0,
+                                })
+                            }),
+                            exclusions: exclusions.map_or([0; 3], |c| c.map(|c| t.u32(r, c))),
+                        }
                     }),
+                    periodic_group: periodic.map_or(0, |[c, _]| t.u32(r, c)),
+                    periodic_weight: periodic.map_or(0, |[_, c]| t.u32(r, c)),
                     content_finder_type: suggested.map_or(0, |[c, _]| t.u32(r, c)),
                     group_size: suggested.map_or(0, |[_, c]| t.u32(r, c)),
                     max_time: turn_in.map_or(0, |[c, _, _]| t.u32(r, c)),
@@ -4376,6 +4407,7 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
             }
         }
     }
+    data.periodic = periodic_tables(fs);
     if let Some(t) = table(fs, EPISODE) {
         if let Some([id, flags, exile, dominion]) =
             columns(&t, EPISODE, ["ID", "flags", "questHubIdExile", "questHubIdDominion"])
@@ -4397,6 +4429,53 @@ fn quest_tables(fs: &FileSystem) -> openstar_lua::quest_log::QuestData {
                     flags: t.u32(r, flags),
                 })
                 .collect();
+        }
+    }
+    data
+}
+
+fn periodic_tables(fs: &FileSystem) -> openstar_lua::periodic::PeriodicData {
+    use openstar_lua::periodic::{PeriodicData, PeriodicGroupRow, PeriodicSetRow};
+    let mut data = PeriodicData::default();
+    if let Some(t) = table(fs, PERIODIC_QUEST_GROUP) {
+        let cols = [
+            "ID",
+            "periodicQuestSetId",
+            "periodicQuestsOffered",
+            "maxPeriodicQuestsAllowed",
+            "weight",
+            "contractTypeEnum",
+            "contractQualityEnum",
+        ];
+        if let Some([id, set, offered, max, weight, kind, quality]) = columns(&t, PERIODIC_QUEST_GROUP, cols) {
+            data.groups = (0..t.row_count)
+                .map(|r| PeriodicGroupRow {
+                    id: t.u32(r, id),
+                    set: t.u32(r, set),
+                    offered: t.u32(r, offered),
+                    max_allowed: t.u32(r, max),
+                    weight: t.u32(r, weight),
+                    contract_type: t.u32(r, kind),
+                    quality: t.u32(r, quality),
+                })
+                .collect();
+        }
+    }
+    if let Some(t) = table(fs, PERIODIC_QUEST_SET) {
+        let cols = ["ID", "periodicQuestSetCategoryId", "periodicGroupsOffered", "weight"];
+        if let Some([id, category, offered, weight]) = columns(&t, PERIODIC_QUEST_SET, cols) {
+            data.sets = (0..t.row_count)
+                .map(|r| {
+                    let set =
+                        PeriodicSetRow { category: t.u32(r, category), offered: t.u32(r, offered), weight: t.u32(r, weight) };
+                    (t.u32(r, id), set)
+                })
+                .collect();
+        }
+    }
+    if let Some(t) = table(fs, PERIODIC_QUEST_SET_CATEGORY) {
+        if let Some([id, offered]) = columns(&t, PERIODIC_QUEST_SET_CATEGORY, ["ID", "periodicSetsOffered"]) {
+            data.categories = (0..t.row_count).map(|r| (t.u32(r, id), t.u32(r, offered))).collect();
         }
     }
     data

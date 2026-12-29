@@ -309,9 +309,11 @@ pub(crate) struct SettingsFiles {
 }
 
 impl SettingsFiles {
-    /// Reads `Machine.ini` and `User.ini` from the user folder into `cvars`.
+    /// Reads `Machine.ini` and `User.ini` from the user folder into `cvars`. A unit test has no folder: it would
+    /// read the settings of whoever runs it, and write what it sets into them.
     pub fn open(cvars: &openstar_lua::ConsoleVariables) -> SettingsFiles {
-        let files = SettingsFiles { dir: user_dir().map(Path::to_path_buf), open: SaveIdentity::default() };
+        let dir = if cfg!(test) { None } else { user_dir().map(Path::to_path_buf) };
+        let files = SettingsFiles { dir, open: SaveIdentity::default() };
         files.load(cvars, Layer::Machine, &SaveIdentity::default());
         files.load(cvars, Layer::User, &SaveIdentity::default());
         files

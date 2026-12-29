@@ -41,7 +41,7 @@ use openstar_lua::mlua;
 use openstar_lua::openstar_ui::alpha::{sprite_alpha, AlphaTest};
 use openstar_lua::openstar_ui::font::GlyphAtlas;
 use openstar_lua::openstar_ui::{
-    cursor, DrawList, Key, MouseButton, MovieData, PreviewId, UiFiles, UiResources, WindowId, WindowTree,
+    cursor, DisplaySize, DrawList, Key, MouseButton, MovieData, PreviewId, UiFiles, UiResources, WindowId, WindowTree,
 };
 use openstar_lua::combat_floater::Floaters;
 use openstar_lua::stage::{actor_arg, Stage, StageHost};
@@ -230,6 +230,8 @@ pub struct LuaHost {
     /// `LocalizedText.tbl`, for the client's own texts: `res`'s, which is borrowed while the UI is drawn.
     texts: Option<openstar_lua::openstar_ui::resources::TextById>,
     draw: DrawList,
+    /// The size the UI is laid out at, as of the last frame.
+    display: DisplaySize,
     actions: Rc<RefCell<Vec<PreGameAction>>>,
     requests: Rc<RefCell<Vec<PreGameRequest>>>,
     screen: Screen,
@@ -240,7 +242,7 @@ pub struct LuaHost {
     /// The 3D stage behind the PreGame screens, which each of them sets anew, and its models.
     stage: Rc<Stage>,
     models: Option<Rc<StageModels>>,
-    /// Where the mouse is, and when and where its left button last went down on the stage.
+    /// Where the mouse is in the window, in pixels, and when and where its left button last went down on the stage.
     mouse: Option<(f32, f32)>,
     /// The tree the mouse went to last frame, by [`WindowTree::id`].
     mouse_tree: Option<u32>,
@@ -254,7 +256,7 @@ pub struct LuaHost {
     overlay_open: bool,
     last_frame: FrameSample,
     last_update: Instant,
-    /// `OPENSTAR_MOUSE=<x>,<y>`: the UI's mouse stays there, whatever the real one does, to capture what
+    /// `OPENSTAR_MOUSE=<x>,<y>`, in pixels: the UI's mouse stays there, whatever the real one does, to capture what
     /// shows under it. Moved there again every second, as windows come and go; then when it was last.
     held_mouse: Option<((f32, f32), Option<Instant>)>,
     version: String,
@@ -335,6 +337,7 @@ impl LuaHost {
             res,
             texts,
             draw: DrawList::default(),
+            display: DisplaySize::unscaled(1280.0, 720.0),
             actions: Rc::default(),
             requests: Rc::default(),
             screen: Screen::None,
@@ -369,6 +372,11 @@ impl LuaHost {
 
     pub fn screen(&self) -> Screen {
         self.screen
+    }
+
+    /// The size the UI is laid out at, and its scale to the window.
+    pub fn display(&self) -> DisplaySize {
+        self.display
     }
 
     /// The PreGame screens' 3D stage and its models; `None` without game data.
@@ -992,7 +1000,7 @@ impl LuaHost {
                     }
                 }
             }
-            tree_event(&mut options.tree.borrow_mut(), self.keys, event, &|_| String::new());
+            tree_event(&mut options.tree.borrow_mut(), &self.display, self.keys, event, &|_| String::new());
             return true;
         }
         // The open store takes every event too: the client switches the input to its own mode (0xcd).
@@ -1000,7 +1008,7 @@ impl LuaHost {
             if is_escape_press(event) {
                 store.system_key_down(27);
             }
-            tree_event(&mut store.tree.borrow_mut(), self.keys, event, &|_| String::new());
+            tree_event(&mut store.tree.borrow_mut(), &self.display, self.keys, event, &|_| String::new());
             return true;
         }
         if self.screen == Screen::Error {
@@ -1042,7 +1050,7 @@ impl LuaHost {
         if self.held_mouse.is_some() && matches!(event, WindowEvent::CursorMoved { .. }) {
             return true;
         }
-        let took = tree_event(&mut self.tree.borrow_mut(), self.keys, event, &key_name);
+        let took = tree_event(&mut self.tree.borrow_mut(), &self.display, self.keys, event, &key_name);
         if let (false, WindowEvent::MouseInput { state, button: winit::event::MouseButton::Left, .. }) = (took, event) {
             if matches!(self.screen, Screen::Login | Screen::RealmSelect | Screen::Character) {
                 self.click_stage(*state);
@@ -1113,7 +1121,7 @@ impl LuaHost {
     }
 
     /// Run the frame's UI work: Lua timers, window animations, event
-    /// dispatch, layout, and the draw list for a `width`×`height` screen.
+    /// dispatch, layout, and the draw list for a window of `width`×`height` pixels.
     /// `world`: in the world, once it is loaded, what the windows that follow units are placed by. `stage` is the
     /// world the floaters are in; without it (the world still loading) they wait.
     pub fn frame(
@@ -1133,17 +1141,28 @@ impl LuaHost {
         let now = Instant::now();
         let dt = now.duration_since(self.last_update).as_secs_f64();
         self.last_update = now;
+        // A minimised window has no size: the UI keeps the one it had. The scale is worked out anew each frame, as the
+        // client's is, so a change of `ui.scale` shows at once.
+        let had = self.display;
+        if width > 0.0 && height > 0.0 {
+            self.display = DisplaySize::of((width, height), ui_scale(&self.cvars));
+        }
+        let display = self.display;
+        let rescaled = display.scale != had.scale;
+        self.draw.set_scale(display.scale);
+        self.res.borrow_mut().fonts.set_scale(display.scale);
         {
             let mut tree = self.tree.borrow_mut();
-            let resized = tree.screen().width() != width || tree.screen().height() != height;
-            tree.set_screen_size(width, height);
+            let old = tree.display();
+            tree.set_display(display);
             {
                 let _t = crate::frame_profile::span("  lua: tree advance");
                 tree.advance(dt);
             }
-            if let Some(((x, y), last)) = self.held_mouse.as_mut() {
-                if last.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 1.0) {
-                    tree.mouse_move(*x, *y);
+            if let Some((at, last)) = self.held_mouse.as_mut() {
+                if rescaled || last.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 1.0) {
+                    let (x, y) = display.to_ui(*at);
+                    tree.mouse_move(x, y);
                     *last = Some(now);
                 }
             }
@@ -1151,9 +1170,9 @@ impl LuaHost {
                 w.shown = caps_lock_on();
             }
             drop(tree);
-            if resized && self.screen != Screen::None {
+            if old != display && self.screen != Screen::None {
                 if let Some(rt) = &self.runtime {
-                    fire_resized(rt, width, height);
+                    fire_resized(rt, &old, &display);
                 }
             }
         }
@@ -1188,10 +1207,11 @@ impl LuaHost {
         if let Some(store) = &self.store {
             {
                 let mut tree = store.tree.borrow_mut();
-                tree.set_screen_size(width, height);
+                tree.set_display(display);
                 tree.advance(dt);
-                if let Some(((x, y), Some(last))) = self.held_mouse {
+                if let Some((at, Some(last))) = self.held_mouse {
                     if last == now {
+                        let (x, y) = display.to_ui(at);
                         tree.mouse_move(x, y);
                     }
                 }
@@ -1203,7 +1223,7 @@ impl LuaHost {
         let outcome = self.options.as_ref().map(|options| {
             {
                 let mut tree = options.tree.borrow_mut();
-                tree.set_screen_size(width, height);
+                tree.set_display(display);
                 tree.advance(dt);
             }
             options.runtime.set_key_mods(self.keys);
@@ -1228,13 +1248,13 @@ impl LuaHost {
         }
         self.draw.clear();
         let _draw_span = crate::frame_profile::span("  lua: draw list");
-        let screen = (width, height);
+        let screen = (display.width, display.height);
         let floating = match (&self.floater_queue, stage) {
             (Some(queue), Some(stage)) => {
                 self.floaters.tick(queue, dt);
                 // Nothing plays the particle effects yet.
                 queue.drain_particles();
-                self.floaters.place(stage, screen, &mut |text, font| res.fonts.measure(text, font));
+                self.floaters.place(stage, &display, &mut |text, font| res.fonts.measure(text, font));
                 true
             }
             _ => false,
@@ -1259,13 +1279,15 @@ impl LuaHost {
         }
         drop(tree);
         // A screen that opens or closes under a mouse that lies still: the one that has it now is told where it is, or a
-        // click would go to what was under it when that one had it last (Switch Character for Exit Game).
+        // click would go to what was under it when that one had it last (Switch Character for Exit Game). So is the one that
+        // is there when the UI's scale changes.
         let options = self.options.as_ref().filter(|o| o.visible()).map(|o| &o.tree);
         let store = self.store.as_ref().filter(|s| s.visible()).map(|s| &s.tree);
         let under = options.or(store).unwrap_or(&self.tree);
         let id = under.borrow().id();
-        if self.mouse_tree.replace(id).is_some_and(|had| had != id) && self.held_mouse.is_none() {
-            if let Some((x, y)) = self.mouse {
+        let another = self.mouse_tree.replace(id).is_some_and(|had| had != id);
+        if (another || rescaled) && self.held_mouse.is_none() {
+            if let Some((x, y)) = self.mouse.map(|at| display.to_ui(at)) {
                 under.borrow_mut().mouse_move(x, y);
             }
         } else if self.mouse.is_some() {
@@ -1422,14 +1444,18 @@ impl LuaHost {
     }
 }
 
-/// Feed a window event to `tree`, with `keys` the modifiers held. Returns true if a window took it.
-fn tree_event(tree: &mut WindowTree, keys: KeyMods, event: &WindowEvent, key_name: &dyn Fn(u32) -> String) -> bool {
+/// Feed a window event to `tree`, with `keys` the modifiers held. The event's pixels become the UI's units by `display`.
+/// Returns true if a window took it.
+fn tree_event(
+    tree: &mut WindowTree, display: &DisplaySize, keys: KeyMods, event: &WindowEvent, key_name: &dyn Fn(u32) -> String,
+) -> bool {
     let modifiers = u32::from(keys.shift) | u32::from(keys.control) << 1 | u32::from(keys.alt) << 2;
     // The manager reads the modifiers on each mouse message (FUN_1400e6960).
     tree.set_meta_keys(modifiers);
     match event {
         WindowEvent::CursorMoved { position, .. } => {
-            tree.mouse_move(position.x as f32, position.y as f32);
+            let (x, y) = display.to_ui((position.x as f32, position.y as f32));
+            tree.mouse_move(x, y);
             tree.hover().is_some()
         }
         WindowEvent::MouseInput { state, button, .. } => {
@@ -1616,12 +1642,25 @@ enum ScreenAddons<'a> {
     InGame(&'a GameInfo),
 }
 
-/// The window has a new size: `ApplicationWindowSizeChanged()` and `ResolutionChanged(nWidth, nHeight)`
-/// (`0x140539568`, `0x14053ac4a`). **PROVISIONAL**: which of the two comes first.
-fn fire_resized(rt: &LuaRuntime, width: f32, height: f32) {
-    let fired = rt
-        .fire_event("ApplicationWindowSizeChanged", ())
-        .and_then(|_| rt.fire_event("ResolutionChanged", (width as i32, height as i32)));
+/// The console variable `ui.scale`, within its limits.
+fn ui_scale(cvars: &ConsoleVariables) -> f32 {
+    match cvars.borrow().value("ui.scale") {
+        Some(CVar::Number(n)) => (*n as f32).clamp(0.75, 1.5),
+        _ => 1.0,
+    }
+}
+
+/// The UI has another size, by the window's or by `ui.scale`: `ApplicationWindowSizeChanged(tSize)`, and when it is by the
+/// window's `ResolutionChanged(nWidth, nHeight)` (`0x140539568`, `0x14053ac4a`). **PROVISIONAL**: which of the two comes
+/// first, and that the second has the window's pixels and does not come for the scale alone.
+fn fire_resized(rt: &LuaRuntime, old: &DisplaySize, new: &DisplaySize) {
+    let raw = (new.raw_width, new.raw_height);
+    let fired = rt.fire_display_changed(old, new).and_then(|_| {
+        if raw != (old.raw_width, old.raw_height) {
+            rt.fire_event("ResolutionChanged", (raw.0 as i32, raw.1 as i32))?;
+        }
+        Ok(())
+    });
     if let Err(e) = fired {
         log::warn!(target: "lua", "window size events: {e}");
     }
@@ -1636,15 +1675,38 @@ mod tests {
         let rt = LuaRuntime::new().unwrap();
         rt.eval(
             "t",
-            "Log = {} Obj = {} function Obj:OnApp() Log[#Log + 1] = 'app' end \
+            "Log = {} Obj = {} function Obj:OnApp(t) Log[#Log + 1] = string.format('app %gx%g to %gx%g of %gx%g by %g', \
+                 t.nOldWidth, t.nOldHeight, t.nWidth, t.nHeight, t.nRawWidth, t.nRawHeight, t.fScale) end \
              function Obj:OnResolution(w, h) Log[#Log + 1] = w .. 'x' .. h end \
              Apollo.RegisterEventHandler('ApplicationWindowSizeChanged', 'OnApp', Obj) \
              Apollo.RegisterEventHandler('ResolutionChanged', 'OnResolution', Obj)",
         )
         .unwrap();
-        fire_resized(&rt, 1920.0, 1080.0);
-        let log = format!("{:?}", rt.eval("t", "return table.concat(Log, ' ')").unwrap());
-        assert!(log.contains("app 1920x1080"), "{log}");
+        let sizes = [DisplaySize::unscaled(1280.0, 720.0), DisplaySize::of((1920.0, 1080.0), 1.0), DisplaySize::of((1920.0, 1080.0), 0.75)];
+        fire_resized(&rt, &sizes[0], &sizes[1]);
+        // A change of the scale alone is none of the window's.
+        fire_resized(&rt, &sizes[1], &sizes[2]);
+        let log = format!("{:?}", rt.eval("t", "return table.concat(Log, ' | ')").unwrap());
+        let want = "app 1280x720 to 1920x1080 of 1920x1080 by 1 | 1920x1080 | app 1920x1080 to 2560x1440 of 1920x1080 by 0.75";
+        assert!(log.contains(want) && !log.contains("0.75 |"), "{log}");
+    }
+
+    /// `ui.scale` lays the UI out anew from the next frame on, and the mouse is looked for in its units.
+    #[test]
+    fn the_ui_scale_takes_effect_at_once() {
+        let mut host = LuaHost::new(None, |_| {});
+        host.mouse = Some((960.0, 540.0));
+        host.frame(1920.0, 1080.0, None, None);
+        assert_eq!((host.display(), host.draw.scale()), (DisplaySize::unscaled(1920.0, 1080.0), 1.0));
+        host.cvars.borrow_mut().set("ui.scale", CVar::Number(0.75));
+        host.frame(1920.0, 1080.0, None, None);
+        let tree = host.tree.borrow();
+        assert_eq!((tree.screen().width(), tree.screen().height(), host.draw.scale()), (2560.0, 1440.0, 0.75));
+        assert_eq!(tree.mouse(), (1280.0, 720.0));
+        drop(tree);
+        // Minimised.
+        host.frame(0.0, 0.0, None, None);
+        assert_eq!(host.display().width, 2560.0);
     }
 
     /// The in-game UI is built with the character's settings read, not a frame after it.

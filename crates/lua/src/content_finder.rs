@@ -26,8 +26,8 @@
 //! - The shuffle runs on an MSVC-style `rand()` state seeded with 1 (the CRT's default); the client shares that
 //!   state with every other `rand()` call and may seed it, so which of several equal rows comes first differs.
 //! - A prerequisite whose condition the checker here cannot evaluate ([`Units::check_prerequisite`] `None`) fails.
-//! - `tQuestInfo` (`FUN_140764a20`): the accept checks are the ones [`Units::quest_accept_check`] has, which leaves out
-//!   the reputation thresholds (`FUN_140552eb0`), and the first such quest of the episode is taken. Of its keys
+//! - `tQuestInfo` (`FUN_140764a20`): the first quest of the episode that passes [`Units::quest_accept_check`] is
+//!   taken. Of its keys
 //!   `hubSuggested`, `epiSuggested`, `queSuggested`, `bInProgress` (the quest is Accepted) and `nRecommendedGroupSize`
 //!   (`Quest2.groupSize`) are set; `bCanCall`, `tLocation` and `tFactionInfo` are not, and no stock addon reads them.
 //!   Whether the player is at the `GameFormula` 0x91 level cap (default 50) picks one of two branches in
@@ -153,7 +153,7 @@ pub const RANDOM_VETERAN_TEXTS: &[(u32, u32, u32)] = &[(1, 0x6c1d9, 0x6c1db), (8
 /// `GameFormula` row of the suggested quests' level margin (`dataint0`), and the client's fallback.
 const QUEST_LEVEL_MARGIN: (u32, u32) = (0x4cc, 2);
 /// The accept checks a suggested quest must pass (`FUN_140764640`): all but already active (bit 0), the level (1), the
-/// entitlement (9) and the quest cap (13).
+/// server having to bring it up first (9) and the quest cap (13).
 const SUGGESTED_QUEST_CHECKS: u32 = 0xffff_ddfc;
 
 /// `matchingGameMapEnumFlags` / `matchingGameTypeEnumFlags` bit 0: offered.

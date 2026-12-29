@@ -1566,8 +1566,8 @@ impl Arb for SpellPositionA {
         let f_flags = g.uint(8) as u8;
         let f_position = Vector3::arb(g);
         let f_yaw = g.f32();
-        let f_unknown_18 = g.uint(32) as u32;
-        Self { unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, unknown_18: f_unknown_18 }
+        let f_platform_unit_id = g.uint(32) as u32;
+        Self { unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, platform_unit_id: f_platform_unit_id }
     }
 }
 
@@ -1578,8 +1578,8 @@ impl Arb for SpellPositionB {
         let f_flags = g.uint(8) as u8;
         let f_position = Vector3::arb(g);
         let f_yaw = g.f32();
-        let f_unknown_1c = g.uint(32) as u32;
-        Self { key: f_key, unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, unknown_1c: f_unknown_1c }
+        let f_platform_unit_id = g.uint(32) as u32;
+        Self { key: f_key, unit_id: f_unit_id, flags: f_flags, position: f_position, yaw: f_yaw, platform_unit_id: f_platform_unit_id }
     }
 }
 

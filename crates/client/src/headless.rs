@@ -226,6 +226,7 @@ commands:
   items                 the character's items: location, slot, item id, stack, charges
   addons                in-game addon report
   unbuilt               the library natives not implemented yet
+  unfired               the events the addons wait for that nothing fires (docs/LUA_EVENTS_TODO.md)
   lua <code>            run Lua in the in-game UI state
   options               open the Options screen (as InvokeOptionsScreen does)
   store                 whether the in-game store is open, and its addons' states and errors
@@ -1372,6 +1373,13 @@ impl Session {
             },
             "unbuilt" => match ui {
                 Some(ui) => ui.runtime.unbuilt_natives().iter().for_each(|n| println!("unbuilt {n}")),
+                None => println!("the in-game UI is not loaded"),
+            },
+            "unfired" => match ui {
+                Some(ui) => {
+                    let store = ui.store.as_ref().map(|s| &s.runtime);
+                    crate::events_todo::live_report(&ui.runtime, store, &ui.fs).iter().for_each(|l| println!("{l}"));
+                }
                 None => println!("the in-game UI is not loaded"),
             },
             "options" => match ui.and_then(|ui| ui.options.as_ref()) {

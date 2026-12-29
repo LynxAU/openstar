@@ -231,7 +231,7 @@ pub fn window_round(places: &[Vec3], margin: f32) -> ([f32; 4], Vec<TileId>) {
 /// A walkable grid and what is known of it.
 pub struct Grid {
     pub nav: Nav,
-    /// The connected part each region is of ([`Nav::region_components`]).
+    /// The part each region is of, of which every floor has a way to every other ([`Nav::region_components`]).
     pub parts: Vec<u32>,
     pub report: BakeReport,
     window: [f32; 4],
@@ -296,7 +296,7 @@ impl Grid {
         p.x - margin >= x0 && p.z - margin >= z0 && p.x + margin <= x1 && p.z + margin <= z1
     }
 
-    /// The floors that may be taken for `p`, nearest first: the nearest of each connected part of the grid, as how far
+    /// The floors that may be taken for `p`, nearest first: the nearest of each part of the grid, as how far
     /// it is, the part and where.
     fn floors_by(&self, p: Vec3) -> Vec<(f32, u32, Vec3)> {
         let mut near: Vec<(f32, u32, Vec3)> = Vec::new();
@@ -330,7 +330,9 @@ impl Grid {
         if starts.is_empty() || goals.is_empty() {
             return Err(if starts.is_empty() { NoWay::NoStart } else { NoWay::NoGoal });
         }
-        let pairs = starts.iter().flat_map(|s| goals.iter().filter(move |g| g.1 == s.1).map(move |g| (s, g)));
+        // One-way walls join parts in one direction only: what the start's part leads to, which is by its first region.
+        let joined: Vec<Vec<bool>> = starts.iter().map(|s| self.nav.reachable(s.1)).collect();
+        let pairs = starts.iter().zip(&joined).flat_map(|(s, to)| goals.iter().filter(|g| to[g.1 as usize]).map(move |g| (s, g)));
         let Some((start, goal)) = pairs.min_by(|a, b| (a.0 .0 + a.1 .0).total_cmp(&(b.0 .0 + b.1 .0))) else {
             return Err(NoWay::CutOff);
         };
@@ -397,6 +399,54 @@ pub mod tests {
         assert!(way.last().unwrap().distance(to) < 1.0, "{way:?}");
         assert_eq!(grid.way(&mut new_search(), from, Vec3::new(50.0, 40.0, 50.0)), Err(NoWay::NoGoal));
         assert!(grid.covers(from, 20.0) && !grid.covers(from, 40.0));
+    }
+
+    /// Level ground at 10 over 96 m with a room of 20 m in it, its walls of single triangles that face away from its
+    /// middle, or with `inward` to it: what the mover meets there, too.
+    fn room(inward: bool) -> (Grid, Vec<[Vec3; 3]>) {
+        let v = Vec3::new;
+        let corners = [v(40.2, 9.0, 40.2), v(40.2, 9.0, 60.2), v(60.2, 9.0, 60.2), v(60.2, 9.0, 40.2)];
+        let mut walls: Vec<[Vec3; 3]> = Vec::new();
+        for (a, b) in (0..4).map(|k| (corners[k], corners[(k + 1) % 4])) {
+            let up = Vec3::Y * 5.0;
+            walls.extend([[a, b, b + up], [a, b + up, a + up]].map(|[a, b, c]| if inward { [a, c, b] } else { [a, b, c] }));
+        }
+        let terrain = (0..36).map(|k| Terrain::from_heights(ORIGIN + k % 6, ORIGIN + k / 6, |_, _| 10.0)).collect();
+        let tris = walls.iter().map(|[a, b, c]| [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]).collect();
+        let solids = vec![bake::Solid { tris, prop: true, places: vec![bake::Place::HERE] }];
+        let bounds = [ORIGIN, ORIGIN, ORIGIN + 5, ORIGIN + 5];
+        let (bytes, report) = bake::bake(&bake::Inputs { terrain, solids, max_slope: EASY_SLOPE_DEG, max_step: EASY_STEP }, bounds);
+        walls.push([v(-200.0, 10.0, -200.0), v(-200.0, 10.0, 400.0), v(400.0, 10.0, -200.0)]);
+        (Grid::new(bytes, report, [0.0, 0.0, 96.0, 96.0]), walls)
+    }
+
+    struct Tris(Vec<[Vec3; 3]>);
+    impl crate::collision::TriangleSource for Tris {
+        fn triangles_in_box(&self, _: Vec3, _: Vec3, out: &mut Vec<[Vec3; 3]>) {
+            out.extend(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_way_goes_through_a_wall_where_the_mover_does() {
+        use crate::collision::{Body, Mover};
+        let (within, without) = (Vec3::new(50.0, 10.0, 50.0), Vec3::new(20.0, 10.0, 47.0));
+        for inward in [false, true] {
+            let (grid, tris) = room(inward);
+            let world = Tris(tris);
+            for (from, to, passes) in [(within, without, !inward), (without, within, inward)] {
+                let mover = Mover::new(crate::play::PLAYER_HALF_WIDTH, crate::play::PLAYER_HEIGHT);
+                let mut body = Body { position: from + Vec3::Y * 0.05, grounded: true, ..Default::default() };
+                for _ in 0..400 {
+                    let left = (to - body.position) * Vec3::new(1.0, 0.0, 1.0);
+                    mover.advance(&mut body, left.clamp_length_max(0.1), 1.0 / 60.0, &world);
+                }
+                assert_eq!((body.position - to).length() < 1.0, passes, "the mover, inward {inward}, from {from}: {}", body.position);
+                let way = grid.way(&mut new_search(), from, to);
+                assert_eq!(way.is_ok(), passes, "inward {inward}, from {from}: {way:?}");
+                assert!(way.is_ok_and(|w| w.last().unwrap().distance(to) < 1.0) || !passes);
+            }
+        }
     }
 
     #[test]

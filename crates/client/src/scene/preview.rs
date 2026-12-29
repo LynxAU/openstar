@@ -356,7 +356,8 @@ impl Scene {
 
     /// Set the costume windows drawn this frame up for [`Scene::draw_previews`]: their textures, poses and cameras,
     /// and hand their textures back. Call once a frame, after the wait for frame slot `slot`.
-    pub fn prepare_previews(&mut self, slot: usize, draws: &[PreviewDraw]) -> Vec<PreviewView> {
+    /// `scale` is the pixels to a unit of the windows' sizes, so that the pictures are as sharp as the window.
+    pub fn prepare_previews(&mut self, slot: usize, draws: &[PreviewDraw], scale: f32) -> Vec<PreviewView> {
         let (device, allocator) = (self.device.clone(), self.allocator.clone());
         let now_ms = self.start.elapsed().as_secs_f32() * 1000.0;
         let pass = &mut self.previews;
@@ -382,7 +383,8 @@ impl Scene {
             p.shot = None;
         }
         for d in draws {
-            let extent = vk::Extent2D { width: d.width.clamp(1, MAX_SIZE), height: d.height.clamp(1, MAX_SIZE) };
+            let [width, height] = [d.width, d.height].map(|n| ((n as f32 * scale).round() as u32).clamp(1, MAX_SIZE));
+            let extent = vk::Extent2D { width, height };
             let Some(p) = pass.windows.get_mut(&d.id) else { continue };
             p.drawn = frame;
             if p.target.as_ref().is_none_or(|t| t.extent != extent) {

@@ -66,6 +66,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use mlua::{Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
 use openstar_wire::{ContextSpellShortcut, QuestIgnore, QuestInit, QuestObjectiveLocationUpdate, QuestObjectiveProgress, QuestState};
 
+use crate::periodic::{PeriodicData, PeriodicPools};
 use crate::module::ApiModule;
 use crate::tutorial::raised;
 use crate::ui_event::EventArg;
@@ -108,6 +109,10 @@ pub struct QuestRow {
     pub content_finder_type: u32,
     /// `groupSize` (`+0x1bc`).
     pub group_size: u32,
+    /// `periodicQuestGroupId` (`+0x1ac`), 0 for none.
+    pub periodic_group: u32,
+    /// `periodicQuestWeight` (`+0x1b0`): its chance in that group.
+    pub periodic_weight: u32,
     /// `maxTimeAllowedMS` (`+0x120`), 0 for a quest without a time limit.
     pub max_time: u32,
     /// `WorldLocation2IdReceiver` (`+0xe8`): where it is turned in, 0 for none.
@@ -124,7 +129,8 @@ pub struct QuestRow {
 /// default gates nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuestGates {
-    /// `preq_flags` (`+0x1c`): 0x1 any of the quests is enough, 0x2 the level or the quests are enough.
+    /// `preq_flags` (`+0x1c`): 0x1 any of the quests is enough, 0x2 the level or the quests are enough, 0x20 only all
+    /// of the exclusions together exclude.
     pub flags: u32,
     /// `preq_quest0..02` (`+0x20..+0x28`), 0 for none.
     pub quests: [u32; 3],
@@ -139,11 +145,39 @@ pub struct QuestGates {
     /// `subMissionPathType` (`+0x12c`): the path it needs, 4 and up for any. `QuestTrackedChanged`'s third argument
     /// is whether it is below 4.
     pub path: u32,
+    /// `preq_item` (`+0x30`): an item to wear or carry, 0 for none.
+    pub item: u32,
+    /// `factionIdPreq0..02`, `factionLevelPreq0..02` and `factionLevelCompPreq0..02` (`+0xb0..+0xd0`).
+    pub reputations: [ReputationGate; 3],
+    /// `questIdExclusionPreq0..2` (`+0xd4..+0xdc`), 0 for none.
+    pub exclusions: [u32; 3],
+}
+
+/// A reputation level a quest needs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReputationGate {
+    /// 0 for no gate.
+    pub faction: u32,
+    /// A reputation level, 0..10.
+    pub level: u32,
+    /// The player's level must be at most `level`, not at least.
+    pub at_most: bool,
 }
 
 impl Default for QuestGates {
     fn default() -> Self {
-        QuestGates { flags: 0, quests: [0; 3], race: 0, faction: 2, class: 0, prerequisite: 0, path: u32::MAX }
+        QuestGates {
+            flags: 0,
+            quests: [0; 3],
+            race: 0,
+            faction: 2,
+            class: 0,
+            prerequisite: 0,
+            path: u32::MAX,
+            item: 0,
+            reputations: [ReputationGate::default(); 3],
+            exclusions: [0; 3],
+        }
     }
 }
 
@@ -346,6 +380,8 @@ pub struct QuestData {
     /// Every `ItemImbuement.tbl` row's `quest2Id00..14`, each row's up to its first 0 (`FUN_1405a7c90`: the sorted
     /// set at quest store `+0x88`, `Quest:IsImbuementQuest`).
     pub imbuement_quests: BTreeSet<u32>,
+    /// The `PeriodicQuest*.tbl` tables ([`crate::periodic`]).
+    pub periodic: PeriodicData,
 }
 
 /// A `QuestHub.tbl` row.
@@ -393,6 +429,8 @@ const OBJECTIVE_OPTIONAL: u32 = 0x20;
 const OBJECTIVE_DYNAMIC: u32 = 31;
 /// `QuestObjective.type` 38: a work order, whose `data` is an item.
 const OBJECTIVE_WORK_ORDER: u32 = 38;
+/// `Episode.flags` 0x10: a task-only episode.
+const EPISODE_TASK_ONLY: u32 = 0x10;
 /// `EpisodeQuest.flags` 0x1: optional for the episode.
 const LINK_OPTIONAL: u32 = 0x1;
 /// The active entry's flag word bit 0x2: tracked (`Quest:IsTracked`).
@@ -477,6 +515,8 @@ pub struct QuestLog {
     context_spells: Vec<ContextSpell>,
     /// The arrow `Quest:ShowHintArrow` last made for a quest (`quest + 0x00`), for the host to draw.
     pub hint_arrow: Option<QuestArrow>,
+    /// The daily, weekly and contract quests on offer ([`crate::periodic`]).
+    pub periodic: PeriodicPools,
 }
 
 /// A hint arrow `Quest:ShowHintArrow` made (`FUN_140553890`).
@@ -1261,6 +1301,21 @@ impl Units {
         log.add_to_episode(TASK_EPISODE, EpisodeQuest { quest, link: None });
     }
 
+    /// `FUN_140552d80`: whether the quest's lowest-ID episode lets it be taken (`quests.md` §1.3.3): it does unless
+    /// every required quest of the episode is completed and this quest is not one of them.
+    pub(crate) fn episode_allows(&self, quest: u32) -> bool {
+        let log = self.quest_log.borrow();
+        let Some(&episode) = log.quest_episodes.get(&quest).and_then(|e| e.first()) else { return true };
+        if self.quest_data.episode_flags.get(&episode).is_some_and(|f| f & EPISODE_TASK_ONLY != 0) {
+            return true;
+        }
+        log.episode_quests.get(&episode).is_some_and(|list| {
+            list.iter()
+                .filter(|q| !q.link.is_some_and(|l| l.flags & LINK_OPTIONAL != 0))
+                .any(|q| q.quest == quest || quest_state(&self.quest_data, &log, q.quest) != 3)
+        })
+    }
+
     /// `FUN_1405fbdc0`: set a quest's state, then recompute its episodes.
     pub(crate) fn set_quest_state(&self, quest: u32, state: u32, dynamic_objective: u32) {
         // `0x1405fbf98`, `0x1405fc201`: before the state is set.
@@ -1323,6 +1378,7 @@ impl Units {
                 _ => {}
             }
         }
+        self.periodic_state_changed(quest, state);
         self.recompute_quest_episodes(quest);
     }
 
@@ -1401,7 +1457,14 @@ impl Units {
     /// the active entries' flag words and clears their deadlines, fires `QuestInit` and sets `mgr + 0x94`. A quest
     /// `Quest2.tbl` lacks ends the handling there.
     pub(crate) fn quest_init(&self, m: &QuestInit) {
-        self.quest_log.borrow_mut().initialized = false;
+        {
+            let mut log = self.quest_log.borrow_mut();
+            log.initialized = false;
+            log.periodic.stamp = m.periodic_reset_time;
+            log.periodic.done.clear();
+        }
+        // Before the states, with the daily period (`0x1405fb37d`).
+        self.roll_periodic_quests(1);
         let known = |id: u32| self.quest_data.quests.get(&id).copied();
         for c in &m.completed {
             let id = u32::from(c.quest_id);

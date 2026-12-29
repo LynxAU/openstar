@@ -370,3 +370,19 @@ fn unit_getters_the_nameplates_read() {
     g.units.update(5, |u| u.creature_id = 9);
     assert_eq!(read("return u:ShouldShowNamePlate()"), "Boolean(false)");
 }
+
+/// The host's pixels become the UI's units, by which the window is laid out.
+#[test]
+fn a_scaled_ui_has_its_windows_over_their_units() {
+    let g = game();
+    g.tree.borrow_mut().set_display(openstar_ui::DisplaySize::of((1000.0, 800.0), 1.0));
+    g.units.insert(7, UnitState { name: "Bo".into(), ..Default::default() });
+    g.rt.eval("t", "local w = Plate('Plate') w:SetUnit(GameLib.GetUnitById(7), 1)").unwrap();
+    let view = View { points: HashMap::from([((7, 1), [500.0, 400.0, 0.5])]) };
+    g.rt.place_world_windows(&view, Placing::All);
+    let tree = g.tree.borrow();
+    let scale = tree.display().scale;
+    let [x, y, _] = tree.all_windows().into_iter().find_map(|id| tree.get(id)?.world_anchor).unwrap();
+    assert!(scale < 0.75 && (x * scale - 500.0).abs() < 0.01 && (y * scale - 400.0).abs() < 0.01, "{x} {y} {scale}");
+    assert!((x - tree.screen().width() / 2.0).abs() < 1.0 && (y - tree.screen().height() / 2.0).abs() < 1.0);
+}

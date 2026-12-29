@@ -29,6 +29,7 @@ mod forced_move;
 mod frame_profile;
 mod gpu_memory;
 mod graphics;
+mod graphics_preset;
 mod headless;
 mod headless_emotes;
 mod highlight;
@@ -44,6 +45,7 @@ mod nav_ground;
 mod nav_walk;
 mod nav_worker;
 mod natives_todo;
+mod events_todo;
 mod near;
 mod options_ui;
 mod outline;
@@ -1148,7 +1150,11 @@ impl App {
             if let Some((movie, _)) = &mut self.cinematic {
                 movie_over = movie.tick(|id| self.lua.text(id));
                 movie_views.extend(movie.view());
-                movie_list = Some(movie.draw((size.width as f32, size.height as f32), &mut self.lua.resources().borrow_mut()));
+                // In the window's own pixels, so its text is too.
+                let mut res = self.lua.resources().borrow_mut();
+                res.fonts.set_scale(1.0);
+                movie_list = Some(movie.draw((size.width as f32, size.height as f32), &mut res));
+                res.fonts.set_scale(self.lua.display().scale);
             } else if self.after_intro && self.entering.is_some() && self.world.is_none() && self.lua.screen() == Screen::Character {
                 let mut black = DrawList::default();
                 let screen = Rect::new(0.0, 0.0, size.width as f32, size.height as f32);
@@ -1222,8 +1228,7 @@ impl App {
             };
             let shows = o.interface > 0.0 && ingame_ui && !scene_only;
             let interface = if shows { self.lua.with_draw_data(|list, _| list.clone()) } else { DrawList::default() };
-            let size = (size.width as f32, size.height as f32);
-            play::cutscene::draw(interface, &o, size, text, &mut self.lua.resources().borrow_mut())
+            play::cutscene::draw(interface, &o, &self.lua.display(), text, &mut self.lua.resources().borrow_mut())
         });
         let render_span = frame_profile::span("render");
         let mut with_cursor = DrawList::default();
@@ -1611,7 +1616,15 @@ impl ApplicationHandler for App {
         video.restore_window(&window);
         self.lua.set_display_modes(video::display_modes(window.current_monitor().or(monitor).as_ref()));
 
-        let mut gfx = match GfxContext::new(&window, video.settings.vsync, graphics::GraphicsSettings::read(self.lua.cvars())) {
+        // The graphics settings need the card's memory, for the preset of a first start.
+        let cvars = self.lua.cvars();
+        let graphics = |video_memory| {
+            if let Some(machine) = graphics_preset::Machine::here(video_memory) {
+                graphics_preset::apply(cvars, graphics_preset::level(&machine));
+            }
+            graphics::GraphicsSettings::read(cvars)
+        };
+        let mut gfx = match GfxContext::new(&window, video.settings.vsync, graphics) {
             Ok(g) => g,
             Err(e) => {
                 log::error!("Vulkan init failed: {e:#}");
@@ -1984,6 +1997,14 @@ fn main() -> anyhow::Result<()> {
         let out = args.get(i + 1).map_or("docs/LUA_NATIVES_TODO.md", String::as_str);
         let fs = std::sync::Arc::new(FileSystem::mount(data_cfg.resolve_data_dir())?);
         return natives_todo::generate(fs, std::path::Path::new(out));
+    }
+
+    // Dev tool: `--gen-events-todo <out.md>` writes the list of the events the addons wait for (`events_todo.rs`),
+    // offline.
+    if let Some(i) = args.iter().position(|a| a == "--gen-events-todo") {
+        let out = args.get(i + 1).map_or("docs/LUA_EVENTS_TODO.md", String::as_str);
+        let fs = FileSystem::mount(data_cfg.resolve_data_dir())?;
+        return events_todo::generate(&fs, std::path::Path::new(out));
     }
 
     log::info!("server target {}:{}", cfg.host, cfg.port);

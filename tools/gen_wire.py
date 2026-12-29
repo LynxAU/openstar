@@ -74,6 +74,10 @@ and `router.rs`, and its imported round trip in `tests.rs` is rewritten to
 `InputKeySet` stops after the record count and skips the `KeyBindingEntry`
 records the spec gives.
 
+A field of an imported struct that the spec has since named is listed in
+`RENAMED`, and renamed in `structs.rs` and `arb.rs`; its layout stays as
+imported.
+
 Usage: python tools/gen_wire.py [--check] [--list-skipped]
 """
 
@@ -93,6 +97,12 @@ HEADER = (
 
 # Imported messages generated from their spec instead (see the module doc).
 SUPERSEDED = {0x056F}
+
+# Fields of imported structs the spec has named since: struct -> {imported name: spec name}.
+RENAMED = {
+    "SpellPositionA": {"unknown_18": "platform_unit_id"},
+    "SpellPositionB": {"unknown_1c": "platform_unit_id"},
+}
 
 RUST_KEYWORDS = {"type", "match", "fn", "struct", "enum", "mod", "use", "ref", "move", "self", "loop", "box", "impl", "trait", "where", "in", "as", "for", "if", "else", "let", "mut", "pub", "return", "static", "const", "crate", "super", "true", "false", "while", "break", "continue", "dyn", "async", "await", "unsafe", "extern", "override", "priv", "virtual", "yield", "final", "macro", "abstract", "become", "do", "typeof", "unsized", "try"}
 
@@ -115,6 +125,24 @@ def write(path, text, check, changed):
     if not check:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
+
+
+def rename_fields(check, changed):
+    """Applies `RENAMED` to the imported files, inside the items of the struct alone."""
+    for f, heads in (("structs.rs", ("pub struct {} {{", "impl Wire for {} {{")), ("arb.rs", ("impl Arb for {} {{",))):
+        path = os.path.join(GEN, f)
+        text = read(path)
+        for struct, fields in RENAMED.items():
+            for head in heads:
+                start = text.index("\n" + head.format(struct) + "\n")
+                end = text.index("\n}\n", start)
+                item = text[start:end]
+                for old, new in fields.items():
+                    item = re.sub(rf"(?<![A-Za-z0-9])(f_)?{old}\b", rf"\g<1>{new}", item)
+                    if not re.search(rf"(?<![A-Za-z0-9])(f_)?{new}\b", item):
+                        sys.exit(f"RENAMED: {struct} in {f} has neither {old} nor {new}")
+                text = text[:start] + item + text[end:]
+        write(path, text, check, changed)
 
 
 # ---------------------------------------------------------------- inputs
@@ -1236,6 +1264,7 @@ def main():
     msgs, skipped = load_ext(imported, structs, index_rows())
     ext_structs = structs.used(msgs)
     changed = []
+    rename_fields(check, changed)
 
     names = [n for n, _ in imported] + [m.name for m in msgs]
     write(os.path.join(GEN, "any.rs"), emit_any(names, bool(msgs)), check, changed)

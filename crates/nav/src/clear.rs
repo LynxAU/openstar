@@ -4,11 +4,11 @@
 //! each room, half inside the walls).
 //!
 //! A **wall** is any step a walkable floor cannot take: the bake's EDGE class marks those floors (a wall, a ledge, a
-//! ceiling too low, the grid's end). A floor's clearance is half a cell on an EDGE floor (its cell centre to the blocked
-//! cell's side) plus the length of the shortest walk of grid steps from it to an EDGE floor,
-//! counted up to [`CAP`]. It is a multi-source Dijkstra over the step graph (the floors a step reaches, so each floor of
-//! a layered column has its own), so a wall one floor up or down does not count, and an open floor more than [`CAP`]
-//! from any wall is [`CAP`].
+//! ceiling too low, the grid's end). So is a one-way wall, but not to what stands behind it. A floor's clearance is
+//! half a cell on an EDGE floor (its cell centre to the blocked cell's side) plus the length of the shortest walk of
+//! grid steps from it to an EDGE floor, counted up to [`CAP`]. It is a multi-source Dijkstra over the step graph (the
+//! floors a step reaches, so each floor of a layered column has its own), so a wall one floor up or down does not
+//! count, and an open floor more than [`CAP`] from any wall is [`CAP`].
 //!
 //! **Computed on first use, cached with the grid** (the packs are not rebaked): a tile's field is made the first time a
 //! search asks for a floor of it (its 32 x 32 cells, the walks reaching [`CAP`] metres into its neighbours) and kept for
@@ -94,7 +94,7 @@ fn tile_field(nav: &Nav, t: &TileRef) -> Option<Box<[u8]>> {
             let Some(nt) = cur.as_ref() else { continue };
             let cell = gz.rem_euclid(n) as usize * CELLS + gx.rem_euclid(n) as usize;
             for f in nav.floors(nt, cell) {
-                if f.walkable() && f.cls & EDGE != 0 {
+                if f.cls & (EDGE | ONE_WAY) != 0 {
                     let key = Node { tile: nt.index, cell: cell as u16, layer: f.layer }.key();
                     dist.insert(key, 0.5 * CELL);
                     heap.push(Reverse(((0.5 * CELL).to_bits(), key)));

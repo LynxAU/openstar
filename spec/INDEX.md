@@ -110,6 +110,7 @@ Full machine-readable tables: [`INDEX-opcodes.tsv`](INDEX-opcodes.tsv) · [`INDE
 | [`rules/weather.md`](rules/weather.md) | Weather: the sky files' particulate models | `derived` | 49 | 3 |  |  |
 | [`rules/client-side-interactions.md`](rules/client-side-interactions.md) | Client-side interactions (CSI): confirmations, key presses, taps, memory games and keypads | `derived` | 163 | 29 | ClientSideInteraction.tbl, Spell4Base.tbl | `0x0805` |
 | [`rules/clouds.md`](rules/clouds.md) | Clouds: the drifting cloud models, how they are shaded, and the shadows they cast | `derived` | 122 | 12 | SkyCloudSet.tbl, SkyTrackCloudSet.tbl |  |
+| [`rules/ui-scale.md`](rules/ui-scale.md) | The UI's Size and Its Scale to the Window | `partial` | 52 | 5 |  |  |
 | [`rules/window-fade.md`](rules/window-fade.md) | Window Opacity Fades and the Auto-Fade Styles | `derived` | 102 | 15 |  |  |
 | [`rules/word-filter.md`](rules/word-filter.md) | Word Filter and the Chat Profanity Filter | `derived` | 99 | 10 | WordFilter.tbl |  |
 | [`rules/prop-culling.md`](rules/prop-culling.md) | Leaving out what shows too small: world.propScreenHeightPercentMin | `derived` | 65 | 3 |  |  |
