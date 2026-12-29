@@ -463,6 +463,8 @@ pub struct ActiveQuest {
     pub objective_started: [u32; 6],
     /// Where each objective is now (its object's `+0x38`, from 0x012C), 0 for where its row has it.
     pub objective_locations: [u32; 6],
+    /// `entry + 0x70`: the clock its tracker blinks until (`FUN_14054f560`), 0 while it never did.
+    pub blink_until: u32,
 }
 
 /// What is left at `clock` of a time limit of `max` ms that started at `started` (`FUN_140553630`, `FUN_1405536c0`).
@@ -1039,6 +1041,14 @@ impl Units {
         let entry = self.quest_log.borrow().active.get(&quest).copied();
         let counter = entry.and_then(|e| e.objective_counts.get(idx as usize).copied()).unwrap_or(0);
         Some((o.needed(), self.objective_progress(&o, counter)))
+    }
+
+    /// `FUN_14054f560`: has the quest's tracker blink for `ms`; nothing for a quest without an active entry.
+    pub(crate) fn blink_quest(&self, quest: u32, ms: u32) {
+        let until = self.clock().wrapping_add(ms);
+        if let Some(e) = self.quest_log.borrow_mut().active.get_mut(&quest) {
+            e.blink_until = until;
+        }
     }
 
     /// How far the quest's objective in slot `idx` is in percent ([`Units::objective_percent`]).

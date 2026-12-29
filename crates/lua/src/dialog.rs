@@ -488,6 +488,11 @@ impl Units {
         self.close_dialog();
     }
 
+    /// `Quest2.localizedTextIdGiverTextUnknown`, 0 for none.
+    pub(crate) fn giver_text(&self, quest: u32) -> u32 {
+        self.dialog_data.quests.get(&quest).map_or(0, |q| q.vo_texts[0])
+    }
+
     /// A `LocalizedText`'s text, "" for none.
     pub(crate) fn dialog_text(&self, id: u32) -> String {
         if id == 0 {

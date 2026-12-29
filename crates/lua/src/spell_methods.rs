@@ -1,8 +1,5 @@
 //! The `Game.Spell` methods no other module has. Each resolves its spell (`FUN_1403acd90`) and answers nil for one the
 //! tables lack, or as it says.
-//!
-//! **Not built**: `GetAOETargetInfo` (`FUN_1405ecf20`) reads the area record at the spell's `+0x48`, three of whose
-//! fields (`bCanAffectDead`, `bClusterOnly`, `bMustBeInCombat`) come from columns that were not found.
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_rules::SpellCast;
@@ -96,6 +93,24 @@ impl Units {
     }
 }
 
+/// `Spell:GetAOETargetInfo` (`FUN_1405ecf20`): what the spell's `Spell4AoeTargetConstraints` row picks its targets by; the
+/// selection alone for a spell without one, nil for an unknown spell. **PROVISIONAL**: `idTarget`, `bCanAffectDead`,
+/// `bClusterOnly` and `bMustBeInCombat` are left out, which the client's record has from elsewhere (`FUN_1405698c0`, not
+/// read); that a spell without a row selects by 0 is a guess.
+fn aoe_info(lua: &Lua, u: &Units, spell: u32) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    let Some(a) = u.tooltip_data.spells.get(&spell).map(|s| s.aoe).filter(|a| a.id != 0) else {
+        t.set("eSelectionType", 0)?;
+        return Ok(t);
+    };
+    t.set("eSelectionType", a.selection)?;
+    t.set("fMinimumRange", a.min_range)?;
+    t.set("fMaximumRange", a.max_range)?;
+    t.set("fAngle", a.angle)?;
+    t.set("nTargetCount", a.target_count)?;
+    Ok(t)
+}
+
 pub(crate) fn add_methods<M: UserDataMethods<LuaSpell>>(m: &mut M) {
     // FUN_1405ea8a0: the length of the global cooldown it starts, in seconds; 0 without a player, a `SpellCoolDown` row
     // or for an unknown spell. PROVISIONAL: the player's cooldown modifiers (`FUN_14046a760`) are none, as elsewhere.
@@ -162,6 +177,7 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaSpell>>(m: &mut M) {
         let zone = known(lua, this.0, |u, _, r| u.world_zones.get(&r.world_zone).map(|z| z.name.clone()));
         Ok(zone.flatten())
     });
+    m.add_method("GetAOETargetInfo", |lua, this, ()| known(lua, this.0, |u, _, _| aoe_info(lua, u, this.0)).transpose());
     // Nothing for an unknown spell.
     m.add_method("GetProxyChannelData", |lua, this, ()| known(lua, this.0, |u, _, r| proxy_channels(lua, u, r)).transpose());
 }

@@ -2,8 +2,6 @@
 //! any more but `GetTradeskillSchematicsRequired`'s namesake on an achievement.
 //!
 //! An objective is given by its slot, from 0; `GetQuestItemData` counts from 1.
-//!
-//! **Not built**: `GetIntroductionText` (`FUN_140663930`), whose text `FUN_140550550` chooses.
 
 use mlua::{Lua, UserDataMethods, Value};
 
@@ -101,22 +99,21 @@ pub(crate) fn add_methods<M: UserDataMethods<LuaQuest>>(m: &mut M) {
         }
         Ok(())
     });
-    // FUN_140664f30 / FUN_140664fb0: how long the tracker blinks for the quest, in seconds. PROVISIONAL: `FUN_14054f560`
-    // is taken to start that time now and `FUN_14054f4f0` to say what is left of it.
+    // FUN_140664f30 -> FUN_14054f4f0: the client clock, in seconds, the tracker blinks for the quest until; not what is
+    // left of it. 0 for a quest without an active entry or that never blinked.
     m.add_method("GetTrackBlinkTime", |lua, q, ()| {
-        let left = units(lua).and_then(|u| {
-            let until = u.extras.track_blinks.borrow().get(&q.0).copied()?;
-            Some((until.wrapping_sub(u.clock()) as i32).max(0))
-        });
-        Ok(f64::from(left.unwrap_or(0)) * 0.001)
+        let until = units(lua).and_then(|u| u.quest_log.borrow().active.get(&q.0).map(|e| e.blink_until));
+        Ok(f64::from(until.unwrap_or(0)) * 0.001)
     });
+    // FUN_140664fb0 -> FUN_14054f560: for this many seconds from now.
     m.add_method("PulseTrackBlinkTime", |lua, q, seconds: Option<f64>| {
         if let Some(u) = units(lua) {
-            let ms = (seconds.unwrap_or(0.0) as f32 * 1000.0) as i64 as u32;
-            u.extras.track_blinks.borrow_mut().insert(q.0, u.clock().wrapping_add(ms));
+            u.blink_quest(q.0, (seconds.unwrap_or(0.0) as f32 * 1000.0) as i64 as u32);
         }
         Ok(())
     });
+    // FUN_140663930 -> FUN_140550550: `localizedTextIdGiverTextUnknown` once the quest is active or complete, else "".
+    m.add_method("GetIntroductionText", |lua, q, ()| Ok(crate::quest::introduction(lua, q.0)));
     m.add_method("GetTradeskillSchematicsRequired", |lua, q, ()| {
         Ok(units(lua).map(|u| u.quest_schematics(q.0)).unwrap_or_default())
     });

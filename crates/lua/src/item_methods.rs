@@ -2,8 +2,9 @@
 //! that ask what kind of reference an item is and those of an instance alone.
 //!
 //! **PROVISIONAL**, in the methods that say so: the talent bonuses of an additive (0x084C) are none here, as in
-//! [`crate::tradeskill`], and what `IsTradeableTo` asks beyond the item itself (`FUN_14056a2b0` with the other player's
-//! identity) was not read.
+//! [`crate::tradeskill`], and `IsTradeableTo` is false for every bound item, where the client goes by the
+//! characters a drop may still be traded to and for how long (`item + 0x128`, `+0x138`, 0x007E), for an item
+//! `FUN_140569a20` lets through, which was not read.
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_wire::{ItemFromSupplySatchel, ItemLocation, ItemToSupplySatchel};
@@ -80,8 +81,7 @@ impl Throw {
 }
 
 /// `GetAdditiveInfo([itemCatalyst])` (`FUN_14041a270`): what the additive does with the current craft's catalyst and the
-/// one given; nil for an item that is none. **PROVISIONAL**: one more number after `eTradeskillId`, whose name is lost,
-/// is left out; `fRadius` is given before the catalysts change it, as the client pushes it.
+/// one given; nil for an item that is none. `fRadius` is given before the catalysts change it, as the client pushes it.
 fn additive_info(lua: &Lua, item: &Value, with: &Value) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua) else { return Ok(None) };
     let tables = u.tradeskill_tables();
@@ -104,6 +104,7 @@ fn additive_info(lua: &Lua, item: &Value, with: &Value) -> mlua::Result<Option<T
     }
     let t = lua.create_table()?;
     t.set("eTradeskillId", a.tradeskill)?;
+    t.set("nTier", a.tier)?;
     t.set("fVectorX", throw.x)?;
     t.set("fVectorY", throw.y)?;
     t.set("fRadius", a.radius)?;
@@ -115,7 +116,7 @@ fn additive_info(lua: &Lua, item: &Value, with: &Value) -> mlua::Result<Option<T
 }
 
 /// `GetGlobalCatalystInfo` (`FUN_14041aa90`): the multipliers a catalyst of the whole craft gives; nil for any other
-/// item. **PROVISIONAL**: one more number after `eTradeskillid`, whose name is lost, is left out.
+/// item.
 fn global_catalyst_info(lua: &Lua, item: &Value) -> mlua::Result<Option<Table>> {
     let Some(u) = units(lua) else { return Ok(None) };
     let row = with_def(lua, item, None, |_, i| u.tradeskill_tables().catalysts.get(&i.tradeskill_catalyst).copied());
@@ -123,6 +124,7 @@ fn global_catalyst_info(lua: &Lua, item: &Value) -> mlua::Result<Option<Table>> 
     let product = |kind| c.kinds.iter().zip(&c.values).filter(|(&k, _)| k == kind).map(|(_, v)| v).product::<f32>();
     let t = lua.create_table()?;
     t.set("eTradeskillid", c.tradeskill)?;
+    t.set("nTier", c.tier)?;
     t.set("fCraftMultiplier", product(catalyst::CRAFT))?;
     t.set("fCritMultiplier", product(catalyst::CRIT))?;
     t.set("fDiscoveryMultiplier", product(catalyst::DISCOVERY))?;
@@ -220,12 +222,16 @@ fn add_kinds<M: UserDataMethods<LuaItem>>(m: &mut M) {
     m.add_function("IsCommodity", |lua, this: Value| {
         Ok(with_def(lua, &this, false, |_, i| crate::marketplace::commodity(i)))
     });
-    // FUN_14041cb40: nil without an item of the player's or a unit the client knows. PROVISIONAL (module docs).
+    // FUN_14041cb40 -> FUN_14056a2b0: nil without an item of the player's or a unit the client knows; false for a player of
+    // another realm. PROVISIONAL (module docs).
     m.add_function("IsTradeableTo", |lua, (this, unit): (Value, Value)| {
         let unit = unit.as_userdata().and_then(|u| u.borrow::<LuaUnit>().ok()).map(|u| u.0);
         let Some(u) = units(lua).filter(|u| unit.is_some_and(|id| u.get(id).is_some())) else { return Ok(None) };
         let Some(i) = instance_of(lua, &this) else { return Ok(None) };
-        Ok(Some(with_def(lua, &this, false, |_, def| u.is_tradeable(def, &i))))
+        // Only a player has an identity.
+        let realm = |id: Option<u32>| id.and_then(|id| u.get(id)?.character).map(|c| c.0).filter(|&r| r != 0);
+        let near = u.player().is_none() || realm(unit).is_none_or(|r| realm(u.player()) == Some(r));
+        Ok(Some(near && with_def(lua, &this, false, |_, def| u.is_tradeable(def, &i))))
     });
     for (name, flag) in [("IsDestroyOnLogout", DESTROY_ON_LOGOUT), ("IsDestroyOnZone", DESTROY_ON_ZONE)] {
         // FUN_14041cfa0 / FUN_14041d000: nil for no item.

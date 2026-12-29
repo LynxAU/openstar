@@ -3,13 +3,14 @@
 //! **PROVISIONAL / not built**, each for a function that was not read:
 //! - `IsOccluded` (`FUN_140653660`) asks the unit's model, as the nameplates' windows do ([`crate::world_window`]): no
 //!   occlusion is worked out here, so it is always false.
-//! - `GetConColor`, `GetConValue`, `GetNameplateColor` and `GetStandState` need a table or function each
-//!   (`0x140c777f0..0x140c77830`, `FUN_1404cd230`, `FUN_14045bac0`, `0x140c3ac50`).
+//! - `GetConColor` (`FUN_140654900`) picks four of its nine colours from values set as the client starts (`0x140c777f0`,
+//!   `0x140c77810`, `0x140c77820`, `0x140c77830`), by code that was not read.
 //! - `GetResourceIcon`, `GetResourceTooltip` and `GetSpellMechanicPercentage` ask the class object (`world + 0x6d90`,
 //!   vtable `+0x50`, `+0x58`, `+0x40`), which each class has its own of.
-//! - `GetDifficulty` and `GetClusterInformation` read a cluster's difficulty and counts, whose sums were not found.
-//! - `GetEliteness` reads the creature record's `+0x2c`; `GetRepTurninItems` two fields whose names are lost;
-//!   `RequestRealmName` a lookup by 0x059C.
+//! - `GetDifficulty` and `GetClusterInformation` read the unit's cluster (`FUN_1403dec00`: the map at `world + 0x6ee8` by
+//!   `unit + 0x138`), its difficulty at `+0x08`; what fills one in was not read.
+//! - `GetRepTurninItems` (`idRep`, `nRepAmount`, `itemRequired`) needs the turn-in lists (`FUN_1403ac530`) and what each item
+//!   is worth (`FUN_140648120`). `RequestRealmName` is a lookup by 0x059C.
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_rules::creature::effective_level;
@@ -34,8 +35,8 @@ pub const LEVEL_TEXT: u32 = 0x3f6b;
 const FLAG_NO_XP: u32 = 0x2000;
 /// `Creature2.uiFlags` bits that, all set, make `GetMouseOverType` "Simple".
 const UI_FLAGS_SIMPLE: u32 = 0xf;
-/// `UnitProperty2.flags`: shown for a player, and shown for one `FUN_1403b51d0` accepts.
-const PROPERTY_SHOWN: u32 = 0x20;
+/// `UnitProperty2.flags`: shown (0x20), and shown for a player (0x40).
+const PROPERTY_SHOWN: u32 = 0x60;
 /// `CharacterFriendshipType` 1: ignored.
 const FRIENDSHIP_IGNORED: u32 = 1;
 /// The class object's answer (vtable `+0x08`) for a unit without one.
@@ -44,6 +45,30 @@ const NO_MECHANIC: u32 = 7;
 const TRADESKILL_AT_STATION: u32 = 0xc;
 /// The location of the bank's items (`world + 0xd0`).
 const BANK_LOCATION: u16 = 2;
+/// `unit + 0x24`: the unit's level says nothing of how hard it is.
+const FLAG_FIXED_CON: u32 = 0x8;
+/// `GameFormula` rows of `FUN_1404cd230`: the difference to a unit with that flag, for a player and for others, and the
+/// least and the most there is.
+const CON_FIXED_PLAYER: u32 = 0x2cd;
+const CON_FIXED: u32 = 0x2cf;
+const CON_LEAST: u32 = 0x30c;
+const CON_MOST: u32 = 0x30d;
+/// What `unit + 0x1b8` is called (`0x140c3ac50`).
+const STAND_STATES: [&str; 14] = [
+    "Stand", "Sit", "LyingDown", "State0", "State1", "State2", "Looting", "Emote", "StillPose", "DeathPose",
+    "Burrowed", "State3", "Chair", "Mannequin",
+];
+/// `Unit:GetNameplateColor`'s colours (`0x140c46a00..0x140c47190`), as red, green, blue, alpha.
+const COLOR_HOSTILE: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+const COLOR_NEUTRAL: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
+const COLOR_FRIENDLY: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+const COLOR_PARTY: [f32; 4] = [0.5, 0.8, 1.0, 1.0];
+const COLOR_TAPPED: [f32; 4] = [0.66, 0.66, 0.66, 1.0];
+const COLOR_DEAD: [f32; 4] = [0.33, 0.33, 0.33, 1.0];
+/// `Unit.CodeEnumDisposition`.
+const HOSTILE: u32 = 0;
+const NEUTRAL: u32 = 1;
+const FRIENDLY: u32 = 2;
 
 /// Runs `f` for a unit the client knows; `none` otherwise.
 fn known<R>(lua: &Lua, unit: u32, none: R, f: impl FnOnce(&Units) -> R) -> R {
@@ -111,6 +136,54 @@ impl Units {
     fn unit_flags(&self, unit: u32) -> u32 {
         self.get(unit).and_then(|u| u.flags).unwrap_or_else(|| self.creature_row(unit).map_or(0, |c| c.flags))
     }
+
+    /// `FUN_1404cd230`: by how many levels `other` is above `unit`, its rank counted in, within the most there is; 0 between
+    /// players.
+    fn con_value(&self, unit: u32, other: u32) -> i32 {
+        let (Some(a), Some(b)) = (self.get(unit), self.get(other)) else { return 0 };
+        let players = [a.kind, b.kind].map(|k| matches!(k, KIND_PLAYER | KIND_GHOST));
+        if players == [true, true] {
+            return 0;
+        }
+        let row = |id, default: i32| self.formulas().int(id, 0, default as u32) as i32;
+        let fixed = row(if players.contains(&true) { CON_FIXED_PLAYER } else { CON_FIXED }, 0);
+        match [unit, other].map(|u| self.unit_flags(u) & FLAG_FIXED_CON != 0) {
+            [true, true] => return 0,
+            [true, false] => return -fixed,
+            [false, true] => return fixed,
+            [false, false] => {}
+        }
+        let rank = self.creatures.as_ref().and_then(|c| c.rank(b.creature_id)).unwrap_or(0);
+        let level = |s: &crate::unit::UnitState| effective_level(s.level, s.scaled_level) as i32;
+        let above = level(&b) - level(&a) + rank as i32;
+        let (least, most) = (row(CON_LEAST, -7), row(CON_MOST, 7));
+        if above < least { least } else { above.min(most) }
+    }
+
+    /// `FUN_14045bac0`. Each colour is one of an array by the preset in use (`DAT_140c63750`); these are the first ones.
+    fn nameplate_color(&self, unit: u32) -> [f32; 4] {
+        let Some(u) = self.get(unit) else { return COLOR_NEUTRAL };
+        if u.kind == 0 {
+            if u.dead {
+                return COLOR_DEAD;
+            }
+            if self.is_tagged_by_me(unit) {
+                return COLOR_HOSTILE;
+            }
+            let hard = self.creatures.as_ref().is_some_and(|c| c.is_hard_kill(u.creature_id, self.formulas()));
+            if hard && self.is_tagged(unit) {
+                return COLOR_TAPPED;
+            }
+        }
+        let Some(player) = self.player() else { return COLOR_NEUTRAL };
+        match self.disposition(player, unit) {
+            HOSTILE => COLOR_HOSTILE,
+            NEUTRAL if u.target == player => COLOR_HOSTILE,
+            FRIENDLY if u.character.is_some_and(|who| self.groups().has_member(who)) => COLOR_PARTY,
+            FRIENDLY => COLOR_FRIENDLY,
+            _ => COLOR_NEUTRAL,
+        }
+    }
 }
 
 /// The tradeskills a crafting station serves (`FUN_14065f3b0`), `{ eTradeskillId, strName }` each: its own, or with
@@ -136,8 +209,8 @@ fn station_tradeskills(lua: &Lua, u: &Units, unit: u32) -> mlua::Result<Option<T
     Ok(Some(list))
 }
 
-/// `Unit:GetUnitProperties` (`FUN_140651940`): each shown property as `GetUnitProperty` gives it, under its name.
-/// **PROVISIONAL**: the properties with flag 0x40 alone, which a player `FUN_1403b51d0` accepts has too, are left out.
+/// `Unit:GetUnitProperties` (`FUN_140651940`): each shown property as `GetUnitProperty` gives it, under its name;
+/// nil for a unit that is no player.
 fn unit_properties(lua: &Lua, u: &Units, unit: u32) -> mlua::Result<Option<Table>> {
     if !u.get(unit).is_some_and(|s| matches!(s.kind, KIND_PLAYER | KIND_GHOST)) {
         return Ok(None);
@@ -216,6 +289,28 @@ fn add_identity<M: UserDataMethods<LuaUnit>>(m: &mut M) {
     m.add_method("GetClusterContributionValue", |lua, this, ()| {
         valid(lua, this.0, |u| f64::from(u.creature_row(this.0).map_or(0.0, |c| c.cluster_contribution)))
     });
+    m.add_method("GetEliteness", |lua, this, ()| {
+        valid(lua, this.0, |u| {
+            let creature = u.get(this.0).map_or(0, |s| s.creature_id);
+            u.creatures.as_ref().map_or(0, |c| c.eliteness(creature))
+        })
+    });
+    // FUN_140654b50: nil unless both are known.
+    m.add_method("GetConValue", |lua, this, other: Value| {
+        let other = other.as_userdata().and_then(|u| u.borrow::<LuaUnit>().ok()).map(|o| o.0);
+        Ok(known(lua, this.0, None, |u| other.filter(|&o| u.get(o).is_some()).map(|o| u.con_value(this.0, o))))
+    });
+    // FUN_140656630.
+    m.add_method("GetNameplateColor", |lua, this, ()| {
+        valid(lua, this.0, |u| crate::color::ApolloColor { name: None, rgba: u.nameplate_color(this.0) })
+    });
+    // FUN_140656560: nothing for a unit that is gone.
+    m.add_method("GetStandState", |lua, this, ()| {
+        Ok(known(lua, this.0, None, |u| {
+            let posture = u.get(this.0)?.posture as usize;
+            Some(STAND_STATES.get(posture).copied().unwrap_or("Unknown"))
+        }))
+    });
     // FUN_140657470.
     m.add_method("IsVisibleInstancePortal", |lua, this, ()| valid(lua, this.0, |u| u.portal_visible(this.0)));
     // FUN_140661520: false for a unit that is gone.
@@ -288,26 +383,25 @@ fn add_vitals<M: UserDataMethods<LuaUnit>>(m: &mut M) {
 }
 
 fn add_places<M: UserDataMethods<LuaUnit>>(m: &mut M) {
-    // FUN_140652350: `unit + 0x12c0`. PROVISIONAL: the host tells the player's alone; any other unit reads 0.
-    m.add_method("GetHeading", |lua, this, ()| {
-        Ok(known(lua, this.0, None, |u| {
-            Some(if is_local_player(u, this.0) { f64::from(u.player_yaw.get()) } else { 0.0 })
-        }))
-    });
-    // FUN_140652020: the way it faces (`unit + 0x1140`), a unit vector on the ground from its heading. PROVISIONAL as
-    // that.
+    // FUN_140652350: `unit + 0x12c0`, in radians.
+    m.add_method("GetHeading", |lua, this, ()| Ok(known(lua, this.0, None, |u| Some(f64::from(u.unit_yaw(this.0))))));
+    // FUN_140652020: the way it faces (`unit + 0x1140`), a unit vector on the ground from its heading.
     m.add_method("GetFacing", |lua, this, ()| {
-        let yaw = known(lua, this.0, None, |u| Some(if is_local_player(u, this.0) { u.player_yaw.get() } else { 0.0 }));
+        let yaw = known(lua, this.0, None, |u| Some(u.unit_yaw(this.0)));
         yaw.map(|yaw| place(lua, [-yaw.sin(), 0.0, -yaw.cos()])).transpose()
     });
-    // FUN_1406523c0: `{ bFound, tLocation }` of a model's attachment point, the unit's own place when it has none.
-    // PROVISIONAL: the points are the renderer's, which this has no way to ask, so none is found.
-    m.add_method("GetAttachmentPosition", |lua, this, _point: Value| {
-        let Some(at) = known(lua, this.0, None, |u| Some(u.unit_position(this.0).unwrap_or_default())) else {
-            return Ok(None);
-        };
+    // FUN_1406523c0: `{ bFound, tLocation }` of a model's attachment point, the unit's own place when it has none. The
+    // points are the renderer's: one that is asked for is placed from the next frame on ([`Units::place_points`]) and not
+    // found until then, where the client finds it at once.
+    m.add_method("GetAttachmentPosition", |lua, this, point: Value| {
+        let point = u16::try_from(number_arg(&point)).ok();
+        let found = known(lua, this.0, None, |u| {
+            let at = point.and_then(|p| u.unit_point(this.0, p));
+            Some((at.is_some(), at.or_else(|| u.unit_position(this.0)).unwrap_or_default()))
+        });
+        let Some((found, at)) = found else { return Ok(None) };
         let t = lua.create_table()?;
-        t.set("bFound", false)?;
+        t.set("bFound", found)?;
         t.set("tLocation", place(lua, at)?)?;
         Ok(Some(t))
     });
@@ -380,8 +474,7 @@ fn add_items<M: UserDataMethods<LuaUnit>>(m: &mut M) {
     m.add_method("GetInventorySlotsInUseCount", |lua, this, ()| {
         Ok(known(lua, this.0, 0, |u| if is_local_player(u, this.0) { items_at(u, INVENTORY_LOCATION).len() } else { 0 }))
     });
-    // FUN_14065d040: always a table. PROVISIONAL: each entry has a number before its item whose name the decompilation
-    // loses (the item's slot); it is left out.
+    // FUN_14065d040: always a table.
     m.add_method("GetBankItems", |lua, this, ()| {
         let out = lua.create_table()?;
         let items = known(lua, this.0, Vec::new(), |u| {
@@ -389,6 +482,7 @@ fn add_items<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         });
         for i in items {
             let e = lua.create_table()?;
+            e.set("nBagSlot", i.slot)?;
             e.set("itemInSlot", LuaItem::Instance(i.guid))?;
             out.raw_push(e)?;
         }

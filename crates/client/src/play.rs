@@ -817,6 +817,21 @@ impl crate::unit_marks::MarkStage for MarkedUnits<'_> {
     }
 }
 
+/// The ray under pixel `at` of a screen of `size` pixels, from the camera's near plane to its far one.
+fn screen_ray(camera: &CameraPose, at: (f32, f32), size: (f32, f32)) -> (Vec3, Vec3) {
+    let aspect = size.0 / size.1;
+    let proj = glam::Mat4::perspective_rh(camera.fov_for_aspect(aspect), aspect, 0.1, 1000.0);
+    let inv = (proj * camera.view()).inverse();
+    let (x, y) = (2.0 * at.0 / size.0 - 1.0, 1.0 - 2.0 * at.1 / size.1);
+    (inv.project_point3(Vec3::new(x, y, 0.0)), inv.project_point3(Vec3::new(x, y, 1.0)))
+}
+
+/// Where a ray, from the camera's near plane toward its far one, first meets the world within [`CLICK_REACH`].
+fn ray_meets(world: &impl crate::collision::TriangleSource, (near, far): (Vec3, Vec3)) -> Option<[f32; 3]> {
+    let to = near + (far - near).normalize_or_zero() * CLICK_REACH;
+    crate::collision::sweep_sphere(world, 0.02, near, to).map(|t| near.lerp(to, t).to_array())
+}
+
 /// The world as the text floaters see it, through this frame's camera.
 pub struct FloaterView<'a> {
     scene: &'a crate::scene::Scene,
@@ -828,14 +843,20 @@ pub struct FloaterView<'a> {
     size: (f32, f32),
 }
 
+impl FloaterView<'_> {
+    /// Where the model of `unit` has attachment point `id`, `None` without one.
+    pub fn point(&self, unit: u32, id: u16) -> Option<[f32; 3]> {
+        let at = self.scene.unit_attachment_facing(unit, self.player, id, self.camera.eye, self.camera.up);
+        at.map(|p| p.to_array())
+    }
+}
+
 impl openstar_lua::floater::FloaterStage for FloaterView<'_> {
     fn anchor(&self, unit: u32, attachment: i32) -> Option<[f32; 3]> {
         let stands = if Some(unit) == self.player { Some(self.position) } else { self.entities.place(unit).map(|p| p.0) };
-        let point = u16::try_from(attachment)
-            .ok()
-            .and_then(|id| self.scene.unit_attachment_facing(unit, self.player, id, self.camera.eye, self.camera.up));
+        let point = u16::try_from(attachment).ok().and_then(|id| self.point(unit, id));
         // The model of a unit that is gone may still be posed.
-        stands.map(|at| point.unwrap_or(at).to_array())
+        stands.map(|at| point.unwrap_or(at.to_array()))
     }
 
     fn project(&self, at: [f32; 3], [right, up]: [f32; 2]) -> Option<(f32, f32)> {
@@ -1198,13 +1219,7 @@ impl WorldSession {
         pickable: &dyn Fn(u32) -> bool,
     ) -> (u32, String) {
         let (Some((cx, cy)), true) = (self.cursor, size.0 > 0 && size.1 > 0) else { return (0, String::new()) };
-        let aspect = size.0 as f32 / size.1 as f32;
-        let camera = self.camera();
-        let proj = glam::Mat4::perspective_rh(camera.fov_for_aspect(aspect), aspect, 0.1, 1000.0);
-        let inv = (proj * camera.view()).inverse();
-        let ndc = (2.0 * cx as f32 / size.0 as f32 - 1.0, 1.0 - 2.0 * cy as f32 / size.1 as f32);
-        let near = inv.project_point3(Vec3::new(ndc.0, ndc.1, 0.0));
-        let far = inv.project_point3(Vec3::new(ndc.0, ndc.1, 1.0));
+        let (near, far) = screen_ray(&self.camera(), (cx as f32, cy as f32), (size.0 as f32, size.1 as f32));
         self.cursor_ray.set(Some((near, far)));
         // Where the tick put them; made anew when it drew none (`OPENSTAR_HIDE_UNITS`).
         let made;
@@ -1253,10 +1268,8 @@ impl WorldSession {
     /// Where a click under the mouse meets the world (`FUN_1404d8db0` casts into `world + 0x7248`), `None` for the sky.
     /// **PROVISIONAL**: along the ray of the last [`WorldSession::unit_under_cursor`], as far as [`CLICK_REACH`].
     pub fn world_under_cursor(&self) -> Option<[f32; 3]> {
-        let (near, far) = self.cursor_ray.get()?;
-        let to = near + (far - near).normalize_or_zero() * CLICK_REACH;
         let world = ViewTriangles { areas: &self.areas, props: &self.collision };
-        crate::collision::sweep_sphere(&world, 0.02, near, to).map(|t| near.lerp(to, t).to_array())
+        self.cursor_ray.get().and_then(|ray| ray_meets(&world, ray))
     }
 
     /// Outline the unit `units` marks this frame (`spec/rules/unit-highlight.md`), once its mouse-over unit is set; none
@@ -2225,6 +2238,7 @@ impl WorldSession {
         };
         if let Some(u) = units {
             u.set_unit_positions(self.entities.positions().map(|(unit, at, _)| (unit, at.to_array())));
+            u.set_unit_yaws(self.entities.yaws());
             // The player's figure is a race's, at its own size.
             let own = player.map(|p| (p, crate::telegraph::HIT_RADIUS));
             u.set_hit_radii(self.entities.hit_radii().filter(|r| Some(r.0) != player).chain(own));
@@ -3311,6 +3325,33 @@ pub(crate) fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_meets_the_ground_under_it_or_the_sky() {
+        use crate::collision::{Triangle, TriangleSource};
+        /// Flat ground at y 0, 100 m each way.
+        struct Ground;
+        impl TriangleSource for Ground {
+            fn triangles_in_box(&self, min: Vec3, max: Vec3, out: &mut Vec<Triangle>) {
+                let at = |x: f32, z: f32| Vec3::new(x * 100.0, 0.0, z * 100.0);
+                if min.y <= 0.0 && max.y >= 0.0 {
+                    out.extend([[at(-1.0, -1.0), at(-1.0, 1.0), at(1.0, 1.0)], [at(-1.0, -1.0), at(1.0, 1.0), at(1.0, -1.0)]]);
+                }
+            }
+        }
+        // 10 m up, looking down and to the north at 45 degrees.
+        let forward = Vec3::new(0.0, -1.0, -1.0).normalize();
+        let up = Vec3::new(0.0, 1.0, -1.0).normalize();
+        let camera = CameraPose { eye: Vec3::Y * 10.0, forward, up, fov_y: std::f32::consts::FRAC_PI_2 };
+        let click = |x: f32, y: f32| ray_meets(&Ground, screen_ray(&camera, (x, y), (1920.0, 1080.0))).map(Vec3::from_array);
+        let near = |at: Option<Vec3>, want: Vec3| at.is_some_and(|at| (at - want).length() < 0.1);
+        assert!(near(click(960.0, 540.0), Vec3::new(0.0, 0.0, -10.0)), "{:?}", click(960.0, 540.0));
+        // The bottom of a view 90 degrees high is straight down; to the right is east.
+        assert!(near(click(960.0, 1080.0), Vec3::ZERO), "{:?}", click(960.0, 1080.0));
+        assert!(click(1400.0, 540.0).is_some_and(|at| at.x > 5.0 && at.y.abs() < 0.1));
+        // The top is the horizon, and what is above it the sky.
+        assert_eq!(click(960.0, -200.0), None);
+    }
 
     #[test]
     fn a_frames_uploads_take_a_quarter_of_it_within_their_bounds() {

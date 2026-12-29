@@ -181,6 +181,8 @@ pub enum NavArrow {
     Explorer,
     /// [`DESTINATION_ARROW_MODEL`], attached to the controlled unit (`FUN_140486f10`, its `+0x11b0`).
     Destination,
+    /// [`DESTINATION_ARROW_MODEL`], pointing the way to a unit nearby (`FUN_14047ea60`).
+    NearUnit,
 }
 
 impl NavArrow {
@@ -188,7 +190,7 @@ impl NavArrow {
     pub fn model(self) -> &'static str {
         match self {
             NavArrow::Explorer => EXPLORER_ARROW_MODEL,
-            NavArrow::Destination => DESTINATION_ARROW_MODEL,
+            NavArrow::Destination | NavArrow::NearUnit => DESTINATION_ARROW_MODEL,
         }
     }
 }

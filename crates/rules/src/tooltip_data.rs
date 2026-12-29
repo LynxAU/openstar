@@ -27,9 +27,14 @@ pub struct EffectRow {
 /// `Spell4AoeTargetConstraints` as the `aoe...` tokens read it (`FUN_1405698c0`'s record).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct AoeRow {
+    /// `ID`, 0 for a spell without a row.
+    pub id: u32,
     pub min_range: f32,
     pub max_range: f32,
     pub target_count: u32,
+    pub angle: f32,
+    /// `targetSelection`.
+    pub selection: u32,
 }
 
 /// What a spell's tokens read that [`crate::cast::SpellCast`] does not hold.
@@ -139,9 +144,17 @@ impl TooltipData {
         if let Some(a) = t.aoe {
             let (id, count) = (column(a, "ID")?, column(a, "targetCount")?);
             let (min, max) = (column(a, "minRange")?, column(a, "maxRange")?);
+            let (angle, selection) = (column(a, "angle")?, column(a, "targetSelection")?);
             for r in 0..a.row_count {
-                let row = AoeRow { min_range: a.f32(r, min), max_range: a.f32(r, max), target_count: a.u32(r, count) };
-                aoe.insert(a.u32(r, id), row);
+                let row = AoeRow {
+                    id: a.u32(r, id),
+                    min_range: a.f32(r, min),
+                    max_range: a.f32(r, max),
+                    target_count: a.u32(r, count),
+                    angle: a.f32(r, angle),
+                    selection: a.u32(r, selection),
+                };
+                aoe.insert(row.id, row);
             }
         }
         let mut caps = HashMap::new();

@@ -1081,6 +1081,10 @@ impl App {
                 if let Some(game) = &self.game {
                     // The frame's mouse clicks on the action bar act at this time.
                     game.units.set_action_bar_time(self.world_input.now_ms());
+                    // The attachment points the addons asked for, before they ask again.
+                    if let Some(stage) = &stage {
+                        game.units.place_points(|unit, id| stage.point(unit, id));
+                    }
                 }
                 self.lua.frame(screen.0, screen.1, view, stage.as_ref().map(|s| s as &dyn FloaterStage));
                 for request in self.lua.take_sounds() {

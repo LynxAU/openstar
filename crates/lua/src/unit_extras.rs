@@ -88,6 +88,9 @@ pub struct UnitExtraTables {
     pub race_enum_names: BTreeMap<u32, String>,
 }
 
+/// Places of attachment points, by unit and point; `None` where the unit's model has none.
+type AskedPoints = HashMap<(u32, u16), Option<[f32; 3]>>;
+
 /// The tables and what the methods and messages keep.
 #[derive(Debug, Default)]
 pub(crate) struct UnitExtras {
@@ -103,12 +106,13 @@ pub(crate) struct UnitExtras {
     pub new_abilities: RefCell<HashSet<u32>>,
     /// The quest selected in the log (quest manager `+0x90`).
     pub selected_quest: Cell<u32>,
-    /// When each quest's tracker stops blinking, on the client clock.
-    pub track_blinks: RefCell<HashMap<u32, u32>>,
     /// What the worn effects did to the units ([`crate::unit_effects`]).
     pub worn: RefCell<WornState>,
-    /// The arrow over a unit (`unit + 0x3798`, [`crate::hint_arrow`]).
-    pub hint_unit: Cell<u32>,
+    /// The way each unit but the player faces (`unit + 0x12c0`), as the host last said.
+    pub yaws: RefCell<HashMap<u32, f32>>,
+    /// The attachment points `Unit:GetAttachmentPosition` was asked for, by unit and point, each where the host last found
+    /// it.
+    pub points: RefCell<AskedPoints>,
 }
 
 impl Units {
@@ -116,6 +120,35 @@ impl Units {
     pub fn with_unit_extras(mut self, tables: UnitExtraTables) -> Units {
         self.extras.tables = tables;
         self
+    }
+
+    /// Sets the way the units but the player face: radians from north (-z), growing to the west.
+    pub fn set_unit_yaws(&self, units: impl Iterator<Item = (u32, f32)>) {
+        let mut all = self.extras.yaws.borrow_mut();
+        all.clear();
+        all.extend(units);
+    }
+
+    /// The way `unit` faces, 0 while the host has not said.
+    pub(crate) fn unit_yaw(&self, unit: u32) -> f32 {
+        if self.player() == Some(unit) {
+            return self.player_yaw.get();
+        }
+        self.extras.yaws.borrow().get(&unit).copied().unwrap_or(0.0)
+    }
+
+    /// Has `find` say where each attachment point that was asked for is, `None` for a model without it.
+    pub fn place_points(&self, find: impl Fn(u32, u16) -> Option<[f32; 3]>) {
+        let mut points = self.extras.points.borrow_mut();
+        points.retain(|&(unit, _), _| self.get(unit).is_some());
+        for (&(unit, point), at) in points.iter_mut() {
+            *at = find(unit, point);
+        }
+    }
+
+    /// Where attachment point `point` of `unit` is, `None` without one. The host is asked for it from the first call on.
+    pub(crate) fn unit_point(&self, unit: u32, point: u16) -> Option<[f32; 3]> {
+        *self.extras.points.borrow_mut().entry((unit, point)).or_default()
     }
 
     /// The `Creature2` row of unit `id`'s creature; `None` for a unit without one.
@@ -131,6 +164,8 @@ impl Units {
         self.extras.inspected_items.borrow_mut().clear();
         self.extras.inspected_units.borrow_mut().clear();
         *self.extras.worn.borrow_mut() = WornState::default();
-        self.extras.hint_unit.set(0);
+        self.extras.yaws.borrow_mut().clear();
+        self.extras.points.borrow_mut().clear();
+        self.clear_unit_hint_arrows();
     }
 }

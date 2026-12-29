@@ -5,9 +5,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::Value;
+use openstar_lua::dialog::{DialogData, QuestDialogText};
+use openstar_lua::openstar_rules::tooltip_data::{AoeRow, SpellExtra, TooltipData};
 use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::{
-    AnyMessage, ContextSpellShortcut, InspectUnitResponse, ItemAdd, ItemLocation, ItemRecord, MountUnlocked, PetCustomizationFailed,
+    AnyMessage, ContextSpellShortcut, InspectUnitResponse, ItemAdd, ItemLocation, ItemRecord, MountUnlocked, PetCustomizationFailed, QuestState,
     RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, UnitDisplayFlags, UnitStatFloat, UnitStatInteger,
 };
 use openstar_lua::quest_log::{QuestData, QuestObjectiveRow, QuestRow};
@@ -94,6 +96,12 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     let catalyst = CatalystRow { tradeskill: 16, tier: 1, kinds: [3, 12, 0, 0, 0], values: [0.0, 1.25, 0.0, 0.0, 0.0] };
     crafting.tradeskill.additives = HashMap::from([(11, additive)]);
     crafting.tradeskill.catalysts = HashMap::from([(12, catalyst)]);
+    let mut dialog = DialogData::default();
+    dialog.quests.insert(QUEST, QuestDialogText { vo_texts: std::array::from_fn(|i| u32::from(i == 0) * 90), ..Default::default() });
+    dialog.text = Some(std::sync::Arc::new(|id| (id == 90).then(|| "Help me.".to_owned())));
+    let mut tooltips = TooltipData::default();
+    let aoe = AoeRow { id: 4, max_range: 8.0, target_count: 5, angle: 90.0, selection: 3, ..Default::default() };
+    tooltips.spells.insert(SPELL, SpellExtra { aoe, ..Default::default() });
     let units = Rc::new(
         Units::new(Formulas::from_rows([]))
             .with_spells(spells)
@@ -101,6 +109,8 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
             .with_bind_points(HashMap::from([(21, "Thayd".into())]))
             .with_ui_texts(HashMap::from([(0x3f6b, "Level %d".into()), (0xb78d1, "You added $1n.".into())]))
             .with_quest_data(quests())
+            .with_dialog_data(dialog)
+            .with_tooltip_data(tooltips)
             .with_unit_extras(tables()),
     );
     let mut rt = LuaRuntime::new().unwrap();
@@ -161,6 +171,8 @@ fn plain_unit_getters() {
         me:GetSpellMechanicId() == 7 and gone:GetSpellMechanicId() == nil
         me:GetAttachmentPosition(1).bFound == false and me:GetAttachmentPosition(1).tLocation.x == 0
         math.abs(me:GetFacing().z + 1) < 1e-6 and gone:GetFacing() == nil
+        me:GetStandState() == "Stand" and gone:GetStandState() == nil
+        terminal:GetEliteness() == 0 and not pcall(gone.GetEliteness, gone)
         not pcall(gone.GetMouseOverType, gone)
         "#,
     );
@@ -169,6 +181,77 @@ fn plain_unit_getters() {
     holds(&rt, "terminal:CanGrantXp() == true and terminal:GetLevelString() == nil");
     units.apply(&AnyMessage::UnitStatFloat(UnitStatFloat { unit_id: ME, stat: 19, value: 60.0 }));
     holds(&rt, "me:ShouldShowBreathBar() == true");
+}
+
+#[test]
+fn every_units_facing_and_points_come_from_the_host() {
+    let (rt, units) = runtime();
+    units.set_player_yaw(0.5);
+    units.set_unit_yaws([(OTHER, std::f32::consts::FRAC_PI_2)].into_iter());
+    units.set_unit_positions([(OTHER, [1.0, 2.0, 3.0])].into_iter());
+    holds(
+        &rt,
+        r#"
+        me:GetHeading() == 0.5 and math.abs(other:GetHeading() - math.pi / 2) < 1e-6 and gone:GetHeading() == nil
+        math.abs(other:GetFacing().x + 1) < 1e-6 and math.abs(other:GetFacing().z) < 1e-6
+        terminal:GetHeading() == 0
+        other:GetAttachmentPosition(14).bFound == false and other:GetAttachmentPosition(14).tLocation.y == 2
+        "#,
+    );
+    // Only what was asked for is looked up.
+    units.place_points(|unit, point| (assert_eq!((unit, point), (OTHER, 14)), Some([1.0, 4.0, 3.0])).1);
+    holds(
+        &rt,
+        r#"
+        other:GetAttachmentPosition(14).bFound and other:GetAttachmentPosition(14).tLocation.y == 4
+        other:GetAttachmentPosition(-1).bFound == false
+        "#,
+    );
+    units.place_points(|_, _| None);
+    holds(&rt, "other:GetAttachmentPosition(14).bFound == false");
+}
+
+#[test]
+fn how_hard_a_unit_is_goes_by_its_level() {
+    let (rt, units) = runtime();
+    // The player is of level 11, the terminal of 5, and its flags have no 0x8.
+    holds(&rt, "me:GetConValue(terminal) == -6 and terminal:GetConValue(me) == 6 and me:GetConValue(gone) == nil");
+    holds(&rt, "me:GetConValue(other) == 0 and me:GetConValue() == nil");
+    units.update(TERMINAL, |u| u.level = 30);
+    holds(&rt, "me:GetConValue(terminal) == 7");
+    units.update(TERMINAL, |u| u.flags = Some(8));
+    holds(&rt, "me:GetConValue(terminal) == 0");
+}
+
+#[test]
+fn a_nameplates_colour() {
+    let (rt, units) = runtime();
+    let is = |unit: &str, argb: &str| holds(&rt, &format!("{unit}:GetNameplateColor():GetColorString() == '{argb}'"));
+    is("terminal", "FFFFFF00");
+    // It fights the player; then the player tagged it; then it is dead.
+    units.update(TERMINAL, |u| u.target = ME);
+    is("terminal", "FFFF0000");
+    units.update(TERMINAL, |u| (u.target, u.tagged_by_me) = (0, true));
+    is("terminal", "FFFF0000");
+    units.update(TERMINAL, |u| u.dead = true);
+    is("terminal", "FF545454");
+    holds(&rt, "not pcall(gone.GetNameplateColor, gone)");
+}
+
+#[test]
+fn a_units_arrow_is_its_own_and_ends_with_it() {
+    use openstar_lua::world_state::NavArrow;
+    let (rt, units) = runtime();
+    units.set_unit_positions([(OTHER, [20.0, 0.0, 0.0]), (TERMINAL, [0.0, 50.0, 8.0])].into_iter());
+    units.update(OTHER, |u| u.dead = false);
+    let models = |units: &Units| units.hint_arrow_views().iter().map(|v| (v.key, v.model)).collect::<Vec<_>>();
+    rt.eval("t", "other:ShowHintArrow() terminal:ShowHintArrow() gone:ShowHintArrow()").unwrap();
+    assert_eq!(models(&units), [(1, NavArrow::Explorer), (2, NavArrow::NearUnit)]);
+    rt.eval("t", "other:ShowHintArrow()").unwrap();
+    assert_eq!(models(&units), [(2, NavArrow::NearUnit), (3, NavArrow::Explorer)]);
+    units.hint_arrow_ended(3);
+    units.update(TERMINAL, |u| u.dead = true);
+    assert!(models(&units).is_empty());
 }
 
 #[test]
@@ -216,6 +299,7 @@ fn slots_lock_and_items_are_counted() {
         r#"
         me:GetInventorySlotsInUseCount() == 1 and other:GetInventorySlotsInUseCount() == 0
         #me:GetBankItems() == 1 and me:GetBankItems()[1].itemInSlot:GetStackCount() == 5
+        me:GetBankItems()[1].nBagSlot == 0 and me:GetInventoryItems()[1].nBagSlot == 3
         me:IsInventorySlotLocked(259) == false
         "#,
     );
@@ -298,13 +382,16 @@ fn spell_getters() {
         spell:GetPrerequisites().bTargetBlocked == false
         #spell:GetProxyChannelData() == 0 and spell:GetRequiredWorldZone() == nil
         spell:IsNew() == false
+        spell:GetAOETargetInfo().nTargetCount == 5 and spell:GetAOETargetInfo().fAngle == 90
+        spell:GetAOETargetInfo().eSelectionType == 3 and spell:GetAOETargetInfo().fMaximumRange == 8
+        none:GetAOETargetInfo() == nil
         "#,
     );
 }
 
 #[test]
 fn quest_getters() {
-    let (rt, _units) = runtime();
+    let (rt, units) = runtime();
     rt.lua().globals().set("quest", openstar_lua::quest::LuaQuest(QUEST)).unwrap();
     holds(
         &rt,
@@ -319,11 +406,18 @@ fn quest_getters() {
         quest:ObjectiveIsReward(2) and quest:ObjectiveIsReward() and not quest:ObjectiveIsReward(0)
         table.concat(quest:GetTradeskillSchematicsRequired(), ",") == "88"
         quest:IsSelectedInLog() == false
-        quest:GetTrackBlinkTime() == 0
+        quest:GetTrackBlinkTime() == 0 and quest:GetIntroductionText() == ""
         "#,
     );
     rt.eval("t", "quest:SetSelectedInLog() quest:PulseTrackBlinkTime(2)").unwrap();
-    holds(&rt, "quest:IsSelectedInLog() and quest:GetTrackBlinkTime() == 2");
+    holds(&rt, "quest:IsSelectedInLog() and quest:GetTrackBlinkTime() == 0");
+    // Only one in the log blinks, and what it says is when that ends.
+    units.set_clock(3000);
+    let accepted = QuestState { quest_id: QUEST as u16, state: 1, ..Default::default() };
+    units.apply(&AnyMessage::QuestState(accepted));
+    rt.eval("t", "quest:PulseTrackBlinkTime(2)").unwrap();
+    units.set_clock(9000);
+    holds(&rt, "quest:GetTrackBlinkTime() == 5 and quest:GetIntroductionText() == 'Help me.'");
 }
 
 #[test]

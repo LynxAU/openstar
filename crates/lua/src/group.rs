@@ -283,6 +283,11 @@ impl Groups {
         member_at(g, self.me, 0).is_some_and(|(g, m, _)| m.identity == g.leader)
     }
 
+    /// Whether the primary group has `who`.
+    pub(crate) fn has_member(&self, who: Identity) -> bool {
+        self.primary.as_ref().is_some_and(|g| g.member(who).is_some())
+    }
+
     /// The primary group's member at a 1-based Lua index, as `GroupLib.GetGroupMember` orders them ([`member_at`]).
     pub fn primary_member(&self, idx: i64) -> Option<&Member> {
         member_at(self.primary.as_ref()?, self.me, idx.saturating_sub(1)).map(|(_, m, _)| m)

@@ -1567,7 +1567,7 @@ pub(crate) fn virtual_item_table(lua: &Lua, data: &ItemData, id: u32, count: u32
     Ok(Some(t))
 }
 
-/// `Unit:GetInventoryItems` (`FUN_14065ccd0`): for the local player, `{ { itemInBag = <Game.ItemData> }, ... }` with
+/// `Unit:GetInventoryItems` (`FUN_14065ccd0`): for the local player, `{ { nBagSlot, itemInBag = <Game.ItemData> }, ... }` with
 /// one entry per occupied slot of the inventory container (world `+0xb8`, `FUN_1403d6710`) in slot order; an empty
 /// table for any other unit or one the client does not know. `Unit:GetEquippedItems` (`FUN_14065c780`) is the same
 /// over the equipped container (world `+0xa0`), with the `Game.ItemData`s straight in the list.
@@ -1591,6 +1591,7 @@ pub(crate) fn add_inventory_methods<M: UserDataMethods<crate::unit::LuaUnit>>(m:
         }
         for i in u.items().into_iter().filter(|i| i.location == INVENTORY_LOCATION) {
             let e = lua.create_table()?;
+            e.set("nBagSlot", i.slot)?;
             e.set("itemInBag", LuaItem::Instance(i.guid))?;
             list.raw_push(e)?;
         }

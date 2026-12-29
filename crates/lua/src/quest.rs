@@ -175,6 +175,17 @@ fn summary(lua: &Lua, quest: u32, pick: impl Fn(&crate::quest_log::QuestText) ->
     quest_text(lua, &u, &text(lua, quest, pick), u.first_contact(quest, true))
 }
 
+/// `FUN_140550550`: what the giver said of the quest (`+0x90`), with the first giver as `self`, once it is active or
+/// Completed.
+pub(crate) fn introduction(lua: &Lua, quest: u32) -> String {
+    let Some(u) = units(lua) else { return String::new() };
+    if !u.quest_active(quest) && u.quest_state(quest) != 3 {
+        return String::new();
+    }
+    let text = u.dialog_text(u.giver_text(quest));
+    quest_text(lua, &u, &text, u.first_contact(quest, false))
+}
+
 /// `FUN_140550860`: the quest's own completion text, formatted with no arguments; without one, "Talk to" its first
 /// receiver, and nothing without receivers.
 fn completion_text(lua: &Lua, quest: u32, pick: impl Fn(&crate::quest_log::QuestText) -> &str) -> String {
@@ -559,11 +570,6 @@ impl UserData for LuaQuest {
         // FUN_140669290: "<Q%x>" with the id; nil for anything but a quest.
         m.add_function("GetChatLinkString", |_, this: Value| Ok(quest_of(&this).map(|q| format!("<Q{q:x}>"))));
         crate::quest_methods::add_methods(m);
-        for &(name, addr) in QUEST_NOT_BUILT {
-            m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
-                Err(mlua::Error::runtime(format!("Quest:{name} is not implemented (client FUN_{addr:x})")))
-            });
-        }
         // FUN_140663470: "$1n$2n$3n" with text 0xb8529 ("[PvP] ") for a quest of `type` 3, then the title.
         m.add_method("GetTitle", |lua, q, ()| {
             let Some(u) = units(lua) else { return Ok(String::new()) };
@@ -776,9 +782,6 @@ fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
     }
     Ok(out)
 }
-
-/// The `Game.Quest` methods the client registers (table `0x140c5b8c0`) that are not built here.
-const QUEST_NOT_BUILT: &[(&str, u64)] = &[("GetIntroductionText", 0x140663930)];
 
 /// `Quest`.
 #[derive(Default)]

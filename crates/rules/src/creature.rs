@@ -219,6 +219,16 @@ impl CreatureStats {
         })
     }
 
+    /// `Unit:GetEliteness` of a creature (`FUN_140656960`): the record's `+0x2c`, which `FUN_1404852b0` sets for a row with a
+    /// `creature2DifficultyId`: `(id - 1) / 6`, 3 past 24. 0 (Solo) without one or without a record.
+    pub fn eliteness(&self, creature_id: u32) -> u32 {
+        match self.creatures.get(&creature_id).map_or(0, |c| c.difficulty) {
+            0 => 0,
+            d @ 1..=24 => (d - 1) / 6,
+            _ => 3,
+        }
+    }
+
     /// The record's difficulty id: `creature2DifficultyId`, or 25 when 0 (`FUN_140482720`).
     fn difficulty_id(&self, creature_id: u32) -> Option<u32> {
         Some(match self.creatures.get(&creature_id)?.difficulty {
@@ -476,6 +486,15 @@ mod tests {
         // 5 + 10 <= 24 + 5 * 2.
         assert!(is_certain_death(10.0, 24.0, 5, &f));
         assert!(!is_certain_death(30.0, 24.0, 5, &f));
+    }
+
+    #[test]
+    fn eliteness_goes_by_sixes() {
+        let mut s = CreatureStats::default();
+        for (id, difficulty) in [(1, 0), (2, 1), (3, 6), (4, 7), (5, 18), (6, 24), (7, 30)] {
+            s.creatures.insert(id, CreatureRow { difficulty, ..CreatureRow::default() });
+        }
+        assert_eq!([1, 2, 3, 4, 5, 6, 7, 99].map(|c| s.eliteness(c)), [0, 0, 0, 1, 2, 3, 3, 0]);
     }
 
     #[test]
