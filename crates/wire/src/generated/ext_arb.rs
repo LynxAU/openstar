@@ -2779,6 +2779,13 @@ impl Arb for RealmMessages {
     }
 }
 
+impl Arb for GuildRecruitmentSubscribe {
+    fn arb(g: &mut Gen) -> Self {
+        let f_subscribe = g.bool();
+        Self { subscribe: f_subscribe }
+    }
+}
+
 impl Arb for RedeemCREDD {
     fn arb(g: &mut Gen) -> Self {
         let _ = g;
@@ -3182,12 +3189,12 @@ impl Arb for UnitHealthFloor {
     }
 }
 
-impl Arb for SpellCastWithServiceToken {
+impl Arb for WarPartyUseBossToken {
     fn arb(g: &mut Gen) -> Self {
-        let f_character = ItemCharacterIdentity::arb(g);
-        let f_spell_id = g.uint(18) as u32;
-        let f_target_or_context_id = g.uint(32) as u32;
-        Self { character: f_character, spell_id: f_spell_id, target_or_context_id: f_target_or_context_id }
+        let f_guild = GuildIdentity::arb(g);
+        let f_item_id = g.uint(18) as u32;
+        let f_client_cast_id = g.uint(32) as u32;
+        Self { guild: f_guild, item_id: f_item_id, client_cast_id: f_client_cast_id }
     }
 }
 

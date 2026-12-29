@@ -627,7 +627,7 @@ pub struct GuildRankData {
     /// rank title (`+0x00`, `FUN_140336a40`, Lua `strName`; empty string marks `bValid = false`)
     /// Wire: a wide string.
     pub name: WString,
-    /// `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`)
+    /// `GuildPermission.tbl` bitmask (`+0x08`, unpacked into Lua permission boolean keys via `DAT_140c7e9c0`); bit 0 is set for a rank that is not in use (`Guild:GetRanks`, `FUN_1406973d0`, turns it round into `bValid`, the first name of that list, `0x1406967b4`)
     /// Wire: 32 bits.
     pub permissions: u32,
     /// packed per-tab view/deposit/withdraw-limit bitfield across up to 10 tabs (`+0x10`)
@@ -898,7 +898,7 @@ pub struct GuildMemberEntry {
     /// character level (`+0x2c`, Lua `nLevel`)
     /// Wire: 32 bits.
     pub level: u32,
-    /// `0.0` while online, else days elapsed/offset (`+0x30`, `FUN_14006c1c0`, Lua `fLastOnline`)
+    /// `0.0` while online, else the days from now to when they last were, negative for the past (`+0x30`, kept as a `FILETIME` by `FUN_140580d70`; Lua `fLastOnline` is `0`, `1e-6` for a time not in the past, else the days since, `FUN_1405808c0`)
     /// Wire: 32 bits.
     pub last_online_days: f32,
     /// personal team PvP wins (`+0x34`, Lua `nPvPWins` and `GetMyPvpRatings().nWins`)

@@ -1541,6 +1541,11 @@ fn roundtrip_0763_realm_messages() {
 }
 
 #[test]
+fn roundtrip_076f_guild_recruitment_subscribe() {
+    roundtrip::<GuildRecruitmentSubscribe>();
+}
+
+#[test]
 fn roundtrip_0770_redeem_c_r_e_d_d() {
     roundtrip::<RedeemCREDD>();
 }
@@ -1781,8 +1786,8 @@ fn roundtrip_0940_unit_health_floor() {
 }
 
 #[test]
-fn roundtrip_094f_spell_cast_with_service_token() {
-    roundtrip::<SpellCastWithServiceToken>();
+fn roundtrip_094f_war_party_use_boss_token() {
+    roundtrip::<WarPartyUseBossToken>();
 }
 
 #[test]
