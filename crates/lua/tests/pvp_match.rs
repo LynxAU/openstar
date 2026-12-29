@@ -175,6 +175,7 @@ fn answer(units: &Units, result: u8, id: u64, name: &str) {
 #[test]
 fn kills_wait_for_their_names_in_order() {
     let (rt, units) = runtime();
+    units.entered_world();
     let ask = |id| {
         let character = ChatCharacterIdentity { realm_id: 1, character_id: id };
         ClientRequest::CharacterInfo(CharacterInfoRequest { kind: 10, character })

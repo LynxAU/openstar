@@ -11,8 +11,8 @@
 //! - 0x04D4 UnitGuildMembershipsUpdate (`FUN_140584240`) replaces the guild ids of a unit (`unit + 0xa0`), which
 //!   `Guild:IsUnitMember` searches, and fires `UnitMemberOfGuildChange(unit)`.
 //!
-//! A log names characters by id. Names the client does not have (`world + 0x67e8`, `crate::loot`) are asked for with
-//! 0x0597 (`FUN_1403f82f0`): the event log shows "Unknown" until they come and is announced again then, a bank log's
+//! A log names characters by id. Names the client does not have (`world + 0x67e8`) are asked for with
+//! 0x0597 (`crate::name_lookup`): the event log shows "Unknown" until they come and is announced again then, a bank log's
 //! event waits for all of them.
 //!
 //! The roster is kept by realm and character id (`FUN_140580d70`). A member's `fLastOnline` is 0 while they are online,
@@ -23,16 +23,14 @@
 
 use std::collections::HashSet;
 
-use openstar_wire::{AnyMessage, CharacterIdentity, CharacterInfoRequest, ChatCharacterIdentity, GuildEventLogEntry};
+use openstar_wire::{AnyMessage, GuildEventLogEntry};
 use openstar_wire::GuildMemberEntry;
 
 use crate::guild::{DayStamp, Guild};
 use crate::guild_bank::BankLog;
+use crate::name_lookup::CharacterKey;
 use crate::ui_event::EventArg;
-use crate::unit::{ClientRequest, Units};
-
-/// A character: realm and character id.
-pub(crate) type CharacterKey = (u16, u64);
+use crate::unit::Units;
 
 /// The kind the guild logs look names up with (`FUN_14057acf0`, `FUN_1403f82f0(world, 8, ...)`).
 const LOOKUP_KIND: u8 = 8;
@@ -93,7 +91,7 @@ pub(crate) fn entry_args(e: &GuildEventLogEntry) -> [u64; 4] {
 /// The lookups the guild logs wait for.
 #[derive(Debug, Default)]
 pub struct GuildNames {
-    /// Asked for with 0x0597 and not answered.
+    /// Asked for and not answered.
     asked: HashSet<CharacterKey>,
     /// Answered without a name.
     unknown: HashSet<CharacterKey>,
@@ -110,27 +108,22 @@ impl GuildEvent {
 }
 
 impl Units {
-    /// `FUN_1403f82f0`: a character's name, or why there is none: asked for (with 0x0597, once until it is answered), or
-    /// not known to the server (`Ok(None)`).
+    /// A character's name, or why there is none: asked for, or not known to the server (`Ok(None)`).
     pub(crate) fn wanted_name(&self, who: CharacterKey) -> Result<Option<String>, ()> {
-        let name = self.character_name(&CharacterIdentity { realm_id: who.0, character_id: who.1 });
-        let mut names = self.guild_names.borrow_mut();
-        if name.is_some() || names.unknown.contains(&who) {
-            return Ok(name);
+        if self.guild_names.borrow().unknown.contains(&who) {
+            return Ok(self.known_name(who));
         }
-        if names.asked.insert(who) {
-            drop(names);
-            self.push_request(ClientRequest::CharacterInfo(CharacterInfoRequest {
-                kind: LOOKUP_KIND,
-                character: ChatCharacterIdentity { realm_id: who.0, character_id: who.1 },
-            }));
+        let name = self.name_or_ask(who, LOOKUP_KIND);
+        if name.is_none() {
+            self.guild_names.borrow_mut().asked.insert(who);
+            return Err(());
         }
-        Err(())
+        Ok(name)
     }
 
-    /// 0x0598 or 0x0599 answered a lookup: the logs that waited for it go on.
-    pub(crate) fn name_answered(&self, who: CharacterKey) {
-        let known = self.character_name(&CharacterIdentity { realm_id: who.0, character_id: who.1 }).is_some();
+    /// A lookup was answered: the logs that waited for it go on.
+    pub(crate) fn guild_name_answered(&self, who: CharacterKey) {
+        let known = self.known_name(who).is_some();
         let (events, logs) = {
             let mut names = self.guild_names.borrow_mut();
             if !names.asked.remove(&who) {

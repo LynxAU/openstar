@@ -625,6 +625,7 @@ mod messages {
     #[test]
     fn a_senders_name_is_asked_for_once() {
         let (rt, units) = setup();
+        units.entered_world();
         let sender = ChatCharacterIdentity { realm_id: 1, character_id: 42 };
         let from = |mail_id| MailEntry { mail_id, sender: sender.clone(), subject: "Hi".into(), ..Default::default() };
         deliver(&units, false, vec![from(5), from(6)]);

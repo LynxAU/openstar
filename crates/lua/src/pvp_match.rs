@@ -18,13 +18,13 @@ use std::collections::VecDeque;
 
 use mlua::{Lua, Value};
 use openstar_wire::{
-    CharacterInfoRequest, ChatCharacterIdentity, MatchingPvpInactivityAlert, PvpDeathmatchPoolUpdate, PvpKillNotification,
-    PvpKillParticipantBody, PvpMatchFinished, PvpMatchStateInit, PvpMatchStateUpdate, PvpMatchTeamInfo,
+    MatchingPvpInactivityAlert, PvpDeathmatchPoolUpdate, PvpKillNotification, PvpKillParticipantBody, PvpMatchFinished,
+    PvpMatchStateInit, PvpMatchStateUpdate, PvpMatchTeamInfo,
 };
 
 use crate::content_finder::is_pvp_type;
 use crate::ui_event::EventArg;
-use crate::unit::{units, ClientRequest, Units};
+use crate::unit::{units, Units};
 
 /// `MatchingGameLib.PVPGameState`.
 pub mod game_state {
@@ -220,18 +220,14 @@ impl Units {
         match body {
             PvpKillParticipantBody::Player(p) => {
                 let who = (p.character.realm_id, p.character.character_id);
-                if let Some(name) = self.known_name(who) {
-                    return Some(name);
-                }
                 if let Some((_, answer)) = kill.asked.iter().find(|(id, _)| *id == who) {
-                    return answer.clone();
+                    return self.known_name(who).or_else(|| answer.clone());
                 }
-                kill.asked.push((who, None));
-                self.push_request(ClientRequest::CharacterInfo(CharacterInfoRequest {
-                    kind: LOOKUP_KILL_FEED,
-                    character: ChatCharacterIdentity { realm_id: who.0, character_id: who.1 },
-                }));
-                None
+                let name = self.name_or_ask(who, LOOKUP_KILL_FEED);
+                if name.is_none() {
+                    kill.asked.push((who, None));
+                }
+                name
             }
             PvpKillParticipantBody::Creature(c) => {
                 let seen = self.get(c.unit_id).map(|u| u.name.clone()).filter(|n| !n.is_empty());

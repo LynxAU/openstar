@@ -464,10 +464,10 @@ impl Units {
     }
 
     /// The name of a mail's sender (`FUN_1403f82f0` with the callback `FUN_14062a080`): a character the client does not
-    /// know is asked for with 0x0597, once, and the mail is remembered for the answer.
+    /// know is asked for ([`Units::name_or_ask`]), and the mail is remembered for the answer.
     pub(crate) fn sender_name(&self, mail_id: u64, who: &openstar_wire::ChatCharacterIdentity) -> Option<String> {
         let key = (who.realm_id, who.character_id);
-        if let Some(name) = self.known_name(key) {
+        if let Some(name) = self.name_or_ask(key, LOOKUP_NAME) {
             return Some(name);
         }
         let mut inbox = self.mail.borrow_mut();
@@ -478,11 +478,6 @@ impl Units {
             return None;
         }
         inbox.unnamed.push((key, vec![mail_id]));
-        drop(inbox);
-        self.push_request(ClientRequest::CharacterInfo(openstar_wire::CharacterInfoRequest {
-            kind: LOOKUP_NAME,
-            character: who.clone(),
-        }));
         None
     }
 

@@ -497,6 +497,7 @@ fn name_reply(result: u8, character_id: u64, name: &str) -> AnyMessage {
 fn the_event_log_shows_names_once_they_come() {
     let (rt, units) = runtime();
     join(&rt, &units);
+    units.entered_world();
     rt.eval("t", "Watch('GuildEventLogChange') G:RequestEventLogList()").unwrap();
     assert_eq!(units.drain_requests(), [operation(0x20, 0, 0, "")]);
     let list = vec![
@@ -640,6 +641,7 @@ fn the_bank_opens_tabs_and_moves_items() {
 fn bank_rights_money_and_logs() {
     let (rt, units) = runtime();
     join(&rt, &units);
+    units.entered_world();
     rt.eval("t", "Watch('GuildBankLog')").unwrap();
     // The second rank's word has the second tab's rights; the first tab's are added.
     rt.eval("t", "G:SetBankTabPermissions(2, 1, { { bVisible = true, bDeposit = 1, idWithdrawLimit = 8 } })").unwrap();

@@ -5,14 +5,14 @@ use std::rc::Rc;
 
 use openstar_lua::openstar_rules::Formulas;
 use openstar_lua::openstar_wire::{
-    AccountFriendCharacter, AccountFriendEntry, AnyMessage, CharacterFriendEntry, CharacterInfoReply, ChatCharacterIdentity,
+    AccountFriendCharacter, AccountFriendEntry, AnyMessage, CharacterFriendEntry, CharacterInfoReply, CharacterNameReply, ChatCharacterIdentity,
     FriendshipAccountCharacterLevelUpdate, FriendshipAccountCharacterOffline, FriendshipAccountFriendsSnapshot,
     FriendshipAccountPresenceUpdate, FriendshipAdded, FriendshipLocationsResponse, FriendshipNoteUpdated,
-    FriendshipOnlineStatusUpdate, FriendshipResult, ItemCharacterIdentity, RealmNameLookupResponse,
+    FriendshipOnlineStatusUpdate, FriendshipResult, ItemCharacterIdentity, MailEntry, MailList, RealmNameLookupResponse,
 };
 use openstar_lua::chat::ChatChannelRow;
 use openstar_lua::zone::ZoneRow;
-use openstar_lua::{ChatSystemLib, ClientRequest, EventArg, FriendshipLib, LuaRuntime, UnitState, Units};
+use openstar_lua::{ChatSystemLib, ClientRequest, EventArg, FriendshipLib, LuaRuntime, MailSystemLib, UnitState, Units};
 
 const BOB: ItemCharacterIdentity = ItemCharacterIdentity { realm_id: 3, character_id: 10 };
 
@@ -84,6 +84,51 @@ fn a_friend_is_looked_up_once_the_player_is_in_the_world() {
     assert_eq!(events(&units), ["FriendshipUpdate 1", "FriendshipUpdateOnline 1"]);
     let away = rt.eval("t", "return FriendshipLib.GetById(1).fLastOnline").unwrap();
     assert_eq!(format!("{away:?}"), "MultiValue([Number(0.5)])");
+}
+
+/// A mail's sender and a friend are one character: a name is asked for once, and what the friend list shows besides.
+#[test]
+fn a_character_is_asked_for_once_whoever_wants_the_name() {
+    let mail = |mail_id| MailEntry { mail_id, sender: ChatCharacterIdentity { realm_id: 3, character_id: 10 }, ..Default::default() };
+    let name = "return MailSystemLib.GetInbox()[1]:GetMessageInfo().strSenderName";
+    let setup = || {
+        let (mut rt, units) = runtime();
+        rt.register(MailSystemLib).unwrap();
+        rt.eval("t", "MailSystemLib = require 'MailSystemLib'").unwrap();
+        units.entered_world();
+        units.apply(&AnyMessage::MailList(MailList { is_new: false, mails: vec![mail(5)] }));
+        (rt, units)
+    };
+    let kinds = |units: &Units| -> Vec<u8> {
+        let sent = units.drain_requests();
+        sent.iter().filter_map(|r| if let ClientRequest::CharacterInfo(c) = r { Some(c.kind) } else { None }).collect()
+    };
+    // The name alone does not tell the friend's level.
+    let (rt, units) = setup();
+    rt.eval("t", name).unwrap();
+    rt.eval("t", name).unwrap();
+    add_bob(&units);
+    assert_eq!(kinds(&units), [0, 2]);
+    let reply = CharacterNameReply {
+        character: ChatCharacterIdentity { realm_id: 3, character_id: 10 },
+        name: "Bob".encode_utf16().collect(),
+        ..Default::default()
+    };
+    events(&units);
+    units.apply(&AnyMessage::CharacterNameReply(reply));
+    assert_eq!(events(&units), ["RefreshMail 5"]);
+    units.apply(&info(false, 0.0));
+    assert_eq!(events(&units), ["FriendshipUpdate 1"]);
+    // The friend's answer has the name too.
+    let (rt, units) = setup();
+    add_bob(&units);
+    rt.eval("t", name).unwrap();
+    assert_eq!(kinds(&units), [2]);
+    events(&units);
+    units.apply(&info(false, 0.0));
+    assert_eq!(events(&units), ["RefreshMail 5", "FriendshipUpdate 1"]);
+    assert_eq!(format!("{:?}", rt.eval("t", name).unwrap()), r#"MultiValue([String("Bob")])"#);
+    assert!(kinds(&units).is_empty());
 }
 
 #[test]
