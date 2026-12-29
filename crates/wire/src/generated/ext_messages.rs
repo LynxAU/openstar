@@ -9172,9 +9172,9 @@ impl Message for InitiatePTRCharacterCopyInWorld {
 /// Client functions: read `FUN_14007c340`; handler `0x1403ef5f6 (inline in FUN_1403ec6a0 -> FUN_1400ea3e0)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PublicEventBombDropped {
-    /// 32-bit ID passed as arg 1 (`'i'`) to `PublicEventBombDropped` (`+0x00`)
+    /// unit ID of who carried it, passed as arg 1 (`'i'`) to `PublicEventBombDropped` (`+0x00`): `Sabotage.lua` takes it as `idCarrier` and looks up the carrier it kept from `PublicEventBombStatus` by it
     /// Wire: 32 bits.
-    pub bomb_or_unit_id: u32,
+    pub carrier_unit_id: u32,
     /// 1-bit boolean passed as arg 2 (`'b'`) to `PublicEventBombDropped` (`+0x04`)
     pub flag: bool,
 }
@@ -9183,15 +9183,15 @@ impl Wire for PublicEventBombDropped {
     const MIN_BITS: usize = 32 + 1;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.put(self.bomb_or_unit_id as u64, 32);
+        w.put(self.carrier_unit_id as u64, 32);
         w.write_bool(self.flag);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_bomb_or_unit_id = r.read_bits(32)? as u32;
+        let f_carrier_unit_id = r.read_bits(32)? as u32;
         let f_flag = r.read_bool()?;
-        Ok(Self { bomb_or_unit_id: f_bomb_or_unit_id, flag: f_flag })
+        Ok(Self { carrier_unit_id: f_carrier_unit_id, flag: f_flag })
     }
 }
 
@@ -9208,32 +9208,32 @@ impl Message for PublicEventBombDropped {
 /// Client functions: read `FUN_14007bb10`; handler `0x1403ef5da (inline in FUN_1403ec6a0 -> 0x1403ef22a -> FUN_1400ea3e0)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PublicEventBombStatus {
-    /// 14-bit ID passed as arg 3 (`'i'`, `[RSP + 0x28]`) to `PublicEventBombStatus` (`+0x00`)
+    /// `PublicEventTeam.tbl` row ID passed as arg 3 (`'i'`, `[RSP + 0x28]`) to `PublicEventBombStatus` (`+0x00`): `Sabotage.lua` takes it as `idTeam` and compares it with its red and blue team IDs
     /// Wire: 14 bits.
-    pub public_event_id: u16,
+    pub team_id: u16,
     /// unit ID passed as arg 2 (`'U'`, `[RSP + 0x20]`) to `PublicEventBombStatus` (`+0x04`)
     /// Wire: 32 bits.
     pub carrier_unit_id: u32,
-    /// status integer passed as arg 1 (`'i'`, `R9D`) to `PublicEventBombStatus` (`+0x08`)
+    /// milliseconds until the bomb goes off, passed as arg 1 (`'i'`, `R9D`) to `PublicEventBombStatus` (`+0x08`): `Sabotage.lua` takes it as `nTimeInMs`
     /// Wire: 32 bits.
-    pub status: u32,
+    pub time_ms: u32,
 }
 
 impl Wire for PublicEventBombStatus {
     const MIN_BITS: usize = 14 + 32 + 32;
 
     fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
-        w.write_uint(self.public_event_id as u64, 14, "PublicEventBombStatus.public_event_id")?;
+        w.write_uint(self.team_id as u64, 14, "PublicEventBombStatus.team_id")?;
         w.put(self.carrier_unit_id as u64, 32);
-        w.put(self.status as u64, 32);
+        w.put(self.time_ms as u64, 32);
         Ok(())
     }
 
     fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
-        let f_public_event_id = r.read_bits(14)? as u16;
+        let f_team_id = r.read_bits(14)? as u16;
         let f_carrier_unit_id = r.read_bits(32)? as u32;
-        let f_status = r.read_bits(32)? as u32;
-        Ok(Self { public_event_id: f_public_event_id, carrier_unit_id: f_carrier_unit_id, status: f_status })
+        let f_time_ms = r.read_bits(32)? as u32;
+        Ok(Self { team_id: f_team_id, carrier_unit_id: f_carrier_unit_id, time_ms: f_time_ms })
     }
 }
 

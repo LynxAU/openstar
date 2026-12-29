@@ -630,6 +630,7 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 ..fs.map(public_event_tables).unwrap_or_default()
             })
             .with_live_event_tables(live_events)
+            .with_lua_events(fs.map(lua_events).unwrap_or_default())
             .with_prerequisites(fs.map(prerequisites).unwrap_or_default())
             .with_prerequisite_failure_texts(prerequisite_failures)
             .with_class_innates(fs.map(class_innates).unwrap_or_default())
@@ -2199,6 +2200,18 @@ fn public_event_text_rows(
         out.objective_texts.insert(id, row);
     }
     out
+}
+
+/// `LuaEvent.tbl`: the events the server fires by name (0x0359, `openstar_lua::server_event`).
+pub(crate) fn lua_events(fs: &FileSystem) -> openstar_lua::server_event::LuaEvents {
+    use openstar_lua::server_event::LuaEventRow;
+    let path = "ClientData://DB/LuaEvent.tbl";
+    let Some(t) = table(fs, path) else { return Default::default() };
+    let Some([id, name, parameters]) = columns(&t, path, ["ID", "eventName", "parameters"]) else {
+        return Default::default();
+    };
+    let row = |r| (t.u32(r, id), LuaEventRow::new(t.str(r, name), t.str(r, parameters)));
+    (0..t.row_count).map(row).collect()
 }
 
 /// `LiveEvent.tbl` with its texts, and each event's `LiveEventDisplayItem.tbl` items.

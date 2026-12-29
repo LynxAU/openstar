@@ -116,6 +116,7 @@ pub mod settler_hub;
 pub mod soldier_event;
 mod stored;
 pub mod live_event;
+pub mod server_event;
 pub mod content_finder;
 pub mod tutorial;
 pub mod hint_arrow;

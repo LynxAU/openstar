@@ -146,6 +146,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `privilege`: 0x0971's privilege restrictions and `GameLib.IsPrivilegeRestricted`.
 - `public_event`: The joined public events and what the server tells of their objectives, clocks, locations and stats (0x0112, 0x0113, 0x00D6, 0x0131..0x013B, 0x06F9) with the addon events they raise, `PublicEvent.GetActiveEvents`, the public event votes from 0x06F1 / 0x06FE / 0x06FF / 0x06FD with `PublicEvent.GetActiveVote` / `CanVote` / `CastVote`'s 0x06EE, the zone's active events from 0x0700 and `PublicEventsLib.GetActivePublicEventList`.
 - `public_event_object`: the `Game.PublicEvent` and `Game.PublicEventObjective` objects.
+- `server_event`: the events the server names: 0x0359 with a `LuaEvent.tbl` row (the adventures' windows and more), and the bomb events of 0x06F5 / 0x06F6.
 - `pvp_rating`: The personal PvP ratings from 0x0140 / 0x05ED with `PvpRatingUpdated` and `MatchMakingLib.GetPvpRatingByType` with its `PvPRatingFloor.tbl` floor.
 - `quest_direction`: The quest direction manager: where a quest direction points the map and the hint arrow (`spec/rules/quests.md` §11).
 - `quest_target`: The units that quests and public events are after: the `TargetGroup.tbl` test, and the activation rows that mark them or let the player talk to them (`spec/rules/quests.md` §2.4, `public-events.md` §5.1).

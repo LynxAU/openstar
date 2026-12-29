@@ -322,7 +322,7 @@ pub struct Communicator {
 }
 
 /// An `AsciiString`'s characters.
-fn ascii(s: &AsciiString) -> String {
+pub(crate) fn ascii(s: &AsciiString) -> String {
     let chars = match &s.body {
         AsciiStringBody::Short(b) => &b.chars,
         AsciiStringBody::Long(b) => &b.chars,
