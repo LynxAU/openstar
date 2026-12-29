@@ -229,6 +229,24 @@ fn operations_name_the_guild_and_count_ranks_from_0() {
     assert_eq!(units.drain_requests(), []);
 }
 
+/// The client fires an event before it takes the next message, so the handlers of a disbanding's 0x04C9 still read the guild
+/// its 0x0495 then takes away, as the stock `GuildAlerts` does. What comes after finds none.
+#[test]
+fn a_guild_that_goes_is_read_by_the_events_before_it() {
+    let (rt, units) = runtime();
+    join(&rt, &units);
+    rt.eval(
+        "t",
+        "function Obj:OnResult(guild) Kept = guild Log[#Log + 1] = guild:GetName() .. ' ' .. guild:GetRanks()[1].strName end \
+         function Obj:OnChange() Log[#Log + 1] = tostring(Kept and Kept:GetName()) .. #GuildLib.GetGuilds() end \
+         Apollo.RegisterEventHandler('GuildResult', 'OnResult', Obj) Apollo.RegisterEventHandler('GuildChange', 'OnChange', Obj)",
+    )
+    .unwrap();
+    units.apply(&AnyMessage::GuildResult(GuildResult { guild: ident(GUILD), result_code: 35, ..Default::default() }));
+    units.apply(&AnyMessage::GuildLeft(GuildLeft { guild: ident(GUILD) }));
+    assert_eq!(log(&rt), "Keepers Boss; nil1");
+}
+
 #[test]
 fn getters_read_the_guild() {
     let (rt, units) = runtime();

@@ -54,7 +54,7 @@ fn with_guild<R>(lua: &Lua, this: &Value, f: impl FnOnce(&Guild) -> R) -> Option
     let id = guild_of(this)?.0;
     let u = units(lua)?;
     let guilds = u.guilds();
-    guilds.get(id).map(f)
+    guilds.readable(id).map(f)
 }
 
 /// What a request on a guild of the list works with.
@@ -396,7 +396,7 @@ fn add_getters<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("GetPerks", |lua, this: Value| {
         let Some((id, u)) = guild_of(&this).zip(units(lua)) else { return Ok(None) };
         let guilds = u.guilds();
-        let Some(g) = guilds.get(id.0) else { return Ok(None) };
+        let Some(g) = guilds.readable(id.0) else { return Ok(None) };
         let out = lua.create_table()?;
         for row in &guilds.tables().perks {
             out.raw_push(perk_table(lua, g, Some(row), u.clock())?)?;
@@ -407,7 +407,7 @@ fn add_getters<M: UserDataMethods<LuaGuild>>(m: &mut M) {
     m.add_function("GetPerk", |lua, (this, perk): (Value, Value)| {
         let Some((id, u)) = guild_of(&this).zip(units(lua)) else { return Ok(None) };
         let guilds = u.guilds();
-        let Some(g) = guilds.get(id.0) else { return Ok(None) };
+        let Some(g) = guilds.readable(id.0) else { return Ok(None) };
         let perk = check_integer(&perk, 2, "GetPerk")? as u32;
         if perk == 0 {
             return Ok(None);
@@ -853,7 +853,7 @@ fn use_boss_token(lua: &Lua, c: &Call, item: u32) {
 fn ranks(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     let Some((u, id)) = units(lua).zip(guild_of(this)) else { return Ok(None) };
     let guilds = u.guilds();
-    let Some(guild) = guilds.get(id.0) else { return Ok(None) };
+    let Some(guild) = guilds.readable(id.0) else { return Ok(None) };
     let out = lua.create_table()?;
     for rank in &guild.ranks {
         let t = lua.create_table()?;
@@ -903,7 +903,7 @@ mod event {
 fn event_logs(lua: &Lua, this: &Value) -> mlua::Result<Option<Table>> {
     let Some((u, id)) = units(lua).zip(guild_of(this)) else { return Ok(None) };
     let guilds = u.guilds();
-    let Some(guild) = guilds.get(id.0) else { return Ok(None) };
+    let Some(guild) = guilds.readable(id.0) else { return Ok(None) };
     let out = lua.create_table()?;
     for e in guild.event_log.values() {
         let subject = e.args[0];

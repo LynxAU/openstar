@@ -271,7 +271,7 @@ pub(crate) fn fire_now<R>(lua: &Lua, units: &Units, f: impl FnOnce() -> R) -> R 
 }
 
 /// Fires one event; returns whether its arguments could be built. The unit an event says is gone is there again while
-/// its handlers run, as the client fires before it lets the unit go.
+/// its handlers run, as the client fires before it lets the unit go, and so is a guild that went after the event.
 pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     let name = event.name;
     // `FUN_140437a10` leaves out a viewed tutorial. The client runs an event's handlers before what raises the next one,
@@ -286,6 +286,7 @@ pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     }
     let held = event.departed.take().map(|d| units.swap_departed(*d));
     let csi = event.csi.take().map(|v| units.swap_csi_view(Some(v)));
+    let guild = event.guild.take().map(|g| units.guilds.borrow_mut().swap_gone(Some(g)));
     let progress = event.args.iter().position(|a| matches!(a, EventArg::ObjectiveProgress { .. }));
     let args = event.lua_args(lua);
     match &args {
@@ -300,6 +301,9 @@ pub(crate) fn fire(lua: &Lua, units: &Units, mut event: UiEvent) -> bool {
     }
     if let Some(before) = csi {
         units.swap_csi_view(before);
+    }
+    if let Some(before) = guild {
+        units.guilds.borrow_mut().swap_gone(before);
     }
     args.is_ok()
 }
@@ -316,11 +320,13 @@ pub struct UiEvent {
     pub(crate) departed: Option<Box<Departed>>,
     /// For `ProgressClickWindowDisplay`: what `CSIsLib` answers its handlers ([`crate::csi`]).
     pub(crate) csi: Option<Box<crate::csi::CsiView>>,
+    /// For an event about a guild that has gone since it was queued: the guild, which its handlers still read ([`fire`]).
+    pub(crate) guild: Option<std::sync::Arc<crate::guild::Guild>>,
 }
 
 impl UiEvent {
     pub fn new(name: &'static str, args: Vec<EventArg>) -> UiEvent {
-        UiEvent { name, args, buff_window_unit: None, departed: None, csi: None }
+        UiEvent { name, args, buff_window_unit: None, departed: None, csi: None, guild: None }
     }
 
     /// The arguments as Lua values.
