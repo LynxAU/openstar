@@ -1,9 +1,12 @@
 //! The player's macros (`world + 0x7350`) and `MacrosLib`.
 //!
 //! The client keeps its macros in a tree by id (`+0x18` / `+0x20`), read from and saved to the local
-//! `LocalMacros.xml`; no message carries them. `GetMacrosList()` (`FUN_140746ce0`) lists, through `FUN_140778290`,
-//! the global macros (`+0x04`) and those whose character name (`+0x50`) is the player's (`world + 0x88`), in id
-//! order, each as `{ nId, strName, strSprite, bIsGlobal, arCommands }` (`FUN_1407469d0`; `arCommands` from `+0x68`).
+//! `LocalMacros.xml` in the user's folder; no message carries them. The file is a `<Macros>` with a `<Macro Name
+//! Sprite Character ID>` each, in id order, whose text is its command lines, each with a `;` after it. `SaveMacros()`
+//! (`FUN_140747720` -> `FUN_1407786a0`) writes it and returns whether that went well. `GetMacrosList()`
+//! (`FUN_140746ce0`) lists, through `FUN_140778290`, the global macros (`+0x04`) and those whose character name
+//! (`+0x50`) is the player's (`world + 0x88`), in id order, each as `{ nId, strName, strSprite, bIsGlobal, arCommands
+//! }` (`FUN_1407469d0`; `arCommands` from `+0x68`).
 //!
 //! `GetMacro(nId)` (`FUN_140746de0`) looks the id up in the same tree, whatever character the macro belongs to, and
 //! returns that entry, or nil when there is none.
@@ -32,17 +35,16 @@
 //! ([`Units::with_macro_icon_groups`]).
 //!
 //! **PROVISIONAL**:
-//! - `LocalMacros.xml` is not read yet, so the host gives no macros and the list is the empty one of a character
-//!   without the file. The order of `strName` and `strSprite` in the entry is not traced.
+//! - How `LocalMacros.xml` is read is not traced: as it is written, a macro without a `Character` being global, which the
+//!   writer does not say otherwise. The order of `strName` and `strSprite` in the entry is not traced.
 //! - The first id `CreateMacro` hands out is set when that file is read (not traced): taken as one past the highest
-//!   id the host gave, or 1 with none.
+//!   id in it, or 1 with none.
+//! - `SaveMacros` is true as soon as the host has a file to write it to ([`Units::set_macro_file`]).
 //! - `DeleteMacro`'s UI notification `(0x405, 0, id)` is not modelled (likely it clears the action bar shortcuts that
 //!   pointed at the macro).
 //! - The consumer of `DoMacro`'s pending list is not traced; the lines run at once, each as
 //!   `ChatSystemLib.Command` runs one (`crate::chat`), not on a later frame.
 //! - The order of a folder's sprites: the archive directory's file order, and only `.tex` files count.
-//!
-//! Not yet: `SaveMacros` (writes `LocalMacros.xml`).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -94,11 +96,14 @@ pub struct MacroManager {
     next_id: u32,
     /// The `IconSprites` groups, in document order.
     icon_groups: Vec<IconGroup>,
+    /// Whether the host keeps a file of them, and whether it is to be written.
+    has_file: bool,
+    save: bool,
 }
 
 impl Default for MacroManager {
     fn default() -> Self {
-        MacroManager { macros: BTreeMap::new(), next_id: 1, icon_groups: Vec::new() }
+        MacroManager { macros: BTreeMap::new(), next_id: 1, icon_groups: Vec::new(), has_file: false, save: false }
     }
 }
 
@@ -113,6 +118,32 @@ impl Units {
             m.next_id = m.macros.keys().next_back().map_or(1, |id| id + 1);
         }
         self
+    }
+
+    /// Takes the macros from the user's `LocalMacros.xml` (`None` without one), once a session, and writes them there from
+    /// now on ([`take_macros_to_save`](Self::take_macros_to_save)).
+    pub fn set_macro_file(&self, xml: Option<&str>) {
+        let mut m = self.macros.borrow_mut();
+        if std::mem::replace(&mut m.has_file, true) {
+            return;
+        }
+        for mac in xml.map(read_macros).unwrap_or_default() {
+            m.next_id = m.next_id.max(mac.id.saturating_add(1));
+            m.macros.insert(mac.id, mac);
+        }
+    }
+
+    /// `LocalMacros.xml` as `FUN_1407786a0` writes it, if `SaveMacros` was called since the last time.
+    pub fn take_macros_to_save(&self) -> Option<String> {
+        let mut m = self.macros.borrow_mut();
+        std::mem::take(&mut m.save).then(|| write_macros(m.macros.values()))
+    }
+
+    /// `SaveMacros`.
+    fn save_macros(&self) -> bool {
+        let mut m = self.macros.borrow_mut();
+        m.save = m.has_file;
+        m.has_file
     }
 
     /// Sets the `IconSprites` groups (`<Folder>`s, in document order) `GetMacroIconList` walks.
@@ -168,6 +199,46 @@ impl Units {
     }
 }
 
+/// `LocalMacros.xml`'s text (module docs).
+fn write_macros<'a>(macros: impl Iterator<Item = &'a Macro>) -> String {
+    use crate::saved_data::escape;
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Macros>\n");
+    for m in macros {
+        let commands: String = m.commands.iter().map(|c| escape(c) + ";").collect();
+        let [name, sprite, character] = [&m.name, &m.sprite, &m.character].map(|s| escape(s));
+        out.push_str(&format!(
+            "    <Macro Name=\"{name}\" Sprite=\"{sprite}\" Character=\"{character}\" ID=\"{}\">{commands}</Macro>\n",
+            m.id
+        ));
+    }
+    out + "</Macros>\n"
+}
+
+/// The macros of a `LocalMacros.xml`; none of one that does not parse.
+fn read_macros(xml: &str) -> Vec<Macro> {
+    let doc = match roxmltree::Document::parse(xml.trim_start_matches('\u{feff}')) {
+        Ok(doc) => doc,
+        Err(e) => {
+            log::warn!(target: "lua", "LocalMacros.xml: {e}");
+            return Vec::new();
+        }
+    };
+    let text = |n: roxmltree::Node, name| n.attribute(name).unwrap_or_default().to_string();
+    let macros = doc.root_element().children().filter(|n| n.has_tag_name("Macro"));
+    let read = |n: roxmltree::Node| {
+        let character = text(n, "Character");
+        Some(Macro {
+            id: n.attribute("ID")?.trim().parse().ok()?,
+            global: character.is_empty(),
+            character,
+            name: text(n, "Name"),
+            sprite: text(n, "Sprite"),
+            commands: n.text().unwrap_or_default().split(';').map(str::trim).filter(|c| !c.is_empty()).map(str::to_string).collect(),
+        })
+    };
+    macros.filter_map(read).collect()
+}
+
 /// `MacrosLib` (preloaded, `FUN_140747770`).
 pub struct MacrosLib;
 
@@ -221,6 +292,8 @@ impl ApiModule for MacrosLib {
                 Ok(())
             })?,
         )?;
+        // FUN_140747720 -> FUN_1407786a0.
+        t.set("SaveMacros", lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.save_macros())))?)?;
         // FUN_1407476f0 -> FUN_1407784c0.
         t.set(
             "DoMacro",

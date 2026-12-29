@@ -701,6 +701,7 @@ pub enum AnyMessage {
     RapidTransportRequest(RapidTransportRequest),
     CommitCharacterCustomization(CommitCharacterCustomization),
     RepairItemCompleted(RepairItemCompleted),
+    ResetAttributePoints(ResetAttributePoints),
     ResetSingleInstance(ResetSingleInstance),
     ShowInstanceRestrictedDialog(ShowInstanceRestrictedDialog),
     SetClassInnateAbilityIndex(SetClassInnateAbilityIndex),
@@ -1694,6 +1695,7 @@ impl AnyMessage {
             RapidTransportRequest::OPCODE => Self::RapidTransportRequest(RapidTransportRequest::decode(&mut r)?),
             CommitCharacterCustomization::OPCODE => Self::CommitCharacterCustomization(CommitCharacterCustomization::decode(&mut r)?),
             RepairItemCompleted::OPCODE => Self::RepairItemCompleted(RepairItemCompleted::decode(&mut r)?),
+            ResetAttributePoints::OPCODE => Self::ResetAttributePoints(ResetAttributePoints::decode(&mut r)?),
             ResetSingleInstance::OPCODE => Self::ResetSingleInstance(ResetSingleInstance::decode(&mut r)?),
             ShowInstanceRestrictedDialog::OPCODE => Self::ShowInstanceRestrictedDialog(ShowInstanceRestrictedDialog::decode(&mut r)?),
             SetClassInnateAbilityIndex::OPCODE => Self::SetClassInnateAbilityIndex(SetClassInnateAbilityIndex::decode(&mut r)?),
@@ -2688,6 +2690,7 @@ impl AnyMessage {
             Self::RapidTransportRequest(_) => RapidTransportRequest::OPCODE,
             Self::CommitCharacterCustomization(_) => CommitCharacterCustomization::OPCODE,
             Self::RepairItemCompleted(_) => RepairItemCompleted::OPCODE,
+            Self::ResetAttributePoints(_) => ResetAttributePoints::OPCODE,
             Self::ResetSingleInstance(_) => ResetSingleInstance::OPCODE,
             Self::ShowInstanceRestrictedDialog(_) => ShowInstanceRestrictedDialog::OPCODE,
             Self::SetClassInnateAbilityIndex(_) => SetClassInnateAbilityIndex::OPCODE,
@@ -3679,6 +3682,7 @@ impl AnyMessage {
             Self::RapidTransportRequest(_) => RapidTransportRequest::NAME,
             Self::CommitCharacterCustomization(_) => CommitCharacterCustomization::NAME,
             Self::RepairItemCompleted(_) => RepairItemCompleted::NAME,
+            Self::ResetAttributePoints(_) => ResetAttributePoints::NAME,
             Self::ResetSingleInstance(_) => ResetSingleInstance::NAME,
             Self::ShowInstanceRestrictedDialog(_) => ShowInstanceRestrictedDialog::NAME,
             Self::SetClassInnateAbilityIndex(_) => SetClassInnateAbilityIndex::NAME,
@@ -4671,6 +4675,7 @@ impl AnyMessage {
             Self::RapidTransportRequest(m) => m.encode(&mut w)?,
             Self::CommitCharacterCustomization(m) => m.encode(&mut w)?,
             Self::RepairItemCompleted(m) => m.encode(&mut w)?,
+            Self::ResetAttributePoints(m) => m.encode(&mut w)?,
             Self::ResetSingleInstance(m) => m.encode(&mut w)?,
             Self::ShowInstanceRestrictedDialog(m) => m.encode(&mut w)?,
             Self::SetClassInnateAbilityIndex(m) => m.encode(&mut w)?,
@@ -9113,6 +9118,12 @@ impl From<CommitCharacterCustomization> for AnyMessage {
 impl From<RepairItemCompleted> for AnyMessage {
     fn from(m: RepairItemCompleted) -> Self {
         Self::RepairItemCompleted(m)
+    }
+}
+
+impl From<ResetAttributePoints> for AnyMessage {
+    fn from(m: ResetAttributePoints) -> Self {
+        Self::ResetAttributePoints(m)
     }
 }
 

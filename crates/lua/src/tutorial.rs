@@ -485,6 +485,19 @@ pub(crate) fn add_tutorial_natives(lua: &Lua, t: &Table) -> mlua::Result<()> {
             Ok(Some(p.is_some_and(|p| p.sound != 0)))
         })?,
     )?;
+    // FUN_1406fced0: a tutorial's popup text (`FUN_140439fc0`) and anchor, nil for an unknown one. **PROVISIONAL**: the keys
+    // are taken from `GameLib`'s string constants.
+    t.set(
+        "GetTutorialPopupContext",
+        lua.create_function(|lua, id: mlua::Value| {
+            let Some(u) = units(lua) else { return Ok(None) };
+            let Some(row) = u.tutorials.get(&(crate::window::int_arg(Some(&id)) as u32)) else { return Ok(None) };
+            let t = lua.create_table()?;
+            t.set("strPopupText", row.popup.as_deref().map(|text| u.tutorial_text(text)))?;
+            t.set("eAnchor", row.anchor)?;
+            Ok(Some(t))
+        })?,
+    )?;
     t.set(
         "IsTutorialNoPageAlert",
         lua.create_function(|lua, id: f64| {

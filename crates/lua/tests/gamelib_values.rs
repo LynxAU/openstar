@@ -132,3 +132,31 @@ fn the_values_nothing_of_the_server_changes() {
     assert_eq!(ask("GameLib.InitiatePTRCharacterCopy(), GameLib.InitiatePTRCharacterCopy()"), "MultiValue([Boolean(true), Boolean(false)])");
     assert_eq!(units.drain_requests().len(), 1);
 }
+
+#[test]
+fn the_attribute_points_are_asked_back_by_the_living_out_of_combat() {
+    let (rt, units) = runtime(Formulas::from_rows([]));
+    let ask = || {
+        rt.eval("t", "GameLib.ResetAttributePoints()").unwrap();
+        units.drain_requests().len()
+    };
+    assert_eq!(ask(), 0);
+    units.insert(1, UnitState::default());
+    units.set_player(Some(1));
+    assert_eq!(ask(), 1);
+    units.update(1, |u| u.in_combat = true);
+    assert_eq!(ask(), 0);
+    units.update(1, |u| (u.in_combat, u.dead) = (false, true));
+    assert_eq!(ask(), 0);
+}
+
+#[test]
+fn the_nav_points_link_and_the_version() {
+    let (rt, _) = runtime(Formulas::from_rows([]));
+    let show = |code: &str| format!("{:?}", rt.eval("t", code).unwrap());
+    assert_eq!(show("return GameLib.GetNavPointChatLinkString(), #GameLib.GetUnknownDyes()"), "MultiValue([Nil, Integer(0)])");
+    assert_eq!(
+        show("local v = GameLib.GetVersionInfo() return v.nBuildNumber, v.nVersion, v.nVersionMajor, v.nVersionMinor, v.nApolloAPIVersion"),
+        "MultiValue([Integer(16042), Integer(1), Integer(7), Integer(8), Integer(16)])"
+    );
+}

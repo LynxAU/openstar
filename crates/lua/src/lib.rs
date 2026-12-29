@@ -275,7 +275,7 @@ pub use unit_identity::UNKNOWN_NAME_TEXT;
 pub use catalog::CatalogLib;
 pub use quest::{LuaQuest, QuestLib};
 pub use unit_lib::{class_vital_names, UnitLib, CLASS_RESOURCES};
-pub use world_window::{Placing, ScreenPoint, WorldView};
+pub use world_window::{Placing, ScreenCamera, ScreenPoint, WorldView};
 pub use window::{UiHost, WindowLib, WindowLocation, WindowLocationLib, Wnd, XmlDoc, XmlDocLib};
 
 /// Re-exported: the window system the `Window` API drives.

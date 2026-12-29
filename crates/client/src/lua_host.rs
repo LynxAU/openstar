@@ -848,6 +848,7 @@ impl LuaHost {
         let unit_store = Rc::clone(&units);
         let item_data = Rc::clone(&items);
         crate::user_data::load_tutorials(&units);
+        crate::user_data::load_macros(&units);
         self.start_screen(
             Screen::InGame,
             crate::ingame_ui::INGAME_STRATA,
@@ -902,6 +903,7 @@ impl LuaHost {
         rt.fire_unit_events();
         if let Some(units) = &self.ingame_units {
             crate::user_data::save_tutorials(units);
+            crate::user_data::save_macros(units);
         }
     }
 

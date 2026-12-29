@@ -169,7 +169,7 @@ opcode_hex	opcode_dec	spec_name	direction	spec_status	unknown_fields	struct_size
 0x014D	333	RepairItemCompleted	S2C	derived	0	1			FUN_14007d8e0	FUN_1400ea3e0			protocol/0x014D-RepairItemCompleted.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x014E	334	CorpseLootInteractRequest	C2S	derived	0	8	FUN_14007ae90	FUN_14007aea0			FUN_1403a0f80		protocol/0x014E-CorpseLootInteractRequest.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture
 0x014F	335	LootRequest	C2S	verified	0	12	FUN_140082c00	FUN_1400887e0			FUN_14039cff0,FUN_14039d0f0,FUN_140516ae0		protocol/0x014F-LootRequest.md	protocol/_LOOT-ROLLS.md,protocol/_QUESTING.md	
-0x0150	336		C2S	unreversed	0	1	FUN_140001b70	FUN_140001ba0			FUN_1406fed20	ResetAttributePoints(0)			Decompile write=FUN_140001ba0, size=FUN_140001b70; caller FUN_1406fed20 (Lua: ResetAttributePoints(0))
+0x0150	336	ResetAttributePoints	C2S	derived	0	1	FUN_140001b70	FUN_140001ba0			FUN_1406fed20	ResetAttributePoints(0)	protocol/0x0150-ResetAttributePoints.md		Verify against a real-client capture
 0x0151	337	RespecAmps	C2S	derived	0	8	FUN_140088370	FUN_140088380			FUN_1403d1610	RespecEldanAugmentations(1)	protocol/0x0151-RespecAmps.md		Verify against a real-client capture
 0x0152	338	AmpRespecResult	S2C	derived	0	24			FUN_14008e340	FUN_1403d1ce0			protocol/0x0152-AmpRespecResult.md		Verify against a real-client capture
 0x0153	339	ResetSingleInstance	C2S	derived	0	4	FUN_14007d000	FUN_14007d010			FUN_1407017d0	ResetSingleInstance(0)	protocol/0x0153-ResetSingleInstance.md	protocol/_LEVEL-1-20-MISSING.md	Verify against a real-client capture

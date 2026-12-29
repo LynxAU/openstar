@@ -357,6 +357,32 @@ impl ApiModule for GameLib {
         let info = Rc::clone(&self.info);
         // 0x1406f6830.
         t.set("GetRealmName", lua.create_function(move |_, ()| Ok(info.realm_name.borrow().clone()))?)?;
+        // FUN_1406f6380: deprecated (the client says so in the addon's errors at level 6, a warning): the realm and the
+        // character. **PROVISIONAL**: which is which goes by the keys' names.
+        let info = Rc::clone(&self.info);
+        t.set(
+            "GetAccountRealmCharacter",
+            lua.create_function(move |lua, ()| {
+                let t = lua.create_table()?;
+                t.set("strRealm", info.realm_name.borrow().clone())?;
+                t.set("strCharacter", info.character_name.borrow().clone())?;
+                Ok(t)
+            })?,
+        )?;
+        // FUN_1406f8360. **PROVISIONAL**: but for the build the values are not seen; they are the exe's own version,
+        // 1.7.8.16042, and the version the addons' `toc.xml` are checked against.
+        t.set(
+            "GetVersionInfo",
+            lua.create_function(|lua, ()| {
+                let t = lua.create_table()?;
+                t.set("nBuildNumber", 16042)?;
+                t.set("nVersion", 1)?;
+                t.set("nVersionMajor", 7)?;
+                t.set("nVersionMinor", 8)?;
+                t.set("nApolloAPIVersion", crate::addon::INGAME_API_VERSION)?;
+                Ok(t)
+            })?,
+        )?;
         let info = Rc::clone(&self.info);
         // 0x1406fb070.
         t.set("GetCurrentWorldId", lua.create_function(move |_, ()| Ok(info.world_id.get()))?)?;
@@ -460,6 +486,42 @@ impl ApiModule for GameLib {
                 })
             })?,
         )?;
+        // 0x140705e20, 0x140705e10.
+        for (name, only_ask) in [("EquipBagItem", false), ("CanEquipBagItem", true)] {
+            t.set(
+                name,
+                lua.create_function(move |lua, n: Value| {
+                    Ok(crate::bag_window::equip_bag_item(lua, int(&n).wrapping_sub(1) as u32, only_ask))
+                })?,
+            )?;
+        }
+        // FUN_1406f7110: the worn gadget's `Game.Spell`, nothing without one.
+        t.set(
+            "GetGadgetAbility",
+            lua.create_function(|lua, ()| match crate::bag_window::gadget_spell(lua) {
+                Some(id) => mlua::IntoLuaMulti::into_lua_multi(crate::buff::LuaSpell(id), lua),
+                None => Ok(MultiValue::new()),
+            })?,
+        )?;
+        t.set("GetPlayerBuffWindowProperties", lua.create_function(|lua, ()| crate::unit_property::buff_window_properties(lua))?)?;
+        // FUN_14002d4b0, `PreGameLib`'s.
+        t.set("GetCredits", lua.create_function(|lua, ()| crate::pregame::get_credits(lua))?)?;
+        // FUN_1407054a0: nil without a nav point.
+        t.set(
+            "GetNavPointChatLinkString",
+            lua.create_function(|lua, ()| Ok(units(lua).is_some_and(|u| u.world_state().nav_point_set).then_some("<n>")))?,
+        )?;
+        // FUN_1406fed20: 0x0150, for a living player who may ([`Units::may_change_attributes`]).
+        t.set(
+            "ResetAttributePoints",
+            lua.create_function(|lua, ()| {
+                let alive = |u: &Units| u.player().is_some_and(|p| u.get(p).is_some_and(|s| !s.dead));
+                if let Some(u) = units(lua).filter(|u| alive(u) && u.may_change_attributes()) {
+                    u.push_request(ClientRequest::ResetAttributePoints(openstar_wire::ResetAttributePoints {}));
+                }
+                Ok(())
+            })?,
+        )?;
         // FUN_1406f7480 -> FUN_1403d9200, which is not read: a player's unit of that name, nothing without one.
         // **PROVISIONAL**: names are compared without case.
         t.set(
@@ -509,6 +571,7 @@ impl ApiModule for GameLib {
         crate::reward_property::add_reward_property_natives(lua, &t)?;
         crate::privilege::add_privilege_natives(lua, &t)?;
         crate::dye::add_dye_natives(lua, &t)?;
+        crate::world_window::add_screen_natives(lua, &t)?;
         crate::target_marker::add_target_marker_natives(lua, &t)?;
         crate::relationship::add_relationship_natives(lua, &t)?;
         // 0x140700c30 -> FUN_1403a8420: the player's stun time left in ms ([`Units::stun_time_remaining_ms`]).

@@ -1104,6 +1104,35 @@ impl Message for RepairItemCompleted {
     const DIRECTION: Direction = Direction::S2c;
 }
 
+/// 0x0150 ResetAttributePoints (C2S).
+///
+/// Spec: `spec/protocol/0x0150-ResetAttributePoints.md` (status derived).
+///
+/// Client functions: write `FUN_140001ba0`; sender `FUN_1406fed20`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResetAttributePoints {
+}
+
+impl Wire for ResetAttributePoints {
+    const MIN_BITS: usize = 0;
+
+    fn encode(&self, w: &mut BitWriter) -> Result<(), EncodeError> {
+        let _ = w;
+        Ok(())
+    }
+
+    fn decode(r: &mut BitReader<'_>) -> Result<Self, DecodeError> {
+        let _ = r;
+        Ok(Self {  })
+    }
+}
+
+impl Message for ResetAttributePoints {
+    const OPCODE: u16 = 0x0150;
+    const NAME: &'static str = "ResetAttributePoints";
+    const DIRECTION: Direction = Direction::C2s;
+}
+
 /// 0x0153 ResetSingleInstance (C2S).
 ///
 /// Spec: `spec/protocol/0x0153-ResetSingleInstance.md` (status derived).
@@ -10919,7 +10948,7 @@ impl Message for MapTrackedUnitDisable {
 /// Client functions: read `FUN_1400a6c10`; handler `FUN_1403f4170 (world dispatcher case 0x1403f0ba7)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MapTrackedUnitUpdate {
-    /// `TrackingSlot.tbl` row ID (`+0x00`, key in `world + 0x7f30`), which supplies `label` and `iconPath` in `GetMapTrackedUnitData` (`FUN_140511c80`) `[inferred]`
+    /// `TrackingSlot.tbl` row ID (`+0x00`, key in `world + 0x7f30`), which supplies `label` and `iconPath` in `GetMapTrackedUnitData` (`FUN_140511c80`)
     /// Wire: 32 bits.
     pub tracking_slot_id: u32,
     /// world X coordinate (`+0x04`, `FUN_14006c1c0`)
@@ -10931,7 +10960,7 @@ pub struct MapTrackedUnitUpdate {
     /// world Z coordinate (`+0x0c`, `FUN_14006c1c0`)
     /// Wire: 32 bits.
     pub pos_z: f32,
-    /// `World.tbl` row ID (`+0x10`) `[inferred]`
+    /// `World.tbl` row ID (`+0x10`), the value `world + 0x7f30` keeps for the slot `[inferred]`
     /// Wire: 15 bits.
     pub world_id: u16,
 }
@@ -11943,7 +11972,7 @@ impl Message for WhoResponse {
 /// Client functions: read `FUN_1400a4f60`; handler `FUN_1404b4400 (world dispatcher case 0x1403f0b98)`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ZoneMapUpdateHexGroup {
-    /// `MapZoneHexGroup.tbl` ID (`+0x00`, key in `DAT_140c659e8 + 0x08`; `maxid = 1712`; `HexGroups:GetId`) `[inferred]`
+    /// `MapZoneHexGroup.tbl` ID (`+0x00`, key in `DAT_140c659e8 + 0x08`; `maxid = 1712`; `HexGroups:GetId`) ``
     /// Wire: 14 bits.
     pub hex_group_id: u16,
     /// `LocalizedText.tbl` ID of the area's tooltip (`+0x04`; `HexGroups:GetTooltip`) `[inferred]`

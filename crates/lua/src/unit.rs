@@ -739,6 +739,8 @@ pub struct Units {
     pub(crate) hit_radii: RefCell<HashMap<u32, f32>>,
     /// Where the dialog's NPC has its speech bubble's point on the screen (`crate::world_window`).
     pub(crate) overhead_anchor: Cell<(u32, [f32; 2])>,
+    /// The world's camera of the last frame (`world + 0x71a0`, `crate::world_window`).
+    pub(crate) camera: Cell<Option<crate::world_window::ScreenCamera>>,
     /// `ClientSideInteraction.tbl` and the world's interaction (`world + 0x7188`, `crate::csi`).
     pub(crate) csi_tables: crate::csi::CsiTables,
     pub(crate) csi: RefCell<crate::csi::CsiState>,
@@ -1132,6 +1134,8 @@ pub enum ClientRequest {
     PetSetStance(openstar_wire::PetSetStance),
     /// 0x06E8, from `GameLib.InitiatePTRCharacterCopy` (`FUN_140707d80`).
     PtrCharacterCopy(openstar_wire::InitiatePTRCharacterCopyInWorld),
+    /// 0x0150, from `GameLib.ResetAttributePoints` (`FUN_1406fed20`).
+    ResetAttributePoints(openstar_wire::ResetAttributePoints),
     /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
     MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
@@ -1380,6 +1384,7 @@ impl Units {
             hit_radii: RefCell::default(),
             taxi_routes: Vec::new(),
             overhead_anchor: Cell::default(),
+            camera: Cell::default(),
             csi_tables: Default::default(),
             csi: RefCell::default(),
         }

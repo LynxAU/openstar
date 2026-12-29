@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 211 implemented, 6 partial, 169 to do (of 386 client → server opcodes; 341 have a spec file).
+**Coverage:** 212 implemented, 6 partial, 168 to do (of 386 client → server opcodes; 342 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -67,7 +67,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x071E` | CinematicCameraSplineReport | `C2S` | `derived` | [`0x071E-CinematicCameraSplineReport.md`](../spec/protocol/0x071E-CinematicCameraSplineReport.md) |
 | [x] | `0x07EA` | SetInteraction | `C2S` | `verified` | [`0x07EA-SetInteraction.md`](../spec/protocol/0x07EA-SetInteraction.md) |
 
-## Combat, spells and abilities  (28/38 done)
+## Combat, spells and abilities  (29/39 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -87,6 +87,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x00E9` | DuelDecline | `C2S` | `derived` | [`0x00E9-DuelDecline.md`](../spec/protocol/0x00E9-DuelDecline.md) |
 | [x] | `0x00EA` | DuelForfeit | `C2S` | `derived` | [`0x00EA-DuelForfeit.md`](../spec/protocol/0x00EA-DuelForfeit.md) |
 | [x] | `0x00EC` | DuelInitiate | `C2S` | `derived` | [`0x00EC-DuelInitiate.md`](../spec/protocol/0x00EC-DuelInitiate.md) |
+| [x] | `0x0150` | ResetAttributePoints | `C2S` | `derived` | [`0x0150-ResetAttributePoints.md`](../spec/protocol/0x0150-ResetAttributePoints.md) |
 | [x] | `0x0151` | RespecAmps | `C2S` | `derived` | [`0x0151-RespecAmps.md`](../spec/protocol/0x0151-RespecAmps.md) |
 | [x] | `0x015A` | ResurrectRequest | `C2S` | `verified` | [`0x015A-ResurrectRequest.md`](../spec/protocol/0x015A-ResurrectRequest.md) |
 | [ ] | `0x016A` | ActionBarShortcutSet | `C2S` | `verified` | [`0x016A-ActionBarShortcutSet.md`](../spec/protocol/0x016A-ActionBarShortcutSet.md) |
@@ -418,7 +419,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0570` | KeyBindingSetRequest | `C2S` | `derived` | [`0x0570-KeyBindingSetRequest.md`](../spec/protocol/0x0570-KeyBindingSetRequest.md) |
 | [x] | `0x0571` | SetCurrentInputKeySet | `C2S` | `derived` | [`0x0571-SetCurrentInputKeySet.md`](../spec/protocol/0x0571-SetCurrentInputKeySet.md) |
 
-## Not yet specified  (2/42 done)
+## Not yet specified  (2/41 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -433,7 +434,6 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x011B` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x011D` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x012D` | - | `C2S` | `unreversed` | - |
-| [ ] | `0x0150` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x017C` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x01B6` | - | `BOTH` | `unreversed` | [`_STRUCTS.md`](../spec/protocol/_STRUCTS.md) |
 | [ ] | `0x01B8` | - | `BOTH` | `unreversed` | [`_STRUCTS.md`](../spec/protocol/_STRUCTS.md) |

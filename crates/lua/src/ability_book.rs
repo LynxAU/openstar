@@ -176,6 +176,24 @@ impl ApiModule for AbilityBookLib {
                 Ok(Value::Table(eldan_augmentation_data(lua, &u, (spec - 1) as u8)?))
             })?,
         )?;
+        // FUN_140748fc0 -> FUN_1403ce010: false without a player, else `{ nCount, { nSpecIndex, eLimitedActionSetResult },
+        // ... }` for the specs of the last 0x0152, in order.
+        t.set(
+            "GetEldanAugmentationResetData",
+            lua.create_function(|lua, ()| {
+                let Some(u) = units(lua).filter(|u| u.player().is_some()) else { return Ok(Value::Boolean(false)) };
+                let resets = u.abilities.borrow().amp_resets.clone();
+                let out = lua.create_table()?;
+                out.set("nCount", resets.len())?;
+                for (spec, result) in resets {
+                    let e = lua.create_table()?;
+                    e.set("nSpecIndex", spec + 1)?;
+                    e.set("eLimitedActionSetResult", result)?;
+                    out.raw_push(e)?;
+                }
+                Ok(Value::Table(out))
+            })?,
+        )?;
         // FUN_1407489d0: the character level each of the tiers 1 to 10 needs (`Spell4TierRequirements.tbl`).
         t.set(
             "GetSpellTierLevelRequirements",

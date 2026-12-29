@@ -4588,14 +4588,15 @@ fn unit_property_rows(
     text: &dyn Fn(u32) -> String,
 ) -> HashMap<u32, openstar_lua::unit_property::PropertyRow> {
     let Some(t) = table(fs, UNIT_PROPERTY) else { return HashMap::new() };
-    let Some([id, flags, name, order]) =
-        columns(&t, UNIT_PROPERTY, ["ID", "flags", "localizedTextId", "tooltipDisplayOrder"])
+    let Some([id, enum_name, flags, name, order]) =
+        columns(&t, UNIT_PROPERTY, ["ID", "enumName", "flags", "localizedTextId", "tooltipDisplayOrder"])
     else {
         return HashMap::new();
     };
     (0..t.row_count)
         .map(|r| {
             let row = openstar_lua::unit_property::PropertyRow {
+                enum_name: t.str(r, enum_name),
                 flags: t.u32(r, flags),
                 name: text(t.u32(r, name)),
                 tooltip_order: t.u32(r, order),

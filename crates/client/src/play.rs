@@ -67,7 +67,7 @@ use openstar_lua::csi::CsiEffect;
 use openstar_lua::input_dispatch::ActionEvent;
 use openstar_lua::keybinding::KeyBindings;
 use openstar_lua::targeting::{PlayerMotion, TabUnit};
-use openstar_lua::{ScreenPoint, Units, WorldView};
+use openstar_lua::{ScreenCamera, ScreenPoint, Units, WorldView};
 use winit::event::WindowEvent;
 
 use crate::backdrop::CameraPose;
@@ -3280,17 +3280,15 @@ impl WorldView for SceneView<'_> {
     fn project(&self, at: [f32; 3]) -> ScreenPoint {
         screen_point(self.view_proj, self.size, at)
     }
+
+    fn camera(&self) -> Option<ScreenCamera> {
+        Some(ScreenCamera { view_proj: self.view_proj.to_cols_array_2d(), size: self.size })
+    }
 }
 
-/// Where a place of the world is on a screen of `size` pixels (`FUN_1406c2fc0`, `spec/rules/nameplate-placement.md`
-/// §2.3 step 6): the clip position over |w|, so a place behind the camera still has one, with a negative depth. It is
-/// on the screen in front of the camera and inside the viewport.
+/// Where a place of the world is on a screen of `size` pixels ([`ScreenCamera::project`]).
 pub(crate) fn screen_point(view_proj: glam::Mat4, size: (f32, f32), at: [f32; 3]) -> ScreenPoint {
-    let clip = view_proj * Vec3::from_array(at).extend(1.0);
-    let p = clip.truncate() / clip.w.abs().max(f32::MIN_POSITIVE);
-    let (x, y) = ((p.x + 1.0) * 0.5 * size.0, (1.0 - p.y) * 0.5 * size.1);
-    let on_screen = p.z >= 0.0 && (0.0..=size.0).contains(&x) && (0.0..=size.1).contains(&y);
-    ScreenPoint { x, y, depth: p.z, on_screen }
+    ScreenCamera { view_proj: view_proj.to_cols_array_2d(), size }.project(at)
 }
 
 #[cfg(test)]

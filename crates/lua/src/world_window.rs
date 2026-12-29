@@ -24,7 +24,7 @@ use openstar_ui::tree::EventArg;
 use openstar_ui::WindowId;
 
 use crate::host::{host, CVar};
-use crate::unit::{LuaUnit, Units};
+use crate::unit::{units, LuaUnit, Units};
 use crate::window::ui;
 use crate::LuaRuntime;
 
@@ -53,6 +53,30 @@ pub struct ScreenPoint {
     pub on_screen: bool,
 }
 
+/// The world's camera by value: how a place of it gets onto the screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScreenCamera {
+    /// The view and projection as one matrix, by columns; its clip space has y up and z from 0 at the near plane.
+    pub view_proj: [[f32; 4]; 4],
+    /// The screen in pixels.
+    pub size: (f32, f32),
+}
+
+impl ScreenCamera {
+    /// Where a place of the world is on the screen (`FUN_1406c2fc0`, `spec/rules/nameplate-placement.md` §2.3 step 6): the
+    /// clip position over |w|, so a place behind the camera still has one, with a negative depth. It is on the screen in front
+    /// of the camera and inside the viewport.
+    pub fn project(&self, [x, y, z]: [f32; 3]) -> ScreenPoint {
+        let m = &self.view_proj;
+        let clip = |row: usize| m[0][row] * x + m[1][row] * y + m[2][row] * z + m[3][row];
+        let w = clip(3).abs().max(f32::MIN_POSITIVE);
+        let (width, height) = self.size;
+        let (x, y, depth) = ((clip(0) / w + 1.0) * 0.5 * width, (1.0 - clip(1) / w) * 0.5 * height, clip(2) / w);
+        let on_screen = depth >= 0.0 && (0.0..=width).contains(&x) && (0.0..=height).contains(&y);
+        ScreenPoint { x, y, depth, on_screen }
+    }
+}
+
 /// What the host's world lends the windows: its models and its camera.
 pub trait WorldView {
     /// Attachment point `id` (`ModelAttachment.tbl`) of `unit`'s model in the world; `None` when the unit is not
@@ -60,6 +84,10 @@ pub trait WorldView {
     fn attachment(&self, unit: u32, id: u32) -> Option<[f32; 3]>;
     /// Where a place of the world is on the screen.
     fn project(&self, at: [f32; 3]) -> ScreenPoint;
+    /// The camera [`project`](Self::project) goes by, kept for the scripts that ask between two frames.
+    fn camera(&self) -> Option<ScreenCamera> {
+        None
+    }
 }
 
 /// Which windows to place.
@@ -143,11 +171,50 @@ pub(crate) fn add_overhead_anchor<M: mlua::UserDataMethods<LuaUnit>>(m: &mut M) 
     });
 }
 
+/// Adds `GameLib.WorldLocToScreenPoint(vecPosition)` (`FUN_1406fdf20`), a `Vector3` of the point on the screen in the UI's
+/// pixels and its depth, and `GetUnitScreenPosition(unit)` (`FUN_140702900`), `{ nX, nY, bOnScreen }` of the place the unit
+/// stands at. Both go by the camera of the last frame and give nothing before the first.
+///
+/// **PROVISIONAL**: the keys come from `GameLib`'s string constants, as the decompiler hides the calls' arguments, and with
+/// them that the unit's place is over the UI's scale too; a unit's place frozen for a blinded player (`FUN_1403d2400`) is not
+/// modelled.
+pub(crate) fn add_screen_natives(lua: &mlua::Lua, t: &mlua::Table) -> mlua::Result<()> {
+    fn project(lua: &mlua::Lua, at: [f32; 3]) -> Option<ScreenPoint> {
+        let p = units(lua)?.camera.get()?.project(at);
+        let scale = ui(lua).ok()?.tree.borrow().display().scale;
+        Some(ScreenPoint { x: p.x / scale, y: p.y / scale, ..p })
+    }
+    t.set(
+        "WorldLocToScreenPoint",
+        lua.create_function(|lua, at: mlua::Table| {
+            let at = [at.get("x")?, at.get("y")?, at.get("z")?];
+            Ok(match project(lua, at) {
+                Some(p) => mlua::MultiValue::from_vec(vec![crate::vector::new_vector3(lua, [p.x, p.y, p.depth])?]),
+                None => mlua::MultiValue::new(),
+            })
+        })?,
+    )?;
+    t.set(
+        "GetUnitScreenPosition",
+        lua.create_function(|lua, unit: mlua::AnyUserData| {
+            let at = unit.borrow::<LuaUnit>().ok().and_then(|unit| units(lua)?.unit_position(unit.0));
+            let Some(p) = at.and_then(|at| project(lua, at)) else { return Ok(mlua::MultiValue::new()) };
+            let t = lua.create_table()?;
+            t.set("nX", p.x)?;
+            t.set("nY", p.y)?;
+            t.set("bOnScreen", p.on_screen)?;
+            Ok(mlua::MultiValue::from_vec(vec![mlua::Value::Table(t)]))
+        })?,
+    )?;
+    Ok(())
+}
+
 impl LuaRuntime {
     /// Moves the `WorldFixedWindow`s to where their units are on the screen (`FUN_1406c3500` -> `FUN_1406c2fc0`) and
     /// orders them by depth. Not while the world loads, when the client leaves them where they are.
     pub fn place_world_windows(&self, view: &dyn WorldView, which: Placing) {
         let (Ok(ui), Some(units)) = (ui(self.lua()), self.units()) else { return };
+        units.camera.set(view.camera());
         // The pixels over the UI's scale (`ui + 0x58`), as the client's.
         let scale = ui.tree.borrow().display().scale;
         // The dialog's NPC, for `Unit:GetOverheadAnchor`.

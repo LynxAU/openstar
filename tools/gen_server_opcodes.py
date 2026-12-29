@@ -156,6 +156,7 @@ DONE = {
     0x00F0,  # ScanBotDismiss
     0x0122,  # MailMarkRead
     0x0125,  # MailTakeAll
+    0x0150,  # ResetAttributePoints
     0x0151,  # RespecAmps
     0x015F,  # ScanBotAction
     0x0180,  # ScanBotSummon
@@ -250,7 +251,7 @@ PARTIAL = {
 TOPICS = [
     ("Transport, login and session", r"^(Ping|Pong|NoOp)$|Envelope|^Login|^Session|Realm|^Character(List|Select|Create|Delete|Rename|NameLookup)|^CommitCharacterCustomization|^Logout|KeepAlive|^WorldLoaded$|SteamAuth|^PTR|InitiatePTR"),
     ("Movement and control", r"UnitCommands|^ControlAck$|^ZoneChanged$|^Dash$|Fall|BelowWorld|Knockdown|StunBreakout|Spline|SetWeaponSheathed|^Sprint$|^ClientOptionValue$|^Emote$|^SetInteraction$|^DialogOpened$"),
-    ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
+    ("Combat, spells and abilities", r"Cast|Spell|Ability|Amp|Buff|Attack|Target|Resurrect|Duel|Pvp|ActionBar|ActionSet|SetSpec|AttributePoints|ClassInnate|ActivateToggled|ActivateTarget|ActivateUnit|InteractionResult|CombatLog"),
     ("Items, inventory, vendors and loot", r"Item|Bank|Vendor|Buyback|Loot|Costume|Salvage|SupplySatchel|ConvertResource|Corpse|EldanForge|Rune|PendingItem|PendingGift|AccountItem|ConfirmPartialUnlock|SummonVanityPet|PetSetFlair"),
     ("Quests, paths, challenges and events", r"Quest|Path|Challenge|Achievement|GalacticArchive|PublicEvent|Explorer|Scientist|Settler|Holdout|ScannerName|Fortunes|RewardTrack|RewardRotation|Cinematic|GenericMapNode|PlayerLevelUp"),
     ("Chat and social", r"Chat|Friendship|Guild|Mail|Who|ICComm|Inspect|P2PTrade|RandomRoll|PlayedTime|Report|Support|Suggestion|Survey|Bug|SetCharacterTitle|SetIgnoreDuel"),

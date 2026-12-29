@@ -94,6 +94,13 @@ fn close_eula(lua: &Lua) -> mlua::Result<()> {
 /// `UI/credits.xml` as `GetCredits` gives it (`FUN_14002ce60`, `FUN_14002d4b0`): `{ strGroupName, arCredits = {
 /// { strPersonName, strImage, arTitles } } }` for each group. A credit's titles are its attributes `Title`, `Title2`
 /// to `Title16`, up to the first it lacks.
+pub(crate) fn get_credits(lua: &Lua) -> mlua::Result<Table> {
+    match ui(lua)?.read_text("UI/credits.xml") {
+        Some(xml) => credits(lua, &xml),
+        None => lua.create_table(),
+    }
+}
+
 fn credits(lua: &Lua, xml: &str) -> mlua::Result<Table> {
     let out = lua.create_table()?;
     let doc = match roxmltree::Document::parse(xml) {
@@ -307,13 +314,7 @@ impl ApiModule for PreGameLib {
             })?;
             t.set(name, f)?;
         }
-        t.set(
-            "GetCredits",
-            lua.create_function(|lua, ()| match ui(lua)?.read_text("UI/credits.xml") {
-                Some(xml) => credits(lua, &xml),
-                None => lua.create_table(),
-            })?,
-        )?;
+        t.set("GetCredits", lua.create_function(|lua, ()| get_credits(lua))?)?;
         t.set("uScene", crate::stage::manager(lua, &self.stage)?)?;
         for (name, values) in ENUMS {
             set_enum(lua, &t, name, values)?;

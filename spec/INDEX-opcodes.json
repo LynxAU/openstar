@@ -4044,10 +4044,10 @@
     {
       "opcode": 336,
       "opcode_hex": "0x0150",
-      "spec_name": "",
+      "spec_name": "ResetAttributePoints",
       "direction": "C2S",
-      "spec_status": "unreversed",
-      "date": "",
+      "spec_status": "derived",
+      "date": "2026-12-29",
       "unknown_fields": 0,
       "struct_size": 1,
       "size_fn": "FUN_140001b70",
@@ -4060,9 +4060,9 @@
       "lua_bindings": [
         "ResetAttributePoints(0)"
       ],
-      "spec_file": "",
+      "spec_file": "protocol/0x0150-ResetAttributePoints.md",
       "topic_docs": [],
-      "provenance_next_step": "Decompile write=FUN_140001ba0, size=FUN_140001b70; caller FUN_1406fed20 (Lua: ResetAttributePoints(0))"
+      "provenance_next_step": "Verify against a real-client capture"
     },
     {
       "opcode": 337,

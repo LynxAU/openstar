@@ -914,6 +914,13 @@ impl Arb for RepairItemCompleted {
     }
 }
 
+impl Arb for ResetAttributePoints {
+    fn arb(g: &mut Gen) -> Self {
+        let _ = g;
+        Self {  }
+    }
+}
+
 impl Arb for ResetSingleInstance {
     fn arb(g: &mut Gen) -> Self {
         let f_portal_unit_id = g.uint(32) as u32;

@@ -441,6 +441,11 @@ fn roundtrip_014d_repair_item_completed() {
 }
 
 #[test]
+fn roundtrip_0150_reset_attribute_points() {
+    roundtrip::<ResetAttributePoints>();
+}
+
+#[test]
 fn roundtrip_0153_reset_single_instance() {
     roundtrip::<ResetSingleInstance>();
 }
