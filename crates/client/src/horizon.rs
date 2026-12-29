@@ -83,7 +83,8 @@ impl Horizon {
                 (dx * dx + dz * dz, at, cell)
             })
             .collect();
-        if cells.iter().any(|&(_, at, cell)| at == home && eye.y < cell.low) {
+        // With no land there is no horizon (and no least and most cell to span below).
+        if cells.is_empty() || cells.iter().any(|&(_, at, cell)| at == home && eye.y < cell.low) {
             return None;
         }
         // The nearest first: of two cells a line of sight crosses, the one it comes to first has the nearer middle.
