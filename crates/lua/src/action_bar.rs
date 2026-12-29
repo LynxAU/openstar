@@ -70,7 +70,7 @@ pub const INNATE_ACTION: u32 = 123;
 pub const MOUNT_ACTION: u32 = 197;
 const POTION_ACTION: u32 = 198;
 /// `InputAction.tbl` 48, CastObjectiveAbility, and 35, PathAction.
-const OBJECTIVE_ACTION: u32 = 48;
+pub const OBJECTIVE_ACTION: u32 = 48;
 const PATH_ACTION: u32 = 35;
 /// `InputAction.tbl` 134..=139, FloatingActionBar_Slot1..6, and 218, its Slot7.
 const FLOATING_BAR_ACTION: u32 = 134;
@@ -646,24 +646,39 @@ impl Units {
         }
     }
 
-    /// The Soldier's path action (`FUN_14039b930(world, 1)`): casts the first it can of the spells the path missions offer
-    /// (0x0176 of owner type 0), those whose `castMethod` is neither 0 nor 4 first, each lot in the order of the shortcuts.
-    /// With nothing cast `SpellCastFailed` tells why: when there is one shortcut in all, of whatever owner, the reason it
-    /// was refused for (nothing if it is not a mission's), else `SpellGlobalCooldown` without a spell, also when none is
-    /// offered.
+    /// The Soldier's path action (`FUN_14039b930(world, 1)`): the spells the path missions offer (0x0176 of owner type 0).
     pub(crate) fn cast_mission_spells(&self) {
+        self.cast_context_spells(0x01);
+    }
+
+    /// The objective ability key (input action 48 CastObjectiveAbility, `T`; `FUN_1404d7a10` case 0x30 calls
+    /// `FUN_14039b930(world, 0x1e)`): the spells quests, quest objectives, public event objectives and challenges offer.
+    /// The listener calls it as the key comes up, or at once for a binding without a release.
+    pub fn objective_key(&self) {
+        self.cast_context_spells(0x1e);
+    }
+
+    /// `FUN_14039b930(world, mask)`: casts the first it can of the spells the context shortcuts (0x0176) of the owner
+    /// types in `mask` offer. Those whose `castMethod` is neither 0 nor 4 go first, in the order of the shortcuts, then
+    /// the others, with those of a quest in the log that is not tracked last ([`Units::context_owner_untracked`]).
+    /// With nothing cast `SpellCastFailed` tells why: when there is one shortcut in all, of whatever owner, the reason it
+    /// was refused for (nothing if it is not one of the mask's), else `SpellGlobalCooldown` without a spell, also when
+    /// none is offered.
+    fn cast_context_spells(&self, mask: u32) {
         /// `SpellGlobalCooldown`, which `FUN_14039b930` tells of whenever there is not just one shortcut.
         const GLOBAL_COOLDOWN: u16 = 0xe;
-        const PATH_MISSION: u8 = 0;
         if self.player().is_none() {
             return;
         }
         let shortcuts = self.context_spells();
-        let offered = shortcuts.iter().filter(|s| s.owner_type == PATH_MISSION && self.spells.get(s.spell).is_some());
-        let (aimed, plain): (Vec<u32>, Vec<u32>) =
-            offered.map(|s| s.spell).partition(|&s| self.spell(s).cast_method & !4 != 0);
+        let offered: Vec<_> = shortcuts
+            .iter()
+            .filter(|s| mask >> (u32::from(s.owner_type) & 0x1f) & 1 != 0 && self.spells.get(s.spell).is_some())
+            .collect();
+        let (aimed, plain): (Vec<_>, Vec<_>) = offered.into_iter().partition(|s| self.spell(s.spell).cast_method & !4 != 0);
+        let (last, first): (Vec<_>, Vec<_>) = plain.into_iter().partition(|s| self.context_owner_untracked(s));
         let mut refused = None;
-        for spell4_id in aimed.into_iter().chain(plain) {
+        for spell4_id in aimed.into_iter().chain(first).chain(last).map(|s| s.spell) {
             match self.cast_context_spell(spell4_id) {
                 Ok(()) => return,
                 Err(reason) => refused = Some((spell4_id, reason)),
