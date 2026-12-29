@@ -99,7 +99,7 @@ impl Units {
     }
 
     /// The units the event (0x08BB, 0x08BC) or, with `objective`, the objective marks, in id order.
-    fn marked_units(&self, id: u32, objective: bool) -> Vec<u32> {
+    pub(crate) fn marked_units(&self, id: u32, objective: bool) -> Vec<u32> {
         let marks = |u: &crate::unit::UnitState| if objective { &u.event_objectives } else { &u.events }.contains(&id);
         let units = self.units.borrow();
         let mut marked: Vec<u32> = units.iter().filter(|(_, u)| marks(u)).map(|(&id, _)| id).collect();

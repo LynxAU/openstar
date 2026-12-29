@@ -10,7 +10,8 @@ use openstar_lua::openstar_rules::tooltip_data::{AoeRow, SpellExtra, TooltipData
 use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_wire::{
     AnyMessage, ContextSpellShortcut, InspectUnitResponse, ItemAdd, ItemLocation, ItemRecord, MountUnlocked, PetCustomizationFailed, QuestState,
-    RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, UnitDisplayFlags, UnitStatFloat, UnitStatInteger,
+    RealmNameLookupResponse, RegisterUnitKind20, RegisterUnitKindBody, RegisterWorldUnit, UnitDisplayFlags, UnitStatFloat,
+    UnitStatInteger,
 };
 use openstar_lua::quest_log::{QuestData, QuestObjectiveRow, QuestRow};
 use openstar_lua::tradeskill::{AdditiveRow, CatalystRow};
@@ -252,6 +253,21 @@ fn a_units_arrow_is_its_own_and_ends_with_it() {
     units.hint_arrow_ended(3);
     units.update(TERMINAL, |u| u.dead = true);
     assert!(models(&units).is_empty());
+}
+
+#[test]
+fn a_units_realm_is_told_once_its_name_is_known() {
+    let (rt, units) = runtime();
+    units.entered_world();
+    units.update(OTHER, |u| u.character = Some((3, 10)));
+    units.drain_ui_events();
+    rt.eval("t", "other:RequestRealmName() other:RequestRealmName() terminal:RequestRealmName() gone:RequestRealmName()").unwrap();
+    assert!(matches!(&units.drain_requests()[..], [ClientRequest::RealmName(m)] if m.realm_id == 3));
+    let answer = RealmNameLookupResponse { realm_id: 3, realm_name: "Entity".into() };
+    units.apply(&AnyMessage::RealmNameLookupResponse(answer));
+    let told: Vec<_> = units.drain_ui_events().iter().map(|e| (e.name, e.args[1].clone())).collect();
+    assert_eq!(told[0], ("PlayerRealmName", EventArg::Str("Entity".into())));
+    holds(&rt, "not other:HasTextBubble() and not gone:HasTextBubble()");
 }
 
 #[test]

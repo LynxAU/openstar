@@ -10,7 +10,7 @@
 //! - `GetDifficulty` and `GetClusterInformation` read the unit's cluster (`FUN_1403dec00`: the map at `world + 0x6ee8` by
 //!   `unit + 0x138`), its difficulty at `+0x08`; what fills one in was not read.
 //! - `GetRepTurninItems` (`idRep`, `nRepAmount`, `itemRequired`) needs the turn-in lists (`FUN_1403ac530`) and what each item
-//!   is worth (`FUN_140648120`). `RequestRealmName` is a lookup by 0x059C.
+//!   is worth (`FUN_140648120`).
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_rules::creature::effective_level;
@@ -406,8 +406,15 @@ fn add_places<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         Ok(Some(t))
     });
     m.add_method("IsOccluded", |_, _, ()| Ok(false));
-    // FUN_140658e50: `unit + 0x1828`. PROVISIONAL: no speech bubble is kept here, so there is never one.
-    m.add_method("HasTextBubble", |_, _, ()| Ok(false));
+    // FUN_140658e50: `unit + 0x1828` ([`crate::speech`]).
+    m.add_method("HasTextBubble", |lua, this, ()| Ok(units(lua).is_some_and(|u| u.has_text_bubble(this.0))));
+    // FUN_140661f00: the name of its realm, with `PlayerRealmName` once it is known ([`crate::name_lookup`]).
+    m.add_method("RequestRealmName", |lua, this, ()| {
+        if let Some(u) = units(lua) {
+            u.request_unit_realm_name(this.0);
+        }
+        Ok(())
+    });
     // FUN_140660a90: the arrow over a unit (`FUN_14047ea60`, [`crate::hint_arrow`]), but not over one that is PvP
     // flagged while the player is too, unless the player is not its enemy (`FUN_14045a950`: 0 is Hostile).
     m.add_method("ShowHintArrow", |lua, this, ()| {

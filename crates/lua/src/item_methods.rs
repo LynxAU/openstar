@@ -2,14 +2,12 @@
 //! that ask what kind of reference an item is and those of an instance alone.
 //!
 //! **PROVISIONAL**, in the methods that say so: the talent bonuses of an additive (0x084C) are none here, as in
-//! [`crate::tradeskill`], and `IsTradeableTo` is false for every bound item, where the client goes by the
-//! characters a drop may still be traded to and for how long (`item + 0x128`, `+0x138`, 0x007E), for an item
-//! `FUN_140569a20` lets through, which was not read.
+//! [`crate::tradeskill`], and `IsTradeableTo` is false for every bound item ([`Units::is_tradeable_to`]).
 
 use mlua::{Lua, Table, UserDataMethods, Value};
 use openstar_wire::{ItemFromSupplySatchel, ItemLocation, ItemToSupplySatchel};
 
-use crate::item::{instance_of, item_id_of, item_of, with_def, ItemDef, LuaItem, EQUIPPED_LOCATION};
+use crate::item::{instance_of, item_id_of, item_of, with_def, ItemDef, LuaItem, TradeTo, EQUIPPED_LOCATION};
 use crate::quest_log::number_arg;
 use crate::unit::{units, ClientRequest, LuaUnit, Units};
 
@@ -223,15 +221,12 @@ fn add_kinds<M: UserDataMethods<LuaItem>>(m: &mut M) {
         Ok(with_def(lua, &this, false, |_, i| crate::marketplace::commodity(i)))
     });
     // FUN_14041cb40 -> FUN_14056a2b0: nil without an item of the player's or a unit the client knows; false for a player of
-    // another realm. PROVISIONAL (module docs).
+    // another realm.
     m.add_function("IsTradeableTo", |lua, (this, unit): (Value, Value)| {
         let unit = unit.as_userdata().and_then(|u| u.borrow::<LuaUnit>().ok()).map(|u| u.0);
-        let Some(u) = units(lua).filter(|u| unit.is_some_and(|id| u.get(id).is_some())) else { return Ok(None) };
-        let Some(i) = instance_of(lua, &this) else { return Ok(None) };
-        // Only a player has an identity.
-        let realm = |id: Option<u32>| id.and_then(|id| u.get(id)?.character).map(|c| c.0).filter(|&r| r != 0);
-        let near = u.player().is_none() || realm(unit).is_none_or(|r| realm(u.player()) == Some(r));
-        Ok(Some(near && with_def(lua, &this, false, |_, def| u.is_tradeable(def, &i))))
+        let (Some(u), Some(unit)) = (units(lua), unit) else { return Ok(None) };
+        let Some(i) = instance_of(lua, &this).filter(|_| u.get(unit).is_some()) else { return Ok(None) };
+        Ok(Some(with_def(lua, &this, false, |_, def| u.is_tradeable_to(def, &i, TradeTo::Unit(unit)))))
     });
     for (name, flag) in [("IsDestroyOnLogout", DESTROY_ON_LOGOUT), ("IsDestroyOnZone", DESTROY_ON_ZONE)] {
         // FUN_14041cfa0 / FUN_14041d000: nil for no item.

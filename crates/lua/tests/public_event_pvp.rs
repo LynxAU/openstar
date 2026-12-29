@@ -223,6 +223,14 @@ fn objectives_and_events_tell_what_they_belong_to() {
     // The way there.
     lua(&rt, "E:ShowHintArrow()");
     assert_eq!(units.hint_arrow_views()[0].target, [30.0, 0.0, 0.0]);
+    // One of its units is nearer: the unit's own arrow, until the unit is gone.
+    units.set_unit_positions([(FOE, [12.0, 0.0, 0.0])].into_iter());
+    lua(&rt, "E:ShowHintArrow()");
+    assert_eq!(units.hint_arrow_views().iter().map(|v| v.target).collect::<Vec<_>>(), [[12.0, 0.0, 0.0]]);
+    units.set_unit_positions([(FOE, [90.0, 0.0, 0.0])].into_iter());
+    units.hint_arrow_ended(units.hint_arrow_views()[0].key);
+    lua(&rt, "E:ShowHintArrow()");
+    assert_eq!(units.hint_arrow_views()[0].target, [30.0, 0.0, 0.0]);
     // The objective is nowhere, and has no arrow until it is somewhere.
     lua(&rt, "O50:ShowHintArrow()");
     assert_eq!(units.hint_arrow_views().len(), 1);

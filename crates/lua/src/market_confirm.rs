@@ -254,16 +254,17 @@ fn send_mail(lua: &Lua, u: &Units, draft: &Draft) -> bool {
             return refuse(CANNOT_SEND_ATTACHMENTS);
         }
         let Some((mailbox, _)) = u.nearest_mailbox() else { return refuse(OUT_OF_RANGE) };
-        let to_own = crate::gamelib::game_info(lua).is_some_and(|i| {
+        let own = crate::gamelib::game_info(lua).is_some_and(|i| {
             i.character_names.borrow().iter().any(|name| name.to_lowercase() == draft.to.to_lowercase())
         });
         let items = draft.attachments.iter().filter_map(|&place| {
             u.item_at((place >> 8 & 0xff) as u16, (place & 0xff) as u32)
         });
+        let to = if own { crate::item::TradeTo::Own } else { crate::item::TradeTo::Anyone };
         let items_data = crate::item::data(lua);
         for (slot, item) in mail.attachment_item_ids.iter_mut().zip(items) {
             let def = items_data.items.get(&item.item_id);
-            if !def.is_some_and(|def| u.is_tradeable_to(def, &item, to_own)) {
+            if !def.is_some_and(|def| u.is_tradeable_to(def, &item, to)) {
                 return refuse(CANNOT_SEND_ATTACHMENTS);
             }
             *slot = item.guid;

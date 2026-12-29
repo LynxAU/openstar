@@ -48,8 +48,8 @@
 //!   `FUN_1403adc30` gives 0x11 for an item that cannot be traded to the partner, 0xd when one of the player's
 //!   entries already has its `item_unique_id`, 0x15 when the player has 8 entries, else 0, and 0 sends 0x018D
 //!   P2PTradeAddItem. It returns true whenever the trade and the item exist (every code is >= 0 and the binary
-//!   returns `result >= 0`). The tradeable test is the item's vtable `+0x68` ([`Units::is_tradeable_to`], for a
-//!   character who is not the account's).
+//!   returns `result >= 0`). The tradeable test is the item's vtable `+0x68` ([`Units::is_tradeable_to`]) for
+//!   the partner.
 //! - `RemoveItem(nId)` (`FUN_14074b020` -> `FUN_1403a6c50`): the player's own entry with that `trade_slot_id` is
 //!   asked out with 0x0194 P2PTradeRemoveItem (its `item_unique_id`); true when sent.
 //! - `SetMoney(amount)` (`FUN_14074b0c0` -> `FUN_1403a6ce0`, the amount read as a u32): with a trade, the player's
@@ -74,7 +74,7 @@
 
 use mlua::{Lua, Table, Value};
 
-use crate::item::{ItemData, LuaItem};
+use crate::item::{ItemData, LuaItem, TradeTo};
 use crate::module::ApiModule;
 use crate::money::{to_int, Money};
 use crate::ui_event::EventArg;
@@ -271,7 +271,7 @@ impl Units {
             return Some(ITEM_NOT_TRADEABLE);
         }
         let mine: Vec<_> = trade.items.iter().filter(|e| Some(e.owner_unit_id) == player).collect();
-        let tradeable = items.items.get(&item.item_id).is_some_and(|def| self.is_tradeable_to(def, &item, false));
+        let tradeable = items.items.get(&item.item_id).is_some_and(|def| self.is_tradeable_to(def, &item, TradeTo::Unit(partner)));
         let code = if !tradeable {
             ITEM_NOT_TRADEABLE
         } else if mine.iter().any(|e| e.item_unique_id == item.guid) {

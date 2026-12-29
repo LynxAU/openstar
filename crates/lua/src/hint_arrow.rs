@@ -29,15 +29,16 @@
 //! several: 0 and the mission's for a mission and its slots, 0 and the hunt's row for a clue, 4 and the event's. One asked
 //! for without a place leaves the one before be. A mission of the node engine's has the explorer's arrow even where it leads,
 //! and placing a node ends every arrow of kind 0 (`FUN_14056fbe0`). An objective's (`FUN_1405f2130`) stays while the
-//! objective has no place.
+//! objective has no place. An event with one of its units (`FUN_1405f48b0`) nearer than its places, or with no place, shows
+//! the unit's own arrow in place of its last.
 //!
 //! **PROVISIONAL**:
 //! - what a mission's, a slot's, a clue's and an event's arrow asks each frame (`FUN_14056f850`, `FUN_140571790`,
 //!   `FUN_14077d440`, `FUN_1405f4a80`) and how an objective's begins (`0x1405f1b60`) are not read: they are taken to go as
 //!   the quests';
 //! - a node's arrow has one of five colours (`FUN_14077cf00`, not read) and is always blue here;
-//! - an event leads to one of its units (`FUN_1405f48b0`, `FUN_14047ea60`) when that is nearer than its places, and an
-//!   objective also to what its vtable `+0x138` lists; neither is done.
+//! - which of an event's units is nearest is measured as its places are, less their radius, from the player;
+//! - an objective leads also to what its vtable `+0x138` lists, which is not done.
 //!
 //! A challenge's ([`crate::challenge`]) is not shown: its place is not known here.
 
@@ -223,6 +224,14 @@ impl Units {
 
     /// Shows the way to `of`'s place, in place of the arrow with the same kind and id; whether there is one.
     pub(crate) fn show_place_arrow(&self, of: PlaceOf) -> bool {
+        if let PlaceOf::Event(event) = of {
+            if let Some(unit) = self.controlled_unit().and_then(|_| self.nearer_event_unit(event)) {
+                let tag = self.arrow_tag(of);
+                self.hint_arrows.borrow_mut().places.retain(|p| p.tag != tag);
+                self.show_unit_hint_arrow(unit);
+                return true;
+            }
+        }
         let location = self.controlled_unit().map_or(0, |_| self.place_of(of));
         if location == 0 {
             return false;
@@ -230,6 +239,16 @@ impl Units {
         let there = self.player_at_location(location) && !self.of_node_mission(of);
         self.make_place_arrow(of, location, if there { NavArrow::Destination } else { NavArrow::Explorer });
         true
+    }
+
+    /// `FUN_1405f4290`: the event's unit nearest to the player, if it has none of its places nearer.
+    fn nearer_event_unit(&self, event: u32) -> Option<u32> {
+        let from = self.player_position.get();
+        let far = |at: [f32; 3]| (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>();
+        let units = self.marked_units(event, false).into_iter().filter(|&u| self.get(u).is_some_and(|u| !u.dead));
+        let near = units.filter_map(|u| Some((u, far(self.unit_position(u)?)))).min_by(|a, b| a.1.total_cmp(&b.1));
+        let place = self.path_data.world_locations.get(&self.place_of(PlaceOf::Event(event)));
+        near.filter(|&(_, d)| place.is_none_or(|p| d < far(p.position) - p.radius * p.radius)).map(|(u, _)| u)
     }
 
     fn make_place_arrow(&self, of: PlaceOf, location: u32, model: NavArrow) {

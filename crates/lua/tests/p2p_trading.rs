@@ -11,7 +11,7 @@ use openstar_lua::openstar_wire::{
     P2PTradeItemAdded, P2PTradeItemRemoved, P2PTradeMoneyChange, P2PTradeRemoveItem, P2PTradeResult,
     P2PTradeSetMoney, PlayerCounterUpdate, RewardProperties, RewardPropertyEntry,
 };
-use openstar_lua::{ClientRequest, Item2Row, ItemData, LuaRuntime, LuaUnit, P2PTradingLib, UnitState, Units};
+use openstar_lua::{ClientRequest, Item2Row, ItemData, ItemLib, LuaItem, LuaRuntime, LuaUnit, P2PTradingLib, UnitState, Units};
 
 const PLAYER: u32 = 1;
 const OTHER: u32 = 2;
@@ -273,6 +273,26 @@ fn add_item_checks() {
     let trading = RewardPropertyEntry { property_id: 14, object_id: 0, value_type: 1, value: 0, ..Default::default() };
     units.apply(&AnyMessage::RewardProperties(RewardProperties { entries: vec![trading] }));
     assert_eq!(units.add_trade_item(&items(), 4), Some(0x11));
+}
+
+/// `Item:IsTradeableTo` and `AddItem` ask the same: nothing goes to another realm.
+#[test]
+fn an_item_stays_on_its_realm() {
+    let (mut rt, units) = runtime();
+    rt.register(ItemLib).unwrap();
+    give_item(&units, 1000, 0, 4, 0);
+    open_trade(&rt, &units);
+    let realms = |mine, other| {
+        units.update(PLAYER, |u| u.character = Some((mine, 1)));
+        units.update(OTHER, |u| u.character = Some((other, 2)));
+    };
+    rt.lua().globals().set("sword", LuaItem::Instance(1000)).unwrap();
+    realms(1, 3);
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0x11));
+    assert_eq!(eval(&rt, "return sword:IsTradeableTo(other)"), "Boolean(false)");
+    realms(1, 1);
+    assert_eq!(units.add_trade_item(&items(), 4), Some(0));
+    assert_eq!(eval(&rt, "return sword:IsTradeableTo(other)"), "Boolean(true)");
 }
 
 #[test]
