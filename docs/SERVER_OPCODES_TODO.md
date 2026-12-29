@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 205 implemented, 6 partial, 175 to do (of 386 client → server opcodes; 339 have a spec file).
+**Coverage:** 207 implemented, 6 partial, 173 to do (of 386 client → server opcodes; 339 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -109,7 +109,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0805` | SpellInteractionResult | `C2S` | `verified` | [`0x0805-SpellInteractionResult.md`](../spec/protocol/0x0805-SpellInteractionResult.md) |
 | [ ] | `0x094F` | SpellCastWithServiceToken | `C2S` | `derived` | [`0x094F-SpellCastWithServiceToken.md`](../spec/protocol/0x094F-SpellCastWithServiceToken.md) |
 
-## Items, inventory, vendors and loot  (31/52 done)
+## Items, inventory, vendors and loot  (32/52 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -130,7 +130,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0167` | VendorSellJunk | `C2S` | `verified` | [`0x0167-VendorSellJunk.md`](../spec/protocol/0x0167-VendorSellJunk.md) |
 | [x] | `0x017D` | ItemSplitRequest | `C2S` | `verified` | [`0x017D-ItemSplitRequest.md`](../spec/protocol/0x017D-ItemSplitRequest.md) |
 | [x] | `0x0182` | ItemMoveRequest | `C2S` | `verified` | [`0x0182-ItemMoveRequest.md`](../spec/protocol/0x0182-ItemMoveRequest.md) |
-| [ ] | `0x0184` | ItemFromSupplySatchel | `C2S` | `verified` | [`0x0184-ItemFromSupplySatchel.md`](../spec/protocol/0x0184-ItemFromSupplySatchel.md) |
+| [x] | `0x0184` | ItemFromSupplySatchel | `C2S` | `verified` | [`0x0184-ItemFromSupplySatchel.md`](../spec/protocol/0x0184-ItemFromSupplySatchel.md) |
 | [x] | `0x018D` | P2PTradeAddItem | `C2S` | `derived` | [`0x018D-P2PTradeAddItem.md`](../spec/protocol/0x018D-P2PTradeAddItem.md) |
 | [x] | `0x0194` | P2PTradeRemoveItem | `C2S` | `derived` | [`0x0194-P2PTradeRemoveItem.md`](../spec/protocol/0x0194-P2PTradeRemoveItem.md) |
 | [x] | `0x01AD` | LootVacuumRequest | `C2S` | `verified` | [`0x01AD-LootVacuumRequest.md`](../spec/protocol/0x01AD-LootVacuumRequest.md) |
@@ -208,7 +208,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
-## Chat and social  (36/67 done)
+## Chat and social  (37/67 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -269,7 +269,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0546` | ICCommJoinChannelRequest | `C2S` | `derived` | [`0x0546-ICCommJoinChannelRequest.md`](../spec/protocol/0x0546-ICCommJoinChannelRequest.md) |
 | [ ] | `0x0549` | ICCommLeaveChannel | `C2S` | `derived` | [`0x0549-ICCommLeaveChannel.md`](../spec/protocol/0x0549-ICCommLeaveChannel.md) |
 | [ ] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
-| [ ] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
+| [x] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
 | [ ] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
 | [ ] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
 | [ ] | `0x06D1` | SubmitSupportTicket | `C2S` | `derived` | [`0x06D1-SubmitSupportTicket.md`](../spec/protocol/0x06D1-SubmitSupportTicket.md) |

@@ -12,9 +12,9 @@
 //! ItemDurability and 0x0569 ItemMove, with each item's rune layout and socketed runes from 0x056B ItemInstanceData
 //! and 0x056D ItemSlotValues ([`RuneLayout`], [`ItemLevels`]; read by `runecrafting`).
 //!
-//! Not here: item power (`GetItemPower`, curve `FUN_14040f660`) and some 30 of the 79 methods
-//! (`docs/LUA_NATIVES_TODO.md`). A template item (`Item2.flags & 0x4000`) reads its own row for everything, where the
-//! client takes most fields from the row `GameFormula` 0x4be names (74201, `spec/rules/item-data.md`).
+//! The methods are here, in [`crate::item_tooltip`], [`crate::vendor`] and [`crate::item_methods`]. A template item
+//! (`Item2.flags & 0x4000`) reads its own row for everything, where the client takes most fields from the row
+//! `GameFormula` 0x4be names (74201, `spec/rules/item-data.md`).
 //! `GetDetailedInfo`, `GetRuneSlots` and the other getters item tooltips use are in [`crate::item_tooltip`].
 
 use std::collections::HashMap;
@@ -802,6 +802,8 @@ pub struct ItemInstance {
     /// `item+0x88`: the packed dye word (`ItemRecord.unknown_44`). With bit 31 set, bits 0-9, 10-19 and 20-29 are
     /// the three channels' `DyeColorRamp.rampIndex` (`FUN_14073f5c0` reads it for `Game.Costume`).
     pub dyes: u32,
+    /// `item+0x120`: the clock it is gone at (`ItemRecord.duration_ms`), 0 for one that lasts.
+    pub expires_at: u32,
     /// `item+0xDC`: the packed rune layout word (`ItemRecord.unknown_30`, 0x056B, 0x056D), unpacked by
     /// [`RuneLayout::unpack`].
     pub rune_layout: u32,
@@ -825,7 +827,7 @@ fn place(inventory_id: u64) -> (u16, u32) {
 }
 
 impl ItemInstance {
-    fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
+    pub(crate) fn from_record(r: &ItemRecord, clock: u32) -> ItemInstance {
         ItemInstance {
             rune_layout: r.unknown_30,
             runes: rune_list(&r.unknown_88),
@@ -837,6 +839,7 @@ impl ItemInstance {
             charges: r.charges,
             durability: r.durability,
             flags: r.flags,
+            expires_at: if r.duration_ms == 0 { 0 } else { clock.wrapping_add(r.duration_ms) },
             return_end: if r.return_time_ms == 0 { 0 } else { clock.wrapping_add(r.return_time_ms) },
             dyes: r.unknown_44,
         }
@@ -1167,6 +1170,8 @@ impl Units {
 pub enum LuaItem {
     Instance(u64),
     Data(u32),
+    /// An item of the unit inspected last, by guid ([`crate::inspect`]): its data and what is set in it, no instance.
+    Inspected(u64),
     /// An `Item2` row with a stack count, as `FUN_140415e70` builds one (the supply satchel's entries).
     Stack(u32, u32),
 }
@@ -1199,7 +1204,15 @@ pub(crate) fn item_of(v: &Value) -> Option<LuaItem> {
 pub(crate) fn instance_of(lua: &Lua, v: &Value) -> Option<ItemInstance> {
     match item_of(v)? {
         LuaItem::Instance(guid) => units(lua)?.item(guid),
-        LuaItem::Data(_) | LuaItem::Stack(..) => None,
+        LuaItem::Data(_) | LuaItem::Stack(..) | LuaItem::Inspected(_) => None,
+    }
+}
+
+/// The record a value's data comes from: the instance's, or an inspected item's.
+pub(crate) fn record_of(lua: &Lua, v: &Value) -> Option<ItemInstance> {
+    match item_of(v)? {
+        LuaItem::Inspected(guid) => units(lua)?.inspected_item(guid),
+        _ => instance_of(lua, v),
     }
 }
 
@@ -1209,7 +1222,7 @@ pub(crate) fn item_id_of(lua: &Lua, v: &Value) -> Option<u32> {
         Value::Integer(i) => u32::try_from(*i).ok(),
         Value::Number(n) => Some(*n as i64 as u32),
         _ => match item_of(v)? {
-            LuaItem::Instance(_) => instance_of(lua, v).map(|i| i.item_id),
+            LuaItem::Instance(_) | LuaItem::Inspected(_) => record_of(lua, v).map(|i| i.item_id),
             LuaItem::Data(id) | LuaItem::Stack(id, _) => Some(id),
         },
     }
@@ -1287,6 +1300,7 @@ impl UserData for LuaItem {
         });
         crate::item_tooltip::add_methods(m);
         crate::vendor::add_item_methods(m);
+        crate::item_methods::add_methods(m);
         // FUN_14041c210: what the Holo-Wardrobe makes of the item; nil for no item. `bCanUnlock` is a costume slot
         // (1..6 and 20), `bCanUseInCostume` `FUN_14041f750` ([`crate::costume::wardrobe_error`]), with the
         // prerequisite's failure text when that fails it. Only an instance has `monUnlockCost`
@@ -1407,17 +1421,7 @@ impl ApiModule for ItemLib {
                 t.set(k, v)?;
             }
         }
-        // FUN_1404175f0.
-        t.set(
-            "isInstance",
-            lua.create_function(|_, v: Value| Ok(matches!(item_of(&v), Some(LuaItem::Instance(_)))))?,
-        )?;
-        // FUN_140417470 / FUN_1404174f0. PROVISIONAL: an instance always has data.
-        t.set("isData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
         t.set("GetVirtualItems", lua.create_function(get_virtual_items)?)?;
-        t.set("isModdableData", lua.create_function(|_, v: Value| Ok(item_of(&v).is_some()))?)?;
-        // FUN_140417570: rune data is not modelled.
-        t.set("isRuneData", lua.create_function(|_, _: Value| Ok(false))?)?;
         // FUN_140416000: nil for an unknown id.
         t.set(
             "GetDataFromId",

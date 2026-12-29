@@ -50,6 +50,8 @@ pub enum EventArg {
     ItemStack(u32, u32),
     /// A `Game.ItemData` over one of the local player's items (its guid).
     ItemInstance(u64),
+    /// A `Game.ItemData` over an item of the unit inspected last (its guid, [`crate::inspect`]).
+    ItemInspected(u64),
     /// The durability in points of an `Item2` row's item with this fraction of it left (`crate::item::durability`).
     ItemDurability(u32, f32),
     /// A `Game.Guild` (guild id).
@@ -118,6 +120,7 @@ impl EventArg {
             EventArg::ItemStack(id, count) => Value::UserData(lua.create_userdata(LuaItem::Stack(id, count))?),
             EventArg::Item(id) => Value::UserData(lua.create_userdata(LuaItem::Data(id))?),
             EventArg::ItemInstance(guid) => Value::UserData(lua.create_userdata(LuaItem::Instance(guid))?),
+            EventArg::ItemInspected(guid) => Value::UserData(lua.create_userdata(LuaItem::Inspected(guid))?),
             EventArg::ItemDurability(id, fraction) => {
                 let d = crate::item::data(lua);
                 let points = d.items.get(&id).map_or(0, |i| {

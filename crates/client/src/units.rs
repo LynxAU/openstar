@@ -450,6 +450,8 @@ pub fn load(fs: Option<&FileSystem>) -> Units {
                 activations = activation_tables(fs, creature2.as_ref(), &text);
                 let open = crate::unit_tables::Open {
                     creature2: creature2.as_ref(),
+                    spell4: spell4.as_ref(),
+                    spell4_base: spell4_base.as_ref(),
                     spell4_effects: spell4_effects.as_ref(),
                 };
                 unit_extras = crate::unit_tables::load(fs, open, &text);
@@ -2846,12 +2848,18 @@ fn tradeskill_defs(fs: &FileSystem, text: &dyn Fn(u32) -> String, out: &mut open
     }
     if let Some(t) = table(fs, TRADESKILL_CATALYST) {
         let kinds = numbered_columns::<5>(&t, TRADESKILL_CATALYST, "tradeskillCatalystEnum");
-        if let (Some([id, skill, tier]), Some(kinds)) =
-            (columns(&t, TRADESKILL_CATALYST, ["ID", "tradeSkillId", "tier"]), kinds)
+        let values = numbered_columns::<5>(&t, TRADESKILL_CATALYST, "value");
+        if let (Some([id, skill, tier]), Some(kinds), Some(values)) =
+            (columns(&t, TRADESKILL_CATALYST, ["ID", "tradeSkillId", "tier"]), kinds, values)
         {
             out.catalysts = (0..t.row_count)
                 .map(|r| {
-                    let row = CatalystRow { tradeskill: t.u32(r, skill), tier: t.u32(r, tier), kinds: kinds.map(|c| t.u32(r, c)) };
+                    let row = CatalystRow {
+                        tradeskill: t.u32(r, skill),
+                        tier: t.u32(r, tier),
+                        kinds: kinds.map(|c| t.u32(r, c)),
+                        values: values.map(|c| t.f32(r, c)),
+                    };
                     (t.u32(r, id), row)
                 })
                 .collect();

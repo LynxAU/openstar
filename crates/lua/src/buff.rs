@@ -401,6 +401,7 @@ impl UserData for LuaSpell {
             }))
         });
         add_tooltip_methods(m);
+        crate::spell_methods::add_methods(m);
     }
 }
 

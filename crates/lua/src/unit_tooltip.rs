@@ -95,7 +95,7 @@ impl Units {
     }
 
     /// The `CharacterFriendshipType` the local player has the player `unit` listed under.
-    fn friendship_with(&self, unit: u32) -> Option<u32> {
+    pub(crate) fn friendship_with(&self, unit: u32) -> Option<u32> {
         let who = self.get(unit)?.character?;
         let list = self.friendships.borrow();
         list.friends.iter().find(|f| (f.character.realm_id, f.character.character_id) == who).map(|f| f.kind)

@@ -15,6 +15,8 @@
 //! more, ends it; a place that is another now gets an arrow of its own; and a player who arrived gets the destination's
 //! arrow in its place, which asks nothing. An arrow that is ended before its time plays its death (165).
 //!
+//! A unit's ([`Units::show_unit_hint_arrow`]) follows it.
+//!
 //! The nav point's (`FUN_1403aa1e0`) ends with the nav point and gives way to the destination's the same way.
 //!
 //! **PROVISIONAL**: a challenge's ([`crate::challenge`]) is not shown: its place is not known here.
@@ -33,6 +35,7 @@ pub const ARROW_HEIGHT: f32 = 1.2;
 pub(crate) enum ArrowOf {
     Quest,
     NavPoint,
+    Unit,
 }
 
 /// The arrows' numbers.
@@ -41,6 +44,7 @@ pub struct HintArrows {
     last: u64,
     quest: u64,
     nav_point: u64,
+    unit: u64,
     /// The ones the host was told of last.
     told: Vec<u64>,
 }
@@ -64,15 +68,19 @@ impl Units {
         match of {
             ArrowOf::Quest => a.quest = key,
             ArrowOf::NavPoint => a.nav_point = key,
+            ArrowOf::Unit => a.unit = key,
         }
     }
 
     /// The arrow `key` played to its end.
     pub fn hint_arrow_ended(&self, key: u64) {
-        let (quest, nav_point) = {
+        let (quest, nav_point, unit) = {
             let a = self.hint_arrows.borrow();
-            (a.quest, a.nav_point)
+            (a.quest, a.nav_point, a.unit)
         };
+        if key == unit {
+            self.extras.hint_unit.set(0);
+        }
         if key == quest {
             self.quest_log.borrow_mut().hint_arrow = None;
         }
@@ -86,9 +94,9 @@ impl Units {
         self.move_quest_arrow();
         self.move_nav_arrow();
         let mut views = Vec::new();
-        let (quest_key, nav_key) = {
+        let (quest_key, nav_key, unit_key) = {
             let a = self.hint_arrows.borrow();
-            (a.quest, a.nav_point)
+            (a.quest, a.nav_point, a.unit)
         };
         let arrow = self.quest_log.borrow().hint_arrow;
         if let Some((a, place)) = arrow.and_then(|a| Some((a, self.path_data.world_locations.get(&a.location)?))) {
@@ -98,6 +106,9 @@ impl Units {
         let world = self.world_state();
         if let Some(model) = world.nav_arrow {
             views.push((HintArrowView { key: nav_key, model, target: world.nav_point.0 }, 0.0));
+        }
+        if let Some(target) = self.hint_unit_position() {
+            views.push((HintArrowView { key: unit_key, model: NavArrow::Explorer, target }, 0.0));
         }
         let keys: Vec<u64> = views.iter().map(|(v, _)| v.key).collect();
         let told = std::mem::replace(&mut self.hint_arrows.borrow_mut().told, keys.clone());
@@ -113,6 +124,24 @@ impl Units {
             }
         }
         views.into_iter().map(|(v, _)| v).collect()
+    }
+
+    /// `Unit:ShowHintArrow` (`FUN_14047ea60`): an arrow that points to `unit`, in place of the one to another. It plays
+    /// as the others do and ends with the unit, or its life (`FUN_14045ec90` drops the arrow at `unit + 0x3798`).
+    /// **PROVISIONAL**: the function was not read; that it has a single arrow for all the units and the explorer's model
+    /// at any distance is a guess.
+    pub(crate) fn show_unit_hint_arrow(&self, unit: u32) {
+        self.extras.hint_unit.set(unit);
+        self.arrow_made(ArrowOf::Unit);
+    }
+
+    fn hint_unit_position(&self) -> Option<[f32; 3]> {
+        let unit = self.extras.hint_unit.get();
+        let at = self.get(unit).filter(|u| !u.dead).and_then(|_| self.unit_position(unit));
+        if at.is_none() {
+            self.extras.hint_unit.set(0);
+        }
+        at
     }
 
     /// `FUN_140553da0`, `FUN_140553fd0`.

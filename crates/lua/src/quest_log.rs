@@ -1041,6 +1041,14 @@ impl Units {
         Some((o.needed(), self.objective_progress(&o, counter)))
     }
 
+    /// How far the quest's objective in slot `idx` is in percent ([`Units::objective_percent`]).
+    pub(crate) fn quest_objective_percent(&self, quest: u32, idx: u32) -> u32 {
+        let Some((_, o)) = self.quest_objective(quest, idx) else { return 0 };
+        let entry = self.quest_log.borrow().active.get(&quest).copied();
+        let counter = entry.and_then(|e| e.objective_counts.get(idx as usize).copied());
+        counter.map_or(0, |c| self.objective_percent(&o, c))
+    }
+
     /// `Quest:GetQuestTimeRemaining` (`FUN_140553630`): the ms left of the quest's time limit; 0 without one, once it
     /// has run out and for a quest that is not active.
     pub fn quest_time_left(&self, quest: u32) -> u32 {

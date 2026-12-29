@@ -95,7 +95,10 @@ impl Units {
             }
             // FUN_1403dede0.
             AnyMessage::UnitDisplayFlags(m) => {
-                self.update(m.unit_id, |u| set_ui_flags(u, m.flags_28));
+                self.update(m.unit_id, |u| {
+                    set_ui_flags(u, m.flags_28);
+                    u.flags = Some(m.flags_24);
+                });
                 if m.flags_28 & UI_FLAG_UNTARGETABLE != 0 && m.unit_id != 0 && self.player_target() == m.unit_id {
                     self.target_unit(0);
                 }
@@ -191,6 +194,7 @@ impl Units {
                 }
             }
             AnyMessage::StunBreakoutDirection(m) => self.stun_breakout_direction(m.required_mask),
+            AnyMessage::InspectUnitResponse(m) => self.unit_inspected(m),
             AnyMessage::UnitEvaded(m) => self.unit_evaded(m),
             AnyMessage::MountUnlocked(m) => self.mount_unlocked(m.spell_id),
             AnyMessage::ElderPointsLimitReached(_) => self.elder_points_limit_reached(),
@@ -608,8 +612,9 @@ fn register_stats(u: &mut UnitState, m: &RegisterWorldUnit) {
             stat::ABSORPTION => u.absorption = int,
             s @ 23..=25 => u.resources[usize::from(s - 15)] = float,
             stat::SHEATHED => u.told_sheathed(int != 0),
-            // 13 (current posture only), 14 (a timer), 19 (`unit + 0x44`): not kept.
-            13 | 14 | 19 => {}
+            stat::BREATH => u.breath = Some(float),
+            // 13 (current posture only), 14 (a timer): not kept.
+            13 | 14 => {}
             s => log::debug!("RegisterWorldUnit {}: stat {s} not handled by the client", m.unit_id),
         }
     }
@@ -639,7 +644,9 @@ fn set_stat(u: &mut UnitState, s: u8, int: u32, float: f32) {
         stat::HEALING_ABSORPTION => u.healing_absorption = int,
         // FUN_140470650(unit, value, 0).
         stat::SHEATHED => u.told_sheathed(int != 0),
-        // 17 (`unit + 0x138`), 19 (breath, vtable + 0x68) and the rest: not kept.
+        // vtable + 0x68 (`unit + 0x44`).
+        stat::BREATH => u.breath = Some(float),
+        // 17 (`unit + 0x138`) and the rest: not kept.
         _ => {}
     }
 }

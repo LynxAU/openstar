@@ -396,12 +396,13 @@ impl Units {
     }
 
     /// Shows the hint arrow of the object `SetInteractHintArrowObject` keeps (`FUN_1404d9450`): a quest's (with the extra
-    /// data as the objective), a challenge's or the nav point's. **PROVISIONAL**: a path mission's (`FUN_14056f370`), a
-    /// public event's and its objective's, and a unit's (`FUN_14047ea60`) are not built.
+    /// data as the objective), a unit's, a challenge's or the nav point's. **PROVISIONAL**: a path mission's
+    /// (`FUN_14056f370`) and a public event's and its objective's are not built.
     pub(crate) fn show_interact_hint_arrow(&self) {
         let (kind, id, extra) = self.world.borrow().hint_arrow;
         match kind {
             HINT_QUEST if self.quest_known(id) => self.show_quest_hint_arrow(id, u32::try_from(extra).ok()),
+            HINT_UNIT if self.get(id).is_some() => self.show_unit_hint_arrow(id),
             HINT_CHALLENGE => self.show_challenge_hint_arrow(id),
             HINT_NAV_POINT => self.show_nav_point_hint_arrow(),
             _ => {}

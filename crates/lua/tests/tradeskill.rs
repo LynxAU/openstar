@@ -590,7 +590,7 @@ mod additives_and_catalysts {
             (7, additive(COORD, 1, 3.0, 1.0)),
         ]
         .into();
-        let catalyst = |tier| CatalystRow { tradeskill: COORD, tier, kinds: [0; 5] };
+        let catalyst = |tier| CatalystRow { tradeskill: COORD, tier, ..Default::default() };
         t.catalysts = [(1, catalyst(2)), (2, catalyst(1))].into();
         let mut d = items();
         let mut add = |id: u32, additive, catalyst, power_level| {

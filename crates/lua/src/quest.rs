@@ -558,6 +558,7 @@ impl UserData for LuaQuest {
         }
         // FUN_140669290: "<Q%x>" with the id; nil for anything but a quest.
         m.add_function("GetChatLinkString", |_, this: Value| Ok(quest_of(&this).map(|q| format!("<Q{q:x}>"))));
+        crate::quest_methods::add_methods(m);
         for &(name, addr) in QUEST_NOT_BUILT {
             m.add_function(name, move |_, _: MultiValue| -> mlua::Result<()> {
                 Err(mlua::Error::runtime(format!("Quest:{name} is not implemented (client FUN_{addr:x})")))
@@ -777,30 +778,7 @@ fn reward_data(lua: &Lua, quest: u32) -> mlua::Result<Table> {
 }
 
 /// The `Game.Quest` methods the client registers (table `0x140c5b8c0`) that are not built here.
-const QUEST_NOT_BUILT: &[(&str, u64)] = &[
-    ("GetGroup", 0x1406633a0),
-    ("GetIntroductionText", 0x140663930),
-    ("IsMoreInfoNonSequential", 0x140663c50),
-    ("IsAbleToAdvanceInRaid", 0x140664670),
-    ("GetTrackBlinkTime", 0x140664f30),
-    ("PulseTrackBlinkTime", 0x140664fb0),
-    ("IsSelectedInLog", 0x140665170),
-    ("GetObjectiveCount", 0x140665270),
-    ("GetObjectiveDescription", 0x140668890),
-    ("GetObjectiveNeeded", 0x1406687a0),
-    ("GetObjectiveCompleted", 0x140665900),
-    ("ObjectiveIsReward", 0x1406659f0),
-    ("ObjectiveIsVisible", 0x140668b50),
-    ("GetQuestItemCount", 0x140668570),
-    ("GetQuestItemData", 0x140668600),
-    ("SetSelectedInLog", 0x1406681b0),
-    ("IsPathQuest", 0x140668200),
-    ("GetPathQuestType", 0x140668270),
-    ("GetObjectiveMaxTime", 0x1406680f0),
-    ("GetTradeskillSchematicsRequired", 0x140669050),
-    ("GetZoneId", 0x140669e30),
-    ("IsOnlyAdvanceInPvp", 0x140669ef0),
-];
+const QUEST_NOT_BUILT: &[(&str, u64)] = &[("GetIntroductionText", 0x140663930)];
 
 /// `Quest`.
 #[derive(Default)]

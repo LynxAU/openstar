@@ -58,6 +58,8 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `hit`: the damage and healing on its way to a unit: its number, combat-log entry and flash wait for the missile or the swing, timed by the host (`Units::time_hits`).
 - `ui_throttle`: the UI manager's throttled events (`UpdateInventory`, `PlayerCurrencyChanged`, `AccountCurrencyChanged`, `MoneyTradeLimitChanged`, `Group_Updated`, `PersonaUpdateCharacterStats`, `UpdateRewardProperties`), asked for with `Units::request_event` and fired by `Units::set_clock`.
 - `death`: the local player's death state, its `ShowResurrectDialog` / `UpdateResurrectDialog` events and its resurrect requests.
+- `unit_methods`, `slot_locks`: the `Unit` methods no other module has (`GetLevelString`, `GetBindPointString`, `InviteToGroup`, `PrepareInfractionReport`, `SetTargetMarker`, `CanBeHarvestedBy`, ...), with the ones left out and why, and the inventory slots an addon locks.
+- `inspect`: `Unit:Inspect` (0x0552) and the `Inspect` event of 0x0553, whose items are `Game.ItemData`s without an instance (`LuaItem::Inspected`).
 - `stun_breakout`: tapping out of a stun: 0x00C4, the steps that count the Stun Breakout keys, their four events and 0x00C3.
 - `combat_reward`: `CombatMomentum` and `CombatLogString` (0x0919 types 23 to 28), `UnitEvaded` (0x0897) and the Elder Points cap (0x00EE).
 - `unit_effects`: the names and shield overloads spells put on units (`UnitNameChanged`, `ShieldsOverloaded`) and `UnitGibbed`.
@@ -128,6 +130,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `interface`: The hidden-interface flag of ToggleInterface and `GameLib.ShowUI`.
 - `item_slot_window`: The `ItemSlotWindow` class over the player's equipped items: its item each frame, natives, clicks, drags and drops, over `bag_window`'s moves (0x0182).
 - `item_tooltip`: The items' tooltip data, `GetDetailedInfo`, `GetRuneSlots` and the trade and salvage checks.
+- `item_methods`: the `Game.ItemData` methods no other module has: what kind of reference it is, sets, additives and catalysts, durations, the supply satchel's requests (0x012A / 0x0184).
 - `item`: The `Item` library and `Game.ItemData` class; the local player's items, `Unit:GetInventoryItems` / `GetEquippedItems`, the containers' active slots, `GameLib.GetTotalInventorySlots` and `GameLib.DoAnyItemsBeginQuest`.
 - `keybinding`: The input map's key bindings, `GameLib.GetKeyBinding`, the current keyset and the server's keysets from 0x056F laid over the base map, with their 0x0570 / 0x0571 requests, the rebinds saved and sent back as 0x056F, `IsKeyBindable`, `GetInputActionCategories` and `PauseGameActionInput`.
 - `leaderboard`: The PvP leaderboards from 0x057A, their 0x0799 requests and `LeaderboardLib.GetLeaderboard` / `GetNextUpdate`.
@@ -154,6 +157,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `quest_direction`: The quest direction manager: where a quest direction points the map and the hint arrow (`spec/rules/quests.md` §11).
 - `quest_target`: The units that quests and public events are after: the `TargetGroup.tbl` test, and the activation rows that mark them or let the player talk to them (`spec/rules/quests.md` §2.4, `public-events.md` §5.1).
 - `quest_log`: The local player's quest log from 0x035F / 0x035C / 0x0361 / 0x012C with its timers and where each quest leads (`Units::quest_location`), the episodes derived from it, `QuestLib.GetTrackedEpisodes`, `QuestLib.IsInitialized`, the PvP quest count and `QuestLib.AbandonAllPvPQuests` and `Quest:Abandon` with their 0x035A requests, the communicator's callbacks (`Units::quest_callbacks`) with 0x035E, the quest hint arrow, the known quest categories (`QuestLib.GetKnownCategories`, `Game.QuestCategory`) the `Game.Episode` object and its `Game.QuestHub`.
+- `quest_methods`: the `Game.Quest` methods no other module has, most of which no stock addon calls: an objective by its slot, flags, handed-out items, the log's selected quest.
 - `quest`: The `Quest` library and its constants, and the `Game.Quest` methods, sharing (0x045F / 0x045E) among them.
 - `recall`: The default recall command and the bind point.
 - `relationship`: `GameLib.SearchRelationshipStatusByCharacterName` over the friends, neighbors and group.
@@ -167,6 +171,7 @@ the Apollo events they raise are queued by `Units::apply` and fired by `LuaRunti
 - `shortcut`: The mount and potion shortcuts.
 - `soldier_event`: The Soldier holdouts' statuses from 0x067B / 0x0679 / 0x067C / 0x0678 / 0x067A / 0x0680 / 0x0681, the active set behind a holdout mission's state and the `Game.SoldierEvent` object.
 - `sound`: The `Sound` library's play requests, which the window client plays (`crates/client/src/sound.rs`).
+- `spell_methods`: the `Game.Spell` methods no other module has: global cooldown, price, reagents, prerequisites, target angle.
 - `spell_lib`: The `Spell` library and its enums.
 - `spell_threshold`: The player's tap, hold and charge-and-release spell stages, their events and `GameLib.GetSpellThresholdTimePrcntDone`.
 - `storefront`: The store-link check, the catalog's header and ready flag from 0x0987..0x098A and the (empty) store banners in `StorefrontLib`.

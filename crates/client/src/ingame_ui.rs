@@ -469,6 +469,8 @@ pub(crate) fn send_request(net: &NetHandle, request: ClientRequest) {
         ClientRequest::VendorRepair(m) => net.send(&m),
         ClientRequest::LootVacuum(m) => net.send(&m),
         ClientRequest::StunBreakoutInput(m) => net.send(&m),
+        ClientRequest::InspectUnit(m) => net.send(&m),
+        ClientRequest::ItemFromSupplySatchel(m) => net.send(&m),
         ClientRequest::TaxiTravel(m) => net.send(&m),
         ClientRequest::ConvertResource(m) => net.send(&m),
         ClientRequest::GuildInviteRespond(m) => net.send(&m),

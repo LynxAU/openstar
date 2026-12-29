@@ -237,13 +237,13 @@ pub(crate) fn add_identity_methods<M: UserDataMethods<LuaUnit>>(m: &mut M) {
         Ok(unit.map(|s| if known(s.initial_faction) { s.initial_faction } else { 0 }))
     });
     // FUN_14065c700: `unit + 0xd4c`, which `FUN_1403a7c50` recomputes first for the local player (its equipped items'
-    // average, `crate::item::average_item_level`); nil for a missing unit. PROVISIONAL: nothing else sets it, so any
-    // other unit reads 0.
+    // average, `crate::item::average_item_level`); nil for a missing unit. A unit that was inspected has what 0x0553 gave
+    // it ([`crate::inspect`]), any other 0.
     m.add_method("GetEffectiveItemLevel", |lua, this, ()| {
         let Some(u) = units(lua) else { return Ok(None) };
         let Some(unit) = u.get(this.0) else { return Ok(None) };
         if u.player() != Some(this.0) {
-            return Ok(Some(0.0));
+            return Ok(Some(f64::from(crate::inspect::inspected_item_level(lua, &u, this.0).unwrap_or(0.0))));
         }
         let level = effective_level(unit.level, unit.scaled_level);
         Ok(Some(f64::from(crate::item::average_item_level(lua, &u, level))))

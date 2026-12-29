@@ -25,7 +25,7 @@ use openstar_rules::item::{
 
 use crate::buff::LuaSpell;
 use crate::item::{
-    data, def_of, durability, instance_of, item_id_of, item_of, with_def, ItemData, ItemDef,
+    data, def_of, durability, instance_of, item_id_of, item_of, record_of, with_def, ItemData, ItemDef,
     ItemInstance, ItemLevels, LuaItem, RuneLayout, EQUIPPED_LOCATION, SLOT_NAMES,
 };
 use crate::money::{currency_type, Money};
@@ -120,6 +120,8 @@ struct Side {
     data: Rc<ItemData>,
     id: u32,
     instance: Option<ItemInstance>,
+    /// What is set in the item: the instance's, or an inspected item's without one.
+    record: Option<ItemInstance>,
     runes: [u32; 8],
     maker: Option<String>,
     levels: ItemLevels,
@@ -153,12 +155,13 @@ impl Side {
     fn of_item(lua: &Lua, u: &Units, v: &Value, runes: Option<[u32; 8]>, maker: Option<String>) -> Option<Side> {
         let (data, id) = def_of(lua, v)?;
         let instance = instance_of(lua, v);
-        let layout = instance.map_or_else(RuneLayout::default, |i| RuneLayout::unpack(i.rune_layout));
+        let record = record_of(lua, v);
+        let layout = record.map_or_else(RuneLayout::default, |i| RuneLayout::unpack(i.rune_layout));
         let def = &data.items[&id];
         let levels = data.levels(def, &layout, u.formulas());
         let stats = stats_of(u, &data, def, &levels);
-        let runes = runes.or(instance.map(|i| i.runes)).unwrap_or_default();
-        Some(Side { id, instance, runes, maker, levels, stats, data })
+        let runes = runes.or(record.map(|i| i.runes)).unwrap_or_default();
+        Some(Side { id, instance, record, runes, maker, levels, stats, data })
     }
 
     fn def(&self) -> &ItemDef {
@@ -528,7 +531,7 @@ fn rune_slots(lua: &Lua, u: &Units, side: &Side) -> mlua::Result<Option<Table>> 
         }
     }
     let slots = lua.create_table()?;
-    if let Some(i) = side.instance.filter(|_| side.levels.rune_slots != 0) {
+    if let Some(i) = side.record.filter(|_| side.levels.rune_slots != 0) {
         let layout = RuneLayout::unpack(i.rune_layout);
         for (&kind, &rune) in layout.types.iter().zip(&side.runes).take(side.levels.rune_slots as usize) {
             slots.raw_push(rune_slot(lua, u, side, socket_element(kind), rune)?)?;
@@ -609,6 +612,21 @@ fn socketed_sets(lua: &Lua, u: &Units, side: &Side) -> mlua::Result<Option<Table
         }
     }
     Ok((list.raw_len() != 0).then_some(list))
+}
+
+/// The sets of the runes in an item, as [`socketed_sets`]; none for one without runes.
+pub(crate) fn item_sets(lua: &Lua, u: &Units, item: LuaItem) -> mlua::Result<Vec<Table>> {
+    let item = Value::UserData(lua.create_userdata(item)?);
+    let Some(side) = Side::of_item(lua, u, &item, None, None) else { return Ok(Vec::new()) };
+    match socketed_sets(lua, u, &side)? {
+        Some(list) => list.sequence_values().collect(),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The item's power (levels block `+0x14`).
+pub(crate) fn item_power(lua: &Lua, u: &Units, item: &Value) -> Option<f32> {
+    Side::of_item(lua, u, item, None, None).map(|s| s.stats.power)
 }
 
 /// `FUN_140674210`: a rune's elements, the bits 0..5 of its mask as `Item.CodeEnumRuneType` 7..12, and its set.
