@@ -413,11 +413,13 @@ fn price_curve(f: &openstar_rules::Formulas, level: u32) -> f32 {
 impl ItemDef {
     /// The levels block's `+0x88` (`FUN_14040d160` -> `FUN_14040bee0`): the item's base value, the price curve at
     /// its level times its quality (1 for none) and its kinds' vendor multipliers, truncated to 32 bits, and
-    /// never 0. **PROVISIONAL**: the level and quality are the `Item2` row's; the client takes them from the
+    /// never 0. The quality and the multipliers are multiplied first: with that order, and with no other, the crafting
+    /// cost taken from it is the real client's for all 108 schematics compared on 2026-12-29 (the function itself is
+    /// not read). **PROVISIONAL**: the level and quality are the `Item2` row's; the client takes them from the
     /// instance when `Item2.flags` bit 20 is set.
     pub fn base_value(&self, f: &openstar_rules::Formulas) -> u32 {
         let quality = if self.quality == 0 { 1.0 } else { self.quality as f32 };
-        match (price_curve(f, self.power_level) * quality * self.vendor_multiplier) as u64 as u32 {
+        match (price_curve(f, self.power_level) * (quality * self.vendor_multiplier)) as u64 as u32 {
             0 => 1,
             n => n,
         }
@@ -1574,6 +1576,20 @@ mod tests {
         assert_eq!(durability(100, 0.001), 1);
         assert_eq!(durability(100, 0.0), 0);
         assert_eq!(durability(0, 1.0), 0);
+    }
+
+    /// The fees the real client shows for two circuit boards: a copper less than exact arithmetic gives.
+    #[test]
+    fn the_base_value_rounds_as_the_client_does() {
+        let f = openstar_rules::Formulas::from_rows([(
+            PRICE_CURVE_FORMULA,
+            openstar_rules::FormulaRow { ints: [0; 5], floats: [0.0, 0.0, 7.5, 2.0, 0.0] },
+        )]);
+        let fee = |power_level, quality| {
+            let d = ItemDef { power_level, quality, vendor_multiplier: 1.4, ..Default::default() };
+            openstar_rules::circuit::fee(&f, d.base_value(&f).into(), 1.0)
+        };
+        assert_eq!((fee(20, 3), fee(76, 6)), (1574, 45485));
     }
 
     #[test]

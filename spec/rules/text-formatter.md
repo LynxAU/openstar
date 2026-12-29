@@ -129,6 +129,9 @@ other gets an `s`. An insertion drops the `{...}` notes (`FUN_1400b8980`): `Vita
 `Suit Power{p:Suit Power}` and shows as "35 Suit Power". Inserted names and tokens are formatted themselves, seven
 levels deep at most, except a literal argument's (section 1).
 
+`Unit:GetName` (`FUN_14045b030`) and `Creature_GetName` give a name formatted this way, so without the notes: creature
+"Bench{p:Benches}" is "Bench" (checked against the real client on 2026-12-29). `GetVitalTable` gives the raw text, notes and all.
+
 ## 3. Choices: `$?x/a/b/c;` (`FUN_1400b86f0`)
 
 The condition picks a part from 0; past the end, the last one.

@@ -631,13 +631,24 @@ fn previews_are_placed_where_they_are_put() {
     let w = World::home();
     // Without a place it cannot be placed: the client's error, and nothing sent.
     w.rt.eval("t", "p = require('HousingLib').PreviewVendorDecor(10)").unwrap();
-    assert_eq!(w.eval("return p:IsPreview(), p:ValidatePlacement(), p:GetName(), r:GetNumOwnedDecor(), #r:GetPlacedDecorList()"), "true,false,Lamp,0,0");
+    assert_eq!(w.eval("return p:IsPreview(), p:ValidatePlacement(), p:GetName(), r:GetNumOwnedDecor(), #r:GetPlacedDecorList()"), "true,false,Lamp,0,1");
+    let handle = (1 << 24) + 1;
+    assert_eq!(w.events(), [format!("HousingFreePlaceDecorPlaced[Decor({handle})]")]);
     w.eval("p:Place()");
     assert!(w.requests().is_empty());
     assert!(w.events()[0].starts_with("GenericError[Int(103)"));
     w.eval("p:SetPosition(1, 2, 3)");
-    let handle = (1 << 24) + 1;
     assert_eq!(w.events(), [format!("HousingFreePlaceDecorMoving[Decor({handle})]"), format!("HousingFreePlaceDecorPlaced[Decor({handle})]")]);
+    // A bad place is not taken, and nothing says so but the check: far under the house, and too high.
+    for bad in ["1475, -715, 1443", "1, 1000, 3"] {
+        assert_eq!(w.eval(&format!("p:SetPosition({bad}); return p:ValidatePlacement(), p:GetDecorIconInfo().fWorldPosY")), "false,2");
+        assert!(w.events().is_empty());
+        w.eval("p:Place()");
+        assert!(w.requests().is_empty());
+        w.events();
+    }
+    w.eval("p:SetPosition(1, 2, 3)");
+    assert_eq!(w.eval("return p:ValidatePlacement()"), "true");
     w.eval("p:Place()");
     let ClientRequest::UpdateHousingDecor(m) = w.requests().remove(0) else { panic!() };
     assert_eq!((m.mode, m.entries[0].decor_id, m.entries[0].decor_type, m.entries[0].position), (0, 0, 4, [1.0, 2.0, 3.0]));

@@ -231,7 +231,7 @@ fn the_stock_is_listed_with_its_prices() {
                 p.nAmount1, tostring(p.eCurrencyType1), p.nAmount2, tostring(p.eCurrencyType2) }, ' ') end \
         return table.concat(out, '; ')";
     // The potion costs its own value times 1.5, the sword its row's price in its own currency.
-    assert_eq!(text(&rt, code), "1 0 100 5 4 3 30 1 0 nil; 2 0 101 1 0 0 7 5 0 nil; 3 0 101 1 0 0 2 nil 6 nil; 4 5 2 1 0 0 50 1 0 nil");
+    assert_eq!(text(&rt, code), "1 0 100 5 4 3 30 1 0 0; 2 0 101 1 0 0 7 5 0 0; 3 0 101 1 0 0 2 nil 6 nil; 4 5 2 1 0 0 50 1 0 0");
     let code = "local i, g = V:GetVendorItems(), V:GetVendorGroups()[1] \
         return table.concat({ i[1].strName, i[1].itemData:GetItemId(), tostring(i[1].bMeetsPreq), \
             i[3].tPriceInfo.itemExchange1:GetItemId(), i[3].tPriceInfo.eAccountCurrencyType2, tostring(i[3].bIsSpecial), \
@@ -342,8 +342,9 @@ fn what_was_sold_can_be_bought_back() {
     assert_eq!(names(&u), ["BuybackItemsUpdated"]);
     let code = "local l = V:GetBuybackItems() local i = l[1] \
         return table.concat({ #l, i.idUnique, i.idItem, i.nStackSize, i.strName, i.tPriceInfo.nAmount1, \
-            i.tPriceInfo.monPrice1:GetAmount(), i.itemData:GetStackCount(), i.nStockCount }, ' ')";
-    assert_eq!(text(&rt, code), "1 8 100 3 Potion 15 15 3 0");
+            i.tPriceInfo.monPrice1:GetAmount(), i.itemData:GetStackCount(), i.nStockCount, i.tPriceInfo.eCurrencyType2, i.tPriceInfo.eAltType1, tostring(i.eType), \
+            tostring(i.idGroup) }, ' ')";
+    assert_eq!(text(&rt, code), "1 8 100 3 Potion 15 15 3 1 0 0 nil nil");
 }
 
 #[test]

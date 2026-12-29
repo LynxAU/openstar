@@ -11,7 +11,7 @@ use openstar_lua::openstar_wire::{
 use openstar_lua::{LuaRuntime, LuaUnit, UnitState, Units, UNKNOWN_NAME_TEXT};
 
 fn runtime() -> (LuaRuntime, Rc<Units>) {
-    let names = HashMap::from([(100, "Bloodwing Swooper".to_string()), (101, String::new())]);
+    let names = HashMap::from([(100, "Bloodwing Swooper".to_string()), (101, String::new()), (102, "Bench{p:Benches}".to_string())]);
     let texts = HashMap::from([(UNKNOWN_NAME_TEXT, "Unknown".to_string())]);
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_creature_names(names).with_ui_texts(texts));
     let mut rt = LuaRuntime::new().unwrap();
@@ -102,6 +102,9 @@ fn a_creature_takes_its_creature2_name() {
     register(&units, 0x22, creature(999));
     assert_eq!(identity(&rt, 0x21)[0], "String(\"Unknown\")");
     assert_eq!(identity(&rt, 0x22)[..2], ["String(\"\")", "Integer(1)"]);
+    // The plural of a name is not part of it.
+    register(&units, 0x23, creature(102));
+    assert_eq!(identity(&rt, 0x23)[0], "String(\"Bench\")");
 }
 
 #[test]
@@ -109,8 +112,8 @@ fn creature_get_name_reads_the_row_without_a_unit() {
     let (rt, _) = runtime();
     openstar_lua::ingame::install_ingame_globals(rt.lua()).unwrap();
     assert_eq!(
-        eval(&rt, "return Creature_GetName(100), Creature_GetName('100'), Creature_GetName(101)"),
-        ["String(\"Bloodwing Swooper\")", "String(\"Bloodwing Swooper\")", "String(\"\")"]
+        eval(&rt, "return Creature_GetName(100), Creature_GetName('100'), Creature_GetName(101), Creature_GetName(102)"),
+        ["String(\"Bloodwing Swooper\")", "String(\"Bloodwing Swooper\")", "String(\"\")", "String(\"Bench\")"]
     );
     // An unknown row, 0 and a non-number return no values.
     assert_eq!(

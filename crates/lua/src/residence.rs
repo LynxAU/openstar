@@ -64,6 +64,8 @@ const INTERIOR_DECOR_FORMULA: u32 = 0x49a;
 /// without the row (`FUN_1404c19c0`).
 const INSIDE_HEIGHT_FORMULA: u32 = 1099;
 const INSIDE_HEIGHT_DEFAULT: f32 = -80.0;
+/// `datafloat01` of the same row, the lowest a residence reaches; the default is the shipped value, not read.
+const INSIDE_FLOOR_DEFAULT: f32 = -300.0;
 /// `EGenericError` codes: a bad place for decor, too much decor owned, and a full community crate.
 pub(crate) const ERROR_DECOR_PLACE: u32 = 0x67;
 const ERROR_DECOR_OWNED: u32 = 0x7a;
@@ -556,6 +558,11 @@ impl Units {
     /// How far below the surface the inside of a house starts.
     pub(crate) fn inside_height(&self) -> f32 {
         self.formulas().row(INSIDE_HEIGHT_FORMULA).map_or(INSIDE_HEIGHT_DEFAULT, |r| r.floats[0])
+    }
+
+    /// How far below the surface the residence ends (`FUN_1405aff90`).
+    pub(crate) fn inside_floor(&self) -> f32 {
+        self.formulas().row(INSIDE_HEIGHT_FORMULA).map_or(INSIDE_FLOOR_DEFAULT, |r| r.floats[1])
     }
 
     /// `FUN_14053adc0`: `HousingPanelControlOpen(idPropertyInfo, idZone, bPlayerIsInside)` where the player stands in the
@@ -1319,14 +1326,14 @@ fn crate_list(lua: &Lua, this: &LuaResidence, filter: &str) -> mlua::Result<Valu
 }
 
 /// `GetPlacedDecorList(strFilter)` (`FUN_1406ac0f0`): a `Game.Decor` per placed decor of kinds 5, 10 and 9 (6 with a
-/// warplot) whose name has `strFilter` in it and that is in the current residence.
+/// warplot), the preview among them, whose name has `strFilter` in it and that is in the current residence.
 fn placed_list(lua: &Lua, this: &LuaResidence, filter: &str) -> mlua::Result<Table> {
     let list = lua.create_table()?;
     let Some(u) = units(lua) else { return Ok(list) };
     let kinds: &[u32] = if u.has_warplot() { &[6] } else { &[5, 10, 9] };
     let current = u.current_residence();
     let handles = with(lua, this, |u, r| {
-        let of = |k: u32| r.placed().filter(move |d| d.kind == k);
+        let of = |k: u32| r.decor.iter().filter(move |d| d.kind == k);
         let named = |d: &&Decor| u.decor_row(d.info).is_some_and(|row| row.name.contains(filter));
         kinds.iter().flat_map(|&k| of(k)).filter(named).map(|d| d.handle).collect::<Vec<_>>()
     });
@@ -1770,6 +1777,7 @@ impl Decor {
             edited_color: e.color.into(),
             preview: false,
             positioned: true,
+            refused: false,
         }
     }
 }
