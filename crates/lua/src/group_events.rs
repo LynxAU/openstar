@@ -7,7 +7,7 @@
 //! - 0x0441 GroupMentorChanged (`FUN_140603a60`) and 0x0427's pairs, through `FUN_140604c70`:
 //!   `Group_MentorRelationship(unitMentor, unitMentee)` and `Group_Mentor(tMemberList, bCurrentlyMentoring,
 //!   bUpdateOnly)`; 0x043A GroupMentorLeftArea (`FUN_1403cc420`): `Group_MentorLeftAOI(nSeconds, bClearUI)`.
-//! - 0x0431 GroupTargetMarkerList and 0x0438 GroupMemberOrder.
+//! - 0x0431 GroupTargetMarkerList, and 0x0438 GroupMemberOrder (`FUN_140602ed0`): `Group_MemberOrderChanged(tMembers)`.
 //! - 0x071A RaidInfoResponse (`FUN_1406042b0`), the answer to `/raidinfo`: `RaidInfoResponse(arRaidInfo)`.
 
 use mlua::{Lua, Value};
@@ -19,6 +19,21 @@ use openstar_wire::{
 use crate::group::{identity, Identity, MEMBER_FLAG_NAMES};
 use crate::ui_event::EventArg;
 use crate::unit::{units, Units};
+use crate::weasel::Arg;
+
+/// `GroupLib.ActionResult`s `FUN_140604f10` refuses the mentoring window with.
+const ACTION_NOT_IN_GROUP: u32 = 13;
+const ACTION_MENTORING_INVALID_MENTOR: u32 = 16;
+const ACTION_MENTORING_IN_COMBAT: u32 = 25;
+const ACTION_MENTORING_LOWEST_LEVEL: u32 = 26;
+
+/// `ChatSystemLib.ChatChannel_Party`.
+const PARTY_CHANNEL: u32 = 7;
+/// 0x0441's lines: "$1n stopped mentoring $2n.", "$1n is now mentoring $2n." and "$n is no longer mentoring any group
+/// members."
+const MENTORING_LEFT_TEXT: u32 = 0x8ed1c;
+const MENTORING_BEGINS_TEXT: u32 = 0x5be12;
+const MENTORING_ENDS_TEXT: u32 = 0x5be10;
 
 /// One member of 0x0469, ready for its row of `Group_UpdatePosition`.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,17 +77,20 @@ impl Units {
     /// 0x0469 (`FUN_140426bc0`), for the primary group alone: a row per member the group has. A member the map cannot
     /// show is left out when the event fires ([`positions_table`]).
     ///
+    /// So is one whose zone does not go with the player's ([`zones_go_together`](Self::zones_go_together)).
+    ///
     /// **PROVISIONAL**: the client takes a member's zone from its unit (`unit + 0x17e8`) when it knows it, here always
-    /// the message's. It also leaves a member out by `FUN_14043edc0(player's zone, member's zone)`, which was not read;
-    /// here none is.
+    /// the message's.
     pub(crate) fn group_member_positions(&self, m: &GroupMemberPositions) {
         let rows = {
             let groups = self.groups();
             if groups.primary.as_ref().is_none_or(|g| g.id != m.group_id) {
                 return;
             }
+            let current = self.zone_state().current;
             let entries = m.members.iter().zip(&m.positions).zip(m.zone_ids.iter().zip(&m.combat_flags));
             let row = |((who, at), (&zone, &combat)): ((_, &openstar_wire::GroupWorldPosition), _)| {
+                self.zones_go_together(current, zone).then_some(())?;
                 Some(MemberPosition {
                     index: groups.primary_index(identity(who))? + 1,
                     world: m.world_id.into(),
@@ -93,54 +111,132 @@ impl Units {
         }
     }
 
-    /// 0x0438 (`FUN_140602ed0`): the members' places (`member + 0x0c`). **PROVISIONAL**: `Group_MemberOrderChanged` is not
-    /// fired, as what its table holds is not known; no stock addon handles it.
-    pub(crate) fn group_member_order(&self, m: &GroupMemberOrder) {
-        let mut groups = self.groups.borrow_mut();
-        let Some((g, _)) = groups.by_id(m.group_id) else { return };
-        for (who, &order) in m.members.iter().zip(&m.orders) {
-            if let Ok(i) = g.find((who.realm_id, who.character_id)) {
-                g.members[i].order = order;
+    /// `FUN_14043edc0`: whether two `WorldZone.tbl` zones are the same or lie in one stretch of the zone tree whose rows
+    /// all have, or all lack, `flags` 0x8: the topmost zone reached from either by parents of the same kind is the same.
+    fn zones_go_together(&self, a: u32, b: u32) -> bool {
+        a == b || self.zone_stretch(a).is_some_and(|top| self.zone_stretch(b) == Some(top))
+    }
+
+    /// The top of the stretch `zone` lies in, none for an unknown zone.
+    fn zone_stretch(&self, zone: u32) -> Option<u32> {
+        let mut top = (zone, self.world_zones.get(&zone)?);
+        // No chain is that long; a loop in the table would be.
+        for _ in 0..32 {
+            let parent = top.1.parent;
+            match self.world_zones.get(&parent) {
+                Some(row) if (row.flags ^ top.1.flags) & 0x8 == 0 => top = (parent, row),
+                _ => break,
             }
+        }
+        Some(top.0)
+    }
+
+    /// 0x0438 (`FUN_140602ed0`): the members' places (`member + 0x0c`); for the primary group `Group_MemberOrderChanged`
+    /// with the members' indices as `GetGroupMember` counts them, in the message's order (0 for one not in the group).
+    pub(crate) fn group_member_order(&self, m: &GroupMemberOrder) {
+        let who = |i: &openstar_wire::ItemCharacterIdentity| (i.realm_id, i.character_id);
+        let primary = {
+            let mut groups = self.groups.borrow_mut();
+            let Some((g, primary)) = groups.by_id(m.group_id) else { return };
+            for (member, &order) in m.members.iter().zip(&m.orders) {
+                if let Ok(i) = g.find(who(member)) {
+                    g.members[i].order = order;
+                }
+            }
+            primary
+        };
+        if primary {
+            let index = |i| EventArg::Int(self.groups().primary_index(who(i)).map_or(0, |n| n + 1));
+            self.fire("Group_MemberOrderChanged", vec![EventArg::List(m.members.iter().map(index).collect())]);
         }
     }
 
-    /// 0x0441 (`FUN_140603a60`): the pair is linked ([`link_mentor`](Self::link_mentor)) or, with `stop`, let go; then
-    /// `Group_Mentor`, for the mentoring window if it is open.
+    /// 0x0441 (`FUN_140603a60`), for the primary group. A new pair is linked ([`link_mentor`](Self::link_mentor)) and told
+    /// on the party channel, after the line of leaving the last mentee if there was one; the pair there is already changes
+    /// nothing. With `stop` the mentor lets its mentee go, with a line and no event. Then the open mentoring window is
+    /// brought up to date.
     ///
-    /// **PROVISIONAL**: the handler was not read (`spec/protocol/0x0441`). Letting go is the reverse of the linking and
-    /// raises the same event, which the XP bar redraws by; the update of the mentoring window is taken from the event's
-    /// third argument in the stock GroupDisplay. The handler's chat line is not posted.
+    /// **PROVISIONAL**: the last step is `FUN_140605020(mgr, 1)`, not read; it is taken to be `Group_Mentor` for a window
+    /// that is open (`bUpdateOnly`), without telling why there is nothing to show.
     pub(crate) fn group_mentor_changed(&self, m: &GroupMentorChanged) {
         let mentor = (m.member.realm_id, m.member.character_id);
         let mentee = (m.mentee.realm_id, m.mentee.character_id);
-        if self.groups().primary.as_ref().is_none_or(|g| g.id != m.group_id) {
-            return;
-        }
-        if !m.stop {
-            self.link_mentor(mentor, mentee);
-        } else {
-            let old = {
+        let (old, mentor_name, mentee_name) = {
+            let groups = self.groups();
+            let Some(g) = groups.primary.as_ref().filter(|g| g.id == m.group_id) else { return };
+            // The client takes the mentor to be there.
+            let Some(member) = g.member(mentor) else { return };
+            (member.mentee, member.name.clone(), g.member(mentee).map(|x| x.name.clone()))
+        };
+        if m.stop {
+            {
                 let mut groups = self.groups.borrow_mut();
                 let Some(g) = groups.primary.as_mut() else { return };
-                let Ok(i) = g.find(mentor) else { return };
-                let Some(old) = g.members[i].mentee.take() else { return };
-                if let Ok(j) = g.find(old) {
-                    g.members[j].mentors.retain(|w| *w != mentor);
+                if let Some(i) = old.and_then(|old| g.find(old).ok()) {
+                    g.members[i].mentors.retain(|w| *w != mentor);
                 }
-                old
-            };
-            self.mentor_relationship(mentor, old);
+                if let Ok(i) = g.find(mentor) {
+                    g.members[i].mentee = None;
+                }
+            }
+            self.party_text(MENTORING_ENDS_TEXT, &[mentor_name]);
+        } else if old != Some(mentee) {
+            if let Some(old) = old.and_then(|old| self.groups().primary_member_name(old)) {
+                self.party_text(MENTORING_LEFT_TEXT, &[mentor_name.clone(), old]);
+            }
+            self.link_mentor(mentor, mentee);
+            if let Some(name) = mentee_name {
+                self.party_text(MENTORING_BEGINS_TEXT, &[mentor_name, name]);
+            }
         }
-        self.group_mentor(true);
+        if self.mentoring_refused().is_none() {
+            self.group_mentor(true, false);
+        }
+    }
+
+    /// A line on the party channel with these names in it.
+    fn party_text(&self, id: u32, names: &[String]) {
+        let args: Vec<Arg> = names.iter().map(|n| Arg { literal: true, ..Arg::text(n.as_str()) }).collect();
+        let text = crate::weasel::format(&self.chat_text(id), &args, None);
+        self.system_line(PARTY_CHANNEL, 0, text.encode_utf16().collect(), String::new());
+    }
+
+    /// Why the player may not mentor now (`FUN_140604f10`), a `GroupLib.ActionResult`.
+    fn mentoring_refused(&self) -> Option<u32> {
+        let groups = self.groups();
+        let Some(g) = groups.primary.as_ref() else { return Some(ACTION_NOT_IN_GROUP) };
+        let instanced = self.map_zones().world_type(self.current_world()).is_some_and(|t| t != 0);
+        if instanced || g.flags & crate::group::FLAG_OPEN_WORLD == 0 {
+            return Some(crate::group::ACTION_MENTORING_NOT_ALLOWED);
+        }
+        let Some((in_combat, level)) = self.player().and_then(|p| self.get(p).map(|u| (u.in_combat, u.level))) else {
+            return Some(ACTION_MENTORING_INVALID_MENTOR);
+        };
+        if in_combat {
+            return Some(ACTION_MENTORING_IN_COMBAT);
+        }
+        // `group + 0x38`: the lowest level in the group.
+        let lowest = g.members.iter().map(|m| m.level).min() == Some(level);
+        lowest.then_some(ACTION_MENTORING_LOWEST_LEVEL)
+    }
+
+    /// `FUN_140604f10(mgr, bUpdateOnly, force)`: `Group_Mentor`, or `Group_Operation_Result` with why not.
+    fn offer_mentoring(&self, update_only: bool, force: bool) {
+        match (self.mentoring_refused(), self.groups().me) {
+            (None, _) => self.group_mentor(update_only, force),
+            (Some(result), Some(me)) => self.group_operation_result(me, result),
+            (Some(_), None) => {}
+        }
     }
 
     /// `FUN_140604c70`: `mentor` mentors `mentee`, both of the primary group. Not for a mentee of a higher level, nor for
     /// one that mentors someone itself. The mentor leaves whom it mentored before; one that is mentored itself is let go
-    /// by its own mentors. `Group_MentorRelationship` with both units.
+    /// by its own mentors, and the player, when one of these, is offered another mentee ([`offer_mentoring`]). Then
+    /// `Group_MentorRelationship` with both units.
     ///
-    /// **PROVISIONAL**: what `FUN_140604f10` does when one of the mentors let go is the player is not known.
+    /// [`offer_mentoring`]: Self::offer_mentoring
     pub(crate) fn link_mentor(&self, mentor: Identity, mentee: Identity) {
+        let mut let_go = Vec::new();
         {
             let mut groups = self.groups.borrow_mut();
             let Some(g) = groups.primary.as_mut() else { return };
@@ -150,7 +246,8 @@ impl Units {
             }
             match g.members[a].mentee {
                 None => {
-                    for w in std::mem::take(&mut g.members[a].mentors) {
+                    let_go = std::mem::take(&mut g.members[a].mentors);
+                    for &w in &let_go {
                         if let Ok(i) = g.find(w) {
                             g.members[i].mentee = None;
                         }
@@ -165,6 +262,10 @@ impl Units {
             g.members[a].mentee = Some(mentee);
             g.members[b].mentors.push(mentor);
         }
+        let me = self.groups().me;
+        if let_go.iter().any(|w| Some(*w) == me) {
+            self.offer_mentoring(false, false);
+        }
         self.mentor_relationship(mentor, mentee);
     }
 
@@ -173,10 +274,10 @@ impl Units {
         self.fire("Group_MentorRelationship", vec![unit(mentor), unit(mentee)]);
     }
 
-    /// `FUN_1404274c0` without its last argument: `Group_Mentor` with the list `GroupLib.GetMentoringList` gives, unless
-    /// there is no one to mentor.
-    fn group_mentor(&self, update_only: bool) {
-        if self.mentoring_candidates().is_empty() {
+    /// `FUN_1404274c0`: `Group_Mentor` with the list `GroupLib.GetMentoringList` gives; with no one to mentor only if
+    /// `force`.
+    fn group_mentor(&self, update_only: bool, force: bool) {
+        if self.mentoring_candidates().is_empty() && !force {
             return;
         }
         let mentoring = {
@@ -199,10 +300,8 @@ impl Units {
     }
 
     /// 0x071A (`FUN_1406042b0`): `RaidInfoResponse` with a row per lockout, `{strSavedInstanceId, nWorldId, nPrimeLevel,
-    /// strWorldName, strDateExpireUTC, fDaysFromNow}`; no `strWorldName` for a world without a name.
-    ///
-    /// **PROVISIONAL**: the date is the client's local time in the format of `FUN_14034bfc0`, which was not read; here it
-    /// is what a `Time` value prints ([`crate::wall_clock::LuaTime`]).
+    /// strWorldName, strDateExpireUTC, fDaysFromNow}`; no `strWorldName` for a world without a name. The date is in local
+    /// time, whatever its key says (`FileTimeToLocalFileTime`), as a `Time` value prints it ([`crate::wall_clock::LuaTime`]).
     pub(crate) fn raid_info(&self, m: &RaidInfoResponse) {
         let row = |l: &openstar_wire::RaidLockoutEntry| {
             let world = u32::from(l.world_id);

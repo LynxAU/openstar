@@ -88,14 +88,14 @@ pub struct Vitals {
     pub interrupt_armor_max: i64,
     pub absorption: i64,
     pub absorption_max: i64,
-    pub mana: f32,
-    pub mana_max: f32,
+    pub mana: i64,
+    pub mana_max: i64,
     pub healing_absorb: i64,
     pub healing_absorb_max: i64,
 }
 
 impl Vitals {
-    /// `FUN_140607490`: half floats, truncated but for the mana.
+    /// `FUN_140607490`: half floats, given to Lua as whole numbers.
     fn from_wire(m: &GroupMemberStats) -> Vitals {
         let int = |v: openstar_wire::F16| v.to_f32() as i64;
         Vitals {
@@ -107,15 +107,16 @@ impl Vitals {
             interrupt_armor_max: int(m.interrupt_armor_max),
             absorption: int(m.absorption),
             absorption_max: int(m.absorption_max),
-            mana: m.mana.to_f32(),
-            mana_max: m.mana_max.to_f32(),
+            mana: int(m.mana),
+            mana_max: int(m.mana_max),
             healing_absorb: int(m.healing_absorb),
             healing_absorb_max: int(m.healing_absorb_max),
         }
     }
 
-    /// The live unit's. **PROVISIONAL**: `FUN_1406054d0`'s calls on the unit were not read one by one; these are what the
-    /// `Unit` methods of the same names give, the mana being its focus.
+    /// The live unit's (`FUN_1406054d0`: the vtable slots `+0x40`, `+0x48`, `+0x70`, `+0x78`, `+0x88`, `+0x90` the `Unit`
+    /// methods read). **PROVISIONAL**: the decompilation loses where the interrupt armor, the mana and the healing
+    /// absorption come from; they are what those methods give, the mana the unit's focus.
     fn of_unit(u: &UnitState) -> Vitals {
         Vitals {
             health: u.health.into(),
@@ -126,8 +127,8 @@ impl Vitals {
             interrupt_armor_max: u.interrupt_armor_max().into(),
             absorption: u.absorption.into(),
             absorption_max: u.absorption_max().into(),
-            mana: u.focus,
-            mana_max: u.props.get(openstar_rules::unit::prop::MAX_FOCUS),
+            mana: u.focus as i64,
+            mana_max: u.props.get(openstar_rules::unit::prop::MAX_FOCUS) as i64,
             healing_absorb: u.healing_absorption.into(),
             healing_absorb_max: u.healing_absorption_max().into(),
         }
@@ -719,7 +720,7 @@ impl Units {
 
     /// `FUN_140604e20(mgr, who, result)`: `Group_Operation_Result(strName, eResult)` with the name of the primary
     /// group's member `who`; nothing when it is not a member.
-    fn group_operation_result(&self, who: Identity, result: u32) {
+    pub(crate) fn group_operation_result(&self, who: Identity, result: u32) {
         let name = self.groups.borrow().primary.as_ref().and_then(|g| g.member(who)).map(|m| m.name.clone());
         if let Some(name) = name {
             self.fire("Group_Operation_Result", vec![EventArg::Str(name), EventArg::Int(result.into())]);
@@ -730,7 +731,7 @@ impl Units {
 /// `GroupLib.Result` 10 (ExpiredInvitee): 0x041D drops the invite, 0x0456 the request.
 const RESULT_EXPIRED_INVITEE: u8 = 10;
 /// `GroupLib.ActionResult` 23 (MentoringNotAllowed) and 29 (MentoringNoAction), which the client raises itself.
-const ACTION_MENTORING_NOT_ALLOWED: u32 = 23;
+pub(crate) const ACTION_MENTORING_NOT_ALLOWED: u32 = 23;
 const ACTION_MENTORING_NO_ACTION: u32 = 29;
 
 /// `GroupLib` (preloaded, `FUN_140744d60`). Natives not built here raise the catalogue's errors.
@@ -778,11 +779,11 @@ pub(crate) fn member_at(g: &Group, me: Option<Identity>, n: i64) -> Option<(&Gro
 /// The table `FUN_1406054d0` builds for member `m`, shown at 0-based position `n`.
 ///
 /// The levels and the vitals are the live unit's when the client knows the member's unit (`FUN_1403d9500` by character
-/// identity), else what 0x0466 said last (`+0x78..+0xf8`).
+/// identity), else what 0x0466 said last (`+0x78..+0xf8`); `nMarkerId` is the mark on the member's unit, `tMentoredBy` the
+/// indices of its mentors.
 ///
 /// PROVISIONAL: the race and class names are the male or only form, since nothing known writes the member's sex
-/// (`+0x74`); `nMarkerId` is the mark on the member's unit, `nMenteeIdx` 0 without a mentee, and `tMentoredBy` lists the
-/// mentors' indices, all three read off their names.
+/// (`+0x74`); `nMenteeIdx` is taken to be 0 without a mentee, as the decompilation loses it.
 fn member_table(lua: &Lua, g: &Group, me: Option<Identity>, m: &Member, n: i64) -> mlua::Result<Table> {
     let u = units(lua);
     let u = u.as_deref();
@@ -821,6 +822,8 @@ fn member_table(lua: &Lua, g: &Group, me: Option<Identity>, m: &Member, n: i64) 
         ("nInterruptArmorMax", vitals.interrupt_armor_max),
         ("nAbsorption", vitals.absorption),
         ("nAbsorptionMax", vitals.absorption_max),
+        ("nMana", vitals.mana),
+        ("nManaMax", vitals.mana_max),
         ("nHealingAbsorb", vitals.healing_absorb),
         ("nHealingAbsorbMax", vitals.healing_absorb_max),
         ("nMarkerId", marker.into()),
@@ -828,8 +831,6 @@ fn member_table(lua: &Lua, g: &Group, me: Option<Identity>, m: &Member, n: i64) 
     ] {
         t.set(key, value)?;
     }
-    t.set("nMana", vitals.mana)?;
-    t.set("nManaMax", vitals.mana_max)?;
     t.set("bIsMentoring", m.mentee.is_some())?;
     t.set("bIsMentored", !m.mentors.is_empty())?;
     t.set("tMentoredBy", lua.create_sequence_from(m.mentors.iter().map(|&w| index(w)))?)?;
@@ -837,6 +838,15 @@ fn member_table(lua: &Lua, g: &Group, me: Option<Identity>, m: &Member, n: i64) 
         t.set(*name, m.flags & (1 << bit) != 0)?;
     }
     Ok(t)
+}
+
+/// [`member_table`] of a member of the primary group by its identity, nil for anyone else.
+pub(crate) fn member_value(lua: &Lua, who: Identity) -> mlua::Result<Value> {
+    let Some(u) = units(lua) else { return Ok(Value::Nil) };
+    let groups = u.groups();
+    let place = groups.primary_index(who).and_then(|n| member_at(groups.primary.as_ref()?, groups.me, n));
+    let Some((g, m, n)) = place else { return Ok(Value::Nil) };
+    member_table(lua, g, groups.me, m, n).map(Value::Table)
 }
 
 /// A loot rule argument as `FUN_140743ff0` reads it: a number, or a string that converts to one (`FUN_14005ac80`),

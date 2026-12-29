@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use openstar_lua::chat::ChatChannelRow;
 use openstar_lua::content_finder::{ContentFinderData, MatchWorldRow};
 use openstar_lua::map_zone::{hex_corner, MapZoneRow, MapZones};
 use openstar_lua::openstar_rules::Formulas;
@@ -35,6 +36,9 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     let texts: openstar_lua::communicator::TextLookup = Arc::new(|id| match id {
         500 => Some("Datascape".to_string()),
         0x6b2b1 => Some("raidinfo".to_string()),
+        0x8ed1c => Some("$1n stopped mentoring $2n.".to_string()),
+        0x5be12 => Some("$1n is now mentoring $2n.".to_string()),
+        0x5be10 => Some("$n is no longer mentoring any group members.".to_string()),
         _ => None,
     });
     let world = MatchWorldRow { name_text: 500, ..Default::default() };
@@ -42,7 +46,13 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
     let units = Rc::new(
         Units::new(Formulas::from_rows([]))
             .with_map_zones(zones)
-            .with_world_zones(HashMap::from([(100, ZoneRow { name: "Glade".into(), ..ZoneRow::default() })]))
+            .with_world_zones(HashMap::from(
+                // The Glade (100) and the Hollow in it (101); 102 is in the Glade too, but of the other kind.
+                [(100, 0, 0), (101, 100, 0), (102, 100, 0x8), (200, 0, 0)].map(|(id, parent, flags)| {
+                    (id, ZoneRow { name: if id == 100 { "Glade".into() } else { String::new() }, parent, flags, ..ZoneRow::default() })
+                }),
+            ))
+            .with_chat_channels(vec![ChatChannelRow { id: 7, flags: 0x8, name: "Party".into(), ..Default::default() }])
             .with_chat_text_opt(Some(texts))
             .with_ui_texts(HashMap::from([(1, "Human".to_string()), (2, "Esper".to_string())]))
             .with_race_names(HashMap::from([(1, ClassNames { name: 1, female: 1 })]))
@@ -60,7 +70,7 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
            local s = {} for k, x in pairs(v) do if x == true then s[#s + 1] = k end end table.sort(s) \
            return '{' .. table.concat(s, ',') .. '}' end \
          for _, e in ipairs({'Group_MemberFlagsChanged', 'Group_MentorRelationship', 'Group_MentorLeftAOI', \
-         'Group_SetMark', 'Group_ReadyCheck'}) do \
+         'Group_SetMark', 'Group_ReadyCheck', 'Group_Operation_Result'}) do \
            Obj['On' .. e] = function(_, ...) local a = {e} \
              for i = 1, select('#', ...) do a[#a + 1] = show((select(i, ...))) end \
              Log[#Log + 1] = table.concat(a, ':') end \
@@ -69,6 +79,11 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
            for i, m in ipairs(list) do s[i] = m.unitMentee:GetName() .. m.tMemberInfo.nLevel end \
            Log[#Log + 1] = 'Group_Mentor:' .. table.concat(s, ',') .. ':' .. tostring(bMentoring) .. ':' .. tostring(bUpdate) end \
          Apollo.RegisterEventHandler('Group_Mentor', 'OnMentor', Obj) \
+         function Obj:OnOrder(t) Log[#Log + 1] = 'Order:' .. table.concat(t, ',') end \
+         Apollo.RegisterEventHandler('Group_MemberOrderChanged', 'OnOrder', Obj) \
+         function Obj:OnChat(channel, t) local s = '' \
+           for _, seg in ipairs(t.arMessageSegments) do s = s .. seg.strText end Log[#Log + 1] = '[' .. s .. ']' end \
+         Apollo.RegisterEventHandler('ChatMessage', 'OnChat', Obj) \
          function Obj:OnMoved(t) Moved = t end Apollo.RegisterEventHandler('Group_UpdatePosition', 'OnMoved', Obj) \
          function Obj:OnRaids(t) Raids = t end Apollo.RegisterEventHandler('RaidInfoResponse', 'OnRaids', Obj)",
     )
@@ -172,7 +187,7 @@ fn a_member_shows_its_unit_else_what_the_server_said() {
         ..Default::default()
     };
     units.apply(&AnyMessage::GroupMemberStats(m));
-    assert_eq!(eval(&rt, VITALS), format!(r#"String("Bob") Integer(11) Integer(6) Integer(1000) Integer(2000) Integer(512) Number(1.5) {names}"#));
+    assert_eq!(eval(&rt, VITALS), format!(r#"String("Bob") Integer(11) Integer(6) Integer(1000) Integer(2000) Integer(512) Integer(1) {names}"#));
     unit(&units, 0x22, 2, "Bob", 12);
     units.update(0x22, |u| u.health = 77);
     assert_eq!(eval(&rt, VITALS), format!(r#"String("Bob") Integer(12) Integer(0) Integer(77) Integer(0) Integer(0) Integer(0) {names}"#));
@@ -182,6 +197,7 @@ fn a_member_shows_its_unit_else_what_the_server_said() {
 fn positions_name_the_map_they_are_on() {
     let (rt, units) = runtime();
     join(&units, 1, 0);
+    units.set_player_zone(101);
     let (x, z) = hex_corner(110, 110);
     let on = GroupWorldPosition { x: x + 5.0, y: 3.0, z: z + 5.0 };
     let off = GroupWorldPosition { x: 9000.0, y: 0.0, z: 9000.0 };
@@ -202,6 +218,14 @@ fn positions_name_the_map_they_are_on() {
          tostring(m.bInCombatPvp) .. tostring(m.bInCombatPve) .. tostring(m.bInCombat) .. m.tWorldLoc.y .. ' ' end return s";
     let moved = rt.eval("t", MOVED).unwrap()[0].to_string().unwrap();
     assert!(moved.starts_with("1Glade870falsefalsefalse3 2Glade870truefalsetrue3 "), "{moved}");
+    // Neither does a zone that does not go with the player's: another one, or one of the other kind.
+    for (zone, shown) in [(101, 2), (102, 0), (200, 0), (999, 0), (100, 2)] {
+        let mut m = m(7, WORLD as u16);
+        m.zone_ids = vec![zone; 4];
+        units.apply(&AnyMessage::GroupMemberPositions(m));
+        rt.fire_unit_events();
+        assert_eq!(eval(&rt, "return #Moved >= 2 and 2 or #Moved"), format!("Integer({shown})"), "zone {zone}");
+    }
     // A world without a map lists no one.
     units.apply(&AnyMessage::GroupMemberPositions(m(7, 5)));
     rt.fire_unit_events();
@@ -228,10 +252,19 @@ fn mentoring_pairs_come_and_go() {
     };
     // Ann mentors the player, who then mentors Bob: Ann is let go.
     mentor(1, 3, false);
-    assert_eq!(log(&rt), "Group_MentorRelationship:Ann:Cat Group_Mentor:Bob10:false:true");
+    assert_eq!(
+        log(&rt),
+        "Group_MentorRelationship:Ann:Cat [Ann is now mentoring Cat.] Group_Mentor:Bob10:false:true"
+    );
+    // The same pair again changes nothing.
+    mentor(1, 3, false);
+    assert_eq!(log(&rt), "Group_Mentor:Bob10:false:true");
     assert_eq!(eval(&rt, MENTORS), r#"String("Cat<2 Ann>1 Bob Dan>3 ")"#);
     mentor(3, 2, false);
-    assert_eq!(log(&rt), "Group_MentorRelationship:Cat:Bob Group_Mentor:Bob10:true:true");
+    assert_eq!(
+        log(&rt),
+        "Group_MentorRelationship:Cat:Bob [Cat is now mentoring Bob.] Group_Mentor:Bob10:true:true"
+    );
     assert_eq!(eval(&rt, MENTORS), r#"String("Cat>3 Ann Bob<1 Dan>3 ")"#);
     // No one may mentor a mentor, or someone above them.
     mentor(1, 3, false);
@@ -239,7 +272,8 @@ fn mentoring_pairs_come_and_go() {
     assert_eq!(eval(&rt, MENTORS), r#"String("Cat>3 Ann Bob<1 Dan>3 ")"#);
     log(&rt);
     mentor(3, 2, true);
-    assert_eq!(log(&rt), "Group_MentorRelationship:Cat:Bob Group_Mentor:Bob10:false:true");
+    // The end has a line and no event of its own.
+    assert_eq!(log(&rt), "[Cat is no longer mentoring any group members.] Group_Mentor:Bob10:false:true");
     assert_eq!(eval(&rt, MENTORS), r#"String("Cat Ann Bob Dan>3 ")"#);
     // Leaving the area only concerns a player whose unit is in a group.
     let left = |time_ms, clear| {
@@ -251,6 +285,35 @@ fn mentoring_pairs_come_and_go() {
     left(59_900, false);
     left(0, true);
     assert_eq!(log(&rt), "Group_MentorLeftAOI:59:false Group_MentorLeftAOI:0:true");
+}
+
+#[test]
+fn a_player_let_go_by_its_mentee_is_offered_another() {
+    for in_combat in [false, true] {
+        let (rt, units) = runtime();
+        for (id, character, name, level) in [(0x22, 2, "Bob", 10), (0x23, 3, "Cat", 20), (0x24, 4, "Dan", 5)] {
+            unit(&units, id, character, name, level);
+        }
+        units.set_player(Some(0x23));
+        join(&units, 1, 0);
+        let mentor = |member, mentee| {
+            let (member, mentee) = (item_who(member), item_who(mentee));
+            let m = GroupMentorChanged { group_id: 7, member, mentee, ..Default::default() };
+            units.apply(&AnyMessage::GroupMentorChanged(m));
+        };
+        mentor(3, 2);
+        units.update(0x23, |u| u.in_combat = in_combat);
+        log(&rt);
+        // Bob, whom the player mentors, mentors Dan: the window opens for the player, or it is told why not.
+        mentor(2, 4);
+        let expected = if in_combat {
+            "Group_Operation_Result:Cat:25 Group_MentorRelationship:Bob:Dan [Bob is now mentoring Dan.]"
+        } else {
+            "Group_Mentor:Dan5:false:false Group_MentorRelationship:Bob:Dan [Bob is now mentoring Dan.] \
+             Group_Mentor:Dan5:false:true"
+        };
+        assert_eq!(log(&rt), expected);
+    }
 }
 
 #[test]
@@ -280,6 +343,7 @@ fn marks_and_places_of_the_group() {
     assert_eq!(eval(&rt, "return GroupLib.GetGroupMember(3).nMarkerId, GroupLib.GetGroupMember(2).nMarkerId"), "Integer(3) Integer(0)");
     let order = GroupMemberOrder { group_id: 7, members: vec![item_who(4), item_who(3)], orders: vec![2, 6], ..Default::default() };
     units.apply(&AnyMessage::GroupMemberOrder(order));
+    assert_eq!(log(&rt), "Order:4,1");
     assert_eq!(eval(&rt, "return GroupLib.GetGroupMember(4).nOrder, GroupLib.GetGroupMember(1).nOrder"), "Integer(3) Integer(7)");
 }
 
