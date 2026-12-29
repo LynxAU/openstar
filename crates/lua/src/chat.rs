@@ -69,7 +69,11 @@
 //! `ChatChannel:Send(strText)` (`FUN_140691f00` -> `FUN_140401e40`): on `Command` it runs the line as a command; on
 //! `Whisper` (6) it splits off the target (`FUN_14040b680`: the first word, and of the second word what comes before
 //! `@`, `-` or `.`, joined by a space, are the name; what follows those delimiters the realm) and sends 0x01D4
-//! ChatWhisperSend with the rest; on any other channel it sends 0x01C3 ChatSend. Nothing is sent for an empty line.
+//! ChatWhisperSend with the rest. On `AccountWhisper` (34) the target is an account friend: with a realm one of their
+//! characters (`FUN_1405e21b0`), without one their display name, the line's first word, for which the name and realm of
+//! their first character go out; nobody of that name fires `ChatAccountTellFailed(channel, strName)` and sends nothing
+//! (**PROVISIONAL**: that `FUN_1405e21b0` compares name and realm, and the word's delimiters `DAT_140af86d8`). On any
+//! other channel it sends 0x01C3 ChatSend. Nothing is sent for an empty line.
 //! The text goes through the input parse; when that stopped early `ChatResult(channel,
 //! ChatChannelResult_TruncatedText)` is queued first. Each line takes the lowest free slot (1 and up) of the pending
 //! table (`+0xf8`, `FUN_140405cb0`) as its `message_id`, and the slot keeps the line until the server's reply (0x01C2
@@ -83,7 +87,7 @@
 //! slash commands the client registers (`FUN_140581xxx`,
 //! `FUN_14063axxx`, `FUN_1405ddfxx`, `FUN_1404b49xx` and the chat manager's own `/chjoin` etc.), so `GetCommands`,
 //! `SplitInput` and `Command` know only the emote and channel commands and the Lua ones; running an emote command
-//! (0x037E, `FUN_140405e90`); account whispers (channel 34, which resolve an account friend first); the sort order of
+//! (0x037E, `FUN_140405e90`); the sort order of
 //! `GetCommands` (`LAB_140731a00`), taken as case-insensitive; whether the manager's command hash compares names
 //! case-insensitively, as the command map does (taken so), and whether a later channel's command or abbreviation
 //! replaces an earlier one there (taken so); the random value of an alien range (`FUN_1401ae6xx`), here a fixed
@@ -719,25 +723,37 @@ pub(crate) fn channel_send(lua: &Lua, kind: u32, unique_id: u64, text: &str) {
     if text.is_empty() {
         return;
     }
-    if kind == ACCOUNT_WHISPER {
-        log::debug!(target: "lua", "account whisper: not built");
-        return;
-    }
     let truncated = |parsed: &Parsed| {
         if !parsed.complete {
             u.fire("ChatResult", vec![EventArg::ChatChannel(kind, unique_id), EventArg::Int(TRUNCATED_TEXT)]);
         }
     };
-    if kind == WHISPER {
-        let (name, realm, message) = whisper_target(text);
+    if kind == WHISPER || kind == ACCOUNT_WHISPER {
+        let (mut name, mut realm, mut message) = whisper_target(text);
+        if kind == ACCOUNT_WHISPER {
+            let known = if realm.is_empty() {
+                let (first, rest) = split_first(text, WHITESPACE).unwrap_or((text, ""));
+                (name, message) = (first.to_string(), rest.to_string());
+                u.whispered_account(&name)
+            } else {
+                u.account_character(&name, &realm).then(|| (name.clone(), realm.clone()))
+            };
+            match known {
+                Some(to) => (name, realm) = to,
+                None => {
+                    u.fire("ChatAccountTellFailed", vec![EventArg::ChatChannel(kind, unique_id), EventArg::Str(name)]);
+                    return;
+                }
+            }
+        }
         let parsed = u.parse_chat(kind, &message);
         truncated(&parsed);
-        let message_id = u.take_pending_slot(WHISPER, 0, &parsed);
+        let message_id = u.take_pending_slot(kind, 0, &parsed);
         u.push_request(ClientRequest::ChatWhisperSend(openstar_wire::ChatWhisperSend {
             target_name: openstar_wire::WString::from(name.as_str()),
             target_realm: openstar_wire::WString::from(realm.as_str()),
             text: chat_text_out(&parsed, message_id),
-            is_account_whisper: false,
+            is_account_whisper: kind == ACCOUNT_WHISPER,
         }));
         return;
     }

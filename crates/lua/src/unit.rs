@@ -574,6 +574,8 @@ pub struct Units {
     pub(crate) taxi_unlocked: RefCell<std::collections::BTreeSet<u32>>,
     /// 0x01B4's explored hexes per map zone (`map_zone`).
     pub(crate) zone_exploration: RefCell<HashMap<u32, crate::map_zone::ZoneExploration>>,
+    /// The characters and realms the server was asked for (`name_lookup`).
+    pub(crate) name_lookups: RefCell<crate::name_lookup::NameLookups>,
     /// The speech bubbles, the countdown and the story panels' table (`speech`).
     pub(crate) speech: RefCell<crate::speech::Speech>,
     /// The tracked things, hex groups and generic map nodes (`map_overlay`).
@@ -1114,6 +1116,9 @@ pub enum ClientRequest {
     VendorRepair(openstar_wire::VendorRepair),
     /// 0x01AD: take the loot around ([`Units::vacuum_loot`]).
     LootVacuum(openstar_wire::LootVacuumRequest),
+    /// 0x0597 and 0x059C, who a character is and what a realm is called (`FUN_1403f8660`, `FUN_1403f87b0`; `name_lookup`).
+    CharacterInfo(openstar_wire::CharacterInfoRequest),
+    RealmName(openstar_wire::RealmNameLookupRequest),
     /// 0x0459, a ping on a minimap (`FUN_1406bfa00`, [`crate::map_overlay`]).
     MapPing(openstar_wire::MapPingRequest),
     /// 0x0805: how a client-side interaction goes ([`crate::csi`]).
@@ -1277,6 +1282,7 @@ impl Units {
             taxi_nodes: Default::default(),
             taxi_unlocked: RefCell::default(),
             zone_exploration: RefCell::default(),
+            name_lookups: RefCell::default(),
             speech: RefCell::default(),
             map_overlays: RefCell::default(),
             generic_unlocks: RefCell::default(),

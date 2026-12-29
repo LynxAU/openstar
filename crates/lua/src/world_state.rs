@@ -470,6 +470,7 @@ impl Units {
         self.login_data_ends();
         self.in_world.set(true);
         self.world_loading.set(false);
+        self.flush_name_lookups();
         let world = self.communicator.borrow().world;
         if let Some(zone) = self.player().and_then(|_| self.current_map_zone(world, None)) {
             let id = i64::from(zone.id);
