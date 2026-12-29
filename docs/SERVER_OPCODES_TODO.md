@@ -8,7 +8,7 @@
 > (and the server's reply it must parse). Do not edit the table by hand: change
 > the `DONE` / `PARTIAL` sets in the script and regenerate.
 
-**Coverage:** 289 implemented, 7 partial, 90 to do (of 386 client → server opcodes; 346 have a spec file).
+**Coverage:** 301 implemented, 7 partial, 78 to do (of 386 client → server opcodes; 347 have a spec file).
 
 Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Status is the spec's: `verified`, `derived`, `complete`, or `unreversed` (no spec file yet).
 
@@ -111,7 +111,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [ ] | `0x0802` | CancelBuff | `C2S` | `derived` | [`0x0802-CancelBuff.md`](../spec/protocol/0x0802-CancelBuff.md) |
 | [x] | `0x0805` | SpellInteractionResult | `C2S` | `verified` | [`0x0805-SpellInteractionResult.md`](../spec/protocol/0x0805-SpellInteractionResult.md) |
 
-## Items, inventory, vendors and loot  (46/52 done)
+## Items, inventory, vendors and loot  (51/52 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -152,23 +152,23 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x04B3` | GuildRenameBankTab | `C2S` | `derived` | [`0x04B3-GuildRenameBankTab.md`](../spec/protocol/0x04B3-GuildRenameBankTab.md) |
 | [x] | `0x04E7` | DepositDecorItem | `C2S` | `verified` | [`0x04E7-DepositDecorItem.md`](../spec/protocol/0x04E7-DepositDecorItem.md) |
 | [x] | `0x055E` | PlaceItemAuctionBid | `C2S` | `derived` | [`0x055E-PlaceItemAuctionBid.md`](../spec/protocol/0x055E-PlaceItemAuctionBid.md) |
-| [ ] | `0x059F` | EldanForgeRequest | `C2S` | `derived` | [`0x059F-EldanForgeRequest.md`](../spec/protocol/0x059F-EldanForgeRequest.md) |
+| [x] | `0x059F` | EldanForgeRequest | `C2S` | `derived` | [`0x059F-EldanForgeRequest.md`](../spec/protocol/0x059F-EldanForgeRequest.md) |
 | [x] | `0x06DC` | PostItemAuction | `C2S` | `derived` | [`0x06DC-PostItemAuction.md`](../spec/protocol/0x06DC-PostItemAuction.md) |
-| [ ] | `0x07C6` | ReturnPendingGift | `C2S` | `derived` | [`0x07C6-ReturnPendingGift.md`](../spec/protocol/0x07C6-ReturnPendingGift.md) |
+| [x] | `0x07C6` | ReturnPendingGift | `C2S` | `derived` | [`0x07C6-ReturnPendingGift.md`](../spec/protocol/0x07C6-ReturnPendingGift.md) |
 | [x] | `0x07DC` | RequestItemAuctions | `C2S` | `derived` | [`0x07DC-RequestItemAuctions.md`](../spec/protocol/0x07DC-RequestItemAuctions.md) |
 | [x] | `0x07ED` | PetSetFlairInSlot | `C2S` | `derived` | [`0x07ED-PetSetFlairInSlot.md`](../spec/protocol/0x07ED-PetSetFlairInSlot.md) |
 | [x] | `0x082F` | SummonVanityPet | `C2S` | `derived` | [`0x082F-SummonVanityPet.md`](../spec/protocol/0x082F-SummonVanityPet.md) |
 | [x] | `0x0839` | TakeAccountItem | `C2S` | `derived` | [`0x0839-TakeAccountItem.md`](../spec/protocol/0x0839-TakeAccountItem.md) |
 | [x] | `0x0851` | CraftItemExtendedRequest | `C2S` | `verified` | [`0x0851-CraftItemExtendedRequest.md`](../spec/protocol/0x0851-CraftItemExtendedRequest.md) |
 | [x] | `0x0852` | CraftItemRequest | `C2S` | `verified` | [`0x0852-CraftItemRequest.md`](../spec/protocol/0x0852-CraftItemRequest.md) |
-| [ ] | `0x0859` | RuneSlotAddRequest | `C2S` | `derived` | [`0x0859-RuneSlotAddRequest.md`](../spec/protocol/0x0859-RuneSlotAddRequest.md) |
-| [ ] | `0x085A` | RuneSlotClearRequest | `C2S` | `derived` | [`0x085A-RuneSlotClearRequest.md`](../spec/protocol/0x085A-RuneSlotClearRequest.md) |
+| [x] | `0x0859` | RuneSlotAddRequest | `C2S` | `derived` | [`0x0859-RuneSlotAddRequest.md`](../spec/protocol/0x0859-RuneSlotAddRequest.md) |
+| [x] | `0x085A` | RuneSlotClearRequest | `C2S` | `derived` | [`0x085A-RuneSlotClearRequest.md`](../spec/protocol/0x085A-RuneSlotClearRequest.md) |
 | [x] | `0x085B` | InstallRuneIntoSlotRequest | `C2S` | `derived` | [`0x085B-InstallRuneIntoSlotRequest.md`](../spec/protocol/0x085B-InstallRuneIntoSlotRequest.md) |
-| [ ] | `0x085C` | RuneSlotRerollRequest | `C2S` | `derived` | [`0x085C-RuneSlotRerollRequest.md`](../spec/protocol/0x085C-RuneSlotRerollRequest.md) |
+| [x] | `0x085C` | RuneSlotRerollRequest | `C2S` | `derived` | [`0x085C-RuneSlotRerollRequest.md`](../spec/protocol/0x085C-RuneSlotRerollRequest.md) |
 | [x] | `0x090F` | CostumeUnlockItemFromInventory | `C2S` | `derived` | [`0x090F-CostumeUnlockItemFromInventory.md`](../spec/protocol/0x090F-CostumeUnlockItemFromInventory.md) |
 | [~] | `0x0943` | ItemUseRequest | `C2S` | `verified` | [`0x0943-ItemUseRequest.md`](../spec/protocol/0x0943-ItemUseRequest.md) |
 
-## Quests, paths, challenges and events  (26/37 done)
+## Quests, paths, challenges and events  (29/37 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -196,21 +196,21 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0670` | RequestSettlerBuildTier | `C2S` | `verified` | [`0x0670-RequestSettlerBuildTier.md`](../spec/protocol/0x0670-RequestSettlerBuildTier.md) |
 | [x] | `0x067D` | RequestHoldoutBuild | `C2S` | `verified` | [`0x067D-RequestHoldoutBuild.md`](../spec/protocol/0x067D-RequestHoldoutBuild.md) |
 | [x] | `0x068C` | SetScannerName | `C2S` | `derived` | [`0x068C-SetScannerName.md`](../spec/protocol/0x068C-SetScannerName.md) |
-| [ ] | `0x06B2` | RequestPathChange | `C2S` | `verified` | [`0x06B2-RequestPathChange.md`](../spec/protocol/0x06B2-RequestPathChange.md) |
-| [ ] | `0x06BD` | RequestPathUnlock | `C2S` | `verified` | [`0x06BD-RequestPathUnlock.md`](../spec/protocol/0x06BD-RequestPathUnlock.md) |
+| [x] | `0x06B2` | RequestPathChange | `C2S` | `verified` | [`0x06B2-RequestPathChange.md`](../spec/protocol/0x06B2-RequestPathChange.md) |
+| [x] | `0x06BD` | RequestPathUnlock | `C2S` | `verified` | [`0x06BD-RequestPathUnlock.md`](../spec/protocol/0x06BD-RequestPathUnlock.md) |
 | [x] | `0x06FA` | PublicEventRequestScoreboard | `C2S` | `derived` | [`0x06FA-PublicEventRequestScoreboard.md`](../spec/protocol/0x06FA-PublicEventRequestScoreboard.md) |
 | [x] | `0x071D` | CinematicCameraVectorReport | `C2S` | `derived` | [`0x071D-CinematicCameraVectorReport.md`](../spec/protocol/0x071D-CinematicCameraVectorReport.md) |
 | [x] | `0x071F` | CinematicCameraModeOneReport | `C2S` | `derived` | [`0x071F-CinematicCameraModeOneReport.md`](../spec/protocol/0x071F-CinematicCameraModeOneReport.md) |
 | [x] | `0x0720` | CinematicClientEvent | `C2S` | `derived` | [`0x0720-CinematicClientEvent.md`](../spec/protocol/0x0720-CinematicClientEvent.md) |
 | [x] | `0x0721` | CinematicTransitionReady | `C2S` | `derived` | [`0x0721-CinematicTransitionReady.md`](../spec/protocol/0x0721-CinematicTransitionReady.md) |
-| [ ] | `0x0754` | GenericMapNodeSelect | `C2S` | `derived` | [`0x0754-GenericMapNodeSelect.md`](../spec/protocol/0x0754-GenericMapNodeSelect.md) |
+| [x] | `0x0754` | GenericMapNodeSelect | `C2S` | `derived` | [`0x0754-GenericMapNodeSelect.md`](../spec/protocol/0x0754-GenericMapNodeSelect.md) |
 | [ ] | `0x0793` | OpenFortunesWorldNotify | `C2S` | `derived` | [`0x0793-OpenFortunesWorldNotify.md`](../spec/protocol/0x0793-OpenFortunesWorldNotify.md) |
 | [x] | `0x07A5` | PlayerLevelUpBroadcastRequest | `C2S` | `derived` | [`0x07A5-PlayerLevelUpBroadcastRequest.md`](../spec/protocol/0x07A5-PlayerLevelUpBroadcastRequest.md) |
 | [x] | `0x07CC` | RequestRewardRotationUpdate | `C2S` | `derived` | [`0x07CC-RequestRewardRotationUpdate.md`](../spec/protocol/0x07CC-RequestRewardRotationUpdate.md) |
 | [x] | `0x07CE` | ClaimRewardTrackPoint | `C2S` | `derived` | [`0x07CE-ClaimRewardTrackPoint.md`](../spec/protocol/0x07CE-ClaimRewardTrackPoint.md) |
 | [ ] | `0x07CF` | ChooseActiveRewardTrack | `C2S` | `derived` | [`0x07CF-ChooseActiveRewardTrack.md`](../spec/protocol/0x07CF-ChooseActiveRewardTrack.md) |
 
-## Chat and social  (60/68 done)
+## Chat and social  (61/68 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -273,7 +273,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x054B` | ICCommSendMessage | `C2S` | `derived` | [`0x054B-ICCommSendMessage.md`](../spec/protocol/0x054B-ICCommSendMessage.md) |
 | [x] | `0x0552` | InspectUnitRequest | `C2S` | `derived` | [`0x0552-InspectUnitRequest.md`](../spec/protocol/0x0552-InspectUnitRequest.md) |
 | [x] | `0x0693` | PlayedTimeRequest | `C2S` | `derived` | [`0x0693-PlayedTimeRequest.md`](../spec/protocol/0x0693-PlayedTimeRequest.md) |
-| [ ] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
+| [x] | `0x06C5` | ReportPlayerSpamOrAbuse | `C2S` | `derived` | [`0x06C5-ReportPlayerSpamOrAbuse.md`](../spec/protocol/0x06C5-ReportPlayerSpamOrAbuse.md) |
 | [x] | `0x06D1` | SubmitSupportTicket | `C2S` | `derived` | [`0x06D1-SubmitSupportTicket.md`](../spec/protocol/0x06D1-SubmitSupportTicket.md) |
 | [ ] | `0x071B` | RandomRollRequest | `C2S` | `derived` | [`0x071B-RandomRollRequest.md`](../spec/protocol/0x071B-RandomRollRequest.md) |
 | [x] | `0x076F` | GuildRecruitmentSubscribe | `C2S` | `derived` | [`0x076F-GuildRecruitmentSubscribe.md`](../spec/protocol/0x076F-GuildRecruitmentSubscribe.md) |
@@ -330,7 +330,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x094F` | WarPartyUseBossToken | `C2S` | `derived` | [`0x094F-WarPartyUseBossToken.md`](../spec/protocol/0x094F-WarPartyUseBossToken.md) |
 | [x] | `0x0956` | WarPartyListBossTokensRequest | `C2S` | `derived` | [`0x0956-WarPartyListBossTokensRequest.md`](../spec/protocol/0x0956-WarPartyListBossTokensRequest.md) |
 
-## Housing  (22/30 done)
+## Housing  (23/30 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
@@ -363,7 +363,7 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0531` | VisitHousingResidence | `C2S` | `derived` | [`0x0531-VisitHousingResidence.md`](../spec/protocol/0x0531-VisitHousingResidence.md) |
 | [x] | `0x0538` | SetCommunityPrivacy | `C2S` | `verified` | [`0x0538-SetCommunityPrivacy.md`](../spec/protocol/0x0538-SetCommunityPrivacy.md) |
 | [x] | `0x053C` | SetResidenceEditMode | `C2S` | `verified` | [`0x053C-SetResidenceEditMode.md`](../spec/protocol/0x053C-SetResidenceEditMode.md) |
-| [ ] | `0x0788` | RenameCommunity | `C2S` | `verified` | [`0x0788-RenameCommunity.md`](../spec/protocol/0x0788-RenameCommunity.md) |
+| [x] | `0x0788` | RenameCommunity | `C2S` | `verified` | [`0x0788-RenameCommunity.md`](../spec/protocol/0x0788-RenameCommunity.md) |
 
 ## Tradeskills and crafting  (7/7 done)
 
@@ -398,12 +398,12 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x082D` | StorefrontCatalogRequest | `C2S` | `derived` | [`0x082D-StorefrontCatalogRequest.md`](../spec/protocol/0x082D-StorefrontCatalogRequest.md) |
 | [x] | `0x082E` | StorefrontHistoryRequest | `C2S` | `derived` | [`0x082E-StorefrontHistoryRequest.md`](../spec/protocol/0x082E-StorefrontHistoryRequest.md) |
 
-## Mounts, taxis, vehicles and pets  (4/5 done)
+## Mounts, taxis, vehicles and pets  (5/5 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
 | [x] | `0x00FF` | TaxiTravel | `C2S` | `verified` | [`0x00FF-TaxiTravel.md`](../spec/protocol/0x00FF-TaxiTravel.md) |
-| [ ] | `0x0141` | RapidTransportRequest | `C2S` | `derived` | [`0x0141-RapidTransportRequest.md`](../spec/protocol/0x0141-RapidTransportRequest.md) |
+| [x] | `0x0141` | RapidTransportRequest | `C2S` | `derived` | [`0x0141-RapidTransportRequest.md`](../spec/protocol/0x0141-RapidTransportRequest.md) |
 | [x] | `0x01AF` | VehicleDisembarkRequest | `C2S` | `verified` | [`0x01AF-VehicleDisembarkRequest.md`](../spec/protocol/0x01AF-VehicleDisembarkRequest.md) |
 | [x] | `0x01B0` | VehicleBoardRequest | `C2S` | `verified` | [`0x01B0-VehicleBoardRequest.md`](../spec/protocol/0x01B0-VehicleBoardRequest.md) |
 | [x] | `0x068E` | PetSetStance | `C2S` | `derived` | [`0x068E-PetSetStance.md`](../spec/protocol/0x068E-PetSetStance.md) |
@@ -423,12 +423,17 @@ Legend: `[x]` implemented in Openstar · `[~]` partial · `[ ]` not started. Sta
 | [x] | `0x0570` | KeyBindingSetRequest | `C2S` | `derived` | [`0x0570-KeyBindingSetRequest.md`](../spec/protocol/0x0570-KeyBindingSetRequest.md) |
 | [x] | `0x0571` | SetCurrentInputKeySet | `C2S` | `derived` | [`0x0571-SetCurrentInputKeySet.md`](../spec/protocol/0x0571-SetCurrentInputKeySet.md) |
 
-## Not yet specified  (2/37 done)
+## Other  (1/1 done)
+
+| | Opcode | Message | Dir | Status | Spec |
+|---|---|---|---|---|---|
+| [x] | `0x0072` | PrimalMatrixSave | `C2S` | `derived` | [`0x0072-PrimalMatrixSave.md`](../spec/protocol/0x0072-PrimalMatrixSave.md) |
+
+## Not yet specified  (2/36 done)
 
 | | Opcode | Message | Dir | Status | Spec |
 |---|---|---|---|---|---|
 | [ ] | `0x003D` | - | `BOTH` | `unreversed` | [`_STRUCTS.md`](../spec/protocol/_STRUCTS.md) |
-| [ ] | `0x0072` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x00B9` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x00C8` | - | `C2S` | `unreversed` | - |
 | [ ] | `0x00DA` | - | `C2S` | `unreversed` | - |

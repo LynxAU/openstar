@@ -7,13 +7,14 @@
 > model yet (see `docs/LUA_API.md`). **Uses** counts `Lib.Name` in the stock addons' scripts (a text scan:
 > names built at runtime are missed), a global by its bare name, and an object method as `:Name(`: the scan
 > cannot tell whose method it is, so a name several classes have is counted for each, and may be another's.
-> The windows' classes (`Apollo.*`) are not listed. Do not edit by hand: regenerate after building natives.
+> A method of a window's class (`Apollo.*`) is unticked while it only logs. Do not edit by
+> hand: regenerate after building natives.
 
 **Coverage:**
 
-- 925 of 1006 library natives built; 730 of the 730 the stock addons name.
+- 929 of 1006 library natives built; 730 of the 730 the stock addons name.
 - 101 of 106 in-game globals built; 66 of the 66 the stock addons name.
-- 1192 of 1208 object methods built; 891 of the 893 the stock addons name.
+- 1727 of 1880 object methods built; 1254 of the 1279 the stock addons name.
 
 Legend: `[x]` built · `[ ]` not yet.
 
@@ -33,7 +34,15 @@ None.
 
 ### Object methods that no other class has
 
-None.
+| Native | Client | Uses | Addons |
+|---|---|---|---|
+| `Apollo.ModelWindow:SetDecorColor` | `FUN_14017fc30` | 4 | Housing |
+| `Apollo.ModelWindow:SetDecorInfo` | `FUN_14017fb70` | 4 | Housing |
+| `Apollo.Window:DetachAnim` | `FUN_1400d9550` | 1 | CommDisplay |
+| `Apollo.Window:PauseAnim` | `FUN_1400d9660` | 1 | CommDisplay |
+| `Apollo.Window:PlayAnim` | `FUN_1400d9590` | 1 | CommDisplay |
+| `Apollo.Window:SetAnimElapsedTime` | `FUN_1400d9780` | 1 | CommDisplay |
+| `Apollo.Window:UnpauseAnim` | `FUN_1400d9630` | 1 | CommDisplay |
 
 ### Object methods that several classes have
 
@@ -41,6 +50,22 @@ None.
 |---|---|---|---|
 | `Game.ICComm:GetName` | `FUN_1406a4690` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
 | `Game.ICComm:GetType` | `FUN_1406a4710` | 162 | ArenaTeam, Challenges, Character, ChatLog, Circles, Communities, +29 |
+| `Apollo.MannequinSlotWindow:GetItem` | `FUN_1406dd540` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| `Apollo.MannequinSlotWindow:SetContentId` | `FUN_140001ba0` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| `Apollo.ComboBox:DeleteAll` | `FUN_140178980` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| `Apollo.TreeControl:DeleteAll` | `FUN_140172130` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| `Apollo.ProtostarMapWindow:SetZone` | `FUN_140001ba0` | 18 | BuildMap, TaxiMap, ZoneMap |
+| `Apollo.ProtostarMapWindow:GetZoneInfo` | `FUN_1406dcea0` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
+| `Apollo.ModelWindow:ToggleLeftSpin` | `FUN_14017ff20` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| `Apollo.ModelWindow:ToggleRightSpin` | `FUN_14017ffd0` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| `Apollo.BuffWindow:SetUnit` | `FUN_1405ba240` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+| `Apollo.ComboBox:GetRowCount` | `FUN_140178ad0` | 7 | Communities, Housing, PublicEventStats, Who |
+| `Apollo.ModelWindow:SetCamera` | `FUN_14017f740` | 7 | CharacterCustomization, Costumes, MountCustomization |
+| `Apollo.Menu:SetWindowTemplate` | `FUN_140001ba0` | 3 | MatchMaker |
+| `Apollo.ModelWindow:SetAnimated` | `FUN_14017fd20` | 3 | CharacterCustomization, Housing |
+| `Apollo.ProtostarMapWindow:ShowLabels` | `FUN_140001ba0` | 2 | ZoneMap |
+| `Apollo.ModelWindow:ResetSpin` | `FUN_140180080` | 1 | Housing |
+| `Apollo.TreeControl:GetColumnWidth` | `FUN_140172340` | 1 | PublicEventStats |
 
 ---
 
@@ -632,7 +657,7 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_14066a7f0` |  |  |
 
-### GameLib  (238/241 built)
+### GameLib  (240/241 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -701,8 +726,8 @@ None.
 | [x] | `GetPendingRemovalWarningRemaining` | `FUN_1406f5690` | 1 | InstanceSettings |
 | [x] | `LeavePendingRemovalInstance` | `FUN_1406f56f0` | 1 | InstanceSettings |
 | [x] | `GetFrameRate` | `FUN_1406f6110` | 1 | FloatText |
-| [ ] | `GetLatency` | `FUN_1406f6150` |  |  |
-| [ ] | `GetPingTime` | `FUN_1406f61c0` |  |  |
+| [x] | `GetLatency` | `FUN_1406f6150` |  |  |
+| [x] | `GetPingTime` | `FUN_1406f61c0` |  |  |
 | [x] | `ToggleQuestUnitCallouts` | `FUN_1406f6230` | 3 | OptionsInterface |
 | [x] | `AreQuestUnitCalloutsVisible` | `FUN_1406f6260` | 3 | OptionsInterface |
 | [x] | `ToggleSettlerStructureCallouts` | `FUN_1406f62c0` | 2 | OptionsInterface |
@@ -1401,7 +1426,7 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_140741400` | 1 | WelcomeWindow |
 
-### QuestLib  (9/10 built)
+### QuestLib  (10/10 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -1410,7 +1435,7 @@ None.
 | [x] | `GetTrackedEpisodes` | `FUN_14074a270` | 6 | HUDAlerts, MiniMap, QuestTracker, ZoneMap |
 | [x] | `GetCount` | `FUN_14074a670` | 1 | QuestLog |
 | [x] | `GetMaxCount` | `FUN_14074a700` | 1 | QuestLog |
-| [ ] | `GetQuest` | `FUN_14074a750` |  |  |
+| [x] | `GetQuest` | `FUN_14074a750` |  |  |
 | [x] | `GetKnownCategories` | `FUN_14074a7e0` | 5 | QuestLog |
 | [x] | `AbandonAllPvPQuests` | `FUN_14074a960` | 1 | ContextMenuPlayer |
 | [x] | `GetActivePvPQuestCount` | `FUN_14074a980` | 1 | ContextMenuPlayer |
@@ -1428,11 +1453,11 @@ None.
 |---|---|---|---|---|
 | [x] | `is` | `FUN_1406bbcf0` |  |  |
 
-### RewardTrackLib  (2/4 built)
+### RewardTrackLib  (3/4 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
-| [ ] | `GetAllRewardTracks` | `FUN_1406f2d50` |  |  |
+| [x] | `GetAllRewardTracks` | `FUN_1406f2d50` |  |  |
 | [x] | `GetActiveRewardTracks` | `FUN_1406f2e90` | 1 | Challenges |
 | [x] | `GetActiveRewardTrackByType` | `FUN_1406f2fd0` | 2 | Contracts |
 | [ ] | `ChooseRewardTrack` | `FUN_1406f3050` |  |  |
@@ -1625,6 +1650,893 @@ None.
 ---
 
 ## By object class
+
+### Apollo.AbilityItemWindow  (5/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetAbilityId` | `FUN_1406daa90` | 12 | Abilities |
+| [x] | `GetAbilityTierId` | `FUN_1406daae0` | 3 | Abilities |
+| [x] | `SetAbilityId` | `FUN_1406daa20` | 13 | Abilities |
+| [x] | `GetAbilityDescription` | `FUN_1406dac50` |  |  |
+| [x] | `GetAbilityName` | `FUN_1406dab50` |  |  |
+| [ ] | `SetSelected` | `FUN_1406dae70` |  |  |
+
+### Apollo.ActionBarButton  (3/8 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetContent` | `FUN_1406ca170` | 6 | ActionBarShortcut, Housing, RecallFrame |
+| [x] | `SetContentId` | `FUN_1406ca350` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| [ ] | `NextActionBar` | `FUN_1406ca820` |  |  |
+| [ ] | `PreviousActionBar` | `FUN_1406ca8e0` |  |  |
+| [ ] | `AreButtonsLocked` | `FUN_1406ca9a0` |  |  |
+| [ ] | `LockButtons` | `FUN_1406ca9e0` |  |  |
+| [ ] | `DisableRemoval` | `FUN_1406caa40` |  |  |
+| [x] | `Enable` | `FUN_1406caaa0` | 905 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ArenaTeam, +86 |
+
+### Apollo.ActionConfirmButton  (1/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetActionData` | `FUN_140526610` | 49 | Character, CharacterCustomization, Costumes, CraftingResume, Death, ErrorDialog, +17 |
+
+### Apollo.ActorFixedWindow  (4/5 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `IsOnScreen` | `FUN_1400013d0` | 2 | Nameplates |
+| [x] | `GetUnit` | `FUN_140001580` |  |  |
+| [x] | `SetNowhere` | `FUN_140001420` |  |  |
+| [x] | `SetUnit` | `FUN_140001470` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+| [ ] | `SetWorldLocation` | `FUN_1400015e0` |  |  |
+
+### Apollo.ApolloColor  (4/4 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `IsSameColorAs` | `FUN_140143e00` |  |  |
+| [x] | `ToTable` | `FUN_140143eb0` | 30 | AbilityAMPs, AbilityVendor, Achievements, BuildMap, CSI, CharacterCustomization, +12 |
+| [x] | `IsLinked` | `FUN_140144200` |  |  |
+| [x] | `GetColorString` | `FUN_140144490` | 3 | ContextMenuPlayer, Dialog, FloatText |
+
+### Apollo.ApolloTimer  (3/3 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `Start` | `FUN_1401337b0` | 174 | Abilities, AbilityAMPs, ActionBarShortcut, AdventureMalgrave, ArenaTeam, BankViewer, +45 |
+| [x] | `Stop` | `FUN_1401337e0` | 202 | Abilities, AbilityAMPs, ActionBarFrame, ActionBarShortcut, AdventureMalgrave, ArenaTeam, +52 |
+| [x] | `Set` | `FUN_140133810` | 15 | AbilityAMPs, CastBar, Challenges, FloatText, Leaderboards, MatchMaker, +3 |
+
+### Apollo.BagWindow  (28/28 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AreAnyItemsNew` | `FUN_1406d6ea0` |  |  |
+| [x] | `AssignBag` | `FUN_1406d6420` |  |  |
+| [x] | `CanAssignBag` | `FUN_1406d6600` |  |  |
+| [x] | `CanRemoveBag` | `FUN_1406d6580` |  |  |
+| [x] | `CanDropItemInBag` | `FUN_1406d6b00` |  |  |
+| [x] | `DoAnyItemsBeginQuest` | `FUN_1406d6f10` |  |  |
+| [x] | `GetItem` | `FUN_1406d6160` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [x] | `DropItemInBag` | `FUN_1406d6bf0` |  |  |
+| [x] | `StartSplitStack` | `FUN_1406d6ca0` | 1 | Inventory |
+| [x] | `GetBagCapacity` | `FUN_1406d67b0` |  |  |
+| [x] | `GetBagId` | `FUN_1406d6030` |  |  |
+| [x] | `GetTotalBagSlots` | `FUN_1406d69a0` |  |  |
+| [x] | `GetTotalEmptyBagSlots` | `FUN_1406d6a40` | 4 | Crafting, CraftingGrid, HUDAlerts |
+| [x] | `GetInventoryIdForBag` | `FUN_1406d64f0` |  |  |
+| [x] | `IsBagEquipped` | `FUN_1406d6370` |  |  |
+| [x] | `IsItemABag` | `FUN_1406d61f0` |  |  |
+| [x] | `GetBagItem` | `FUN_1406d62d0` | 1 | Inventory |
+| [x] | `MarkAllItemsAsSeen` | `FUN_1406d6e80` | 1 | Inventory |
+| [x] | `SetBagId` | `FUN_1406d6090` |  |  |
+| [x] | `SetCannotUseSprite` | `FUN_1406d7080` |  |  |
+| [x] | `SetCannotUseColor` | `FUN_1406d7160` |  |  |
+| [x] | `SetBoxesPerRow` | `FUN_1406d6800` | 2 | BankViewer, RealmBankViewer |
+| [x] | `SetSquareSize` | `FUN_1406d6880` | 1 | Inventory |
+| [x] | `SetNewQuestOverlaySprite` | `FUN_1406d6f80` |  |  |
+| [x] | `SetNewItemOverlaySprite` | `FUN_1406d7000` |  |  |
+| [x] | `SwapBagItems` | `FUN_140001ba0` |  |  |
+| [x] | `SetItemSortComparer` | `FUN_1406d71d0` | 13 | BankViewer, Inventory, RealmBankViewer |
+| [x] | `SetSort` | `FUN_1406d74a0` | 16 | BankViewer, Inventory, RealmBankViewer |
+
+### Apollo.BinkWindow  (15/15 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetMovie` | `FUN_1405098a0` |  |  |
+| [x] | `SetOverlay` | `FUN_140509910` |  |  |
+| [x] | `SetMask` | `FUN_140509980` |  |  |
+| [x] | `SetExpectedMovieWidth` | `FUN_1405099f0` |  |  |
+| [x] | `SetExpectedMovieHeight` | `FUN_1405099f0` |  |  |
+| [x] | `SetAudioTrack` | `FUN_140509a80` |  |  |
+| [x] | `SetLooping` | `FUN_140509af0` |  |  |
+| [x] | `SetHoldLastFrame` | `FUN_140509b50` |  |  |
+| [x] | `SetDefaultLanguageAudioTrack` | `FUN_140509bb0` |  |  |
+| [x] | `SetMaintainAspectRatio` | `FUN_140509c10` |  |  |
+| [x] | `Play` | `FUN_140509c70` |  |  |
+| [x] | `Pause` | `FUN_140509c90` |  |  |
+| [x] | `Resume` | `FUN_140509cb0` |  |  |
+| [x] | `IsPlaying` | `FUN_140509cd0` |  |  |
+| [x] | `Finish` | `FUN_140509d10` |  |  |
+
+### Apollo.BuffContainerWindow  (1/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetUnit` | `FUN_1405baf70` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+
+### Apollo.BuffWindow  (1/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetBuffTooltip` | `FUN_1405ba2f0` | 1 | ToolTips |
+| [ ] | `SetUnit` | `FUN_1405ba240` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+
+### Apollo.Button  (13/14 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `ChangeArt` | `FUN_140131da0` | 42 | AbilityAMPs, Achievements, BuildMap, Collectables, Contracts, Costumes, +9 |
+| [x] | `GetContentType` | `FUN_1401316d0` |  |  |
+| [x] | `SetContentType` | `FUN_140131740` |  |  |
+| [x] | `GetContentId` | `FUN_1401317d0` | 1 | Keybinding |
+| [x] | `SetContentId` | `FUN_140131810` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| [x] | `SetCheck` | `FUN_140131880` | 765 | Abilities, AbilityVendor, Achievements, ActionBarShortcut, ArenaTeam, BankViewer, +81 |
+| [x] | `IsChecked` | `FUN_140131910` | 488 | Abilities, AbilityVendor, Achievements, ArenaTeam, BuildMap, Challenges, +60 |
+| [x] | `SetNormalTextColor` | `FUN_140131960` | 4 | Costumes, Leaderboards, MatchMaker |
+| [x] | `SetPressedTextColor` | `FUN_140131a10` | 1 | MatchMaker |
+| [x] | `SetFlybyTextColor` | `FUN_140131ac0` | 1 | MatchMaker |
+| [x] | `SetPressedFlybyTextColor` | `FUN_140131b70` | 1 | MatchMaker |
+| [x] | `SetDisabledTextColor` | `FUN_140131c20` | 3 | Leaderboards, MatchMaker |
+| [x] | `AttachWindow` | `FUN_140131e90` | 143 | Abilities, AbilityAMPs, ActionBarFrame, BankViewer, BuildMap, Challenges, +48 |
+| [ ] | `SetInnerMargin` | `FUN_140131cd0` |  |  |
+
+### Apollo.CashInput  (5/5 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetAmount` | `FUN_1406df230` | 218 | AbilityAMPs, AbilityVendor, Achievements, Challenges, CharacterCustomization, ChatLog, +32 |
+| [x] | `GetAmount` | `FUN_1406df310` | 271 | AbilityAMPs, AbilityVendor, Challenges, CharacterCustomization, ChatLog, Contracts, +27 |
+| [x] | `SetAmountLimit` | `FUN_1406df3d0` | 10 | GuildBank, Mail, MarketplaceAuction, MarketplaceCREDD, Trading |
+| [x] | `GetAmountLimit` | `FUN_1406df4a0` |  |  |
+| [x] | `SetMoneySystem` | `FUN_1406df560` | 57 | Achievements, CommDisplay, Dialog, GuildRegistration, Housing, Mail, +7 |
+
+### Apollo.CashWindow  (10/10 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetAmount` | `FUN_1405075a0` | 271 | AbilityAMPs, AbilityVendor, Challenges, CharacterCustomization, ChatLog, Contracts, +27 |
+| [x] | `GetCurrency` | `FUN_1405078f0` | 7 | CommDisplay, Housing, MarketplaceCREDD |
+| [x] | `SetAmount` | `FUN_1405071c0` | 218 | AbilityAMPs, AbilityVendor, Achievements, Challenges, CharacterCustomization, ChatLog, +32 |
+| [x] | `SetAmountLimit` | `FUN_140507640` | 10 | GuildBank, Mail, MarketplaceAuction, MarketplaceCREDD, Trading |
+| [x] | `GetAmountLimit` | `FUN_140507850` |  |  |
+| [x] | `SetMoneySystem` | `FUN_140506f50` | 57 | Achievements, CommDisplay, Dialog, GuildRegistration, Housing, Mail, +7 |
+| [x] | `SetExchangeItem` | `FUN_1405070d0` |  |  |
+| [x] | `GetAMLDocForAmount` | `FUN_1405079b0` | 10 | Housing, MarketplaceCREDD, MarketplaceCommodity |
+| [x] | `GetAMLDocForPrice` | `FUN_140507c60` |  |  |
+| [x] | `GetDisplayWidth` | `FUN_140508000` | 3 | Housing, PrimalMatrix, XPBar |
+
+### Apollo.ColorPicker  (2/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetColor` | `FUN_1401820b0` | 4 | Housing |
+| [x] | `GetColor` | `FUN_140182160` |  |  |
+
+### Apollo.ComboBox  (0/17 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddItem` | `FUN_140177b70` |  |  |
+| [ ] | `HasItem` | `FUN_140177e50` |  |  |
+| [ ] | `GetButton` | `FUN_140178a70` |  |  |
+| [ ] | `GetIndexFromData` | `FUN_140177f80` |  |  |
+| [ ] | `GetDataFromIndex` | `FUN_1401780e0` |  |  |
+| [ ] | `GetGrid` | `FUN_140178aa0` |  |  |
+| [ ] | `GetRowCount` | `FUN_140178ad0` | 7 | Communities, Housing, PublicEventStats, Who |
+| [ ] | `GetEditBox` | `FUN_140178a40` |  |  |
+| [ ] | `SelectItemByIndex` | `FUN_140178190` |  |  |
+| [ ] | `SelectItemByText` | `FUN_1401782d0` |  |  |
+| [ ] | `SelectItemByData` | `FUN_1401784c0` |  |  |
+| [ ] | `Unselect` | `FUN_1401786b0` |  |  |
+| [ ] | `GetSelectedIndex` | `FUN_1401787a0` |  |  |
+| [ ] | `GetSelectedData` | `FUN_1401787f0` |  |  |
+| [ ] | `GetSelectedText` | `FUN_140178890` |  |  |
+| [ ] | `DeleteAll` | `FUN_140178980` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| [ ] | `SetCellTextColor` | `FUN_140177cc0` |  |  |
+
+### Apollo.CostumeWindow  (52/55 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetRaceSliderId` | `FUN_1404fac10` | 1 | CharacterCustomization |
+| [x] | `IsDirty` | `FUN_1404fac70` | 2 | CharacterCustomization |
+| [x] | `SetCamera` | `FUN_1404f8870` | 7 | CharacterCustomization, Costumes, MountCustomization |
+| [ ] | `SetOverlay` | `FUN_1404f89d0` |  |  |
+| [x] | `SetCostume` | `FUN_1404f8a40` | 10 | Character, CharacterCustomization, Costumes, Inventory, PathScientistContent, TargetFrame, +1 |
+| [x] | `SetCostumeToActor` | `FUN_1404f9500` |  |  |
+| [x] | `SetCostumeToCreatureId` | `FUN_1404f8b00` | 15 | AdventureMalgrave, AdventureNorthernWilds, CommDisplay, Costumes, GalacticArchive, LoreWindow, +3 |
+| [x] | `SetCostumeToRaceGender` | `FUN_1404f9390` |  |  |
+| [x] | `SetCostumeToGuildStandard` | `FUN_1404f9580` | 5 | GuildContentInfo, GuildDesigner, GuildRegistration |
+| [x] | `SetCostumeFromCostumeWindow` | `FUN_1404f9970` | 1 | CharacterCustomization |
+| [x] | `SetGuildStandardPart` | `FUN_1404f9ca0` |  |  |
+| [x] | `SetItemsByCreationId` | `FUN_1404f9ee0` |  |  |
+| [x] | `SetItem` | `FUN_1404fa0b0` | 53 | Challenges, Character, CharacterCustomization, Contracts, Costumes, Crafting, +17 |
+| [ ] | `SetVisualFromItem` | `FUN_1404f9ff0` |  |  |
+| [x] | `RemoveItem` | `FUN_1404fa200` | 12 | Character, CharacterCustomization, Costumes, LootNotificationWindow |
+| [x] | `SetItemDye` | `FUN_1404fa280` | 4 | Character, Costumes |
+| [x] | `SetAttachment` | `FUN_1404fa760` | 4 | MountCustomization |
+| [x] | `SetMask` | `FUN_1404f8b40` |  |  |
+| [x] | `SetAnimated` | `FUN_1404f8bb0` | 3 | CharacterCustomization, Housing |
+| [ ] | `SetQuality` | `FUN_1404f8c10` |  |  |
+| [x] | `SetFrame` | `FUN_1404f8c60` |  |  |
+| [x] | `SetSpeed` | `FUN_1404f8cb0` |  |  |
+| [x] | `SetToolEquipped` | `FUN_1404f8e00` |  |  |
+| [x] | `SetSheathed` | `FUN_1404f8ea0` | 10 | Character, CharacterCustomization, Costumes, Inventory |
+| [x] | `IsSheathed` | `FUN_1404f8f60` |  |  |
+| [x] | `PlayTalkSequence` | `FUN_1404f8d90` | 4 | CommDisplay |
+| [x] | `StopTalkSequence` | `FUN_1404f8dc0` | 4 | CommDisplay |
+| [x] | `SetModelSequence` | `FUN_1404f8d00` | 11 | AdventureMalgrave, AdventureNorthernWilds, CharacterCustomization, Costumes, LoreWindow, MountCustomization, +3 |
+| [x] | `SetSpin` | `FUN_1404f9000` |  |  |
+| [x] | `ToggleLeftSpin` | `FUN_1404f90c0` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [x] | `ToggleRightSpin` | `FUN_1404f9190` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [x] | `ResetSpin` | `FUN_1404f9260` | 1 | Housing |
+| [x] | `SetZoom` | `FUN_1404f92a0` |  |  |
+| [x] | `ResetZoom` | `FUN_1404f9360` | 1 | PrimalMatrix |
+| [x] | `GetBones` | `FUN_1404face0` | 1 | CharacterCustomization |
+| [x] | `GetBoneValue` | `FUN_1404fa860` |  |  |
+| [x] | `SetBone` | `FUN_1404fa930` | 3 | CharacterCustomization |
+| [x] | `ResetBone` | `FUN_1404faa40` |  |  |
+| [x] | `ResetAllBones` | `FUN_1404fab20` | 2 | CharacterCustomization |
+| [x] | `ResetLook` | `FUN_1404fad60` | 1 | CharacterCustomization |
+| [x] | `ResetAllLooks` | `FUN_1404faf40` | 1 | CharacterCustomization |
+| [x] | `SetLook` | `FUN_1404fb070` | 2 | CharacterCustomization |
+| [x] | `GetLooks` | `FUN_1404fb1d0` | 1 | CharacterCustomization |
+| [x] | `GetLookIndexes` | `FUN_1404fb250` |  |  |
+| [x] | `GetSliderCodes` | `FUN_1404fb2d0` | 1 | CharacterCustomization |
+| [x] | `SetBySliderCodes` | `FUN_1404fb3d0` | 1 | CharacterCustomization |
+| [x] | `GetPresetSliderCodes` | `FUN_1404fbab0` |  |  |
+| [x] | `GetTotalCustomizationCost` | `FUN_1404fd910` | 4 | CharacterCustomization |
+| [x] | `GetItemizedCustomizationCost` | `FUN_1404fdb50` | 2 | CharacterCustomization |
+| [x] | `GetCostForCustomizationSelection` | `FUN_1404fe250` |  |  |
+| [x] | `GetCostForBoneChanges` | `FUN_1404fe380` |  |  |
+| [x] | `GetAvailableRaces` | `FUN_1404fbbe0` | 4 | CharacterCustomization |
+| [x] | `SetRaceAndGender` | `FUN_1404fd050` | 1 | CharacterCustomization |
+| [x] | `GetAppearanceValues` | `FUN_1404fc390` | 3 | CharacterCustomization |
+| [x] | `GetBonesInfo` | `FUN_1404fc930` | 4 | CharacterCustomization |
+
+### Apollo.DragDropFrame  (0/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `GetFrameType` | `FUN_140511c60` |  |  |
+
+### Apollo.EditBox  (16/18 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `ClearText` | `FUN_140115030` | 2 | MountCustomization, VanityPets |
+| [x] | `SetText` | `FUN_140114d80` | 1921 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureClueTracker, +122 |
+| [x] | `GetText` | `FUN_140114fc0` | 293 | Achievements, ArenaTeam, Challenges, Character, CharacterCustomization, ChatLog, +52 |
+| [x] | `SetSel` | `FUN_140114cd0` | 26 | ArenaTeam, ChatLog, FriendsList, GuildBank, Macros, Mail, +3 |
+| [x] | `SetPrompt` | `FUN_140114de0` | 22 | ChatLog, PlayerTicket, RaidFrameBase |
+| [x] | `SetPromptColor` | `FUN_140114e50` | 11 | ChatLog |
+| [x] | `GetSel` | `FUN_140114ae0` | 1 | ChatLog |
+| [x] | `InsertText` | `FUN_140115070` | 2 | ErrorDialog |
+| [x] | `AddHistoryString` | `FUN_1401150e0` | 1 | ChatLog |
+| [x] | `GetHistoryStrings` | `FUN_140115170` | 1 | ChatLog |
+| [x] | `ClearHistoryStrings` | `FUN_1401152f0` |  |  |
+| [ ] | `PasteTextFromClipboard` | `FUN_140115050` |  |  |
+| [ ] | `HitTest` | `FUN_140115500` |  |  |
+| [x] | `AddLink` | `FUN_140115320` | 1 | ChatLog |
+| [x] | `GetAllLinks` | `FUN_140115690` | 1 | ChatLog |
+| [x] | `RemoveLinks` | `FUN_1401155e0` |  |  |
+| [x] | `SetMaxTextLength` | `FUN_140114f00` | 17 | ArenaTeam, Circles, Communities, FriendsList, GuildContentRoster, GuildRegistration, +3 |
+| [x] | `GetMaxTextLength` | `FUN_140114f80` |  |  |
+
+### Apollo.GridWindow  (34/40 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AddRow` | `FUN_140166af0` | 30 | Achievements, ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, +8 |
+| [x] | `AddCol` | `FUN_140166c30` | 1 | PublicEventStats |
+| [x] | `DeleteAllRowsAndColumns` | `FUN_140166eb0` | 1 | PublicEventStats |
+| [x] | `DeleteAll` | `FUN_1401673e0` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| [x] | `DeleteRow` | `FUN_1401673a0` | 1 | Who |
+| [x] | `DeleteRowsByData` | `FUN_140167610` | 1 | Who |
+| [ ] | `EnableCell` | `FUN_140166900` |  |  |
+| [x] | `EnableRow` | `FUN_140166870` | 8 | ArenaTeam, Housing, Warparty |
+| [x] | `EnsureCellVisible` | `FUN_1401677a0` | 5 | GuildContentRoster, Housing |
+| [x] | `GetColumnCount` | `FUN_1401658c0` | 1 | PublicEventStats |
+| [x] | `GetColumnWidth` | `FUN_140166030` | 1 | PublicEventStats |
+| [x] | `GetCurrentColumn` | `FUN_1401660e0` |  |  |
+| [x] | `GetCurrentRow` | `FUN_140165fd0` | 42 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentRoster, Housing, +3 |
+| [x] | `GetSortColumn` | `FUN_140166140` | 7 | PublicEventStats, Who |
+| [x] | `GetFocusColumn` | `FUN_140166200` |  |  |
+| [x] | `GetFocusRow` | `FUN_1401661a0` |  |  |
+| [x] | `GetCellData` | `FUN_140167540` | 42 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentRoster, Housing, +3 |
+| [x] | `GetCellText` | `FUN_140167400` | 1 | ErrorDialog |
+| [x] | `GetRowCount` | `FUN_140165880` | 7 | Communities, Housing, PublicEventStats, Who |
+| [ ] | `HitTest` | `FUN_140165900` |  |  |
+| [x] | `IsCellSelected` | `FUN_140165ac0` |  |  |
+| [x] | `IsSortAscending` | `FUN_140165b80` | 10 | Housing, PlayerTicket, PublicEventStats, Who |
+| [x] | `SelectCell` | `FUN_140165bc0` |  |  |
+| [ ] | `SelectCellByData` | `FUN_140165ca0` |  |  |
+| [x] | `SetColumnText` | `FUN_140166260` | 10 | Housing, PlayerTicket |
+| [x] | `SetColumnWidth` | `FUN_1401662e0` |  |  |
+| [x] | `SetCellData` | `FUN_140166f40` | 4 | Housing, PlayerTicket |
+| [ ] | `SetCellIconOverlays` | `FUN_140167270` |  |  |
+| [x] | `SetCellLuaData` | `FUN_1401670c0` | 12 | Achievements, ArenaTeam, Circles, Communities, GuildContentRoster, Warparty, +1 |
+| [x] | `GetCellLuaData` | `FUN_1401671a0` | 5 | Achievements, Communities, PublicEventStats, Who |
+| [x] | `SetCellDoc` | `FUN_140166730` | 39 | Achievements, ArenaTeam, Circles, Communities, GuildContentInfo, GuildContentRoster, +5 |
+| [x] | `SetCellImage` | `FUN_140166520` | 16 | Achievements, ArenaTeam, Circles, Communities, GuildContentRoster, Housing, +2 |
+| [x] | `SetCellImageColor` | `FUN_140166610` |  |  |
+| [x] | `SetCellText` | `FUN_140166360` | 4 | Who |
+| [x] | `SetCellSortText` | `FUN_140166430` | 10 | Housing, PublicEventStats, Who |
+| [x] | `SetCurrentColumn` | `FUN_140166a10` |  |  |
+| [x] | `SetCurrentRow` | `FUN_1401669b0` | 47 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentRoster, Housing, +2 |
+| [ ] | `SetCellBGBase` | `FUN_140167800` |  |  |
+| [x] | `SetSortColumn` | `FUN_140166a70` | 10 | Housing, PublicEventStats, Who |
+| [ ] | `SetHeaderBGBase` | `FUN_1401678d0` |  |  |
+
+### Apollo.IconButton  (6/13 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `ClearInfo` | `FUN_1406cfbe0` |  |  |
+| [x] | `SetItemInfo` | `FUN_1406cfc90` | 4 | Housing, PlayerPath |
+| [ ] | `SetReputationInfo` | `FUN_1406cfe50` |  |  |
+| [x] | `SetMoneyInfo` | `FUN_1406cff10` | 9 | Housing |
+| [x] | `SetSpellInfo` | `FUN_1406d0020` | 1 | PlayerPath |
+| [ ] | `SetXpInfo` | `FUN_1406d00b0` |  |  |
+| [ ] | `SetTradeSkillXpInfo` | `FUN_1406d0150` |  |  |
+| [ ] | `SetTradeSkillInfo` | `FUN_1406d0210` |  |  |
+| [x] | `SetIcon` | `FUN_1406cfdc0` |  |  |
+| [x] | `SetStockCnt` | `FUN_1406d02a0` |  |  |
+| [ ] | `ShowBuyPrice` | `FUN_1406d02f0` |  |  |
+| [ ] | `ShowSellPrice` | `FUN_1406d0350` |  |  |
+| [ ] | `ShowBuybackPrice` | `FUN_1406d03b0` |  |  |
+
+### Apollo.IconListBox  (0/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddEntry` | `FUN_140184dd0` |  |  |
+| [ ] | `Clear` | `FUN_140185010` |  |  |
+
+### Apollo.ItemSlotWindow  (3/3 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetItem` | `FUN_1406d9410` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [x] | `SetContentId` | `FUN_140001ba0` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+| [x] | `GetSprWhenEmpty` | `FUN_1406d96e0` |  |  |
+
+### Apollo.MLWindow  (8/8 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetContentSize` | `FUN_140117b90` | 6 | Challenges, CommDisplay, PrimalMatrix |
+| [x] | `SetAML` | `FUN_140117ae0` | 172 | AbilityAMPs, Achievements, AdventureClueTracker, CSI, Challenges, Character, +40 |
+| [x] | `SetDoc` | `FUN_140117b40` | 9 | ChatLog, GuildBank, ToolTips |
+| [x] | `SetHeightToContentHeight` | `FUN_140117c00` | 169 | AbilityAMPs, Achievements, AdventureClueTracker, Challenges, ChatLog, CommDisplay, +40 |
+| [x] | `BeginDoogie` | `FUN_140117cc0` | 2 | CSI, StoryPanel |
+| [x] | `PauseDoogie` | `FUN_140117dc0` |  |  |
+| [x] | `StopDoogie` | `FUN_140117e40` |  |  |
+| [x] | `IsReadyToDraw` | `FUN_140117e60` |  |  |
+
+### Apollo.MannequinSlotWindow  (0/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `GetItem` | `FUN_1406dd540` | 39 | BankViewer, GuildBank, Housing, Inventory, MarketplaceAuction, MarketplaceCommodity, +3 |
+| [ ] | `SetContentId` | `FUN_140001ba0` | 25 | ActionBarFrame, ActionBarShortcut, Challenges, ContextMenuPlayer, ContractTracker, Housing, +7 |
+
+### Apollo.MatrixWindow  (27/27 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetNodeAtHexCoord` | `FUN_1406e99b0` | 1 | PrimalMatrix |
+| [x] | `GetStarterNode` | `FUN_1406e9b70` | 2 | PrimalMatrix |
+| [x] | `GetHexCoordToPoint` | `FUN_1406e9c80` |  |  |
+| [x] | `GetPointToHexCoord` | `FUN_1406e9f80` |  |  |
+| [x] | `GetMousePointToHexCoord` | `FUN_1406ea2b0` | 1 | PrimalMatrix |
+| [x] | `GetZoom` | `FUN_1406ea5f0` |  |  |
+| [x] | `SetZoom` | `FUN_1406ea630` |  |  |
+| [x] | `ResetZoom` | `FUN_1406ea6f0` | 1 | PrimalMatrix |
+| [x] | `GetPan` | `FUN_1406ea730` |  |  |
+| [x] | `SetPan` | `FUN_1406ea9b0` |  |  |
+| [x] | `SetNodeButtonTemplate` | `FUN_1406eaad0` | 20 | PrimalMatrix |
+| [x] | `SetNodeConnectorSprite` | `FUN_1406ead80` |  |  |
+| [x] | `GetNodeConnectorSprite` | `FUN_1406eae90` |  |  |
+| [x] | `SetNodePathSprite` | `FUN_1406eaf60` |  |  |
+| [x] | `GetNodePathSprite` | `FUN_1406eb070` |  |  |
+| [x] | `Revert` | `FUN_1406eb140` | 3 | PrimalMatrix |
+| [x] | `GetAllocationCount` | `FUN_1406eb160` | 1 | PrimalMatrix |
+| [x] | `GetPendingAllocationCount` | `FUN_1406eb230` | 1 | PrimalMatrix |
+| [x] | `GetTotalAllocationCount` | `FUN_1406eb2c0` | 1 | PrimalMatrix |
+| [x] | `GetTotalPendingCosts` | `FUN_1406eb390` | 2 | PrimalMatrix |
+| [x] | `HasPendingChanges` | `FUN_1406eb570` | 2 | PrimalMatrix |
+| [x] | `GetAllRewards` | `FUN_1406eb610` | 8 | Challenges, Contracts, PrimalMatrix, ZoneMap |
+| [x] | `GetResourceConversions` | `FUN_1406ecd40` | 3 | PrimalMatrix, ResourceConversion |
+| [x] | `AttachWindowToNode` | `FUN_1406ed830` | 1 | PrimalMatrix |
+| [x] | `DetachWindowFromNode` | `FUN_1406ed8e0` | 1 | PrimalMatrix |
+| [x] | `HighlightRewardNodes` | `FUN_1406ed970` | 1 | PrimalMatrix |
+| [x] | `UnhighlightRewardNodes` | `FUN_1406eda20` | 1 | PrimalMatrix |
+
+### Apollo.Menu  (0/4 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `DoPopupMenu` | `FUN_14015b6e0` |  |  |
+| [ ] | `EnableMenuItem` | `FUN_14015b820` |  |  |
+| [ ] | `SetItemImage` | `FUN_14015b900` |  |  |
+| [ ] | `SetWindowTemplate` | `FUN_140001ba0` | 3 | MatchMaker |
+
+### Apollo.MenuBarWindow  (0/1 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `LoadMenu` | `FUN_14015c3e0` |  |  |
+
+### Apollo.MiniMapWindow  (25/25 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AddObject` | `FUN_1406c0540` | 19 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddUnit` | `FUN_1406c02d0` | 4 | MiniMap, ZoneMap |
+| [x] | `CreateOverlayType` | `FUN_1406c0270` | 94 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddQuestIndicator` | `FUN_1406c1640` | 2 | MiniMap |
+| [x] | `AddPathIndicator` | `FUN_1406c1040` | 1 | MiniMap |
+| [x] | `ZoomIn` | `FUN_1406c2140` | 1 | MiniMap |
+| [x] | `ZoomOut` | `FUN_1406c21a0` | 1 | MiniMap |
+| [x] | `SetZoomLevel` | `FUN_1406c2020` | 1 | MiniMap |
+| [x] | `GetZoomLevel` | `FUN_1406c20f0` | 1 | MiniMap |
+| [x] | `GetObjectsAtPoint` | `FUN_1406c0ed0` | 1 | MiniMap |
+| [x] | `RemoveObject` | `FUN_1406c0b80` | 23 | BuildMap, MiniMap, ZoneMap |
+| [x] | `RemoveUnit` | `FUN_1406c0c10` | 8 | MiniMap, ZoneMap |
+| [x] | `RemoveObjectsByType` | `FUN_1406c0c70` | 5 | MiniMap, ZoneMap |
+| [x] | `RemoveAllObjects` | `FUN_1406c0d00` | 2 | BuildMap, TaxiMap |
+| [x] | `RemoveObjectsByUserData` | `FUN_1406c0d30` | 17 | MiniMap, TaxiMap, ZoneMap |
+| [x] | `ClientPointToWorldLoc` | `FUN_1406c2200` |  |  |
+| [x] | `SetMapOrientation` | `FUN_1406c24e0` | 3 | MiniMap |
+| [x] | `AddLine` | `FUN_1406c2550` | 53 | ActionBarFrame, ActionBarShortcut, Challenges, ChatLog, ClassResources, CommDisplay, +16 |
+| [x] | `RemoveLine` | `FUN_1406c2880` |  |  |
+| [x] | `GetLineInfo` | `FUN_1406c28f0` |  |  |
+| [x] | `RemoveAllLines` | `FUN_1406c29c0` | 2 | TaxiMap |
+| [x] | `HideObjectsByType` | `FUN_1406c29f0` | 10 | MiniMap, ZoneMap |
+| [x] | `HideObjectsByUserData` | `FUN_1406c2ac0` |  |  |
+| [x] | `ShowObjectsByType` | `FUN_1406c2bf0` | 6 | MiniMap, ZoneMap |
+| [x] | `ShowObjectsByUserData` | `FUN_1406c2cd0` |  |  |
+
+### Apollo.ModelWindow  (0/15 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `SetCamera` | `FUN_14017f740` | 7 | CharacterCustomization, Costumes, MountCustomization |
+| [ ] | `SetFallbackCamera` | `FUN_14017f8f0` |  |  |
+| [ ] | `SetOverlay` | `FUN_14017fab0` |  |  |
+| [ ] | `SetModel` | `FUN_14017fb10` |  |  |
+| [ ] | `SetDecorInfo` | `FUN_14017fb70` | 4 | Housing |
+| [ ] | `SetDecorColor` | `FUN_14017fc30` | 4 | Housing |
+| [ ] | `SetMask` | `FUN_14017fcc0` |  |  |
+| [ ] | `SetAnimated` | `FUN_14017fd20` | 3 | CharacterCustomization, Housing |
+| [ ] | `SetQuality` | `FUN_14017fd80` |  |  |
+| [ ] | `SetFrame` | `FUN_14017fdd0` |  |  |
+| [ ] | `SetSpeed` | `FUN_14017fe20` |  |  |
+| [ ] | `SetSpin` | `FUN_14017fe70` |  |  |
+| [ ] | `ToggleLeftSpin` | `FUN_14017ff20` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [ ] | `ToggleRightSpin` | `FUN_14017ffd0` | 14 | Character, Costumes, Housing, Inventory, MountCustomization, PathScientistContent, +1 |
+| [ ] | `ResetSpin` | `FUN_140180080` | 1 | Housing |
+
+### Apollo.MovieWindow  (0/15 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `MovieWindowSetMovie` | `FUN_1401836b0` |  |  |
+| [ ] | `MovieWindowSetOverlay` | `FUN_140183720` |  |  |
+| [ ] | `MovieWindowSetMask` | `FUN_140183790` |  |  |
+| [ ] | `MovieWindowSetExpectedMovieWidth` | `FUN_140183800` |  |  |
+| [ ] | `MovieWindowSetExpectedMovieHeight` | `FUN_140183800` |  |  |
+| [ ] | `MovieWindowSetAudioTrack` | `FUN_140183890` |  |  |
+| [ ] | `MovieWindowSetLooping` | `FUN_140183900` |  |  |
+| [ ] | `MovieWindowSetHoldLastFrame` | `FUN_140183960` |  |  |
+| [ ] | `MovieWindowSetDefaultLanguageAudioTrack` | `FUN_1401839c0` |  |  |
+| [ ] | `MovieWindowSetMaintainAspectRatio` | `FUN_140183a20` |  |  |
+| [ ] | `MovieWindowPlay` | `FUN_140183a80` |  |  |
+| [ ] | `MovieWindowPause` | `FUN_140183aa0` |  |  |
+| [ ] | `MovieWindowResume` | `FUN_140183ac0` |  |  |
+| [ ] | `MovieWindowIsPlaying` | `FUN_140183ae0` |  |  |
+| [ ] | `MovieWindowFinish` | `FUN_140183b20` |  |  |
+
+### Apollo.ProgressBar  (18/18 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetFloor` | `FUN_14016af00` | 9 | AdventureWhitevale, CSI, Crafting, CrowdControlGameplay, GroupFrame, Nameplates, +2 |
+| [x] | `GetFloor` | `FUN_14016afc0` |  |  |
+| [x] | `SetRadialMin` | `FUN_14016b070` |  |  |
+| [x] | `SetRadialMax` | `FUN_14016b140` |  |  |
+| [x] | `SetMax` | `FUN_14016b210` | 138 | AbilityAMPs, Achievements, AdventureMalgrave, AdventureNorthernWilds, AdventureWhitevale, BuildMap, +39 |
+| [x] | `GetMax` | `FUN_14016b2d0` | 10 | Contracts |
+| [x] | `SetProgress` | `FUN_14016b380` | 189 | AbilityAMPs, Achievements, AdventureMalgrave, AdventureNorthernWilds, AdventureWhitevale, BuildMap, +40 |
+| [x] | `GetProgress` | `FUN_14016b4f0` | 7 | Challenges, Contracts, QuestLog, TargetFrame |
+| [x] | `SetEmptySprite` | `FUN_14016b5a0` | 2 | Challenges |
+| [x] | `SetFullSprite` | `FUN_14016b6d0` | 35 | CastBar, Challenges, ClassResources, GuildContentPerks, Nameplates, PathExplorerContent, +4 |
+| [x] | `SetFillSprite` | `FUN_14016b800` | 4 | CastBar, Challenges, Hazards |
+| [x] | `SetGlowSprite` | `FUN_14016b930` | 11 | CSI, CastBar, ClassResources, Hazards |
+| [x] | `EnableGlow` | `FUN_14016ba60` | 24 | Achievements, CastBar, ContractTracker, CraftingSummaryScreen, GalacticArchive, GroupFrame, +10 |
+| [x] | `SetTickSprites` | `FUN_14016bb20` |  |  |
+| [x] | `SetTickLocations` | `FUN_14016bcc0` | 5 | CastBar, NCCB |
+| [x] | `SetBarColor` | `FUN_14016be80` | 12 | Character, DungeonMedals, NCCB, Reputation |
+| [x] | `GetClipPoints` | `FUN_14016c0c0` |  |  |
+| [x] | `SetClipPoints` | `FUN_14016c430` | 2 | TargetFrame |
+
+### Apollo.ProtostarMapWindow  (0/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `IsShowLabelsOn` | `FUN_14050d090` |  |  |
+| [ ] | `SetZone` | `FUN_140001ba0` | 18 | BuildMap, TaxiMap, ZoneMap |
+| [ ] | `ShowLabels` | `FUN_140001ba0` | 2 | ZoneMap |
+| [ ] | `GetZoneCount` | `FUN_140511c60` |  |  |
+| [ ] | `GetZoneInfo` | `FUN_1406dcea0` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
+| [ ] | `GetCurrentZoneIndex` | `FUN_1406dcec0` |  |  |
+
+### Apollo.SendEmailButton  (0/3 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `SetMessageInfo` | `FUN_1406cd2f0` |  |  |
+| [ ] | `SetMessageAttachments` | `FUN_1406cd460` |  |  |
+| [ ] | `SetMessageGift` | `FUN_1406cd6a0` |  |  |
+
+### Apollo.SliderBar  (6/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `GetValue` | `FUN_1401769c0` | 12 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +3 |
+| [x] | `GetMin` | `FUN_140176ad0` | 1 | Vendor |
+| [x] | `GetMax` | `FUN_140176b10` | 10 | Contracts |
+| [x] | `SetMinMax` | `FUN_140176a00` | 11 | Crafting, GuildBank, Housing, Inventory, PrimalMatrix, ResourceConversion, +1 |
+| [x] | `SetValue` | `FUN_140176980` | 25 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +7 |
+| [x] | `IsThumbDragging` | `FUN_140176b50` |  |  |
+
+### Apollo.Spinner  (5/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetMinMax` | `FUN_1401741c0` | 11 | Crafting, GuildBank, Housing, Inventory, PrimalMatrix, ResourceConversion, +1 |
+| [ ] | `SetIncRates` | `FUN_140174270` |  |  |
+| [x] | `SetValue` | `FUN_140174540` | 25 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +7 |
+| [x] | `GetValue` | `FUN_140174580` | 12 | CharacterCustomization, ChatLog, Crafting, GuildBank, Housing, Inventory, +3 |
+| [x] | `GetMin` | `FUN_1401745e0` | 1 | Vendor |
+| [x] | `GetMax` | `FUN_140174620` | 10 | Contracts |
+
+### Apollo.TabWindow  (6/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AttachTab` | `FUN_14017ad90` | 5 | ChatLog |
+| [x] | `Detach` | `FUN_14017ae80` | 2 | ChatLog |
+| [x] | `IsAttached` | `FUN_14017abb0` |  |  |
+| [x] | `IsAttachedToTab` | `FUN_14017ac60` | 2 | ChatLog |
+| [x] | `IsLocked` | `FUN_14017af90` | 1 | OptionsInterface |
+| [x] | `Lock` | `FUN_14017aee0` | 2 | OptionsInterface |
+
+### Apollo.TickerWnd  (0/2 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddTickerForm` | `FUN_14017c520` |  |  |
+| [ ] | `SetTickerSpeed` | `FUN_14017c6c0` |  |  |
+
+### Apollo.TreeControl  (0/26 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [ ] | `AddNode` | `FUN_140171f50` |  |  |
+| [ ] | `CollapseNode` | `FUN_1401725c0` |  |  |
+| [ ] | `DeleteAll` | `FUN_140172130` | 22 | ArenaTeam, Circles, Communities, ErrorDialog, GuildContentInfo, GuildContentRoster, +4 |
+| [ ] | `DeleteChildren` | `FUN_1401720f0` |  |  |
+| [ ] | `DeleteNode` | `FUN_1401720b0` |  |  |
+| [ ] | `ExpandNode` | `FUN_140172600` |  |  |
+| [ ] | `GetParentNode` | `FUN_140172210` |  |  |
+| [ ] | `GetColumnWidth` | `FUN_140172340` | 1 | PublicEventStats |
+| [ ] | `GetFirstChildNode` | `FUN_1401722a0` |  |  |
+| [ ] | `GetFirstVisibleNode` | `FUN_1401723e0` |  |  |
+| [ ] | `GetNextSibling` | `FUN_1401724e0` |  |  |
+| [ ] | `GetNextVisibleNode` | `FUN_140172440` |  |  |
+| [ ] | `GetNodeText` | `FUN_140172a30` |  |  |
+| [ ] | `GetSelectedNode` | `FUN_1401721d0` |  |  |
+| [ ] | `GetNodeData` | `FUN_140172640` |  |  |
+| [ ] | `HitTest` | `FUN_140172be0` |  |  |
+| [ ] | `NodeHasChildren` | `FUN_140172b40` |  |  |
+| [ ] | `SelectNode` | `FUN_140172160` |  |  |
+| [ ] | `SetColumnWidth` | `FUN_1401729d0` |  |  |
+| [ ] | `SetMinimumNodeHeight` | `FUN_140172880` |  |  |
+| [ ] | `SetNodeImage` | `FUN_140172910` |  |  |
+| [ ] | `SetNodeText` | `FUN_1401727c0` |  |  |
+| [ ] | `SetNodeTextColor` | `FUN_1401726e0` |  |  |
+| [ ] | `SetHeaderImage` | `FUN_140172c90` |  |  |
+| [ ] | `SetHeaderText` | `FUN_140172e20` |  |  |
+| [ ] | `SetHeaderTextColor` | `FUN_140172d40` |  |  |
+
+### Apollo.Window  (132/149 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `AddEventHandler` | `FUN_1400d9ea0` | 6 | Challenges, Contracts, Leaderboards, Util |
+| [x] | `RemoveEventHandler` | `FUN_1400d9ff0` | 1 | MatchMaker |
+| [x] | `BringChildToTop` | `FUN_1400d9860` |  |  |
+| [x] | `BringDescendantToTop` | `FUN_1400d98f0` | 2 | InstanceSettings |
+| [x] | `SendChildToBottom` | `FUN_1400d9990` | 1 | ChatLog |
+| [x] | `ClearInterrupt` | `FUN_1400dfc70` | 1 | PublicEventVote |
+| [x] | `Close` | `FUN_1400d7b40` | 323 | Abilities, AbilityVendor, AdventureWhitevale, ArenaTeam, BankViewer, BuildMap, +71 |
+| [x] | `Invoke` | `FUN_1400d7ab0` | 205 | Abilities, AdventureWhitevale, ArenaTeam, BuildMap, CSI, Challenges, +75 |
+| [x] | `Contains` | `FUN_1400d6950` |  |  |
+| [x] | `ContainsMouse` | `FUN_1400d68c0` | 23 | Challenges, ChatLog, ContextMenuPlayer, ContractTracker, Crafting, GuildContentPerks, +5 |
+| [x] | `Destroy` | `FUN_1400d7bd0` | 425 | AbilityAMPs, AbilityVendor, Achievements, AdventureClueTracker, AdventureMalgrave, AdventureNorthernWilds, +103 |
+| [x] | `DestroyChildren` | `FUN_1400d7c30` | 252 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +77 |
+| [x] | `Enable` | `FUN_1400da0c0` | 905 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ArenaTeam, +86 |
+| [x] | `FindChild` | `FUN_1400d6bc0` | 11550 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +134 |
+| [x] | `FindChildByUserData` | `FUN_1400d7340` | 62 | Abilities, Achievements, BuildMap, Challenges, ContextMenuPlayer, Costumes, +19 |
+| [x] | `GetChildren` | `FUN_1400d7460` | 339 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +71 |
+| [x] | `GetBGColor` | `FUN_1400daf20` | 2 | PubliceventTracker, QuestTracker |
+| [x] | `GetData` | `FUN_1400dd750` | 1657 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +110 |
+| [x] | `GetHeight` | `FUN_1400de010` | 347 | AbilityAMPs, AccountInventory, Achievements, ActionBarShortcut, Challenges, Character, +55 |
+| [x] | `GetId` | `FUN_1400de820` | 404 | Abilities, Achievements, ActionBarFrame, Challenges, ChatLog, ClassResources, +32 |
+| [x] | `GetMouse` | `FUN_1400d6780` | 2 | PrimalMatrix, ZoneMap |
+| [x] | `GetName` | `FUN_1400de870` | 464 | AbilityAMPs, Achievements, ArenaTeam, BankViewer, BuildMap, CastBar, +86 |
+| [x] | `SetName` | `FUN_1400de900` | 28 | Achievements, Challenges, Character, ContractTracker, Costumes, CraftingGrid, +11 |
+| [x] | `GetClientRect` | `FUN_1400dd7f0` |  |  |
+| [x] | `GetRect` | `FUN_1400dda80` | 34 | CSI, CastBar, ClassResources, GuildContentPerks, Housing, Inventory, +7 |
+| [x] | `GetPos` | `FUN_1400ddf30` | 5 | AbilityAMPs, ErrorDialog, OptionsInterface |
+| [x] | `GetOriginalLocation` | `FUN_1400d8f50` | 81 | AbilityAMPs, AccountInventory, Achievements, BankViewer, Challenges, Character, +24 |
+| [x] | `GetLocation` | `FUN_1400d8eb0` | 57 | AbilityVendor, AdventureNorthernWilds, BuildMap, CSI, ChatLog, CombatLog, +17 |
+| [x] | `GetTransLocation` | `FUN_1400d8e40` |  |  |
+| [x] | `GetParent` | `FUN_1400da1f0` | 339 | AbilityAMPs, Achievements, ArenaTeam, Challenges, Character, ChatLog, +48 |
+| [ ] | `GetFrame` | `FUN_1400da250` |  |  |
+| [x] | `GetRadioSel` | `FUN_1400def30` | 50 | Character, ChatLog, CustomerSurvey, Guild, Housing, InstanceSettings, +3 |
+| [x] | `GetRadioSelButton` | `FUN_1400df080` | 8 | Housing, Leaderboards, MarketplaceCommodity |
+| [x] | `GetGlobalRadioSel` | `FUN_1400def30` |  |  |
+| [x] | `GetGlobalRadioSelButton` | `FUN_1400df080` |  |  |
+| [x] | `GetScale` | `FUN_1400de6c0` |  |  |
+| [x] | `SetScale` | `FUN_1400de710` | 4 | Housing, TargetFrame |
+| [x] | `GetRotation` | `FUN_1400de760` |  |  |
+| [x] | `SetRotation` | `FUN_1400de7c0` | 2 | Housing |
+| [x] | `GetText` | `FUN_1400da2c0` | 293 | Achievements, ArenaTeam, Challenges, Character, CharacterCustomization, ChatLog, +52 |
+| [x] | `GetWidth` | `FUN_1400ddfb0` | 102 | AbilityAMPs, ActionBarFrame, ActionBarShortcut, AdventureLevianBay, BankViewer, Challenges, +36 |
+| [x] | `IsEnabled` | `FUN_1400da130` | 10 | Contracts, Costumes, GuildBank, Keybinding, Mail, MatchMaker, +2 |
+| [x] | `IsShown` | `FUN_1400d7930` | 418 | Abilities, AbilityAMPs, AccountInventory, Achievements, ActionBarFrame, ActionBarShortcut, +91 |
+| [x] | `IsMouseTarget` | `FUN_1400d7980` | 2 | Mail |
+| [x] | `IsChildOfMouseTarget` | `FUN_1400d79d0` |  |  |
+| [x] | `IsParentOfMouseTarget` | `FUN_1400d7a40` |  |  |
+| [x] | `IsValid` | `FUN_1400d6730` | 912 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, ActionBarFrame, AdventureClueTracker, +112 |
+| [x] | `IsVisible` | `FUN_1400da180` | 130 | Abilities, AbilityAMPs, ActionBarShortcut, BuildMap, CSI, Character, +39 |
+| [x] | `SetSizingMinimum` | `FUN_1400d7e50` | 23 | BankViewer, BuildMap, ChatLog, Housing, Inventory, MarketplaceCommodity, +14 |
+| [x] | `GetSizingMinimum` | `FUN_1400d7f00` |  |  |
+| [x] | `SetSizingMaximum` | `FUN_1400d7ce0` | 14 | BuildMap, Housing, Inventory, MarketplaceCommodity, MarketplaceListings, MatchMaker, +6 |
+| [x] | `GetSizingMaximum` | `FUN_1400d7d90` | 1 | OptionsInterface |
+| [x] | `Move` | `FUN_1400d7fc0` | 29 | CSI, Challenges, ContextMenuItem, ContextMenuPlayer, Costumes, GuildContentPerks, +12 |
+| [x] | `MoveToLoc` | `FUN_1400d8bf0` |  |  |
+| [x] | `MoveToLocation` | `FUN_1400d8fd0` | 44 | AbilityVendor, AdventureNorthernWilds, BuildMap, CSI, CombatLog, CraftingResume, +22 |
+| [ ] | `SetSelfAnchor` | `FUN_1400d9060` |  |  |
+| [x] | `SetTooltipDoc` | `FUN_1400d8990` | 77 | ActionBarFrame, ActionBarShortcut, BankViewer, BuildMap, Challenges, ChatLog, +33 |
+| [x] | `SetTooltipDocSecondary` | `FUN_1400d8ac0` | 4 | BuildMap, NeedVsGreed, ResourceConversion, ToolTips |
+| [x] | `LoadTooltipForm` | `FUN_1400d80e0` | 13 | AbilityAMPs, MarketplaceCREDD, MarketplaceCommodity, PrimalMatrix, ToolTips |
+| [x] | `LoadTooltipFormSecondary` | `FUN_1400d86c0` | 1 | ToolTips |
+| [x] | `SetTooltipForm` | `FUN_1400d84d0` | 11 | Abilities, Costumes, TaxiMap, ToolTips, WelcomeWindow |
+| [x] | `SetTooltipFormSecondary` | `FUN_1400d8550` | 3 | ToolTips |
+| [x] | `HasTooltip` | `FUN_1400d85d0` |  |  |
+| [x] | `HasTooltipSecondary` | `FUN_1400d8630` |  |  |
+| [x] | `TransitionMove` | `FUN_1400d9100` | 13 | Contracts, CraftingGrid, DungeonMedals, PopupText, Protogames, Tutorial |
+| [x] | `TransitionMoveFrom` | `FUN_1400d92a0` |  |  |
+| [ ] | `AttachAnim` | `FUN_1400d9420` |  |  |
+| [ ] | `DetachAnim` | `FUN_1400d9550` | 1 | CommDisplay |
+| [ ] | `PlayAnim` | `FUN_1400d9590` | 1 | CommDisplay |
+| [ ] | `UnpauseAnim` | `FUN_1400d9630` | 1 | CommDisplay |
+| [ ] | `PauseAnim` | `FUN_1400d9660` | 1 | CommDisplay |
+| [x] | `IsAnimPlaying` | `FUN_1400d96c0` |  |  |
+| [x] | `GetAnimElapsedTime` | `FUN_1400d9720` |  |  |
+| [ ] | `SetAnimElapsedTime` | `FUN_1400d9780` | 1 | CommDisplay |
+| [ ] | `SetAnimPlaybackRate` | `FUN_1400d97e0` |  |  |
+| [x] | `SetBGColor` | `FUN_1400dafb0` | 107 | ChatLog, ClassResources, Costumes, Death, DungeonMedals, FriendsList, +22 |
+| [x] | `SetClientSprite` | `FUN_1400de970` |  |  |
+| [x] | `SetData` | `FUN_1400dd620` | 1096 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +115 |
+| [x] | `SetInterrupt` | `FUN_1400dfca0` |  |  |
+| [x] | `WindowPointToClientPoint` | `FUN_1400ddb30` | 4 | TaxiMap, ZoneMap |
+| [x] | `ClientPointToWindowPoint` | `FUN_1400ddd20` |  |  |
+| [x] | `EnsureChildVisible` | `FUN_1400dea00` | 8 | Achievements, Challenges, Character, Contracts, Housing, Keybinding, +2 |
+| [x] | `GetVScrollPos` | `FUN_1400debf0` | 34 | Abilities, AbilityAMPs, AbilityVendor, Achievements, Challenges, ChatLog, +18 |
+| [x] | `GetVScrollRange` | `FUN_1400dec60` | 7 | CharacterCustomization, ChatLog, MatchMaker, PvPKillBoard |
+| [x] | `SetVScrollPos` | `FUN_1400deb70` | 78 | Abilities, AbilityAMPs, AbilityVendor, Achievements, Challenges, CharacterCustomization, +33 |
+| [ ] | `SetVScrollInfo` | `FUN_1400decd0` |  |  |
+| [x] | `GetHScrollPos` | `FUN_1400dedd0` | 1 | BuildMap |
+| [x] | `GetHScrollRange` | `FUN_1400dee40` |  |  |
+| [x] | `SetHScrollPos` | `FUN_1400ded50` | 1 | BuildMap |
+| [ ] | `SetHScrollInfo` | `FUN_1400deeb0` |  |  |
+| [x] | `SetOpacity` | `FUN_1400db060` | 18 | ActionBarFrame, ChatLog, GuildRegistration, ObjectiveTracker, TargetFrame, WelcomeWindow |
+| [x] | `GetOpacity` | `FUN_1400db180` |  |  |
+| [x] | `SetBGOpacity` | `FUN_1400db3e0` | 11 | CharacterCustomization, ChatLog, ObjectiveTracker |
+| [x] | `GetBGOpacity` | `FUN_1400db500` |  |  |
+| [x] | `SetNCOpacity` | `FUN_1400db220` | 2 | ChatLog |
+| [x] | `GetNCOpacity` | `FUN_1400db340` |  |  |
+| [x] | `GetAnchorOffsets` | `FUN_1400de070` | 447 | Abilities, AbilityAMPs, Achievements, ActionBarFrame, ActionBarShortcut, AdventureClueTracker, +85 |
+| [x] | `SetAnchorOffsets` | `FUN_1400de160` | 484 | Abilities, AbilityAMPs, AccountInventory, Achievements, ActionBarFrame, ActionBarShortcut, +82 |
+| [x] | `GetAnchorPoints` | `FUN_1400de2c0` | 15 | CraftingGrid, Leaderboards, RaidFrameBase |
+| [x] | `SetAnchorPoints` | `FUN_1400de3e0` | 47 | Collectables, CraftingGrid, GroupFrame, Leaderboards, MatchMaker, Nameplates, +2 |
+| [ ] | `SetNamedAnchor` | `FUN_1400de560` |  |  |
+| [x] | `ArrangeChildrenVert` | `FUN_1400d9a20` | 375 | Abilities, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, AdventureClueTracker, +91 |
+| [x] | `ArrangeChildrenHorz` | `FUN_1400d9bc0` | 118 | Abilities, Achievements, ActionBarFrame, ActionBarShortcut, ArenaTeam, BankViewer, +42 |
+| [x] | `ArrangeChildrenTiles` | `FUN_1400d9d60` | 25 | Achievements, CharacterCustomization, ContextMenuPlayer, Contracts, Costumes, GalacticArchive, +11 |
+| [x] | `RecalculateContentExtents` | `FUN_1400d9e70` | 42 | AbilityAMPs, Achievements, BuildMap, Challenges, ChatLog, Contracts, +21 |
+| [x] | `SetFocus` | `FUN_1400db5a0` | 69 | ArenaTeam, ChatLog, Circles, Communities, ErrorDialog, FriendsList, +20 |
+| [x] | `ClearFocus` | `FUN_1400db5d0` | 70 | Achievements, ArenaTeam, Challenges, GuildRegistration, Housing, Mail, +3 |
+| [x] | `SetSprite` | `FUN_1400db610` | 589 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureLevianBay, +84 |
+| [ ] | `SetSpriteRate` | `FUN_1400db840` |  |  |
+| [ ] | `SetSpriteProgress` | `FUN_1400db960` |  |  |
+| [ ] | `SetSpriteTime` | `FUN_1400db710` |  |  |
+| [ ] | `SetSpriteTargetDuration` | `FUN_1400db710` |  |  |
+| [x] | `GetSprite` | `FUN_1400dbaa0` | 12 | GuildBank, Macros, MountCustomization, NonCombatSpellbook, SupplySatchel, VanityPets |
+| [x] | `AddPixie` | `FUN_1400dc830` | 7 | AbilityAMPs, CharacterCustomization, CraftingGrid, Util |
+| [x] | `UpdatePixie` | `FUN_1400dcba0` | 9 | Crafting, Util |
+| [ ] | `RestartPixieSprite` | `FUN_1400dcab0` |  |  |
+| [x] | `GetPixieInfo` | `FUN_1400dcf90` | 8 | Crafting |
+| [x] | `DestroyPixie` | `FUN_1400dd350` |  |  |
+| [x] | `DestroyAllPixies` | `FUN_1400dd460` |  |  |
+| [x] | `SetStyle` | `FUN_1400da570` | 21 | ChatLog, LootNotificationWindow, MatchMaker, ObjectiveTracker, OptionsInterface, RaidFrameBase, +1 |
+| [x] | `AddStyle` | `FUN_1400da830` |  |  |
+| [x] | `RemoveStyle` | `FUN_1400da930` |  |  |
+| [x] | `IsStyleOn` | `FUN_1400daa30` | 6 | LootNotificationWindow, ObjectiveTracker, OptionsInterface, SprintMeter |
+| [x] | `SetStyleEx` | `FUN_1400da6d0` | 13 | ChatLog, ClassResources, MarketplaceAuction, Sabotage, TargetFrame, Warplots |
+| [x] | `AddStyleEx` | `FUN_1400da8b0` |  |  |
+| [x] | `RemoveStyleEx` | `FUN_1400da9b0` |  |  |
+| [x] | `IsStyleExOn` | `FUN_1400daaf0` |  |  |
+| [x] | `SetRadioSel` | `FUN_1400df1a0` | 65 | Character, ChatLog, CustomerSurvey, Guild, Housing, InstanceSettings, +3 |
+| [x] | `SetRadioSelButton` | `FUN_1400df300` | 8 | MatchMaker, WelcomeWindow |
+| [x] | `SetGlobalRadioSel` | `FUN_1400df440` | 5 | CharacterCustomization, MarketplaceAuction, MarketplaceCommodity |
+| [x] | `SetText` | `FUN_1400da340` | 1921 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, AdventureClueTracker, +122 |
+| [x] | `SetTextRaw` | `FUN_1400da470` | 10 | MarketplaceAuction, MarketplaceListings, MatchMaker, Nameplates, ReportPlayer, ToolTips |
+| [x] | `GetTextColor` | `FUN_1400dae30` | 6 | ContextMenuPlayer, Dialog, FloatText, PubliceventTracker, QuestTracker |
+| [x] | `SetTextColor` | `FUN_1400dae70` | 487 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ArenaTeam, BuildMap, +76 |
+| [x] | `SetTextFlags` | `FUN_1400dacd0` |  |  |
+| [x] | `GetFont` | `FUN_1400dabb0` | 7 | ContextMenuPlayer, Dialog, FloatText, Leaderboards |
+| [x] | `SetFont` | `FUN_1400dac40` | 10 | AbilityAMPs, Dialog, Housing |
+| [x] | `SetTooltip` | `FUN_1400dd490` | 380 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, BankViewer, +67 |
+| [x] | `SetTooltipToWindow` | `FUN_1400dd550` |  |  |
+| [x] | `SetTooltipType` | `FUN_1400dd5e0` | 4 | ActionBarFrame, PrimalMatrix, ZoneMap |
+| [x] | `Show` | `FUN_1400d75b0` | 3633 | Abilities, AbilityAMPs, AbilityVendor, AccountInventory, Achievements, ActionBarFrame, +131 |
+| [x] | `SetLoaded` | `FUN_1400d7810` |  |  |
+| [x] | `Reposition` | `FUN_1400d78d0` | 1 | MessageManager |
+| [x] | `ToFront` | `FUN_1400d9830` | 64 | AbilityAMPs, ActionBarShortcut, ArenaTeam, Character, Circles, ClassResources, +23 |
+| [x] | `ResetSubclass` | `FUN_1400df690` |  |  |
+| [x] | `SetWindowSubclass` | `FUN_1400df760` | 2 | SuggestedMenu, Util |
+| [x] | `GetWindowSubclass` | `FUN_1400df9e0` | 49 | Challenges, Character, ChatLog, Contracts, Costumes, Crafting, +16 |
+| [x] | `SetCanResize` | `FUN_1400dfa90` |  |  |
+| [x] | `SetWindowTemplate` | `FUN_1400dfb90` | 3 | MatchMaker |
+
+### Apollo.WindowLocation  (5/5 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetPoints` | `FUN_14014ee20` |  |  |
+| [x] | `GetPoints` | `FUN_14014ed50` | 2 | Achievements |
+| [x] | `SetOffsets` | `FUN_14014ef80` |  |  |
+| [x] | `GetOffsets` | `FUN_14014eee0` | 72 | AccountInventory, BankViewer, Challenges, Character, ContextMenuPlayer, ContractTracker, +19 |
+| [x] | `ToTable` | `FUN_14014f5b0` | 30 | AbilityAMPs, AbilityVendor, Achievements, BuildMap, CSI, CharacterCustomization, +12 |
+
+### Apollo.WorldFixedWindow  (5/6 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `SetUnit` | `FUN_1406c3700` | 7 | HUDAlerts, Nameplates, PathExplorerContent, PathSoldierContent, TargetFrame |
+| [x] | `GetUnit` | `FUN_1406c37a0` |  |  |
+| [ ] | `SetWorldLocation` | `FUN_1406c3800` |  |  |
+| [x] | `SetNowhere` | `FUN_1406c36b0` |  |  |
+| [x] | `IsOnScreen` | `FUN_1406c3610` | 2 | Nameplates |
+| [x] | `IsOccluded` | `FUN_1406c3660` | 2 | Nameplates |
+
+### Apollo.XmlDoc  (9/13 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `StartTooltip` | `FUN_14012ab80` | 11 | CommDisplay, Dialog, Housing, MatchMaker, PlayerPath, Tradeskills |
+| [x] | `AddLine` | `FUN_14012ac90` | 53 | ActionBarFrame, ActionBarShortcut, Challenges, ChatLog, ClassResources, CommDisplay, +16 |
+| [x] | `AppendText` | `FUN_14012b670` | 18 | ChatLog, GuildBank |
+| [x] | `AppendImage` | `FUN_14012bbd0` | 2 | ChatLog |
+| [ ] | `AppendDoc` | `FUN_14012bf70` |  |  |
+| [ ] | `AddTable` | `FUN_14012c140` |  |  |
+| [ ] | `AddTableRow` | `FUN_14012c5b0` |  |  |
+| [ ] | `AddTableData` | `FUN_14012c950` |  |  |
+| [x] | `ToTable` | `FUN_14012df30` | 30 | AbilityAMPs, AbilityVendor, Achievements, BuildMap, CSI, CharacterCustomization, +12 |
+| [x] | `ToTableGeneric` | `FUN_14012ef10` |  |  |
+| [x] | `ToString` | `FUN_14012f090` | 6 | Housing |
+| [x] | `RegisterCallback` | `FUN_14012f270` | 160 | Abilities, AbilityAMPs, AbilityVendor, Achievements, ActionBarFrame, ActionBarShortcut, +128 |
+| [x] | `IsLoaded` | `FUN_14012f200` | 14 | CharacterCustomization, Collectables, ContractTracker, Contracts, Death, HUDAlerts, +7 |
+
+### Apollo.ZoneMapWindow  (76/76 built)
+
+| | Native | Client | Uses | Addons |
+|---|---|---|---|---|
+| [x] | `IsShowLabelsOn` | `FUN_14052ebc0` |  |  |
+| [x] | `IsShowPlayerOn` | `FUN_14052ec80` | 2 | BuildMap, ZoneMap |
+| [x] | `ShowLevelBandLabels` | `FUN_14052ecd0` | 2 | ZoneMap |
+| [x] | `CenterOnPlayer` | `FUN_14052ed40` | 2 | BuildMap, ZoneMap |
+| [x] | `SetZone` | `FUN_14052ea60` | 18 | BuildMap, TaxiMap, ZoneMap |
+| [x] | `IsZoneReady` | `FUN_14052eaf0` |  |  |
+| [x] | `ShowLabels` | `FUN_14052eb50` | 2 | ZoneMap |
+| [x] | `ShowPlayer` | `FUN_14052ec10` |  |  |
+| [x] | `GetZoneInfo` | `FUN_14052f370` | 17 | BuildMap, Challenges, TaxiMap, ZoneMap |
+| [x] | `GetAllSubZoneInfo` | `FUN_14052f4e0` | 3 | TaxiMap, ZoneMap |
+| [x] | `GetAllZoneInfo` | `FUN_14052f7b0` |  |  |
+| [x] | `CanZoomZone` | `FUN_140530160` | 3 | ZoneMap |
+| [x] | `GetContinents` | `FUN_14052fa80` |  |  |
+| [x] | `GetContinentZoneInfo` | `FUN_14052feb0` | 3 | TaxiMap, ZoneMap |
+| [x] | `GetContinentInfo` | `FUN_14052fc40` | 4 | TaxiMap, ZoneMap |
+| [x] | `GetCurrentContinentIndex` | `FUN_14052fa00` |  |  |
+| [x] | `SetDisplayMode` | `FUN_140530dd0` | 24 | BuildMap, TaxiMap, ZoneMap |
+| [x] | `SetMinDisplayMode` | `FUN_140530ec0` | 11 | TaxiMap, ZoneMap |
+| [x] | `SetMaxDisplayMode` | `FUN_140530f60` | 1 | TaxiMap |
+| [x] | `GetDisplayMode` | `FUN_140531000` | 12 | ZoneMap |
+| [x] | `GetNecessaryHexCount` | `FUN_140531bf0` |  |  |
+| [x] | `GetRevealedHexCount` | `FUN_140531c50` |  |  |
+| [x] | `GetAllNemesisRegionInfo` | `FUN_140530210` | 1 | ZoneMap |
+| [x] | `GetNemesisRegionInfo` | `FUN_140530620` | 3 | ZoneMap |
+| [x] | `GetLevelBandRegionInfo` | `FUN_140530990` | 1 | ZoneMap |
+| [x] | `GetWorldLocAtPoint` | `FUN_140531360` | 2 | ZoneMap |
+| [x] | `GetHexAtPoint` | `FUN_140531050` | 1 | ZoneMap |
+| [x] | `AddLine` | `FUN_140536f30` | 53 | ActionBarFrame, ActionBarShortcut, Challenges, ChatLog, ClassResources, CommDisplay, +16 |
+| [x] | `RemoveLine` | `FUN_1405372e0` |  |  |
+| [x] | `GetLineInfo` | `FUN_1405373c0` |  |  |
+| [x] | `RemoveAllLines` | `FUN_140537500` | 2 | TaxiMap |
+| [x] | `SetLineColor` | `FUN_1405375a0` |  |  |
+| [x] | `GetLinesAt` | `FUN_140537710` |  |  |
+| [x] | `GetAllLines` | `FUN_140537910` |  |  |
+| [x] | `AddUnit` | `FUN_140535130` | 4 | MiniMap, ZoneMap |
+| [x] | `RemoveUnit` | `FUN_1405327b0` | 8 | MiniMap, ZoneMap |
+| [x] | `AddObject` | `FUN_140532e50` | 19 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddObjectByWorldLocId` | `FUN_140532880` | 1 | ZoneMap |
+| [x] | `GetObjectsAt` | `FUN_1405315d0` | 4 | TaxiMap, ZoneMap |
+| [x] | `RemoveObject` | `FUN_140532320` | 23 | BuildMap, MiniMap, ZoneMap |
+| [x] | `SetObjectRadius` | `FUN_140532420` | 1 | ZoneMap |
+| [x] | `GetObjectRadius` | `FUN_140532570` | 1 | ZoneMap |
+| [x] | `RemoveObjectsByType` | `FUN_1405326b0` | 5 | MiniMap, ZoneMap |
+| [x] | `RemoveAllObjects` | `FUN_1405364a0` | 2 | BuildMap, TaxiMap |
+| [x] | `RemoveObjectsByUserData` | `FUN_140534f20` | 17 | MiniMap, TaxiMap, ZoneMap |
+| [x] | `AddRegion` | `FUN_140533770` | 9 | ZoneMap |
+| [x] | `GetRegionsAt` | `FUN_140531780` | 1 | ZoneMap |
+| [x] | `GetHexGroupHexes` | `FUN_1405318e0` | 2 | ZoneMap |
+| [x] | `RemoveRegionByType` | `FUN_1405341b0` | 6 | ZoneMap |
+| [x] | `RemoveAllRegions` | `FUN_140536540` |  |  |
+| [x] | `RemoveRegionByUserData` | `FUN_1405342c0` | 7 | ZoneMap |
+| [x] | `ShowRegionsByUserData` | `FUN_1405344e0` |  |  |
+| [x] | `HideRegionsByUserData` | `FUN_140534630` |  |  |
+| [x] | `ShowRegionsByType` | `FUN_140534780` | 5 | ZoneMap |
+| [x] | `HideRegionsByType` | `FUN_1405348c0` | 5 | ZoneMap |
+| [x] | `HighlightRegionsByUserData` | `FUN_140534c80` | 8 | PathTracker, ZoneMap |
+| [x] | `UnhighlightRegionsByUserData` | `FUN_140534dd0` | 6 | PathTracker, ZoneMap |
+| [x] | `HighlightRegionsByType` | `FUN_140534a00` | 2 | ZoneMap |
+| [x] | `UnhighlightRegionsByType` | `FUN_140534b40` |  |  |
+| [x] | `HideObjectsByType` | `FUN_140535480` | 10 | MiniMap, ZoneMap |
+| [x] | `HideObjectsByUserData` | `FUN_1405355c0` |  |  |
+| [x] | `ShowObjectsByType` | `FUN_140535770` | 6 | MiniMap, ZoneMap |
+| [x] | `ShowObjectsByUserData` | `FUN_1405358b0` |  |  |
+| [x] | `SetObjectsVisibility` | `FUN_140535a60` | 5 | ZoneMap |
+| [x] | `CreateOverlayType` | `FUN_140531cb0` | 94 | BuildMap, MiniMap, TaxiMap, ZoneMap |
+| [x] | `SetOverlayTypeInfo` | `FUN_140531fb0` | 4 | ZoneMap |
+| [x] | `SetGhostWindow` | `FUN_140536e00` | 5 | ZoneMap |
+| [x] | `IsShowingGhostWindow` | `FUN_140536e80` | 1 | ZoneMap |
+| [x] | `TogglePOIs` | `FUN_140536ec0` | 1 | TaxiMap |
+| [x] | `SetPlayerArrowSprite` | `FUN_1405365e0` | 2 | BuildMap, ZoneMap |
+| [x] | `SetActiveHexSprite` | `FUN_1405366b0` | 1 | ZoneMap |
+| [x] | `SetInactiveHexSprite` | `FUN_1405367f0` | 1 | ZoneMap |
+| [x] | `SetActiveHexEdgeSprite` | `FUN_140536a50` | 1 | ZoneMap |
+| [x] | `SetInactiveHexEdgeSprite` | `FUN_140536c20` | 1 | ZoneMap |
+| [x] | `SetLabelBackerSprite` | `FUN_140536930` |  |  |
+| [x] | `SetLabelTextColor` | `FUN_140536a00` | 1 | ZoneMap |
 
 ### Game.Achievement  (27/27 built)
 
@@ -2774,7 +3686,7 @@ None.
 | [x] | `ShouldHideCooldownInTooltip` | `FUN_1405eecf0` | 1 | ToolTips |
 | [x] | `GetSpellServiceTokenCost` | `FUN_1405eedb0` | 3 | RecallFrame, ServiceTokenConfirmation, ToolTips |
 
-### Game.Unit  (268/275 built)
+### Game.Unit  (275/275 built)
 
 | | Native | Client | Uses | Addons |
 |---|---|---|---|---|
@@ -2893,9 +3805,9 @@ None.
 | [x] | `GetHealingAbsorptionValue` | `FUN_14064fc80` | 3 | Nameplates, RaidFrameBase, TargetFrame |
 | [x] | `GetHealingAbsorptionMax` | `FUN_14064fd10` |  |  |
 | [x] | `GetResource` | `FUN_14064fdb0` | 10 | ClassResources, SprintMeter |
-| [ ] | `GetSpellMechanicPercentage` | `FUN_14064fed0` |  |  |
-| [ ] | `GetResourceIcon` | `FUN_140650020` |  |  |
-| [ ] | `GetResourceTooltip` | `FUN_140650190` |  |  |
+| [x] | `GetSpellMechanicPercentage` | `FUN_14064fed0` |  |  |
+| [x] | `GetResourceIcon` | `FUN_140650020` |  |  |
+| [x] | `GetResourceTooltip` | `FUN_140650190` |  |  |
 | [x] | `GetMaxResource` | `FUN_140650300` | 9 | ClassResources, SprintMeter |
 | [x] | `GetMinResource` | `FUN_140650480` |  |  |
 | [x] | `GetBasicStats` | `FUN_1406505d0` | 4 | Character, MasterLoot, ToolTips, XPBar |
@@ -2919,7 +3831,7 @@ None.
 | [x] | `GetAlternateTarget` | `FUN_140652ce0` | 3 | ContextMenuPlayer, TargetFrame |
 | [x] | `SetAlternateTarget` | `FUN_140652d00` | 3 | ContextMenuPlayer, TargetFrame |
 | [x] | `GetClusterUnits` | `FUN_140652dd0` | 2 | Nameplates, TargetFrame |
-| [ ] | `GetClusterInformation` | `FUN_140652f30` |  |  |
+| [x] | `GetClusterInformation` | `FUN_140652f30` |  |  |
 | [x] | `GetArchetype` | `FUN_14064a260` | 2 | TargetFrame |
 | [x] | `GetEliteness` | `FUN_140656960` |  |  |
 | [x] | `GetRank` | `FUN_1406569f0` | 5 | TargetFrame, ToolTips |
@@ -2973,17 +3885,17 @@ None.
 | [x] | `GetVendorGroups` | `FUN_14065a310` | 1 | Vendor |
 | [x] | `GetVendorItems` | `FUN_14065a560` | 1 | Vendor |
 | [x] | `GetBuybackItems` | `FUN_14065b2b0` | 3 | Vendor |
-| [ ] | `GetRepTurninItems` | `FUN_14065c020` |  |  |
+| [x] | `GetRepTurninItems` | `FUN_14065c020` |  |  |
 | [x] | `GetRepairableItems` | `FUN_14065f740` | 4 | Vendor |
 | [x] | `GetRechargeableItems` | `FUN_140001ba0` |  |  |
 | [x] | `GetCommodityItems` | `FUN_14065fdc0` |  |  |
 | [x] | `GetAuctionableItems` | `FUN_14065ff90` | 1 | MarketplaceAuction |
 | [x] | `GetTrainerTradeskills` | `FUN_14065efc0` | 1 | TradeskillTrainer |
 | [x] | `GetCraftingStationTradeskills` | `FUN_14065f3b0` |  |  |
-| [ ] | `GetConColor` | `FUN_140654900` |  |  |
+| [x] | `GetConColor` | `FUN_140654900` |  |  |
 | [x] | `GetLevelDifferential` | `FUN_140654a90` | 2 | Nameplates, TargetFrame |
 | [x] | `GetConValue` | `FUN_140654b50` |  |  |
-| [ ] | `GetDifficulty` | `FUN_140654f40` |  |  |
+| [x] | `GetDifficulty` | `FUN_140654f40` |  |  |
 | [x] | `GetCreatureRisk` | `FUN_140654ff0` | 1 | ToolTips |
 | [x] | `GetRewardInfo` | `FUN_140655100` | 4 | Nameplates, RewardIcons, ToolTips |
 | [x] | `GetDispositionTo` | `FUN_140654830` | 11 | Character, MiniMap, Nameplates, TargetFrame, ToolTips, Who, +1 |

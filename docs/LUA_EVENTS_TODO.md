@@ -26,8 +26,8 @@ screen or the external tools), outside comments.
 **Coverage:** 1061 events have a handler:
 
 - 92 Openstar does not fire.
-- 643 Openstar fires.
-- 325 the addons fire among themselves.
+- 644 Openstar fires.
+- 324 the addons fire among themselves.
 - 1 are their timers.
 
 ---
@@ -1221,7 +1221,7 @@ screen or the external tools), outside comments.
 | `ToggleInventory` | Openstar | 1 | 1 | Inventory |
 | `ToggleLeaderboardsWindow` | Openstar | 1 | 1 | Leaderboards |
 | `ToggleMacrosWindow` | Openstar | 1 | 1 | Macros |
-| `TogglePlayerTicketWindow` | addons | 1 | 1 | PlayerTicket |
+| `TogglePlayerTicketWindow` | Openstar | 1 | 1 | PlayerTicket |
 | `TogglePrimalMatrix` | Openstar | 1 | 1 | PrimalMatrix |
 | `ToggleShowPathOptions` | addons | 1 | 1 | PathTracker |
 | `ToggleSocialWindow` | Openstar | 1 | 1 | SocialPanel |
