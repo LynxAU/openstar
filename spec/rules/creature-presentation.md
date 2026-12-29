@@ -666,10 +666,14 @@ Whenever the client plays any generic animation (`seqId < 7864`), **`FUN_1401db4
 - **The chat line's texts `[table]`**: a row has a text for each audience. `localizedTextId` + `NoArg`, `Arg`, `Self` or
   `NotFound` is how the emote was made (as the sequences), and `ToSelf` what its maker reads, `ToArg` what its target
   reads and `ToAll` what the others do: emote 1 has "$(self.name) sighs at $(target.name).", "... sighs at you." and
-  "You sigh at $(target.name)."; `SelfToAll` has `$r(self)`, the reflexive pronoun. How the line is posted is not read.
-- **Openstar**: `openstar_rules::emote`, `entities.rs`. **PROVISIONAL**, not done: the player's own emotes (0x037E) and a
-  stand the server puts the player in; `SheathWeapons` (and the emote's bit 8 of the sheath mask,
-  [spell-animation.md](spell-animation.md) §4.2); `TurnToFace`; the chat line. Whether a walking unit cuts short a
+  "You sigh at $(target.name)."; `SelfToAll` has `$r(self)`, the reflexive pronoun.
+- **Posting it (`FUN_1404739b0`) `[code]`**: on channel 27, unless the message is `silent` or the unit's character is on the ignore
+  list (`FUN_1405e2410`), and not for a row with `ChangesStandState` on a unit that rides (it returns before). `self` is the
+  unit and `target` the unit it is made at. The player's own and a creature's goes out by `FUN_140474b80` (not read), another
+  player's by `FUN_1404045c0` with a report id (`FUN_140405ac0`).
+- **Openstar**: `openstar_rules::emote`, `entities.rs`. **PROVISIONAL**, not done: a stand
+  the player is put in; `SheathWeapons` (and the emote's bit 8 of the sheath mask,
+  [spell-animation.md](spell-animation.md) §4.2); `TurnToFace`. Whether a walking unit cuts short a
   sequence played once is not read; Openstar plays it to its end.
 - **Automatic Chair Height Selection (`FUN_14047fc40`)**: when sitting on a world chair prop (attachment/bone `0xc1`), the client measures seat height $\Delta y$ and selects `Emotes.tbl` **`366..370`** (`ModelSequence` `7703` `Default_Chair_04`, `7704` `_06`, `7705` `_08`, `7707` `_10`, `7706` `_12` across `0.6m / 0.8m / 1.0m / 1.2m` thresholds) `[code][table]`.
 

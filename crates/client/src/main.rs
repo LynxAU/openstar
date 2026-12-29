@@ -2510,9 +2510,7 @@ fn target_action(
             ClickOutcome::Done
         }
         TargetAction::Assist => {
-            if !units.assist() {
-                log::debug!(target: "client", "assist: the target is no friendly player");
-            }
+            units.assist();
             ClickOutcome::Done
         }
     };

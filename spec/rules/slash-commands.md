@@ -67,7 +67,11 @@ on the System channel (`FUN_140003890(mgr, 2, 0, text)`).
 Out of combat, and not within 250 ms of the last one: [0x037E](../protocol/0x037E-Emote.md) with the row's `ID` and a random
 seed up to 0xffff. A row whose `localizedTextIdArgToAll`, `localizedTextIdArgToArg` and `localizedTextIdArgToSelf` are all set
 is made at the target, or at the unit of the name in the line; a name nobody has leaves the target's id but still says
-`has_target`. `FUN_1404739b0` plays it at once.
+`has_target`. `FUN_1404739b0` plays it at once and posts its line
+([creature-presentation.md](creature-presentation.md) §4.3).
+
+The setup also registers a row's command in lower case (`FUN_1400a7b60`) when `FUN_14018e2c0` finds that another name. It
+compares without case, so for letters of ASCII there is none; the English client has no such command.
 
 ## 3. The group `[code]`
 
@@ -116,7 +120,7 @@ The first word is a channel's command (`FUN_140404300`, the manager's hash at `+
 
 | Command | Handler | Sends |
 |---|---|---|
-| `chjoin <name> [<password>]` | `FUN_140406040` | 0x01BA, a custom channel (18). A name alone that is no channel's command but one of a `ChatChannel.tbl` row's (`FUN_140404390`) has that row's type. |
+| `chjoin <name> [<password>]` | `FUN_140406040` | 0x01BA, a custom channel (18). A name alone that is no channel's command but one of a `ChatChannel.tbl` row's (`FUN_140404390`) has that row's type; it is compared letter for letter (`FUN_14040b320`). |
 | `chleave`, `chlist`, `chpassword` | `FUN_140406390`, `FUN_1404065f0`, `FUN_140406850` | 0x01BE, 0x01D2, 0x01D0 |
 | `chowner`, `chkick` | `FUN_140406ca0`, `FUN_140406ad0` | 0x01CF, 0x01BD |
 | `chmute`, `chmoderate` | `FUN_140407090`, `FUN_140406e70` | 0x01CE, 0x01CD: on, but for "false" (0x34ba6) and "0" after the name |
@@ -148,6 +152,36 @@ first.
 | `gtax on`, `off` | op 0x1d with flag 1 set or cleared |
 | `gaccept`, `gdecline` | 0x0490 |
 
+How each is used, with the instruction that loads the text's id:
+
+`gregister` 0x1b9aa (`0x140584d7f`), `gdisband` 0x1d8de (`0x14058515b`), `ginvite` 0x1b9ab (`0x14058525c`),
+`gpromote` 0x1b9ac (`0x14058536c`), `gdemote` 0x1b9ad (`0x1405853fc`), `gaddrank` 0x1d8df (`0x140585627`),
+`gremoverank` 0x1d8e0 (`0x1405858d7`), `grank` 0x1b9b0 (`0x140585f1d`), `grenamerank` 0x1d8df (`0x140586227`),
+`gkick` 0x1b9b1 (`0x14058633c`), `gvote` 0x1b9b2 (`0x1405865eb`), `gbankDeposit` 0x47f74 (`0x1405869b7`),
+`gbankWithdraw` 0x47f75 (`0x140586cf7`), `gbankMove` 0x47f78 (`0x14058702b`), `gmaster` 0x49d90 (`0x1405871fc`),
+`gbanktabname` 0x4d03f (`0x140587427`), `grankBank` 0x4fc79 (`0x1405878e7`),
+`grankBankMoney` 0x4fc7b (`0x140587b67`), `grankBankRepair` 0x6f3f8 (`0x140587e47`),
+`gmoney` 0x504f5 (`0x14058811f`), `gpurchasePerk` 0x60ac6 (`0x14058849f`),
+`gactivatePerk` 0x62124 (`0x14058883f`), `gtax` 0x6fa70 (`0x140588d77`), `cregister` 0x3aa23 (`0x140588f3f`),
+`cdisband` 0x3aae1 (`0x14058925f`), `cinvite` 0x3aa5b (`0x140589480`), `cquit` 0x3ab71 (`0x14058969f`),
+`cpromote` 0x3aa5c (`0x140589860`), `cdemote` 0x3aa62 (`0x140589a00`), `caddrank` 0x3aaf8 (`0x140589c1f`),
+`cremoverank` 0x3aaf9 (`0x140589e7f`), `crank` 0x1b9b0 (`0x14058a452`), `crenamerank` 0x3ab03 (`0x14058a6ef`),
+`ckick` 0x3aa66 (`0x14058a8d0`), `cvote` 0x3aae0 (`0x14058abc6`), `cnameplate` 0x3ce47 (`0x14058adcf`),
+`cmaster` 0x49d91 (`0x14058af90`), `cmotd` 0x68a0a (`0x14058b1a8`), `cnote` 0x68c65 (`0x14058b659`),
+`wpregister` 0x44fd2 (`0x14058ba9f`), `wpdisband` 0x44fdd (`0x14058be7b`), `wpinvite` 0x44fd3 (`0x14058bf7c`),
+`wppromote` 0x44fd4 (`0x14058c08c`), `wpdemote` 0x44fd5 (`0x14058c11c`), `wpaddrank` 0x44fe0 (`0x14058c347`),
+`wpremoverank` 0x44fe1 (`0x14058c5f7`), `wprank` 0x44fd6 (`0x14058cc3d`), `wprenamerank` 0x44fe0 (`0x14058cf47`),
+`wpkick` 0x44fd7 (`0x14058d05c`), `wpvote` 0x44fd8 (`0x14058d30b`), `wpbankDeposit` 0x47f7d (`0x14058d6d7`),
+`wpbankWithdraw` 0x47f7e (`0x14058da17`), `wpbankMove` 0x47f7f (`0x14058dd4b`),
+`wpmaster` 0x49d92 (`0x14058df1c`), `wpbanktabname` 0x4d044 (`0x14058e147`),
+`wprankBank` 0x4fc7a (`0x14058e607`), `wprankBankMoney` 0x4fc7c (`0x14058e887`),
+`wpmoney` 0x504f7 (`0x14058eb5f`), `comdisband` 0x996d0 (`0x14058efdd`), `cominvite` 0x996d7 (`0x14058f0d7`),
+`comkick` 0x996dc (`0x14058f1e7`), `comvote` 0x996de (`0x14058f3df`), `commaster` 0x996e0 (`0x14058f587`),
+`commotd` 0x996e2 (`0x14058f617`), `comnote` 0x996e6 (`0x14058f6a7`)
+
+The other texts: "Confirm" 0x20d55; the first ranks' names 0x244ad, 0x38595, 0x38596 (`0x140584e56`..), a circle's 0x3abbf,
+0x3abc0, 0x3abc1 (`0x140589016`..) and a War Party's 0x44b50, 0x44b51, 0x44b52 (`0x14058bb76`..); 0xb5256 (`0x140588161`).
+
 ## 8. The rest, `FUN_14063ae00` `[code]`
 
 | Command | Handler | Does |
@@ -156,22 +190,32 @@ first.
 | `uievent <name>` | `FUN_14063d2d0` | fires that event |
 | `loc` | `FUN_14063b890` | says "x y z heading", two decimals and degrees, and puts it on the clipboard |
 | `time` | `FUN_14063e640` | says the time of day (0xbd2b) |
-| `Assist [<name>]` | `FUN_14063df50` | targets what the player named (`FUN_1403d9200`), else the target, has as target. Says 0x58cb6 without a target, 0x58cb7 for an unknown name, 0x58db7 for no friend, 0x58db9 for no player or pet, 0x58cb8 when they have no target. The name is one word, or in `"`. |
+| `Assist [<name>]` | `FUN_14063df50` | targets what the player named (`FUN_1403d9200`), else the target, has as target. Says 0x58cb6 without a target (`0x14063e125`), 0x58cb7 for an unknown name (`0x14063e144`), 0x58db7 for no friend (`0x14063e2d6`), and from `FUN_14055b8b0` 0x58db9 for no player or pet (`0x14055b8d5`) and 0x58cb8 when they have no target (`0x14055b918`). The Assist key (`FUN_1404d8a00`) does the same for the target, and says 0x58db7 without one. The name is one word, or in `"`. |
 | `AlternateTarget`, `ClearAlternateTarget`, `TargetAlternateTarget` | `0x14063e380` .. | `world + 0x6400`, and `AlternateTargetUnitChanged` |
 | `SetStance`, `GetStance` | `FUN_14063e440`, `FUN_14063e490` | the class innate's tier from 1 (`FUN_1405e7490`), says 0x69a0e |
 | `SetSpec`, `GetSpec` | `FUN_14063e510`, `FUN_14063e550` | the action set from 1 (`FUN_1403cd800`), says 0x6c99e |
-| `pvptoggle` | `FUN_1403b5ef0` | 0x0173, out of combat |
+| `pvptoggle` | `FUN_1403b5ef0` | 0x0173, out of combat and with no active PvP quest (`Quest2.type` 3) that is not Achieved (`FUN_1405fd420`) |
 | `duel`; `forfeit`, `surrender`, `yield` | `FUN_14063e5e0`; `FUN_14063e610` | 0x00EC; 0x00EA in a duel |
 | `inspect [<name>]` | `FUN_14063f2b0` | 0x0552 for the unit of that name (`FUN_1403d9160`), else the target |
 | `roll`, `random` | `FUN_14063f320` | 0x071B: 1 to 100, 1 to n, or a to b; nothing over 1000000 or when a is over b |
 | `suggest`, `played`, `ptrcopy` | | 0x0833, 0x0693, 0x06E8 |
 | `eval` | `FUN_14063f210` | runs the line as Lua, an error to the Debug channel (3) |
 | `str <text>`, `strq <quest> <text>` | `FUN_14063e8a0`, `FUN_14063ebd0` | the text formatted, to the Debug channel |
-| `Follow` | `0x14063b980` | `DAT_140c89da0` vtable `+0x40` with 0 `[unproven]` |
-| `autoexec <file>` | `FUN_14063ba20` | runs a file's lines as commands, one each 16 ms |
+| `Follow` | `0x14063b980` | `DAT_140c89da0` vtable `+0x40` with 0 `[unproven]`. Not built. |
+| `autoexec ["<file>"]` | `FUN_14063ba20` | runs a file's lines as commands (§8.1). Not built. |
+
+### 8.1 `/autoexec` `[code]`
+
+The file is what stands between the line's first and last `"`, as it is, wherever that is; without them `autoexec.scs` in the
+process's current directory, else in the directory above (`FUN_14063d850`). One that cannot be read is the one line "File
+not found". Its lines (`FUN_14063d680`) go to `FUN_14011b780` one by one, 16 ms apart (`FUN_14063d450`); `/wait [<ms>]`, 1000
+without a number, is the time to the next instead (`FUN_14063d320`).
+
+Openstar does not build it: the client reads any file the line names, and otherwise beside the game, not in the user's
+folder.
 
 ## 9. Open
 
-- **PROVISIONAL**: how `FUN_14040b320` compares a word with a row's localized commands for `chjoin`; the test of `unit + 0xd50`
-  in `loc`; which unit is found of several with one name; which way `gmoney`'s sign goes.
-- `Follow`'s callee and the special lines of an `autoexec` file (`FUN_14063d320`) were not read.
+- **PROVISIONAL**: the test of `unit + 0xd50` in `loc`; which unit is found of several with one name; which way `gmoney`'s sign
+  goes.
+- `Follow`'s callee: the object at `DAT_140c89da0` is made at run time.

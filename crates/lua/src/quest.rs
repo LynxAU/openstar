@@ -104,8 +104,16 @@ impl Units {
         Some(Arg { keys: vec!["player".into()], sex: p.sex as usize, faction: p.initial_faction, props, ..Arg::text(&p.name) })
     }
 
+    /// The player or another unit as the argument `key`, a blank one for a unit that is not there.
+    pub(crate) fn unit_text_arg(&self, unit: u32, key: &str) -> Arg {
+        let arg = if self.player() == Some(unit) { self.player_arg() } else { self.other_unit_arg(unit) };
+        let mut arg = arg.unwrap_or_default();
+        arg.keys.push(key.into());
+        arg
+    }
+
     /// `FUN_1404db7e0` for a unit that is not the player. PROVISIONAL: with its name, level, sex and faction only.
-    pub(crate) fn other_unit_arg(&self, unit: u32) -> Option<Arg> {
+    fn other_unit_arg(&self, unit: u32) -> Option<Arg> {
         let u = self.get(unit)?;
         let mut props = self.faction_props(u.initial_faction);
         props.push(("level".into(), (if u.scaled_level != 0 { u.scaled_level } else { u.level }).to_string()));

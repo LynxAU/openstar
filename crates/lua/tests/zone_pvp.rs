@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use openstar_lua::ingame::install_ingame_globals;
 use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::quest_log::{QuestData, QuestObjectiveRow, QuestRow};
 use openstar_lua::zone::{ZoneRow, PVP_FLAGGED, PVP_FORCED};
 use openstar_lua::{GameInfo, GameLib, LuaRuntime, UnitState, Units};
-use openstar_wire::{AnyMessage, PvpFlagCooldownClear, PvpFlagCooldownSet, UnitPvpFlagsUpdate};
+use openstar_wire::{AnyMessage, PvpFlagCooldownClear, PvpFlagCooldownSet, QuestInit, QuestInitActive, UnitPvpFlagsUpdate};
 
 const PLAYER: u32 = 7;
 
@@ -19,7 +20,11 @@ fn row(parent: u32, pvp_rules: u32) -> ZoneRow {
 fn runtime() -> (LuaRuntime, Rc<Units>) {
     // 1 a sanctuary (3) with child 2; 3 with no rules and no parent; 4 an Exile stronghold (1) inside 3.
     let zones = HashMap::from([(1, row(0, 3)), (2, row(1, 0)), (3, row(0, 0)), (4, row(3, 1))]);
-    let units = Rc::new(Units::new(Formulas::from_rows([])).with_world_zones(zones));
+    // Quest 1 is a PvP one.
+    let row_of = |kind| QuestRow { kind, objectives: [9, 0, 0, 0, 0, 0], ..Default::default() };
+    let objectives = [(9, QuestObjectiveRow { kind: 2, count: 1, ..Default::default() })].into();
+    let quests = QuestData { quests: [(1, row_of(3)), (2, row_of(0))].into(), objectives, ..Default::default() };
+    let units = Rc::new(Units::new(Formulas::from_rows([])).with_world_zones(zones).with_quest_data(quests));
     units.insert(PLAYER, UnitState::default());
     units.set_player(Some(PLAYER));
     let mut rt = LuaRuntime::new().unwrap();
@@ -144,6 +149,16 @@ fn toggling_the_pvp_flag() {
     units.set_clock(1000);
     units.apply(&AnyMessage::PvpFlagCooldownSet(PvpFlagCooldownSet { cooldown_ms: 60_000 }));
     assert_eq!(toggle(&rt), send(true));
+    // In combat, or with a PvP quest that is not Achieved: nothing.
+    units.update(PLAYER, |u| u.in_combat = true);
+    assert!(toggle(&rt).is_empty());
+    units.update(PLAYER, |u| u.in_combat = false);
+    for (quest_id, flags, asks) in [(1, 0, false), (1, 1 << 2, true), (2, 0, true)] {
+        // Accepted; with the objective's bit it is Achieved.
+        let active = vec![QuestInitActive { quest_id, state: 1, flags, ..Default::default() }];
+        units.apply(&AnyMessage::QuestInit(QuestInit { active, ..Default::default() }));
+        assert_eq!(!toggle(&rt).is_empty(), asks, "quest {quest_id} with flags {flags}");
+    }
     // Forced, or no player: nothing.
     flags(&units, PVP_FLAGGED | PVP_FORCED);
     assert!(toggle(&rt).is_empty());

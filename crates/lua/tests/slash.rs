@@ -75,6 +75,15 @@ fn text(id: u32) -> String {
         (0x65, "say"),
         (0x1b9b0, "/grank [$1n]"),
         (0x60ac6, "buys '$1n'"),
+        (900, "You dance."),
+        (901, "$(self.name) dances."),
+        (902, "You dance for $(target.name)."),
+        (903, "$(self.name) dances for you."),
+        (904, "$(self.name) dances for $(target.name)."),
+        (905, "You dance for yourself."),
+        (906, "$(self.name) dances for $r(self)."),
+        (907, "You dance for nobody."),
+        (908, "$(self.name) dances for nobody."),
         (0x97079, "%s rolls %d (%d-%d) "),
         (0xbd2b, "The time is $1+:$2+:$3+"),
         (0x69a0e, "Current stance is %d."),
@@ -112,10 +121,14 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
                 channel(30, 4, "wpo"),
                 channel(47, 4, "com"),
                 channel(9, 0x80, "trade"),
+                channel(27, 0x8, "emotes"),
             ])
             .with_say_command("say".into())
             .with_emotes(vec!["dance".into(), "afk".into()])
-            .with_emote_rows(vec![EmoteRow { id: 34, takes_target: true }, EmoteRow { id: 35, takes_target: false }])
+            .with_emote_rows(vec![
+                EmoteRow { id: 34, stands: true, alone: (900, 901), at: (902, 903, 904), at_self: (905, 906), not_found: (907, 908) },
+                EmoteRow { id: 35, alone: (900, 901), ..Default::default() },
+            ])
             .with_guild_tables(tables)
             .with_chat_text_opt(Some(Arc::new(|id| Some(text(id))))),
     );
@@ -196,7 +209,7 @@ fn every_command_of_the_client_is_there() {
     let names = rt.eval("t", "return table.concat(ChatSystemLib.GetCommands(), ' ')").unwrap()[0].to_string().unwrap();
     let names: Vec<&str> = names.split(' ').collect();
     let mut want: Vec<&str> = NAMES.iter().map(|(_, name)| *name).collect();
-    want.extend(["c", "cc", "cfconfig", "eval", "str", "strq", "command", "system", "debug", "say", "dance"]);
+    want.extend(["c", "cc", "cfconfig", "eval", "str", "strq", "command", "system", "debug", "emotes", "say", "dance"]);
     // Capital letters first.
     want.sort();
     assert_eq!(names, want);
@@ -379,7 +392,8 @@ fn channel_commands() {
         ("/chjoin pals", join(18, "pals", "")),
         ("/chjoin pals secret", join(18, "pals", "secret")),
         // A type the player is not on; and the command of a channel that is there.
-        ("/chjoin Trade", join(9, "Trade", "")),
+        ("/chjoin trade", join(9, "trade", "")),
+        ("/chjoin Trade", join(18, "Trade", "")),
         ("/chjoin say", join(18, "say", "")),
         ("/chleave say", R::ChatChannelLeave(ChatChannelLeave { channel: id() })),
         ("/chlist say", R::ChatChannelRequestMembers(ChatChannelRequestMembers { channel: id() })),
@@ -610,6 +624,14 @@ fn assist_says_why_not() {
     units.update(BOB, |u| u.target = PLAYER);
     let (sent, _) = run(&rt, &units, "/assist \"Bob Smith\"");
     assert_eq!(sent, [R::Target(TargetUnitChanged { target_unit_id: PLAYER })]);
+    // The key goes by the target.
+    let key = |of| {
+        target(&rt, &units, of);
+        units.assist();
+        run(&rt, &units, "/unfriend Bob").1
+    };
+    assert_eq!([key(0), key(MOB), key(BOB)], ["2 T58db7", "2 T58db7", ""]);
+    assert_eq!(units.player_target(), PLAYER);
 }
 
 #[test]
@@ -666,21 +688,36 @@ fn the_rest() {
 #[test]
 fn emotes() {
     let (rt, units) = runtime();
-    let sent = |line: &str, now| {
+    let emote = |line: &str, now| {
         units.set_clock(now);
-        match run(&rt, &units, line).0.as_slice() {
-            [R::Emote(m)] => Some((m.emote_id, m.target_unit_id, m.has_target)),
-            [] => None,
+        let (sent, log) = run(&rt, &units, line);
+        match sent.as_slice() {
+            [R::Emote(m)] => (Some((m.emote_id, m.target_unit_id, m.has_target)), log),
+            [] => (None, log),
             other => panic!("{line}: {other:?}"),
         }
     };
-    assert_eq!(sent("/dance", 0), Some((34, 0, false)));
+    let says = |s: &str| format!("27 {s}");
+    assert_eq!(emote("/dance", 0), (Some((34, 0, false)), says("You dance.")));
     // Once in 250 ms.
-    assert_eq!(sent("/dance", 249), None);
-    assert_eq!(sent("/dance Bob Smith", 250), Some((34, BOB, true)));
-    assert_eq!(sent("/dance Zed", 500), Some((34, 0, true)));
-    target(&rt, &units, MOB);
-    assert_eq!(sent("/dance", 750), Some((34, MOB, true)));
+    assert_eq!(emote("/dance", 249), (None, String::new()));
+    assert_eq!(emote("/dance Bob Smith", 250), (Some((34, BOB, true)), says("You dance for Bob Smith.")));
+    assert_eq!(emote("/dance Zed", 500), (Some((34, 0, true)), says("You dance for nobody.")));
+    target(&rt, &units, PLAYER);
+    assert_eq!(emote("/dance", 750), (Some((34, PLAYER, true)), says("You dance for yourself.")));
     units.update(PLAYER, |u| u.in_combat = true);
-    assert_eq!(sent("/dance", 1000), None);
+    assert_eq!(emote("/dance", 1000), (None, String::new()));
+
+    let seen = |unit_id, target_unit_id, has_target, silent| {
+        units.apply(&AnyMessage::UnitEmote(UnitEmote { emote_id: 34, seed: 1, unit_id, target_unit_id, has_target, silent }));
+        run(&rt, &units, "/unfriend Bob").1
+    };
+    assert_eq!(seen(BOB, 0, false, false), says("Bob Smith dances."));
+    assert_eq!(seen(BOB, PLAYER, true, false), says("Bob Smith dances for you."));
+    assert_eq!(seen(BOB, MOB, true, false), says("Bob Smith dances for Skeech."));
+    assert_eq!(seen(MOB, 77, true, false), says("Skeech dances for nobody."));
+    assert_eq!(seen(BOB, 0, false, true), "");
+    // One that changes how a unit stands does nothing to a rider.
+    units.update(BOB, |u| u.riding = (99, 0, 0));
+    assert_eq!(seen(BOB, 0, false, false), "");
 }

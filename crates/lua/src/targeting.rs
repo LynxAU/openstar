@@ -557,13 +557,20 @@ impl Units {
             }
             None => self.player_target(),
         };
-        let Some((kind, target)) = self.get(unit).map(|u| (u.kind, u.target)) else {
-            return self.system_text(TEXT_INVALID_TARGET, &[]);
-        };
+        if self.get(unit).is_none() {
+            self.system_text(TEXT_INVALID_TARGET, &[]);
+        } else {
+            self.assist_friend(player, unit);
+        }
+    }
+
+    /// Targets what `unit` has as its target (`FUN_14055b8b0`), when it is a friend, and says why not.
+    fn assist_friend(&self, player: u32, unit: u32) {
         if self.disposition(player, unit) != FRIENDLY {
-            self.system_text(TEXT_ASSIST_ALLIES, &[]);
-        } else if !matches!(kind, KIND_PLAYER | KIND_24) {
-            // FUN_14055b8b0 from here on.
+            return self.system_text(TEXT_ASSIST_ALLIES, &[]);
+        }
+        let Some((kind, target)) = self.get(unit).map(|u| (u.kind, u.target)) else { return };
+        if !matches!(kind, KIND_PLAYER | KIND_24) {
             self.system_text(TEXT_ASSIST_PLAYERS, &[]);
         } else if self.get(target).is_none() {
             self.system_text(TEXT_ASSIST_NO_TARGET, &[]);
@@ -572,20 +579,12 @@ impl Units {
         }
     }
 
-    /// Assist (`FUN_1404d8a00`, `FUN_14055b8b0`): the target of a friendly player target. Returns `false` when the
-    /// target is not friendly or not a player, where the client shows an error text.
-    pub fn assist(&self) -> bool {
-        let Some(player) = self.player() else { return false };
-        let target = self.player_target();
-        if target == 0 || self.disposition(player, target) != FRIENDLY {
-            return false;
+    /// The Assist key (`FUN_1404d8a00`): what the player's target has as its target. It says what `/Assist` does, but "You can
+    /// only assist allies." also without a target.
+    pub fn assist(&self) {
+        if let Some(player) = self.player() {
+            self.assist_friend(player, self.player_target());
         }
-        let Some(t) = self.get(target).map(|u| (u.kind, u.target)) else { return false };
-        if !matches!(t.0, KIND_PLAYER | KIND_24) {
-            return false;
-        }
-        self.target_unit(t.1);
-        true
     }
 
     /// What `FUN_14055a5f0` checks of a unit from the store before it may be a tab or nearest target: not the

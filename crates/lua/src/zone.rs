@@ -218,12 +218,11 @@ pub(crate) fn current_zone_name(lua: &Lua) -> String {
 impl Units {
     /// `FUN_1403b5ef0`: with a player out of combat and not forced into PvP, 0x0173 asks to unflag (false) when the player
     /// is flagged and no unflag countdown runs, and to flag (or cancel the countdown) otherwise.
-    /// **PROVISIONAL:** one more gate is not modelled and taken as passing: `FUN_1405fd420` (a count over
-    /// `DAT_140c65b80`'s entries) being 0.
+    /// An active PvP quest (type 3) that is not Achieved keeps it from being asked (`FUN_1405fd420`).
     pub(crate) fn toggle_pvp_flags(&self) {
         let Some(player) = self.player().and_then(|id| self.get(id)).map(|p| (p.pvp_flags, p.in_combat)) else { return };
         let (flags, in_combat) = player;
-        if in_combat || flags & PVP_FORCED != 0 {
+        if in_combat || flags & PVP_FORCED != 0 || self.on_pvp_quest() {
             return;
         }
         let unflag = flags & PVP_FLAGGED != 0 && self.pvp_cooldown_remaining_ms() == 0;

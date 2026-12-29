@@ -184,14 +184,7 @@ fn eval(lua: &Lua, u: &Rc<Units>, rest: &str) {
 /// `FUN_14063e8a0`: a text with the player as `self` and the target as `target`, on the Debug channel.
 fn format_text(lua: &Lua, u: &Rc<Units>, rest: &str) {
     if !rest.is_empty() {
-        let keyed = |arg: Option<Arg>, key: &str| {
-            let mut arg = arg.unwrap_or_default();
-            arg.keys.push(key.into());
-            arg
-        };
-        let target = u.player_target();
-        let target = if Some(target) == u.player() { u.player_arg() } else { u.other_unit_arg(target) };
-        let args = [keyed(u.player_arg(), "self"), keyed(target, "target")];
+        let args = [u.unit_text_arg(u.player().unwrap_or(0), "self"), u.unit_text_arg(u.player_target(), "target")];
         tell(u, DEBUG, &crate::spell_tokens::format(lua, rest, &args));
     }
 }

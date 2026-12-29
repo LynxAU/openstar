@@ -54,7 +54,7 @@
 //! An emote's command (`FUN_140405e90`) sends 0x037E Emote with the row and a random seed, out of combat and once in
 //! 250 ms. Rows with all three `localizedTextIdArg...` texts are made at the target, or at the unit named after the command
 //! ("at someone" also when there is no such unit). The client plays the emote on the player's figure at once
-//! (`FUN_1404739b0`), which the host does here; the emote's line in the chat is not built.
+//! (`FUN_1404739b0`), which the host does here, and posts the emote's line ([`Units::emote_line`]).
 //!
 //! - `SplitInput(strText)` (`FUN_140730dc0`) returns `{strCommand, strMessage, channelCommand, bValidCommand}`. For
 //!   a line starting with `/` it splits the rest at the first run of whitespace (`FUN_14018fbd0`, delimiters
@@ -88,9 +88,10 @@
 //! `JoinChannel(strName[, strPassword[, nOptions]])` (`FUN_140730c30`) sends 0x01BA for a custom channel (type 18,
 //! `spec/protocol/0x01BA-ChatChannelJoinRequest.md`).
 //!
-//! **PROVISIONAL / not built**: `/Follow` and `/autoexec` ([`crate::slash`]); an emote's line in the chat; the accentless
-//! spelling of an emote's command (`FUN_1400a7b60`), which only other languages have; how a word is matched with a joinable
-//! channel's localized commands for `/chjoin` (`FUN_14040b320`), taken as equal without case; whether the manager's
+//! `FUN_1404050c0` also registers an emote's command in lower case (`FUN_1400a7b60`) when that is another name to the map
+//! (`FUN_14018e2c0`). For letters of ASCII it never is, so the English client has none, and it is not built.
+//!
+//! **PROVISIONAL / not built**: `/Follow` and `/autoexec` ([`crate::slash`]); whether the manager's
 //! command hash compares names case-insensitively, as the command map does (taken so), and whether a later channel's command or abbreviation
 //! replaces an earlier one there (taken so); the random value of an alien range (`FUN_1401ae6xx`), here a fixed
 //! xorshift sequence; the link fields of a message's segments (`FUN_140409330`) and the garbling of alien text; the
@@ -222,13 +223,29 @@ pub struct Pending {
     pub formats: Vec<crate::chat_text::Format>,
 }
 
-/// An `Emotes.tbl` row for its command.
+/// An `Emotes.tbl` row for its command and its line in the chat, each text for who made the emote, who it is made at and
+/// everyone else.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EmoteRow {
     /// `ID`.
     pub id: u32,
-    /// `localizedTextIdArgToAll`, `localizedTextIdArgToArg` and `localizedTextIdArgToSelf` are all set.
-    pub takes_target: bool,
+    /// `ChangesStandState`.
+    pub stands: bool,
+    /// `localizedTextIdNoArgToSelf` and `...ToAll`.
+    pub alone: (u32, u32),
+    /// `localizedTextIdArgToSelf`, `...ToArg` and `...ToAll`.
+    pub at: (u32, u32, u32),
+    /// `localizedTextIdSelfToSelf` and `...ToAll`.
+    pub at_self: (u32, u32),
+    /// `localizedTextIdNotFoundToSelf` and `...ToAll`.
+    pub not_found: (u32, u32),
+}
+
+impl EmoteRow {
+    /// Whether its command looks for a target.
+    fn takes_target(&self) -> bool {
+        self.at.0 != 0 && self.at.1 != 0 && self.at.2 != 0
+    }
 }
 
 /// Between two emotes.
@@ -244,7 +261,7 @@ pub struct ChatChannels {
     /// Each `Emotes.tbl` row's `universalCommand00/01`, in row order.
     emote_universal: Vec<[String; 2]>,
     /// The same rows as their commands use them.
-    emote_rows: Vec<EmoteRow>,
+    pub(crate) emote_rows: Vec<EmoteRow>,
     /// When the next emote may go (`DAT_140c8a7b4`).
     next_emote: Option<u32>,
     /// Text 0x65, the command a line without `/` runs (`FUN_14011b780`).
@@ -785,14 +802,13 @@ impl Units {
         }
     }
 
-    /// `FUN_140404390` for a word that is no channel's command: the `ChatChannel.tbl` type with it, a custom channel for
-    /// none.
+    /// `FUN_140404390` for a word that is no channel's command: the `ChatChannel.tbl` type with it, letter for letter
+    /// (`FUN_14040b320`), a custom channel for none.
     pub(crate) fn channel_type_of(&self, word: &str) -> u32 {
         let cc = self.chat.borrow();
-        let folded = fold(word);
         let is_command = |r: &&ChatChannelRow| {
             let localized = [&r.command, &r.abbreviation].into_iter().chain(&r.alternates);
-            r.universal.iter().any(|t| t == word) || localized.into_iter().any(|t| !t.is_empty() && fold(t) == folded)
+            localized.chain(&r.universal).any(|t| t == word)
         };
         cc.rows.iter().find(is_command).map_or(CUSTOM, |r| r.id)
     }
@@ -808,7 +824,7 @@ impl Units {
         let calm = self.player().and_then(|p| self.get(p).map(|p| !p.in_combat));
         let (Some(emote), Some(true)) = (emote, calm) else { return };
         let (mut target_unit_id, mut has_target) = (0, false);
-        if emote.takes_target {
+        if emote.takes_target() {
             target_unit_id = self.player_target();
             has_target = target_unit_id != 0;
             let name = whisper_target(rest).0;
@@ -816,6 +832,9 @@ impl Units {
                 has_target = true;
                 target_unit_id = self.unit_named(&name).unwrap_or(target_unit_id);
             }
+        }
+        if let Some(player) = self.player() {
+            self.emote_line(player, emote.id, target_unit_id, has_target);
         }
         let seed = self.next_seed() & 0xffff;
         self.push_request(ClientRequest::Emote(openstar_wire::Emote {

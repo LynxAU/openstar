@@ -1294,8 +1294,8 @@ impl Entities {
     /// 0x037F (`FUN_1404739b0`): the unit stands as the emote has it, or plays it once.
     ///
     /// **PROVISIONAL**, not done: a stand the player is put in, of whose emotes only the ones played once show; that a
-    /// drawn weapon is sheathed (`SheathWeapons`), the unit turned (`TurnToFace`) and the line in the chat, which the server
-    /// keeps quiet for its creatures' (`silent`).
+    /// drawn weapon is sheathed (`SheathWeapons`) and the unit turned (`TurnToFace`). The line in the chat is
+    /// `openstar_lua`'s (`chat_inbound`).
     fn emote(&mut self, m: &UnitEmote) {
         let Some(tables) = &self.tables else { return self.early_emotes.push(m.clone()) };
         let e = if Some(m.unit_id) == self.player { Some(&self.player_look) } else { self.units.get(&m.unit_id) };

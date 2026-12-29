@@ -2420,12 +2420,35 @@ fn emote_commands(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> Vec<String> 
     (0..t.row_count).map(|r| text(t.u32(r, command))).collect()
 }
 
-/// `Emotes.tbl` in row order, for what a row's command sends (`FUN_140405e90`).
+/// `Emotes.tbl` in row order, for what a row's command sends and its line in the chat (`FUN_140405e90`, `FUN_1404739b0`).
 fn emote_rows(fs: &FileSystem) -> Vec<openstar_lua::chat::EmoteRow> {
     let Some(t) = table(fs, EMOTES) else { return Vec::new() };
-    let names = ["ID", "localizedTextIdArgToAll", "localizedTextIdArgToArg", "localizedTextIdArgToSelf"];
-    let Some([id, texts @ ..]) = columns(&t, EMOTES, names) else { return Vec::new() };
-    let row = |r| openstar_lua::chat::EmoteRow { id: t.u32(r, id), takes_target: texts.iter().all(|&c| t.u32(r, c) != 0) };
+    let names = [
+        "ID",
+        "ChangesStandState",
+        "localizedTextIdNoArgToSelf",
+        "localizedTextIdNoArgToAll",
+        "localizedTextIdArgToSelf",
+        "localizedTextIdArgToArg",
+        "localizedTextIdArgToAll",
+        "localizedTextIdSelfToSelf",
+        "localizedTextIdSelfToAll",
+        "localizedTextIdNotFoundToSelf",
+        "localizedTextIdNotFoundToAll",
+    ];
+    let Some(columns) = columns(&t, EMOTES, names) else { return Vec::new() };
+    let row = |r| {
+        let [id, stands, none_self, none_all, arg_self, arg_arg, arg_all, self_self, self_all, lost_self, lost_all] =
+            columns.map(|c| t.u32(r, c));
+        openstar_lua::chat::EmoteRow {
+            id,
+            stands: stands != 0,
+            alone: (none_self, none_all),
+            at: (arg_self, arg_arg, arg_all),
+            at_self: (self_self, self_all),
+            not_found: (lost_self, lost_all),
+        }
+    };
     (0..t.row_count).map(row).collect()
 }
 

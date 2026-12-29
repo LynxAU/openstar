@@ -10,10 +10,10 @@
 //! ([`crate::who::words`]), and answer with a line on the System channel. Where a `GroupLib`, `FriendshipLib`, ... native
 //! does the same, both go through one function.
 //!
-//! **Not built**: `/Follow` (a call on the player's controller, `DAT_140c89da0` vtable `+0x40`) and `/autoexec` (it runs a
-//! file's lines as commands, one each 16 ms; this crate reads no files). They are in the map, as the client has them, and only
-//! log. `/friendAccountNote`, `/friendAccountDisplayName` and `/comregister` do nothing in the client either
-//! (`FUN_140001b70`).
+//! **Not built**: `/Follow` (a call on the player's controller, `DAT_140c89da0` vtable `+0x40`) and `/autoexec` (it runs the
+//! lines of any file the player names, or of one beside the game, as commands: `spec/rules/slash-commands.md` §8.1). They are
+//! in the map, as the client has them, and only log. `/friendAccountNote`, `/friendAccountDisplayName` and `/comregister` do
+//! nothing in the client either (`FUN_140001b70`).
 
 use std::rc::Rc;
 
