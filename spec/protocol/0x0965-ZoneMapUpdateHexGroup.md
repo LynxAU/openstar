@@ -33,7 +33,7 @@ Types: `bits` = unsigned value of that many bits, LSB first in the stream; `bool
 - `GetId` (`FUN_14069fa60`), `IsVisible` (`FUN_14069fac0`);
 - `GetHexes(nMapZoneId)` (`FUN_14069fb20`): the group's hexes as a list of `Vector2`. `FUN_140448a80` looks the map zone up, then the group among the zone's own, and puts its hexes in an ordered set; a group of another zone has none;
 - `GetTooltip` (`FUN_14069fe20`): the `LocalizedText`;
-- `GetColor` (`FUN_14069feb0`): a `CColor` of `(0.6, 0, 0)`, `(0, 0, 0.6)`, `(0.467, 0.467, 0.467)` or `(0, 0.6, 0.6)` for 0 to 3, else `DAT_140c77810`.
+- `GetColor` (`FUN_14069feb0`): a `CColor` of `(0.6, 0, 0)`, `(0, 0, 0.6)`, `(0.467, 0.467, 0.467)` or `(0, 0.6, 0.6)` for 0 to 3, else red, `(1, 0, 0)` (`DAT_140c77810`, [matrix-window.md](../rules/matrix-window.md) §6).
 
 ## Confidence and open questions
 

@@ -178,6 +178,8 @@ pub struct PublicEventTables {
     pub events: std::collections::HashMap<u32, bool>,
     /// `PublicEvent.tbl` `worldLocation2Id` (`row + 0x14`) by id, for the rows that have one.
     pub locations: std::collections::HashMap<u32, u32>,
+    /// `PublicEvent.tbl` `worldId` and `worldZoneId` (`row + 0x04`, `+0x08`) by id.
+    pub places: std::collections::HashMap<u32, (u32, u32)>,
     /// `PublicEvent.tbl` `publicEventTypeEnum` (`row + 0x18`) by id.
     pub types: std::collections::HashMap<u32, u32>,
     /// `PublicEvent.tbl` `liveEventIdLifetime` (`row + 0x24`) by id, for the rows whose id is a `LiveEvent.tbl` row.

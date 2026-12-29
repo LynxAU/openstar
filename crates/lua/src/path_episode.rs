@@ -1496,7 +1496,7 @@ pub(crate) fn place_vector(lua: &Lua, u: &Units, location: u32) -> mlua::Result<
 }
 
 /// `{ x, y }`: PROVISIONAL, as the client's `Vector2` (`FUN_1400fa180`) is userdata and no `Vector2` library is built.
-fn vector2(lua: &Lua, (x, y): (i32, i32)) -> mlua::Result<mlua::Table> {
+pub(crate) fn vector2(lua: &Lua, (x, y): (i32, i32)) -> mlua::Result<mlua::Table> {
     let v = lua.create_table()?;
     v.set("x", x as f32)?;
     v.set("y", y as f32)?;

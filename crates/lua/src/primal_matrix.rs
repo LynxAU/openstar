@@ -270,6 +270,10 @@ pub(crate) fn add_graph_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
     fn int(args: &[Value], i: usize) -> i64 {
         number(args, i) as i64
     }
+    /// A hex's two coordinates, rounded down (`FUN_1400f26a0`).
+    fn hex_arg(args: &[Value]) -> (i32, i32) {
+        (number(args, 0).floor() as i32, number(args, 1).floor() as i32)
+    }
     /// From the window's top left, as the mouse events count, to the client area's.
     fn client(lua: &Lua, id: WindowId) -> mlua::Result<(openstar_ui::Rect, (f32, f32))> {
         let at = laid_out(lua, id, |_, w| (w.client, (w.client.left - w.rect.left, w.client.top - w.rect.top)))?;
@@ -319,15 +323,45 @@ pub(crate) fn add_graph_methods<M: UserDataMethods<Wnd>>(m: &mut M) {
         })
         .map(drop)
     });
+    // FUN_1406ead80 / FUN_1406eaf60: `(unused, strSprite)`: the client reads the sprite from the second argument and does
+    // not look at the first. FUN_1406eae90 / FUN_1406eb070: its name, nil for one that is not loaded.
+    type Picture = fn(&mut MatrixData) -> &mut String;
+    let pictures: [(&str, &str, Picture); 2] = [
+        ("SetNodeConnectorSprite", "GetNodeConnectorSprite", |m| &mut m.connector_sprite),
+        ("SetNodePathSprite", "GetNodePathSprite", |m| &mut m.path_sprite),
+    ];
+    for (setter, getter, picture) in pictures {
+        m.add_method(setter, move |lua, this, args: Variadic<Value>| {
+            let name = crate::zone_map_marks::string_arg(args.get(1));
+            graph(lua, this.0, |m| *picture(m) = name).map(drop)
+        });
+        m.add_method(getter, move |lua, this, _args: Variadic<Value>| {
+            let name = graph(lua, this.0, |m| picture(m).clone())?;
+            let ui = crate::window::ui(lua)?;
+            let res = ui.res.borrow();
+            Ok(name.filter(|n| res.sprites.get(n).is_some()))
+        });
+    }
     // FUN_1406ea2b0: the hex under a point of the window, `{ nX, nY }`.
     m.add_method("GetMousePointToHexCoord", |lua, this, args: Variadic<Value>| {
         let (rect, inset) = client(lua, this.0)?;
         let at = (number(&args, 0) as f32 - inset.0, number(&args, 1) as f32 - inset.1);
         pair(lua, graph(lua, this.0, |m| m.hex_at_point(rect, at))?.unwrap_or_default(), ["nX", "nY"])
     });
+    // FUN_1406e9f80: the same without the origin: `FUN_1406df8a0` takes the point's opposite, which only the mouse's
+    // native gives it, so this is the hex across graph space's origin from the point.
+    m.add_method("GetPointToHexCoord", |lua, this, args: Variadic<Value>| {
+        let (x, y) = (number(&args, 0) as f32, number(&args, 1) as f32);
+        let hex = graph(lua, this.0, |m| openstar_ui::matrix::hex_at((-x / m.zoom, -y / m.zoom)))?.unwrap_or_default();
+        pair(lua, hex, ["nX", "nY"])
+    });
+    // FUN_1406e9c80: a hex's centre in graph space, without zoom or pan.
+    m.add_method("GetHexCoordToPoint", |lua, _this, args: Variadic<Value>| {
+        pair(lua, openstar_ui::matrix::hex_centre(hex_arg(&args)), ["nX", "nY"])
+    });
     // FUN_1406e99b0: the table of the node at a hex (FUN_1406e9330), nil without one.
     m.add_method("GetNodeAtHexCoord", |lua, this, args: Variadic<Value>| {
-        let hex = (int(&args, 0) as i32, int(&args, 1) as i32);
+        let hex = hex_arg(&args);
         let node = graph(lua, this.0, |m| m.node_at(hex).map(|i| m.nodes[i].clone()))?.flatten();
         node_value(lua, node)
     });

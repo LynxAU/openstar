@@ -58,8 +58,6 @@
 //!
 //! A zone's table carries `rtZoneRewardTrack`, a `RewardTrack` object (`FUN_1406b9790`), when the zone or a parent of
 //! it names a `rewardTrackId` (`FUN_140449570`).
-//!
-//! **PROVISIONAL / not modelled:** the order of a world's zones in the shared index (taken as `ID` order).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -212,6 +210,9 @@ pub struct MapZones {
     pub completion: Vec<ZoneCompletionRow>,
     /// `MapContinent.tbl`, for the zone map's Continent mode.
     pub continent_rows: Vec<MapContinentRow>,
+    /// The zones of each world as `MapZoneWorldJoin.tbl` has them, the order the search goes by; a world that is not here
+    /// has them by `ID`.
+    pub world_order: HashMap<u32, Vec<u32>>,
 }
 
 /// A `ZoneCompletion.tbl` row as `FUN_1404ce7d0` copies it (a 0x2c-byte entry).
@@ -231,7 +232,7 @@ impl MapZones {
     pub fn new(mut zones: Vec<MapZoneRow>, continents: HashMap<u32, u32>, world_types: HashMap<u32, u32>) -> MapZones {
         zones.sort_by_key(|z| z.id);
         let zones = zones.into_iter().map(Arc::new).collect();
-        MapZones { zones, continents, world_types, completion: Vec::new(), continent_rows: Vec::new() }
+        MapZones { zones, continents, world_types, completion: Vec::new(), continent_rows: Vec::new(), world_order: HashMap::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -283,6 +284,14 @@ impl MapZones {
         last
     }
 
+    /// The zones joined to `world`, in the order of the shared index (`FUN_140446530`), which is the join table's.
+    fn zones_in(&self, world: u32) -> Vec<&MapZoneRow> {
+        match self.world_order.get(&world) {
+            Some(ids) => ids.iter().filter_map(|&id| self.get(id).map(|z| &**z)).collect(),
+            None => self.rows().filter(|z| z.worlds.contains(&world)).collect(),
+        }
+    }
+
     fn rows(&self) -> impl Iterator<Item = &MapZoneRow> {
         self.zones.iter().map(|z| &**z)
     }
@@ -320,7 +329,7 @@ impl MapZones {
         let mut best: Option<&MapZoneRow> = None;
         let mut best_distance = u32::MAX;
         let mut candidates: Vec<&MapZoneRow> = Vec::new();
-        for zone in self.rows().filter(|z| z.worlds.contains(&world)) {
+        for zone in self.zones_in(world) {
             let mut z = zone;
             if z.holds(hex) {
                 if z.parent == 0 {
@@ -378,6 +387,15 @@ impl MapZones {
     pub fn continent_zones(&self, continent: u32) -> impl Iterator<Item = &MapZoneRow> {
         let listed = self.continents.get(&continent).is_some_and(|f| f & 1 == 0 && f & 4 != 0);
         self.rows().filter(move |z| listed && z.continent == continent)
+    }
+
+    /// The continents `ZoneMapWindow:GetContinents` (`FUN_14052fa80`) lists, by id: those with `flags` bit 2, and one with
+    /// bit 0 as well only when it holds `world` (slot `0x40`).
+    pub(crate) fn listed_continents(&self, world: u32) -> Vec<u32> {
+        let listed = |c: &&MapContinentRow| c.flags & 4 != 0 && (c.flags & 1 == 0 || self.continent_holds(c.id, world));
+        let mut ids: Vec<u32> = self.continent_rows.iter().filter(listed).map(|c| c.id).collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// Whether `FUN_14052ed60` builds a table for the zone: its continent exists with `flags` bit 0 clear.
@@ -439,6 +457,12 @@ pub fn hex_corner(x: i32, y: i32) -> (f32, f32) {
         wz += CELL_H * 0.5;
     }
     (wx, wz)
+}
+
+/// The middle of a hex's box (`FUN_14044a2d0`'s two corners).
+pub(crate) fn hex_middle((x, y): (i32, i32)) -> (f32, f32) {
+    let (west, north) = hex_corner(x, y);
+    (west + CELL_W * 0.5, north + CELL_H * 0.5)
 }
 
 /// `fWest`, `fNorth`, `fEast`, `fSouth` of a zone's bounds (`FUN_14044a3b0`): the corners of the first hex and of the
@@ -698,6 +722,17 @@ pub(crate) fn continent_zone_tables(lua: &Lua, continent: u32) -> mlua::Result<T
         for (i, z) in zones.continent_zones(continent).enumerate() {
             out.raw_set(i + 1, zone_table(lua, zones, z)?)?;
         }
+    }
+    Ok(out)
+}
+
+/// `ZoneMapWindow:GetAllZoneInfo` (`FUN_14052f7b0`): the tables of every zone without a parent that has one (§4).
+pub(crate) fn all_zone_tables(lua: &Lua) -> mlua::Result<Table> {
+    let out = lua.create_table()?;
+    let Some(u) = units(lua) else { return Ok(out) };
+    let zones = u.map_zones();
+    for z in zones.rows().filter(|z| z.parent == 0 && zones.shown(z)) {
+        out.raw_push(zone_table(lua, zones, z)?)?;
     }
     Ok(out)
 }

@@ -123,6 +123,8 @@ const MAP_ZONE_POI: &str = "ClientData://DB/MapZonePOI.tbl";
 const MAP_ZONE_SPRITE: &str = "ClientData://DB/MapZoneSprite.tbl";
 const MAP_ZONE_HEX_GROUP: &str = "ClientData://DB/MapZoneHexGroup.tbl";
 const MAP_ZONE_HEX_GROUP_ENTRY: &str = "ClientData://DB/MapZoneHexGroupEntry.tbl";
+const MAP_ZONE_NEMESIS_REGION: &str = "ClientData://DB/MapZoneNemesisRegion.tbl";
+const MAP_ZONE_LEVEL_BAND: &str = "ClientData://DB/MapZoneLevelBand.tbl";
 const SPELL4_TAG: &str = "ClientData://DB/Spell4Tag.tbl";
 const STORY_PANEL: &str = "ClientData://DB/StoryPanel.tbl";
 const PREREQUISITE_TYPE: &str = "ClientData://DB/PrerequisiteType.tbl";
@@ -862,9 +864,12 @@ fn speech_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua:
     out
 }
 
-/// `TrackingSlot.tbl`, `MapZoneHexGroup.tbl` with its hexes and `GenericMapNode.tbl` (`openstar_lua::map_overlay`).
+/// `TrackingSlot.tbl`, `MapZoneHexGroup.tbl` with its hexes, the nemesis regions and level bands, and
+/// `GenericMapNode.tbl` (`openstar_lua::map_overlay`).
 fn map_overlay_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lua::map_overlay::MapOverlayTables {
-    use openstar_lua::map_overlay::{GenericMapNodeRow, HexGroupRow, MapOverlayTables, TrackingSlotRow};
+    use openstar_lua::map_overlay::{
+        GenericMapNodeRow, HexGroupRow, LevelBandRow, MapOverlayTables, NemesisRegionRow, TrackingSlotRow,
+    };
     let mut out = MapOverlayTables::default();
     if let Some(t) = table(fs, TRACKING_SLOT) {
         if let Some([id, label, icon]) = columns(&t, TRACKING_SLOT, ["ID", "localizedTextIdLabel", "iconPath"]) {
@@ -886,6 +891,23 @@ fn map_overlay_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar
                     g.hexes.push((t.u32(r, x) as i32, t.u32(r, y) as i32));
                 }
             }
+        }
+    }
+    if let Some(t) = table(fs, MAP_ZONE_NEMESIS_REGION) {
+        let cols = ["ID", "mapZoneHexGroupId", "localizedTextIdDescription", "faction2Id"];
+        if let Some([id, group, description, faction]) = columns(&t, MAP_ZONE_NEMESIS_REGION, cols) {
+            let row = |r| NemesisRegionRow {
+                id: t.u32(r, id),
+                hex_group: t.u32(r, group),
+                description: text(t.u32(r, description)),
+                faction: t.u32(r, faction),
+            };
+            out.nemesis_regions = (0..t.row_count).map(row).collect();
+        }
+    }
+    if let Some(t) = table(fs, MAP_ZONE_LEVEL_BAND) {
+        if let Some([id, group]) = columns(&t, MAP_ZONE_LEVEL_BAND, ["ID", "mapZoneHexGroupId"]) {
+            out.level_bands = (0..t.row_count).map(|r| LevelBandRow { id: t.u32(r, id), hex_group: t.u32(r, group) }).collect();
         }
     }
     if let Some(t) = table(fs, GENERIC_MAP_NODE) {
@@ -958,11 +980,13 @@ fn map_zone_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lu
             (row.id, row)
         })
         .collect();
+    let mut world_order: HashMap<u32, Vec<u32>> = HashMap::new();
     if let Some(j) = table(fs, MAP_ZONE_WORLD_JOIN) {
         if let Some([zone, world]) = columns(&j, MAP_ZONE_WORLD_JOIN, ["mapZoneId", "worldId"]) {
             for r in 0..j.row_count {
                 if let Some(z) = zones.get_mut(&j.u32(r, zone)) {
                     z.worlds.push(j.u32(r, world));
+                    world_order.entry(j.u32(r, world)).or_default().push(z.id);
                 }
             }
         }
@@ -1024,6 +1048,7 @@ fn map_zone_tables(fs: &FileSystem, text: &dyn Fn(u32) -> String) -> openstar_lu
         .unwrap_or_default();
     let mut map_zones = MapZones::new(zones.into_values().collect(), continents, world_types);
     map_zones.continent_rows = continent_rows;
+    map_zones.world_order = world_order;
     // `FUN_1404ce7d0`: the zone completion manager's entries.
     if let Some(c) = table(fs, ZONE_COMPLETION) {
         let cols = [
@@ -2583,6 +2608,9 @@ fn public_event_tables(fs: &FileSystem) -> openstar_lua::public_event::PublicEve
             .filter(|&r| t.u32(r, failure) != 0)
             .map(|r| (t.u32(r, id), t.u32(r, failure)))
             .collect();
+    }
+    if let Some([world, zone]) = columns(&t, PUBLIC_EVENT, ["worldId", "worldZoneId"]) {
+        out.places = (0..t.row_count).map(|r| (t.u32(r, id), (t.u32(r, world), t.u32(r, zone)))).collect();
     }
     if let Some([parent]) = columns(&t, PUBLIC_EVENT, ["publicEventIdParent"]) {
         out.parents =

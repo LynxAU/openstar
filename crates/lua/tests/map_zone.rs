@@ -68,6 +68,17 @@ fn units(hex_flags: u32) -> Units {
     Units::new(Formulas::from_rows([])).with_world_zones(world_zones).with_map_zones(zones)
 }
 
+/// Of two zones that hold the player alike, the first the world's joins name is theirs.
+#[test]
+fn a_worlds_zones_are_searched_in_the_order_of_its_joins() {
+    let both = || vec![zone(1, 0, 0, (100, 100), (120, 120)), zone(5, 0, 0, (100, 100), (120, 120))];
+    let mut zones = MapZones::new(both(), HashMap::from([(1, 0)]), HashMap::from([(WORLD, 0)]));
+    let find = |z: &MapZones| z.find(WORLD, 0, (110, 110), None, |a, b| a == b).map(|z| z.id);
+    assert_eq!(find(&zones), Some(1));
+    zones.world_order = HashMap::from([(WORLD, vec![5, 1])]);
+    assert_eq!(find(&zones), Some(5));
+}
+
 fn place(units: &Units, hex: (i32, i32), world_zone: u32) {
     let (x, z) = centre(hex.0, hex.1);
     units.set_player_position([x, 0.0, z]);

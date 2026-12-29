@@ -20,6 +20,7 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
             1,
             GenericMapNodeRow { map: 2, name: "Shop".into(), description: "Buy".into(), sprite: "House".into(), kind: 1, ..Default::default() },
         )]),
+        ..Default::default()
     };
     let units = Rc::new(Units::new(Formulas::from_rows([])).with_map_overlays(tables));
     let mut rt = LuaRuntime::new().unwrap();
@@ -67,6 +68,13 @@ fn a_hex_group_lists_its_hexes_in_its_zone() {
         ask(&rt, "G:GetId(), G:IsVisible(), G:GetTooltip(), #X, X[1].x, X[2].x, X[3].x, X[3].y, #G:GetHexes(1), G:GetColor().g > 0.5"),
         "MultiValue([Integer(5), Boolean(true), String(\"\"), Integer(3), Integer(8), Integer(7), Integer(9), Integer(4), \
          Integer(0), Boolean(true)])"
+    );
+    // A colour past the four there are is red.
+    units.apply(&AnyMessage::ZoneMapUpdateHexGroup(ZoneMapUpdateHexGroup { color: 9, ..m.clone() }));
+    rt.fire_unit_events();
+    assert_eq!(
+        ask(&rt, "Got.ZoneMapUpdateHexGroup[1]:GetColor().r, Got.ZoneMapUpdateHexGroup[1]:GetColor().g"),
+        "MultiValue([Integer(1), Integer(0)])"
     );
     units.apply(&AnyMessage::ZoneMapUpdateHexGroup(ZoneMapUpdateHexGroup { visible: false, ..m }));
     rt.fire_unit_events();
