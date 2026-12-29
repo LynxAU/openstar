@@ -836,6 +836,11 @@ pub enum ClientRequest {
     PostItemAuction(openstar_wire::PostItemAuction),
     /// 0x06DA, from the `MarketplaceCommoditiesSubmit` confirm button (`FUN_1406a0570`).
     PostCommodityOrder(openstar_wire::PostCommodityOrder),
+    /// 0x0265 and 0x026B, from the `CREDDExchangeSubmit` confirm button (`FUN_1405194b0`).
+    PostCreddBuyOrder(openstar_wire::PostCREDDBuyOrder),
+    PostCreddSellOrder(openstar_wire::PostCREDDSellOrder),
+    /// 0x00C2, from the `CastSpellService` confirm button (`FUN_140520c10` -> `FUN_1403994f0`).
+    CastServiceTokenSpell(openstar_wire::CastServiceTokenSpell),
     /// 0x03E6, from `MarketplaceLib.RequestCommodityInfo` (`FUN_14075f0d0`).
     RequestCommodityInfo(openstar_wire::RequestCommodityInfo),
     /// 0x07DC, from `MarketplaceLib.RequestItemAuctionsByItems` (`FUN_140760460` -> `FUN_14075fd90`).

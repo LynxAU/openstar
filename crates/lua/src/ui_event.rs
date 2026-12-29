@@ -90,6 +90,8 @@ pub enum EventArg {
     List(Vec<EventArg>),
     /// A `Game.CommodityOrder` over its own copy of the record.
     CommodityOrder(Box<openstar_wire::CommodityOrderRecord>),
+    /// A `Game.CREDDExchangeOrder` over its own copy of the record.
+    CreddOrder(crate::credd::CreddOrder),
     /// A `Game.ItemAuction` over its own copy of the record.
     ItemAuction(Box<crate::item_auction::LuaItemAuction>),
     /// A `Game.MailSystem` (mail id).
@@ -163,6 +165,7 @@ impl EventArg {
             EventArg::Mail(id) => Value::UserData(lua.create_userdata(crate::mail::LuaMail(id))?),
             EventArg::MailInfo(id) => crate::mail::message_info(lua, id)?.map_or(Value::Nil, Value::Table),
             EventArg::CommodityOrder(o) => crate::commodity_order::order_value(lua, *o)?,
+            EventArg::CreddOrder(o) => Value::UserData(lua.create_userdata(crate::credd::LuaCreddOrder::new(o))?),
             EventArg::Table(fields) => {
                 let t = lua.create_table()?;
                 for (k, v) in fields {
@@ -447,11 +450,12 @@ impl Units {
     /// `FUN_1403a12a0` for 0x07FC: nothing for reasons 0, 2, 3 and 317, without a local player or for a spell the
     /// tables lack; else `SpellCastFailed("iiUUSS")` = message type, reason, the player twice, the row's text and
     /// the spell's name, when the text is not empty. A spell on cooldown (reasons 15 and 16) that Service Tokens can pay
-    /// for (`Spell4ServiceTokenCost.tbl`, `FUN_1405a4d90`) fires `SpellCastWithServiceToken(nSpellId)` instead.
+    /// for (`Spell4ServiceTokenCost.tbl`, `FUN_1405a4d90`) fires `SpellCastWithServiceToken(nSpellId)` instead. The client
+    /// asks for a flag of the spell too (its descriptor's `+0x108` bit 29, `Spell4.propertyFlags` bit 31): the 6 spells with
+    /// a cost have it and no other does.
     ///
-    /// **PROVISIONAL**: the client asks for a flag of the spell too (`[0x42] & 0x20000000` of the row at the spell's `+0x70`),
-    /// whose column is not known, and tests the player's state (`FUN_14047bfd0`) for reasons 0x43 and 0x45; neither is
-    /// modelled.
+    /// **PROVISIONAL**: for reasons 0x43 and 0x45 the client says nothing while the player rides (`FUN_14047bfd0`); that is
+    /// not modelled.
     fn cast_failed(&self, spell4_id: u32, reason: u16) {
         if matches!(reason, 0 | 2 | 3 | 0x13d) {
             return;

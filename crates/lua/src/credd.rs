@@ -1,6 +1,6 @@
-//! `CREDDExchangeLib` (preloaded): the C.R.E.D.D. exchange, so far the request for its prices and the player's
-//! orders, the history request and the cancel request; and `Game.CREDDExchangeOrder`, with the `CREDDExchangeOrder`
-//! library's `newBuyOrder` / `newSellOrder`.
+//! `CREDDExchangeLib` (preloaded): the C.R.E.D.D. exchange, the requests for its prices, the player's orders and the
+//! history, the cancel request and what answers them; and `Game.CREDDExchangeOrder`, with the `CREDDExchangeOrder`
+//! library's `newBuyOrder` / `newSellOrder`. An order is posted by a confirm button ([`crate::market_confirm`]).
 //!
 //! `RequestExchangeInfo` (`FUN_1407123c0`) sends the empty 0x0269 through `FUN_1403f4900(DAT_140c65898, 0x269, ..)`
 //! unless the game mode (`*(int *)(DAT_140c635f0 + 0x1708)`, from `-gmode`) is not 0; Openstar is the West build
@@ -30,17 +30,22 @@
 //! order is not posted") and send nothing. `CREDDExchangeOrder.is` (`FUN_1406f2430`) tells one apart. Most of them
 //! also check for game mode 0, which Openstar always is.
 //!
-//! Not yet: the exchange's replies (0x026A and the others), which carry the player's orders.
+//! 0x026A (`FUN_14042b9a0`) fires `CREDDExchangeInfoResults(tStats, arOrders)`, the stats as `CommodityInfoResults` has them,
+//! and 0x0978 (`FUN_140005350` -> `FUN_14042c760`) `CREDDOperationHistoryResults(arHistory)`: see
+//! [`Units::credd_history`]. How a post or a cancel went comes as `AccountOperationResults`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
+use openstar_wire::{CREDDExchangeInfoResults, CREDDOperationHistoryResults};
 
 use crate::catalog::CatalogLib;
+use crate::commodity_order::price_table;
 use crate::module::ApiModule;
 use crate::money::Money;
 use crate::reward_rotation::SendLimit;
+use crate::ui_event::EventArg;
 use crate::unit::{units, ClientRequest, Units};
 use crate::wall_clock::LuaTime;
 
@@ -150,7 +155,54 @@ pub(crate) fn add_order_natives(lib: CatalogLib) -> CatalogLib {
     .native("newSellOrder", |lua| lua.create_function(|_, ()| Ok(LuaCreddOrder::new(CreddOrder::default()))))
 }
 
+/// `CREDDExchangeLib.kfCREDDExchangeBuyTaxMultiplier`: what a buyer pays on top. **PROVISIONAL**: how the client's opener
+/// (`0x140712510`) comes by it is not read; the confirm button's reader (`FUN_140519840`) counts 5 of each 100 credits.
+const BUY_TAX: f64 = 0.05;
+/// Minutes in a day.
+const DAY_MINUTES: f32 = 1440.0;
+
 impl Units {
+    /// 0x026A (`FUN_14042b9a0`).
+    pub(crate) fn credd_info(&self, m: &CREDDExchangeInfoResults) {
+        let stats = EventArg::Table(vec![
+            ("nBuyOrderCount", EventArg::Int(m.buy_order_count.into())),
+            ("nSellOrderCount", EventArg::Int(m.sell_order_count.into())),
+            ("arBuyOrderPrices", price_table(&m.top_buy_prices_raw)),
+            ("arSellOrderPrices", price_table(&m.top_sell_prices_raw)),
+        ]);
+        let orders = m.orders.iter().map(|o| {
+            EventArg::CreddOrder(CreddOrder {
+                order_id: o.order_id,
+                price: o.price as i64,
+                is_buy: o.is_buy,
+                list_time: o.list_time_filetime,
+                expiration_time: o.expiration_filetime,
+            })
+        });
+        self.fire("CREDDExchangeInfoResults", vec![stats, EventArg::List(orders.collect())]);
+    }
+
+    /// 0x0978 (`FUN_140005350`, `FUN_14042c760`): `{ eOperation, bInitiator, monAmount, nLogAge, nFriendId }` for each entry,
+    /// the age in days and `nFriendId` for the account friend it names.
+    pub(crate) fn credd_history(&self, m: &CREDDOperationHistoryResults) {
+        let friends = self.friendships.borrow();
+        let entries = m.entries.iter().map(|e| {
+            let mut t = vec![
+                ("eOperation", EventArg::Int(e.operation.into())),
+                ("bInitiator", EventArg::Bool(e.is_initiator)),
+                ("monAmount", EventArg::Money(Money::credits(e.amount as i64))),
+                ("nLogAge", EventArg::Float((e.age_minutes as f32 / DAY_MINUTES).max(1e-6).into())),
+            ];
+            if let Some(friend) = friends.accounts.iter().find(|a| a.uuid == e.account_uuid) {
+                t.push(("nFriendId", EventArg::Int(friend.id.into())));
+            }
+            EventArg::Table(t)
+        });
+        let entries = entries.collect();
+        drop(friends);
+        self.fire("CREDDOperationHistoryResults", vec![EventArg::List(entries)]);
+    }
+
     /// The exchange manager's send limit at `+0x16c` (`FUN_1400a7fd0`), made on first use.
     fn credd_send_allowed(&self) -> bool {
         let now = self.clock();
@@ -177,6 +229,7 @@ impl ApiModule for CreddExchangeLib {
     fn build(&self, lua: &Lua) -> mlua::Result<Table> {
         let t = lua.create_table()?;
         crate::catalog::set_library_constants(lua, &t, "CREDDExchangeLib")?;
+        t.set("kfCREDDExchangeBuyTaxMultiplier", BUY_TAX)?;
         t.set(
             "RequestExchangeInfo",
             lua.create_function(|lua, ()| {

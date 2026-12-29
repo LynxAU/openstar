@@ -358,6 +358,8 @@ impl Units {
             AnyMessage::AccountSupportTicketResult(m) => {
                 self.fire("AccountSupportTicketResult", vec![EventArg::ChatChannel(2, 0), EventArg::Bool(m.success)]);
             }
+            AnyMessage::CREDDExchangeInfoResults(m) => self.credd_info(m),
+            AnyMessage::CREDDOperationHistoryResults(m) => self.credd_history(m),
             AnyMessage::CommodityInfoResults(m) => self.commodity_info(m),
             AnyMessage::PostCommodityOrderResult(m) => self.commodity_order_posted(m),
             AnyMessage::CommodityOrderFilledPartial(m) => self.commodity_order_filled(m),

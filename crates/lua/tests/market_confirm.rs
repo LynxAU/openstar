@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use openstar_lua::openstar_rules::Formulas;
+use openstar_lua::openstar_rules::{Formulas, SpellCast, SpellCasts};
 use openstar_lua::openstar_ui::{MouseButton, UiFiles, UiResources, WindowTree};
 use openstar_lua::openstar_wire::{
-    AnyMessage, ItemAdd, ItemAuctionBidPosted, ItemAuctionBidResult, ItemAuctionCancelResult, ItemAuctionRecord,
+    AccountCurrencyEntry, AccountCurrencyList, AnyMessage, ItemAdd, ItemAuctionBidPosted, ItemAuctionBidResult, ItemAuctionCancelResult, ItemAuctionRecord,
     ItemAuctionSearchResults, ItemAuctionWon, ItemLocation, ItemRecord, OwnedItemAuctions, PostItemAuctionResult,
     RewardProperties, RewardPropertyEntry,
 };
@@ -19,6 +19,8 @@ use openstar_lua::{
 };
 
 const NOW: u64 = 134_419_842_050_000_000;
+/// A spell with a price in Service Tokens.
+const SPELL: u32 = 8568;
 /// The player's character id.
 const ME: u64 = 42;
 
@@ -54,6 +56,8 @@ const FORMS: &str = r#"<Forms>
       <Event Name="EmailSent" Function="OnSent"/>
       <Event Name="ItemAuctionSellOrderSubmitted" Function="OnSold"/>
       <Event Name="MarketplaceCommoditiesSubmitted" Function="OnOrdered"/>
+      <Event Name="CREDDExchangeOrderSubmitted" Function="OnCredd"/>
+      <Event Name="ServiceTokenCastResult" Function="OnCast"/>
     </Control>
   </Form>
 </Forms>"#;
@@ -66,6 +70,8 @@ const SCRIPT: &[u8] = br#"
     function H:OnSent(wndHandler, wndControl, bSuccess) Log[#Log + 1] = "sent " .. tostring(bSuccess) end
     function H:OnSold() Log[#Log + 1] = "sold" end
     function H:OnOrdered() Log[#Log + 1] = "ordered" end
+    function H:OnCredd() Log[#Log + 1] = "credd" end
+    function H:OnCast(wndHandler, wndControl, nSpellId, eResult) Log[#Log + 1] = "cast " .. nSpellId .. " " .. eResult end
     function Credits(n) local m = Money.new() m:SetAmount(n) return m end
     for _, name in ipairs({ "OwnedItemAuctions", "ItemAuctionSearchResults", "ItemAuctionBidPosted", "ItemAuctionWon",
         "ItemAuctionBidResult", "ItemCancelResult", "PostItemAuctionResult" }) do
@@ -83,7 +89,9 @@ struct Setup {
 
 impl Setup {
     fn new() -> Setup {
-        let units = Rc::new(Units::new(Formulas::from_rows([])));
+        let mut spells = SpellCasts::from_spells([(SPELL, SpellCast::default())]);
+        spells.set_service_token_cost(SPELL, 4);
+        let units = Rc::new(Units::new(Formulas::from_rows([])).with_spells(spells));
         units.set_wall_clock(Arc::new(FixedClock));
         units.insert(1, UnitState { kind: 20, level: 10, character: Some((1, ME)), ..UnitState::default() });
         units.set_player(Some(1));
@@ -290,4 +298,35 @@ fn bids_sales_and_orders() {
         other => panic!("{other:?}"),
     }
     assert_eq!(log, r#"String("ordered")"#);
+}
+
+#[test]
+fn credd_orders_and_service_token_casts() {
+    let s = Setup::new();
+    let (sent, log) = s.click("18, true, Credits(700), false");
+    match sent.as_slice() {
+        [ClientRequest::PostCreddBuyOrder(m)] => assert_eq!((m.price, m.immediate), (700, false)),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("credd")"#);
+    match s.click("18, false, Credits(650), true").0.as_slice() {
+        [ClientRequest::PostCreddSellOrder(m)] => assert_eq!((m.price, m.immediate, m.unknown_0, m.unknown_8), (650, true, 0, 0)),
+        other => panic!("{other:?}"),
+    }
+    let e = s.rt.eval("t", "B:SetActionData(18, true, Credits(0), true)").unwrap_err().to_string();
+    assert!(e.contains("must be greater than zero"), "{e}");
+    let e = s.rt.eval("t", "local m = Money.new(2) m:SetAmount(5) B:SetActionData(18, true, m)").unwrap_err().to_string();
+    assert!(e.contains("must be in credits"), "{e}");
+
+    // Without the tokens, and a spell that has no price in them.
+    assert_eq!(s.click("33, 8568"), (Vec::new(), r#"String("cast 8568 331")"#.to_owned()));
+    let entries = vec![AccountCurrencyEntry { currency_type: 9, amount: 4 }];
+    s.units.apply(&AnyMessage::AccountCurrencyList(AccountCurrencyList { entries }));
+    assert_eq!(s.click("33, 5"), (Vec::new(), r#"String("cast 5 331")"#.to_owned()));
+    let (sent, log) = s.click("33, 8568");
+    match sent.as_slice() {
+        [ClientRequest::CastServiceTokenSpell(m)] => assert_eq!((m.spell_id, m.client_cast_id), (SPELL, 1)),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(log, r#"String("cast 8568 0")"#);
 }

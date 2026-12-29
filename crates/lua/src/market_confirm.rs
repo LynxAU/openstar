@@ -1,5 +1,5 @@
-//! The confirm buttons ([`crate::confirm`]) of the mail, the marketplace and the support ticket: nothing else sends a
-//! mail, a bid, a sale, an order or a ticket.
+//! The confirm buttons ([`crate::confirm`]) of the mail, the marketplace, the support ticket and the Service Token casts:
+//! nothing else sends a mail, a bid, a sale, an order, a ticket or such a cast.
 //!
 //! - `SendMail` (1): `strTo, strRealm, strSubject, strMessage, arAttachments, eDeliverySpeed, monCoD, monGift`. The click
 //!   (`FUN_140517890`) sends 0x0168 (`spec/protocol/0x0168-MailSendRequest.md`; [`send_mail`]) and fires
@@ -10,16 +10,25 @@
 //!   0x055E with the auction's buyout price or the bid.
 //! - `MarketplaceCommoditiesSubmit` (13): an order, as it is when `SetActionData` is called. The click (`FUN_1406a0570`)
 //!   sends 0x06DA and fires `MarketplaceCommoditiesSubmitted`.
+//! - `CREDDExchangeSubmit` (18): `bBuy, monPrice, bNow` (`FUN_140519840`; a price that is not in credits or not above 0 is an
+//!   argument error). The click (`FUN_1405194b0`) sends 0x0265 to buy and 0x026B to sell and fires
+//!   `CREDDExchangeOrderSubmitted`.
+//! - `CastSpellService` (33): a `Spell4` id (`FUN_140520b90`). The click (`FUN_140520c10` -> `FUN_1403994f0`) sends 0x00C2 when
+//!   the account holds the spell's price in Service Tokens and fires `ServiceTokenCastResult(nSpellId, eResult)`: 0, or
+//!   331 (`ServiceTokens_InsufficentFunds`).
 //! - `SubmitSupportTicket` (24): `nCategory, nSubCategory, strSubject, strBody`. The click (`FUN_14051d2e0`) sends 0x06D1
 //!   with where the player stands and fires `SupportTicketSubmitted`; neither category may be -1.
 //!
 //! **PROVISIONAL**: a button whose item, auction or order is not there, or whose price is not above 0, sends nothing and
-//! fires nothing.
+//! fires nothing. A C.R.E.D.D. order the player cannot pay is not refused by `SetActionData` ("not enough credits" there
+//! compares the price the button had before, which the reader has just cleared). A sitting player who casts with Service
+//! Tokens does not stand up first (0x037E, `FUN_1403a2550`).
 
 use mlua::{Lua, MultiValue, Value};
 use openstar_ui::{EventArg as UiArg, WindowId};
 use openstar_wire::{
-    ItemAuctionRecord, MailSend, PlaceItemAuctionBid, PostCommodityOrder, PostItemAuction, SubmitSupportTicket,
+    CastServiceTokenSpell, ItemAuctionRecord, MailSend, PlaceItemAuctionBid, PostCREDDBuyOrder, PostCREDDSellOrder,
+    PostCommodityOrder, PostItemAuction, SubmitSupportTicket,
 };
 
 use crate::commodity_order::{can_post, max_count, CommodityOrder};
@@ -33,12 +42,18 @@ const SEND_MAIL: i64 = 1;
 const AUCTION_SELL: i64 = 11;
 const AUCTION_BUY: i64 = 12;
 const COMMODITY: i64 = 13;
+const CREDD: i64 = 18;
 const SUPPORT_TICKET: i64 = 24;
+const CAST_SPELL: i64 = 33;
 
 /// `GameLib.CodeEnumGenericError` `Mail_CannotFindPlayer`, `Mail_MailBoxOutOfRange` and `Mail_CannotSendAttachments`.
 const CANNOT_FIND_PLAYER: i64 = 0x35;
 const OUT_OF_RANGE: i64 = 0x41;
 const CANNOT_SEND_ATTACHMENTS: i64 = 0x9e;
+/// `Spell4CastResult` `ServiceTokens_InsufficentFunds`.
+const NOT_ENOUGH_TOKENS: i64 = 331;
+/// `AccountItemLib.CodeEnumAccountCurrency.ServiceToken`.
+const SERVICE_TOKENS: i32 = 9;
 /// `AccountItemLib.CodeEnumRewardProperty.Trading`.
 const TRADING: u32 = 14;
 
@@ -51,6 +66,10 @@ pub(crate) enum MarketAction {
     /// The auction and what to pay: its buyout price or a bid.
     Buy(Option<Box<ItemAuctionRecord>>, i64),
     Order(Option<Box<CommodityOrder>>),
+    /// Whether to buy, the price and whether at once.
+    Credd(bool, u64, bool),
+    /// The spell.
+    Cast(u32),
     /// The category, the subcategory, the subject and the body.
     Ticket(i64, i64, String, String),
 }
@@ -111,6 +130,21 @@ pub(crate) fn read(lua: &Lua, kind: i64, args: &MultiValue) -> mlua::Result<Opti
             MarketAction::Buy(auction.map(Box::new), price)
         }
         COMMODITY => MarketAction::Order(crate::commodity_order::order_of(&arg(0)).map(Box::new)),
+        CREDD => {
+            let yes = |i: usize| !matches!(arg(i), Value::Nil | Value::Boolean(false));
+            let price = match crate::money::money_of(&arg(1)) {
+                None => 0,
+                Some(m) if m.money_type != crate::money::currency_type::CREDITS => {
+                    return Err(mlua::Error::runtime("bad argument #3 to 'SetActionData' (must be in credits)"));
+                }
+                Some(m) if m.amount < 1 => {
+                    return Err(mlua::Error::runtime("bad argument #3 to 'SetActionData' (must be greater than zero)"));
+                }
+                Some(m) => m.amount as u64,
+            };
+            MarketAction::Credd(yes(0), price, price != 0 && yes(2))
+        }
+        CAST_SPELL => MarketAction::Cast(crate::costume::to_integer(lua, &arg(0)) as u32),
         SUPPORT_TICKET => {
             let id = |i: usize| crate::costume::to_integer(lua, &arg(i));
             MarketAction::Ticket(id(0), id(1), text(2)?, text(3)?)
@@ -147,6 +181,26 @@ pub(crate) fn clicked(lua: &Lua, id: WindowId, action: MarketAction) -> mlua::Re
         MarketAction::Order(Some(order)) if can_post(&order, max_count(Some(&u))) => {
             u.push_request(ClientRequest::PostCommodityOrder(PostCommodityOrder { order: *order }));
             fire("MarketplaceCommoditiesSubmitted", Vec::new())?;
+        }
+        MarketAction::Credd(buy, price, immediate) => {
+            u.push_request(match buy {
+                true => ClientRequest::PostCreddBuyOrder(PostCREDDBuyOrder { price, immediate }),
+                false => {
+                    ClientRequest::PostCreddSellOrder(PostCREDDSellOrder { unknown_0: 0, unknown_8: 0, price, immediate })
+                }
+            });
+            fire("CREDDExchangeOrderSubmitted", Vec::new())?;
+        }
+        MarketAction::Cast(spell) => {
+            let price = u.spells.service_token_cost(spell);
+            let result = if price == 0 || u.wallet().account_currency(SERVICE_TOKENS) < u64::from(price) {
+                NOT_ENOUGH_TOKENS
+            } else {
+                let client_cast_id = u.new_own_cast(spell, u.player().unwrap_or(0));
+                u.push_request(ClientRequest::CastServiceTokenSpell(CastServiceTokenSpell { spell_id: spell, client_cast_id }));
+                0
+            };
+            fire("ServiceTokenCastResult", vec![UiArg::Int(spell.into()), UiArg::Int(result)])?;
         }
         MarketAction::Ticket(category, sub, subject, body) if category != -1 && sub != -1 => {
             let [pos_x, pos_y, pos_z] = u.player_position.get();
@@ -222,6 +276,7 @@ fn send_mail(lua: &Lua, u: &Units, draft: &Draft) -> bool {
                 Some(bound) if to_own || !bound => *slot = item.guid,
                 _ => return refuse(CANNOT_SEND_ATTACHMENTS),
             }
+            *slot = item.guid;
         }
         mail.mailbox_unit_id = mailbox;
         mail.cod_amount = draft.cod.max(0) as u64;

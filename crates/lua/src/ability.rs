@@ -462,16 +462,23 @@ impl Units {
         spec
     }
 
+    /// Remembers a cast of `spell4_id` as pending under the next client cast id (`DAT_140c1e71c`, counted up in
+    /// `FUN_14053c500`), which is returned.
+    pub(crate) fn new_own_cast(&self, spell4_id: u32, target_unit_id: u32) -> u32 {
+        let client_cast_id = self.next_cast_id.get().wrapping_add(1);
+        self.next_cast_id.set(client_cast_id);
+        self.begin_own_cast(client_cast_id, spell4_id, target_unit_id);
+        client_cast_id
+    }
+
     /// A 0x009A CastAbilitySlot request for the ability at `index` on `target_unit_id` (0 for none), with
     /// the next client cast id (`DAT_140c1e71c`, counted up in `FUN_14053c500`). The cast is remembered
     /// as pending so the server's 0x07FD SpellStartOwn binds to it. None if there is no such ability.
     pub fn request_cast(&self, index: u16, target_unit_id: u32) -> Option<CastAbilitySlot> {
         let ability = self.ability(index)?;
-        let client_cast_id = self.next_cast_id.get().wrapping_add(1);
-        self.next_cast_id.set(client_cast_id);
         // PROVISIONAL: an ability whose Spell4 row is unknown is remembered with its base id, so its
         // cast still shows; the cast bar rules then find no spell and show none.
-        self.begin_own_cast(client_cast_id, ability.spell4_id.unwrap_or(ability.spell4_base_id), target_unit_id);
+        let client_cast_id = self.new_own_cast(ability.spell4_id.unwrap_or(ability.spell4_base_id), target_unit_id);
         Some(CastAbilitySlot {
             client_cast_id,
             slot: index,

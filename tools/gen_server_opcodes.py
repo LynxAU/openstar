@@ -164,6 +164,9 @@ DONE = {
     0x0094,  # CancelItemAuction
     0x055E,  # PlaceItemAuctionBid
     0x06DA,  # PostCommodityOrder
+    0x0265,  # PostCREDDBuyOrder
+    0x026B,  # PostCREDDSellOrder
+    0x00C2,  # CastServiceTokenSpell
     0x06DC,  # PostItemAuction
     0x033F,  # CustomerSurveySendResult
     0x06D1,  # SubmitSupportTicket

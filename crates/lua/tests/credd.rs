@@ -51,6 +51,9 @@ mod orders {
     use std::rc::Rc;
 
     use openstar_lua::openstar_rules::Formulas;
+    use openstar_lua::openstar_wire::{
+        AnyMessage, CREDDExchangeInfoResults, CREDDExchangeOrderRecord, CREDDHistoryEntry, CREDDOperationHistoryResults,
+    };
     use openstar_lua::{ClientRequest, CreddExchangeLib, CreddOrder, LuaCreddOrder, LuaRuntime, MoneyLib, Units};
 
     fn runtime() -> (LuaRuntime, Rc<Units>) {
@@ -133,6 +136,7 @@ mod orders {
             "Boolean(true) Boolean(false) Boolean(true) Boolean(true) Boolean(false) Integer(5000000) Integer(0)"
         );
         assert!(err(&rt, "posted:Post()").contains("already posted"));
+        assert_eq!(eval(&rt, "return CREDDExchangeLib.kfCREDDExchangeBuyTaxMultiplier"), "Number(0.05)");
     }
 
     #[test]
@@ -155,5 +159,44 @@ mod orders {
         // The history request shares the limit: 1 cancel + 4 history requests fill the window.
         eval(&rt, "for i = 1, 5 do CREDDExchangeLib.GetCREDDHistory() end CREDDExchangeLib.CancelOrder(posted)");
         assert_eq!(units.drain_requests().len(), 4);
+    }
+
+    #[test]
+    fn the_exchange_and_the_history_are_told() {
+        let (rt, units) = runtime();
+        rt.eval("t", "for _, n in ipairs({ 'CREDDExchangeInfoResults', 'CREDDOperationHistoryResults' }) do H = H or {} \
+            H[n] = function(_, ...) Got = { ... } end Apollo.RegisterEventHandler(n, n, H) end")
+            .unwrap();
+        let prices = |p: [u64; 3]| -> [u8; 24] { p.map(u64::to_le_bytes).concat().try_into().unwrap() };
+        let order = CREDDExchangeOrderRecord { order_id: 77, price: 900, is_buy: true, list_time_filetime: 5, expiration_filetime: 6 };
+        units.apply(&AnyMessage::CREDDExchangeInfoResults(CREDDExchangeInfoResults {
+            buy_order_count: 4,
+            top_buy_prices_raw: prices([10, 9, 8]),
+            sell_order_count: 2,
+            top_sell_prices_raw: prices([20, 0, 0]),
+            orders: vec![order],
+        }));
+        rt.fire_unit_events();
+        assert_eq!(
+            eval(
+                &rt,
+                "local s, o = Got[1], Got[2] return s.nBuyOrderCount, s.nSellOrderCount, #s.arBuyOrderPrices, \
+                 s.arBuyOrderPrices[2].monPrice:GetAmount(), s.arBuyOrderPrices[2].nCount, \
+                 s.arSellOrderPrices[1].monPrice:GetAmount(), #o, o[1]:IsPosted(), o[1]:IsBuy(), o[1]:GetPrice():GetAmount()"
+            ),
+            "Integer(4) Integer(2) Integer(3) Integer(9) Integer(10) Integer(20) Integer(1) Boolean(true) Boolean(true) Integer(900)"
+        );
+        let sold = CREDDHistoryEntry { operation: 11, is_initiator: true, age_minutes: 2160, amount: 750, ..Default::default() };
+        let entries = vec![sold, CREDDHistoryEntry { operation: 9, ..Default::default() }];
+        units.apply(&AnyMessage::CREDDOperationHistoryResults(CREDDOperationHistoryResults { entries }));
+        rt.fire_unit_events();
+        assert_eq!(
+            eval(
+                &rt,
+                "local a, b = unpack(Got[1]) return a.eOperation, a.bInitiator, a.nLogAge, a.monAmount:GetAmount(), a.nFriendId, \
+                 b.bInitiator, b.nLogAge > 0"
+            ),
+            "Integer(11) Boolean(true) Number(1.5) Integer(750) Nil Boolean(false) Boolean(true)"
+        );
     }
 }
