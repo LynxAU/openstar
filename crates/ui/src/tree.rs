@@ -439,6 +439,8 @@ pub struct Window {
     pub sizing_min: (f32, f32),
     pub sizing_max: (f32, f32),
     pub styles: HashSet<String>,
+    /// The styles a script turned off, which the form's own attribute no longer turns on ([`Window::set_style`]).
+    pub styles_off: HashSet<String>,
     /// Every attribute of the form node it came from.
     pub attrs: Arc<crate::form::Attrs>,
     /// A running `TransitionMove`.
@@ -559,6 +561,7 @@ impl Window {
             sizing_min: (0.0, 0.0),
             sizing_max: (crate::window_move::SIZING_MAX, crate::window_move::SIZING_MAX),
             styles: HashSet::new(),
+            styles_off: HashSet::new(),
             attrs: Arc::default(),
             transition: None,
         }
@@ -590,7 +593,40 @@ impl Window {
             "UseTemplateBG" => self.template_bg,
             "VScroll" => self.vscroll_enabled,
             "HScroll" => self.hscroll_enabled,
-            _ => self.styles.contains(name) || self.attrs.get(name).is_some_and(|v| v.trim() == "1"),
+            _ => {
+                self.styles.contains(name)
+                    || !self.styles_off.contains(name) && self.attrs.get(name).is_some_and(|v| v.trim() == "1")
+            }
+        }
+    }
+
+    /// Keeps a style a script set (`SetStyle`), on or off, over what the form said: a style the form has on is off
+    /// once a script turns it off (the stock ChatLog takes `AutoFadeBG` and `AutoFadeNC` off its windows so).
+    pub fn set_style(&mut self, name: &str, on: bool) {
+        if on {
+            self.styles.insert(name.to_owned());
+            self.styles_off.remove(name);
+        } else {
+            self.styles.remove(name);
+            self.styles_off.insert(name.to_owned());
+            self.end_auto_fade(name);
+        }
+    }
+
+    /// An auto-fade style taken off leaves its channel shown in full.
+    ///
+    /// **PROVISIONAL**: the client's `SetStyle` (`FUN_1400da570`) only clears the bit, and its update
+    /// (`FUN_1400c88f0`) then leaves the channel where it was. What shows it again was not read. The stock ChatLog
+    /// sets the opacities to 1 only as it turns the fade on, and with it off its windows are plain to see in the client,
+    /// so a window that had faded out when the style went is not left invisible here.
+    fn end_auto_fade(&mut self, name: &str) {
+        use crate::fade::FadeChannel;
+        let Some(f) = self.fade.as_deref_mut() else { return };
+        match name {
+            "AutoFade" => (f.window, self.opacity) = (FadeChannel::new(1.0), 1.0),
+            "AutoFadeNC" => (f.frame, self.nc_opacity) = (FadeChannel::new(1.0), 1.0),
+            "AutoFadeBG" => (f.background, self.bg_opacity) = (FadeChannel::new(1.0), 1.0),
+            _ => {}
         }
     }
 
