@@ -1,16 +1,17 @@
 //! The sea of a map: a flat sheet at [`SEA_LEVEL`] over each cell that is not marked dry. What the client does with it is
 //! in `spec/rules/water.md` §1.
 //!
-//! Of a cell's fields, field 21 is a byte whose bit 0 says that there is sea (`FUN_14037cb70`). The files leave out what
-//! has its default, and the default is sea: the byte is only ever stored as 0, over the land, and a cell that is left out
-//! of its tile altogether has sea too. `FUN_1402e4ec0` parses the fields, and the sheet is drawn (`FUN_140384d90`) with:
+//! Of a cell's fields, field 21 is a byte whose bit 0 says that there is sea (`FUN_14037cb70`). A field the file leaves out
+//! has the client's default for it (`FUN_1402e5c40`, made by `FUN_1402db200` from the table at `0x140c38660`), and field 21's
+//! is 1: the byte is only ever stored as 0, over the land, and a cell that is left out of its tile altogether has sea too.
+//! `FUN_1402e4ec0` parses the fields, and the sheet is drawn (`FUN_140384d90`) with:
 //!
-//! | Field | Type | What |
-//! |---|---|---|
-//! | 19 | DXT1 68 × 68, 65 used | how much of its first three layers there is, the fourth taking the rest |
-//! | 20 | DXT1 68 × 68, 65 used | the finer steps that field 19's compression lost, grey 15/31 (31/63 for green) being none |
-//! | 22 | u32 × 4 | `WorldWaterLayer.tbl` ids, 0 for none |
-//! | 31 | DXT1 68 × 68, 65 used | the colour the layers are multiplied by, doubled |
+//! | Field | Type | What | Default |
+//! |---|---|---|---|
+//! | 19 | DXT1 68 × 68, 65 used | how much of its first three layers there is, the fourth taking the rest | all of the first |
+//! | 20 | DXT1 68 × 68, 65 used | the finer steps that field 19's compression lost | grey 15/31 (31/63 for green), none |
+//! | 22 | u32 × 4 | `WorldWaterLayer.tbl` ids, 0 for none | [`DEFAULT_LAYERS`] |
+//! | 31 | DXT1 68 × 68, 65 used | the colour the layers are multiplied by, doubled | grey 16/31 (32/63) |
 //!
 //! The rest is the map's, in its `.map` file ([`SeaSettings`]).
 
@@ -19,8 +20,16 @@ use crate::{tex, FileSystem};
 
 /// The height of the sea in every map (`FUN_140387910`, 0xc47a0000).
 pub const SEA_LEVEL: f32 = -1000.0;
-/// The ground of a cell without a heightmap, raw: the heightmaps' borders hold it wherever they lie beside such a cell.
+/// The ground of a cell without a heightmap, raw: field 0's default (`0x1409e5e14`). The heightmaps' borders hold it too
+/// wherever they lie beside such a cell.
 const DEFAULT_HEIGHT: u16 = 0x1FFF;
+
+/// The layers of a sea that does not name any: field 22's default (`0x140af05f8`).
+pub const DEFAULT_LAYERS: [u32; 4] = [80, 0, 0, 0];
+/// The default blocks of fields 19, 20 and 31 (`0x140af0610`, `0x140af0608`, `0x140af05f0`).
+pub const DEFAULT_WEIGHTS: [u8; 8] = [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0];
+pub const DEFAULT_WEIGHTS_DETAIL: [u8; 8] = [0xEF, 0x7B, 0xEF, 0x7B, 0, 0, 0, 0];
+pub const DEFAULT_COLOUR: [u8; 8] = [0x10, 0x84, 0x10, 0x84, 0, 0, 0, 0];
 
 /// [`DEFAULT_HEIGHT`] in the world.
 pub fn default_ground() -> f32 {
@@ -50,8 +59,8 @@ impl SeaCells {
     }
 }
 
-/// What a cell's sea is painted with. The maps are DXT1 images of [`CELL_MAP_SIDE`]² as stored.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// What a cell's sea is painted with. The maps are DXT1 images of [`CELL_MAP_SIDE`]² as stored, `None` for the default.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SeaPaint {
     pub layers: [u32; 4],
     pub weights: Option<Box<[u8]>>,
@@ -59,11 +68,17 @@ pub struct SeaPaint {
     pub colour: Option<Box<[u8]>>,
 }
 
+impl Default for SeaPaint {
+    fn default() -> SeaPaint {
+        SeaPaint { layers: DEFAULT_LAYERS, weights: None, weights_detail: None, colour: None }
+    }
+}
+
 impl SeaPaint {
     /// How much there is of each layer at cell-local `(lx, lz)` in units (`0..=32`), as the point query has it
     /// (`FUN_140387910` with 0x400): between the four samples around the point, and nothing for a layer that is none.
     pub fn weights_at(&self, lx: f32, lz: f32) -> [f32; 4] {
-        let Some(map) = &self.weights else { return [0.0; 4] };
+        let map = self.weights.as_deref();
         let last = CELL_MAP_USED - 1;
         let place = |c: f32| {
             let at = (c / CELL_SIZE * last as f32).clamp(0.0, last as f32);
@@ -75,8 +90,9 @@ impl SeaPaint {
         for (du, dv, share) in [
             (0, 0, (1.0 - right) * (1.0 - down)), (1, 0, right * (1.0 - down)), (0, 1, (1.0 - right) * down), (1, 1, right * down),
         ] {
-            let fine = self.weights_detail.as_deref().map(|detail| texel(detail, u + du, v + dv));
-            let weights = combine(texel(map, u + du, v + dv), fine);
+            let at = |map: Option<&[u8]>, default| texel(map, &default, u + du, v + dv);
+            let fine = at(self.weights_detail.as_deref(), DEFAULT_WEIGHTS_DETAIL);
+            let weights = combine(at(map, DEFAULT_WEIGHTS), fine);
             out.iter_mut().zip(weights).for_each(|(o, w)| *o += w * share);
         }
         std::array::from_fn(|i| if self.layers[i] == 0 { 0.0 } else { out[i] })
@@ -84,18 +100,19 @@ impl SeaPaint {
 }
 
 /// The four layers' weights from a texel of field 19 and the same one of field 20, as `OceanPS` joins them (t8, t9).
-fn combine(weights: [u8; 4], fine: Option<[u8; 4]>) -> [f32; 4] {
+fn combine(weights: [u8; 4], fine: [u8; 4]) -> [f32; 4] {
     const SCALE: [f32; 3] = [31.0 / 15.0, 63.0 / 31.0, 31.0 / 15.0];
     let of = |c: u8| f32::from(c) / 255.0;
-    let three: [f32; 3] =
-        std::array::from_fn(|i| of(weights[i]) + fine.map_or(0.0, |fine| of(fine[i]) * SCALE[i] - 1.0));
+    let three: [f32; 3] = std::array::from_fn(|i| of(weights[i]) + of(fine[i]) * SCALE[i] - 1.0);
     let rest = 1.0 - three.iter().sum::<f32>();
     [three[0], three[1], three[2], rest].map(|w| w.clamp(0.0, 1.0) * of(weights[3]))
 }
 
-fn texel(map: &[u8], u: usize, v: usize) -> [u8; 4] {
+/// A texel of a DXT1 cell map, of its `default` block without one.
+fn texel(map: Option<&[u8]>, default: &[u8; 8], u: usize, v: usize) -> [u8; 4] {
     let block = (v / 4 * (CELL_MAP_SIDE / 4) + u / 4) * 8;
-    let texels = tex::decode_blocks(map.get(block..block + 8).unwrap_or(&[]), 4, 4, 13);
+    let block = map.map_or(Some(&default[..]), |map| map.get(block..block + 8));
+    let texels = tex::decode_blocks(block.unwrap_or(&[]), 4, 4, 13);
     texels.as_chunks::<4>().0.get(v % 4 * 4 + u % 4).copied().unwrap_or_default()
 }
 
@@ -110,13 +127,14 @@ impl Area {
         if !self.sea.has(x, z) {
             return None;
         }
-        let paint = self.cell(x, z).and_then(|c| c.sea.as_deref());
+        let default = SeaPaint::default();
+        let paint = self.cell(x, z).and_then(|c| c.sea.as_deref()).unwrap_or(&default);
         Some(WaterPoint {
             height: SEA_LEVEL,
             normal: [0.0, 1.0, 0.0],
             water_type,
-            layers: paint.map_or([0; 4], |p| p.layers),
-            weights: paint.map_or([0.0; 4], |p| p.weights_at(lx - x as f32 * CELL_SIZE, lz - z as f32 * CELL_SIZE)),
+            layers: paint.layers,
+            weights: paint.weights_at(lx - x as f32 * CELL_SIZE, lz - z as f32 * CELL_SIZE),
             texture_rows: [[1.0, 0.0], [0.0, 1.0]],
         })
     }
@@ -129,18 +147,18 @@ pub struct SeaSettings {
     pub water_type: u32,
     /// `OceanShoreWaveLayer`: the `WorldWaterLayer.tbl` id of the waves along the shore, 0 for none.
     pub shore_layer: u32,
-    /// `MaxShoreWaveDepth`. **PROVISIONAL**: taken for what a lake's [`shore_scale`](super::WaterMesh::shore_scale) is, by
-    /// the pair of values most lakes have and five of the thirteen `.map` files, 0.5 here and 25 for the angle.
+    /// One over `MaxShoreWaveDepth`, as a lake's [`shore_scale`](super::WaterMesh::shore_scale). **PROVISIONAL**: the client
+    /// makes it (scene `+0x12a8`) in a function that was not read. The lakes' are one over round numbers of metres.
     pub shore_scale: f32,
-    /// `ShoreAngleScale`, as a lake's [`shore_tiling`](super::WaterMesh::shore_tiling).
+    /// `ShoreAngleScale`, as a lake's [`shore_tiling`](super::WaterMesh::shore_tiling) (`FUN_140363090`).
     pub shore_tiling: f32,
 }
 
 impl Default for SeaSettings {
-    /// **PROVISIONAL**: of a map without the file, or without a line in it. Every file has type 1, and those with none of
-    /// their own waves have these numbers; the client's reader (`FUN_1402dbc00`) was not looked at for its defaults.
+    /// Of a map without the file, or without a line in it: the client's reader (`FUN_1402dbc00`) sets only what is there over
+    /// the settings at `0x140af0728`. No file leaves the type out, which is 1 in all of them.
     fn default() -> SeaSettings {
-        SeaSettings { water_type: 1, shore_layer: 0, shore_scale: 0.5, shore_tiling: 25.0 }
+        SeaSettings { water_type: 4, shore_layer: 0, shore_scale: 1.0 / 0.5, shore_tiling: 25.0 }
     }
 }
 
@@ -155,7 +173,7 @@ impl SeaSettings {
         SeaSettings {
             water_type: value(text, "OceanWaterTypeId", d.water_type),
             shore_layer: value(text, "OceanShoreWaveLayer", d.shore_layer),
-            shore_scale: value(text, "MaxShoreWaveDepth", d.shore_scale),
+            shore_scale: 1.0 / value(text, "MaxShoreWaveDepth", 1.0 / d.shore_scale).max(1e-3),
             shore_tiling: value(text, "ShoreAngleScale", d.shore_tiling),
         }
     }
@@ -224,25 +242,39 @@ mod tests {
     }
 
     #[test]
+    fn a_field_that_is_left_out_has_its_default() {
+        // A cell that has weights and no layers, as a few have.
+        let mut cell = (1u32 << 19).to_le_bytes().to_vec();
+        cell.extend(map(block(0, 0, 0)));
+        let area = Area::parse(&area_file(&[(TAG_CHUNK, cell_entry(0, &cell))])).unwrap();
+        assert_eq!(area.cell(0, 0).unwrap().sea.as_deref().unwrap().layers, DEFAULT_LAYERS);
+        let of = |c: [u8; 8]| texel(None, &c, 9, 9);
+        assert_eq!((of(DEFAULT_WEIGHTS), of(DEFAULT_WEIGHTS_DETAIL)), ([255, 0, 0, 255], [123, 125, 123, 255]));
+        assert_eq!(of(DEFAULT_COLOUR), [132, 130, 132, 255]);
+    }
+
+    #[test]
     fn the_sea_lies_flat_over_the_world() {
         let area = tile(&map(block(31, 0, 0)));
         let at = area.sea_at(70.0, 5.0, 1).unwrap();
         assert_eq!((at.height, at.normal, at.water_type, at.layers), (-1000.0, [0.0, 1.0, 0.0], 1, [80, 0, 139, 140]));
         assert_eq!(at.texture_rows, [[1.0, 0.0], [0.0, 1.0]]);
         assert!((at.weights[0] - 1.0).abs() < 0.02 && at.weights[1..].iter().all(|w| *w < 0.02), "{:?}", at.weights);
-        // Unpainted, and none on the land, before the tile or past it.
-        assert_eq!(area.sea_at(500.0, 500.0, 1).map(|p| (p.layers, p.weights)), Some(([0; 4], [0.0; 4])));
+        // Unpainted it is all of the default layer, and there is none on the land, before the tile or past it.
+        let bare = area.sea_at(500.0, 500.0, 1).unwrap();
+        assert_eq!(bare.layers, [80, 0, 0, 0]);
+        assert!(bare.weights[0] > 0.99 && bare.weights[1..] == [0.0; 3]);
         assert!([(5.0, 5.0), (-1.0, 40.0), (40.0, 512.0)].iter().all(|&(x, z)| area.sea_at(x, z, 1).is_none()));
     }
 
     #[test]
     fn the_fourth_layer_takes_what_is_left() {
-        let near = |a: [f32; 4], b: [f32; 4]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01), "{a:?} {b:?}");
-        near(combine([102, 51, 0, 255], None), [0.4, 0.2, 0.0, 0.4]);
+        let near = |a: [f32; 4], b: [f32; 4]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.015), "{a:?} {b:?}");
+        near(combine([102, 51, 0, 255], [123, 125, 123, 255]), [0.4, 0.2, 0.0, 0.4]);
         // The finer steps add to it: 20 of 31 is a third more than none.
-        near(combine([102, 51, 0, 255], Some([165, 125, 123, 255])), [0.737, 0.2, 0.0, 0.063]);
+        near(combine([102, 51, 0, 255], [165, 125, 123, 255]), [0.737, 0.2, 0.0, 0.063]);
         // A transparent texel has no layers.
-        near(combine([0, 0, 0, 0], None), [0.0; 4]);
+        near(combine([0, 0, 0, 0], [123, 125, 123, 255]), [0.0; 4]);
         // The second layer is none here, and shows as none.
         let paint = SeaPaint { layers: [80, 0, 0, 82], weights: Some(map(block(10, 21, 0)).into()), ..SeaPaint::default() };
         near(paint.weights_at(16.0, 16.0), [0.323, 0.0, 0.0, 0.344]);
@@ -256,10 +288,10 @@ mod tests {
             row[..8].copy_from_slice(&block(31, 0, 0));
         }
         let paint = SeaPaint { layers: [80, 0, 0, 82], weights: Some(weights.into()), ..SeaPaint::default() };
-        assert_eq!(paint.weights_at(1.5, 20.0), [1.0, 0.0, 0.0, 0.0]);
-        assert_eq!(paint.weights_at(1.75, 20.0), [0.5, 0.0, 0.0, 0.5]);
-        assert_eq!(paint.weights_at(2.0, 20.0), [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(paint.weights_at(32.0, 32.0), [0.0, 0.0, 0.0, 1.0]);
+        for (lx, first) in [(1.5, 1.0), (1.75, 0.5), (2.0, 0.0), (32.0, 0.0f32)] {
+            let [a, _, _, d] = paint.weights_at(lx, 20.0);
+            assert!((a - first).abs() < 0.015 && (d - (1.0 - first)).abs() < 0.015, "{lx}: {a} {d}");
+        }
     }
 
     #[test]
@@ -268,7 +300,7 @@ mod tests {
                        <ShoreAngleScale>8.00</ShoreAngleScale>\r\n    <MaxShoreWaveDepth>1.96</MaxShoreWaveDepth>\r\n    \
                        <OceanShoreWaveLayer>110</OceanShoreWaveLayer>\r\n</Map>";
         let read = SeaSettings::parse(western);
-        assert_eq!(read, SeaSettings { water_type: 2, shore_layer: 110, shore_scale: 1.96, shore_tiling: 8.0 });
+        assert_eq!(read, SeaSettings { water_type: 2, shore_layer: 110, shore_scale: 1.0 / 1.96, shore_tiling: 8.0 });
         assert_eq!(SeaSettings::parse("<Map></Map>"), SeaSettings::default());
     }
 

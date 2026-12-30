@@ -496,8 +496,9 @@ From `WildStar64.exe` (Ghidra):
 | 27 | 4096 | 64 × 64 u8 | which of its four clutters each layer grows, two bits a layer (`spec/rules/clutter.md` §3) |
 | 28 | 16 | 4 u32 | `WorldZone` ids; with no zone map, the first is the whole cell's |
 
-A field that is not there has a default. Known are field 21's, sea, and the heightmap's, raw 8191 (−1024.125), which the borders
-of the heightmaps beside a cell without one hold. The table's last two numbers of an entry name the fields it is made from
+A field that is not there has a default (`FUN_1402e5c40`), made of one element a field by the table of pointers at `0x140c38660`
+(`FUN_1402db200`): 1 for field 21, sea; raw 8191 (−1024.125) for the heightmaps, which their borders hold beside a cell without
+one; no layers and a see-through blend map for the land; 80, 0, 0, 0 for field 22. The table's last two numbers of an entry name the fields it is made from
 in the client: 2 of 17 and 18, 3 of 13, 15 of 14, 29 of 19 and 20, 30 of 31 (38 is none).
 
 After the fields come tagged chunks (`[tag u32][size u32][data]`): `PROP` (the ids of the placements that stand in the

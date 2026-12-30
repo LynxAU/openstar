@@ -23,7 +23,9 @@ const LAYER_TEXTURES: usize = 10;
 const MAX_MATERIALS: u32 = 256;
 /// What a tile's sea is painted with: weights, their finer steps, colour.
 const SEA_TEXTURES: usize = 3;
-/// Tiles whose sea has such maps at most. The sea of any past it is drawn without layers.
+/// A texel of the client's default for each (`vfs::area::sea`).
+const SEA_DEFAULTS: [[u8; 4]; SEA_TEXTURES] = [[255, 0, 0, 255], [123, 125, 123, 255], [132, 130, 132, 255]];
+/// Tiles whose sea has such maps at most. The sea of any past it is drawn with the defaults.
 const MAX_SEAS: u32 = 256;
 /// The kept depth's format, in metres along the camera's axis.
 const DEPTH_COPY_FORMAT: vk::Format = vk::Format::R32_SFLOAT;
@@ -86,9 +88,15 @@ struct Tile {
     draws: Vec<Draw>,
     /// `None` when none of its sea is painted, or it has none.
     sea: Option<Sea>,
+    /// As in [`TileWater`].
+    squares: Vec<Vec3>,
+    sea_from: u32,
     centre: Vec3,
     radius: f32,
 }
+
+/// Stretches of a draw's indices: the first, and how many.
+type Runs = Vec<(u32, u32)>;
 
 /// The scene as it was behind the water, and the sets that read it.
 struct Behind {
@@ -111,8 +119,9 @@ pub(super) struct WaterPass {
     pool: vk::DescriptorPool,
     material_pool: vk::DescriptorPool,
     sea_pool: vk::DescriptorPool,
-    /// Set 2 of a sea that is not painted.
+    /// Set 2 of a sea that is not painted, and the textures there.
     bare_sea: vk::DescriptorSet,
+    sea_defaults: Vec<GpuImage>,
     keep: vk::Pipeline,
     surface: vk::Pipeline,
     sea: vk::Pipeline,
@@ -150,6 +159,7 @@ impl WaterPass {
             material_pool: vk::DescriptorPool::null(),
             sea_pool: vk::DescriptorPool::null(),
             bare_sea: vk::DescriptorSet::null(),
+            sea_defaults: Vec::new(),
             keep: vk::Pipeline::null(),
             surface: vk::Pipeline::null(),
             sea: vk::Pipeline::null(),
@@ -247,9 +257,13 @@ impl WaterPass {
             )?;
             pass.fallback.push(image);
         }
-        // Its vertices say that there is nothing in the maps, whatever they are.
-        let nothing = pass.fallback[0].view;
-        pass.bare_sea = pass.sea_set([nothing; SEA_TEXTURES])?;
+        for texel in SEA_DEFAULTS {
+            let image = GpuImage::upload_rgba(
+                device, &scene.allocator, scene.queue, scene.command_pool, 1, 1, &texel, "world.water.sea",
+            )?;
+            pass.sea_defaults.push(image);
+        }
+        pass.bare_sea = pass.sea_set(std::array::from_fn(|i| pass.sea_defaults[i].view))?;
         let code = water_spirv()?;
         let module = unsafe { device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)? };
         let made = (|| -> Result<()> {
@@ -378,10 +392,26 @@ impl WaterPass {
         self.retiring.add(images, sets);
     }
 
-    /// The tiles whose water is in view and within reach.
-    fn shown<'a>(&'a self, frustum: &'a Frustum, eye: Vec3, far: f32) -> impl Iterator<Item = &'a Tile> {
-        self.tiles.values().filter(move |t| {
-            (t.centre - eye).length() - t.radius < far && frustum.intersects_sphere(t.centre, t.radius)
+    /// What of the water is in view and within reach, a tile at a time: each draw with the stretches of its indices. The sea
+    /// goes by the square, which is left out too where nearer land hides it (`FUN_140363090`).
+    fn shown<'a>(
+        &'a self, frustum: &'a Frustum, frame: &'a Frame,
+    ) -> impl Iterator<Item = (&'a Tile, Vec<(&'a Draw, Runs)>)> {
+        use crate::horizon::{cell_at, CELL};
+        let near = |centre: Vec3, radius: f32| {
+            (centre - frame.camera.eye).length() - radius < frame.far && frustum.intersects_sphere(centre, radius)
+        };
+        let half = CELL * std::f32::consts::FRAC_1_SQRT_2;
+        let hidden = |at: Vec3| frame.horizon.as_ref().is_some_and(|h| h.hides(cell_at(at.x, at.z), at.y) == Some(true));
+        self.tiles.values().filter_map(move |t| {
+            let lakes = near(t.centre, t.radius);
+            let runs = |d: &Draw| match d.material.sea {
+                true => d.seen_squares(&t.squares, t.sea_from, |at| near(at, half) && !hidden(at)),
+                false if lakes => vec![(d.first_index, d.index_count)],
+                false => Vec::new(),
+            };
+            let draws: Vec<_> = t.draws.iter().map(|d| (d, runs(d))).filter(|(_, runs)| !runs.is_empty()).collect();
+            (!draws.is_empty()).then_some((t, draws))
         })
     }
 
@@ -397,7 +427,7 @@ impl Drop for WaterPass {
     fn drop(&mut self) {
         self.clear();
         self.free_behind();
-        for image in self.fallback.drain(..) {
+        for image in self.fallback.drain(..).chain(self.sea_defaults.drain(..)) {
             destroy_image(&self.device, &self.allocator, Some(image));
         }
         for mut b in std::mem::take(&mut self.params) {
@@ -479,7 +509,8 @@ impl Scene {
                     sea.map_err(|e| log::warn!("sea of tile {:02x}{:02x}: {e:#}", id.1, id.0)).ok()
                 });
                 let (draws, centre, radius) = (water.draws.clone(), water.centre, water.radius);
-                let tile = Tile { vertices, indices, draws, sea, centre, radius };
+                let (squares, sea_from) = (water.squares.clone(), water.sea_from);
+                let tile = Tile { vertices, indices, draws, sea, squares, sea_from, centre, radius };
                 pass.areas.insert(id, area.clone());
                 if let Some(old) = pass.tiles.insert(id, tile) {
                     pass.retired.push((FRAMES_IN_FLIGHT + 1, old));
@@ -500,9 +531,9 @@ impl Scene {
     /// The maps of a tile's sea on the GPU.
     fn upload_sea(&self, pass: &WaterPass, maps: &SeaMaps) -> Result<Sea> {
         let mut images = Vec::new();
-        let mut views = [pass.fallback[0].view; SEA_TEXTURES];
+        let mut views: [_; SEA_TEXTURES] = std::array::from_fn(|i| pass.sea_defaults[i].view);
         let made = (|| {
-            for (view, map) in views.iter_mut().zip([Some(&maps.weights), maps.detail.as_ref(), maps.colour.as_ref()]) {
+            for (view, map) in views.iter_mut().zip(maps.each()) {
                 let Some(map) = map else { continue };
                 let image =
                     GpuImage::upload(&self.device, &self.allocator, self.queue, self.command_pool, map, "world.water.sea")?;
@@ -555,7 +586,7 @@ impl Scene {
         let on = self.world.as_ref().is_some_and(|w| w.passes_off & cinematic::pass::WATER == 0);
         let Some(pass) = self.water_pass.as_ref().filter(|_| on) else { return false };
         let frustum = Frustum::new(frame.view_projection(extent));
-        let mut shown = pass.shown(&frustum, frame.camera.eye, frame.far);
+        let mut shown = pass.shown(&frustum, frame);
         shown.next().is_some()
     }
 
@@ -581,11 +612,12 @@ impl Scene {
             pass.bind(cb, 0, pass.sets[self.slot][1], &[]);
             pass.bind(cb, 3, frame.lighting_set.0, &[frame.lighting_set.1]);
             let mut bound = None;
-            for tile in pass.shown(&frustum, frame.camera.eye, frame.far) {
+            let (mut squares, mut calls) = (0, 0);
+            for (tile, draws) in pass.shown(&frustum, frame) {
                 device.cmd_bind_vertex_buffers(cb, 0, &[tile.vertices.buffer], &[0]);
                 device.cmd_bind_index_buffer(cb, tile.indices.buffer, 0, vk::IndexType::UINT32);
                 pass.bind(cb, 2, tile.sea.as_ref().map_or(pass.bare_sea, |s| s.set), &[]);
-                for draw in &tile.draws {
+                for (draw, runs) in draws {
                     let Some(&Some(set)) = pass.materials.get(&draw.material.layers) else { continue };
                     let pipeline = if draw.material.sea { pass.sea } else { pass.surface };
                     if bound != Some(pipeline) {
@@ -594,8 +626,18 @@ impl Scene {
                     }
                     pass.bind(cb, 1, set, &[]);
                     pass.push(cb, &GpuPush::new(draw));
-                    device.cmd_draw_indexed(cb, draw.index_count, 1, draw.first_index, 0, 0);
+                    for (first, count) in runs {
+                        device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
+                        calls += 1;
+                        squares += if draw.material.sea { count / 6 } else { 0 };
+                    }
                 }
+            }
+            // Every five seconds, as the scene's other counts.
+            static LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let window = self.updated_ms as u64 / 5000;
+            if crate::frame_profile::enabled() && LOGGED.swap(window, std::sync::atomic::Ordering::Relaxed) != window {
+                crate::frame_profile::note("water", format!("{squares} squares of sea in view, {calls} draws of water"));
             }
             device.cmd_end_rendering(cb);
         }

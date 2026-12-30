@@ -325,7 +325,7 @@ pub struct TerrainCell {
     pub props: Vec<u32>,
     /// The water over the cell, from the `WAtG` chunk.
     pub water: Vec<WaterMesh>,
-    /// What its sea is painted with, `None` without any of it. Whether it has sea is in [`Area::sea`].
+    /// What its sea is painted with, `None` for [`SeaPaint::default`]. Whether it has sea is in [`Area::sea`].
     pub sea: Option<Box<SeaPaint>>,
 }
 
@@ -802,7 +802,7 @@ fn read_cell(data: &[u8], index: usize) -> Result<(TerrainCell, bool)> {
     };
     let painted = flags & (FLAG_SEA_WEIGHTS | FLAG_SEA_WEIGHTS_DETAIL | FLAG_SEA_LAYERS | FLAG_SEA_COLOUR) != 0;
     let sea = if painted {
-        let mut layers = [0; 4];
+        let mut layers = sea::DEFAULT_LAYERS;
         if let Some(at) = field(FLAG_SEA_LAYERS) {
             u32s(at, &mut layers)?;
         }

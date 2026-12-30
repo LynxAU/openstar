@@ -68,8 +68,8 @@ var<immediate> wp: WaterPush;
 // What the client's cleared depth holds where there is nothing.
 const NOTHING: f32 = 65504.0;
 // The lighting materials of the water: `LandWaterPresetId` of the `.map` file, which none sets, so the defaults
-// (`0x140af074c`).
-const WATER_LIGHT: vec2<f32> = vec2<f32>(5.0, 4.0);
+// (`0x140af074c`), first and second (`FUN_1403638c0`). The sea's own, `OceanWaterPresetId`, are the same (`0x140af074e`).
+const WATER_LIGHT: vec2<f32> = vec2<f32>(4.0, 5.0);
 
 struct WaterOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -220,16 +220,16 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
 }
 
 // The sea, after `OceanVS` / `OceanPS`: the layers lie over the world's x and z, and their weights and colour come from
-// maps, `in.uv` being the place in those. in.weights: 1 where the cell has weights, finer steps of them, a colour.
+// maps, `in.uv` being the place in those.
 @fragment
 fn fs_sea(in: WaterOut) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(sea_weights, samp_clamp, in.uv, 0.0);
     let fine = textureSampleLevel(sea_detail, samp_clamp, in.uv, 0.0).rgb;
-    let three = base.rgb + (fine * vec3<f32>(31.0 / 15.0, 63.0 / 31.0, 31.0 / 15.0) - 1.0) * in.weights.y;
-    let four = clamp(vec4<f32>(three, 1.0 - dot(three, vec3<f32>(1.0))), vec4<f32>(0.0), vec4<f32>(1.0)) * base.a * in.weights.x;
+    let three = base.rgb + fine * vec3<f32>(31.0 / 15.0, 63.0 / 31.0, 31.0 / 15.0) - 1.0;
+    let four = clamp(vec4<f32>(three, 1.0 - dot(three, vec3<f32>(1.0))), vec4<f32>(0.0), vec4<f32>(1.0)) * base.a;
     // A layer that is none has no textures in the client either: it does not shine.
     let w = select(vec4<f32>(0.0), four, wp.layers != vec4<u32>(0u));
-    let tint = mix(vec3<f32>(1.0), 2.0 * textureSampleLevel(sea_colour, samp_clamp, in.uv, 0.0).rgb, in.weights.z);
+    let tint = 2.0 * textureSampleLevel(sea_colour, samp_clamp, in.uv, 0.0).rgb;
     return water_surface(in, in.world.xz, w, tint, true);
 }
 
