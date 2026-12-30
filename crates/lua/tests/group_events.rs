@@ -339,7 +339,7 @@ fn marks_and_places_of_the_group() {
     let mark = |marker_id, unit_id| GroupMarkEntry { marker_id, unit_id };
     let list = GroupTargetMarkerList { group_id: 7, marks: vec![mark(3, 0x22), mark(4, 0x99)] };
     units.apply(&AnyMessage::GroupTargetMarkerList(list));
-    assert_eq!(log(&rt), "Group_SetMark:3:34");
+    assert_eq!(log(&rt), "Group_SetMark:3:Bob");
     assert_eq!(eval(&rt, "return GroupLib.GetGroupMember(3).nMarkerId, GroupLib.GetGroupMember(2).nMarkerId"), "Integer(3) Integer(0)");
     let order = GroupMemberOrder { group_id: 7, members: vec![item_who(4), item_who(3)], orders: vec![2, 6], ..Default::default() };
     units.apply(&AnyMessage::GroupMemberOrder(order));

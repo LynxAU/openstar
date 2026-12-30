@@ -23,7 +23,8 @@ fn runtime() -> (LuaRuntime, Rc<Units>) {
         "require 'GroupLib' Log = {} Obj = {} \
          for _, e in ipairs({'Group_Join', 'Group_Left', 'Group_Add', 'Group_Remove', 'Group_MemberPromoted', \
          'Group_FlagsChanged', 'Group_LootRulesChanged', 'Group_ReadyCheck', 'Group_ReadyCheckCooldownExpired', 'Group_SetMark'}) do \
-           Obj['On' .. e] = function(self, ...) local a = {e} for i = 1, select('#', ...) do a[#a + 1] = tostring(select(i, ...)) end \
+           Obj['On' .. e] = function(self, ...) local a = {e} for i = 1, select('#', ...) do local v = select(i, ...) \
+             a[#a + 1] = type(v) == 'userdata' and 'unit ' .. v:GetId() or tostring(v) end \
              Log[#Log + 1] = table.concat(a, ':') end \
            Apollo.RegisterEventHandler(e, 'On' .. e, Obj) end",
     )
@@ -267,7 +268,7 @@ fn target_marks() {
         ..Default::default()
     };
     units.apply(&AnyMessage::GroupJoined(GroupJoined { self_identity: who(1), group }));
-    assert_eq!(log(&rt), r#"String("Group_SetMark:3:16 Group_Join")"#);
+    assert_eq!(log(&rt), r#"String("Group_SetMark:3:unit 16 Group_Join")"#);
     assert_eq!(marker(&rt, 0x10), "Integer(3)");
     // Marker 3 moves to 0x11; marker 9 has no TargetMarker row; another group's mark is ignored.
     let set = |group_id, marker_id, unit_id| {
@@ -276,13 +277,13 @@ fn target_marks() {
     set(7, 3, 0x11);
     set(7, 9, 0x10);
     set(8, 1, 0x10);
-    assert_eq!(log(&rt), r#"String("Group_SetMark:3:17")"#);
+    assert_eq!(log(&rt), r#"String("Group_SetMark:3:unit 17")"#);
     assert_eq!(marker(&rt, 0x10), "Nil");
     assert_eq!(marker(&rt, 0x11), "Integer(3)");
-    // Clearing fires with unit 0; an unknown unit is marked without the event.
+    // Clearing fires without a unit; an unknown unit is marked without the event.
     set(7, 3, 0);
     set(7, 1, 0x99);
-    assert_eq!(log(&rt), r#"String("Group_SetMark:3:0")"#);
+    assert_eq!(log(&rt), r#"String("Group_SetMark:3:nil")"#);
     assert_eq!(marker(&rt, 0x11), "Nil");
 }
 
