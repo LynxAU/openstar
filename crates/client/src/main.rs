@@ -1931,10 +1931,9 @@ fn mount_data(data: &DataConfig) -> anyhow::Result<FileSystem> {
 }
 
 fn main() -> std::process::ExitCode {
-    // Every dev tool is asked for with a `--` option, as is the headless client.
-    let mut options = std::env::args().skip(1).filter(|a| a.starts_with("--")).peekable();
-    let window = options.peek().is_none();
-    crash::start(window || options.any(|a| a == "--headless"));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let window = config::opens_window(args.iter().map(String::as_str));
+    crash::start(window || args.iter().any(|a| a == "--headless"));
     // A panic is caught for the player to be told once the window is gone.
     let result = std::panic::catch_unwind(run);
     crash::end(result, window)

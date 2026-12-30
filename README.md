@@ -186,7 +186,8 @@ A launcher can choose a server for one run of the windowed client.
 openstar --host game.example --port 23115 --sts-port 6600
 ```
 
-Omitted fields keep their configured values.
+Omitted fields keep their configured values. An option the client does
+not know stops it with an error.
 Use a hostname or bare IP address and ports from 1 to 65535. Sign in on
 the usual login screen. The settings stay in memory unless you click
 **Save** in the Server panel. To keep automatic sign-in tied to its

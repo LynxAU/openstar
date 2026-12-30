@@ -62,6 +62,16 @@ impl DataConfig {
     }
 }
 
+/// Whether these launch arguments open the game's window. The dev tools and the headless client do not: each is
+/// asked for with an option of its own, so a new one that is not `--dump-` or `--gen-` has to be named here. An
+/// option nobody knows counts as the window's, for the player to be shown the error.
+pub fn opens_window<'a>(args: impl IntoIterator<Item = &'a str>) -> bool {
+    !args.into_iter().any(|a| {
+        a.starts_with("--dump-") || a.starts_with("--gen-")
+            || matches!(a, "--headless" | "--nav-walk" | "--texture-memory" | "--ui-bench")
+    })
+}
+
 /// Apply just the server fields a launcher supplied for this run. The login
 /// screen and the connections both start with this target. Only the player's
 /// explicit Save in the server panel writes it to disk.
@@ -78,6 +88,8 @@ pub fn server_for_launch<'a>(
             "--host" => &mut host,
             "--port" => &mut port,
             "--sts-port" => &mut sts_port,
+            // A misspelled option must not leave the player at the saved server.
+            _ if flag.starts_with('-') => anyhow::bail!("unknown option {flag}"),
             _ => continue,
         };
         // A shortcut must never redirect a developer's saved sign-in.
@@ -139,8 +151,22 @@ mod tests {
             &["--host", "a b"], &["--host", "host:1234"], &["--host=https://host"], &["--host", "a.."],
             &["--port", "0"], &["--sts-port", "65536"], &["--port", "text"],
             &["--port=1", "--port", "2"], &["--host", "a", "--host", "b"],
+            &["--host", "a", "--sts_port", "7000"], &["--hostname", "a"], &["--Host=a"], &["-host", "a"],
         ] {
             assert!(server_for_launch(ServerConfig::default(), args.iter().copied(), false).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn server_arguments_open_the_window_and_tools_do_not() {
+        for args in [&[][..], &["--host", "a", "--port=1", "--sts-port", "2"], &["--sts_port", "7000"]] {
+            assert!(opens_window(args.iter().copied()), "{args:?}");
+        }
+        for args in [
+            &["--headless", "--host", "a"][..], &["--dump-spawn", "51"], &["--gen-events-todo"], &["--nav-walk"],
+            &["--texture-memory"], &["--ui-bench", "40"],
+        ] {
+            assert!(!opens_window(args.iter().copied()), "{args:?}");
         }
     }
 
