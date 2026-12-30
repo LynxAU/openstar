@@ -198,6 +198,13 @@ folder, it exits with an error that names the folder it looked in. Write
 Windows paths with forward slashes or in single quotes (`'D:\WildStar\Patch'`).
 In double quotes, TOML reads a backslash as the start of an escape sequence.
 
+### Logs and crashes
+
+Each run writes a log file, and a crash adds a `.crash.txt` file beside it. They are in
+`%LOCALAPPDATA%\Openstar\logs` on Windows and `~/.local/state/openstar/logs` on
+Linux, and the 10 newest of each are kept. Please attach both to a bug report,
+after a look through them: they can hold folder names and character names.
+
 ### Trying it without a server
 
 ```sh

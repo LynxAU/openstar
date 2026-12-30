@@ -1,11 +1,11 @@
 //! Headless handshake probe.
 //!
-//! Connects to the configured server (default `192.168.1.11:6600`) and prints
+//! Connects to the configured server (default `localhost:23115`) and prints
 //! every network event until it reaches `Connected`, fails, or times out.
 //!
 //! Run with:
 //!   cargo run -p openstar-net --example handshake
-//!   cargo run -p openstar-net --example handshake -- 192.168.1.11 6600
+//!   cargo run -p openstar-net --example handshake -- localhost 23115
 
 use openstar_net::{NetEvent, ServerConfig, Status};
 use std::time::{Duration, Instant};

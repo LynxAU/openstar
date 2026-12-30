@@ -74,7 +74,7 @@ function peerOf(socket) {
 
 function dump(label, socket, ptr, len) {
   const peer = peerOf(socket);
-  const flag = peer.indexOf('192.168.1.11') === 0 ? '  <<< TARGET SERVER' : '';
+  const flag = peer.indexOf('127.0.0.1:') === 0 ? '  <<< TARGET SERVER' : '';
   const n = Math.min(len >>> 0, DUMP_BYTES);
   let hx = '';
   try { hx = hexdump(ptr, { length: n, ansi: false, header: false }); }

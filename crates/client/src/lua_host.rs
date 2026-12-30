@@ -1296,6 +1296,10 @@ impl LuaHost {
             options.tree.borrow_mut().draw(&mut res, &mut self.draw);
         }
         drop(tree);
+        // The mouse's window is found with the sprites to hand: a `TestAlpha` button asks them where it is solid
+        // ([`alpha_test`]), and with them still taken it counted as solid all over, so that of buttons that overlap,
+        // as the class hexagons of the character creation do, the topmost had the mouse wherever it was.
+        drop(res);
         // A screen that opens or closes under a mouse that lies still: the one that has it now is told where it is, or a
         // click would go to what was under it when that one had it last (Switch Character for Exit Game). So is the one that
         // is there when the UI's scale changes.
@@ -1778,6 +1782,54 @@ mod tests {
 
     /// The stock character screen's own handlers create, rename and delete, against the answers a server gives. Needs
     /// game data: `OPENSTAR_DATA_PATH=<Patch> cargo test -p openstar-client -- --ignored stock_character_screen`.
+    /// The class hexagons of the stock character creation overlap (each button is 340 x 340, 81 apart) and share the
+    /// mouse by their shapes. Needs game data: `OPENSTAR_DATA_PATH=<Patch> cargo test -p openstar-client -- --ignored
+    /// stock_class_hexagons`.
+    #[test]
+    #[ignore]
+    fn stock_class_hexagons_share_the_mouse_by_their_shapes() {
+        use openstar_protocol::wire::{AnyMessage, CharacterList};
+        let fs = Arc::new(FileSystem::mount(std::env::var("OPENSTAR_DATA_PATH").expect("OPENSTAR_DATA_PATH")).unwrap());
+        let mut host = LuaHost::new(Some(Arc::clone(&fs)), |line| println!("{line}"));
+        let account = Rc::new(crate::units::account_only(Some(&fs)));
+        let screen = Rc::new(CharScreen::new(host.creation_data(), account));
+        screen.apply(&AnyMessage::CharacterList(CharacterList::default()));
+        host.enter_character_select(&screen, |line| println!("{line}"));
+        host.frame(1920.0, 1080.0, None, None);
+        let rt = host.runtime.as_ref().unwrap();
+        rt.lua()
+            .load("local c = Apollo.GetAddon('Character') Apollo.GetAddon('CharacterSelection'):OnCreateBtn()
+                local e = c.wndCreateFrame:FindChild('ExperienceContent') if e then e:Show(false) end
+                c.wndClassContent:Show(true)")
+            .exec()
+            .unwrap();
+        host.frame(1920.0, 1080.0, None, None);
+        // Each class's button and the middle of its icon.
+        let classes: Vec<(String, f32, f32)> = {
+            let tree = host.tree.borrow();
+            let name = |id| tree.get(id).map(|w| w.name.clone()).unwrap_or_default();
+            let class = |id| {
+                let w = tree.get(id)?;
+                let parent = w.parent().map(name)?;
+                (w.name == "Btn" && parent.ends_with("Container") && w.test_alpha && tree.is_visible(id)).then_some(())?;
+                let icon = w.children().iter().copied().find(|c| name(*c) == "Icon").and_then(|c| tree.get(c))?.rect;
+                Some((parent, (icon.left + icon.right) / 2.0, (icon.top + icon.bottom) / 2.0))
+            };
+            tree.all_windows().into_iter().filter_map(class).collect()
+        };
+        assert_eq!(classes.len(), 6, "{classes:?}");
+        // As the window tells it: the mouse comes to rest on an icon, and the frames after it ask again what has it.
+        for (class, x, y) in &classes {
+            host.mouse = Some((*x, *y));
+            host.tree.borrow_mut().mouse_move(*x, *y);
+            host.frame(1920.0, 1080.0, None, None);
+            host.frame(1920.0, 1080.0, None, None);
+            let tree = host.tree.borrow();
+            let over = tree.hover().and_then(|h| tree.get(h)).and_then(|w| w.parent()).and_then(|p| tree.get(p));
+            assert_eq!(over.map(|w| w.name.as_str()), Some(class.as_str()));
+        }
+    }
+
     #[test]
     #[ignore]
     fn stock_character_screen_runs_its_actions() {

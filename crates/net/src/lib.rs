@@ -80,8 +80,8 @@ fn default_connect_timeout_ms() -> u64 {
 impl Default for ServerConfig {
     fn default() -> Self {
         ServerConfig {
-            // Target server for now, per project MVP.
-            host: "192.168.1.11".to_string(),
+            // As in the shipped config/client.toml.
+            host: "localhost".to_string(),
             // Login server (sign-in, realm redirect). Auth/STS = 6600; the
             // realm server's port comes from the redirect.
             port: 23115,

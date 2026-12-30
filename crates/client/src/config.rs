@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn ignores_server_keys_and_reads_data_path() {
         let toml = r#"
-            host = "192.168.1.11"
+            host = "localhost"
             port = 23115
             data_path = "D:/WildStar/Patch"
         "#;

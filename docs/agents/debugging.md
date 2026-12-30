@@ -343,5 +343,14 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `%APPDATA%\NCSOFT\WildStar`, `~/.local/share/Wildstar` on Linux); point it at
   a copy to test without touching the real client's settings.
   `OPENSTAR_NO_ADDON_SAVE=1` restores addon data and reads the settings `.ini` files but never writes them, nor `Addons.xml`.
+- The window client and `--headless` write their log to a file too, and every panic of any thread with its backtrace to
+  a `.crash.txt` beside it (`crash.rs`): the 10 newest of each, in `%LOCALAPPDATA%\Openstar\logs`, or
+  `~/.local/state/openstar/logs` on Linux. `OPENSTAR_LOG_DIR=<dir>` puts them elsewhere. The file has what `RUST_LOG`
+  lets through, up to 64 MiB. A crash that is no panic (an access violation in the driver) leaves only the log.
+  A Windows release's crash file has addresses in place of names, as its `.pdb` is a download of its own on the release
+  page (`openstar-<version>-x86_64-pc-windows-msvc-pdb.zip`): `python tools/read_crash.py <file.crash.txt> <folder>` puts the
+  names and lines in, with the `.pdb` of that build from anywhere under the folder.
+  A release build on Windows also shows a message box, unless its stderr goes to a file or a pipe, so an unattended
+  run should redirect it. `OPENSTAR_CRASH=1` panics once the window is up, to check all this.
 - Other `OPENSTAR_*` variables in `crates/client/src` are ad-hoc debug switches;
   grep for them before adding a new one.

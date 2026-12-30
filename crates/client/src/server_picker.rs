@@ -90,10 +90,21 @@ impl ServerPicker {
 }
 
 /// Write the target's `host`, `port` and `sts_port` into the config file.
-fn save_target(path: &str, cfg: &ServerConfig) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    let out = set_target_keys(&text, cfg);
-    std::fs::write(path, out).map_err(|e| e.to_string())
+fn save_target(path: &str, cfg: &ServerConfig) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Write};
+
+    match std::fs::read_to_string(path) {
+        Ok(text) => std::fs::write(path, set_target_keys(&text, cfg)),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            // A standalone executable can start without a config directory.
+            if let Some(dir) = std::path::Path::new(path).parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            // If a file appeared since the read, keep it intact.
+            std::fs::File::create_new(path)?.write_all(set_target_keys("", cfg).as_bytes())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// `text` with the top-level `host`, `port` and `sts_port` lines replaced (each line's trailing comment kept)
@@ -166,6 +177,36 @@ mod tests {
         c.port = port;
         c.sts_port = sts_port;
         c
+    }
+
+    #[test]
+    fn saving_in_a_fresh_install_creates_the_config_directory() {
+        let dir = std::env::temp_dir().join(format!("openstar-new-target-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("config/client.toml");
+        let target = cfg("game.example", 24000, 6601);
+        save_target(path.to_str().unwrap(), &target).unwrap();
+        let saved: ServerConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((saved.host.as_str(), saved.port, saved.sts_port), ("game.example", 24000, 6601));
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir.join("config")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_read_error_preserves_the_existing_config() {
+        let dir = std::env::temp_dir().join(format!("openstar-unreadable-target-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("client.toml");
+        // Invalid UTF-8 fails read_to_string even when the file is writable.
+        let original = b"data_path = 'Patch'\n# \xff";
+        std::fs::write(&path, original).unwrap();
+        let result = save_target(path.to_str().unwrap(), &cfg("game.example", 24000, 6601));
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(saved, original);
     }
 
     #[test]

@@ -39,7 +39,7 @@ bypass the launcher's server selection), add
 
 - Without `--out`, the log goes to `openstar_capture.txt` in the current folder.
 - Attach once per run of the game: attaching again to the same process can hang.
-- All peers are shown. Those at `192.168.1.11`, the default test server, are
+- All peers are shown. Those at `127.0.0.1`, a server on this machine, are
   marked `<<< TARGET SERVER`; change the address in `capture_ws.js` for another.
 
 ## 3. Keep captures out of the repository
