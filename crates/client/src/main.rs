@@ -19,6 +19,7 @@ mod clutter;
 mod collision;
 mod config;
 mod costume;
+mod crash;
 mod cursor;
 #[cfg(test)]
 mod customization_addon;
@@ -255,6 +256,8 @@ const KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(60);
 
 struct App {
     cfg: ServerConfig,
+    /// What went wrong, when that is why the event loop was told to end.
+    failed: Option<anyhow::Error>,
     window: Option<Arc<Window>>,
     /// The Video page's settings applied to the window, the swapchain and the frame loop.
     video: Option<video::Video>,
@@ -374,6 +377,7 @@ impl App {
         let movie_loudness = vfs.as_deref().and_then(movie_loudness);
         let mut app = App {
             cfg,
+            failed: None,
             window: None,
             video: None,
             gfx: None,
@@ -996,7 +1000,7 @@ impl App {
         let mut frame_start = match gfx.begin_frame(window) {
             Ok(start) => start,
             Err(e) => {
-                log::error!("render error: {e}");
+                self.failed = Some(e.context("render error"));
                 event_loop.exit();
                 return;
             }
@@ -1278,7 +1282,7 @@ impl App {
         });
         drop(render_span);
         if let Err(e) = result {
-            log::error!("render error: {e}");
+            self.failed = Some(e.context("render error"));
             event_loop.exit();
             return;
         }
@@ -1650,7 +1654,7 @@ impl ApplicationHandler for App {
         let mut gfx = match GfxContext::new(&window, video.settings.vsync, graphics) {
             Ok(g) => g,
             Err(e) => {
-                log::error!("Vulkan init failed: {e:#}");
+                self.failed = Some(e.context("Vulkan init failed"));
                 event_loop.exit();
                 return;
             }
@@ -1683,6 +1687,9 @@ impl ApplicationHandler for App {
         self.video = Some(video);
         self.gfx = Some(gfx);
         self.egui_state = Some(egui_state);
+        if std::env::var("OPENSTAR_CRASH").is_ok() {
+            panic!("OPENSTAR_CRASH is set");
+        }
     }
 
     fn device_event(
@@ -1923,9 +1930,17 @@ fn mount_data(data: &DataConfig) -> anyhow::Result<FileSystem> {
     Ok(fs)
 }
 
-fn main() -> anyhow::Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+fn main() -> std::process::ExitCode {
+    // Every dev tool is asked for with a `--` option, as is the headless client.
+    let mut options = std::env::args().skip(1).filter(|a| a.starts_with("--")).peekable();
+    let window = options.peek().is_none();
+    crash::start(window || options.any(|a| a == "--headless"));
+    // A panic is caught for the player to be told once the window is gone.
+    let result = std::panic::catch_unwind(run);
+    crash::end(result, window)
+}
 
+fn run() -> anyhow::Result<()> {
     let cfg = ServerConfig::load_or_default(CONFIG_PATH);
     let data_cfg = DataConfig::load(CONFIG_PATH)?;
 
@@ -2046,7 +2061,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut app = App::new(cfg, fs);
     event_loop.run_app(&mut app)?;
-    Ok(())
+    app.failed.take().map_or(Ok(()), Err)
 }
 
 /// Print what the PreGame map has at the scripts' places (dev tool; see `--dump-backdrop`).

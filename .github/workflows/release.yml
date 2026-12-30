@@ -88,13 +88,17 @@ jobs:
             target: x86_64-pc-windows-msvc
             # Links the C runtime in, so players need no Visual C++ redistributable.
             rustflags: -C target-feature=+crt-static
+            # Functions and lines for the backtraces in crash files; without it the .pdb names many of them wrongly.
+            debug: line-tables-only
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             rustflags: ""
+            debug: none
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
+      CARGO_PROFILE_RELEASE_DEBUG: ${{ matrix.debug }}
       PACKAGE: openstar-${{ needs.version.outputs.name }}-${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,6 +125,8 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp "../target/${{ matrix.target }}/release/openstar.exe" "$PACKAGE/"
             7z a "$PACKAGE.zip" "$PACKAGE"
+            # What tools/read_crash.py reads players' crash files with: large, and of no use to them.
+            7z a "$PACKAGE-pdb.zip" "../target/${{ matrix.target }}/release/openstar.pdb"
           else
             cp "../target/${{ matrix.target }}/release/openstar" "$PACKAGE/"
             tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
