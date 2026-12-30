@@ -5,9 +5,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::Vec3;
-use openstar_vfs::area::{Area, WaterMesh, WaterPoint};
+use openstar_vfs::area::sea::{self, SEA_LEVEL};
+use openstar_vfs::area::{
+    Area, SeaPaint, SeaSettings, WaterMesh, WaterPoint, WaterVertex, CELLS_PER_SIDE, CELL_MAP_SIDE, CELL_MAP_USED, CELL_SIZE,
+};
 use openstar_vfs::sky::fog::{Liquid, SkyFog};
 use openstar_vfs::tbl::Tbl;
+use openstar_vfs::tex::{Levels, Texels};
 use openstar_vfs::FileSystem;
 
 const DB: &str = "ClientData://DB";
@@ -133,7 +137,7 @@ impl FogRow {
     }
 }
 
-/// `WorldWaterType.tbl`, `WorldWaterLayer.tbl` and `WorldWaterFog.tbl`.
+/// `WorldWaterType.tbl`, `WorldWaterLayer.tbl` and `WorldWaterFog.tbl`, and the sea of a map.
 #[derive(Debug, Default)]
 pub struct WaterTables {
     layers: Vec<Layer>,
@@ -143,11 +147,15 @@ pub struct WaterTables {
     types: HashMap<u32, (u32, bool)>,
     /// `WorldWaterType.particleFile`, what drifts in each kind that has something.
     motes: HashMap<u32, Arc<str>>,
+    /// What the map says of its sea.
+    pub sea: SeaSettings,
 }
 
 impl WaterTables {
-    pub fn load(fs: &FileSystem) -> WaterTables {
-        let mut tables = WaterTables { layers: vec![Layer::default()], ..WaterTables::default() };
+    /// Those for the map at `map_asset` (`World.tbl` `assetPath`).
+    pub fn load(fs: &FileSystem, map_asset: &str) -> WaterTables {
+        let sea = SeaSettings::load(fs, map_asset);
+        let mut tables = WaterTables { layers: vec![Layer::default()], sea, ..WaterTables::default() };
         rows(fs, "WorldWaterLayer", |row| {
             if tables.layers.len() == MAX_LAYERS {
                 return;
@@ -296,6 +304,8 @@ pub struct Material {
     pub shore: bool,
     pub shore_scale: f32,
     pub shore_tiling: f32,
+    /// The sea, whose layers lie over the world and are weighed by the tile's [`SeaMaps`].
+    pub sea: bool,
 }
 
 /// The triangles of one material.
@@ -312,11 +322,55 @@ pub struct TileWater {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub draws: Vec<Draw>,
+    /// The maps of its sea, `None` when none of it is painted.
+    pub sea: Option<SeaMaps>,
     /// The sphere around it.
     pub centre: Vec3,
     pub radius: f32,
     /// The textures it names, decoded, by path.
     pub textures: Vec<Arc<Texture>>,
+}
+
+/// Side of a [`SeaMaps`] image: 16 cells of [`CELL_MAP_SIDE`].
+const SEA_MAP_SIDE: usize = CELLS_PER_SIDE * CELL_MAP_SIDE;
+/// Bytes of a cell's row of DXT1 blocks, and the rows of them.
+const BLOCK_ROW: usize = CELL_MAP_SIDE / 4 * 8;
+const BLOCK_ROWS: usize = CELL_MAP_SIDE / 4;
+
+/// What the cells of a tile's sea are painted with (`spec/rules/water.md` §1), as stored, each map side by side with its
+/// neighbours': cell `(x, z)` begins at texel `(68 x, 68 z)`.
+pub struct SeaMaps {
+    pub weights: Levels,
+    /// The finer steps of the weights, and the colour; `None` when no cell has them.
+    pub detail: Option<Levels>,
+    pub colour: Option<Levels>,
+}
+
+impl SeaMaps {
+    fn of(area: &Area) -> Option<SeaMaps> {
+        // Cells without the map have `rest`, a DXT1 block.
+        let lay = |map: fn(&SeaPaint) -> Option<&[u8]>, rest: [u8; 8]| {
+            let mut out: Option<Vec<u8>> = None;
+            for cell in &area.cells {
+                let has_sea = area.sea.has(cell.x as usize, cell.z as usize);
+                let Some(blocks) = cell.sea.as_deref().filter(|_| has_sea).and_then(map) else { continue };
+                let out = out.get_or_insert_with(|| rest.repeat((SEA_MAP_SIDE / 4).pow(2)));
+                for (row, blocks) in blocks.as_chunks::<BLOCK_ROW>().0.iter().take(BLOCK_ROWS).enumerate() {
+                    let at = ((cell.z as usize * BLOCK_ROWS + row) * CELLS_PER_SIDE + cell.x as usize) * BLOCK_ROW;
+                    out[at..at + BLOCK_ROW].copy_from_slice(blocks);
+                }
+            }
+            let side = SEA_MAP_SIDE as u32;
+            out.map(|level| Levels { width: side, height: side, texels: Texels::Bc1, levels: vec![level] })
+        };
+        Some(SeaMaps {
+            // See-through: no layers.
+            weights: lay(|p| p.weights.as_deref(), [0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF])?,
+            // 15, 31 and 15 of 31, 63 and 31, which is nothing.
+            detail: lay(|p| p.weights_detail.as_deref(), [0xEF, 0x7B, 0xEF, 0x7B, 0, 0, 0, 0]),
+            colour: lay(|p| p.colour.as_deref(), [0xEF, 0x7B, 0xEF, 0x7B, 0, 0, 0, 0]),
+        })
+    }
 }
 
 /// A layer's texture with its mip chain.
@@ -326,15 +380,54 @@ pub struct Texture {
     pub image: Option<openstar_vfs::tex::Levels>,
 }
 
-/// Lay out `area`'s sheets, those of one material together. The textures are left to the caller.
-pub fn tile_water(area: &Area, tables: &WaterTables) -> TileWater {
+/// The sea over the cell in column `x` and row `z` of the tile whose corner is `origin`: a square. Its texture coordinates
+/// are those of the cell's part of [`SeaMaps`], and its weights say which of the three maps there has something for it.
+fn sea_sheet(paint: Option<&SeaPaint>, origin: [f32; 2], x: usize, z: usize, settings: &SeaSettings) -> WaterMesh {
+    let corner = |i: usize| {
+        let (east, south) = (i % 2, i / 2);
+        let at = |origin: f32, cell: usize, far: usize| origin + (cell + far) as f32 * CELL_SIZE;
+        let map = |cell: usize, far: usize| {
+            ((cell * CELL_MAP_SIDE + far * (CELL_MAP_USED - 1)) as f32 + 0.5) / SEA_MAP_SIDE as f32
+        };
+        let has = |map: fn(&SeaPaint) -> bool| if paint.is_some_and(map) { 255 } else { 0 };
+        WaterVertex {
+            position: [at(origin[0], x, east), SEA_LEVEL, at(origin[1], z, south)],
+            normal: [0.0, 1.0, 0.0],
+            tangent: [1.0, 0.0, 0.0],
+            binormal: [0.0, 0.0, 1.0],
+            uv: [map(x, east), map(z, south)],
+            colour: [255; 4],
+            weights: [has(|p| p.weights.is_some()), has(|p| p.weights_detail.is_some()), has(|p| p.colour.is_some()), 0],
+        }
+    };
+    WaterMesh {
+        water_type: settings.water_type,
+        layers: paint.map_or([0; 4], |p| p.layers),
+        shore_layer: settings.shore_layer,
+        shore: true,
+        shore_scale: settings.shore_scale,
+        shore_tiling: settings.shore_tiling,
+        indices: vec![0, 2, 1, 1, 2, 3],
+        vertices: (0..4).map(corner).collect(),
+    }
+}
+
+/// Lay out the sheets of `area`, the tile whose corner is `origin`, those of one material together. The textures are left
+/// to the caller.
+pub fn tile_water(area: &Area, origin: [f32; 2], tables: &WaterTables) -> TileWater {
+    let sea: Vec<WaterMesh> = area
+        .sea
+        .iter()
+        .map(|(x, z)| sea_sheet(area.cell(x, z).and_then(|c| c.sea.as_deref()), origin, x, z, &tables.sea))
+        .collect();
     let mut sheets: Vec<(Material, &WaterMesh)> =
         area.cells.iter().flat_map(|c| &c.water).map(|w| (tables.material(w), w)).collect();
+    sheets.extend(sea.iter().map(|w| (Material { sea: true, ..tables.material(w) }, w)));
     // By material: neighbours in the list then share a draw.
     sheets.sort_by_key(|(m, _)| {
-        (m.layers, m.fog, m.inland, m.shore, m.shore_scale.to_bits(), m.shore_tiling.to_bits())
+        (m.sea, m.layers, m.fog, m.inland, m.shore, m.shore_scale.to_bits(), m.shore_tiling.to_bits())
     });
-    let mut out = TileWater::default();
+    let mut out = TileWater { sea: SeaMaps::of(area), ..TileWater::default() };
     let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
     for (material, sheet) in sheets {
         let (base, first_index) = (out.vertices.len() as u32, out.indices.len() as u32);
@@ -375,31 +468,39 @@ impl WaterTables {
             shore: w.shore,
             shore_scale: w.shore_scale,
             shore_tiling: w.shore_tiling,
+            sea: false,
         }
     }
 }
 
 /// The water a point is in, if it is in any (`FUN_14036e3a0`, `FUN_140387910`): under the highest sheet over it, and not
-/// below its cell's lowest ground. `(x, z)` is in the tile whose corner is `origin`.
-pub fn water_over(area: &Area, origin: [f32; 2], point: Vec3) -> Option<WaterPoint> {
-    water_at(area, origin, point).filter(|w| w.height > point.y)
+/// below its cell's lowest ground. `(x, z)` is in the tile whose corner is `origin`, and the map's sea is of `sea_type`.
+pub fn water_over(area: &Area, origin: [f32; 2], point: Vec3, sea_type: u32) -> Option<WaterPoint> {
+    water_at(area, origin, point, sea_type).filter(|w| w.height > point.y)
 }
 
-/// The highest sheet of water at `point`, over it or under it; none for a point below its cell's lowest ground.
-pub fn water_at(area: &Area, origin: [f32; 2], point: Vec3) -> Option<WaterPoint> {
-    use openstar_vfs::area::CELL_SIZE;
-    let place = |c: f32, from: f32| ((c - from) / CELL_SIZE).floor().max(0.0) as usize;
-    let cell = area.cell(place(point.x, origin[0]), place(point.z, origin[1]))?;
-    let sheets = cell.water.iter().filter_map(|w| w.point_at(point.x, point.z));
-    let highest = sheets.max_by(|a, b| a.height.total_cmp(&b.height))?;
-    let ground = cell.heights.iter().flat_map(|h| h.iter()).map(|&h| openstar_vfs::area::decode_height(h));
-    (point.y >= ground.fold(highest.height, f32::min)).then_some(highest)
+/// The highest sheet of water at `point`, the sea's among them, over it or under it; none for a point below its cell's
+/// lowest ground.
+///
+/// **PROVISIONAL**: a cell without a heightmap has its ground at [`sea::default_ground`] here, which the heightmaps beside
+/// it take it for; how the client makes the box it tests was not read.
+pub fn water_at(area: &Area, origin: [f32; 2], point: Vec3, sea_type: u32) -> Option<WaterPoint> {
+    let (lx, lz) = (point.x - origin[0], point.z - origin[1]);
+    let place = |c: f32| (c / CELL_SIZE).floor().max(0.0) as usize;
+    let cell = area.cell(place(lx), place(lz));
+    let sheets = cell.iter().flat_map(|c| &c.water).filter_map(|w| w.point_at(point.x, point.z));
+    let highest = sheets.chain(area.sea_at(lx, lz, sea_type)).max_by(|a, b| a.height.total_cmp(&b.height))?;
+    let ground = match cell.and_then(|c| c.heights.as_ref()) {
+        Some(heights) => heights.iter().map(|&h| openstar_vfs::area::decode_height(h)).fold(f32::MAX, f32::min),
+        None => sea::default_ground(),
+    };
+    (point.y >= ground.min(highest.height)).then_some(highest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openstar_vfs::area::{TerrainCell, WaterVertex};
+    use openstar_vfs::area::TerrainCell;
 
     fn layer() -> Layer {
         Layer { scale: 0.5, osc_min_weight: 0.25, osc_max_weight: 0.75, material_blend: 0.4, ..Layer::default() }
@@ -515,6 +616,7 @@ mod tests {
             clutter_map: None,
             props: Vec::new(),
             water,
+            sea: None,
         }
     }
 
@@ -532,7 +634,7 @@ mod tests {
             cells: vec![cell(0, vec![sheet(5, 0.0, 0.0), sheet(1, 0.0, 2.0)]), cell(1, vec![sheet(5, 32.0, 0.0)])],
             ..Default::default()
         };
-        let water = tile_water(&area, &tables);
+        let water = tile_water(&area, [0.0; 2], &tables);
         assert_eq!((water.vertices.len(), water.indices.len(), water.draws.len()), (12, 18, 2));
         let inland = water.draws.iter().find(|d| d.material.inland).unwrap();
         assert_eq!((inland.index_count, inland.material.fog, inland.material.layers), (12, 4, [1, 0, 0, 0, 0]));
@@ -540,15 +642,104 @@ mod tests {
         for t in water.indices.as_chunks::<3>().0 {
             assert!(t.iter().all(|i| i / 4 == t[0] / 4));
         }
-        assert_eq!((water.centre, tile_water(&Area::default(), &tables).draws.len()), (Vec3::new(20.0, 1.0, 4.0), 0));
+        assert_eq!((water.centre, tile_water(&Area::default(), [0.0; 2], &tables).draws.len()), (Vec3::new(20.0, 1.0, 4.0), 0));
     }
 
     #[test]
     fn knows_when_a_point_is_under_water() {
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell(0, vec![sheet(5, 0.0, 0.0), sheet(1, 0.0, 2.0)])] };
-        let at = |y: f32| water_over(&area, [0.0; 2], Vec3::new(4.0, y, 4.0)).map(|w| (w.water_type, w.height - y));
+        let area = Area { cells: vec![cell(0, vec![sheet(5, 0.0, 0.0), sheet(1, 0.0, 2.0)])], ..Area::default() };
+        let at = |y: f32| water_over(&area, [0.0; 2], Vec3::new(4.0, y, 4.0), 1).map(|w| (w.water_type, w.height - y));
         assert_eq!(at(-1.0), Some((1, 3.0)));
         assert_eq!((at(2.5), at(-30.0)), (None, None));
-        assert_eq!(water_over(&area, [0.0; 2], Vec3::new(20.0, -1.0, 4.0)), None);
+        assert_eq!(water_over(&area, [0.0; 2], Vec3::new(20.0, -1.0, 4.0), 1), None);
+    }
+
+    /// A tile whose first cell is dry and whose second has a painted sea over ground at -1020. The rest are left out, which
+    /// is sea too, or without `rest` as in a tile the map does not have.
+    fn coast(rest: bool) -> Area {
+        // The file's own words for it: field 21 stored as 0, a painted cell, and the others left out.
+        let dry = [&(1u32 << 21).to_le_bytes()[..], &[0]].concat();
+        let mut painted = (1u32 | 1 << 19 | 1 << 22 | 1 << 31).to_le_bytes().to_vec();
+        painted.extend([0x20u8, 0x20].repeat(19 * 19));
+        painted.extend([0x00, 0xF8, 0, 0, 0, 0, 0, 0].repeat(17 * 17));
+        painted.extend([98u32, 0, 0, 98].iter().flat_map(|id| id.to_le_bytes()));
+        painted.extend([0xFF, 0xFF, 0, 0, 0, 0, 0, 0].repeat(17 * 17));
+        let cells = [dry, painted].iter().flat_map(|c| [&(c.len() as u32).to_le_bytes()[..], c].concat()).collect::<Vec<u8>>();
+        let mut file = 0x6172_6561u32.to_le_bytes().to_vec();
+        file.extend([0; 4]);
+        file.extend(0x4348_4E4Bu32.to_le_bytes());
+        file.extend((cells.len() as u32).to_le_bytes());
+        file.extend(cells);
+        let area = Area::parse(&file).unwrap();
+        if rest { area } else { Area { cells: area.cells, ..Area::default() } }
+    }
+
+    #[test]
+    fn a_tiles_sea_is_a_sheet_a_cell() {
+        let tables = WaterTables {
+            layers: vec![Layer::default(), layer()],
+            layer_index: HashMap::from([(98, 1), (110, 1)]),
+            types: HashMap::from([(1, (3, false))]),
+            sea: SeaSettings { shore_layer: 110, shore_scale: 1.96, ..SeaSettings::default() },
+            ..WaterTables::default()
+        };
+        let water = tile_water(&coast(true), [512.0, -1024.0], &tables);
+        // 254 bare cells and the painted one, in two draws.
+        assert_eq!((water.vertices.len(), water.indices.len(), water.draws.len()), (255 * 4, 255 * 6, 2));
+        assert!(water.draws.iter().all(|d| d.material.sea && d.material.shore && !d.material.inland && d.material.fog == 3));
+        let painted = water.draws.iter().find(|d| d.material.layers[0] == 1).unwrap();
+        assert_eq!((painted.index_count, painted.material.layers, painted.material.shore_scale), (6, [1, 0, 0, 1, 1], 1.96));
+        let corners: Vec<Vertex> =
+            (0..6).map(|i| water.vertices[water.indices[painted.first_index as usize + i] as usize]).collect();
+        // Cell 1 of the tile, from corner to corner, reading its part of the maps from the first of 65 texels to the last.
+        assert_eq!((corners[0].position, corners[5].position), ([544.0, -1000.0, -1024.0], [576.0, -1000.0, -992.0]));
+        let texel = |v: &Vertex| v.uv.map(|c| c * 1088.0);
+        assert_eq!((texel(&corners[0]), texel(&corners[5])), ([68.5, 0.5], [132.5, 64.5]));
+        assert_eq!(corners[0].weights, [255, 0, 255, 0]);
+        assert_eq!((water.centre, water.radius), (Vec3::new(768.0, -1000.0, -768.0), 256.0 * 2f32.sqrt()));
+        // No tile, no sea.
+        assert!(tile_water(&coast(false), [0.0; 2], &tables).draws.is_empty());
+    }
+
+    #[test]
+    fn the_seas_maps_lie_side_by_side() {
+        let maps = SeaMaps::of(&coast(true)).unwrap();
+        let block = |x: usize, y: usize| &maps.weights.levels[0][(y * 272 + x) * 8..][..8];
+        assert_eq!((maps.weights.width, maps.weights.levels[0].len()), (1088, 272 * 272 * 8));
+        // Cell 1's 17 by 17 blocks, and nothing around them.
+        for (x, y, is) in [(17, 0, true), (33, 16, true), (16, 0, false), (34, 0, false), (17, 17, false)] {
+            assert_eq!(block(x, y) == [0x00, 0xF8, 0, 0, 0, 0, 0, 0], is, "{x} {y}");
+        }
+        assert_eq!(openstar_vfs::tex::decode_blocks(block(0, 0), 4, 4, 13)[..4], [0; 4]);
+        assert!(maps.detail.is_none() && maps.colour.is_some());
+        assert!(SeaMaps::of(&Area::default()).is_none());
+    }
+
+    #[test]
+    fn a_point_is_in_the_sea() {
+        let area = coast(true);
+        let at = |x: f32, y: f32| water_over(&area, [0.0; 2], Vec3::new(x, y, 5.0), 1).map(|w| (w.water_type, w.height));
+        // Not on the land's cell, in the next down to its ground, and far out down to where ground is taken to lie.
+        assert_eq!((at(5.0, -1005.0), at(40.0, -1005.0), at(400.0, -1005.0)), (None, Some((1, -1000.0)), Some((1, -1000.0))));
+        assert_eq!((at(40.0, -999.0), at(40.0, -1021.0), at(400.0, -1024.0)), (None, None, Some((1, -1000.0))));
+        assert_eq!((at(400.0, -1025.0), at(520.0, -1005.0)), (None, None));
+        // It is there to be asked for from above, and a lake over it goes first.
+        assert_eq!(water_at(&area, [0.0; 2], Vec3::new(40.0, 20.0, 5.0), 1).map(|w| w.height), Some(-1000.0));
+        let mut lake = coast(true);
+        lake.cells[1].water = vec![sheet(5, 32.0, -990.0)];
+        assert_eq!(water_at(&lake, [0.0; 2], Vec3::new(36.0, -995.0, 4.0), 1).map(|w| w.water_type), Some(5));
+    }
+
+    #[test]
+    fn the_sea_carries_as_its_picture_goes() {
+        // Speed is in metres a second here, for the texture coordinates are the world's own.
+        let tables = WaterTables {
+            layers: vec![Layer::default(), Layer { speed: 3.0, ..layer() }],
+            layer_index: HashMap::from([(98, 1)]),
+            ..WaterTables::default()
+        };
+        let at = coast(true).sea_at(40.0, 5.0, 1).unwrap();
+        let [x, z] = tables.current(&at, 0);
+        assert!(x.abs() < 1e-4 && (z - 3.0).abs() < 0.05, "{x} {z}");
     }
 }

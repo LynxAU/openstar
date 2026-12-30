@@ -818,6 +818,7 @@ mod tests {
             clutter_map: None,
             props: Vec::new(),
             water: Vec::new(),
+            sea: None,
         }
     }
 

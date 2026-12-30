@@ -917,7 +917,7 @@ impl Streamer {
             structures: Mutex::new(HashMap::new()),
             layer_rows: load_layer_rows(&fs),
             layers: Mutex::new(HashMap::new()),
-            water_tables: Arc::new(WaterTables::load(&fs)),
+            water_tables: Arc::new(WaterTables::load(&fs, &map_asset)),
             water_textures: Mutex::new(HashMap::new()),
             textures: Mutex::new(TextureShare::default()),
             low: Mutex::new(HashMap::new()),
@@ -1131,7 +1131,7 @@ fn worker(fs: Arc<FileSystem>, map: String, shared: Arc<Shared>, tx: Sender<Load
                 let terrain = terrain_mesh(&area, id);
                 let maps = tile_maps(&area);
                 let layers = tile_layers(&fs, &shared, &area);
-                let water = load_water(&fs, &shared, &area);
+                let water = load_water(&fs, &shared, &area, id);
                 let gpu_vertices = crate::scene::terrain_vertices(&terrain);
                 let water_tables = shared.water_tables.clone();
                 let placements = crate::collision::TilePlacements::of(id, &area);
@@ -1285,9 +1285,9 @@ fn tile_layers(fs: &FileSystem, shared: &Shared, area: &Area) -> Vec<Arc<GroundL
 }
 
 /// `area`'s water laid out, with the textures its layers name, decoding those no tile had yet.
-fn load_water(fs: &FileSystem, shared: &Shared, area: &Area) -> TileWater {
+fn load_water(fs: &FileSystem, shared: &Shared, area: &Area, id: TileId) -> TileWater {
     let tables = &shared.water_tables;
-    let mut water = water::tile_water(area, tables);
+    let mut water = water::tile_water(area, [area::tile_origin(id.0), area::tile_origin(id.1)], tables);
     let layers: HashSet<u32> = water.draws.iter().flat_map(|d| d.material.layers).collect();
     let paths: HashSet<&str> = layers.iter().flat_map(|&l| tables.textures(l)).filter(|p| !p.is_empty()).collect();
     water.textures = paths
@@ -1453,12 +1453,13 @@ mod tests {
             clutter_map: None,
             props: Vec::new(),
             water: Vec::new(),
+            sea: None,
         }
     }
 
     #[test]
     fn flat_cell_meshes_in_world_space() {
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell(1, 2, |_, _| 10.0)] };
+        let area = Area { cells: vec![cell(1, 2, |_, _| 10.0)], ..Area::default() };
         let mesh = terrain_mesh(&area, (64, 65));
         // 17 × 17 corners, then 16 × 16 quad centres; four triangles a quad.
         assert_eq!(mesh.vertices.len(), 17 * 17 + 16 * 16);
@@ -1489,7 +1490,7 @@ mod tests {
     #[test]
     fn slope_normals_lean_downhill_and_use_the_border() {
         // Rising 1 unit per vertex along x: the normal leans toward −x.
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell(0, 0, |vx, _| vx as f32)] };
+        let area = Area { cells: vec![cell(0, 0, |vx, _| vx as f32)], ..Area::default() };
         let mesh = terrain_mesh(&area, (64, 64));
         let expected = {
             let n = [-2.0f32, 4.0, 0.0];
@@ -1508,7 +1509,7 @@ mod tests {
     fn cells_without_heights_are_skipped() {
         let mut empty = cell(0, 0, |_, _| 0.0);
         empty.heights = None;
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![empty, cell(1, 0, |_, _| 0.0)] };
+        let area = Area { cells: vec![empty, cell(1, 0, |_, _| 0.0)], ..Area::default() };
         let mesh = terrain_mesh(&area, (64, 64));
         assert_eq!(mesh.vertices.len(), 17 * 17 + 16 * 16);
         assert_eq!(*mesh.indices.iter().max().unwrap(), 17 * 17 + 16 * 16 - 1);
@@ -1525,7 +1526,7 @@ mod tests {
         }
         let mut open = cell(1, 0, |_, _| 0.0);
         open.heights.as_mut().unwrap().iter_mut().for_each(|h| *h |= 0x8000);
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![holed, open] };
+        let area = Area { cells: vec![holed, open], ..Area::default() };
         let mesh = terrain_mesh(&area, (64, 64));
         assert_eq!(mesh.indices.len(), (16 * 16 - 1) * 12);
         assert!(!mesh.indices.contains(&(17 * 17 + 5 * 16 + 3)), "the hole's centre is in no triangle");
@@ -1572,7 +1573,7 @@ mod tests {
         (ids[1], weights[1]) = (380, 200);
         (ids[2], weights[2]) = (0, 255);
         (c.sky_ids, c.sky_weights) = (Some(ids), Some(weights));
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c] };
+        let area = Area { cells: vec![c], ..Area::default() };
         let sky_at = |x, z| skies_at(&area, (64, 64), x, z).first().map(|s| s.0);
         assert_eq!(sky_at(5.0, 5.0), Some(380));
         assert_eq!(sky_at(40.0, 5.0), None);
@@ -1588,7 +1589,7 @@ mod tests {
             (ids[i], weights[i]) = (id, w);
         }
         (c.sky_ids, c.sky_weights) = (Some(ids), Some(weights));
-        let area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c] };
+        let area = Area { cells: vec![c], ..Area::default() };
         let at = |x: f32, z: f32| skies_at(&area, (64, 64), x, z);
         assert_eq!(at(0.0, 0.0), [(1, 1.0)]);
         // Three quarters of the way to the +x corner.
@@ -1617,7 +1618,7 @@ mod tests {
         // A DXT1 block whose colours are both pure red: every texel red.
         let block = [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0];
         c.blend_map = Some(block.repeat(17 * 17).into());
-        let maps = tile_maps(&Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c] });
+        let maps = tile_maps(&Area { cells: vec![c], ..Area::default() });
         let texel = |atlas: &[u8], x: usize, z: usize| atlas[(z * TILE_MAP_SIDE + x) * 4..][..4].to_vec();
         assert_eq!(texel(&maps.blend, 2 * 68, 68), [255, 0, 0, 255]);
         assert_eq!(texel(&maps.blend, 2 * 68 + 67, 68 + 67), [255, 0, 0, 255]);
@@ -1638,7 +1639,7 @@ mod tests {
     #[test]
     fn the_ground_is_made_of_its_layers() {
         let mut c = cell(2, 1, |_, _| 0.0);
-        let mut area = Area { curtains: Vec::new(), props: Vec::new(), cells: vec![c.clone()] };
+        let mut area = Area { cells: vec![c.clone()], ..Area::default() };
         // Tile (64, 64) starts at 0, 0.
         assert_eq!(ground_at(&area, (64, 64), 70.0, 40.0), None);
         c.layers = Some([5, 6, 7, 8]);

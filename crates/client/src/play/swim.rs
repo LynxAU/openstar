@@ -66,7 +66,9 @@ impl WorldSession {
     /// The highest sheet of water at `at`, over it or under it, and none for a point under its cell's ground.
     pub(super) fn sheet_at(&self, at: Vec3) -> Option<WaterPoint> {
         let id = area::tile_at(at.x, at.z)?;
-        water::water_at(self.areas.get(&id)?, [area::tile_origin(id.0), area::tile_origin(id.1)], at)
+        let origin = [area::tile_origin(id.0), area::tile_origin(id.1)];
+        let sea = self.swimming.tables.as_ref().map(|t| t.sea).unwrap_or_default();
+        water::water_at(self.areas.get(&id)?, origin, at, sea.water_type)
     }
 
     /// The height of the water at `at`, `None` where there is none.

@@ -1,11 +1,12 @@
 ---
 title: "Water: its sheets in the map, its layers, the passes that draw it, its shore, and the fog in it"
 status: derived
-date: 2026-12-23
+date: 2026-12-29
 client_functions:
   - FUN_1402e4ec0
   - FUN_1402e5720
   - FUN_1402de370
+  - FUN_14037cb70
   - FUN_140387910
   - FUN_140392d60
   - FUN_140393020
@@ -66,10 +67,55 @@ The vertices go to the GPU as they are (`FUN_140393020`). `[data]` The 115 maps 
 67,295 of them in `AdventureHycrest`; Eastern has 5356 and Western 6532. Those looked at name layer 110 or 111 for the
 shore; 86 meshes of `NewCentral` have a 1.0 in its place, an id the table does not have.
 
-**The sea.** A cell whose field 21 (a byte) has bit 0 set is covered by a sheet of ocean 32 × 32 at height −1000
-(`FUN_14037cb70`, `FUN_140384d90`, `FUN_140387910`), with the four layers of field 22, their weights from the maps of
-fields 19 and 20, and a colour from 31, drawn by `OceanVS` / `OceanPS`; the `.map` file's `OceanWaterTypeId` and
-`OceanShoreWaveLayer` are for it. `[data]` No cell of any of the 115 maps has the bit set: it is never drawn.
+### 1.1 The sea
+
+A cell with sea is covered by a flat sheet 32 × 32 at height −1000. Whether it has is bit 0 of field 21, a byte
+(`FUN_14037cb70` keeps it in the cell's `+0x460`; `FUN_140387910` tests it). **A cell without the field has sea.** The files
+leave out what has its default, and this byte's default is 1:
+
+- `[code]` `FUN_14037cb70` reads the byte through what the record gives for field 21 (vtable `+0x48`) without asking whether
+  the cell has the field, and `FUN_140384d90` binds the textures of 19, 20 and 31 the same way, though only eight cells of
+  Eastern have a 31: a field that is absent has a default object. The function that makes it, and with it the 1, was not read
+  `[unproven]`: that is from the data.
+- `[data]` Over the 115 maps the byte is stored in 1,725,951 cells, always as 0, and absent in 1,082,263. In Eastern, Western,
+  NewCentral and Arcterra every cell with ground and without the byte (some 135,000) has ground under −1000, and nearly all
+  cells painted with the sea's layers and reaching below it are among them. Of all maps 940 cells without it have none: 910 in
+  six `Plug` maps, which store the byte nowhere, and 30 in `HalonRingNew`. The sheet is under the ground there.
+- `[data]` A cell left out of its tile altogether has every default, sea among them: no cell is stored that has nothing in it,
+  and of the 109,201 neighbours the 914,538 left out ones have in the files, none is dry.
+
+A cell without a heightmap has ground too, by the same rule: raw 8191, −1024.125. The border that a heightmap repeats of its
+neighbours (`crates/vfs/src/area.rs`) holds just that wherever it lies beside such a cell or one left out, 657,696 vertices
+of 657,696. `[data]` Where a map has no tile there is nothing to have a default, and no sea **PROVISIONAL**.
+
+| Field | Type | What |
+|---|---|---|
+| 19 | DXT1, 68 × 68, 65 used | the weights of layers 0 to 2, layer 3 taking the rest; where it is see-through there is no layer |
+| 20 | DXT1, the same | finer steps of those, as the land's field 18 is to its 17; grey 15/31 (31/63 for green) is none |
+| 22 | u32 × 4 | `WorldWaterLayer` ids, 0 for none |
+| 31 | DXT1, the same | a colour the layers are multiplied by, doubled |
+
+The client joins 19 and 20 into its field 29 (the table at `0x140c4134c` names the two as its sources), of which the point query
+reads one byte a layer. `[data]` The order is right: a layer that two neighbouring cells list in different places weighs the
+same on both sides of their border, 0.006 apart in the mean over 16,912 of Eastern's.
+
+The map's `.map` file has the rest: `OceanWaterTypeId`, 1 in all thirteen; `OceanShoreWaveLayer`, 110 or 0; `ShoreAngleScale`
+and `MaxShoreWaveDepth`. They are taken for the lakes' header `+0x34` and `+0x30`, for the pair 25 and 0.5 is both what most
+lakes have (73,183 meshes) and what five of these files have; the name `MaxShoreWaveDepth` would also suit a depth to divide
+by **PROVISIONAL**. A map without the file has type 1, these two and no waves **PROVISIONAL**: the query takes the type from
+the scene (`+0x12c8`) without asking, so that there always is one.
+
+**`OceanVS` / `OceanPS`** `[shader]`: four corners a cell (`FUN_140384d90`). The layers lie over the world: their texture
+coordinates are X and Z in metres, the tangent +X and the binormal +Z. With `D` the texel of 20 and `W` of 19:
+
+    three = W.rgb + D.rgb × (31/15, 63/31, 31/15) − 1
+    w     = saturate(three, 1 − (three.r + three.g + three.b)) × W.a
+
+and from there all is as in `LandWaterPS` (§4) with the vertex colour `2 × colour(31)`: the same layers, `f`, and the gloss
+× (1 − C.a), the sea's type being 0. As the bend goes through the transform's rows, which have the layer's scale (0.01 to
+0.07 for the sea's), the surface is nearly flat. A layer that is none has no textures, and neither bends nor shines. The keys
+are those of `LandWaterPS`, and bit 3 a tint of the whole (`cb1[10]`, `cb1[11]`), for the scene's flags `0x9023`. The
+shore (bit 0) is §5's, but `OceanDepthPS` does not divide `below` by the slope.
 
 ## 2. The tables
 
@@ -191,7 +237,9 @@ The eye is under water when the highest sheet over it is higher (`FUN_14036e3a0`
 ## 7. What the rest of the client asks of it (`FUN_140387910`)
 
 The scene's point query (`vtbl+0x1B8`, `FUN_14036d040`) takes a mask and fills a record from the highest sheet over the
-point, on the triangle it is over; none for a point below the cell's box. `[code]`
+point, on the triangle it is over; none for a point below the cell's box. `[code]` The sea is one of the sheets, where no other
+reaches over −1000: its height, the normal straight up, the map's type, field 22's ids, the weights between the four texels
+around the point, and coordinates that are X and Z themselves, so that its layers' own currents add up as they are.
 
 | Mask | Record | What |
 |---|---|---|
@@ -226,8 +274,9 @@ water and with `0x10C1` (height, normal, current) for what it does there: [swimm
 the translucent meshes, the particles, and then the bloom and the grade. The scene's colour and depth are copied before the
 water, then the sheets are drawn over it, one draw a material and tile, lit and fogged in one shader. The clutter is in that
 copy, as in the client, which lays it over the scene in state 14: grass under the surface shows through it, and what
-stands out of it hides it. The clouds shade the water as they do the ground ([clouds.md](clouds.md) §4). Built: §1 but for the
-sea, §3 to §6. What differs:
+stands out of it hides it. The clouds shade the water as they do the ground ([clouds.md](clouds.md) §4). Built: §1 and §3 to
+§7. `vfs::area::sea` reads the sea, `water.rs` lays out a square a cell and the maps of a tile's cells side by side, and
+`water.wgsl`'s `fs_sea` weighs its layers. What differs:
 
 - There is no G-buffer: the ground's normal at the shore comes from the depths around the pixel, without its normal map
   and in facets. **PROVISIONAL**
@@ -237,6 +286,12 @@ sea, §3 to §6. What differs:
 - With the eye under water there is no air fog at all; the water's goes over the scene before the particles, whose own
   fog is off. The ripples around units ([swimming.md](swimming.md) §8) are not drawn. **PROVISIONAL**
 - The sheets are drawn by tile, out to the far plane, and not cell by cell.
+- The sea has the lakes' lighting ids, 5 and 4. The client reads an `OceanWaterPresetId`, which no shipped map has; its default
+  was not read. **PROVISIONAL**
+- The default ground under the sea (§1.1) is not drawn, nor does anything stand on it; the queries alone know its height. Looking
+  straight down there the client should let a little of it through the fog, which is whole at 40 m. **PROVISIONAL**
+- There is no sea past the view distance, on the far land. Whether the client has any there was not read. **PROVISIONAL**
+- The sea was not compared with the client yet.
 - An eye in a cave under a lake is taken to be out of the water when it is below its cell's lowest ground; the client
   tests the cell's box, whose making was not read. **PROVISIONAL**
 - The motes are a flat grey square among others (`Art\Dev\BLANK_Grey.tex` in `Water_Lake.m3`): the client shows it too, as a

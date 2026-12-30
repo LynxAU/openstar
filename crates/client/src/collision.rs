@@ -3084,8 +3084,9 @@ mod tests {
             clutter_map: None,
             props: Vec::new(),
             water: Vec::new(),
+            sea: None,
         };
-        let areas = HashMap::from([((64u8, 64u8), Arc::new(Area { curtains: Vec::new(), props: Vec::new(), cells: vec![cell] }))]);
+        let areas = HashMap::from([((64u8, 64u8), Arc::new(Area { cells: vec![cell], ..Area::default() }))]);
         let mut out = Vec::new();
         terrain_triangles(&areas, Vec3::new(0.5, 0.0, 0.5), Vec3::new(3.5, 5.0, 1.5), &mut out);
         // Quads (0, 0) (a hole) and (1, 0): four triangles from the second.
