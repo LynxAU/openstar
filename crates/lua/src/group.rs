@@ -460,7 +460,10 @@ impl Units {
             g.set_mark(marker, unit) && primary
         };
         if primary && (unit == 0 || self.get(unit).is_some()) {
-            self.fire("Group_SetMark", vec![EventArg::Int(marker.into()), EventArg::Int(unit.into())]);
+            // `(idMark, unitMarked)`, format `iU`: the unit itself, nothing for a mark taken off (the stock RaidFrameBase
+            // asks it `IsInYourGroup`).
+            let marked = if unit == 0 { EventArg::Nil } else { EventArg::Unit(unit) };
+            self.fire("Group_SetMark", vec![EventArg::Int(marker.into()), marked]);
         }
     }
 
