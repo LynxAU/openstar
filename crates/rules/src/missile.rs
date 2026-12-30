@@ -685,8 +685,14 @@ pub fn scale_per_metre(scale: f32, end_scale: f32, distance: f32) -> f32 {
 
 /// The scale `remaining` metres from the aim: `end_scale − remaining × per_metre`, moving only toward `end_scale`
 /// from `last` (§6.7).
+///
+/// A scale that is no number is `end_scale`: a way left that is not finite against a rate of 0 gives one, and a `last`
+/// that was one made the bounds of the next frame's clamp no numbers, which stops the program (seen 2026-12-29).
 pub fn scale_at(last: f32, end_scale: f32, per_metre: f32, remaining: f32) -> f32 {
     let s = end_scale - remaining * per_metre;
+    if s.is_nan() || last.is_nan() {
+        return end_scale;
+    }
     if per_metre >= 0.0 { s.clamp(last, end_scale.max(last)) } else { s.clamp(end_scale.min(last), last) }
 }
 
@@ -986,6 +992,10 @@ mod tests {
         assert_eq!(scale_at(1.0, 2.0, per, 5.0), 1.5);
         // It never shrinks back.
         assert_eq!(scale_at(1.5, 2.0, per, 8.0), 1.5);
+        // What is no number neither stops the program nor stays: an endless way at no rate, and a scale that was one.
+        assert_eq!(scale_at(1.0, 2.0, 0.0, f32::INFINITY), 2.0);
+        assert_eq!(scale_at(f32::NAN, 2.0, per, 5.0), 2.0);
+        assert_eq!(scale_at(f32::NAN, 1.0, -per, 5.0), 1.0);
         assert_eq!(pose_weight(100.0, 400.0, 20.0, false), 0.5);
         assert_eq!(pose_weight(1e6, 1e6, 20.0, false), 1.0);
         assert_eq!(pose_weight(1e6, 1e6, 0.0, false), 0.0);
