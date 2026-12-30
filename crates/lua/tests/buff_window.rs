@@ -44,6 +44,7 @@ const FORMS: &str = r#"<Forms>
     </Control>
     <Control Class="ProgressBar" Name="Bar" TAnchorOffset="100" RAnchorOffset="100" BAnchorOffset="120"
         SetTextToProgress="1" UseValues="1"/>
+    <Control Class="Window" Name="Fader" TAnchorOffset="130" RAnchorOffset="100" BAnchorOffset="150" AutoFadeBG="1"/>
   </Form>
 </Forms>"#;
 
@@ -178,6 +179,24 @@ fn an_icon_tells_its_buff_in_words() {
     // The first number is the buff's id.
     assert_eq!(s.eval(tip), "1 of level 45");
     assert_eq!(s.eval("return tostring(Bar:GetBuffTooltip())"), "nil");
+}
+
+#[test]
+fn a_script_turns_off_a_style_the_form_turned_on() {
+    // The stock ChatLog takes `AutoFadeBG` and `AutoFadeNC` off its windows for "mouse off fade: off".
+    let s = Setup::new();
+    let fades = |s: &Setup| s.eval("return tostring(Bar:GetParent():FindChild('Fader'):IsStyleOn('AutoFadeBG'))");
+    assert_eq!(fades(&s), "true");
+    // Taking the style off leaves its background shown in full, and it stays so.
+    let shown = |s: &Setup| s.eval("return tostring(Bar:GetParent():FindChild('Fader'):GetBGOpacity())");
+    s.eval("Bar:GetParent():FindChild('Fader'):SetStyle('AutoFadeBG', false)");
+    assert_eq!(fades(&s), "false");
+    s.tree.borrow_mut().advance(5.0);
+    assert_eq!(shown(&s), "1");
+    s.eval("Bar:GetParent():FindChild('Fader'):SetStyle('AutoFadeBG', true)");
+    assert_eq!(fades(&s), "true");
+    // One the form does not name is off until it is set.
+    assert_eq!(s.eval("return tostring(Bar:GetParent():FindChild('Fader'):IsStyleOn('AutoFadeNC'))"), "false");
 }
 
 #[test]

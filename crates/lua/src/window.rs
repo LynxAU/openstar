@@ -760,11 +760,7 @@ fn apply_style(w: &mut Window, name: &str, on: bool) {
     if let Some(p) = &mut w.progress {
         p.set_flag(name, on);
     }
-    if on {
-        w.styles.insert(name.to_owned());
-    } else {
-        w.styles.remove(name);
-    }
+    w.set_style(name, on);
     w.refresh_auto_fade();
 }
 
