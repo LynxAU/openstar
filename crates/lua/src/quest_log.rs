@@ -1614,7 +1614,7 @@ impl Units {
     }
 
     /// The active quest with objective `id`, and the objective's index in it.
-    fn active_objective(&self, id: u32) -> Option<(u32, u32)> {
+    pub(crate) fn active_objective(&self, id: u32) -> Option<(u32, u32)> {
         let log = self.quest_log.borrow();
         log.active.keys().find_map(|&quest| {
             let ids = objective_ids(&self.quest_data, &log, quest, self.quest_data.quests.get(&quest)?);
@@ -1627,6 +1627,18 @@ impl Units {
         let mut spells = self.quest_log.borrow().context_spells.clone();
         spells.sort_by_key(|s| (s.spell, s.owner_type, s.owner_id));
         spells
+    }
+
+    /// Whether the shortcut is a quest's or a quest objective's whose quest is in the log and not tracked
+    /// (`FUN_14039b930`: `FUN_1405a8a40` or `FUN_1405a8ad0` finds the quest, `FUN_14054f480` its tracked bit). Such a
+    /// spell waits behind the others when it is cast on the player or at a reticle.
+    pub(crate) fn context_owner_untracked(&self, s: &ContextSpell) -> bool {
+        let quest = match s.owner_type {
+            1 => Some(s.owner_id),
+            2 => self.active_objective(s.owner_id).map(|(quest, _)| quest),
+            _ => None,
+        };
+        quest.is_some_and(|q| self.quest_log.borrow().active.contains_key(&q) && !self.quest_tracked(q))
     }
 
     /// The spell of the first shortcut the owner has (`FUN_1403ba420`), 0 for none.
