@@ -33,8 +33,19 @@ pub(crate) enum Incoming {
     Undecoded { opcode: u16, payload: Vec<u8>, error: DecodeError },
 }
 
+/// Whether a read ended because its timeout ran out, with nothing wrong on the connection.
+///
+/// Windows reports that as `WSAETIMEDOUT` as a rule, but a `recv` whose timeout runs out while the overlapped read is
+/// still being cancelled comes back as `ERROR_IO_PENDING` (997, "Overlapped I/O operation is in progress"), which
+/// `std` has no kind for. Seen 2026-12-29: a session of twenty minutes ended on it with the server still there.
+pub(crate) fn is_timeout(e: &std::io::Error) -> bool {
+    /// `ERROR_IO_PENDING` / `WSA_IO_PENDING`.
+    const IO_PENDING: i32 = 997;
+    matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) || (cfg!(windows) && e.raw_os_error() == Some(IO_PENDING))
+}
+
 /// `S` is the socket: a `TcpStream` with a read timeout, or an in-memory
-/// stream in tests. A read that times out (`WouldBlock` / `TimedOut`) means
+/// stream in tests. A read that times out ([`is_timeout`]) means
 /// "nothing yet".
 pub(crate) struct Conn<S = TcpStream> {
     stream: S,
@@ -131,7 +142,7 @@ impl<S: Read + Write> Conn<S> {
                 self.buf.extend_from_slice(&chunk[..n]);
                 Ok(true)
             }
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Ok(false),
+            Err(e) if is_timeout(&e) => Ok(false),
             Err(e) => Err(e.into()),
         }
     }
@@ -252,6 +263,17 @@ mod padding_tests {
 
     fn bytes(hex: &str) -> Vec<u8> {
         (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_read_that_ran_out_of_time_is_no_failure() {
+        use std::io::{Error, ErrorKind};
+        assert!(is_timeout(&ErrorKind::WouldBlock.into()));
+        assert!(is_timeout(&ErrorKind::TimedOut.into()));
+        // Windows' "Overlapped I/O operation is in progress", which a timed-out `recv` can come back with.
+        assert_eq!(is_timeout(&Error::from_raw_os_error(997)), cfg!(windows));
+        assert!(!is_timeout(&ErrorKind::ConnectionReset.into()));
+        assert!(!is_timeout(&ErrorKind::UnexpectedEof.into()));
     }
 
     #[test]

@@ -301,7 +301,7 @@ impl StsClient {
 }
 
 fn is_timeout(e: &std::io::Error) -> bool {
-    matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+    crate::conn::is_timeout(e)
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {

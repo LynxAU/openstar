@@ -293,6 +293,36 @@ fn a_soldier_casts_what_the_missions_offer() {
 }
 
 #[test]
+fn the_objective_key_casts_what_quests_and_challenges_offer() {
+    // Input action 48 (`T`): FUN_14039b930(world, 0x1e), the owner types 1 to 4 and not the path missions'.
+    let g = Game::new(0, &[(61, 4, 0)], PathData::default());
+    let act = || {
+        g.units.objective_key();
+        let failed = g.units.drain_ui_events().into_iter().filter(|e| e.name == "SpellCastFailed").count();
+        let casts = g.units.drain_requests().into_iter().map(|r| match r {
+            ClientRequest::CastSpell(m) => (m.spell_id, m.target_unit_id),
+            other => panic!("{other:?}"),
+        });
+        (casts.collect::<Vec<_>>(), failed)
+    };
+    let offer = |spell4_id, owner_type, add| {
+        g.units.apply(&AnyMessage::ContextSpellShortcut(ContextSpellShortcut { spell4_id, owner_type, owner_id: 61, add }));
+        g.settle();
+    };
+    assert_eq!(act(), (vec![], 1), "nothing is offered");
+    // A path mission's alone is not this key's, and nothing is said of it.
+    offer(PLAIN, 0, true);
+    assert_eq!(act(), (vec![], 0));
+    offer(PLAIN, 0, false);
+    // A quest's is.
+    offer(PLAIN, 1, true);
+    assert_eq!(act(), (vec![(PLAIN, PLAYER)], 0));
+    // One with a target goes first, here a challenge's.
+    offer(AIMED, 4, true);
+    assert_eq!(act(), (vec![(AIMED, 0)], 0));
+}
+
+#[test]
 fn the_path_action_places_a_near_node() {
     let mut data = PathData::default();
     let node = |id, world_location| ExplorerNodeRow { id, world_location, ..Default::default() };

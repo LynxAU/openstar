@@ -105,7 +105,7 @@ acts on them here:
 | 38 ToggleSit | sit (`FUN_1404db6d0`) | the request to the server, and sitting in `play.rs` |
 | 9 Control | flips `world + 0x70a8` on the release | what that state is |
 | 154–161 target marks | marks the target (`FUN_1406020b0`, 0x0432) | the key's call of `target_marker` |
-| 35 PathAction, 48 CastObjectiveAbility | the path ability, the objective ability | the key's call: `PlayerPathLib.PathAction` has the first for a Scientist (`Units::path_action`), the second needs its shortcut |
+| 35 PathAction, 48 CastObjectiveAbility | the path ability, the objective ability | the key's call: `PlayerPathLib.PathAction` has the first for a Scientist (`Units::path_action`), the second is built: as the key comes up it casts what the quests, objectives, public event objectives and challenges offer (`Units::objective_key`, `FUN_14039b930(world, 0x1e)`), a spell with a target first and one of a quest that is not tracked last; a ground reticle is not shown, such a spell is cast where the player stands |
 | 41–44 look keys | turn the camera's look offset | the camera (§5) |
 | 198 UsePotion, 134–139 and 218, and 190 on | the potion shortcut, the floating and the pet bar's slots (`action_bar.rs` `button_action`) | activating those shortcuts |
 

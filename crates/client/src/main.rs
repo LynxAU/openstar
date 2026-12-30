@@ -2460,6 +2460,10 @@ fn world_action(
         }
         openstar_lua::communicator::ACTION_COMMUNICATOR => game.units.call_contact(None),
         openstar_lua::interface::ACTION_TOGGLE_INTERFACE => game.units.toggle_interface(),
+        // `FUN_1404d7a10` case 0x30: as the key comes up, or at once for a binding that has no release.
+        openstar_lua::action_bar::OBJECTIVE_ACTION if !ev.held_down() && ev.down == ev.is_click() => {
+            game.units.objective_key();
+        }
         openstar_lua::loot::ACTION_VACUUM_LOOT if ev.down => {
             game.units.vacuum_loot();
         }
