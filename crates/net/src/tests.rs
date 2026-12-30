@@ -356,9 +356,9 @@ fn character_list_with_an_unexpected_tail_still_lists_characters() {
 }
 
 #[test]
-fn default_targets_lan_server() {
+fn default_targets_localhost() {
     let cfg = ServerConfig::default();
-    assert_eq!(cfg.host, "192.168.1.11");
+    assert_eq!(cfg.host, "localhost");
 }
 
 /// A login over an in-memory connection that already holds what the server says.
