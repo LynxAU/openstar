@@ -50,6 +50,11 @@ struct Water {
 @group(1) @binding(8) var layer_normal3: texture_2d<f32>;
 @group(1) @binding(9) var shore_normal: texture_2d<f32>;
 
+// What a tile's sea is painted with (`water.rs` `SeaMaps`): its layers' weights, the finer steps of those, its colour.
+@group(2) @binding(0) var sea_weights: texture_2d<f32>;
+@group(2) @binding(1) var sea_detail: texture_2d<f32>;
+@group(2) @binding(2) var sea_colour: texture_2d<f32>;
+
 struct WaterPush {
     // Which layers.
     layers: vec4<u32>,
@@ -63,8 +68,8 @@ var<immediate> wp: WaterPush;
 // What the client's cleared depth holds where there is nothing.
 const NOTHING: f32 = 65504.0;
 // The lighting materials of the water: `LandWaterPresetId` of the `.map` file, which none sets, so the defaults
-// (`0x140af074c`).
-const WATER_LIGHT: vec2<f32> = vec2<f32>(5.0, 4.0);
+// (`0x140af074c`), first and second (`FUN_1403638c0`). The sea's own, `OceanWaterPresetId`, are the same (`0x140af074e`).
+const WATER_LIGHT: vec2<f32> = vec2<f32>(4.0, 5.0);
 
 struct WaterOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -211,6 +216,25 @@ fn water_fog(kind: WaterFog, curves: vec4<f32>, d: f32, p: vec3<f32>) -> vec2<f3
 
 @fragment
 fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
+    return water_surface(in, in.uv, in.weights, in.colour.rgb, false);
+}
+
+// The sea, after `OceanVS` / `OceanPS`: the layers lie over the world's x and z, and their weights and colour come from
+// maps, `in.uv` being the place in those.
+@fragment
+fn fs_sea(in: WaterOut) -> @location(0) vec4<f32> {
+    let base = textureSampleLevel(sea_weights, samp_clamp, in.uv, 0.0);
+    let fine = textureSampleLevel(sea_detail, samp_clamp, in.uv, 0.0).rgb;
+    let three = base.rgb + fine * vec3<f32>(31.0 / 15.0, 63.0 / 31.0, 31.0 / 15.0) - 1.0;
+    let four = clamp(vec4<f32>(three, 1.0 - dot(three, vec3<f32>(1.0))), vec4<f32>(0.0), vec4<f32>(1.0)) * base.a;
+    // A layer that is none has no textures in the client either: it does not shine.
+    let w = select(vec4<f32>(0.0), four, wp.layers != vec4<u32>(0u));
+    let tint = 2.0 * textureSampleLevel(sea_colour, samp_clamp, in.uv, 0.0).rgb;
+    return water_surface(in, in.world.xz, w, tint, true);
+}
+
+// The surface at a pixel: its layers, of the weights `w`, are read at `uv` and multiplied by `tint`.
+fn water_surface(in: WaterOut, uv: vec2<f32>, w: vec4<f32>, tint: vec3<f32>, sea: bool) -> vec4<f32> {
     let pixel = vec2<i32>(in.clip_pos.xy);
     let kind = water.fogs[wp.kind.y];
     let depth = dot(in.world - water.eye.xyz, water.forward.xyz);
@@ -221,11 +245,10 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let l1 = water.layers[wp.layers.y];
     let l2 = water.layers[wp.layers.z];
     let l3 = water.layers[wp.layers.w];
-    let uv0 = water_uv(l0, in.uv);
-    let uv1 = water_uv(l1, in.uv);
-    let uv2 = water_uv(l2, in.uv);
-    let uv3 = water_uv(l3, in.uv);
-    let w = in.weights;
+    let uv0 = water_uv(l0, uv);
+    let uv1 = water_uv(l1, uv);
+    let uv2 = water_uv(l2, uv);
+    let uv3 = water_uv(l3, uv);
     let s0 = water_layer(l0, w.x, textureSample(layer_colour0, samp, uv0), textureSample(layer_normal0, samp, uv0));
     let s1 = water_layer(l1, w.y, textureSample(layer_colour1, samp, uv1), textureSample(layer_normal1, samp, uv1));
     let s2 = water_layer(l2, w.z, textureSample(layer_colour2, samp, uv2), textureSample(layer_normal2, samp, uv2));
@@ -235,12 +258,13 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let second = dot(w, vec4<f32>(l0.v.w, l1.v.w, l2.v.w, l3.v.w));
 
     let view = normalize(in.world - water.eye.xyz);
-    // The shore: how deep the ground is behind the surface, less the steeper it is. Its waves run in from there, along
+    // The shore: how deep the ground is behind the surface, on a lake less the steeper it is. Its waves run in from there, along
     // the way the ground faces, and at the very edge the water gives way to the land.
     var edge = 0.0;
     if (wp.kind.w != 0u) {
         let ground = normal_behind(pixel, deep);
-        let below = (deep - depth) / (clamp(ground.y, 0.0, 1.0) + 0.001);
+        // `OceanDepthPS` leaves the slope out, `LandWaterDepthPS` does not.
+        let below = (deep - depth) / select(clamp(ground.y, 0.0, 1.0) + 0.001, 1.0, sea);
         let facing = fract(atan2(-ground.z, -ground.x) * 0.159155 + 0.5) * wp.shore.y;
         let shore = water.layers[wp.kind.x];
         let shore_uv = water_uv(shore, vec2<f32>(facing, below));
@@ -264,7 +288,7 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     var c = mix(behind * (1.0 - mirror) * clear, behind, edge);
 
     // The deferred light over what the client leaves in its G-buffer.
-    let albedo = clamp(colour.rgb * in.colour.rgb * colour.a * (1.0 - edge), vec3<f32>(0.0), vec3<f32>(1.0));
+    let albedo = clamp(colour.rgb * tint * colour.a * (1.0 - edge), vec3<f32>(0.0), vec3<f32>(1.0));
     let gloss = clamp(mirror * bend.z * (1.0 - edge) * select(clear, 1.0, wp.kind.z != 0u), 0.0, 1.0);
     c += deferred_light(n, view, albedo, vec3<f32>(0.0), gloss, clamp(second, 0.0, 1.0), WATER_LIGHT, sun_shadow(in.world, 1.0), 0u);
 

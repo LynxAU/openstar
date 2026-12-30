@@ -5,6 +5,7 @@
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "ClientData://path/to/file" [out]
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "terrain:Map/Eastern[@x,z]"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "water:Map/Eastern"
+//!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "sea:Map/Eastern"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "ground:Map/Eastern"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "text:0x9160f,108"
 //!   cargo run -p openstar-vfs --example vfs_ls -- <dir> "dgn:ClientData://Art/Structure/.../Foo.dgn"
@@ -89,6 +90,8 @@ fn main() -> ExitCode {
         Some(t) if t.starts_with("ground:") => ground(&fs, &t["ground:".len()..]),
         // `water:<map asset>` lists every cell's water: its type, layers, size and box.
         Some(t) if t.starts_with("water:") => water(&fs, &t["water:".len()..]),
+        // `sea:<map dir>`: each tile with sea, what it is painted with, and what the map says of it.
+        Some(t) if t.starts_with("sea:") => sea(&fs, &t["sea:".len()..]),
         // `dgn:Archive://path.dgn` prints a building: its structure, its dressings and each one's first props.
         Some(t) if t.starts_with("dgn:") => dgn(&fs, &t["dgn:".len()..]),
         // `i3:<path>` summarises a structure's index or one of its sectors.
@@ -792,6 +795,40 @@ fn water(fs: &FileSystem, asset: &str) -> ExitCode {
         }
     }
     println!("{meshes} meshes");
+    ExitCode::SUCCESS
+}
+
+fn sea(fs: &FileSystem, asset: &str) -> ExitCode {
+    use openstar_vfs::area::{self, SeaSettings};
+    println!("{:?}", SeaSettings::load(fs, asset));
+    let mut kinds: std::collections::HashMap<[u32; 4], u32> = std::collections::HashMap::new();
+    let mut total = [0; 4];
+    for z in 0..128 {
+        for x in 0..128 {
+            let found = fs.find(&tile_path(asset, x, z)).and_then(|_| area::load_tile(fs, asset, x, z));
+            let Some(tile) = found.filter(|t| t.sea.iter().next().is_some()) else { continue };
+            let (mut counts, mut layers) = ([0; 4], Vec::new());
+            for (cx, cz) in tile.sea.iter() {
+                let cell = tile.cell(cx, cz);
+                let paint = cell.and_then(|c| c.sea.as_deref());
+                let ground = cell.is_some_and(|c| c.heights.is_some());
+                for (n, is) in counts.iter_mut().zip([true, cell.is_none(), !ground, paint.is_some()]) {
+                    *n += u32::from(is);
+                }
+                if let Some(paint) = paint {
+                    *kinds.entry(paint.layers).or_default() += 1;
+                    if !layers.contains(&paint.layers) {
+                        layers.push(paint.layers);
+                    }
+                }
+            }
+            let corner = [area::tile_origin(x), area::tile_origin(z)];
+            let [sea, left_out, bare, painted] = counts;
+            println!("{z:02x}{x:02x} at {corner:?}: {sea} cells, {left_out} left out, {bare} without ground, {painted} painted {layers:?}");
+            total.iter_mut().zip(counts).for_each(|(t, n)| *t += n);
+        }
+    }
+    println!("cells, left out, without ground, painted: {total:?}, in {} sets of layers", kinds.len());
     ExitCode::SUCCESS
 }
 

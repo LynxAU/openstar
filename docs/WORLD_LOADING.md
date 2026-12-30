@@ -140,6 +140,8 @@ settings:
 </Map>
 ```
 
+`area::SeaSettings` reads the sea's (`spec/rules/water.md` §1.1).
+
 ## Data: terrain (`.area` `CHNK`)
 
 Each tile is 16 × 16 cells of 32 units; a cell's heightmap is 17 × 17 vertices
@@ -487,16 +489,21 @@ From `WildStar64.exe` (Ghidra):
 | 16 | 4096 | 64 × 64 u8 | zone map, one byte per half unit: `(b >> 3) & 3` picks one of bit 28's ids (also slot 10 with flag 0x8000); bit 0x01 is a road, on which a player out of combat goes faster (`spec/rules/key-bindings.md` §6.7), 0x02 and 0x04 lighten gravity there; bit 0x20 keeps the clutter off |
 | 17 | 2312 | DXT1 68 × 68 | blend map of layers 0–3, slot 3 (`FUN_14037eab0`) |
 | 18 | 2312 | DXT1 68 × 68 | slot 4, what the blend map's compression lost: × (31/15, 63/31, 31/15) − 1 is added to it (`FUN_1402da040`, `spec/rules/clutter.md` §3, `spec/rules/terrain.md` §4) |
-| 19, 20, 31 | 2312 | DXT1 | the sea's: its layers' weights, finer steps of those, its colour (`spec/rules/water.md` §1) |
-| 21 | 1 | u8 | bit 0: the cell has sea, at height −1000. No shipped cell does |
+| 19, 20, 31 | 2312 | DXT1 | the sea's: its layers' weights, finer steps of those, its colour (`spec/rules/water.md` §1.1) |
+| 21 | 1 | u8 | bit 0: the cell has sea, at height −1000. Only ever stored as 0: a cell without the field has sea, and so has one that is left out of its tile (`area::sea`) |
 | 22 | 16 | 4 u32 | the sea's `WorldWaterLayer` ids |
 | 26 | 21316 | 69 × 69 × 4 | slot 9 when flags2 & 1 |
 | 27 | 4096 | 64 × 64 u8 | which of its four clutters each layer grows, two bits a layer (`spec/rules/clutter.md` §3) |
 | 28 | 16 | 4 u32 | `WorldZone` ids; with no zone map, the first is the whole cell's |
 
+A field that is not there has a default (`FUN_1402e5c40`), made of one element a field by the table of pointers at `0x140c38660`
+(`FUN_1402db200`): 1 for field 21, sea; raw 8191 (−1024.125) for the heightmaps, which their borders hold beside a cell without
+one; no layers and a see-through blend map for the land; 80, 0, 0, 0 for field 22. The table's last two numbers of an entry name the fields it is made from
+in the client: 2 of 17 and 18, 3 of 13, 15 of 14, 29 of 19 and 20, 30 of 31 (38 is none).
+
 After the fields come tagged chunks (`[tag u32][size u32][data]`): `PROP` (the ids of the placements that stand in the
 cell), `curD`, `wbsP` and `WAtG`, the lakes, rivers and falls over the cell, as triangle meshes with their own layers
-(`FUN_1402e5720`, `area::water`; layout in `spec/rules/water.md` §1). `vfs_ls <Patch> water:Map/Eastern` lists a map's.
+(`FUN_1402e5720`, `area::water`; layout in `spec/rules/water.md` §1). `vfs_ls <Patch> water:Map/Eastern` lists a map's, and `sea:Map/Eastern` its sea by tile.
 
 Other sizes, bits 8–31: 4225, 2178, 4, 578, 1, 4624, 2312, 8450, 4096, 2312
 (×5), 1, 16, 16900, 8, 8450, 21316, 4096, 16, 8450, 8450, 2312.

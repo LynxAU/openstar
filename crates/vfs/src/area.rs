@@ -87,8 +87,7 @@
 //! (layouts in docs/WORLD_LOADING.md): 9 the `_Low` tiles' 33 × 33 heightmap,
 //! 13 the colour map (DXT5), 17 the blend map of the four layers (DXT1),
 //! 18 what the blend map's DXT1 rounded off ([`TerrainCell::blend_detail`]), 27 which clutter each layer grows
-//! ([`TerrainCell::clutter_map`]), 19/20/31 the like for the sea, 22 its four
-//! `WorldWaterLayer` ids, 28 four zone ids. The cell's own size is what steps
+//! ([`TerrainCell::clutter_map`]), 19 to 22 and 31 the sea's ([`sea`]), 28 four zone ids. The cell's own size is what steps
 //! to the next one. Of the sub-chunks `PROP`, the ids of what
 //! stands in the cell ([`TerrainCell::props`]), and `WAtG`, the water ([`water`]), are read.
 //!
@@ -101,8 +100,10 @@ use std::convert::TryInto;
 
 use crate::FileSystem;
 
+pub mod sea;
 pub mod water;
 
+pub use sea::{SeaCells, SeaPaint, SeaSettings};
 pub use water::{WaterMesh, WaterPoint, WaterVertex};
 
 /// Size of one map tile in world units.
@@ -140,6 +141,11 @@ const FLAG_LOW_HEIGHTMAP: u32 = 1 << 9;
 const FLAG_COLOUR_MAP: u32 = 1 << 13;
 const FLAG_BLEND_MAP: u32 = 1 << 17;
 const FLAG_BLEND_DETAIL: u32 = 1 << 18;
+const FLAG_SEA_WEIGHTS: u32 = 1 << 19;
+const FLAG_SEA_WEIGHTS_DETAIL: u32 = 1 << 20;
+const FLAG_SEA: u32 = 1 << 21;
+const FLAG_SEA_LAYERS: u32 = 1 << 22;
+const FLAG_SEA_COLOUR: u32 = 1 << 31;
 const FLAG_CLUTTER_MAP: u32 = 1 << 27;
 const FLAG_ZONE_MAP: u32 = 1 << 16;
 const FLAG_ZONES: u32 = 1 << 28;
@@ -319,6 +325,8 @@ pub struct TerrainCell {
     pub props: Vec<u32>,
     /// The water over the cell, from the `WAtG` chunk.
     pub water: Vec<WaterMesh>,
+    /// What its sea is painted with, `None` for [`SeaPaint::default`]. Whether it has sea is in [`Area::sea`].
+    pub sea: Option<Box<SeaPaint>>,
 }
 
 impl TerrainCell {
@@ -432,6 +440,8 @@ pub struct Area {
     pub cells: Vec<TerrainCell>,
     /// The `CURT` block: every curtain that crosses the tile.
     pub curtains: Vec<Curtain>,
+    /// The cells with sea, those among them that the file leaves out too.
+    pub sea: SeaCells,
 }
 
 /// A line along the top of something that hides the land behind it; the client's horizon takes each stretch of it
@@ -509,6 +519,7 @@ impl Area {
         let mut props = Vec::new();
         let mut cells = Vec::new();
         let mut curtains = Vec::new();
+        let mut sea = SeaCells::ALL;
         let mut at = HEADER_SIZE;
         while at < bytes.len() {
             let tag = u32_at(bytes, at)?;
@@ -522,7 +533,7 @@ impl Area {
                 })?;
             match tag {
                 TAG_PROP => read_props(&bytes[start..end], &mut props)?,
-                TAG_CHUNK => read_cells(&bytes[start..end], &mut cells)?,
+                TAG_CHUNK => read_cells(&bytes[start..end], &mut cells, &mut sea)?,
                 // One that does not hold what it says is left out: the land draws without it. The client refuses
                 // the whole file (`FUN_1402dfd40`).
                 TAG_CURTAINS => curtains = read_curtains(&bytes[start..end]).unwrap_or_default(),
@@ -530,7 +541,7 @@ impl Area {
             }
             at = end;
         }
-        Ok(Area { props, cells, curtains })
+        Ok(Area { props, cells, curtains, sea })
     }
 }
 
@@ -691,7 +702,7 @@ pub(crate) fn multiply(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-fn read_cells(block: &[u8], out: &mut Vec<TerrainCell>) -> Result<()> {
+fn read_cells(block: &[u8], out: &mut Vec<TerrainCell>, sea: &mut SeaCells) -> Result<()> {
     let mut at = 0;
     let mut next_index = 0usize;
     while at < block.len() {
@@ -707,7 +718,9 @@ fn read_cells(block: &[u8], out: &mut Vec<TerrainCell>) -> Result<()> {
             return Err(AreaError::Malformed(format!("cell index {index} out of range")));
         }
         if size > 0 {
-            out.push(read_cell(&block[start..end], index)?);
+            let (cell, has_sea) = read_cell(&block[start..end], index)?;
+            sea.set(cell.x as usize, cell.z as usize, has_sea);
+            out.push(cell);
         }
         next_index = index + 1;
         at = end;
@@ -715,7 +728,8 @@ fn read_cells(block: &[u8], out: &mut Vec<TerrainCell>) -> Result<()> {
     Ok(())
 }
 
-fn read_cell(data: &[u8], index: usize) -> Result<TerrainCell> {
+/// The cell in `data`, and whether it has sea.
+fn read_cell(data: &[u8], index: usize) -> Result<(TerrainCell, bool)> {
     let flags = u32_at(data, 0)?;
     // Offset of `flag`'s field, or None if it is clear.
     let field = |flag: u32| -> Option<usize> {
@@ -782,11 +796,30 @@ fn read_cell(data: &[u8], index: usize) -> Result<TerrainCell> {
         }
         None => None,
     };
+    let has_sea = match field(FLAG_SEA) {
+        Some(at) => slice(at, 1)?[0] & 1 != 0,
+        None => true,
+    };
+    let painted = flags & (FLAG_SEA_WEIGHTS | FLAG_SEA_WEIGHTS_DETAIL | FLAG_SEA_LAYERS | FLAG_SEA_COLOUR) != 0;
+    let sea = if painted {
+        let mut layers = sea::DEFAULT_LAYERS;
+        if let Some(at) = field(FLAG_SEA_LAYERS) {
+            u32s(at, &mut layers)?;
+        }
+        Some(Box::new(SeaPaint {
+            layers,
+            weights: raw(FLAG_SEA_WEIGHTS)?,
+            weights_detail: raw(FLAG_SEA_WEIGHTS_DETAIL)?,
+            colour: raw(FLAG_SEA_COLOUR)?,
+        }))
+    } else {
+        None
+    };
     let fields = (0..32).filter(|b| flags & (1 << b) != 0).map(|b| FIELD_SIZES[b]).sum::<usize>();
     let chunk = |tag| find_chunk(data.get(4 + fields..).unwrap_or(&[]), tag, index);
     let water = chunk(TAG_WATER)?.map_or(Ok(Vec::new()), water::read)?;
     let props = chunk(TAG_CELL_PROPS)?.unwrap_or(&[]).as_chunks::<4>().0.iter().map(|&b| u32::from_le_bytes(b)).collect();
-    Ok(TerrainCell {
+    let cell = TerrainCell {
         x: (index % CELLS_PER_SIDE) as u8,
         z: (index / CELLS_PER_SIDE) as u8,
         flags,
@@ -803,7 +836,9 @@ fn read_cell(data: &[u8], index: usize) -> Result<TerrainCell> {
         clutter_map,
         props,
         water,
-    })
+        sea,
+    };
+    Ok((cell, has_sea))
 }
 
 /// The data of the first of the chunks after a cell's fields that is a `wanted`, each `[tag u32][size u32][data]`.
@@ -934,7 +969,8 @@ pub fn load_low_tile(fs: &FileSystem, map_asset: &str, tile_x: u8, tile_z: u8) -
     let path = format!("ClientData://{dir}/{name}");
     let (archive, file) = fs.find(&path)?;
     let area = archive.read(&file).map_err(|e| e.to_string()).and_then(|b| Area::parse(&b).map_err(|e| e.to_string()));
-    area.map_err(|e| log::warn!("area: {path}: {e}")).ok()
+    // It says nothing of the sea, which is not the same as leaving it out.
+    area.map(|area| Area { sea: SeaCells::default(), ..area }).map_err(|e| log::warn!("area: {path}: {e}")).ok()
 }
 
 /// Terrain height of a map at world `(x, z)`, or `None` where the map has no
@@ -983,7 +1019,7 @@ fn f32_at(b: &[u8], at: usize) -> Result<f32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A prop record's fields for building a synthetic `PROp` block.
@@ -1029,7 +1065,7 @@ mod tests {
         block
     }
 
-    fn area_file(blocks: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    pub fn area_file(blocks: &[(u32, Vec<u8>)]) -> Vec<u8> {
         let mut out = MAGIC.to_le_bytes().to_vec();
         out.extend_from_slice(&0u32.to_le_bytes());
         for (tag, data) in blocks {
@@ -1068,7 +1104,7 @@ mod tests {
 
     /// One `CHNK` cell entry: `skip` indices after the previous cell, `data`
     /// starting with the flags word.
-    fn cell_entry(skip: u8, data: &[u8]) -> Vec<u8> {
+    pub fn cell_entry(skip: u8, data: &[u8]) -> Vec<u8> {
         let mut out = ((skip as u32) << 24 | data.len() as u32).to_le_bytes().to_vec();
         out.extend_from_slice(data);
         out
@@ -1396,6 +1432,7 @@ mod tests {
             clutter_map: None,
             props: Vec::new(),
             water: Vec::new(),
+            sea: None,
         };
         // The centre weighs the flat diagonal (0 → 0) at 1 and the steep one
         // (0 → 4) at 1/17: (4/17 · 1/2) / (18/17) = 1/9.
@@ -1510,6 +1547,7 @@ mod tests {
             clutter_map: None,
             props: Vec::new(),
             water: Vec::new(),
+            sea: None,
         };
         assert_eq!(cell.zone_at(20.2, 1.7), 33);
         assert_eq!(cell.zone_at(19.9, 1.7), 11);

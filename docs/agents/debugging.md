@@ -285,7 +285,8 @@ Document any `OPENSTAR_*` variable you add for others to use here.
   `OPENSTAR_NO_CLUTTER=1` leaves out the grass and stones on the ground (`clutter.rs`), and the profile counts what is drawn of them.
   `OPENSTAR_NO_WATER=1` leaves out the water. Find some with
   `vfs_ls <Patch dir> water:Map/Eastern`, which lists every sheet of a map with its box: a stream (`OPENSTAR_WORLD="51 2400 -920 -2800"`), or
-  the shore of a deep lake to swim in, east of `OPENSTAR_WORLD="51 4160 -948 -640 -1.57"`. The log target `openstar::weather` at debug names the models that play.
+  the shore of a deep lake to swim in, east of `OPENSTAR_WORLD="51 4160 -948 -640 -1.57"`. `sea:Map/Western` lists the tiles
+  with sea: a bay with kelp to swim in is at `OPENSTAR_WORLD="22 -2750 -1001.5 -4900"`. The log target `openstar::weather` at debug names the models that play.
 - `RUST_LOG=info,openstar::scene=debug,openstar::world=debug` also names each building a tile places, with where it stands,
   and how many parts it was read as (`structure.rs`).
 - `OPENSTAR_AUTO_LOGIN=<character index or name>` logs the window client in

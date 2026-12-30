@@ -1,11 +1,12 @@
 ---
 title: "Water: its sheets in the map, its layers, the passes that draw it, its shore, and the fog in it"
 status: derived
-date: 2026-12-23
+date: 2026-12-29
 client_functions:
   - FUN_1402e4ec0
   - FUN_1402e5720
   - FUN_1402de370
+  - FUN_14037cb70
   - FUN_140387910
   - FUN_140392d60
   - FUN_140393020
@@ -25,6 +26,11 @@ client_functions:
   - FUN_14025efb0
   - FUN_14025e420
   - FUN_1402dbc00
+  - FUN_1402e5b90
+  - FUN_1402e5c40
+  - FUN_1402db200
+  - FUN_14037d790
+  - FUN_1403828a0
   - FUN_1407d13d0
   - FUN_1407c4fc0
 ---
@@ -47,7 +53,7 @@ for each mesh (`FUN_1402de370`) a header of 80 bytes, its indices (`u32`) and it
 | `+0x04` | u32 × 4 | `WorldWaterLayer` ids, 0 for none |
 | `+0x14` | u32 | 1 in all looked at; maybe `WorldWaterEnvironment`, which has that one row. Its reader was not found `[unproven]` |
 | `+0x18` | f32 | goes to the shader (`cb1[10]`), which does not read it |
-| `+0x30` | f32 | the shore's scale (§5) |
+| `+0x30` | f32 | the shore's scale (§5): one over the depth its waves reach to, for all the lakes' values are one over a multiple of 1/640 `[data]` |
 | `+0x34` | f32 | how often the shore's waves go round (§5) |
 | `+0x38` | u32 | the shore's `WorldWaterLayer` id |
 | `+0x40`, `+0x44` | u32 | how many indices, how many vertices |
@@ -66,10 +72,75 @@ The vertices go to the GPU as they are (`FUN_140393020`). `[data]` The 115 maps 
 67,295 of them in `AdventureHycrest`; Eastern has 5356 and Western 6532. Those looked at name layer 110 or 111 for the
 shore; 86 meshes of `NewCentral` have a 1.0 in its place, an id the table does not have.
 
-**The sea.** A cell whose field 21 (a byte) has bit 0 set is covered by a sheet of ocean 32 × 32 at height −1000
-(`FUN_14037cb70`, `FUN_140384d90`, `FUN_140387910`), with the four layers of field 22, their weights from the maps of
-fields 19 and 20, and a colour from 31, drawn by `OceanVS` / `OceanPS`; the `.map` file's `OceanWaterTypeId` and
-`OceanShoreWaveLayer` are for it. `[data]` No cell of any of the 115 maps has the bit set: it is never drawn.
+### 1.1 The sea
+
+A cell with sea is covered by a flat sheet 32 × 32 at height −1000. Whether it has is bit 0 of field 21, a byte
+(`FUN_14037cb70` keeps it in the cell's `+0x460`; `FUN_140387910` and `FUN_140363090` test it). **A cell without the field has
+sea.** The files leave out what has its default, and this byte's default is 1:
+
+- `[code]` The cell record's getter (vtable `+0x48`, `FUN_1402e5c40`) gives a field the cell does not have from a list of default
+  objects (`DAT_140c657f8` `+0x30`), which `FUN_1402db200` fills from one element for each field, the table at `0x140c38660`.
+  Field 21's (`0x1409d07a6`) is 1.
+- `[data]` Over the 115 maps the byte is stored in 1,725,951 cells, always as 0, and absent in 1,082,263. In Eastern, Western,
+  NewCentral and Arcterra every cell with ground and without the byte (some 135,000) has ground under −1000, and nearly all
+  cells painted with the sea's layers and reaching below it are among them. Of all maps 940 cells without it have none: 910 in
+  six `Plug` maps, which store the byte nowhere, and 30 in `HalonRingNew`. The sheet is under the ground there.
+- `[code]` A cell left out of its tile altogether has every default, sea among them: with no data for it `FUN_1402e4ec0` leaves
+  its fields empty, and the record is as good as any (`FUN_1402e5b90`: it is there once its tile is). `[data]` No cell is stored
+  that has nothing in it, and of the 109,201 neighbours the 914,538 left out ones have in the files, none is dry.
+
+A cell without a heightmap has ground by the same rule: field 0's default is raw 8191 (`0x1409e5e14`), −1024.125, and the cell's
+box and normals are made from it like from any (`FUN_14037d790`). `[data]` The border that a heightmap repeats of its neighbours
+(`crates/vfs/src/area.rs`) holds just that wherever it lies beside such a cell or one left out, 657,696 vertices of 657,696.
+Whether that ground is drawn and collided with was not read `[unproven]`: its layers are none and its blend map see-through by
+default, and the record can tell whether a field is its default (vtable `+0x40`, `FUN_1402e5c00`). Where a map has no tile
+there is no sea **PROVISIONAL**.
+
+| Field | Type | What | Default |
+|---|---|---|---|
+| 19 | DXT1, 68 × 68, 65 used | the weights of layers 0 to 2, layer 3 taking the rest; where it is see-through there is no layer | red: layer 0 whole (`0x140af0610`) |
+| 20 | DXT1, the same | finer steps of those, as the land's field 18 is to its 17 | grey 15/31 (31/63 for green), which is none (`0x140af0608`) |
+| 22 | u32 × 4 | `WorldWaterLayer` ids, 0 for none (`FUN_1403828a0`) | 80, 0, 0, 0 (`0x140af05f8`) |
+| 31 | DXT1, the same | a colour the layers are multiplied by, doubled | grey 16/31 (32/63), a little over 1 (`0x140af05f0`) |
+
+So a sea that is not painted is layer 80, `Ocean_small_wave_eastcoast`, all over.
+
+The client joins 19 and 20 into its field 29 (the table at `0x140c4134c` names the two as its sources), of which the point query
+reads one byte a layer. `[data]` The order is right: a layer that two neighbouring cells list in different places weighs the
+same on both sides of their border, 0.006 apart in the mean over 16,912 of Eastern's.
+
+The map has the rest (`FUN_1402dbc00` reads the `.map` file into its settings at `+0x648`, a line at a time over what is there):
+
+| Setting | Line | In the thirteen files | Default |
+|---|---|---|---|
+| `+0x00` | `OceanWaterTypeId`: the sea's `WorldWaterType` | 1 | 4 |
+| `+0x04` | `ShoreWaveLayerId` × 4 | 0 or 93 to 96; its reader was not found | 93 to 96 |
+| `+0x14` | `ShoreAngleScale`: what `facing` is multiplied by (§5; `OceanDepthPS` `cb0[4].x`, `FUN_140363090`) | 0.49 to 25 | 25 |
+| `+0x18` | `MaxShoreWaveDepth`: see below | 0.5 to 2 | 0.5 |
+| `+0x1c` | `OceanShoreWaveLayer`: the shore's layer | 110 or 0 | 0 |
+| `+0x24`, `+0x26` | `LandWaterPresetId`, `OceanWaterPresetId`: the two lighting ids of the lakes and of the sea | none | 4 and 5, both |
+
+The defaults are the 41 bytes at `0x140af0728`, laid out as the settings are; the constructor that copies them was not read. So
+a map without the file has a sea of type 4, tar by its motes, whose fog is whole at 2 m. The shore's `q` (§5) is `below` times
+the scene's `+0x12a8` (`cb0[0].w`, `FUN_1403638c0`), which the scene works out when it takes the map (near `0x140353d29`, not read):
+one over `MaxShoreWaveDepth`, as in the lakes' header **PROVISIONAL**.
+
+**`OceanVS` / `OceanPS`** `[shader]`: four corners a cell (`FUN_140384d90`). The layers lie over the world: their texture
+coordinates are X and Z in metres, the tangent +X and the binormal +Z. With `D` the texel of 20 and `W` of 19:
+
+    three = W.rgb + D.rgb × (31/15, 63/31, 31/15) − 1
+    w     = saturate(three, 1 − (three.r + three.g + three.b)) × W.a
+
+and from there all is as in `LandWaterPS` (§4) with the vertex colour `2 × colour(31)`: the same layers, `f`, and the gloss
+× (1 − C.a), the sea's type being 0. As the bend goes through the transform's rows, which have the layer's scale (0.01 to
+0.07 for the sea's), the surface is nearly flat. A layer that is none has no textures, and neither bends nor shines. The keys
+(`FUN_1403638c0`) are those of `LandWaterPS`, and bit 3 a tint of the whole (`cb1[10]`, `cb1[11]`), for the scene's flags
+`0x9023`. The shore (bit 0) is §5's, but `OceanDepthPS` does not divide `below` by the slope. It is on by the console variable
+alone: with shore layer 0 it reads the picture of the ripples around the camera (scene `+0x15b0`, `+0x15b8`), untransformed.
+
+**What is drawn** (`FUN_140363090`): of the cells the scene lists, those with the bit whose own box for the sea (cell `+0x4a0`) is in
+view and whose top is not under the horizon ([horizon-occlusion.md](horizon-occlusion.md)). There is no other condition: a
+sheet under the ground is drawn and hidden by the depth.
 
 ## 2. The tables
 
@@ -127,7 +198,7 @@ at the transformed coordinates, `row0` and `row1` the transform's rows:
     o3     = N, octahedral; the baked shadow 1
 
 There is no refraction: what is behind is read at the pixel itself. The lighting ids are the `.map` file's
-`LandWaterPresetId`, which no shipped map sets, so its default 5 and 4 (`0x140af074c`, `FUN_1402dbc00`).
+`LandWaterPresetId`, which no shipped map sets, so its default, 4 and then 5 (`0x140af074c`, `FUN_1402dbc00`, `FUN_1403638c0`).
 
 **The light** is the deferred sun and sky (`ARCHITECTURE.md`), with the sun's shadow map near the camera. For ids 4 and 5
 the diffuse is half-Lambert cut at the terminator, the specular a sharp peak, no rim, and the environment is taken whole:
@@ -191,7 +262,10 @@ The eye is under water when the highest sheet over it is higher (`FUN_14036e3a0`
 ## 7. What the rest of the client asks of it (`FUN_140387910`)
 
 The scene's point query (`vtbl+0x1B8`, `FUN_14036d040`) takes a mask and fills a record from the highest sheet over the
-point, on the triangle it is over; none for a point below the cell's box. `[code]`
+point, on the triangle it is over; none for a point below the cell's box, whose bottom is the lowest of the 17 × 17 corners of its
+ground (`+0xc4`, `FUN_14037d790`). `[code]` The sea is one of the sheets, where no other
+reaches over −1000: its height, the normal straight up, the map's type, field 22's ids, the weights between the four texels
+around the point, and coordinates that are X and Z themselves, so that its layers' own currents add up as they are.
 
 | Mask | Record | What |
 |---|---|---|
@@ -226,8 +300,10 @@ water and with `0x10C1` (height, normal, current) for what it does there: [swimm
 the translucent meshes, the particles, and then the bloom and the grade. The scene's colour and depth are copied before the
 water, then the sheets are drawn over it, one draw a material and tile, lit and fogged in one shader. The clutter is in that
 copy, as in the client, which lays it over the scene in state 14: grass under the surface shows through it, and what
-stands out of it hides it. The clouds shade the water as they do the ground ([clouds.md](clouds.md) §4). Built: §1 but for the
-sea, §3 to §6. What differs:
+stands out of it hides it. The clouds shade the water as they do the ground ([clouds.md](clouds.md) §4). Built: §1 and §3 to
+§7. `vfs::area::sea` reads the sea, `water.rs` lays out a square a cell and the maps of a tile's cells side by side, and
+`water.wgsl`'s `fs_sea` weighs its layers. The squares that are out of view or under the horizon are left out as in the client,
+neighbours drawn together. What differs:
 
 - There is no G-buffer: the ground's normal at the shore comes from the depths around the pixel, without its normal map
   and in facets. **PROVISIONAL**
@@ -236,9 +312,11 @@ sea, §3 to §6. What differs:
 - The air's fog is already on the scene when the water is drawn: it is taken off by its own formula again.
 - With the eye under water there is no air fog at all; the water's goes over the scene before the particles, whose own
   fog is off. The ripples around units ([swimming.md](swimming.md) §8) are not drawn. **PROVISIONAL**
-- The sheets are drawn by tile, out to the far plane, and not cell by cell.
-- An eye in a cave under a lake is taken to be out of the water when it is below its cell's lowest ground; the client
-  tests the cell's box, whose making was not read. **PROVISIONAL**
+- The lakes' sheets are drawn by tile, out to the far plane, and not cell by cell.
+- The default ground under the sea (§1.1) is not drawn, nor does anything stand on it; the queries alone know its height. Looking
+  straight down there the client should let a little of it through the fog, which is whole at 40 m. **PROVISIONAL**
+- There is no sea past the view distance, on the far land. Whether the client has any there was not read. **PROVISIONAL**
+- The sea was not compared with the client yet.
 - The motes are a flat grey square among others (`Art\Dev\BLANK_Grey.tex` in `Water_Lake.m3`): the client shows it too, as a
   screenshot of 2026-12-23 under Thermock Lake has it.
 - The 8 bits of the client's targets are kept only as a cut at 1.

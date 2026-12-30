@@ -88,10 +88,10 @@ mod tests {
             x, z: 0, flags: 0, heights: None, low_heights: None, layers: None, sky_ids: None, sky_weights: None,
             blend_map: None, colour_map: None, zone_ids: None, zone_map: None, blend_detail: None, clutter_map: None,
             props: if x < 2 { vec![u32::from(x), 100] } else { vec![u32::from(x)] },
-            water: Vec::new(),
+            water: Vec::new(), sea: None,
         };
         // Tile 64 begins at the world's origin.
-        HashMap::from([((64, 64), Arc::new(Area { curtains: Vec::new(), props: Vec::new(), cells: (0..16).map(cell).collect() }))])
+        HashMap::from([((64, 64), Arc::new(Area { cells: (0..16).map(cell).collect(), ..Area::default() }))])
     }
 
     fn sorted(ids: impl IntoIterator<Item = u32>) -> Vec<u32> {

@@ -13,7 +13,7 @@ use super::world_view::evict::Retiring;
 use super::*;
 use crate::gpu_memory::LastUse;
 use crate::post::SCENE_FORMAT;
-use crate::water::{Draw, LayerState, TileWater, Vertex, WaterFog, WaterTables, MAX_FOGS, MAX_LAYERS};
+use crate::water::{Draw, LayerState, SeaMaps, TileWater, Vertex, WaterFog, WaterTables, MAX_FOGS, MAX_LAYERS};
 use crate::world::TileId;
 use openstar_lua::openstar_rules::cinematic;
 
@@ -21,6 +21,12 @@ use openstar_lua::openstar_rules::cinematic;
 const LAYER_TEXTURES: usize = 10;
 /// Sets of them at most: one for each different set of layers met. Any past it are not drawn.
 const MAX_MATERIALS: u32 = 256;
+/// What a tile's sea is painted with: weights, their finer steps, colour.
+const SEA_TEXTURES: usize = 3;
+/// A texel of the client's default for each (`vfs::area::sea`).
+const SEA_DEFAULTS: [[u8; 4]; SEA_TEXTURES] = [[255, 0, 0, 255], [123, 125, 123, 255], [132, 130, 132, 255]];
+/// Tiles whose sea has such maps at most. The sea of any past it is drawn with the defaults.
+const MAX_SEAS: u32 = 256;
 /// The kept depth's format, in metres along the camera's axis.
 const DEPTH_COPY_FORMAT: vk::Format = vk::Format::R32_SFLOAT;
 const DEPTH_READ: vk::ImageLayout = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
@@ -69,14 +75,28 @@ impl GpuPush {
     }
 }
 
+/// The maps of a tile's sea and the set that reads them.
+struct Sea {
+    images: Vec<GpuImage>,
+    set: vk::DescriptorSet,
+}
+
 /// One tile's water, uploaded.
 struct Tile {
     vertices: GpuBuffer,
     indices: GpuBuffer,
     draws: Vec<Draw>,
+    /// `None` when none of its sea is painted, or it has none.
+    sea: Option<Sea>,
+    /// As in [`TileWater`].
+    squares: Vec<Vec3>,
+    sea_from: u32,
     centre: Vec3,
     radius: f32,
 }
+
+/// Stretches of a draw's indices: the first, and how many.
+type Runs = Vec<(u32, u32)>;
 
 /// The scene as it was behind the water, and the sets that read it.
 struct Behind {
@@ -93,13 +113,18 @@ pub(super) struct WaterPass {
     allocator: Arc<Mutex<Allocator>>,
     frame_layout: vk::DescriptorSetLayout,
     texture_layout: vk::DescriptorSetLayout,
-    /// Set 2, which the scene's shader has and this one does not use.
-    empty_layout: vk::DescriptorSetLayout,
+    /// Set 2, for the sea alone.
+    sea_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pool: vk::DescriptorPool,
     material_pool: vk::DescriptorPool,
+    sea_pool: vk::DescriptorPool,
+    /// Set 2 of a sea that is not painted, and the textures there.
+    bare_sea: vk::DescriptorSet,
+    sea_defaults: Vec<GpuImage>,
     keep: vk::Pipeline,
     surface: vk::Pipeline,
+    sea: vk::Pipeline,
     under: vk::Pipeline,
     params: Vec<GpuBuffer>,
     sets: Vec<[vk::DescriptorSet; SETS]>,
@@ -128,12 +153,16 @@ impl WaterPass {
             allocator: scene.allocator.clone(),
             frame_layout: vk::DescriptorSetLayout::null(),
             texture_layout: vk::DescriptorSetLayout::null(),
-            empty_layout: vk::DescriptorSetLayout::null(),
+            sea_layout: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
             pool: vk::DescriptorPool::null(),
             material_pool: vk::DescriptorPool::null(),
+            sea_pool: vk::DescriptorPool::null(),
+            bare_sea: vk::DescriptorSet::null(),
+            sea_defaults: Vec::new(),
             keep: vk::Pipeline::null(),
             surface: vk::Pipeline::null(),
+            sea: vk::Pipeline::null(),
             under: vk::Pipeline::null(),
             params: Vec::new(),
             sets: Vec::new(),
@@ -164,6 +193,8 @@ impl WaterPass {
         ];
         let texture_bindings: [_; LAYER_TEXTURES] =
             std::array::from_fn(|i| binding(i as u32, vk::DescriptorType::SAMPLED_IMAGE, fragment));
+        let sea_bindings: [_; SEA_TEXTURES] =
+            std::array::from_fn(|i| binding(i as u32, vk::DescriptorType::SAMPLED_IMAGE, fragment));
         let sets = (FRAMES_IN_FLIGHT * SETS) as u32;
         let size = |ty, count: u32| vk::DescriptorPoolSize::default().ty(ty).descriptor_count(count);
         let sizes = [size(vk::DescriptorType::STORAGE_BUFFER, sets), size(vk::DescriptorType::SAMPLED_IMAGE, 2 * sets)];
@@ -179,10 +210,17 @@ impl WaterPass {
         };
         pass.frame_layout = layout_of(&frame_bindings)?;
         pass.texture_layout = layout_of(&texture_bindings)?;
-        pass.empty_layout = layout_of(&[])?;
+        pass.sea_layout = layout_of(&sea_bindings)?;
         pass.pool = pool_of(sets, &sizes)?;
         pass.material_pool = pool_of(MAX_MATERIALS, &material_sizes)?;
-        let layouts = [pass.frame_layout, pass.texture_layout, pass.empty_layout, scene.lighting_set_layout];
+        // One more for the bare sea.
+        let sea_sizes = [size(vk::DescriptorType::SAMPLED_IMAGE, (MAX_SEAS + 1) * SEA_TEXTURES as u32)];
+        let info = vk::DescriptorPoolCreateInfo::default()
+            .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET)
+            .max_sets(MAX_SEAS + 1)
+            .pool_sizes(&sea_sizes);
+        pass.sea_pool = unsafe { device.create_descriptor_pool(&info, None) }?;
+        let layouts = [pass.frame_layout, pass.texture_layout, pass.sea_layout, scene.lighting_set_layout];
         pass.layout = unsafe {
             device.create_pipeline_layout(
                 &vk::PipelineLayoutCreateInfo::default().set_layouts(&layouts).push_constant_ranges(&push),
@@ -219,11 +257,19 @@ impl WaterPass {
             )?;
             pass.fallback.push(image);
         }
+        for texel in SEA_DEFAULTS {
+            let image = GpuImage::upload_rgba(
+                device, &scene.allocator, scene.queue, scene.command_pool, 1, 1, &texel, "world.water.sea",
+            )?;
+            pass.sea_defaults.push(image);
+        }
+        pass.bare_sea = pass.sea_set(std::array::from_fn(|i| pass.sea_defaults[i].view))?;
         let code = water_spirv()?;
         let module = unsafe { device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)? };
         let made = (|| -> Result<()> {
             pass.keep = water_pipeline(device, pass.layout, module, Stage::Keep, depth_format)?;
             pass.surface = water_pipeline(device, pass.layout, module, Stage::Surface, depth_format)?;
+            pass.sea = water_pipeline(device, pass.layout, module, Stage::Sea, depth_format)?;
             pass.under = water_pipeline(device, pass.layout, module, Stage::Under, depth_format)?;
             Ok(())
         })();
@@ -261,7 +307,29 @@ impl WaterPass {
         }
     }
 
+    /// Set 2 over these maps.
+    fn sea_set(&self, maps: [vk::ImageView; SEA_TEXTURES]) -> Result<vk::DescriptorSet> {
+        let layouts = [self.sea_layout];
+        let info = vk::DescriptorSetAllocateInfo::default().descriptor_pool(self.sea_pool).set_layouts(&layouts);
+        let set = unsafe { self.device.allocate_descriptor_sets(&info) }?[0];
+        for (at, view) in maps.into_iter().enumerate() {
+            write_image(&self.device, set, at as u32, view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+        }
+        Ok(set)
+    }
+
+    fn free_sea(&self, sea: Sea) {
+        // It fails for no reason a caller could mend.
+        let _ = unsafe { self.device.free_descriptor_sets(self.sea_pool, &[sea.set]) };
+        for image in sea.images {
+            destroy_image(&self.device, &self.allocator, Some(image));
+        }
+    }
+
     fn free_tile(&self, mut tile: Tile) {
+        if let Some(sea) = tile.sea.take() {
+            self.free_sea(sea);
+        }
         free_buffer(&self.device, &self.allocator, &mut tile.vertices);
         free_buffer(&self.device, &self.allocator, &mut tile.indices);
     }
@@ -324,10 +392,26 @@ impl WaterPass {
         self.retiring.add(images, sets);
     }
 
-    /// The tiles whose water is in view and within reach.
-    fn shown<'a>(&'a self, frustum: &'a Frustum, eye: Vec3, far: f32) -> impl Iterator<Item = &'a Tile> {
-        self.tiles.values().filter(move |t| {
-            (t.centre - eye).length() - t.radius < far && frustum.intersects_sphere(t.centre, t.radius)
+    /// What of the water is in view and within reach, a tile at a time: each draw with the stretches of its indices. The sea
+    /// goes by the square, which is left out too where nearer land hides it (`FUN_140363090`).
+    fn shown<'a>(
+        &'a self, frustum: &'a Frustum, frame: &'a Frame,
+    ) -> impl Iterator<Item = (&'a Tile, Vec<(&'a Draw, Runs)>)> {
+        use crate::horizon::{cell_at, CELL};
+        let near = |centre: Vec3, radius: f32| {
+            (centre - frame.camera.eye).length() - radius < frame.far && frustum.intersects_sphere(centre, radius)
+        };
+        let half = CELL * std::f32::consts::FRAC_1_SQRT_2;
+        let hidden = |at: Vec3| frame.horizon.as_ref().is_some_and(|h| h.hides(cell_at(at.x, at.z), at.y) == Some(true));
+        self.tiles.values().filter_map(move |t| {
+            let lakes = near(t.centre, t.radius);
+            let runs = |d: &Draw| match d.material.sea {
+                true => d.seen_squares(&t.squares, t.sea_from, |at| near(at, half) && !hidden(at)),
+                false if lakes => vec![(d.first_index, d.index_count)],
+                false => Vec::new(),
+            };
+            let draws: Vec<_> = t.draws.iter().map(|d| (d, runs(d))).filter(|(_, runs)| !runs.is_empty()).collect();
+            (!draws.is_empty()).then_some((t, draws))
         })
     }
 
@@ -343,21 +427,21 @@ impl Drop for WaterPass {
     fn drop(&mut self) {
         self.clear();
         self.free_behind();
-        for image in self.fallback.drain(..) {
+        for image in self.fallback.drain(..).chain(self.sea_defaults.drain(..)) {
             destroy_image(&self.device, &self.allocator, Some(image));
         }
         for mut b in std::mem::take(&mut self.params) {
             free_buffer(&self.device, &self.allocator, &mut b);
         }
         unsafe {
-            for p in [self.keep, self.surface, self.under] {
+            for p in [self.keep, self.surface, self.sea, self.under] {
                 self.device.destroy_pipeline(p, None);
             }
-            for pool in [self.pool, self.material_pool] {
+            for pool in [self.pool, self.material_pool, self.sea_pool] {
                 self.device.destroy_descriptor_pool(pool, None);
             }
             self.device.destroy_pipeline_layout(self.layout, None);
-            for layout in [self.frame_layout, self.texture_layout, self.empty_layout] {
+            for layout in [self.frame_layout, self.texture_layout, self.sea_layout] {
                 self.device.destroy_descriptor_set_layout(layout, None);
             }
         }
@@ -420,9 +504,13 @@ impl Scene {
         let indices = buffer(bytemuck_cast(&water.indices), vk::BufferUsageFlags::INDEX_BUFFER, "world.water.indices");
         match (vertices, indices) {
             (Ok(vertices), Ok(indices)) => {
-                let tile = Tile {
-                    vertices, indices, draws: water.draws.clone(), centre: water.centre, radius: water.radius,
-                };
+                let sea = water.sea.as_ref().and_then(|maps| {
+                    let sea = self.upload_sea(&pass, maps);
+                    sea.map_err(|e| log::warn!("sea of tile {:02x}{:02x}: {e:#}", id.1, id.0)).ok()
+                });
+                let (draws, centre, radius) = (water.draws.clone(), water.centre, water.radius);
+                let (squares, sea_from) = (water.squares.clone(), water.sea_from);
+                let tile = Tile { vertices, indices, draws, sea, squares, sea_from, centre, radius };
                 pass.areas.insert(id, area.clone());
                 if let Some(old) = pass.tiles.insert(id, tile) {
                     pass.retired.push((FRAMES_IN_FLIGHT + 1, old));
@@ -438,6 +526,31 @@ impl Scene {
             }
         }
         self.water_pass = Some(pass);
+    }
+
+    /// The maps of a tile's sea on the GPU.
+    fn upload_sea(&self, pass: &WaterPass, maps: &SeaMaps) -> Result<Sea> {
+        let mut images = Vec::new();
+        let mut views: [_; SEA_TEXTURES] = std::array::from_fn(|i| pass.sea_defaults[i].view);
+        let made = (|| {
+            for (view, map) in views.iter_mut().zip(maps.each()) {
+                let Some(map) = map else { continue };
+                let image =
+                    GpuImage::upload(&self.device, &self.allocator, self.queue, self.command_pool, map, "world.water.sea")?;
+                *view = image.view;
+                images.push(image);
+            }
+            pass.sea_set(views)
+        })();
+        match made {
+            Ok(set) => Ok(Sea { images, set }),
+            Err(e) => {
+                for image in images {
+                    destroy_image(&self.device, &self.allocator, Some(image));
+                }
+                Err(e)
+            }
+        }
     }
 
     /// Drop the water of a tile that went out of range.
@@ -462,7 +575,7 @@ impl Scene {
         let eye = w.eye();
         pass.eye_in = area::tile_at(eye.x, eye.z).and_then(|id| {
             let origin = [area::tile_origin(id.0), area::tile_origin(id.1)];
-            let water = crate::water::water_over(pass.areas.get(&id)?, origin, eye)?;
+            let water = crate::water::water_over(pass.areas.get(&id)?, origin, eye, pass.tables.sea.water_type)?;
             Some(pass.tables.fog_of(water.water_type))
         });
         w.eye_under_water = pass.eye_in.is_some();
@@ -473,7 +586,7 @@ impl Scene {
         let on = self.world.as_ref().is_some_and(|w| w.passes_off & cinematic::pass::WATER == 0);
         let Some(pass) = self.water_pass.as_ref().filter(|_| on) else { return false };
         let frustum = Frustum::new(frame.view_projection(extent));
-        let mut shown = pass.shown(&frustum, frame.camera.eye, frame.far);
+        let mut shown = pass.shown(&frustum, frame);
         shown.next().is_some()
     }
 
@@ -496,18 +609,35 @@ impl Scene {
             .store_op(vk::AttachmentStoreOp::STORE);
         unsafe {
             pass.begin(cb, extent, targets.colour.1, Some(&depth));
-            device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pass.surface);
             pass.bind(cb, 0, pass.sets[self.slot][1], &[]);
             pass.bind(cb, 3, frame.lighting_set.0, &[frame.lighting_set.1]);
-            for tile in pass.shown(&frustum, frame.camera.eye, frame.far) {
+            let mut bound = None;
+            let (mut squares, mut calls) = (0, 0);
+            for (tile, draws) in pass.shown(&frustum, frame) {
                 device.cmd_bind_vertex_buffers(cb, 0, &[tile.vertices.buffer], &[0]);
                 device.cmd_bind_index_buffer(cb, tile.indices.buffer, 0, vk::IndexType::UINT32);
-                for draw in &tile.draws {
+                pass.bind(cb, 2, tile.sea.as_ref().map_or(pass.bare_sea, |s| s.set), &[]);
+                for (draw, runs) in draws {
                     let Some(&Some(set)) = pass.materials.get(&draw.material.layers) else { continue };
+                    let pipeline = if draw.material.sea { pass.sea } else { pass.surface };
+                    if bound != Some(pipeline) {
+                        device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                        bound = Some(pipeline);
+                    }
                     pass.bind(cb, 1, set, &[]);
                     pass.push(cb, &GpuPush::new(draw));
-                    device.cmd_draw_indexed(cb, draw.index_count, 1, draw.first_index, 0, 0);
+                    for (first, count) in runs {
+                        device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
+                        calls += 1;
+                        squares += if draw.material.sea { count / 6 } else { 0 };
+                    }
                 }
+            }
+            // Every five seconds, as the scene's other counts.
+            static LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let window = self.updated_ms as u64 / 5000;
+            if crate::frame_profile::enabled() && LOGGED.swap(window, std::sync::atomic::Ordering::Relaxed) != window {
+                crate::frame_profile::note("water", format!("{squares} squares of sea in view, {calls} draws of water"));
             }
             device.cmd_end_rendering(cb);
         }
@@ -664,6 +794,8 @@ enum Stage {
     /// Copy the scene.
     Keep,
     Surface,
+    /// The sea's surface.
+    Sea,
     /// The fog seen from under water.
     Under,
 }
@@ -692,10 +824,11 @@ fn water_pipeline(
     stage: Stage,
     depth_format: vk::Format,
 ) -> Result<vk::Pipeline> {
-    let surface = stage == Stage::Surface;
+    let surface = matches!(stage, Stage::Surface | Stage::Sea);
     let (vs, fs) = match stage {
         Stage::Keep => (c"vs_cover", c"fs_behind"),
         Stage::Surface => (c"vs_water", c"fs_water"),
+        Stage::Sea => (c"vs_water", c"fs_sea"),
         Stage::Under => (c"vs_cover", c"fs_under"),
     };
     let shader = |stage, entry| vk::PipelineShaderStageCreateInfo::default().stage(stage).module(module).name(entry);
@@ -724,7 +857,7 @@ fn water_pipeline(
     let opaque = vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA);
     let attachments = match stage {
         Stage::Keep => vec![opaque; 2],
-        Stage::Surface => vec![opaque],
+        Stage::Surface | Stage::Sea => vec![opaque],
         // The fog's share added, what is left of the scene in its alpha: ONE, SRC_ALPHA. The scene's alpha is kept.
         Stage::Under => vec![blend_state(0)
             .src_color_blend_factor(vk::BlendFactor::ONE)
