@@ -2035,6 +2035,11 @@ fn main() -> anyhow::Result<()> {
         return events_todo::generate(&fs, std::path::Path::new(out));
     }
 
+    // The windowed client has its own launch arguments. In particular,
+    // --headless already parses its own --host and sign-in options above.
+    let cfg = config::server_for_launch(
+        cfg, args.iter().skip(1).map(String::as_str), std::env::var_os("OPENSTAR_AUTO_LOGIN").is_some(),
+    )?;
     log::info!("server target {}:{}", cfg.host, cfg.port);
 
     // The screens are the game's own UI addons, read from the archives:
