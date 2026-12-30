@@ -154,6 +154,14 @@ impl Memory {
     }
 }
 
+/// The device's name, its driver's version as the driver packs it, and the Vulkan version it has.
+fn describe(p: &vk::PhysicalDeviceProperties) -> String {
+    let name = p.device_name_as_c_str().unwrap_or_default().to_string_lossy();
+    let v = p.api_version;
+    let (major, minor, patch) = (vk::api_version_major(v), vk::api_version_minor(v), vk::api_version_patch(v));
+    format!("{name} (vendor {:#06x}, driver {:#010x}, Vulkan {major}.{minor}.{patch})", p.vendor_id, p.driver_version)
+}
+
 impl GfxContext {
     pub fn new(window: &Window, vsync: bool, graphics: impl FnOnce(u64) -> GraphicsSettings) -> Result<Self> {
         let entry = unsafe { ash::Entry::load().context("load Vulkan loader")? };
@@ -187,6 +195,7 @@ impl GfxContext {
         // ---- Physical device + queue family ---------------------------
         let (physical_device, queue_family_index) =
             pick_physical_device(&instance, &surface_loader, surface)?;
+        crate::crash::set_gpu(describe(&unsafe { instance.get_physical_device_properties(physical_device) }));
         // **PROVISIONAL**: the card's memory is taken as the device's largest heap of its own, which on a GPU that
         // shares the machine's memory is a part of that.
         let graphics = graphics(Memory::of(&instance, physical_device, false).size);

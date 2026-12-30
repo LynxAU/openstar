@@ -84,6 +84,20 @@ fn own_user_dir() -> Option<PathBuf> {
     Some(data_home.join("Wildstar"))
 }
 
+/// Where the log and crash files go (`crash.rs`): a folder of Openstar's own, not the one shared with the real client.
+/// `OPENSTAR_LOG_DIR` names another. `None` when the environment names none.
+pub(crate) fn log_dir() -> Option<PathBuf> {
+    let named = |name: &str| std::env::var_os(name).filter(|d| !d.is_empty()).map(PathBuf::from);
+    if let Some(dir) = named("OPENSTAR_LOG_DIR") {
+        return Some(dir);
+    }
+    if cfg!(windows) {
+        return Some(named("LOCALAPPDATA")?.join("Openstar").join("logs"));
+    }
+    let state = named("XDG_STATE_HOME").or_else(|| Some(named("HOME")?.join(".local/state")))?;
+    Some(state.join("openstar").join("logs"))
+}
+
 /// `path` relative to [`USER_ADDONS`], if it is a user addon's data path.
 pub(crate) fn user_addon_path(path: &str) -> Option<&str> {
     path.strip_prefix(USER_ADDONS)?.strip_prefix('/')
